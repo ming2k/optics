@@ -33,13 +33,103 @@ static void wp_on_a11y_prefs(const optics_window_a11y_prefs *prefs, void *user) 
 /* Recompute the scale we should use: max integer scale across the outputs
  * the surface currently sits on. If none known yet, fall back to 1. */
 static void wp_recompute_scale(wp_platform *pl) {
+    if (pl->has_fractional_scale)
+        return;
     int s = 0;
     for (int i = 0; i < pl->n_outputs; i++)
         if (pl->outputs[i].entered && pl->outputs[i].scale > s)
             s = pl->outputs[i].scale;
     if (s <= 0)
         s = 1;
-    pl->pending_scale = s;
+    pl->pending_scale = (float)s;
+}
+
+/* Main thread: fractional presentation through wp_viewporter is active once
+ * the compositor sent a fractional preferred scale and a viewport exists. */
+static bool wp_fractional_viewport(const wp_platform *pl) {
+    return pl->viewport && pl->has_fractional_scale;
+}
+
+/* Main thread: the geometry of a buffer rendered for the current logical size
+ * and scale. Its buffer_w/h are the swapchain extent to render at. */
+static optics_window_surface_geometry wp_current_geometry(const wp_platform *pl) {
+    return optics_window_surface_geometry_for(pl->width, pl->height, pl->scale,
+                                              wp_fractional_viewport(pl));
+}
+
+/* Stage `g` (buffer scale, viewport destination, opaque region) as pending
+ * wl_surface state. Caller holds surface_mutex when one exists, and calls this
+ * only immediately before the commit of a buffer `g` describes (or to restore
+ * the attached buffer's geometry before a buffer-less commit). Re-staging an
+ * unchanged geometry sends nothing. */
+static void wp_stage_surface_geometry(wp_platform *pl, const optics_window_surface_geometry *g) {
+    if (!pl->surface || (pl->has_geometry_pending &&
+                         optics_window_surface_geometry_equal(&pl->geometry_pending, g)))
+        return;
+    wl_surface_set_buffer_scale(pl->surface, g->buffer_scale);
+    if (pl->viewport) {
+        /* -1, -1 unsets the destination: an integer-scaled buffer maps 1:1. */
+        wp_viewport_set_destination(pl->viewport, g->viewport ? g->logical_w : -1,
+                                    g->viewport ? g->logical_h : -1);
+    }
+    if (pl->compositor) {
+        struct wl_region *region = wl_compositor_create_region(pl->compositor);
+        if (region) {
+            wl_region_add(region, 0, 0, g->logical_w, g->logical_h);
+            wl_surface_set_opaque_region(pl->surface, region);
+            wl_region_destroy(region);
+        }
+    }
+    pl->geometry_pending = *g;
+    pl->has_geometry_pending = true;
+}
+
+/* Present `frame` so that its buffer, the surface geometry that buffer has,
+ * and the damage it wrote reach the compositor in ONE commit (the WSI commits
+ * inside optics_gfx_frame_present). The geometry is reconciled against the
+ * swapchain extent actually acquired, so a recreation that did not land at the
+ * wanted size still commits legal state. Serialised against the other thread
+ * through surface_mutex. Called by whichever thread presents. */
+static optics_gfx_result wp_present_frame(wp_platform *pl, optics_gfx_surface *surface,
+                                          optics_gfx_frame *frame,
+                                          optics_window_surface_geometry want,
+                                          const optics_window_frame_damage *dmg) {
+    optics_gfx_surface_info info = {};
+    optics_gfx_surface_get_info(surface, &info);
+    const optics_window_surface_geometry g =
+        optics_window_surface_geometry_reconcile(want, info.width, info.height);
+
+    if (pl->has_surface_mutex)
+        pthread_mutex_lock(&pl->surface_mutex);
+    wp_stage_surface_geometry(pl, &g);
+    if (dmg->full) {
+        wl_surface_damage_buffer(pl->surface, 0, 0, INT32_MAX, INT32_MAX);
+    } else {
+        for (uint32_t i = 0; i < dmg->count; i++) {
+            wl_surface_damage_buffer(pl->surface, (int32_t)dmg->rects[i].x,
+                                     (int32_t)dmg->rects[i].y, (int32_t)ceilf(dmg->rects[i].w),
+                                     (int32_t)ceilf(dmg->rects[i].h));
+        }
+    }
+    const optics_gfx_result r = optics_gfx_frame_present(frame);
+    if (r == OPTICS_GFX_OK) {
+        pl->geometry_committed = g;
+        pl->has_geometry_committed = true;
+    }
+    if (pl->has_surface_mutex)
+        pthread_mutex_unlock(&pl->surface_mutex);
+    return r;
+}
+
+/* A commit that carries no new buffer (keeping the pacing pulse alive).
+ * Caller holds surface_mutex when one exists. Geometry staged for a present
+ * that never reached the compositor must not be applied to the buffer that is
+ * still attached, so the attached buffer's geometry is restored first. */
+static void wp_commit_without_buffer(wp_platform *pl) {
+    if (pl->has_geometry_pending && pl->has_geometry_committed &&
+        !optics_window_surface_geometry_equal(&pl->geometry_pending, &pl->geometry_committed))
+        wp_stage_surface_geometry(pl, &pl->geometry_committed);
+    wl_surface_commit(pl->surface);
 }
 
 /* ------------------------------------------------------------------ */
@@ -423,6 +513,13 @@ void optics_window_request_animation_frame_wayland(void) {
     wp_platform *pl = g_active_pl;
     if (pl)
         pl->animation_frame_requested = true;
+}
+
+void optics_window_schedule_wake_ms_wayland(uint32_t delay_ms) {
+    wp_platform *pl = g_active_pl;
+    if (!pl)
+        return;
+    pl->wake_deadline_ns = optics_window_wake_merge(pl->wake_deadline_ns, now_ns(), delay_ms);
 }
 
 void optics_window_record_mark_static_wayland(void) {
@@ -907,6 +1004,7 @@ static void im_deactivate(wp_platform *pl) {
     pl->im_surr = nullptr;
     pl->im_surr_len = 0;
     pl->im_surr_cursor = 0;
+    pl->im_cursor_valid = false;
 }
 
 /* Report the widget's text + caret as the IME surrounding text, but only
@@ -1604,8 +1702,8 @@ static void surf_leave(void *data, struct wl_surface *s, struct wl_output *o) {
 static void surf_preferred_buffer_scale(void *data, struct wl_surface *s, int32_t f) {
     (void)s;
     wp_platform *pl = data;
-    if (f >= 1)
-        pl->pending_scale = f;
+    if (!pl->has_fractional_scale && f >= 1)
+        pl->pending_scale = (float)f;
 }
 static void surf_preferred_buffer_transform(void *d, struct wl_surface *s, uint32_t t) {
     (void)d;
@@ -1616,20 +1714,26 @@ static void surf_preferred_buffer_transform(void *d, struct wl_surface *s, uint3
 /* wp_fractional_scale_v1 (wayland-protocols ≥ 1.31, staging) — compositors
  * that expose this global prefer it over wl_surface.preferred_buffer_scale
  * because it carries a 1/120 fractional scale (e.g. 1.25x, 1.5x) instead
- * of an integer. We bind the global and the per-surface object at registry
- * time; the listener folds the fraction into the integer buffer scale. */
+ * of an integer. Paired with wp_viewporter, the swapchain renders at exact
+ * device resolution and maps cleanly to the logical surface size; without
+ * wp_viewporter it degrades safely to the nearest integer buffer scale. */
 static void frac_scale_preferred(void *data, struct wp_fractional_scale_v1 *frac, uint32_t scale) {
     (void)frac;
     wp_platform *pl = data;
-    /* scale is in 1/120 steps (so 120 = 1.0, 180 = 1.5, …). Round to the
-     * nearest integer buffer scale so the existing integer-scale pipeline
-     * keeps working — ui is told the integer buffer scale only, and true
-     * fractional content scaling (1.25x etc. into ui) is a follow-on. */
+    if (scale == 0)
+        return;
     float f = (float)scale / 120.0f;
-    int b = (int)(f + 0.5f);
-    if (b < 1)
-        b = 1;
-    pl->pending_scale = b;
+    if (f < 1.0f)
+        f = 1.0f;
+    if (pl->viewport) {
+        pl->has_fractional_scale = true;
+        pl->pending_scale = f;
+    } else {
+        int b = (int)(f + 0.5f);
+        if (b < 1)
+            b = 1;
+        pl->pending_scale = (float)b;
+    }
 }
 
 static const struct wp_fractional_scale_v1_listener fractional_scale_listener = {
@@ -1700,10 +1804,12 @@ static void reg_global(void *data, struct wl_registry *reg, uint32_t name, const
             wl_registry_bind(reg, name, &wp_cursor_shape_manager_v1_interface, 1);
     } else if (strcmp(iface, wp_fractional_scale_manager_v1_interface.name) == 0) {
         /* fractional-scale-v1 (wayland-protocols ≥ 1.31, staging). The
-         * modern HiDPI signal for fractional scales (1.25x, 1.5x). Falls
-         * back to integer wl_surface.preferred_buffer_scale when absent. */
+         * modern HiDPI signal for fractional scales (1.25x, 1.5x). Paired
+         * with wp_viewporter for native fractional buffer presentation. */
         pl->fractional_scale_mgr =
             wl_registry_bind(reg, name, &wp_fractional_scale_manager_v1_interface, 1);
+    } else if (strcmp(iface, wp_viewporter_interface.name) == 0) {
+        pl->viewporter = wl_registry_bind(reg, name, &wp_viewporter_interface, 1);
     } else if (strcmp(iface, zxdg_exporter_v2_interface.name) == 0) {
         /* xdg-foreign-unstable-v2: exports a window handle for portal
          * dialogs (file_dialog_portal.c passes it as parent_window). */
@@ -2074,6 +2180,7 @@ static void wp_request_pulse(wp_platform *pl) {
     wl_callback_add_listener(cb, &frame_cb_listener, pl);
     pl->frame_cb = cb;
     pl->frame_cb_pending = true;
+    pl->pulse_token++;
     if (pl->presentation) {
         struct wp_presentation_feedback *fb =
             wp_presentation_feedback(pl->presentation, pl->surface);
@@ -2141,17 +2248,6 @@ static void wp_destroy_vk_surface(const optics_gfx_device *device, VkSurfaceKHR 
         vkDestroySurfaceKHR(optics_gfx_device_vk_instance(device), vk_surface, nullptr);
 }
 
-static void wp_update_opaque_region(wp_platform *pl) {
-    if (!pl || !pl->compositor || !pl->surface || pl->width <= 0 || pl->height <= 0)
-        return;
-    struct wl_region *region = wl_compositor_create_region(pl->compositor);
-    if (!region)
-        return;
-    wl_region_add(region, 0, 0, pl->width, pl->height);
-    wl_surface_set_opaque_region(pl->surface, region);
-    wl_region_destroy(region);
-}
-
 /* ------------------------------------------------------------------ */
 /*  Per-frame IM evaluation (text-input-v3)                              */
 /* ------------------------------------------------------------------ */
@@ -2196,14 +2292,25 @@ static void im_frame_update(wp_platform *pl) {
             zwp_text_input_v3_commit(pl->text_input);
     }
 
-    /* Candidate window follows the caret. */
+    /* Candidate window follows the caret — only send when the integer
+     * rectangle changed so steady-state frames do not spam protocol commits. */
     if (pl->im_active && pl->text_input_surface) {
         optics_gfx_rect caret = ctx.caret;
         if (caret.w > 0.0f) {
-            zwp_text_input_v3_set_cursor_rectangle(pl->text_input, (int32_t)caret.x,
-                                                   (int32_t)caret.y, (int32_t)caret.w,
-                                                   (int32_t)caret.h);
-            zwp_text_input_v3_commit(pl->text_input);
+            int32_t cx = (int32_t)caret.x;
+            int32_t cy = (int32_t)caret.y;
+            int32_t cw = (int32_t)caret.w;
+            int32_t ch = (int32_t)caret.h;
+            if (!pl->im_cursor_valid || cx != pl->im_cursor_x || cy != pl->im_cursor_y ||
+                cw != pl->im_cursor_w || ch != pl->im_cursor_h) {
+                pl->im_cursor_x = cx;
+                pl->im_cursor_y = cy;
+                pl->im_cursor_w = cw;
+                pl->im_cursor_h = ch;
+                pl->im_cursor_valid = true;
+                zwp_text_input_v3_set_cursor_rectangle(pl->text_input, cx, cy, cw, ch);
+                zwp_text_input_v3_commit(pl->text_input);
+            }
         }
     }
 }
@@ -2219,6 +2326,24 @@ typedef struct wp_present_context {
     optics_gfx_canvas *canvas;
     const optics_window_opts *cfg;
 } wp_present_context;
+
+/* Main-thread callback posted by the presenter thread when a present fails
+ * (e.g. SURFACE_LOST) so the wl_surface.frame grant that commit carried is not
+ * left stranded. Only that exact grant is dropped, and only if no later packet
+ * has committed it meanwhile (optics_window_pulse_abort_applies). */
+static void wp_presenter_on_present_aborted(void *user) {
+    wp_platform *pl = user;
+    if (!pl || !pl->running)
+        return;
+    pthread_mutex_lock(&pl->surface_mutex);
+    const uint64_t aborted = atomic_load_explicit(&pl->pulse_aborted_token, memory_order_acquire);
+    const uint64_t committed =
+        atomic_load_explicit(&pl->pulse_committed_token, memory_order_acquire);
+    if (optics_window_pulse_abort_applies(pl->frame_cb_pending, pl->pulse_token, aborted,
+                                          committed))
+        wp_cancel_pulse(pl);
+    pthread_mutex_unlock(&pl->surface_mutex);
+}
 
 static void *wp_presenter_thread_main(void *arg) {
     wp_present_context *ctx = arg;
@@ -2262,8 +2387,12 @@ static void *wp_presenter_thread_main(void *arg) {
             optics_gfx_surface *target_surface = ctx->surface;
             optics_gfx_canvas *target_canvas = ctx->canvas;
 
-            uint32_t target_w = (uint32_t)ceilf(pkt->width * pkt->scale);
-            uint32_t target_h = (uint32_t)ceilf(pkt->height * pkt->scale);
+            /* The geometry this packet's buffer is rendered at; it is staged
+             * only with this buffer's present (wp_present_frame). */
+            const optics_window_surface_geometry want = optics_window_surface_geometry_for(
+                pkt->width, pkt->height, pkt->scale, pkt->fractional_viewport);
+            const uint32_t target_w = want.buffer_w;
+            const uint32_t target_h = want.buffer_h;
             optics_gfx_surface_info sinfo;
             optics_gfx_surface_get_info(target_surface, &sinfo);
             if (target_w > 0 && target_h > 0 &&
@@ -2271,6 +2400,7 @@ static void *wp_presenter_thread_main(void *arg) {
                 (void)optics_gfx_surface_resize(target_surface, target_w, target_h);
             }
 
+            bool presented = false;
             optics_gfx_frame *frame = nullptr;
             optics_gfx_result r = optics_gfx_surface_begin_frame(target_surface, nullptr, &frame);
             if (r == OPTICS_GFX_ERROR_SURFACE_LOST && target_w > 0 && target_h > 0) {
@@ -2318,26 +2448,26 @@ static void *wp_presenter_thread_main(void *arg) {
                 }
 
                 if (drew && optics_gfx_frame_submit(frame) == OPTICS_GFX_OK) {
-                    struct wl_surface *target_wl = pl->surface;
-                    /* Damage the compositor must re-read. A full-extent frame
-                     * damages the whole buffer; a scoped one damages exactly the
-                     * regions the frame wrote — the same set the canvas used, so
-                     * the compositor never re-reads a band the frame left alone,
-                     * and never misses one it touched. */
-                    if (dmg.full) {
-                        wl_surface_damage_buffer(target_wl, 0, 0, INT32_MAX, INT32_MAX);
-                    } else {
-                        for (uint32_t di = 0; di < dmg.count; di++) {
-                            wl_surface_damage_buffer(
-                                target_wl, (int32_t)dmg.rects[di].x, (int32_t)dmg.rects[di].y,
-                                (int32_t)ceilf(dmg.rects[di].w), (int32_t)ceilf(dmg.rects[di].h));
-                        }
-                    }
-                    optics_gfx_result pr = optics_gfx_frame_present(frame);
-                    if (pr == OPTICS_GFX_ERROR_SURFACE_LOST && target_w > 0 && target_h > 0) {
+                    /* Buffer, its surface geometry, damage and the frame
+                     * callback the UI thread armed land in one commit. */
+                    const optics_gfx_result pr =
+                        wp_present_frame(pl, target_surface, frame, want, &dmg);
+                    if (pr == OPTICS_GFX_OK) {
+                        presented = true;
+                    } else if (pr == OPTICS_GFX_ERROR_SURFACE_LOST && target_w > 0 &&
+                               target_h > 0) {
                         (void)optics_gfx_surface_resize(target_surface, target_w, target_h);
                     }
                 }
+            }
+            if (presented) {
+                if (pkt->pulse_token)
+                    atomic_store_explicit(&pl->pulse_committed_token, pkt->pulse_token,
+                                          memory_order_release);
+            } else if (pkt->pulse_token) {
+                atomic_store_explicit(&pl->pulse_aborted_token, pkt->pulse_token,
+                                      memory_order_release);
+                (void)optics_window_platform_wakeup_post(wp_presenter_on_present_aborted, pl);
             }
         }
     }
@@ -2365,8 +2495,8 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
         .running = true,
         .width = cfg->width > 0 ? cfg->width : 960,
         .height = cfg->height > 0 ? cfg->height : 720,
-        .buffer_scale = 1,
-        .pending_scale = 1,
+        .scale = 1.0f,
+        .pending_scale = 1.0f,
         .host_cursor = OPTICS_WINDOW_CURSOR_DEFAULT,
         .effective_cursor = OPTICS_WINDOW_CURSOR_DEFAULT,
         .a11y_running = false,
@@ -2483,9 +2613,12 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
     xdg_toplevel_set_title(pl.toplevel, cfg->title ? cfg->title : "window");
     xdg_toplevel_set_app_id(pl.toplevel, cfg->app_id ? cfg->app_id : "ai.opencode.window");
 
-    /* Bind a fractional-scale object if the compositor exposes the global;
-     * it carries the precise 1/120-step scale used on HiDPI mixed-DPI
-     * desktops (Windows portability scenarios, fractional laptop scales). */
+    /* Bind viewport + fractional-scale objects if the compositor exposes both;
+     * viewport MUST be created before fractional_scale listener fires so
+     * frac_scale_preferred knows fractional presentation is available. */
+    if (pl.viewporter) {
+        pl.viewport = wp_viewporter_get_viewport(pl.viewporter, pl.surface);
+    }
     if (pl.fractional_scale_mgr) {
         pl.fractional_scale_obj = wp_fractional_scale_manager_v1_get_fractional_scale(
             pl.fractional_scale_mgr, pl.surface);
@@ -2517,9 +2650,9 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
 
     /* If no output reported yet (rare), keep the default scale = 1; the
      * frame loop will pick up changes via pl.pending_scale. */
-    if (pl.pending_scale > 0) {
-        pl.buffer_scale = pl.pending_scale;
-        wp_emit_scale((float)pl.buffer_scale);
+    if (pl.pending_scale > 0.0f) {
+        pl.scale = pl.pending_scale;
+        wp_emit_scale(pl.scale);
     }
 
     /* --- Vulkan surface + gfx surface/canvas ------------------- */
@@ -2529,17 +2662,16 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
         goto fail;
     }
 
-    /* Swapchain is sized in *device* pixels — logical × buffer_scale —
-     * while layout and optics_window_input stay in logical units. */
-    wl_surface_set_buffer_scale(pl.surface, pl.buffer_scale);
-    wp_update_opaque_region(&pl);
-    wl_surface_commit(pl.surface);
-
+    /* Swapchain is sized in *device* pixels while layout and
+     * optics_window_input stay in logical units. No surface geometry is
+     * staged here: buffer scale, viewport destination and opaque region are
+     * committed with the first buffer that has them (wp_present_frame). */
+    const optics_window_surface_geometry init_geometry = wp_current_geometry(&pl);
     optics_gfx_surface_desc sdesc = {
         .type = OPTICS_GFX_TYPE_SURFACE_DESC,
         .vk_surface_khr = vk_surface,
-        .width = (uint32_t)(pl.width * pl.buffer_scale),
-        .height = (uint32_t)(pl.height * pl.buffer_scale),
+        .width = init_geometry.buffer_w,
+        .height = init_geometry.buffer_h,
         /* Non-blocking present (MAILBOX, or IMMEDIATE as fallback — see
          * pick_present_mode in gfx). A FIFO/vsync present blocks the main
          * thread in vkAcquireNextImageKHR until the compositor releases an
@@ -2562,7 +2694,7 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
     if (!optics_window__ui_start(cfg->ui,
                                  &(optics_window_ui_start_info){
                                      .device = device,
-                                     .scale = (float)pl.buffer_scale,
+                                     .scale = pl.scale,
                                      .dark = cfg->dark || optics_window_system_prefers_dark(),
                                      .services = {.clipboard_set_text = wp_clip_set_text,
                                                   .clipboard_request_text = wp_clip_request_text,
@@ -2595,10 +2727,23 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
      * mailbox as an immutable display list. */
     if (!cfg->prepare) {
         optics_window_mailbox_init(&pl.mailbox, cfg->ui);
-        sem_init(&pl.present_sem, 0, 0);
-        atomic_init(&pl.presenter_running, true);
-        if (pthread_create(&pl.present_thread, nullptr, wp_presenter_thread_main, &pctx) == 0)
-            pl.has_presenter_thread = true;
+        if (pthread_mutex_init(&pl.surface_mutex, nullptr) == 0) {
+            pl.has_surface_mutex = true;
+            sem_init(&pl.present_sem, 0, 0);
+            atomic_init(&pl.presenter_running, true);
+            atomic_init(&pl.pulse_committed_token, 0);
+            atomic_init(&pl.pulse_aborted_token, 0);
+            if (pthread_create(&pl.present_thread, nullptr, wp_presenter_thread_main, &pctx) == 0) {
+                pl.has_presenter_thread = true;
+            } else {
+                sem_destroy(&pl.present_sem);
+                pthread_mutex_destroy(&pl.surface_mutex);
+                pl.has_surface_mutex = false;
+                optics_window_mailbox_destroy(&pl.mailbox);
+            }
+        } else {
+            optics_window_mailbox_destroy(&pl.mailbox);
+        }
     }
 
     /* --- Frame loop --------------------------------------------------
@@ -2732,6 +2877,9 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
                 ms = POLL_CAP_MS;
             timeout_ms = (int)ms;
         }
+        if (pl.wake_deadline_ns > 0)
+            timeout_ms = (int)optics_window_wake_ns_to_ms_ceil(optics_window_wake_clamp(
+                pl.wake_deadline_ns, now_ns(), (int64_t)timeout_ms * 1000000LL));
         bool woke_on_event = pump_events(&pl, timeout_ms);
         /* --- 2. Classify what woke us ---------------------------------- */
         bool pulse_fired = pl.frame_cb_fired;
@@ -2739,13 +2887,14 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
         pl.frame_cb_fired = false;
 
         long long now = now_ns();
+        const bool host_wake_due = optics_window_wake_take_due(&pl.wake_deadline_ns, now);
         bool input_active = acc_has_user_input(&pl, &prev_cx, &prev_cy);
 
         /* --- 3. Anything to do this iteration? -------------------------
          * Fully quiesced with no wake reason: no build, no GPU, straight back
          * to poll(). A non-input event (theme change, a11y, configure/scale)
-         * runs one build so ui/host see the new state. */
-        if (quiesced && !input_active && !pulse_fired && !woke_on_event) {
+         * or a due host deadline runs one build so ui/host see the new state. */
+        if (quiesced && !input_active && !pulse_fired && !woke_on_event && !host_wake_due) {
             optics_window_pace_inputs idle_in = {
                 .now_ns = now,
                 .refresh_ns = pl.refresh_ns,
@@ -2771,23 +2920,27 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
          * after a resize/scale must always paint (the swapchain contents
          * were discarded), so remember it for the skip decision below. */
         bool resized_this_frame = false;
-        if (pl.pending_scale > 0 && pl.pending_scale != pl.buffer_scale) {
-            pl.buffer_scale = pl.pending_scale;
-            wp_emit_scale((float)pl.buffer_scale);
-            wl_surface_set_buffer_scale(pl.surface, pl.buffer_scale);
-            wp_update_opaque_region(&pl);
-            wl_surface_commit(pl.surface);
-            optics_window__ui_set_scale(ui, (float)pl.buffer_scale);
+        /* Only the loop's own state changes here. The surface's buffer scale,
+         * viewport destination and opaque region are NOT touched: they are
+         * double-buffered state the next commit applies to whatever buffer it
+         * carries, and the buffer on screen (or in flight on the presenter)
+         * was rendered at the old size and scale. Staging early showed that
+         * buffer stretched for a frame and, with an integer scale it is not a
+         * multiple of, is a fatal wl_surface `invalid_size` error. The new
+         * geometry travels with the first frame rendered for it. */
+        if (pl.pending_scale > 0.0f && pl.pending_scale != pl.scale) {
+            pl.scale = pl.pending_scale;
+            wp_emit_scale(pl.scale);
+            optics_window__ui_set_scale(ui, pl.scale);
             pl.resized = true;
         }
         if (pl.resized) {
-            wp_update_opaque_region(&pl);
             /* In decoupled presenter mode (ADR-0124), swapchain recreation belongs
              * strictly to the presentation worker thread (INV-THREAD-03). In single-thread
              * fallback, resize synchronously on the main thread. */
             if (!pl.has_presenter_thread) {
-                (void)optics_gfx_surface_resize(surface, (uint32_t)(pl.width * pl.buffer_scale),
-                                                (uint32_t)(pl.height * pl.buffer_scale));
+                const optics_window_surface_geometry g = wp_current_geometry(&pl);
+                (void)optics_gfx_surface_resize(surface, g.buffer_w, g.buffer_h);
             }
             pl.resized = false;
             resized_this_frame = true;
@@ -2895,7 +3048,7 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
                  * and optional host recorded display list to dedicated presentation worker thread.
                  */
                 optics_gfx_display_list *host_list =
-                    optics_window_record_host_canvas(cfg, (float)pl.buffer_scale);
+                    optics_window_record_host_canvas(cfg, pl.scale);
 
                 optics_window_ui_snapshot *snapshot = nullptr;
                 if (optics_window__ui_snapshot_create(ui, &snapshot) == OPTICS_GFX_OK ||
@@ -2906,15 +3059,35 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
                         pkt->host_list = host_list;
                         /* Resolve the frame's damage set on the UI thread: the
                          * presentation thread must not re-query ui, and the set
-                         * has to travel with the snapshot it describes. */
-                        pkt->damage_count = optics_window__ui_damage_rects(
-                            ui, pkt->damage, OPTICS_WINDOW_DAMAGE_RECTS_CAPACITY);
-                        pkt->force_paint = surface_forced;
+                         * has to travel with the snapshot it describes. Hosts
+                         * with opaque canvas content cannot be localised by
+                         * ui's damage set alone. */
+                        pkt->force_paint = surface_forced || has_host_content;
+                        pkt->damage_count =
+                            pkt->force_paint
+                                ? 0
+                                : optics_window__ui_damage_rects(
+                                      ui, pkt->damage, OPTICS_WINDOW_DAMAGE_RECTS_CAPACITY);
                         pkt->has_clear = !cfg->no_clear;
                         pkt->clear_color = pl.ui_frame.clear_color;
-                        pkt->scale = (float)pl.buffer_scale;
+                        pkt->scale = pl.scale;
                         pkt->width = pl.width;
                         pkt->height = pl.height;
+                        pkt->fractional_viewport = wp_fractional_viewport(&pl);
+                        /* Arm the next frame callback on the UI thread BEFORE
+                         * waking the presenter so wl_callback_add_listener
+                         * stays strictly on the event-loop thread, and DO NOT
+                         * call wl_surface_commit here: the presenter's
+                         * optics_gfx_frame_present commits buffer + damage +
+                         * frame callback atomically in one compositor commit. */
+                        pthread_mutex_lock(&pl.surface_mutex);
+                        if (d.request_pulse)
+                            wp_request_pulse(&pl);
+                        /* The commit of this packet delivers whichever grant is
+                         * outstanding, including one an earlier, coalesced or
+                         * failed packet requested. */
+                        pkt->pulse_token = pl.frame_cb_pending ? pl.pulse_token : 0;
+                        pthread_mutex_unlock(&pl.surface_mutex);
                         optics_window_mailbox_publish(&pl.mailbox, pkt);
                         sem_post(&pl.present_sem);
                         /* Without a UI layer there is nothing to activate: the
@@ -2924,11 +3097,11 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
                             surface_needs_paint = false;
                         }
                         if (++frame_no == 1) {
+                            const optics_window_surface_geometry g = wp_current_geometry(&pl);
                             fprintf(
                                 stderr,
-                                "first frame presented: %dx%d logical, %ux%u device (scale=%d)\n",
-                                pl.width, pl.height, (uint32_t)(pl.width * pl.buffer_scale),
-                                (uint32_t)(pl.height * pl.buffer_scale), pl.buffer_scale);
+                                "first frame presented: %dx%d logical, %ux%u device (scale=%.2f)\n",
+                                pl.width, pl.height, g.buffer_w, g.buffer_h, pl.scale);
                         }
                     }
                     optics_window__ui_snapshot_release(ui, snapshot);
@@ -2937,10 +3110,6 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
                     }
                 }
 
-                if (d.request_pulse) {
-                    wp_request_pulse(&pl);
-                    wl_surface_commit(pl.surface);
-                }
                 continue;
             }
 
@@ -2951,8 +3120,8 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
             optics_gfx_frame *frame = nullptr;
             optics_gfx_result r = optics_gfx_surface_begin_frame(surface, nullptr, &frame);
             if (r == OPTICS_GFX_ERROR_SURFACE_LOST) {
-                (void)optics_gfx_surface_resize(surface, (uint32_t)(pl.width * pl.buffer_scale),
-                                                (uint32_t)(pl.height * pl.buffer_scale));
+                const optics_window_surface_geometry g = wp_current_geometry(&pl);
+                (void)optics_gfx_surface_resize(surface, g.buffer_w, g.buffer_h);
                 continue;
             }
             if (r == OPTICS_GFX_ERROR_INVALID_STATE)
@@ -2969,7 +3138,7 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
             optics_gfx_surface_get_info(surface, &info);
 
             if (cfg->prepare)
-                cfg->prepare(frame, canvas, device, (float)pl.buffer_scale, cfg->user);
+                cfg->prepare(frame, canvas, device, pl.scale, cfg->user);
 
             /* Clear to the current theme's body background so empty areas
              * (e.g. short content in a tall window) don't show a hard-coded
@@ -2981,8 +3150,7 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
             optics_gfx_color *pass_clear = cfg->no_clear ? nullptr : &clear;
             bool drew = false;
             optics_window_ui_snapshot *snapshot = nullptr;
-            optics_gfx_display_list *host_list =
-                optics_window_record_host_canvas(cfg, (float)pl.buffer_scale);
+            optics_gfx_display_list *host_list = optics_window_record_host_canvas(cfg, pl.scale);
 
             /* Damage scope for this surface (ADR-0149). The set travels intact to
              * the pass and to the compositor: the canvas scissors each rectangle
@@ -2992,7 +3160,7 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
             optics_window_frame_damage dmg = {};
             const bool localize = !surface_forced && !has_host_content;
             if (localize) {
-                dmg = optics_window_frame_ui_damage(ui, (float)pl.buffer_scale, (int32_t)info.width,
+                dmg = optics_window_frame_ui_damage(ui, pl.scale, (int32_t)info.width,
                                                     (int32_t)info.height, /*force_full=*/false);
             } else {
                 dmg.full = true;
@@ -3045,25 +3213,17 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
              * subscription can never be stranded without its commit. */
             if (d.request_pulse)
                 wp_request_pulse(&pl);
-            /* Attach damage to the upcoming commit: exactly the regions the pass
-             * wrote, or the whole buffer when the frame was full-extent. */
-            if (dmg.full) {
-                wl_surface_damage_buffer(pl.surface, 0, 0, INT32_MAX, INT32_MAX);
-            } else {
-                for (uint32_t di = 0; di < dmg.count; di++) {
-                    wl_surface_damage_buffer(
-                        pl.surface, (int32_t)dmg.rects[di].x, (int32_t)dmg.rects[di].y,
-                        (int32_t)ceilf(dmg.rects[di].w), (int32_t)ceilf(dmg.rects[di].h));
-                }
-            }
-            r = optics_gfx_frame_present(frame);
+            /* Buffer, its surface geometry, and exactly the regions the pass
+             * wrote (or the whole buffer) land in one commit. */
+            const optics_window_surface_geometry frame_geometry = wp_current_geometry(&pl);
+            r = wp_present_frame(&pl, surface, frame, frame_geometry, &dmg);
             if (r == OPTICS_GFX_ERROR_SURFACE_LOST) {
                 /* No commit reached the compositor, so the grant armed above
                  * will never be answered: drop it or the loop would wait for
                  * a pulse forever. */
                 wp_cancel_pulse(&pl);
-                (void)optics_gfx_surface_resize(surface, (uint32_t)(pl.width * pl.buffer_scale),
-                                                (uint32_t)(pl.height * pl.buffer_scale));
+                (void)optics_gfx_surface_resize(surface, frame_geometry.buffer_w,
+                                                frame_geometry.buffer_h);
             } else if (r != OPTICS_GFX_OK) {
                 optics_window__ui_snapshot_release(ui, snapshot);
                 goto fail;
@@ -3077,8 +3237,8 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
             optics_window__ui_snapshot_release(ui, snapshot);
 
             if (++frame_no == 1)
-                fprintf(stderr, "first frame presented: %dx%d logical, %ux%u device (scale=%d)\n",
-                        pl.width, pl.height, info.width, info.height, pl.buffer_scale);
+                fprintf(stderr, "first frame presented: %dx%d logical, %ux%u device (scale=%.2f)\n",
+                        pl.width, pl.height, info.width, info.height, pl.scale);
         } else if (d.request_pulse && !pl.frame_cb_pending) {
             /* Render-less cycle that must nevertheless keep the display
              * cadence alive (zero-render skip / static host): arm the next
@@ -3087,8 +3247,12 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
              * screen — but it is what keeps the pulse train running, which is
              * precisely what "keep the cadence, skip the GPU" means. No
              * swapchain image is acquired and no pixels are touched. */
+            if (pl.has_surface_mutex)
+                pthread_mutex_lock(&pl.surface_mutex);
             wp_request_pulse(&pl);
-            wl_surface_commit(pl.surface);
+            wp_commit_without_buffer(&pl);
+            if (pl.has_surface_mutex)
+                pthread_mutex_unlock(&pl.surface_mutex);
         }
 
         /* Fully quiescent now: release the pulse subscription and let the
@@ -3131,6 +3295,10 @@ fail:
         sem_destroy(&pl.present_sem);
         optics_window_mailbox_destroy(&pl.mailbox);
         pl.has_presenter_thread = false;
+    }
+    if (pl.has_surface_mutex) {
+        pthread_mutex_destroy(&pl.surface_mutex);
+        pl.has_surface_mutex = false;
     }
 
     /* GPU side first: let in-flight work finish before tearing down objects.
@@ -3238,6 +3406,8 @@ fail:
         xdg_surface_destroy(pl.xdg_surface);
     if (pl.fractional_scale_obj)
         wp_fractional_scale_v1_destroy(pl.fractional_scale_obj);
+    if (pl.viewport)
+        wp_viewport_destroy(pl.viewport);
     /* Display pacing (ADR-0122): drop any grant we are still waiting on
      * before the surface goes away, and release the presentation-time proxy.
      * An unanswered wl_surface.frame is simply never answered. */
@@ -3275,6 +3445,8 @@ fail:
         zwp_text_input_manager_v3_destroy(pl.text_input_mgr);
     if (pl.fractional_scale_mgr)
         wp_fractional_scale_manager_v1_destroy(pl.fractional_scale_mgr);
+    if (pl.viewporter)
+        wp_viewporter_destroy(pl.viewporter);
     if (pl.deco_mgr)
         zxdg_decoration_manager_v1_destroy(pl.deco_mgr);
     if (pl.data_device_mgr)

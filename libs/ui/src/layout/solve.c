@@ -116,10 +116,10 @@ void optics_ui__arrange_node(optics_ui_node *n, optics_gfx_rect rect) {
         return;
 
     optics_gfx_rect inner = {
-        rect.x + n->pad,
-        rect.y + n->pad,
-        rect.w - 2.0f * n->pad,
-        rect.h - 2.0f * n->pad,
+        rect.x + n->pad.left,
+        rect.y + n->pad.top,
+        fmaxf(0.0f, rect.w - optics_ui__insets_h(n->pad)),
+        fmaxf(0.0f, rect.h - optics_ui__insets_v(n->pad)),
     };
     if (n->is_scroll) {
         inner.x -= n->scroll_x;
@@ -166,8 +166,8 @@ static void scroll_clamp_node(optics_ui_node *n) {
                 break;
             }
         }
-        float viewport_w = n->final_rect.w - 2.0f * n->pad;
-        float viewport_h = n->final_rect.h - 2.0f * n->pad;
+        float viewport_w = n->final_rect.w - optics_ui__insets_h(n->pad);
+        float viewport_h = n->final_rect.h - optics_ui__insets_v(n->pad);
         float content_w = viewport_w;
         float content_h = viewport_h;
         if (seed) {

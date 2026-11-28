@@ -21,7 +21,7 @@ static optics_ui_place_opts anchored(const char *id, optics_gfx_rect anchor, flo
     optics_ui_place_opts o = POPUP_AT_ZERO;
     o.box.id = id;
     o.rect = anchor;
-    o.layout.pad = pad;
+    o.layout.padding = optics_ui_insets_all(pad);
     o.layout.box.min_width = min_width;
     return o;
 }

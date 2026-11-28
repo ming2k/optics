@@ -11,7 +11,8 @@
 static optics_ui_response build(optics_ui *ui, const optics_ui_input *in, float pad,
                                 const char *label) {
     optics_ui_begin(ui, in);
-    optics_ui_row_begin(ui, &(optics_ui_layout_opts){.box = {.id = "panel"}, .pad = pad});
+    optics_ui_row_begin(
+        ui, &(optics_ui_layout_opts){.box = {.id = "panel"}, .padding = optics_ui_insets_all(pad)});
     optics_ui_response result = optics_ui_button(
         ui, &(optics_ui_button_opts){.label = label,
                                      .box = {.id = "action", .width = 80, .height = 30}});

@@ -161,6 +161,16 @@ typedef struct optics_window_opts {
  * thread-affine to optics_window_run and is a no-op outside an active app. */
 OPTICS_WINDOW_API void optics_window_request_animation_frame(void);
 
+/* Schedule a one-shot wake of the main event loop after at most `delay_ms`
+ * milliseconds (ADR-0178).
+ *
+ * Designed for demand-driven hosts that reach full quiescence (0% CPU) yet
+ * own periodic or debounced deadlines — such as a custom editor's caret blink
+ * flip or an idle autosave timer. Multiple calls within one frame keep the
+ * earliest deadline; `delay_ms == 0` is clamped to 1 ms so the loop never busy
+ * spins. Consumed once reached; thread-affine to optics_window_run. */
+OPTICS_WINDOW_API void optics_window_schedule_wake_ms(uint32_t delay_ms);
+
 /* Declare the current frame's recorded host canvas content static.
  *
  * Recorded host content is opaque to ui, so backends normally keep

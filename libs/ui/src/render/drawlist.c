@@ -68,6 +68,12 @@ static uint32_t hash_cmd(const optics_ui_draw_cmd *c) {
     h = h * 31 + hash_f32(c->corner_radii.bl);
     h = h * 31 + hash_f32(c->corner_curvature);
     h = h * 31 + hash_f32(c->width);
+    h = h * 31 + c->border_edges;
+    h = h * 31 + hash_f32(c->shadow.offset_x);
+    h = h * 31 + hash_f32(c->shadow.offset_y);
+    h = h * 31 + hash_f32(c->shadow.blur);
+    h = h * 31 + hash_f32(c->shadow.spread);
+    h = h * 31 + c->shadow.color;
     h = h * 31 + hash_f32(c->outline_width);
     h = h * 31 + hash_f32(c->text_size);
     h = h * 31 + hash_f32(c->text_weight);
@@ -81,11 +87,79 @@ static uint32_t hash_cmd(const optics_ui_draw_cmd *c) {
     /* The borrowed image pointer shapes the pixels too; without it an
      * image-only change left cmd_hash (and so subtree_changed) stale. */
     h = h * 31 + (uint32_t)(uintptr_t)c->image;
+    h = h * 31 + (uint32_t)c->text_overflow;
+    h = h * 31 + hash_f32(c->text_fit_inset);
+    h = h * 31 + (uint32_t)c->text_anchor_end;
+    /* DisplayList viewport: prefer caller-owned monotonic revision so identical
+     * revisions never spuriously dirty the node; fall back to pointer identity
+     * when revision is 0. Pointer identity is sound because the frame ledger
+     * (and any node cache) holds a reference, so the address cannot be reused
+     * by a different list while this frame's commands are alive. */
+    if (c->kind == OPTICS_UI_DRAW_DISPLAY_LIST) {
+        uint64_t key = c->display_list_revision != 0 ? c->display_list_revision
+                                                     : (uint64_t)(uintptr_t)c->display_list;
+        h = h * 31 + (uint32_t)key;
+        h = h * 31 + (uint32_t)(key >> 32);
+        h = h * 31 + (uint32_t)(c->display_list != nullptr);
+    }
     return h;
 }
 
+/* Grow an arena-backed vector to hold at least `need` elements. The first
+ * allocation of a frame is sized from the high-water `*cap` the previous frame
+ * left behind, so a steady-state frame performs exactly one arena allocation
+ * per vector and never touches the heap. Returns false on arena exhaustion
+ * (the caller flags overflow and drops the element). */
+static bool arena_vec_reserve(optics_ui *ui, void **items, uint32_t count, uint32_t *cap,
+                              size_t elem) {
+    if (*items && count < *cap)
+        return true;
+    uint32_t nc = *cap ? *cap : 8u;
+    if (*items && count >= nc)
+        nc = nc * 2u;
+    void *na = optics_gfx_arena_alloc(&ui->arena, (size_t)nc * elem);
+    if (!na)
+        return false;
+    if (*items && count)
+        memcpy(na, *items, (size_t)count * elem);
+    *items = na;
+    *cap = nc;
+    return true;
+}
+
+/* Retain a host object for the lifetime of this frame's commands. */
+static bool frame_ref_hold(optics_ui *ui, optics_ui_draw_kind kind, void *object) {
+    void *items = ui->frame_refs;
+    if (!arena_vec_reserve(ui, &items, ui->frame_ref_count, &ui->frame_ref_cap,
+                           sizeof *ui->frame_refs))
+        return false;
+    ui->frame_refs = items;
+    if (kind == OPTICS_UI_DRAW_IMAGE)
+        (void)optics_gfx_image_retain(object);
+    else
+        (void)optics_gfx_display_list_retain(object);
+    ui->frame_refs[ui->frame_ref_count++] = (optics_ui_frame_ref){.kind = kind, .object = object};
+    return true;
+}
+
+void optics_ui__frame_refs_release(optics_ui *ui) {
+    if (!ui)
+        return;
+    for (uint32_t i = 0; i < ui->frame_ref_count; i++) {
+        const optics_ui_frame_ref *ref = &ui->frame_refs[i];
+        if (ref->kind == OPTICS_UI_DRAW_IMAGE)
+            optics_gfx_image_release(ref->object);
+        else
+            optics_gfx_display_list_release(ref->object);
+    }
+    ui->frame_refs = nullptr;
+    ui->frame_ref_count = 0;
+    ui->text_fits = nullptr;
+    ui->text_fit_count = 0;
+}
+
 void optics_ui__drawlist_push(optics_ui *ui, optics_ui_node *n, optics_ui_draw_cmd cmd) {
-    if (!n)
+    if (!ui || !n)
         return;
 
     /* Sanitize geometry and numeric properties: a degenerate command (NaN from a
@@ -132,11 +206,32 @@ void optics_ui__drawlist_push(optics_ui *ui, optics_ui_node *n, optics_ui_draw_c
      * widget literal means "inherit"), so replay shapes with the same voice
      * the build-time measure used. */
     if (cmd.kind == OPTICS_UI_DRAW_TEXT && cmd.text_family == 0) {
-        cmd.text_family = ui ? ui->text_family : 0;
+        cmd.text_family = ui->text_family;
     }
+    if (cmd.kind == OPTICS_UI_DRAW_TEXT &&
+        (!isfinite(cmd.text_fit_inset) || cmd.text_fit_inset < 0.0f))
+        cmd.text_fit_inset = 0.0f;
 
     if (cmd.kind == OPTICS_UI_DRAW_TEXT && cmd.text)
         cmd.text = optics_ui__arena_strndup(ui, cmd.text, strlen(cmd.text));
+
+    /* Host objects are borrowed from the caller only for the duration of the
+     * push: the frame ledger takes its own reference, which keeps the object
+     * alive until the next optics_ui_begin — past optics_ui_end and the
+     * snapshot compile that reads it. Without that reference a caller that
+     * releases its list right after optics_ui_viewport (Rust's Drop at the end
+     * of the build closure) left the command pointing at freed memory. */
+    if (cmd.kind == OPTICS_UI_DRAW_IMAGE && cmd.image) {
+        if (!frame_ref_hold(ui, OPTICS_UI_DRAW_IMAGE, cmd.image)) {
+            optics_ui__set_overflow(ui);
+            return;
+        }
+    } else if (cmd.kind == OPTICS_UI_DRAW_DISPLAY_LIST && cmd.display_list) {
+        if (!frame_ref_hold(ui, OPTICS_UI_DRAW_DISPLAY_LIST, (void *)cmd.display_list)) {
+            optics_ui__set_overflow(ui);
+            return;
+        }
+    }
 
     if (!n->cmds || n->cmd_count == n->cmd_cap) {
         /* The frame reset cleared n->cmds while cmd_cap retained last
@@ -159,4 +254,18 @@ void optics_ui__drawlist_push(optics_ui *ui, optics_ui_node *n, optics_ui_draw_c
     }
     n->cmds[n->cmd_count++] = cmd;
     n->cmd_hash = n->cmd_hash * 31 + hash_cmd(&cmd);
+
+    if (cmd.kind == OPTICS_UI_DRAW_TEXT && cmd.text_overflow == OPTICS_UI_TEXT_OVERFLOW_ELLIPSIS &&
+        cmd.text && cmd.text[0]) {
+        void *items = ui->text_fits;
+        if (!arena_vec_reserve(ui, &items, ui->text_fit_count, &ui->text_fit_cap,
+                               sizeof *ui->text_fits)) {
+            /* Degrades to a clipped run; the frame is flagged as overflowed. */
+            optics_ui__set_overflow(ui);
+            return;
+        }
+        ui->text_fits = items;
+        ui->text_fits[ui->text_fit_count++] =
+            (optics_ui_text_fit){.node = n, .cmd = n->cmd_count - 1u};
+    }
 }

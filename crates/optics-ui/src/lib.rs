@@ -1,5 +1,6 @@
-//! Safe Rust bindings to **ui** — an immediate-mode UI façade over a
-//! retained-mode core, drawing through gfx's Vulkan canvas.
+//! Safe Rust bindings to **ui** — a retained scene graph with a declarative
+//! frame protocol and compositional [`optics_gfx::DisplayList`] viewports,
+//! publishing immutable snapshots to Vulkan/CPU canvases.
 //!
 //! Three ways in, lowest to highest level:
 //!
@@ -102,6 +103,7 @@ impl Drop for Snapshot {
 unsafe impl Send for Snapshot {}
 unsafe impl Sync for Snapshot {}
 
+pub mod builders;
 mod input;
 pub mod motion;
 pub mod patterns;
@@ -109,14 +111,17 @@ pub mod reactive;
 mod types;
 pub mod view;
 
-pub use input::{Input, MouseButton, key, mods};
+pub use builders::{
+    ButtonBuilder, LabelBuilder, ScrollBuilder, SelectableBuilder, TextEditBuilder, ViewportBuilder,
+};
+pub use input::{Input, KeyEvent, MouseButton, key, mods};
 pub use optics_gfx::CornerRadii;
 pub use patterns::{SegmentedControl, SegmentedItem};
 pub use types::{
-    Align, Band, ButtonVariant, CheckboxAppearance, Color, CursorHint, DndDropInfo, FontFamily,
-    Icon, LabelOpts, LayoutOpts, PlaceMode, PlaceOpts, Rect, Response, SkinFn, SliderOpts, Style,
-    StyleResolved, TextEditOpts, TextLine, TextMetrics, Theme, WidgetContent, WidgetKind,
-    WidgetRecord, WidgetState,
+    Align, Band, BorderEdges, ButtonVariant, CheckboxAppearance, Color, CursorHint, DndDropInfo,
+    FontFamily, Icon, Insets, LabelOpts, LayoutOpts, PlaceMode, PlaceOpts, Rect, Response,
+    SelectableOpts, Shadow, SkinFn, SliderOpts, Style, StyleResolved, TextEditOpts, TextLine,
+    TextMetrics, TextOverflow, Theme, WidgetContent, WidgetKind, WidgetRecord, WidgetState,
 };
 
 /// The retained UI context. Owns the persistent tree, layout, and draw list.
@@ -798,12 +803,96 @@ impl<'frame> Frame<'frame> {
         String::from_utf8(buf).ok()
     }
 
+    /// Current logical -> device pixel scale configured on this UI context.
+    #[inline]
+    pub fn scale(&self) -> f32 {
+        // SAFETY: ui is live inside a frame.
+        unsafe { sys::optics_ui_scale(self.ui) }
+    }
+
+    /// True while any transient overlay (popup menu, dropdown, modal) is open.
+    #[inline]
+    pub fn has_open_overlay(&self) -> bool {
+        // SAFETY: ui is live inside a frame.
+        unsafe { sys::optics_ui_has_open_overlay(self.ui) }
+    }
+
+    /// Fluent builder for a self-contained scrollable viewport container.
+    #[inline]
+    pub fn scroll_area<'a>(&'a mut self, id: &'a str) -> ScrollBuilder<'a, 'frame> {
+        ScrollBuilder::new(self, id)
+    }
+
+    /// Fluent builder for an embedded immutable [`optics_gfx::DisplayList`]
+    /// viewport (ADR-0181).
+    #[inline]
+    pub fn viewport<'a>(
+        &'a mut self,
+        id: &'a str,
+        list: Option<&'a optics_gfx::DisplayList>,
+        revision: u64,
+    ) -> ViewportBuilder<'a, 'frame> {
+        ViewportBuilder::new(self, id, list, revision)
+    }
+
+    /// Fluent builder for a self-contained text label (zero push/pop boilerplate).
+    #[inline]
+    pub fn text<'a>(&'a mut self, text: &'a str) -> LabelBuilder<'a, 'frame> {
+        LabelBuilder::new(self, text)
+    }
+
+    /// Fluent builder for a self-contained action button.
+    #[inline]
+    pub fn action<'a>(&'a mut self, label: &'a str) -> ButtonBuilder<'a, 'frame> {
+        ButtonBuilder::new_label(self, label)
+    }
+
+    /// Fluent builder for an icon-only action button with stable id.
+    #[inline]
+    pub fn icon_action<'a>(
+        &'a mut self,
+        id: &'a str,
+        icon: impl Into<sys::optics_ui_icon_id>,
+    ) -> ButtonBuilder<'a, 'frame> {
+        ButtonBuilder::new_icon(self, id, icon.into())
+    }
+
+    /// Fluent builder for a self-contained selectable list item.
+    #[inline]
+    pub fn item<'a>(&'a mut self, label: &'a str) -> SelectableBuilder<'a, 'frame> {
+        SelectableBuilder::new(self, label)
+    }
+
+    /// Fluent builder for a self-contained single-line or multi-line text field.
+    #[inline]
+    pub fn field<'a>(
+        &'a mut self,
+        id: &'a str,
+        buf: &'a mut TextBuf,
+    ) -> TextEditBuilder<'a, 'frame> {
+        TextEditBuilder::new(self, id, buf)
+    }
+
     /// Report the caret rect of an app-owned editing surface so the
     /// platform IME can position its candidate window at the caret.
     /// UI-space logical pixels.
     pub fn set_caret_rect(&mut self, rect: Rect) {
         // SAFETY: ui is live inside a frame; rect is a value type.
         unsafe { sys::optics_ui_set_caret_rect(self.ui, rect.to_raw()) };
+    }
+
+    /// Report the surrounding-text context of an app-owned editing surface
+    /// (ADR-0178) so the platform IME activates (e.g. Wayland `text-input-v3`)
+    /// and receives surrounding text + cursor offset.
+    pub fn set_text_context(&mut self, text: &str, cursor_byte: u32, multiline: bool) {
+        let opts = sys::optics_ui_text_context_opts {
+            utf8: text.as_ptr() as *const std::os::raw::c_char,
+            len: text.len().min(u32::MAX as usize) as u32,
+            cursor: cursor_byte,
+            multiline,
+        };
+        // SAFETY: ui is live inside a frame; C copies text into the frame arena.
+        unsafe { sys::optics_ui_set_text_context(self.ui, &opts) };
     }
 
     // ---- containers -------------------------------------------------------
@@ -1034,6 +1123,28 @@ impl<'frame> Frame<'frame> {
         unsafe { sys::optics_ui_button(self.ui, &opts).clicked }
     }
 
+    /// Draw an icon-only button with an explicit variant and optional hover tooltip.
+    pub fn icon_button_with(
+        &mut self,
+        id: impl Into<sys::optics_ui_icon_id>,
+        active: bool,
+        variant: ButtonVariant,
+        tooltip: Option<&str>,
+    ) -> bool {
+        let c_tip = tooltip.map(cstr);
+        let opts = sys::optics_ui_button_opts {
+            box_: sys::optics_ui_box {
+                tooltip: c_tip.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()),
+                ..Default::default()
+            },
+            icon: id.into(),
+            variant: variant.raw(),
+            active,
+            ..Default::default()
+        };
+        unsafe { sys::optics_ui_button(self.ui, &opts).clicked }
+    }
+
     pub fn button(&mut self, label: &str) -> bool {
         self.button_with_variant(label, ButtonVariant::Default)
     }
@@ -1139,8 +1250,10 @@ impl<'frame> Frame<'frame> {
             layout: LayoutOpts {
                 bg: theme.bg(),
                 border: theme.border(),
-                border_width: theme.border_width(),
-                pad: 4.0,
+                border_width: theme.border_width().max(1.0),
+                corner_radii: CornerRadii::uniform(6.0),
+                shadow: Shadow::new(0.0, 6.0, 14.0, 0.0, Color::rgba(0, 0, 0, 0x36)),
+                padding: Insets::all(4.0),
                 gap: 2.0,
                 ..Default::default()
             },
@@ -1257,6 +1370,7 @@ impl<'frame> Frame<'frame> {
             },
             wrap: opts.wrap,
             align: opts.align.raw(),
+            overflow: opts.overflow.raw(),
         };
         unsafe {
             sys::optics_ui_label(self.ui, &raw);
@@ -1289,6 +1403,33 @@ impl<'frame> Frame<'frame> {
             ..Default::default()
         };
         unsafe { sys::optics_ui_selectable(self.ui, &opts).clicked }
+    }
+
+    /// Build a selectable row with full orthogonal options (icon, cursor, ellipsis).
+    pub fn selectable_with(
+        &mut self,
+        label: &str,
+        selected: bool,
+        opts: &SelectableOpts,
+    ) -> Response {
+        let c = cstr(label);
+        let raw = sys::optics_ui_selectable_opts {
+            label: c.as_ptr(),
+            selected,
+            icon: opts
+                .icon
+                .unwrap_or(sys::optics_ui_icon_id::OPTICS_UI_ICON_NONE),
+            icon_size: if opts.icon_size.is_finite() && opts.icon_size > 0.0 {
+                opts.icon_size
+            } else {
+                0.0
+            },
+            pointer_cursor: opts.pointer_cursor,
+            overflow: opts.overflow.raw(),
+            ..Default::default()
+        };
+        let r = unsafe { sys::optics_ui_selectable(self.ui, &raw) };
+        Response::from_raw(r)
     }
 
     pub fn selectable_with_icon(
@@ -1535,6 +1676,10 @@ impl TextBuf {
         self.bytes.len()
     }
 
+    pub(crate) fn raw_parts_mut(&mut self) -> (*mut c_char, usize) {
+        (self.as_mut_ptr(), self.cap())
+    }
+
     /// Replace the buffer contents with `text`, preserving the capacity.
     /// Truncated to `capacity - 1` bytes (room for the NUL terminator). Use to
     /// reset a persistent buffer the host owns alongside a textfield — ui
@@ -1770,9 +1915,26 @@ pub unsafe fn skin_border(
     unsafe { sys::optics_ui_skin_border(ui, &opts) };
 }
 
-/// Push text from inside a skin. A negative `rel.w`/`rel.h` centres the
-/// run in the resolved node rect at render time. Same contract as
-/// [`skin_rect`].
+/// Text emitted by a skin through [`skin_text`]. Mirrors
+/// `optics_ui_skin_text_opts`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SkinTextOpts<'a> {
+    /// Node-local placement. A negative `w`/`h` centres the run in the
+    /// resolved node rect at render time.
+    pub rel: Rect,
+    pub color: Color,
+    pub text: &'a str,
+    pub size_px: f32,
+    /// `0.0` = theme default weight.
+    pub weight: f32,
+    /// [`TextOverflow::Ellipsis`] fits the run after layout to the solved
+    /// node width minus [`SkinTextOpts::fit_inset`] (ADR-0180).
+    pub overflow: TextOverflow,
+    /// Horizontal node-box space the run may not occupy (padding, icon column).
+    pub fit_inset: f32,
+}
+
+/// Push text from inside a skin. Same contract as [`skin_rect`].
 ///
 /// # Safety
 /// `ui` and `node` must be the values the skin was called with, during
@@ -1780,20 +1942,19 @@ pub unsafe fn skin_border(
 pub unsafe fn skin_text(
     ui: *mut sys::optics_ui,
     node: *mut sys::optics_ui_node,
-    rel: Rect,
-    color: Color,
-    text: &str,
-    size_px: f32,
-    weight: f32,
+    opts: &SkinTextOpts<'_>,
 ) {
-    let c = cstr(text);
+    let c = cstr(opts.text);
+    let finite = |v: f32| if v.is_finite() && v > 0.0 { v } else { 0.0 };
     let opts = sys::optics_ui_skin_text_opts {
         node,
-        rel: rel.to_raw(),
-        color: color.raw(),
+        rel: opts.rel.to_raw(),
+        color: opts.color.raw(),
         utf8: c.as_ptr(),
-        size_px,
-        weight,
+        size_px: opts.size_px,
+        weight: opts.weight,
+        overflow: opts.overflow.raw(),
+        fit_inset: finite(opts.fit_inset),
     };
     // SAFETY: forwarded contract from the caller; c outlives the call.
     unsafe { sys::optics_ui_skin_text(ui, &opts) };
@@ -1904,10 +2065,18 @@ impl<'a, 'frame> FlexBuilder<'a, 'frame> {
         self
     }
 
-    /// Set uniform padding in logical px.
+    /// Set padding in logical px. Accepts `f32` (uniform), `(f32, f32)` `(h, v)`,
+    /// `[f32; 4]` `[t, r, b, l]`, or [`Insets`].
     #[inline]
-    pub fn pad(mut self, px: f32) -> Self {
-        self.opts.pad = px;
+    pub fn padding(mut self, insets: impl Into<Insets>) -> Self {
+        self.opts.padding = insets.into();
+        self
+    }
+
+    /// Set horizontal and vertical padding in logical px.
+    #[inline]
+    pub fn padding_xy(mut self, h: f32, v: f32) -> Self {
+        self.opts.padding = Insets::xy(h, v);
         self
     }
 
@@ -1965,6 +2134,20 @@ impl<'a, 'frame> FlexBuilder<'a, 'frame> {
     #[inline]
     pub fn border_width(mut self, w: f32) -> Self {
         self.opts.border_width = w;
+        self
+    }
+
+    /// Restrict border stroke to specific container edges.
+    #[inline]
+    pub fn border_edges(mut self, edges: BorderEdges) -> Self {
+        self.opts.border_edges = edges;
+        self
+    }
+
+    /// Set optional soft elevation drop shadow under the container background.
+    #[inline]
+    pub fn shadow(mut self, shadow: Shadow) -> Self {
+        self.opts.shadow = shadow;
         self
     }
 
@@ -2103,8 +2286,14 @@ impl<'a, 'frame> StackBuilder<'a, 'frame> {
     }
 
     #[inline]
-    pub fn pad(mut self, p: f32) -> Self {
-        self.opts.pad = p;
+    pub fn padding(mut self, insets: impl Into<Insets>) -> Self {
+        self.opts.padding = insets.into();
+        self
+    }
+
+    #[inline]
+    pub fn padding_xy(mut self, h: f32, v: f32) -> Self {
+        self.opts.padding = Insets::xy(h, v);
         self
     }
 
@@ -2207,10 +2396,17 @@ impl<'a, 'frame> GridBuilder<'a, 'frame> {
         self
     }
 
-    /// Set uniform container padding in logical px.
+    /// Set container padding in logical px. Accepts `f32`, `(f32, f32)`, `[f32; 4]`, or [`Insets`].
     #[inline]
-    pub fn pad(mut self, px: f32) -> Self {
-        self.opts.pad = Self::finite_pos(px);
+    pub fn padding(mut self, insets: impl Into<Insets>) -> Self {
+        self.opts.padding = insets.into().to_raw();
+        self
+    }
+
+    /// Set horizontal and vertical container padding in logical px.
+    #[inline]
+    pub fn padding_xy(mut self, h: f32, v: f32) -> Self {
+        self.opts.padding = Insets::xy(h, v).to_raw();
         self
     }
 
@@ -2311,6 +2507,20 @@ impl<'a, 'frame> GridBuilder<'a, 'frame> {
     #[inline]
     pub fn border_width(mut self, width: f32) -> Self {
         self.opts.border_width = Self::finite_pos(width);
+        self
+    }
+
+    /// Restrict border stroke to specific edges.
+    #[inline]
+    pub fn border_edges(mut self, edges: BorderEdges) -> Self {
+        self.opts.border_edges = edges.0;
+        self
+    }
+
+    /// Set optional soft elevation drop shadow under the grid background.
+    #[inline]
+    pub fn shadow(mut self, shadow: Shadow) -> Self {
+        self.opts.shadow = shadow.to_raw();
         self
     }
 

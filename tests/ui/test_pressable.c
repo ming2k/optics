@@ -14,7 +14,7 @@ static optics_ui_response build_pressable(optics_ui *ui) {
                 .layout =
                     {
                         .gap = 8.0f,
-                        .pad = 8.0f,
+                        .padding = optics_ui_insets_all(8.0f),
                         .cross = OPTICS_UI_CENTER,
                         .corner_radii = optics_gfx_corner_radii_uniform(12.0f),
                     },

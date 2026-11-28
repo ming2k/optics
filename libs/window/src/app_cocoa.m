@@ -160,6 +160,7 @@ static int64_t cocoa_query_refresh_ns(NSWindow *window);
     bool running;
     bool resized;                   /* size or scale changed -> resize swap  */
     bool animation_frame_requested; /* host asked for active-rate follow-up */
+    int64_t wake_deadline_ns;       /* earliest host-scheduled wake deadline; 0 = none */
     bool record_static;             /* host declared this frame's canvas static */
     bool frame_skip_render;         /* host asked to skip rendering but keep the active cadence */
     int64_t refresh_ns;             /* learned display period; 0 = unknown   */
@@ -216,6 +217,15 @@ void optics_window_request_animation_frame_cocoa(void) {
     OpticsWindowPlatform *pl = g_active_pl;
     if (pl)
         pl->animation_frame_requested = true;
+}
+
+static long long now_ns(void); /* monotonic clock, defined with the frame loop */
+
+void optics_window_schedule_wake_ms_cocoa(uint32_t delay_ms) {
+    OpticsWindowPlatform *pl = g_active_pl;
+    if (!pl)
+        return;
+    pl->wake_deadline_ns = optics_window_wake_merge(pl->wake_deadline_ns, now_ns(), delay_ms);
 }
 
 void optics_window_record_mark_static_cocoa(void) {
@@ -1878,14 +1888,17 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
                 /* Wait until the next frame deadline, or wake immediately on incoming
                  * events. The poll budget is governed by optics_window_pacer (ADR-0122) and is
                  * `>= 1 ns` whenever active, preventing busy polling. */
+                /* -1 = wait indefinitely (quiesced), 0 = overdue, else ns. */
+                const int64_t base_wait_ns = quiesced ? -1 : (wait_ns <= 0 ? 0 : wait_ns);
+                const int64_t until_ns =
+                    optics_window_wake_clamp(pl->wake_deadline_ns, now_ns(), base_wait_ns);
                 NSDate *until;
-                if (quiesced) {
+                if (until_ns < 0)
                     until = [NSDate distantFuture];
-                } else if (wait_ns <= 0) {
+                else if (until_ns == 0)
                     until = nil; /* overdue: poll without blocking */
-                } else {
-                    until = [NSDate dateWithTimeIntervalSinceNow:(double)wait_ns * 1e-9];
-                }
+                else
+                    until = [NSDate dateWithTimeIntervalSinceNow:(double)until_ns * 1e-9];
 
                 NSEvent *event = [NSApp nextEventMatchingMask:NSEventMaskAny
                                                     untilDate:until
@@ -1916,11 +1929,13 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
                 [NSApp updateWindows];
 
                 long long now = now_ns();
+                const bool host_wake_due =
+                    optics_window_wake_take_due(&pl->wake_deadline_ns, now);
                 bool input_active = acc_has_user_input(pl, &prev_cx, &prev_cy);
 
                 /* Quiescent fast-path: when completely idle with no pending events or
                  * input, evaluate idle pacer tick and sleep until external event. */
-                if (quiesced && !input_active && !woke_on_event) {
+                if (quiesced && !input_active && !woke_on_event && !host_wake_due) {
                     optics_window_pace_inputs idle_in = {
                         .now_ns = now,
                         .refresh_ns = pl->refresh_ns,
@@ -2029,10 +2044,15 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
                                 /* Resolve the frame's damage set on the UI
                                  * thread: the presentation thread must not
                                  * re-query ui, and the set has to travel with
-                                 * the snapshot it describes. */
-                                pkt->damage_count = optics_window__ui_damage_rects(
-                                    ui, pkt->damage, OPTICS_WINDOW_DAMAGE_RECTS_CAPACITY);
-                                pkt->force_paint = surface_forced;
+                                 * the snapshot it describes. Hosts with opaque
+                                 * canvas content cannot be localised by ui's
+                                 * damage set alone. */
+                                pkt->force_paint = surface_forced || has_host_content;
+                                pkt->damage_count =
+                                    pkt->force_paint
+                                        ? 0
+                                        : optics_window__ui_damage_rects(
+                                              ui, pkt->damage, OPTICS_WINDOW_DAMAGE_RECTS_CAPACITY);
                                 pkt->clear_color = pl->ui_frame.clear_color;
                                 pkt->has_clear = !cfg->no_clear;
                                 pkt->scale = pl->scale;

@@ -17,6 +17,9 @@ tests = ['test_id', 'test_store', 'test_layout', 'test_input',
          'test_store_spike', 'test_abi_guards', 'test_skin_userdata', 'test_user_widget_kind',
          'test_icon_info', 'test_dnd', 'test_tab_strip',
          'test_datagrid', 'test_tree_view', 'test_menu',
+         # ADR-0180/0181 command stream: post-layout ellipsis, shadows,
+         # selective borders, viewport display-list retention.
+         'test_compositional_cmds',
          # The zero-allocation frame walk, enforced by allocator interposition.
          'test_zero_alloc']
 

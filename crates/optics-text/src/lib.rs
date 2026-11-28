@@ -2,7 +2,7 @@
 
 #![deny(rust_2018_idioms)]
 
-use optics_gfx::{Arena, CanvasCommands, Device};
+use optics_gfx::{Arena, CanvasCommands, Device, Encoder};
 
 pub use optics_gfx as gfx;
 pub use optics_gfx::Error;
@@ -160,6 +160,45 @@ impl Text {
             outline_width: 0.0,
         };
         unsafe { optics_text_sys::optics_text_draw(self.raw, &opts) };
+    }
+
+    /// Record shaped glyph runs for `text` at `(x, y)` (logical pixels) into an
+    /// [`Encoder`] display list without requiring a live GPU canvas pass.
+    pub fn record(
+        &self,
+        encoder: &mut Encoder,
+        x: f32,
+        y: f32,
+        text: &str,
+        style: &Style,
+    ) -> Result<(), Error> {
+        self.record_outlined(encoder, x, y, text, style, 0, 0.0)
+    }
+
+    /// Record shaped glyph runs with an optional contour outline (`outline_width > 0.0`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_outlined(
+        &self,
+        encoder: &mut Encoder,
+        x: f32,
+        y: f32,
+        text: &str,
+        style: &Style,
+        outline_color: u32,
+        outline_width: f32,
+    ) -> Result<(), Error> {
+        let opts = optics_text_sys::optics_text_record_opts {
+            encoder: encoder.as_raw().cast(),
+            x,
+            y,
+            utf8: text.as_ptr() as *const std::os::raw::c_char,
+            len: text.len(),
+            style: style.to_sys(),
+            outline_color,
+            outline_width,
+        };
+        // SAFETY: self.raw and encoder.as_raw() are live; text outlives the call.
+        check(unsafe { optics_text_sys::optics_text_record(self.raw, &opts) })
     }
 
     pub fn x_for_byte(&self, text: &str, byte: usize, style: &Style) -> f32 {

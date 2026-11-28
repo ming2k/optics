@@ -64,8 +64,9 @@ static void test_flex_distributes_slack(void) {
     optics_ui_input in = {.display_size = {200, 100}, .dt_seconds = 0.016f};
 
     optics_ui_begin(ui, &in);
-    optics_ui_row_begin(ui,
-                        &(optics_ui_layout_opts){.gap = 0, .pad = 0, .cross = OPTICS_UI_STRETCH});
+    optics_ui_row_begin(ui, &(optics_ui_layout_opts){.gap = 0,
+                                                     .padding = optics_ui_insets_all(0),
+                                                     .cross = OPTICS_UI_STRETCH});
     optics_ui_flex(ui, 1.0f);
     (void)optics_ui_button(ui, &(optics_ui_button_opts){.label = "A"});
     optics_ui_flex(ui, 1.0f);
@@ -96,8 +97,9 @@ static void test_flex_child_shrinks_between_fixed_siblings(void) {
     optics_ui_input in = {.display_size = {200, 100}, .dt_seconds = 0.016f};
 
     optics_ui_begin(ui, &in);
-    optics_ui_row_begin(ui,
-                        &(optics_ui_layout_opts){.gap = 5, .pad = 0, .cross = OPTICS_UI_STRETCH});
+    optics_ui_row_begin(ui, &(optics_ui_layout_opts){.gap = 5,
+                                                     .padding = optics_ui_insets_all(0),
+                                                     .cross = OPTICS_UI_STRETCH});
     optics_ui_size(ui, 40.0f, 0.0f);
     (void)optics_ui_button(ui, &(optics_ui_button_opts){.label = "sidebar"});
     optics_ui_flex(ui, 1.0f);
@@ -191,14 +193,17 @@ static void test_container_width_constraints_bound_intrinsic_size(void) {
 
     optics_ui_begin(ui, &in);
     optics_ui_row_begin(ui, &(optics_ui_layout_opts){.gap = 5.0f, .cross = OPTICS_UI_STRETCH});
-    optics_ui_column_begin(ui, &(optics_ui_layout_opts){.box = {.min_width = 90.0f}, .pad = pad});
+    optics_ui_column_begin(ui, &(optics_ui_layout_opts){.box = {.min_width = 90.0f},
+                                                        .padding = optics_ui_insets_all(pad)});
     (void)optics_ui_button(ui, &(optics_ui_button_opts){.label = "A"});
     optics_ui_close(ui);
     optics_ui_column_begin(
-        ui, &(optics_ui_layout_opts){.box = {.min_width = 20.0f, .max_width = 240.0f}, .pad = pad});
+        ui, &(optics_ui_layout_opts){.box = {.min_width = 20.0f, .max_width = 240.0f},
+                                     .padding = optics_ui_insets_all(pad)});
     (void)optics_ui_button(ui, &(optics_ui_button_opts){.label = "natural"});
     optics_ui_close(ui);
-    optics_ui_column_begin(ui, &(optics_ui_layout_opts){.box = {.max_width = 100.0f}, .pad = pad});
+    optics_ui_column_begin(ui, &(optics_ui_layout_opts){.box = {.max_width = 100.0f},
+                                                        .padding = optics_ui_insets_all(pad)});
     (void)optics_ui_button(
         ui,
         &(optics_ui_button_opts){.label = "content that is intentionally much wider than the cap"});
@@ -532,7 +537,7 @@ static void test_flow_wrap_layout(void) {
                                  .box = {.id = "wrap_box", .width = 200.0f},
                                  .gap = 10.0f,
                                  .row_gap = 12.0f,
-                                 .pad = 0.0f,
+                                 .padding = optics_ui_insets_all(0.0f),
                              });
     optics_ui_button(ui, &(optics_ui_button_opts){
                              .box = {.id = "b0", .width = 80.0f, .height = 30.0f}, .label = "0"});
@@ -581,7 +586,7 @@ static void test_stack_layering_layout(void) {
     optics_ui_begin(ui, &in);
     optics_ui_stack_begin(ui, &(optics_ui_layout_opts){
                                   .box = {.id = "stack_box", .width = 100.0f, .height = 100.0f},
-                                  .pad = 0.0f,
+                                  .padding = optics_ui_insets_all(0.0f),
                               });
     optics_ui_button(
         ui, &(optics_ui_button_opts){.box = {.id = "base", .width = 100.0f, .height = 100.0f},
@@ -615,6 +620,160 @@ static void test_stack_layering_layout(void) {
     optics_ui_release(ui);
 }
 
+static void test_asymmetric_insets_and_edges(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    optics_ui_input in = {.display_size = {400, 300}, .dt_seconds = 0.016f};
+
+    optics_ui_begin(ui, &in);
+    optics_ui_column_begin(ui, &(optics_ui_layout_opts){
+                                   .box = {.id = "card", .width = 200.0f, .height = 100.0f},
+                                   .padding = optics_ui_insets_trbl(10.0f, 20.0f, 30.0f, 40.0f),
+                                   .cross = OPTICS_UI_STRETCH,
+                                   .bg = optics_gfx_color_rgba(30, 30, 36, 255),
+                                   .border = optics_gfx_color_rgba(80, 80, 90, 255),
+                                   .border_width = 1.0f,
+                                   .border_edges = OPTICS_UI_EDGE_RIGHT | OPTICS_UI_EDGE_BOTTOM,
+                                   .shadow = {.offset_y = 4.0f,
+                                              .blur = 10.0f,
+                                              .color = optics_gfx_color_rgba(0, 0, 0, 64)},
+                               });
+    optics_ui_button(
+        ui, &(optics_ui_button_opts){.box = {.id = "child", .height = 24.0f}, .label = "OK"});
+    optics_ui_column_end(ui);
+    optics_ui_test_end(ui);
+
+    optics_ui_node *root = optics_ui_root(ui);
+    optics_ui_node *card = optics_ui_node_first_child(root);
+    OT_REQUIRE(card != nullptr);
+    optics_ui_node *child = optics_ui_node_first_child(card);
+    OT_REQUIRE(child != nullptr);
+
+    optics_gfx_rect rc = optics_ui_node_bounds(child);
+    OT_EXPECT_NEAR(rc.x, 40.0f, 0.5f);
+    OT_EXPECT_NEAR(rc.y, 10.0f, 0.5f);
+    OT_EXPECT_NEAR(rc.w, 140.0f, 0.5f); /* 200 - left(40) - right(20) */
+    OT_EXPECT_NEAR(rc.h, 24.0f, 0.5f);
+
+    /* Ensure snapshot creation succeeds with shadow + selective border edges. */
+    optics_ui_scene_snapshot *snap = nullptr;
+    OT_EXPECT(optics_ui_snapshot_create(ui, &snap) == OPTICS_GFX_OK);
+    OT_REQUIRE(snap != nullptr);
+    optics_ui_snapshot_release(snap);
+
+    optics_ui_release(ui);
+}
+
+static void test_text_overflow_ellipsis(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    optics_ui_input in = {.display_size = {400, 300}, .dt_seconds = 0.016f};
+
+    const char *long_title = "This is a very long document title that must truncate cleanly";
+    optics_ui_begin(ui, &in);
+    optics_ui_label(ui, &(optics_ui_label_opts){
+                            .box = {.id = "ell_lbl", .width = 80.0f},
+                            .text = long_title,
+                            .overflow = OPTICS_UI_TEXT_OVERFLOW_ELLIPSIS,
+                        });
+    optics_ui_selectable(ui, &(optics_ui_selectable_opts){
+                                 .box = {.id = "ell_sel", .width = 80.0f, .height = 28.0f},
+                                 .label = long_title,
+                                 .overflow = OPTICS_UI_TEXT_OVERFLOW_ELLIPSIS,
+                             });
+    optics_ui_test_end(ui);
+
+    optics_ui_scene_snapshot *snap = nullptr;
+    OT_EXPECT(optics_ui_snapshot_create(ui, &snap) == OPTICS_GFX_OK);
+    OT_REQUIRE(snap != nullptr);
+    optics_ui_snapshot_release(snap);
+
+    optics_ui_release(ui);
+}
+
+static void test_viewport_layout_and_localized_damage(void) {
+    optics_ui *ui = nullptr;
+    OT_REQUIRE(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+
+    optics_gfx_encoder *enc = nullptr;
+    optics_gfx_display_list *dl = nullptr;
+    OT_REQUIRE(optics_gfx_encoder_create(&(optics_gfx_encoder_desc){}, &enc) == OPTICS_GFX_OK);
+    optics_gfx_geometry g = optics_gfx_geom_rect((optics_gfx_rect){0, 0, 120, 40});
+    optics_gfx_brush b = optics_gfx_brush_solid(optics_gfx_color_rgba_premul(80, 140, 240, 255));
+    optics_gfx_encoder_draw_geometry(
+        enc, &(optics_gfx_encoder_draw_geometry_opts){.geom = &g, .brush = &b});
+    OT_REQUIRE(optics_gfx_encoder_finish(enc, &dl) == OPTICS_GFX_OK);
+    optics_gfx_encoder_destroy(enc);
+
+    optics_ui_input in = {.display_size = {800, 600}, .dt_seconds = 0.016f};
+
+    /* Frame 1: sidebar (200px) + flex viewport (600px). */
+    optics_ui_begin(ui, &in);
+    optics_ui_row_begin(
+        ui, &(optics_ui_layout_opts){.box = {.flex = 1.0f}, .cross = OPTICS_UI_STRETCH});
+    optics_ui_column_begin(ui, &(optics_ui_layout_opts){.box = {.id = "sb", .width = 200.0f}});
+    optics_ui_label(ui, &(optics_ui_label_opts){.text = "Sidebar"});
+    optics_ui_column_end(ui);
+    optics_ui_viewport(ui, &(optics_ui_viewport_opts){.box = {.id = "vp", .flex = 1.0f},
+                                                      .list = dl,
+                                                      .revision = 1,
+                                                      .cursor = OPTICS_UI_CURSOR_TEXT,
+                                                      .focusable = true});
+    optics_ui_row_end(ui);
+    optics_ui_end(ui);
+    optics_ui_scene_snapshot *s1 = nullptr;
+    OT_REQUIRE(optics_ui_snapshot_create(ui, &s1) == OPTICS_GFX_OK);
+    OT_REQUIRE(optics_ui_snapshot_activate(ui, s1) == OPTICS_GFX_OK);
+    optics_ui_snapshot_release(s1);
+
+    /* Frame 2: same revision -> zero damage, cursor hint over viewport is TEXT. */
+    optics_ui_input hover = in;
+    hover.cursor = (optics_gfx_point){400.0f, 300.0f};
+    optics_ui_begin(ui, &hover);
+    optics_ui_row_begin(
+        ui, &(optics_ui_layout_opts){.box = {.flex = 1.0f}, .cross = OPTICS_UI_STRETCH});
+    optics_ui_column_begin(ui, &(optics_ui_layout_opts){.box = {.id = "sb", .width = 200.0f}});
+    optics_ui_label(ui, &(optics_ui_label_opts){.text = "Sidebar"});
+    optics_ui_column_end(ui);
+    optics_ui_response r2 =
+        optics_ui_viewport(ui, &(optics_ui_viewport_opts){.box = {.id = "vp", .flex = 1.0f},
+                                                          .list = dl,
+                                                          .revision = 1,
+                                                          .cursor = OPTICS_UI_CURSOR_TEXT,
+                                                          .focusable = true});
+    optics_ui_row_end(ui);
+    optics_ui_end(ui);
+    OT_EXPECT(r2.hovered);
+    OT_EXPECT_NEAR(r2.rect.x, 200.0f, 1.0f);
+    OT_EXPECT_NEAR(r2.rect.w, 600.0f, 1.0f);
+    OT_EXPECT(optics_ui_get_cursor_hint(ui) == OPTICS_UI_CURSOR_TEXT);
+    OT_EXPECT(!optics_ui_frame_needs_repaint(ui));
+
+    /* Frame 3: bump revision -> damage is localized strictly to the viewport rect. */
+    optics_ui_begin(ui, &in);
+    optics_ui_row_begin(
+        ui, &(optics_ui_layout_opts){.box = {.flex = 1.0f}, .cross = OPTICS_UI_STRETCH});
+    optics_ui_column_begin(ui, &(optics_ui_layout_opts){.box = {.id = "sb", .width = 200.0f}});
+    optics_ui_label(ui, &(optics_ui_label_opts){.text = "Sidebar"});
+    optics_ui_column_end(ui);
+    optics_ui_viewport(ui, &(optics_ui_viewport_opts){.box = {.id = "vp", .flex = 1.0f},
+                                                      .list = dl,
+                                                      .revision = 2,
+                                                      .cursor = OPTICS_UI_CURSOR_TEXT,
+                                                      .focusable = true});
+    optics_ui_row_end(ui);
+    optics_ui_end(ui);
+    OT_EXPECT(optics_ui_frame_needs_repaint(ui));
+    optics_gfx_rect dmg[8];
+    uint32_t nd = optics_ui_damage_rects(ui, &(optics_ui_damage_opts){.rects = dmg, .capacity = 8});
+    OT_REQUIRE(nd == 1);
+    OT_EXPECT_NEAR(dmg[0].x, 200.0f, 1.0f);
+    OT_EXPECT_NEAR(dmg[0].w, 600.0f, 1.0f);
+
+    optics_gfx_display_list_release(dl);
+    optics_ui_release(ui);
+}
+
 int main(void) {
     test_row_packs_children();
     test_flex_distributes_slack();
@@ -633,5 +792,8 @@ int main(void) {
     test_grid_positional_hints();
     test_flow_wrap_layout();
     test_stack_layering_layout();
+    test_asymmetric_insets_and_edges();
+    test_text_overflow_ellipsis();
+    test_viewport_layout_and_localized_damage();
     return OT_REPORT();
 }

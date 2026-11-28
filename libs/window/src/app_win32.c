@@ -167,6 +167,7 @@ typedef struct w32_platform {
     bool minimized;                  /* SIZE_MINIMIZED: no valid render target    */
     bool force_paint;                /* WM_PAINT asked for a real frame      */
     bool animation_frame_requested;  /* host asked for active-rate follow-up */
+    int64_t wake_deadline_ns;        /* earliest host-scheduled wake deadline; 0 = none */
     bool record_static;              /* host declared this frame's canvas static */
     bool frame_skip_render;          /* host asked to skip rendering but keep the active cadence */
     int64_t refresh_ns;              /* learned display period; 0 = unknown   */
@@ -225,6 +226,15 @@ void optics_window_request_animation_frame_win32(void) {
     w32_platform *pl = g_active_pl;
     if (pl)
         pl->animation_frame_requested = true;
+}
+
+static long long now_ns(void); /* monotonic clock, defined with the frame loop */
+
+void optics_window_schedule_wake_ms_win32(uint32_t delay_ms) {
+    w32_platform *pl = g_active_pl;
+    if (!pl)
+        return;
+    pl->wake_deadline_ns = optics_window_wake_merge(pl->wake_deadline_ns, now_ns(), delay_ms);
 }
 
 void optics_window_record_mark_static_win32(void) {
@@ -2243,14 +2253,21 @@ int optics_window_run_win32(const optics_window_opts *cfg) {
                 ms = POLL_CAP_MS;
             timeout_ms = (DWORD)ms;
         }
+        if (pl.wake_deadline_ns > 0) {
+            const int64_t wait_ns = timeout_ms == INFINITE ? -1 : (int64_t)timeout_ms * 1000000LL;
+            const int64_t clamped_ms = optics_window_wake_ns_to_ms_ceil(
+                optics_window_wake_clamp(pl.wake_deadline_ns, now_ns(), wait_ns));
+            timeout_ms = clamped_ms < 0 ? INFINITE : (DWORD)clamped_ms;
+        }
         bool woke_on_event = pump_events(&pl, timeout_ms);
 
         long long now = now_ns();
+        const bool host_wake_due = optics_window_wake_take_due(&pl.wake_deadline_ns, now);
         bool input_active = acc_has_user_input(&pl, &prev_cx, &prev_cy);
 
         /* Quiescent fast-path: when completely idle with no pending events or
          * input, evaluate idle pacer tick and sleep until external message. */
-        if (quiesced && !input_active && !woke_on_event) {
+        if (quiesced && !input_active && !woke_on_event && !host_wake_due) {
             optics_window_pace_inputs idle_in = {
                 .now_ns = now,
                 .refresh_ns = pl.refresh_ns,
@@ -2381,10 +2398,15 @@ int optics_window_run_win32(const optics_window_opts *cfg) {
                         pkt->host_list = host_list;
                         /* Resolve the frame's damage set on the UI thread: the
                          * presentation thread must not re-query ui, and the set
-                         * has to travel with the snapshot it describes. */
-                        pkt->damage_count = optics_window__ui_damage_rects(
-                            ui, pkt->damage, OPTICS_WINDOW_DAMAGE_RECTS_CAPACITY);
-                        pkt->force_paint = surface_forced;
+                         * has to travel with the snapshot it describes. Hosts
+                         * with opaque canvas content cannot be localised by
+                         * ui's damage set alone. */
+                        pkt->force_paint = surface_forced || has_host_content;
+                        pkt->damage_count =
+                            pkt->force_paint
+                                ? 0
+                                : optics_window__ui_damage_rects(
+                                      ui, pkt->damage, OPTICS_WINDOW_DAMAGE_RECTS_CAPACITY);
                         pkt->clear_color = pl.ui_frame.clear_color;
                         pkt->has_clear = !cfg->no_clear;
                         pkt->scale = pl.scale;

@@ -168,7 +168,10 @@ optics_ui_response optics_ui_label(optics_ui *ui, const optics_ui_label_opts *op
 
     optics_ui_text_metrics intrinsic = optics_ui__text_measure_label(ui, text, size, opts->weight);
     float max_w = opts->box.max_width;
-    bool wrap = opts->wrap || max_w > 0.0f;
+    /* ELLIPSIS is a single-line policy: a max_width caps the line instead of
+     * wrapping it, and the run is fitted to the solved box after layout. */
+    const bool ellipsis = opts->overflow == OPTICS_UI_TEXT_OVERFLOW_ELLIPSIS;
+    bool wrap = opts->wrap || (max_w > 0.0f && !ellipsis);
 
     float w = 0.0f;
     float h = 0.0f;
@@ -218,31 +221,35 @@ optics_ui_response optics_ui_label(optics_ui *ui, const optics_ui_label_opts *op
         h = n->fixed_h > 0.0f ? n->fixed_h : content_height + 2.0f * padding;
     } else {
         w = (n->fixed_w > 0) ? n->fixed_w : intrinsic.width + 2.0f * padding;
+        if (max_w > 0.0f && w > max_w)
+            w = max_w;
         h = (n->fixed_h > 0) ? n->fixed_h : intrinsic.height + 2.0f * padding;
     }
     n->measured = (optics_gfx_point){w, h};
 
     optics_ui__node_semantics(ui, n, OPTICS_UI_ROLE_LABEL, text, nullptr, 0);
 
-    optics_ui__skin_emit(ui, n,
-                         &(optics_ui_widget_record){
-                             .kind = OPTICS_UI_WIDGET_LABEL,
-                             .state = 0,
-                             .bounds = {0, 0, w, h},
-                             .last_bounds = n->prev_rect,
-                             .style = rs,
-                             .style_fields = eff.fields,
-                             .content =
-                                 {
-                                     .label = text,
-                                     .text = intrinsic,
-                                     .text_size = size,
-                                     .text_weight = opts->weight,
-                                     .align = opts->align,
-                                     .lines = lines,
-                                     .line_count = line_count,
-                                 },
-                         });
+    optics_ui__skin_emit(
+        ui, n,
+        &(optics_ui_widget_record){
+            .kind = OPTICS_UI_WIDGET_LABEL,
+            .state = 0,
+            .bounds = {0, 0, w, h},
+            .last_bounds = n->prev_rect,
+            .style = rs,
+            .style_fields = eff.fields,
+            .content =
+                {
+                    .label = text,
+                    .text = intrinsic,
+                    .text_size = size,
+                    .text_weight = opts->weight,
+                    .align = opts->align,
+                    .lines = lines,
+                    .line_count = line_count,
+                    .overflow = lines ? OPTICS_UI_TEXT_OVERFLOW_CLIP : opts->overflow,
+                },
+        });
 
     optics_ui_response r = (optics_ui_response){.id = id, .rect = n->prev_rect};
     ui->last_response = r;

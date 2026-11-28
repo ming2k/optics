@@ -34,6 +34,13 @@ pub fn request_animation_frame() {
     unsafe { sys::optics_window_request_animation_frame() };
 }
 
+/// Schedule a one-shot wake of the event loop after at most `delay_ms`
+/// milliseconds (Optics ADR-0178). Ideal for demand-driven caret blink flips
+/// and idle autosave deadlines while keeping idle CPU at 0%.
+pub fn schedule_wake_ms(delay_ms: u32) {
+    unsafe { sys::optics_window_schedule_wake_ms(delay_ms) };
+}
+
 /// Declare the current frame's host canvas content static.
 ///
 /// Recorded host content is opaque to ui, so the backend normally

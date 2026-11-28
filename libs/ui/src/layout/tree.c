@@ -83,6 +83,38 @@ void optics_ui__open_container_pop(optics_ui *ui) {
 
 /* ---- public container API ---- */
 
+static void emit_container_surface(optics_ui *ui, optics_ui_node *n, optics_gfx_color bg,
+                                   optics_gfx_corner_radii corner_radii, float corner_curvature,
+                                   optics_gfx_color border, float border_width,
+                                   uint32_t border_edges, optics_ui_shadow shadow) {
+    if (shadow.blur > 0.0f && (shadow.color >> 24) != 0) {
+        optics_ui__drawlist_push(ui, n,
+                                 (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_SHADOW,
+                                                      .rel = {0, 0, 0, 0},
+                                                      .corner_radii = corner_radii,
+                                                      .corner_curvature = corner_curvature,
+                                                      .shadow = shadow});
+    }
+    if ((bg >> 24) != 0) {
+        optics_ui__drawlist_push(ui, n,
+                                 (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_RECT,
+                                                      .rel = {0, 0, 0, 0},
+                                                      .color = bg,
+                                                      .corner_radii = corner_radii,
+                                                      .corner_curvature = corner_curvature});
+    }
+    if ((border >> 24) != 0 && border_width > 0.0f) {
+        optics_ui__drawlist_push(ui, n,
+                                 (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_BORDER,
+                                                      .rel = {0, 0, 0, 0},
+                                                      .color = border,
+                                                      .corner_radii = corner_radii,
+                                                      .corner_curvature = corner_curvature,
+                                                      .width = border_width,
+                                                      .border_edges = border_edges});
+    }
+}
+
 static optics_ui_node *open_flex(optics_ui *ui, optics_ui_axis axis, optics_ui_layout_opts opts) {
     /* Explicit box.id gives the container a stable, label-independent
      * identity; otherwise fall back to the sibling-sequence id. */
@@ -98,48 +130,29 @@ static optics_ui_node *open_flex(optics_ui *ui, optics_ui_axis axis, optics_ui_l
     n->axis = axis;
     n->align = opts.align;
     n->gap = opts.gap;
-    n->pad = opts.pad;
+    n->pad = optics_ui__insets_sanitize(opts.padding);
     n->cross = opts.cross;
     n->wrap = opts.wrap;
     n->row_gap = opts.row_gap > 0.0f ? opts.row_gap : opts.gap;
 
-    /* Optional panel background — painted at replay against final_rect,
-     * so it fills the container after layout has solved its size.
-     * optics_gfx_color is ARGB-packed (alpha in bits 31..24); any non-zero
-     * alpha enables the fill. */
-    if ((opts.bg >> 24) != 0) {
-        optics_ui__drawlist_push(ui, n,
-                                 (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_RECT,
-                                                      .rel = {0, 0, 0, 0},
-                                                      .color = opts.bg,
-                                                      .corner_radii = opts.corner_radii,
-                                                      .corner_curvature = opts.corner_curvature});
-    }
-    if ((opts.border >> 24) != 0 && opts.border_width > 0.0f) {
-        optics_ui__drawlist_push(ui, n,
-                                 (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_BORDER,
-                                                      .rel = {0, 0, 0, 0},
-                                                      .color = opts.border,
-                                                      .corner_radii = opts.corner_radii,
-                                                      .corner_curvature = opts.corner_curvature,
-                                                      .width = opts.border_width});
-    }
+    emit_container_surface(ui, n, opts.bg, opts.corner_radii, opts.corner_curvature, opts.border,
+                           opts.border_width, opts.border_edges, opts.shadow);
 
     optics_ui__open_container_push(ui, n);
     return n;
 }
 
 void optics_ui_row_begin(optics_ui *ui, const optics_ui_layout_opts *opts) {
-    optics_ui_layout_opts default_opts = {
-        .gap = ui ? ui->theme.gap : 0, .pad = 0, .cross = OPTICS_UI_STRETCH};
+    optics_ui_layout_opts default_opts = {.gap = ui ? ui->theme.gap : 0,
+                                          .cross = OPTICS_UI_STRETCH};
     open_flex(ui, OPTICS_UI_ROW, opts ? *opts : default_opts);
 }
 void optics_ui_row_end(optics_ui *ui) {
     optics_ui__open_container_pop(ui);
 }
 void optics_ui_column_begin(optics_ui *ui, const optics_ui_layout_opts *opts) {
-    optics_ui_layout_opts default_opts = {
-        .gap = ui ? ui->theme.gap : 0, .pad = 0, .cross = OPTICS_UI_STRETCH};
+    optics_ui_layout_opts default_opts = {.gap = ui ? ui->theme.gap : 0,
+                                          .cross = OPTICS_UI_STRETCH};
     open_flex(ui, OPTICS_UI_COLUMN, opts ? *opts : default_opts);
 }
 void optics_ui_column_end(optics_ui *ui) {
@@ -148,7 +161,7 @@ void optics_ui_column_end(optics_ui *ui) {
 
 void optics_ui_wrap_begin(optics_ui *ui, const optics_ui_layout_opts *opts) {
     optics_ui_layout_opts default_opts = {
-        .gap = ui ? ui->theme.gap : 0, .pad = 0, .cross = OPTICS_UI_START, .wrap = true};
+        .gap = ui ? ui->theme.gap : 0, .cross = OPTICS_UI_START, .wrap = true};
     optics_ui_layout_opts o = opts ? *opts : default_opts;
     o.wrap = true;
     open_flex(ui, OPTICS_UI_ROW, o);
@@ -169,32 +182,17 @@ static optics_ui_node *open_stack(optics_ui *ui, optics_ui_layout_opts opts) {
     n->is_stack = true;
     n->align = opts.align;
     n->cross = opts.cross;
-    n->pad = opts.pad;
+    n->pad = optics_ui__insets_sanitize(opts.padding);
 
-    if ((opts.bg >> 24) != 0) {
-        optics_ui__drawlist_push(ui, n,
-                                 (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_RECT,
-                                                      .rel = {0, 0, 0, 0},
-                                                      .color = opts.bg,
-                                                      .corner_radii = opts.corner_radii,
-                                                      .corner_curvature = opts.corner_curvature});
-    }
-    if ((opts.border >> 24) != 0 && opts.border_width > 0.0f) {
-        optics_ui__drawlist_push(ui, n,
-                                 (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_BORDER,
-                                                      .rel = {0, 0, 0, 0},
-                                                      .color = opts.border,
-                                                      .corner_radii = opts.corner_radii,
-                                                      .corner_curvature = opts.corner_curvature,
-                                                      .width = opts.border_width});
-    }
+    emit_container_surface(ui, n, opts.bg, opts.corner_radii, opts.corner_curvature, opts.border,
+                           opts.border_width, opts.border_edges, opts.shadow);
 
     optics_ui__open_container_push(ui, n);
     return n;
 }
 
 void optics_ui_stack_begin(optics_ui *ui, const optics_ui_layout_opts *opts) {
-    optics_ui_layout_opts default_opts = {.pad = 0, .cross = OPTICS_UI_STRETCH};
+    optics_ui_layout_opts default_opts = {.cross = OPTICS_UI_STRETCH};
     open_stack(ui, opts ? *opts : default_opts);
 }
 void optics_ui_stack_end(optics_ui *ui) {
@@ -215,27 +213,12 @@ static optics_ui_node *open_grid(optics_ui *ui, optics_ui_grid_opts opts) {
     n->gap = opts.col_gap >= 0.0f ? opts.col_gap : 0.0f;
     n->grid_row_gap = opts.row_gap >= 0.0f ? opts.row_gap : 0.0f;
     n->grid_row_height = opts.row_height >= 0.0f ? opts.row_height : 0.0f;
-    n->pad = opts.pad >= 0.0f ? opts.pad : 0.0f;
+    n->pad = optics_ui__insets_sanitize(opts.padding);
     n->align = opts.align;
     n->cross = opts.cross != 0 ? opts.cross : OPTICS_UI_STRETCH;
 
-    if ((opts.bg >> 24) != 0) {
-        optics_ui__drawlist_push(ui, n,
-                                 (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_RECT,
-                                                      .rel = {0, 0, 0, 0},
-                                                      .color = opts.bg,
-                                                      .corner_radii = opts.corner_radii,
-                                                      .corner_curvature = opts.corner_curvature});
-    }
-    if ((opts.border >> 24) != 0 && opts.border_width > 0.0f) {
-        optics_ui__drawlist_push(ui, n,
-                                 (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_BORDER,
-                                                      .rel = {0, 0, 0, 0},
-                                                      .color = opts.border,
-                                                      .corner_radii = opts.corner_radii,
-                                                      .corner_curvature = opts.corner_curvature,
-                                                      .width = opts.border_width});
-    }
+    emit_container_surface(ui, n, opts.bg, opts.corner_radii, opts.corner_curvature, opts.border,
+                           opts.border_width, opts.border_edges, opts.shadow);
 
     optics_ui__open_container_push(ui, n);
     return n;

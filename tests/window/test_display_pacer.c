@@ -522,7 +522,50 @@ static void test_animation_request_survives_skips(void) {
     OT_EXPECT(d.wait_timeout_ns % HZ120_NS == 0);
 }
 
+/* Host wake deadlines (optics_window_schedule_wake_ms, ADR-0178): the earliest
+ * request wins, a zero delay never becomes a busy poll, an indefinite wait is
+ * bounded by the deadline, and a reached deadline is consumed exactly once. */
+static void test_host_wake_deadline(void) {
+    const int64_t ms = 1000000LL;
+    int64_t d = 0;
+    d = optics_window_wake_merge(d, 1000 * ms, 500);
+    OT_EXPECT(d == 1500 * ms);
+    d = optics_window_wake_merge(d, 1000 * ms, 800); /* later request: ignored */
+    OT_EXPECT(d == 1500 * ms);
+    d = optics_window_wake_merge(d, 1100 * ms, 100); /* earlier request: wins */
+    OT_EXPECT(d == 1200 * ms);
+    OT_EXPECT(optics_window_wake_merge(0, 0, 0) == OPTICS_WINDOW_WAKE_MIN_NS);
+
+    /* No deadline: the wait is untouched (indefinite, due, timed). */
+    OT_EXPECT(optics_window_wake_clamp(0, 0, -1) == -1);
+    OT_EXPECT(optics_window_wake_clamp(0, 0, 0) == 0);
+    OT_EXPECT(optics_window_wake_clamp(0, 0, 7 * ms) == 7 * ms);
+    /* Deadline bounds an indefinite or longer wait, never extends a shorter one. */
+    OT_EXPECT(optics_window_wake_clamp(1200 * ms, 1000 * ms, -1) == 200 * ms);
+    OT_EXPECT(optics_window_wake_clamp(1200 * ms, 1000 * ms, 500 * ms) == 200 * ms);
+    OT_EXPECT(optics_window_wake_clamp(1200 * ms, 1000 * ms, 50 * ms) == 50 * ms);
+    /* A frame already due stays non-blocking. */
+    OT_EXPECT(optics_window_wake_clamp(1200 * ms, 1000 * ms, 0) == 0);
+    /* Overdue deadline: a minimal blocking wait, never poll(0). */
+    OT_EXPECT(optics_window_wake_clamp(900 * ms, 1000 * ms, -1) == OPTICS_WINDOW_WAKE_MIN_NS);
+
+    OT_EXPECT(optics_window_wake_ns_to_ms_ceil(-5) == -1);
+    OT_EXPECT(optics_window_wake_ns_to_ms_ceil(0) == 0);
+    OT_EXPECT(optics_window_wake_ns_to_ms_ceil(1) == 1);
+    OT_EXPECT(optics_window_wake_ns_to_ms_ceil(2 * ms) == 2);
+    OT_EXPECT(optics_window_wake_ns_to_ms_ceil(2 * ms + 1) == 3);
+
+    int64_t pending = 1200 * ms;
+    OT_EXPECT(!optics_window_wake_take_due(&pending, 1199 * ms));
+    OT_EXPECT(pending == 1200 * ms);
+    OT_EXPECT(optics_window_wake_take_due(&pending, 1200 * ms));
+    OT_EXPECT(pending == 0);
+    OT_EXPECT(!optics_window_wake_take_due(&pending, 5000 * ms)); /* one-shot */
+    OT_EXPECT(!optics_window_wake_take_due(nullptr, 0));
+}
+
 int main(void) {
+    test_host_wake_deadline();
     test_refresh_configuration();
     test_pulse_lockstep();
     test_skip_render_storm_never_spins();

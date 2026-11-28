@@ -54,7 +54,7 @@ static void test_exact_place_at_rect(void) {
     OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
 
     optics_ui_place_opts o = exact_at((optics_gfx_rect){40, 50, 120, 24}, OPTICS_UI_BAND_CHROME, 0);
-    o.layout.pad = 4.0f;
+    o.layout.padding = optics_ui_insets_all(4.0f);
     o.layout.box.min_width = 120.0f;
 
     /* Frame 1: build so prev_rect is seeded; frame 2: read the settled
@@ -176,7 +176,7 @@ static void test_chrome_occludes_base(void) {
 
     optics_ui_place_opts cover =
         exact_at((optics_gfx_rect){0, 0, 200, 200}, OPTICS_UI_BAND_CHROME, 0xff000000u);
-    cover.layout.pad = 8.0f;
+    cover.layout.padding = optics_ui_insets_all(8.0f);
     cover.layout.box.min_width = 200.0f;
 
     /* Frame 1: base button + chrome node covering it. */
@@ -214,7 +214,7 @@ static void test_popup_occludes_chrome_contents(void) {
 
     optics_ui_place_opts chrome =
         exact_at((optics_gfx_rect){0, 0, 200, 200}, OPTICS_UI_BAND_CHROME, 0);
-    chrome.layout.pad = 8.0f;
+    chrome.layout.padding = optics_ui_insets_all(8.0f);
     optics_ui_place_opts popup =
         exact_at((optics_gfx_rect){0, 0, 200, 200}, OPTICS_UI_BAND_POPUP, 0);
 

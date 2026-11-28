@@ -99,7 +99,7 @@ void txt_logf(optics_text_ctx *t, optics_gfx_log_level level, const char *fmt, .
 #define TXT_ATLAS_ALL_PAGES 0xFF /* sentinel: flush every page */
 #define OPTICS_TEXT_HASH_CAP 16384
 #define OPTICS_TEXT_HASH_INIT 256
-#define TXT_STYLE_SLOTS 4
+#define TXT_STYLE_SLOTS 10             /* 5 CSS weight tiers (400/300/500/600/700) x 2 italic */
 #define OPTICS_GFX_TEXT_NUM_FAMILIES 3 /* sans, serif, mono (DEFAULT resolves to one) */
 #define MAX_FACES_PER_SLOT 8           /* primary chain from the platform family query */
 #define MAX_TOTAL_FACES 24             /* hard cap: primary + lazy charset patches */
@@ -490,11 +490,32 @@ static inline int txt_utf8_decode(const char *p, size_t remaining, uint32_t *out
     return 1;
 }
 
-/* 0=regular, 1=bold, 2=italic, 3=bold-italic */
+/* 5 CSS weight tiers x 2 italic = 10 style slots per family:
+ *   0=regular(400), 1=light(300), 2=medium(500), 3=semibold(600), 4=bold(700),
+ *   5..9 = italic counterparts.
+ * Keeping Regular(400) at index 0 preserves slot 0 as the eager sans-regular
+ * baseline in txt_engine_init. */
+static inline int txt_weight_tier(float weight) {
+    if (weight <= 0.0f)
+        return 0; /* default -> Regular (400) */
+    if (weight < 350.0f)
+        return 1; /* Thin / ExtraLight / Light -> Light (300) */
+    if (weight < 450.0f)
+        return 0; /* Regular (400) */
+    if (weight < 550.0f)
+        return 2; /* Medium (500) */
+    if (weight < 650.0f)
+        return 3; /* SemiBold (600) */
+    return 4;     /* Bold / ExtraBold / Black -> Bold (700) */
+}
+
+static inline float txt_tier_canonical_weight(int tier) {
+    static const float weights[5] = {400.0f, 300.0f, 500.0f, 600.0f, 700.0f};
+    return (tier >= 0 && tier < 5) ? weights[tier] : 400.0f;
+}
+
 static inline int txt_style_to_slot(float weight, bool italic) {
-    int w = weight > 500.0f ? 1 : 0;
-    int i = italic ? 2 : 0;
-    return w + i;
+    return txt_weight_tier(weight) + (italic ? 5 : 0);
 }
 
 /* Map a resolved (non-DEFAULT) family to a 0-based family index for slot

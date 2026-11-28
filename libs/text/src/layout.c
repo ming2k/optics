@@ -401,7 +401,9 @@ bool txt_text_layout_build(optics_text_ctx *t, const char *utf8, size_t len, flo
     }
 
     int slot_idx = txt_family_to_slot(family, weight, italic);
-    if (t->slots[slot_idx].count == 0 && !txt_init_slot_faces(t, slot_idx, weight, italic, family))
+    float slot_weight = txt_tier_canonical_weight(txt_weight_tier(weight));
+    if (t->slots[slot_idx].count == 0 &&
+        !txt_init_slot_faces(t, slot_idx, slot_weight, italic, family))
         slot_idx = 0;
     if (t->slots[slot_idx].count == 0)
         return false;

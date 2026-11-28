@@ -17,13 +17,31 @@
 
 static const optics_ui_input IN0 = {.display_size = {200, 100}, .dt_seconds = 0.016f};
 
+/* hash_cmd covers the image field for every kind. A RECT command carries the
+ * sentinel pointer so it is hashed but never dereferenced: only IMAGE commands
+ * enter the frame reference ledger (which retains the image for real). */
 static optics_ui_draw_cmd base_cmd(void) {
     return (optics_ui_draw_cmd){
-        .kind = OPTICS_UI_DRAW_IMAGE,
+        .kind = OPTICS_UI_DRAW_RECT,
         .rel = {4.0f, 4.0f, 16.0f, 16.0f},
         .color = 0xff112233u,
         .image = (optics_gfx_image *)(uintptr_t)0x1000u, /* hashed, never dereferenced */
     };
+}
+
+static optics_gfx_display_list *make_list(float w) {
+    optics_gfx_encoder *enc = nullptr;
+    if (optics_gfx_encoder_create(&(optics_gfx_encoder_desc){}, &enc) != OPTICS_GFX_OK)
+        return nullptr;
+    optics_gfx_geometry g = optics_gfx_geom_rect((optics_gfx_rect){0, 0, w, 8});
+    optics_gfx_brush b = optics_gfx_brush_solid(0xff00ff00u);
+    optics_gfx_encoder_draw_geometry(
+        enc, &(optics_gfx_encoder_draw_geometry_opts){.geom = &g, .brush = &b});
+    optics_gfx_display_list *dl = nullptr;
+    if (optics_gfx_encoder_finish(enc, &dl) != OPTICS_GFX_OK)
+        dl = nullptr;
+    optics_gfx_encoder_destroy(enc);
+    return dl;
 }
 
 /* Run one frame pushing `cmd` onto the root, return its damage flag. */
@@ -102,6 +120,39 @@ int main(void) {
     OT_EXPECT(frame_with_cmd(ui, rect) == true);
     OT_EXPECT(frame_with_cmd(ui, rect) == false);
 
+    /* Display lists (ADR-0181): revision 0 keys on list identity, a non-zero
+     * revision keys on the revision alone. The caller drops its reference
+     * immediately after each push — the frame ledger keeps the list alive. */
+    optics_gfx_display_list *a = make_list(10.0f);
+    optics_gfx_display_list *b = make_list(20.0f);
+    OT_REQUIRE(a && b);
+    optics_ui_draw_cmd dl = {.kind = OPTICS_UI_DRAW_DISPLAY_LIST, .display_list = a};
+    OT_EXPECT(frame_with_cmd(ui, dl) == true);
+    OT_EXPECT(frame_with_cmd(ui, dl) == false);
+    dl.display_list = b; /* identity change, revision 0 → changed */
+    OT_EXPECT(frame_with_cmd(ui, dl) == true);
+    OT_EXPECT(frame_with_cmd(ui, dl) == false);
+    dl.display_list_revision = 7;
+    OT_EXPECT(frame_with_cmd(ui, dl) == true);
+    dl.display_list = a; /* same non-zero revision → caller promises same pixels */
+    OT_EXPECT(frame_with_cmd(ui, dl) == false);
+    dl.display_list_revision = 8;
+    OT_EXPECT(frame_with_cmd(ui, dl) == true);
+
+    /* The ledger holds exactly one reference per command of the live frame
+     * and drops it at the next begin. */
+    optics_ui_begin(ui, &IN0);
+    optics_ui__drawlist_push(ui, optics_ui_root(ui), dl);
+    optics_ui__drawlist_push(ui, optics_ui_root(ui), dl);
+    OT_EXPECT(ui->frame_ref_count == 2u);
+    optics_ui_end(ui);
+    OT_EXPECT(ui->frame_ref_count == 2u); /* survives end: snapshots compile after it */
+    optics_ui_begin(ui, &IN0);
+    OT_EXPECT(ui->frame_ref_count == 0u);
+    optics_ui_end(ui);
+
+    optics_gfx_display_list_release(a);
+    optics_gfx_display_list_release(b);
     optics_ui_release(ui);
     return OT_REPORT();
 }

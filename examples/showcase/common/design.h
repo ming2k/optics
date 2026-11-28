@@ -113,7 +113,7 @@ static inline void ds_card_begin(optics_ui *ui, const ds_palette *p, const char 
     st.corner_radius = 12.0f;
 
     optics_ui_column_begin(ui, &(optics_ui_layout_opts){
-                                   .pad = DS_SPACE_LG,
+                                   .padding = optics_ui_insets_all(DS_SPACE_LG),
                                    .gap = DS_SPACE_MD,
                                    .box = {.style = st},
                                });
@@ -152,7 +152,7 @@ static inline void ds_badge(optics_ui *ui, const ds_palette *p, const char *text
     st.corner_radius = 10.0f;
 
     optics_ui_row_begin(ui, &(optics_ui_layout_opts){
-                                .pad = 6,
+                                .padding = optics_ui_insets_all(6),
                                 .box = {.style = st},
                             });
     optics_ui_label(ui, &(optics_ui_label_opts){

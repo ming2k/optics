@@ -135,18 +135,21 @@ optics_gfx_display_list *optics_window_record_host_canvas(const optics_window_op
 /* Wayland — implemented by app_wayland.c (Linux). */
 int optics_window_run_wayland(const optics_window_opts *cfg);
 void optics_window_request_animation_frame_wayland(void);
+void optics_window_schedule_wake_ms_wayland(uint32_t delay_ms);
 void optics_window_record_mark_static_wayland(void);
 void optics_window_request_frame_skip_render_wayland(void);
 
 /* Win32 — implemented by app_win32.c (ADR-0056). */
 int optics_window_run_win32(const optics_window_opts *cfg);
 void optics_window_request_animation_frame_win32(void);
+void optics_window_schedule_wake_ms_win32(uint32_t delay_ms);
 void optics_window_record_mark_static_win32(void);
 void optics_window_request_frame_skip_render_win32(void);
 
 /* Cocoa — implemented by app_cocoa.m (ADR-0056). */
 int optics_window_run_cocoa(const optics_window_opts *cfg);
 void optics_window_request_animation_frame_cocoa(void);
+void optics_window_schedule_wake_ms_cocoa(uint32_t delay_ms);
 void optics_window_record_mark_static_cocoa(void);
 void optics_window_request_frame_skip_render_cocoa(void);
 

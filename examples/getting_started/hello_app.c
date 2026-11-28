@@ -27,8 +27,9 @@ static void build(optics_ui *ui, const optics_ui_input *in, void *user) {
         }
     }
 
-    optics_ui_column_begin(
-        ui, &(optics_ui_layout_opts){.pad = 32, .gap = 16, .cross = OPTICS_UI_START});
+    optics_ui_column_begin(ui, &(optics_ui_layout_opts){.padding = optics_ui_insets_all(32),
+                                                        .gap = 16,
+                                                        .cross = OPTICS_UI_START});
 
     optics_ui_label(ui, &(optics_ui_label_opts){
                             .text = "Hello, Optics",

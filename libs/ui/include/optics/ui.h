@@ -88,6 +88,57 @@ typedef enum optics_ui_align : uint32_t {
     OPTICS_UI_STRETCH = 3
 } optics_ui_align;
 
+/* Per-edge spacing (ADR-0180): independent top / right / bottom / left logical
+ * pixels. Mirrors CSS / optics_gfx_corner_radii so containers can express
+ * asymmetric horizontal/vertical padding (toolbars, badges, cards) cleanly. */
+typedef struct optics_ui_insets {
+    float top;
+    float right;
+    float bottom;
+    float left;
+} optics_ui_insets;
+
+OPTICS_UI_INLINE optics_ui_insets optics_ui_insets_all(float v) {
+    return (optics_ui_insets){v, v, v, v};
+}
+
+OPTICS_UI_INLINE optics_ui_insets optics_ui_insets_xy(float h, float v) {
+    return (optics_ui_insets){v, h, v, h};
+}
+
+OPTICS_UI_INLINE optics_ui_insets optics_ui_insets_trbl(float t, float r, float b, float l) {
+    return (optics_ui_insets){t, r, b, l};
+}
+
+/* Edge bitmask for selective container borders (ADR-0180). Zero defaults to
+ * OPTICS_UI_EDGE_ALL whenever border_width > 0. */
+typedef enum optics_ui_edge : uint32_t {
+    OPTICS_UI_EDGE_NONE = 0,
+    OPTICS_UI_EDGE_TOP = 1u << 0,
+    OPTICS_UI_EDGE_RIGHT = 1u << 1,
+    OPTICS_UI_EDGE_BOTTOM = 1u << 2,
+    OPTICS_UI_EDGE_LEFT = 1u << 3,
+    OPTICS_UI_EDGE_ALL = 0xFu,
+} optics_ui_edge;
+
+/* Soft elevation drop shadow for containers and overlays (ADR-0180). Disabled
+ * when blur <= 0 or color alpha == 0. */
+typedef struct optics_ui_shadow {
+    float offset_x;
+    float offset_y;
+    float blur;
+    float spread;
+    optics_gfx_color color;
+} optics_ui_shadow;
+
+/* Single-line text overflow policy for labels and selectables (ADR-0180).
+ * ELLIPSIS is fitted after layout against the solved box, so a run that a
+ * flex parent shrinks is truncated in the same frame — never one frame late. */
+typedef enum optics_ui_text_overflow : uint32_t {
+    OPTICS_UI_TEXT_OVERFLOW_CLIP = 0,
+    OPTICS_UI_TEXT_OVERFLOW_ELLIPSIS = 1,
+} optics_ui_text_overflow;
+
 typedef enum optics_ui_mouse_button : uint32_t {
     OPTICS_UI_MOUSE_LEFT = 0,
     OPTICS_UI_MOUSE_RIGHT = 1,
@@ -691,6 +742,10 @@ typedef struct optics_ui_widget_content {
     optics_gfx_rect preedit_underline;
     bool has_preedit;
     optics_gfx_rect preedit_clause;
+
+    /* LABEL / SELECTABLE: single-line overflow policy the caller asked for
+     * (ADR-0180). A skin forwards it on optics_ui_skin_text_opts.overflow. */
+    optics_ui_text_overflow overflow;
 } optics_ui_widget_content;
 
 /* Everything a skin needs to draw one widget for one frame.
@@ -790,6 +845,11 @@ typedef struct optics_ui_skin_text_opts {
     const char *utf8;
     float size_px;
     float weight;
+    /* OPTICS_UI_TEXT_OVERFLOW_ELLIPSIS fits the run after layout to the solved
+     * node width minus `fit_inset` (the horizontal box space the run may not
+     * occupy: leading + trailing padding, an icon column, ...). ADR-0180. */
+    optics_ui_text_overflow overflow;
+    float fit_inset;
 } optics_ui_skin_text_opts;
 
 typedef struct optics_ui_skin_icon_opts {
@@ -1122,16 +1182,18 @@ typedef struct optics_ui_box {
 /* ================================================================== */
 
 typedef struct optics_ui_layout_opts {
-    optics_ui_box box;     /* sole source of geometry, constraints, identity, style */
-    float gap;             /* between children, main axis                  */
-    float pad;             /* inside the container, all sides              */
-    optics_ui_align align; /* main-axis distribution                       */
-    optics_ui_align cross; /* cross-axis alignment; OPTICS_UI_STRETCH fills */
-    optics_gfx_color bg;   /* background fill; alpha 0 = transparent       */
+    optics_ui_box box;        /* sole source of geometry, constraints, identity, style */
+    float gap;                /* between children, main axis                  */
+    optics_ui_insets padding; /* inside the container, per-edge logical px */
+    optics_ui_align align;    /* main-axis distribution                       */
+    optics_ui_align cross;    /* cross-axis alignment; OPTICS_UI_STRETCH fills */
+    optics_gfx_color bg;      /* background fill; alpha 0 = transparent       */
     optics_gfx_corner_radii corner_radii; /* per-corner radii (tl, tr, br, bl); zero = sharp */
     float corner_curvature;               /* 0 = circular arc, 1 = G2 squircle            */
     optics_gfx_color border;              /* border stroke                                */
     float border_width;                   /* border width                                 */
+    uint32_t border_edges;                /* optics_ui_edge bitmask; 0 = OPTICS_UI_EDGE_ALL */
+    optics_ui_shadow shadow;              /* optional soft drop shadow under bg           */
     bool wrap;                            /* multi-line wrapping (ADR-0105)               */
     float row_gap;                        /* vertical gap between wrapped lines (0 = gap) */
 } optics_ui_layout_opts;
@@ -1151,7 +1213,7 @@ typedef struct optics_ui_grid_opts {
     int columns;
     float col_gap;
     float row_gap;
-    float pad;
+    optics_ui_insets padding;             /* inside the grid, per-edge logical px */
     float row_height;                     /* fixed uniform row height; 0 = content height */
     optics_ui_align align;                /* cell horizontal alignment (default OPTICS_UI_START) */
     optics_ui_align cross;                /* cell vertical alignment (default OPTICS_UI_STRETCH) */
@@ -1160,6 +1222,8 @@ typedef struct optics_ui_grid_opts {
     float corner_curvature;               /* 0 = circular arc, 1 = G2 squircle            */
     optics_gfx_color border;              /* border stroke                                */
     float border_width;                   /* border width                                 */
+    uint32_t border_edges;                /* optics_ui_edge bitmask; 0 = OPTICS_UI_EDGE_ALL */
+    optics_ui_shadow shadow;              /* optional soft drop shadow under bg           */
 } optics_ui_grid_opts;
 
 OPTICS_UI_API void optics_ui_grid_begin(optics_ui *ui, const optics_ui_grid_opts *opts);
@@ -1251,6 +1315,7 @@ OPTICS_UI_API void optics_ui_place_toggle(optics_ui *ui, const char *id);
 OPTICS_UI_NODISCARD OPTICS_UI_API bool optics_ui_place_is_open(const optics_ui *ui, const char *id);
 OPTICS_UI_API void optics_ui_place_close_all(optics_ui *ui);
 OPTICS_UI_NODISCARD OPTICS_UI_API bool optics_ui_place_hovered(const optics_ui *ui, const char *id);
+OPTICS_UI_NODISCARD OPTICS_UI_API bool optics_ui_has_open_overlay(const optics_ui *ui);
 
 /* ================================================================== */
 /*  Minimal Orthogonal Widgets (Single Descriptor API)                */
@@ -1260,10 +1325,11 @@ OPTICS_UI_NODISCARD OPTICS_UI_API bool optics_ui_place_hovered(const optics_ui *
 typedef struct optics_ui_label_opts {
     optics_ui_box box;
     const char *text;
-    float size;            /* <= 0 = theme font size */
-    float weight;          /* <= 0 = theme regular weight */
-    bool wrap;             /* wrap text on max_width or container bounds */
-    optics_ui_align align; /* OPTICS_UI_START, OPTICS_UI_CENTER, OPTICS_UI_END */
+    float size;                       /* <= 0 = theme font size */
+    float weight;                     /* <= 0 = theme regular weight */
+    bool wrap;                        /* wrap text on max_width or container bounds */
+    optics_ui_align align;            /* OPTICS_UI_START, OPTICS_UI_CENTER, OPTICS_UI_END */
+    optics_ui_text_overflow overflow; /* single-line overflow policy (CLIP / ELLIPSIS) */
 } optics_ui_label_opts;
 
 OPTICS_UI_API optics_ui_response optics_ui_label(optics_ui *ui, const optics_ui_label_opts *opts);
@@ -1278,7 +1344,8 @@ typedef struct optics_ui_icon_opts {
 
 OPTICS_UI_API optics_ui_response optics_ui_icon(optics_ui *ui, const optics_ui_icon_opts *opts);
 
-/* 3. Image — raster texture */
+/* 3. Image — raster texture. `image` is retained by ui for as long as the
+ * frame's commands live; the caller may release it once the call returns. */
 typedef struct optics_ui_image_opts {
     optics_ui_box box;
     optics_gfx_image *image;
@@ -1332,6 +1399,7 @@ typedef struct optics_ui_selectable_opts {
     float icon_size; /* 0 = fall back to style / theme icon_size */
     bool
         pointer_cursor; /* true = show web hand pointer, false (default) = standard desktop arrow */
+    optics_ui_text_overflow overflow; /* single-line overflow policy (CLIP / ELLIPSIS) */
 } optics_ui_selectable_opts;
 
 OPTICS_UI_API optics_ui_response optics_ui_selectable(optics_ui *ui,
@@ -1402,6 +1470,34 @@ optics_ui_textedit_get_selection(const optics_ui *ui,
                                  const optics_ui_textedit_get_selection_opts *opts);
 OPTICS_UI_API void optics_ui_set_cursor_hint(optics_ui *ui, optics_ui_cursor_hint hint);
 
+/* 9. Viewport — first-class embedded immutable gfx display list (ADR-0181).
+ * Bridges custom-recorded vector/text canvases directly into the retained
+ * scene graph so layout, clipping, focus, cursor hints, and regional damage
+ * tracking operate uniformly across chrome and host-rendered surfaces.
+ *
+ * The list is drawn translated to the viewport origin and clipped to the
+ * viewport rect, which is also its damage extent. ui takes its own reference
+ * on `list`; the caller may release its reference as soon as the call
+ * returns. `revision` identifies the content: equal non-zero revisions on
+ * consecutive frames promise identical pixels (the node is not repainted even
+ * if `list` changed); 0 identifies content by `list` identity instead. */
+typedef struct optics_ui_viewport_opts {
+    optics_ui_box box;
+    const optics_gfx_display_list *list; /* retained by ui; nullable */
+    uint64_t revision;                   /* content revision; 0 = list identity */
+    optics_gfx_color bg;                 /* optional background fill behind the list */
+    optics_gfx_corner_radii corner_radii;
+    float corner_curvature;
+    optics_gfx_color border;
+    float border_width;
+    uint32_t border_edges;        /* optics_ui_edge bitmask; 0 = OPTICS_UI_EDGE_ALL */
+    optics_ui_cursor_hint cursor; /* hover cursor hint; 0 = default */
+    bool focusable;               /* participates in ui focus / Tab ring when true */
+} optics_ui_viewport_opts;
+
+OPTICS_UI_API optics_ui_response optics_ui_viewport(optics_ui *ui,
+                                                    const optics_ui_viewport_opts *opts);
+
 #if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
 static_assert(offsetof(optics_ui_layout_opts, box) == 0,
               "optics_ui_layout_opts.box must be at offset 0");
@@ -1431,6 +1527,8 @@ static_assert(offsetof(optics_ui_slider_opts, box) == 0,
               "optics_ui_slider_opts.box must be at offset 0");
 static_assert(offsetof(optics_ui_textedit_opts, box) == 0,
               "optics_ui_textedit_opts.box must be at offset 0");
+static_assert(offsetof(optics_ui_viewport_opts, box) == 0,
+              "optics_ui_viewport_opts.box must be at offset 0");
 #endif
 
 /* ================================================================== */
@@ -1553,6 +1651,21 @@ OPTICS_UI_API uint32_t optics_ui_take_paste(optics_ui *ui, const optics_ui_take_
  * the widget-reported rect: the platform layer forwards it to the IME so
  * the candidate window follows the caret. UI-space logical pixels. */
 OPTICS_UI_API void optics_ui_set_caret_rect(optics_ui *ui, optics_gfx_rect r);
+
+/* Report the surrounding-text context of an app-owned editing surface
+ * (ADR-0178) so the platform layer activates IME (e.g. Wayland text-input-v3)
+ * and forwards surrounding text + content hints even when no built-in text
+ * widget holds ui focus. The UTF-8 slice is copied into the frame arena
+ * (zero heap allocation in steady state) and stays valid through optics_ui_end. */
+typedef struct optics_ui_text_context_opts {
+    const char *utf8;
+    uint32_t len;
+    uint32_t cursor;
+    bool multiline;
+} optics_ui_text_context_opts;
+
+OPTICS_UI_API void optics_ui_set_text_context(optics_ui *ui,
+                                              const optics_ui_text_context_opts *opts);
 
 /* ================================================================== */
 /*  Drag-and-Drop (DnD, ADR-0086)                                     */

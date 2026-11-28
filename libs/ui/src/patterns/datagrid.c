@@ -66,7 +66,6 @@ optics_ui_datagrid_action optics_ui_datagrid(optics_ui *ui, const optics_ui_data
         ui, &(optics_ui_layout_opts){
                 .box = {.width = total_table_w, .height = opts ? opts->height : 0.0f},
                 .gap = 0.0f,
-                .pad = 0.0f,
             });
 
     float scroll_x = 0.0f, scroll_y = 0.0f;
@@ -167,7 +166,6 @@ optics_ui_datagrid_action optics_ui_datagrid(optics_ui *ui, const optics_ui_data
     optics_ui_column_begin(ui, &(optics_ui_layout_opts){
                                    .box = {.width = total_table_w},
                                    .gap = 0.0f,
-                                   .pad = 0.0f,
                                });
 
     uint32_t start_row = (uint32_t)floorf(fmaxf(0.0f, scroll_y) / row_h);

@@ -220,3 +220,7 @@ them; the current names are:
 | 0175 | [Per-Corner Analytic Squircle SDF, Unified RRect Geometry, and Single-Representation UI Corner Radii](0175-per-corner-analytic-squircle-sdf-and-unified-corner-radii.md) | Accepted |
 | 0176 | [Retire the Rust `optics` Facade Crate in Favor of Direct `optics-*` Crates](0176-retire-rust-optics-facade-crate.md) | Accepted |
 | 0177 | [Absorb Motion Vocabulary into `ui` — Five-Library Stack, Unified Easing, and Zero-Ceremony Header](0177-absorb-motion-into-ui.md) | Accepted |
+| 0178 | [Host-Surface Presentation Integrity, Atomic Wayland Commits, Native Fractional Scaling, and Custom-Surface IME](0178-host-surface-presentation-integrity-and-wayland-fractional-ime.md) | Accepted |
+| 0179 | [Multi-Page Glyph Atlas Coherence, Five-Tier CSS Font Weights, and Safe Rust Recording APIs](0179-multi-page-atlas-coherence-and-five-tier-font-weights.md) | Accepted |
+| 0180 | [Compositional UI Expressiveness — Per-Edge Insets, Selective Borders, Ellipsis Overflow, and Analytic Drop Shadows](0180-ui-compositional-expressiveness-insets-edges-ellipsis-shadow.md) | Accepted |
+| 0181 | [First-Class Compositional DisplayList Viewports (`optics_ui_viewport`) — Unified Scene Graph Over Chrome and Custom Surfaces](0181-first-class-compositional-display-list-viewports.md) | Accepted |

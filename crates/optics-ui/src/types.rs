@@ -522,11 +522,6 @@ impl Theme {
         self
     }
 
-    pub fn with_pad(mut self, pad: f32) -> Theme {
-        self.0.padding = pad;
-        self
-    }
-
     pub fn with_gap(mut self, gap: f32) -> Theme {
         self.0.gap = gap;
         self
@@ -599,10 +594,6 @@ impl Theme {
     }
 
     pub fn padding(&self) -> f32 {
-        self.0.padding
-    }
-
-    pub fn pad(&self) -> f32 {
         self.0.padding
     }
 
@@ -717,12 +708,6 @@ impl Style {
         self
     }
 
-    pub fn with_pad(mut self, pad: f32) -> Style {
-        self.0.padding = pad;
-        self.0.fields |= sys::optics_ui_style_field::OPTICS_UI_STYLE_PADDING as u32;
-        self
-    }
-
     pub fn with_gap(mut self, gap: f32) -> Style {
         self.0.gap = gap;
         self.0.fields |= sys::optics_ui_style_field::OPTICS_UI_STYLE_GAP as u32;
@@ -818,6 +803,183 @@ pub(crate) fn clamp_curvature(curvature: f32) -> f32 {
     }
 }
 
+/// Per-edge spacing in logical pixels (top, right, bottom, left; ADR-0180).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Insets {
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+    pub left: f32,
+}
+
+impl Insets {
+    pub const ZERO: Insets = Insets {
+        top: 0.0,
+        right: 0.0,
+        bottom: 0.0,
+        left: 0.0,
+    };
+
+    #[inline]
+    pub const fn all(v: f32) -> Self {
+        Self {
+            top: v,
+            right: v,
+            bottom: v,
+            left: v,
+        }
+    }
+
+    #[inline]
+    pub const fn xy(h: f32, v: f32) -> Self {
+        Self {
+            top: v,
+            right: h,
+            bottom: v,
+            left: h,
+        }
+    }
+
+    #[inline]
+    pub const fn trbl(top: f32, right: f32, bottom: f32, left: f32) -> Self {
+        Self {
+            top,
+            right,
+            bottom,
+            left,
+        }
+    }
+
+    pub(crate) fn to_raw(self) -> sys::optics_ui_insets {
+        let pos = |v: f32| if v.is_finite() && v > 0.0 { v } else { 0.0 };
+        sys::optics_ui_insets {
+            top: pos(self.top),
+            right: pos(self.right),
+            bottom: pos(self.bottom),
+            left: pos(self.left),
+        }
+    }
+}
+
+impl From<f32> for Insets {
+    #[inline]
+    fn from(v: f32) -> Self {
+        Self::all(v)
+    }
+}
+
+impl From<(f32, f32)> for Insets {
+    #[inline]
+    fn from((h, v): (f32, f32)) -> Self {
+        Self::xy(h, v)
+    }
+}
+
+impl From<[f32; 4]> for Insets {
+    #[inline]
+    fn from([t, r, b, l]: [f32; 4]) -> Self {
+        Self::trbl(t, r, b, l)
+    }
+}
+
+/// Selective container border edge mask (ADR-0180).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct BorderEdges(pub u32);
+
+impl BorderEdges {
+    pub const NONE: Self = Self(0);
+    pub const TOP: Self = Self(sys::optics_ui_edge::OPTICS_UI_EDGE_TOP as u32);
+    pub const RIGHT: Self = Self(sys::optics_ui_edge::OPTICS_UI_EDGE_RIGHT as u32);
+    pub const BOTTOM: Self = Self(sys::optics_ui_edge::OPTICS_UI_EDGE_BOTTOM as u32);
+    pub const LEFT: Self = Self(sys::optics_ui_edge::OPTICS_UI_EDGE_LEFT as u32);
+    pub const ALL: Self = Self(sys::optics_ui_edge::OPTICS_UI_EDGE_ALL as u32);
+
+    #[inline]
+    pub const fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+}
+
+impl std::ops::BitOr for BorderEdges {
+    type Output = Self;
+    #[inline]
+    fn bitor(self, rhs: Self) -> Self {
+        Self(self.0 | rhs.0)
+    }
+}
+
+/// Soft elevation drop shadow for containers and overlays (ADR-0180).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Shadow {
+    pub offset_x: f32,
+    pub offset_y: f32,
+    pub blur: f32,
+    pub spread: f32,
+    pub color: Color,
+}
+
+impl Shadow {
+    pub const NONE: Self = Self {
+        offset_x: 0.0,
+        offset_y: 0.0,
+        blur: 0.0,
+        spread: 0.0,
+        color: Color::TRANSPARENT,
+    };
+
+    #[inline]
+    pub fn new(offset_x: f32, offset_y: f32, blur: f32, spread: f32, color: Color) -> Self {
+        Self {
+            offset_x,
+            offset_y,
+            blur,
+            spread,
+            color,
+        }
+    }
+
+    pub(crate) fn to_raw(self) -> sys::optics_ui_shadow {
+        let fin = |v: f32| if v.is_finite() { v } else { 0.0 };
+        sys::optics_ui_shadow {
+            offset_x: fin(self.offset_x),
+            offset_y: fin(self.offset_y),
+            blur: fin(self.blur).max(0.0),
+            spread: fin(self.spread),
+            color: self.color.raw(),
+        }
+    }
+}
+
+/// Single-line text overflow policy for labels and selectables (ADR-0180).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TextOverflow {
+    #[default]
+    Clip,
+    Ellipsis,
+}
+
+impl TextOverflow {
+    /// Read the policy a [`WidgetContent`] carries (e.g. to forward it from a
+    /// custom skin through [`crate::SkinTextOpts::overflow`]).
+    pub fn from_raw(raw: sys::optics_ui_text_overflow) -> Self {
+        match raw {
+            sys::optics_ui_text_overflow::OPTICS_UI_TEXT_OVERFLOW_ELLIPSIS => {
+                TextOverflow::Ellipsis
+            }
+            _ => TextOverflow::Clip,
+        }
+    }
+
+    pub(crate) fn raw(self) -> sys::optics_ui_text_overflow {
+        match self {
+            TextOverflow::Clip => sys::optics_ui_text_overflow::OPTICS_UI_TEXT_OVERFLOW_CLIP,
+            TextOverflow::Ellipsis => {
+                sys::optics_ui_text_overflow::OPTICS_UI_TEXT_OVERFLOW_ELLIPSIS
+            }
+        }
+    }
+}
+
 /// General layout configuration for flex containers.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct LayoutOpts {
@@ -825,7 +987,7 @@ pub struct LayoutOpts {
     pub width: f32,
     pub height: f32,
     pub gap: f32,
-    pub pad: f32,
+    pub padding: Insets,
     pub cross: Align,
     pub bg: Color,
     /// Per-corner radii in clockwise order (`tl, tr, br, bl`). Zero means sharp corners.
@@ -834,6 +996,8 @@ pub struct LayoutOpts {
     pub corner_curvature: f32,
     pub border: Color,
     pub border_width: f32,
+    pub border_edges: BorderEdges,
+    pub shadow: Shadow,
     pub min_width: f32,
     pub max_width: f32,
     pub min_height: f32,
@@ -868,7 +1032,7 @@ impl LayoutOpts {
         sys::optics_ui_layout_opts {
             box_: b,
             gap: finite_pos(self.gap),
-            pad: finite_pos(self.pad),
+            padding: self.padding.to_raw(),
             align: sys::optics_ui_align::OPTICS_UI_START,
             cross: self.cross.raw(),
             bg: self.bg.raw(),
@@ -876,6 +1040,8 @@ impl LayoutOpts {
             corner_curvature: clamp_curvature(self.corner_curvature),
             border: self.border.raw(),
             border_width: finite_pos(self.border_width),
+            border_edges: self.border_edges.0,
+            shadow: self.shadow.to_raw(),
             wrap: self.wrap,
             row_gap: finite_pos(self.row_gap),
         }
@@ -914,14 +1080,25 @@ impl PlaceOpts {
 pub struct LabelOpts {
     /// Font size in logical px (`0.0` = theme default).
     pub size: f32,
-    /// Font weight (`0.0` = regular, `>= 500.0` = bold).
+    /// Font weight (`0.0` = regular, `300`..`700` CSS weight tiers).
     pub weight: f32,
     /// Enable word wrapping within `max_width`.
     pub wrap: bool,
-    /// Maximum wrapped width in logical px (`0.0` = container constraint).
+    /// Maximum wrapped or ellipsized width in logical px (`0.0` = container constraint).
     pub max_width: f32,
     /// Horizontal alignment of wrapped lines.
     pub align: Align,
+    /// Single-line overflow policy (`Clip` or `Ellipsis`).
+    pub overflow: TextOverflow,
+}
+
+/// Orthogonal options for [`crate::Frame::selectable_with`].
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SelectableOpts {
+    pub icon: Option<sys::optics_ui_icon_id>,
+    pub icon_size: f32,
+    pub pointer_cursor: bool,
+    pub overflow: TextOverflow,
 }
 
 /// Orthogonal options for [`crate::Frame::slider_with`].

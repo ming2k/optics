@@ -19,7 +19,7 @@ static const optics_ui_place_opts TOP_BAND = {
     .band = OPTICS_UI_BAND_CHROME,
     .mode = OPTICS_UI_PLACE_EXACT,
     .rect = {0, 0, 400, 24},
-    .layout = {.box = {.min_width = 400, .min_height = 24}, .pad = 2},
+    .layout = {.box = {.min_width = 400, .min_height = 24}, .padding = {2, 2, 2, 2}},
 };
 
 static const optics_ui_place_opts BOTTOM_BAND = {
@@ -27,7 +27,7 @@ static const optics_ui_place_opts BOTTOM_BAND = {
     .band = OPTICS_UI_BAND_CHROME,
     .mode = OPTICS_UI_PLACE_EXACT,
     .rect = {0, 160, 400, 40},
-    .layout = {.box = {.min_width = 400, .min_height = 40}, .pad = 2},
+    .layout = {.box = {.min_width = 400, .min_height = 40}, .padding = {2, 2, 2, 2}},
 };
 
 static void build_frame(optics_ui *ui, float value) {
@@ -137,7 +137,7 @@ static void test_place_open_close_repaints(void) {
         .mode = OPTICS_UI_PLACE_ANCHORED,
         .rect = {10, 10, 50, 20},
         .transient = true,
-        .layout = {.box = {.min_width = 80}, .pad = 4},
+        .layout = {.box = {.min_width = 80}, .padding = optics_ui_insets_all(4)},
     };
 
     build_frame(ui, 0.5f);
@@ -253,7 +253,7 @@ static void test_placed_band_damage_rect_bounds(void) {
         .band = OPTICS_UI_BAND_CHROME,
         .mode = OPTICS_UI_PLACE_ANCHORED,
         .rect = {0, 950, 500, 60},
-        .layout = {.box = {.min_width = 500, .min_height = 60}, .pad = 4},
+        .layout = {.box = {.min_width = 500, .min_height = 60}, .padding = optics_ui_insets_all(4)},
     };
 
     /* Build first frame and settle */
@@ -1253,7 +1253,8 @@ static void check_textfield_blur_border_case(float scale, float border_width, fl
 
     for (int i = 0; i < 3; i++) {
         optics_ui_begin(ui, &IN0);
-        optics_ui_row_begin(ui, &(optics_ui_layout_opts){.pad = pad, .gap = 16.0f});
+        optics_ui_row_begin(
+            ui, &(optics_ui_layout_opts){.padding = optics_ui_insets_all(pad), .gap = 16.0f});
         optics_ui_response ra = optics_ui_textedit(
             ui, &(optics_ui_textedit_opts){.box = {.id = "tf_a", .width = 150.0f, .height = 32.0f},
                                            .buf = buf_a,
@@ -1279,7 +1280,8 @@ static void check_textfield_blur_border_case(float scale, float border_width, fl
     click_a.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = true;
     click_a.mouse_down[OPTICS_UI_MOUSE_LEFT] = true;
     optics_ui_begin(ui, &click_a);
-    optics_ui_row_begin(ui, &(optics_ui_layout_opts){.pad = pad, .gap = 16.0f});
+    optics_ui_row_begin(
+        ui, &(optics_ui_layout_opts){.padding = optics_ui_insets_all(pad), .gap = 16.0f});
     optics_ui_textedit(
         ui, &(optics_ui_textedit_opts){.box = {.id = "tf_a", .width = 150.0f, .height = 32.0f},
                                        .buf = buf_a,
@@ -1298,7 +1300,8 @@ static void check_textfield_blur_border_case(float scale, float border_width, fl
 
     /* Settle one quiet frame so `tf_a` is focused and steady on screen. */
     optics_ui_begin(ui, &IN0);
-    optics_ui_row_begin(ui, &(optics_ui_layout_opts){.pad = pad, .gap = 16.0f});
+    optics_ui_row_begin(
+        ui, &(optics_ui_layout_opts){.padding = optics_ui_insets_all(pad), .gap = 16.0f});
     optics_ui_response focused_a = optics_ui_textedit(
         ui, &(optics_ui_textedit_opts){.box = {.id = "tf_a", .width = 150.0f, .height = 32.0f},
                                        .buf = buf_a,
@@ -1335,7 +1338,8 @@ static void check_textfield_blur_border_case(float scale, float border_width, fl
     click_b.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = true;
     click_b.mouse_down[OPTICS_UI_MOUSE_LEFT] = true;
     optics_ui_begin(ui, &click_b);
-    optics_ui_row_begin(ui, &(optics_ui_layout_opts){.pad = pad, .gap = 16.0f});
+    optics_ui_row_begin(
+        ui, &(optics_ui_layout_opts){.padding = optics_ui_insets_all(pad), .gap = 16.0f});
     optics_ui_textedit(
         ui, &(optics_ui_textedit_opts){.box = {.id = "tf_a", .width = 150.0f, .height = 32.0f},
                                        .buf = buf_a,
@@ -1375,7 +1379,8 @@ static void check_textfield_blur_border_case(float scale, float border_width, fl
 
     /* Frame 2: `tf_a` now builds unfocused (border removed). */
     optics_ui_begin(ui, &IN0);
-    optics_ui_row_begin(ui, &(optics_ui_layout_opts){.pad = pad, .gap = 16.0f});
+    optics_ui_row_begin(
+        ui, &(optics_ui_layout_opts){.padding = optics_ui_insets_all(pad), .gap = 16.0f});
     optics_ui_response blurred_a = optics_ui_textedit(
         ui, &(optics_ui_textedit_opts){.box = {.id = "tf_a", .width = 150.0f, .height = 32.0f},
                                        .buf = buf_a,
@@ -1466,7 +1471,8 @@ static void test_focus_transition_requests_followup_frame(void) {
 
     for (int i = 0; i < 2; i++) {
         optics_ui_begin(ui, &IN0);
-        optics_ui_row_begin(ui, &(optics_ui_layout_opts){.pad = 12.0f, .gap = 12.0f});
+        optics_ui_row_begin(
+            ui, &(optics_ui_layout_opts){.padding = optics_ui_insets_all(12.0f), .gap = 12.0f});
         optics_ui_textedit(
             ui, &(optics_ui_textedit_opts){.box = {.id = "fa", .width = 120.0f, .height = 28.0f},
                                            .buf = buf_a,
@@ -1482,7 +1488,8 @@ static void test_focus_transition_requests_followup_frame(void) {
 
     /* 1. Programmatic focus (e.g. Ctrl+L) after widget build. */
     optics_ui_begin(ui, &IN0);
-    optics_ui_row_begin(ui, &(optics_ui_layout_opts){.pad = 12.0f, .gap = 12.0f});
+    optics_ui_row_begin(
+        ui, &(optics_ui_layout_opts){.padding = optics_ui_insets_all(12.0f), .gap = 12.0f});
     optics_ui_textedit(
         ui, &(optics_ui_textedit_opts){.box = {.id = "fa", .width = 120.0f, .height = 28.0f},
                                        .buf = buf_a,
@@ -1498,7 +1505,8 @@ static void test_focus_transition_requests_followup_frame(void) {
 
     /* Next quiet frame settles immediately. */
     optics_ui_begin(ui, &IN0);
-    optics_ui_row_begin(ui, &(optics_ui_layout_opts){.pad = 12.0f, .gap = 12.0f});
+    optics_ui_row_begin(
+        ui, &(optics_ui_layout_opts){.padding = optics_ui_insets_all(12.0f), .gap = 12.0f});
     optics_ui_textedit(
         ui, &(optics_ui_textedit_opts){.box = {.id = "fa", .width = 120.0f, .height = 28.0f},
                                        .buf = buf_a,
@@ -1516,7 +1524,8 @@ static void test_focus_transition_requests_followup_frame(void) {
     tab_in.key_count = 1;
     tab_in.keys[0] = (optics_ui_key_event){.key = OPTICS_UI_KEY_TAB, .pressed = true};
     optics_ui_begin(ui, &tab_in);
-    optics_ui_row_begin(ui, &(optics_ui_layout_opts){.pad = 12.0f, .gap = 12.0f});
+    optics_ui_row_begin(
+        ui, &(optics_ui_layout_opts){.padding = optics_ui_insets_all(12.0f), .gap = 12.0f});
     optics_ui_textedit(
         ui, &(optics_ui_textedit_opts){.box = {.id = "fa", .width = 120.0f, .height = 28.0f},
                                        .buf = buf_a,
@@ -1535,7 +1544,8 @@ static void test_focus_transition_requests_followup_frame(void) {
     miss.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = true;
     miss.mouse_down[OPTICS_UI_MOUSE_LEFT] = true;
     optics_ui_begin(ui, &miss);
-    optics_ui_row_begin(ui, &(optics_ui_layout_opts){.pad = 12.0f, .gap = 12.0f});
+    optics_ui_row_begin(
+        ui, &(optics_ui_layout_opts){.padding = optics_ui_insets_all(12.0f), .gap = 12.0f});
     optics_ui_textedit(
         ui, &(optics_ui_textedit_opts){.box = {.id = "fa", .width = 120.0f, .height = 28.0f},
                                        .buf = buf_a,
@@ -1550,7 +1560,8 @@ static void test_focus_transition_requests_followup_frame(void) {
 
     /* Quiet frame after clear settles with no pending animation. */
     optics_ui_begin(ui, &IN0);
-    optics_ui_row_begin(ui, &(optics_ui_layout_opts){.pad = 12.0f, .gap = 12.0f});
+    optics_ui_row_begin(
+        ui, &(optics_ui_layout_opts){.padding = optics_ui_insets_all(12.0f), .gap = 12.0f});
     optics_ui_textedit(
         ui, &(optics_ui_textedit_opts){.box = {.id = "fa", .width = 120.0f, .height = 28.0f},
                                        .buf = buf_a,
@@ -1662,7 +1673,7 @@ static void test_selectable_unhover_erases_full_row_background(void) {
     for (int i = 0; i < 2; i++) {
         optics_ui_begin(ui, &base_in);
         optics_ui_column_begin(ui, &(optics_ui_layout_opts){.box = {.id = "sb", .width = 200.0f},
-                                                            .pad = 6.0f,
+                                                            .padding = optics_ui_insets_all(6.0f),
                                                             .cross = OPTICS_UI_STRETCH,
                                                             .bg = sidebar_bg});
         optics_ui_response r = optics_ui_selectable(
@@ -1691,7 +1702,7 @@ static void test_selectable_unhover_erases_full_row_background(void) {
     hover_in.cursor = (optics_gfx_point){row_rect.x + 20.0f, row_rect.y + 15.0f};
     optics_ui_begin(ui, &hover_in);
     optics_ui_column_begin(ui, &(optics_ui_layout_opts){.box = {.id = "sb", .width = 200.0f},
-                                                        .pad = 6.0f,
+                                                        .padding = optics_ui_insets_all(6.0f),
                                                         .cross = OPTICS_UI_STRETCH,
                                                         .bg = sidebar_bg});
     optics_ui_response hovered =
@@ -1735,7 +1746,7 @@ static void test_selectable_unhover_erases_full_row_background(void) {
     leave_in.cursor = (optics_gfx_point){row_rect.x + 20.0f, row_rect.y + row_rect.h + 10.0f};
     optics_ui_begin(ui, &leave_in);
     optics_ui_column_begin(ui, &(optics_ui_layout_opts){.box = {.id = "sb", .width = 200.0f},
-                                                        .pad = 6.0f,
+                                                        .padding = optics_ui_insets_all(6.0f),
                                                         .cross = OPTICS_UI_STRETCH,
                                                         .bg = sidebar_bg});
     optics_ui_response unhovered =

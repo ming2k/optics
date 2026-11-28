@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::reactive::create_effect;
-use crate::{Frame, LayoutOpts};
+use crate::{Frame, Insets, LayoutOpts};
 
 /// A persistent node in the declarative retained UI tree.
 pub trait View: 'static {
@@ -21,7 +21,7 @@ pub trait View: 'static {
 pub struct VStack {
     children: Vec<Box<dyn View>>,
     gap: f32,
-    pad: f32,
+    padding: Insets,
 }
 
 impl Default for VStack {
@@ -35,7 +35,7 @@ impl VStack {
         Self {
             children: Vec::new(),
             gap: 4.0,
-            pad: 0.0,
+            padding: Insets::all(0.0),
         }
     }
 
@@ -44,8 +44,10 @@ impl VStack {
         self
     }
 
-    pub fn pad(mut self, pad: f32) -> Self {
-        self.pad = pad;
+    /// Inner padding. Accepts `f32` (uniform), `(f32, f32)` `(h, v)`,
+    /// `[f32; 4]` `[t, r, b, l]`, or [`Insets`].
+    pub fn padding(mut self, padding: impl Into<Insets>) -> Self {
+        self.padding = padding.into();
         self
     }
 
@@ -59,7 +61,7 @@ impl View for VStack {
     fn render(&self, frame: &mut Frame) {
         let opts = LayoutOpts {
             gap: self.gap,
-            pad: self.pad,
+            padding: self.padding,
             ..Default::default()
         };
         frame.column().with_opts(&opts).show(|frame| {
@@ -74,7 +76,7 @@ impl View for VStack {
 pub struct HStack {
     children: Vec<Box<dyn View>>,
     gap: f32,
-    pad: f32,
+    padding: Insets,
 }
 
 impl Default for HStack {
@@ -88,7 +90,7 @@ impl HStack {
         Self {
             children: Vec::new(),
             gap: 6.0,
-            pad: 0.0,
+            padding: Insets::all(0.0),
         }
     }
 
@@ -97,8 +99,10 @@ impl HStack {
         self
     }
 
-    pub fn pad(mut self, pad: f32) -> Self {
-        self.pad = pad;
+    /// Inner padding. Accepts `f32` (uniform), `(f32, f32)` `(h, v)`,
+    /// `[f32; 4]` `[t, r, b, l]`, or [`Insets`].
+    pub fn padding(mut self, padding: impl Into<Insets>) -> Self {
+        self.padding = padding.into();
         self
     }
 
@@ -112,7 +116,7 @@ impl View for HStack {
     fn render(&self, frame: &mut Frame) {
         let opts = LayoutOpts {
             gap: self.gap,
-            pad: self.pad,
+            padding: self.padding,
             ..Default::default()
         };
         frame.row().with_opts(&opts).show(|frame| {

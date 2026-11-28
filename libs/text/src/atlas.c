@@ -144,6 +144,11 @@ static bool atlas_advance_page(optics_text_ctx *t) {
      * buffer, so extra pages have nothing to upload into. */
     if (!t->dev)
         return false;
+    /* Flush the outgoing page before reusing the shared CPU staging buffer
+     * `t->atlas_pixels`: the new page packs starting at (0, 0), so any
+     * unflushed dirty rect on the previous page would otherwise be overwritten
+     * with the new page's glyphs before upload. */
+    txt_atlas_flush(t);
     return atlas_page_create(t, t->atlas_page_count);
 }
 
@@ -216,9 +221,19 @@ static bool raster_glyph(txt_face *f, uint32_t gid, uint8_t phase) {
 }
 
 static void blit_glyph(optics_text_ctx *t, glyph_entry *e, FT_GlyphSlot g) {
-    for (uint32_t row = 0; row < g->bitmap.rows; row++) {
-        memcpy(t->atlas_pixels + (size_t)(e->atlas_y + row) * ATLAS_W + e->atlas_x,
-               g->bitmap.buffer + (ptrdiff_t)row * g->bitmap.pitch, g->bitmap.width);
+    const uint32_t gw = g->bitmap.width;
+    const uint32_t gh = g->bitmap.rows;
+    const bool pad_x = (uint32_t)e->atlas_x + gw < ATLAS_W;
+    const bool pad_y = (uint32_t)e->atlas_y + gh < ATLAS_H;
+    for (uint32_t row = 0; row < gh; row++) {
+        uint8_t *dst = t->atlas_pixels + (size_t)(e->atlas_y + row) * ATLAS_W + e->atlas_x;
+        memcpy(dst, g->bitmap.buffer + (ptrdiff_t)row * g->bitmap.pitch, gw);
+        if (pad_x)
+            dst[gw] = 0; /* clear 1px right gutter so adjacent pages/reclaims never bleed */
+    }
+    if (pad_y) {
+        uint8_t *bottom = t->atlas_pixels + (size_t)(e->atlas_y + gh) * ATLAS_W + e->atlas_x;
+        memset(bottom, 0, gw + (pad_x ? 1u : 0u));
     }
 }
 
@@ -469,6 +484,12 @@ glyph_entry *txt_glyph_get(optics_text_ctx *t, int face_id, uint32_t gid, uint32
     e->atlas_x = ax;
     e->atlas_y = ay;
     blit_glyph(t, e, g);
-    txt_atlas_mark_dirty(t, ax, ay, (uint16_t)gw, (uint16_t)gh);
+    uint16_t dirty_w =
+        (uint16_t)((uint32_t)ax + (uint32_t)gw + ATLAS_PAD <= ATLAS_W ? (uint32_t)gw + ATLAS_PAD
+                                                                      : (uint32_t)gw);
+    uint16_t dirty_h =
+        (uint16_t)((uint32_t)ay + (uint32_t)gh + ATLAS_PAD <= ATLAS_H ? (uint32_t)gh + ATLAS_PAD
+                                                                      : (uint32_t)gh);
+    txt_atlas_mark_dirty(t, ax, ay, dirty_w, dirty_h);
     return e;
 }
