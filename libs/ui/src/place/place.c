@@ -123,6 +123,10 @@ bool optics_ui_place_hovered(const optics_ui *ui, const char *id) {
     return n && n->has_prev && optics_ui__point_in(ui->input.cursor, n->prev_rect);
 }
 
+bool optics_ui_has_open_overlay(const optics_ui *ui) {
+    return ui && ui->open_transient_count > 0;
+}
+
 /* ---- place begin / end -------------------------------------------- */
 
 bool optics_ui_place_begin(optics_ui *ui, const optics_ui_place_opts *opts) {
@@ -183,7 +187,7 @@ bool optics_ui_place_begin(optics_ui *ui, const optics_ui_place_opts *opts) {
     n->axis = OPTICS_UI_COLUMN;
     n->align = opts->layout.align;
     n->gap = opts->layout.gap;
-    n->pad = opts->layout.pad;
+    n->pad = optics_ui__insets_sanitize(opts->layout.padding);
     n->cross = opts->layout.cross;
     if (opts->layout.box.flex != 0)
         n->flex_grow = opts->layout.box.flex;
@@ -216,7 +220,16 @@ bool optics_ui_place_begin(optics_ui *ui, const optics_ui_place_opts *opts) {
     if (fh > 0.0f)
         n->fixed_h = fh;
 
-    /* Surface fill + border, resolved at replay against final_rect. */
+    /* Surface shadow + fill + border, resolved at replay against final_rect. */
+    if (opts->layout.shadow.blur > 0.0f && (opts->layout.shadow.color >> 24) != 0) {
+        optics_ui__drawlist_push(
+            ui, n,
+            (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_SHADOW,
+                                 .rel = {0, 0, 0, 0},
+                                 .corner_radii = opts->layout.corner_radii,
+                                 .corner_curvature = opts->layout.corner_curvature,
+                                 .shadow = opts->layout.shadow});
+    }
     if ((opts->layout.bg & 0xFF000000u) != 0) {
         optics_ui__drawlist_push(
             ui, n,
@@ -234,7 +247,8 @@ bool optics_ui_place_begin(optics_ui *ui, const optics_ui_place_opts *opts) {
                                  .color = opts->layout.border,
                                  .corner_radii = opts->layout.corner_radii,
                                  .corner_curvature = opts->layout.corner_curvature,
-                                 .width = opts->layout.border_width});
+                                 .width = opts->layout.border_width,
+                                 .border_edges = opts->layout.border_edges});
     }
 
     optics_ui__open_container_push(ui, n);

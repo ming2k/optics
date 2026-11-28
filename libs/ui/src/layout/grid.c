@@ -242,7 +242,7 @@ optics_gfx_point optics_ui__grid_measure(optics_ui_node *n) {
     uint32_t cols = n->grid_columns > 0 ? n->grid_columns : 1;
     uint32_t total_rows = grid_place_children(n);
     if (total_rows == 0) {
-        return (optics_gfx_point){2.0f * n->pad, 2.0f * n->pad};
+        return (optics_gfx_point){optics_ui__insets_h(n->pad), optics_ui__insets_v(n->pad)};
     }
 
     float *row_h = (float *)optics_gfx_arena_alloc(&n->ui->arena, total_rows * sizeof(float));
@@ -283,15 +283,15 @@ optics_gfx_point optics_ui__grid_measure(optics_ui_node *n) {
         if (col_w[ci] > max_col)
             max_col = col_w[ci];
     }
-    float sum_w =
-        (float)cols * max_col + (cols > 1 ? (float)(cols - 1) * n->gap : 0.0f) + 2.0f * n->pad;
+    float sum_w = (float)cols * max_col + (cols > 1 ? (float)(cols - 1) * n->gap : 0.0f) +
+                  optics_ui__insets_h(n->pad);
 
     float sum_h = 0.0f;
     for (uint32_t r = 0; r < total_rows; r++)
         sum_h += row_h[r];
     if (total_rows > 1)
         sum_h += (float)(total_rows - 1) * n->grid_row_gap;
-    sum_h += 2.0f * n->pad;
+    sum_h += optics_ui__insets_v(n->pad);
 
     return (optics_gfx_point){sum_w, sum_h};
 }

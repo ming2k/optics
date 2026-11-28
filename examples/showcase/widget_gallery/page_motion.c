@@ -65,7 +65,7 @@ void wg_page_motion(optics_ui *ui, const ds_palette *p, wg_app *app) {
     track_st.corner_radius = 12.0f;
 
     optics_ui_row_begin(ui, &(optics_ui_layout_opts){
-                                .pad = 6,
+                                .padding = optics_ui_insets_all(6),
                                 .cross = OPTICS_UI_CENTER,
                                 .box = {.height = 44.0f, .style = track_st},
                             });

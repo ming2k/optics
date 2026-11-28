@@ -19,7 +19,7 @@ static optics_ui_place_opts card_opts(optics_gfx_rect rect) {
         .layout =
             {
                 .box = {.min_width = 260.0f},
-                .pad = 10.0f,
+                .padding = optics_ui_insets_all(10.0f),
                 .gap = 4.0f,
                 .bg = 0xFA20202Cu,
                 .border = 0x12FFFFFFu,
@@ -73,7 +73,9 @@ static optics_ui_place_opts popup_at(const char *id, optics_gfx_rect rect) {
         .band = OPTICS_UI_BAND_POPUP,
         .mode = OPTICS_UI_PLACE_EXACT,
         .rect = rect,
-        .layout = {.pad = 8.0f, .bg = 0xFF202020u, .cross = OPTICS_UI_STRETCH},
+        .layout = {.padding = optics_ui_insets_all(8.0f),
+                   .bg = 0xFF202020u,
+                   .cross = OPTICS_UI_STRETCH},
     };
 }
 

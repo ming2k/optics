@@ -106,6 +106,17 @@ exe_mailbox = executable('test_frame_mailbox',
 )
 test('test_frame_mailbox', exe_mailbox, suite : 'unit')
 
+# test_surface_geometry pins the ADR-0178 rule that surface geometry (buffer
+# scale / viewport destination / opaque region) always legally describes the
+# buffer it is committed with — including after a swapchain recreation that
+# did not land at the wanted extent. Header-only, no compositor.
+exe_surface_geometry = executable('test_surface_geometry',
+  'test_surface_geometry.c',
+  include_directories : [window_inc, src_inc],
+  dependencies        : [m_dep, optics_test_dep],
+)
+test('test_surface_geometry', exe_surface_geometry, suite : 'unit')
+
 # test_platform_wakeup pins the cross-thread wakeup FIFO seam behind
 # optics_window_post_to_main_thread: FIFO order, re-entrant posting, and
 # multi-producer thread safety.

@@ -137,31 +137,35 @@ fn headless_frame_drives_grid_and_nested_flex() {
             f.label("Dashboard");
 
             // 2D Grid with 3 columns, Bento layout
-            f.grid(3).col_gap(10.0).row_gap(10.0).pad(12.0).show(|f| {
-                // Card 1: 2 cols x 1 row with nested 1D Row
-                f.column().col_span(2).row_span(1).show_flat(|f| {
-                    f.label("Hero Card (2x1)");
-                    f.row().show_flat(|f| {
-                        f.button("Action A");
-                        f.button("Action B");
+            f.grid(3)
+                .col_gap(10.0)
+                .row_gap(10.0)
+                .padding(12.0)
+                .show(|f| {
+                    // Card 1: 2 cols x 1 row with nested 1D Row
+                    f.column().col_span(2).row_span(1).show_flat(|f| {
+                        f.label("Hero Card (2x1)");
+                        f.row().show_flat(|f| {
+                            f.button("Action A");
+                            f.button("Action B");
+                        });
+                    });
+
+                    // Card 2: 1 col x 2 rows
+                    f.column().col_span(1).row_span(2).show_flat(|f| {
+                        f.label("Tall Card (1x2)");
+                    });
+
+                    // Card 3: 1 col x 1 row
+                    f.column().col_span(1).row_span(1).show_flat(|f| {
+                        f.label("Tile 1");
+                    });
+
+                    // Card 4: 1 col x 1 row
+                    f.column().col_span(1).row_span(1).show_flat(|f| {
+                        f.label("Tile 2");
                     });
                 });
-
-                // Card 2: 1 col x 2 rows
-                f.column().col_span(1).row_span(2).show_flat(|f| {
-                    f.label("Tall Card (1x2)");
-                });
-
-                // Card 3: 1 col x 1 row
-                f.column().col_span(1).row_span(1).show_flat(|f| {
-                    f.label("Tile 1");
-                });
-
-                // Card 4: 1 col x 1 row
-                f.column().col_span(1).row_span(1).show_flat(|f| {
-                    f.label("Tile 2");
-                });
-            });
         });
     });
 }
@@ -201,7 +205,7 @@ fn headless_frame_drives_wrap_and_stack_containers() {
         });
 
         // Layering stack layout
-        f.stack().pad(4.0).show(|f| {
+        f.stack().padding(4.0).show(|f| {
             f.label("Base Background");
             f.button("Overlay Action");
         });
@@ -484,4 +488,31 @@ fn motion_primitives_integrate_with_ui_reduced_motion() {
         1.0
     );
     assert!(badge.step(true, 0.0, 0.0, 0.0, 0.5, 1.0 / 60.0, ui.reduced_motion()));
+}
+
+/// ADR-0181: the display list handed to a viewport is only borrowed for the
+/// `show()` call. Dropping it inside the build closure — before the frame ends
+/// and before the snapshot compiles it — must be sound, because ui keeps its
+/// own reference for the lifetime of the frame's commands.
+#[test]
+fn viewport_display_list_may_drop_inside_the_frame() {
+    use optics_ui::gfx::Encoder;
+
+    let mut ui = Ui::headless().expect("create headless ui");
+    let input = Input::new((320.0, 200.0), 1.0 / 60.0);
+    for revision in 1..=3u64 {
+        ui.frame(&input, |f| {
+            let mut enc = Encoder::new().expect("encoder");
+            enc.fill_rect(0.0, 0.0, 64.0, 32.0, 0xff30_80f0);
+            let list = enc.finish().expect("display list");
+            let response = f
+                .viewport("canvas", Some(&list), revision)
+                .size(120.0, 80.0)
+                .show();
+            assert!(!response.clicked);
+            drop(list); // the caller's reference ends here, mid-frame
+        });
+        let snapshot = ui.snapshot().expect("snapshot compiles the dropped list");
+        ui.activate(&snapshot).expect("activate");
+    }
 }

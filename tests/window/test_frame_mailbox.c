@@ -296,11 +296,63 @@ static void test_no_packet_is_ever_lost(void) {
     optics_window_mailbox_destroy(&mb);
 }
 
+/* Regression: a frame packet carrying an opaque host display list must NEVER
+ * be scissored to ui's localized damage rects (e.g. a status-bar word count
+ * update clipping out the host's custom editor canvas). */
+static void test_host_list_forces_full_damage(void) {
+    optics_window_frame_mailbox mb;
+    optics_window_mailbox_init(&mb, nullptr);
+
+    optics_gfx_encoder *enc = nullptr;
+    optics_gfx_display_list *host_list = nullptr;
+    OT_REQUIRE(optics_gfx_encoder_create(&(optics_gfx_encoder_desc){}, &enc) == OPTICS_GFX_OK);
+    OT_REQUIRE(optics_gfx_encoder_finish(enc, &host_list) == OPTICS_GFX_OK);
+    optics_gfx_encoder_destroy(enc);
+
+    optics_window_frame_packet *pkt = optics_window_mailbox_acquire(&mb);
+    OT_REQUIRE(pkt != nullptr);
+    pkt->host_list = host_list;
+    pkt->force_paint = false;
+    pkt->damage[0] = (optics_gfx_rect){0, 690, 1080, 30}; /* tiny status bar */
+    pkt->damage_count = 1;
+    pkt->scale = 1.0f;
+    pkt->width = 1080;
+    pkt->height = 720;
+    optics_window_mailbox_publish(&mb, pkt);
+    optics_gfx_display_list_release(host_list);
+
+    optics_window_frame_packet *claimed = optics_window_mailbox_claim(&mb);
+    OT_REQUIRE(claimed != nullptr);
+    optics_window_frame_damage dmg = optics_window_frame_packet_damage(claimed);
+    OT_EXPECT(dmg.full);
+    OT_EXPECT(dmg.count == 0);
+
+    optics_window_mailbox_destroy(&mb);
+}
+
+/* ADR-0178: a failed present cancels only the display grant it stranded. */
+static void test_pulse_abort_targets_only_the_stranded_grant(void) {
+    /* Packet carrying grant 3 failed; the loop still waits on 3; nothing newer
+     * committed it → cancel, or the loop waits for a pulse that never comes. */
+    OT_EXPECT(optics_window_pulse_abort_applies(true, 3, 3, 2));
+    /* A later packet carrying the same grant already committed it: the grant is
+     * live at the compositor, cancelling would stall the cadence. */
+    OT_EXPECT(!optics_window_pulse_abort_applies(true, 3, 3, 3));
+    /* The loop has already moved on to a newer grant. */
+    OT_EXPECT(!optics_window_pulse_abort_applies(true, 4, 3, 2));
+    /* Nothing pending (fired or cancelled since). */
+    OT_EXPECT(!optics_window_pulse_abort_applies(false, 3, 3, 2));
+    /* A packet that carried no grant never cancels anything. */
+    OT_EXPECT(!optics_window_pulse_abort_applies(true, 3, 0, 0));
+}
+
 int main(void) {
+    test_pulse_abort_targets_only_the_stranded_grant();
     test_init_destroy_clean();
     test_sequential_handshake();
     test_fast_producer_supersede();
     test_snapshot_handoff_lifecycle();
+    test_host_list_forces_full_damage();
     test_no_packet_is_ever_lost();
     test_multithreaded_stress();
     return OT_REPORT();

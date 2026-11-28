@@ -163,6 +163,89 @@ impl Input {
         &self.0
     }
 
+    /// Pointer position in logical UI pixels.
+    #[inline]
+    pub fn cursor(&self) -> (f32, f32) {
+        (self.0.cursor.x, self.0.cursor.y)
+    }
+
+    /// Logical window / root layout extent.
+    #[inline]
+    pub fn display_size(&self) -> (f32, f32) {
+        (self.0.display_size.x, self.0.display_size.y)
+    }
+
+    /// Frame delta in seconds.
+    #[inline]
+    pub fn dt(&self) -> f32 {
+        self.0.dt_seconds
+    }
+
+    /// Active keyboard modifier bitmask (see [`mods`]).
+    #[inline]
+    pub fn mods(&self) -> u32 {
+        self.0.mods
+    }
+
+    /// Discrete wheel scroll deltas `(dx, dy)` in notches.
+    #[inline]
+    pub fn scroll(&self) -> (f32, f32) {
+        (self.0.scroll_x, self.0.scroll_y)
+    }
+
+    /// Continuous touchpad scroll deltas `(dx, dy)` in logical pixels.
+    #[inline]
+    pub fn scroll_pixels(&self) -> (f32, f32) {
+        (self.0.scroll_pixels_x, self.0.scroll_pixels_y)
+    }
+
+    /// Whether mouse button `b` is currently held down.
+    #[inline]
+    pub fn mouse_down(&self, b: MouseButton) -> bool {
+        self.0.mouse_down[b.index()]
+    }
+
+    /// Whether mouse button `b` transitioned down this frame.
+    #[inline]
+    pub fn mouse_pressed(&self, b: MouseButton) -> bool {
+        self.0.mouse_pressed[b.index()]
+    }
+
+    /// Whether mouse button `b` transitioned up this frame.
+    #[inline]
+    pub fn mouse_released(&self, b: MouseButton) -> bool {
+        self.0.mouse_released[b.index()]
+    }
+
+    /// Committed UTF-8 text delivered this frame (truncated at the last valid
+    /// UTF-8 codepoint boundary if the fixed C buffer clipped a multi-byte char).
+    pub fn text(&self) -> &str {
+        cchar_slice_valid_utf8(&self.0.text_utf8)
+    }
+
+    /// Active IME preedit composition `(text, cursor_byte)`, if non-empty.
+    pub fn preedit(&self) -> Option<(&str, u32)> {
+        let s = cchar_slice_valid_utf8(&self.0.preedit_utf8);
+        if s.is_empty() {
+            None
+        } else {
+            Some((s, self.0.preedit_cursor))
+        }
+    }
+
+    /// Key press edges in arrival order for this frame.
+    pub fn pressed_keys(&self) -> impl Iterator<Item = KeyEvent> + '_ {
+        let count = (self.0.key_count as usize).min(self.0.keys.len());
+        self.0.keys[..count]
+            .iter()
+            .filter(|k| k.pressed)
+            .map(|k| KeyEvent {
+                key: k.key,
+                pressed: k.pressed,
+                repeat: k.repeat,
+            })
+    }
+
     /// Mutably borrow the raw C snapshot for fields not covered above.
     pub fn as_raw_mut(&mut self) -> &mut sys::optics_ui_input {
         &mut self.0
@@ -184,6 +267,25 @@ impl Input {
         // SAFETY: the caller guarantees `raw` is valid for `'a`; `Input` is
         // transparent over `optics_ui_input`, so alignment and layout are identical.
         unsafe { &*(raw as *const Input) }
+    }
+}
+
+/// A single keyboard edge event from [`Input::pressed_keys`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyEvent {
+    pub key: i32,
+    pub pressed: bool,
+    pub repeat: bool,
+}
+
+fn cchar_slice_valid_utf8(buf: &[std::os::raw::c_char]) -> &str {
+    // SAFETY: c_char and u8 have identical size and alignment (1).
+    let bytes: &[u8] = unsafe { std::slice::from_raw_parts(buf.as_ptr() as *const u8, buf.len()) };
+    let len = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+    let slice = &bytes[..len];
+    match std::str::from_utf8(slice) {
+        Ok(s) => s,
+        Err(e) => std::str::from_utf8(&slice[..e.valid_up_to()]).unwrap_or(""),
     }
 }
 
@@ -221,4 +323,32 @@ pub mod key {
     pub const F10: i32 = super::sys::OPTICS_UI_KEY_F10 as i32;
     pub const F11: i32 = super::sys::OPTICS_UI_KEY_F11 as i32;
     pub const F12: i32 = super::sys::OPTICS_UI_KEY_F12 as i32;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_decodes_empty_ascii_and_multibyte_utf8() {
+        let mut input = Input::default();
+        assert_eq!(input.text(), "");
+        input.set_text("hello");
+        assert_eq!(input.text(), "hello");
+        input.set_text("你好世界");
+        assert_eq!(input.text(), "你好世界");
+    }
+
+    #[test]
+    fn text_drops_truncated_trailing_utf8_sequence() {
+        let mut input = Input::default();
+        // Write "hi" followed by the first two bytes of a 3-byte UTF-8 char (U+4E2D = E4 B8 AD).
+        let raw = input.as_raw_mut();
+        raw.text_utf8[0] = b'h' as std::os::raw::c_char;
+        raw.text_utf8[1] = b'i' as std::os::raw::c_char;
+        raw.text_utf8[2] = 0xE4u8 as std::os::raw::c_char;
+        raw.text_utf8[3] = 0xB8u8 as std::os::raw::c_char;
+        raw.text_utf8[4] = 0;
+        assert_eq!(input.text(), "hi");
+    }
 }

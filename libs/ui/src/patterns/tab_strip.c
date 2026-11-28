@@ -48,7 +48,7 @@ optics_ui_tab_action optics_ui_tab_strip(optics_ui *ui, const optics_ui_tab_stri
                 .height = h,
             },
         .gap = 4.0f,
-        .pad = 3.0f,
+        .padding = optics_ui_insets_all(3.0f),
         .cross = OPTICS_UI_CENTER,
         .bg = (optics_gfx_color){},
     };

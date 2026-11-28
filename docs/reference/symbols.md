@@ -516,6 +516,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_window_version_check` | True when the linked library can stand in for the one compiled against: same major, and its (minor, patch) is >= the requested one. |
 | `optics_window_version_string` |  |
 | `optics_window_request_animation_frame` | Request one more frame at the backend's active animation cadence. |
+| `optics_window_schedule_wake_ms` | Schedule a one-shot wake of the main event loop after at most `delay_ms` milliseconds (ADR-0178). |
 | `optics_window_record_mark_static` | Declare the current frame's recorded host canvas content static. |
 | `optics_window_request_frame_skip_render` | Zero-render skip for hosts with a record callback: after a build in which the host knows the canvas content is unchanged *and* it still wants the active-rate cadence to continue, call this instead of (not in addition to) optics_window_record_mark_static. |
 | `optics_window_post_to_main_thread` | Post fn(user) to the window main thread. |
@@ -558,6 +559,9 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_version_number` |  |
 | `optics_ui_version_check` | True when the linked library can stand in for the one compiled against: same major, and its (minor, patch) is >= the requested one. |
 | `optics_ui_version_string` |  |
+| `optics_ui_insets_all` |  |
+| `optics_ui_insets_xy` |  |
+| `optics_ui_insets_trbl` |  |
 | `optics_ui_a11y` |  |
 | `optics_ui_accessibility_walk` |  |
 | `optics_ui_a11y_activate` | Request activation of a widget by id (ADR-0062) — the write direction of the a11y seam. |
@@ -651,6 +655,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_place_is_open` |  |
 | `optics_ui_place_close_all` |  |
 | `optics_ui_place_hovered` |  |
+| `optics_ui_has_open_overlay` |  |
 | `optics_ui_label` |  |
 | `optics_ui_icon` |  |
 | `optics_ui_image` |  |
@@ -666,6 +671,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_textedit_set_selection` |  |
 | `optics_ui_textedit_get_selection` |  |
 | `optics_ui_set_cursor_hint` |  |
+| `optics_ui_viewport` |  |
 | `optics_ui_get_response` |  |
 | `optics_ui_get_cursor_hint` |  |
 | `optics_ui_focused` |  |
@@ -682,6 +688,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_paste` | Host-driven delivery of clipboard text into ui. |
 | `optics_ui_take_paste` | Drain a pending paste payload for an app-owned editing surface (one that renders text outside ui widgets and therefore has no focused widget to consume the queue). |
 | `optics_ui_set_caret_rect` | Report the caret rect of an app-owned editing surface, same consumer as the widget-reported rect: the platform layer forwards it to the IME so the candidate window follows the caret. |
+| `optics_ui_set_text_context` |  |
 | `optics_ui_dnd_source` | Declare a node as a drag source. |
 | `optics_ui_dnd_drop_target` | Declare a node as a drop target zone. |
 | `optics_ui_deliver_drop` | Platform delivery of drop payload into ui. |

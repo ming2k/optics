@@ -183,8 +183,8 @@ static void optics_ui__wrap_arrange(optics_ui_node *n, optics_gfx_rect inner) {
     }
 
     if (n->fixed_h <= 0.0f) {
-        float total_h =
-            (cur_y > inner.y) ? (cur_y - inner.y - row_gap + 2.0f * n->pad) : 2.0f * n->pad;
+        float pv = optics_ui__insets_v(n->pad);
+        float total_h = (cur_y > inner.y) ? (cur_y - inner.y - row_gap + pv) : pv;
         n->final_rect.h = fmaxf(n->final_rect.h, total_h);
     }
 
@@ -206,7 +206,8 @@ optics_gfx_point optics_ui__stack_measure(optics_ui_node *n) {
         if (c->measured.y > max_h)
             max_h = c->measured.y;
     }
-    return (optics_gfx_point){max_w + 2.0f * n->pad, max_h + 2.0f * n->pad};
+    return (optics_gfx_point){max_w + optics_ui__insets_h(n->pad),
+                              max_h + optics_ui__insets_v(n->pad)};
 }
 
 void optics_ui__stack_arrange(optics_ui_node *n, optics_gfx_rect inner) {
@@ -246,7 +247,9 @@ void optics_ui__stack_arrange(optics_ui_node *n, optics_gfx_rect inner) {
 
 optics_gfx_point optics_ui__flex_measure(optics_ui_node *n) {
     if (n->wrap && n->axis == OPTICS_UI_ROW && n->fixed_w > 0.0f) {
-        float avail = n->fixed_w - 2.0f * n->pad;
+        float ph = optics_ui__insets_h(n->pad);
+        float pv = optics_ui__insets_v(n->pad);
+        float avail = n->fixed_w - ph;
         float row_gap = n->row_gap > 0.0f ? n->row_gap : n->gap;
         float line_w = 0.0f, line_h = 0.0f, total_h = 0.0f, max_line_w = 0.0f;
         uint32_t cnt = 0;
@@ -278,7 +281,7 @@ optics_gfx_point optics_ui__flex_measure(optics_ui_node *n) {
             if (line_w > max_line_w)
                 max_line_w = line_w;
         }
-        return (optics_gfx_point){max_line_w + 2.0f * n->pad, total_h + 2.0f * n->pad};
+        return (optics_gfx_point){max_line_w + ph, total_h + pv};
     }
 
     float main = 0, cross = 0;
@@ -295,10 +298,10 @@ optics_gfx_point optics_ui__flex_measure(optics_ui_node *n) {
     }
     if (n_children > 1)
         main += n->gap * (float)(n_children - 1);
-    main += 2.0f * n->pad;
-    cross += 2.0f * n->pad;
-    return (n->axis == OPTICS_UI_ROW) ? (optics_gfx_point){main, cross}
-                                      : (optics_gfx_point){cross, main};
+    float ph = optics_ui__insets_h(n->pad);
+    float pv = optics_ui__insets_v(n->pad);
+    return (n->axis == OPTICS_UI_ROW) ? (optics_gfx_point){main + ph, cross + pv}
+                                      : (optics_gfx_point){cross + ph, main + pv};
 }
 
 void optics_ui__flex_arrange(optics_ui_node *n, optics_gfx_rect inner) {

@@ -34,7 +34,7 @@ bool optics_ui_segmented_control(optics_ui *ui, const optics_ui_segmented_opts *
                 .height = h,
             },
         .gap = 2.0f,
-        .pad = 2.0f,
+        .padding = optics_ui_insets_all(2.0f),
         .cross = OPTICS_UI_STRETCH,
         .corner_radii = optics_gfx_corner_radii_uniform(radius),
         .border_width = border_w,

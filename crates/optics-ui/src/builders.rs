@@ -1,0 +1,765 @@
+//! Fluent, self-contained widget builders backed 1:1 by C23 `optics_ui_box`
+//! descriptors (ADR-0082, ADR-0181).
+//!
+//! Every layout hint (`id`, `flex`, `width`, `height`, `style`, `tooltip`,
+//! `disabled`) travels directly on the widget's single descriptor rather than
+//! through floating `push_id` / `size_next` / `flex` / `push_style` state.
+
+use crate::types::{clamp_curvature, raw_corner_radii};
+use crate::{
+    Align, BorderEdges, ButtonVariant, Color, CornerRadii, CursorHint, Frame, Response, Style,
+    TextBuf, TextOverflow, cstr,
+};
+use optics_ui_sys as sys;
+use std::ffi::CString;
+
+#[inline]
+fn finite_pos(v: f32) -> f32 {
+    if v.is_finite() && v > 0.0 { v } else { 0.0 }
+}
+
+fn fill_box(
+    box_: &mut sys::optics_ui_box,
+    id: &Option<CString>,
+    tooltip: &Option<CString>,
+    style: Option<Style>,
+) {
+    if let Some(c) = id {
+        box_.id = c.as_ptr();
+    }
+    if let Some(c) = tooltip {
+        box_.tooltip = c.as_ptr();
+    }
+    if let Some(st) = style {
+        box_.style = st.raw();
+    }
+}
+
+/// Fluent builder for `optics_ui_label`.
+pub struct LabelBuilder<'a, 'frame> {
+    frame: &'a mut Frame<'frame>,
+    text: &'a str,
+    id: Option<&'a str>,
+    style: Option<Style>,
+    box_: sys::optics_ui_box,
+    size: f32,
+    weight: f32,
+    wrap: bool,
+    align: Align,
+    overflow: TextOverflow,
+}
+
+impl<'a, 'frame> LabelBuilder<'a, 'frame> {
+    pub(crate) fn new(frame: &'a mut Frame<'frame>, text: &'a str) -> Self {
+        Self {
+            frame,
+            text,
+            id: None,
+            style: None,
+            box_: sys::optics_ui_box::default(),
+            size: 0.0,
+            weight: 0.0,
+            wrap: false,
+            align: Align::Start,
+            overflow: TextOverflow::Clip,
+        }
+    }
+
+    #[inline]
+    pub fn id(mut self, id: &'a str) -> Self {
+        self.id = Some(id);
+        self
+    }
+
+    #[inline]
+    pub fn size(mut self, px: f32) -> Self {
+        self.size = finite_pos(px);
+        self
+    }
+
+    #[inline]
+    pub fn weight(mut self, w: f32) -> Self {
+        self.weight = finite_pos(w);
+        self
+    }
+
+    #[inline]
+    pub fn color(mut self, c: Color) -> Self {
+        let st = self.style.unwrap_or_default().with_fg(c).with_padding(0.0);
+        self.style = Some(st);
+        self
+    }
+
+    #[inline]
+    pub fn style(mut self, style: Style) -> Self {
+        self.style = Some(style);
+        self
+    }
+
+    #[inline]
+    pub fn wrap(mut self, enabled: bool) -> Self {
+        self.wrap = enabled;
+        self
+    }
+
+    #[inline]
+    pub fn max_width(mut self, w: f32) -> Self {
+        self.box_.max_width = finite_pos(w);
+        self
+    }
+
+    #[inline]
+    pub fn width(mut self, w: f32) -> Self {
+        self.box_.width = finite_pos(w);
+        self
+    }
+
+    #[inline]
+    pub fn height(mut self, h: f32) -> Self {
+        self.box_.height = finite_pos(h);
+        self
+    }
+
+    #[inline]
+    pub fn flex(mut self, grow: f32) -> Self {
+        self.box_.flex = finite_pos(grow);
+        self
+    }
+
+    #[inline]
+    pub fn align(mut self, align: Align) -> Self {
+        self.align = align;
+        self
+    }
+
+    #[inline]
+    pub fn ellipsis(mut self) -> Self {
+        self.overflow = TextOverflow::Ellipsis;
+        self
+    }
+
+    pub fn show(mut self) -> Response {
+        let c_text = cstr(self.text);
+        let c_id = self.id.map(cstr);
+        fill_box(&mut self.box_, &c_id, &None, self.style);
+        let opts = sys::optics_ui_label_opts {
+            box_: self.box_,
+            text: c_text.as_ptr(),
+            size: self.size,
+            weight: self.weight,
+            wrap: self.wrap,
+            align: self.align.raw(),
+            overflow: self.overflow.raw(),
+        };
+        Response::from_raw(unsafe { sys::optics_ui_label(self.frame.as_raw(), &opts) })
+    }
+}
+
+/// Fluent builder for `optics_ui_button`.
+pub struct ButtonBuilder<'a, 'frame> {
+    frame: &'a mut Frame<'frame>,
+    label: Option<&'a str>,
+    id: Option<&'a str>,
+    tooltip: Option<&'a str>,
+    style: Option<Style>,
+    box_: sys::optics_ui_box,
+    icon: sys::optics_ui_icon_id,
+    variant: ButtonVariant,
+    active: bool,
+}
+
+impl<'a, 'frame> ButtonBuilder<'a, 'frame> {
+    pub(crate) fn new_label(frame: &'a mut Frame<'frame>, label: &'a str) -> Self {
+        Self {
+            frame,
+            label: Some(label),
+            id: None,
+            tooltip: None,
+            style: None,
+            box_: sys::optics_ui_box::default(),
+            icon: sys::optics_ui_icon_id::OPTICS_UI_ICON_NONE,
+            variant: ButtonVariant::Default,
+            active: false,
+        }
+    }
+
+    pub(crate) fn new_icon(
+        frame: &'a mut Frame<'frame>,
+        id: &'a str,
+        icon: sys::optics_ui_icon_id,
+    ) -> Self {
+        Self {
+            frame,
+            label: None,
+            id: Some(id),
+            tooltip: None,
+            style: None,
+            box_: sys::optics_ui_box::default(),
+            icon,
+            variant: ButtonVariant::Subtle,
+            active: false,
+        }
+    }
+
+    #[inline]
+    pub fn id(mut self, id: &'a str) -> Self {
+        self.id = Some(id);
+        self
+    }
+
+    #[inline]
+    pub fn label(mut self, label: &'a str) -> Self {
+        self.label = Some(label);
+        self
+    }
+
+    #[inline]
+    pub fn icon(mut self, icon: impl Into<sys::optics_ui_icon_id>) -> Self {
+        self.icon = icon.into();
+        self
+    }
+
+    #[inline]
+    pub fn variant(mut self, variant: ButtonVariant) -> Self {
+        self.variant = variant;
+        self
+    }
+
+    #[inline]
+    pub fn primary(mut self) -> Self {
+        self.variant = ButtonVariant::Primary;
+        self
+    }
+
+    #[inline]
+    pub fn subtle(mut self) -> Self {
+        self.variant = ButtonVariant::Subtle;
+        self
+    }
+
+    #[inline]
+    pub fn link(mut self) -> Self {
+        self.variant = ButtonVariant::Link;
+        self
+    }
+
+    #[inline]
+    pub fn active(mut self, active: bool) -> Self {
+        self.active = active;
+        self
+    }
+
+    #[inline]
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.box_.disabled = disabled;
+        self
+    }
+
+    #[inline]
+    pub fn tooltip(mut self, tip: &'a str) -> Self {
+        self.tooltip = Some(tip);
+        self
+    }
+
+    #[inline]
+    pub fn size(mut self, w: f32, h: f32) -> Self {
+        self.box_.width = finite_pos(w);
+        self.box_.height = finite_pos(h);
+        self
+    }
+
+    #[inline]
+    pub fn width(mut self, w: f32) -> Self {
+        self.box_.width = finite_pos(w);
+        self
+    }
+
+    #[inline]
+    pub fn height(mut self, h: f32) -> Self {
+        self.box_.height = finite_pos(h);
+        self
+    }
+
+    #[inline]
+    pub fn flex(mut self, grow: f32) -> Self {
+        self.box_.flex = finite_pos(grow);
+        self
+    }
+
+    #[inline]
+    pub fn style(mut self, style: Style) -> Self {
+        self.style = Some(style);
+        self
+    }
+
+    pub fn show(mut self) -> Response {
+        let c_label = self.label.map(cstr);
+        let c_id = self.id.map(cstr);
+        let c_tip = self.tooltip.map(cstr);
+        fill_box(&mut self.box_, &c_id, &c_tip, self.style);
+        let opts = sys::optics_ui_button_opts {
+            box_: self.box_,
+            label: c_label.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()),
+            icon: self.icon,
+            image: std::ptr::null_mut(),
+            variant: self.variant.raw(),
+            active: self.active,
+            mouse_button: 0,
+        };
+        Response::from_raw(unsafe { sys::optics_ui_button(self.frame.as_raw(), &opts) })
+    }
+}
+
+/// Fluent builder for `optics_ui_selectable`.
+pub struct SelectableBuilder<'a, 'frame> {
+    frame: &'a mut Frame<'frame>,
+    label: &'a str,
+    id: Option<&'a str>,
+    style: Option<Style>,
+    box_: sys::optics_ui_box,
+    selected: bool,
+    icon: sys::optics_ui_icon_id,
+    icon_size: f32,
+    pointer_cursor: bool,
+    overflow: TextOverflow,
+}
+
+impl<'a, 'frame> SelectableBuilder<'a, 'frame> {
+    pub(crate) fn new(frame: &'a mut Frame<'frame>, label: &'a str) -> Self {
+        Self {
+            frame,
+            label,
+            id: None,
+            style: None,
+            box_: sys::optics_ui_box::default(),
+            selected: false,
+            icon: sys::optics_ui_icon_id::OPTICS_UI_ICON_NONE,
+            icon_size: 0.0,
+            pointer_cursor: false,
+            overflow: TextOverflow::Clip,
+        }
+    }
+
+    #[inline]
+    pub fn id(mut self, id: &'a str) -> Self {
+        self.id = Some(id);
+        self
+    }
+
+    #[inline]
+    pub fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
+    }
+
+    #[inline]
+    pub fn icon(mut self, icon: impl Into<sys::optics_ui_icon_id>, size: f32) -> Self {
+        self.icon = icon.into();
+        self.icon_size = finite_pos(size);
+        self
+    }
+
+    #[inline]
+    pub fn size(mut self, w: f32, h: f32) -> Self {
+        self.box_.width = finite_pos(w);
+        self.box_.height = finite_pos(h);
+        self
+    }
+
+    #[inline]
+    pub fn width(mut self, w: f32) -> Self {
+        self.box_.width = finite_pos(w);
+        self
+    }
+
+    #[inline]
+    pub fn height(mut self, h: f32) -> Self {
+        self.box_.height = finite_pos(h);
+        self
+    }
+
+    #[inline]
+    pub fn flex(mut self, grow: f32) -> Self {
+        self.box_.flex = finite_pos(grow);
+        self
+    }
+
+    #[inline]
+    pub fn pointer(mut self) -> Self {
+        self.pointer_cursor = true;
+        self
+    }
+
+    #[inline]
+    pub fn ellipsis(mut self) -> Self {
+        self.overflow = TextOverflow::Ellipsis;
+        self
+    }
+
+    #[inline]
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.box_.disabled = disabled;
+        self
+    }
+
+    #[inline]
+    pub fn style(mut self, style: Style) -> Self {
+        self.style = Some(style);
+        self
+    }
+
+    pub fn show(mut self) -> Response {
+        let c_label = cstr(self.label);
+        let c_id = self.id.map(cstr);
+        fill_box(&mut self.box_, &c_id, &None, self.style);
+        let opts = sys::optics_ui_selectable_opts {
+            box_: self.box_,
+            label: c_label.as_ptr(),
+            selected: self.selected,
+            icon: self.icon,
+            icon_size: self.icon_size,
+            pointer_cursor: self.pointer_cursor,
+            overflow: self.overflow.raw(),
+        };
+        Response::from_raw(unsafe { sys::optics_ui_selectable(self.frame.as_raw(), &opts) })
+    }
+}
+
+/// Fluent builder for `optics_ui_textedit`.
+pub struct TextEditBuilder<'a, 'frame> {
+    frame: &'a mut Frame<'frame>,
+    id: &'a str,
+    buf: &'a mut TextBuf,
+    placeholder: Option<&'a str>,
+    style: Option<Style>,
+    box_: sys::optics_ui_box,
+    multiline: bool,
+    rows: u32,
+    password: bool,
+    select_all_on_focus: bool,
+    readonly: bool,
+    accept_tab: bool,
+    submit_on_enter: bool,
+}
+
+impl<'a, 'frame> TextEditBuilder<'a, 'frame> {
+    pub(crate) fn new(frame: &'a mut Frame<'frame>, id: &'a str, buf: &'a mut TextBuf) -> Self {
+        Self {
+            frame,
+            id,
+            buf,
+            placeholder: None,
+            style: None,
+            box_: sys::optics_ui_box::default(),
+            multiline: false,
+            rows: 0,
+            password: false,
+            select_all_on_focus: false,
+            readonly: false,
+            accept_tab: false,
+            submit_on_enter: false,
+        }
+    }
+
+    #[inline]
+    pub fn placeholder(mut self, text: &'a str) -> Self {
+        self.placeholder = Some(text);
+        self
+    }
+
+    #[inline]
+    pub fn multiline(mut self, enabled: bool) -> Self {
+        self.multiline = enabled;
+        self
+    }
+
+    #[inline]
+    pub fn rows(mut self, rows: u32) -> Self {
+        self.rows = rows;
+        self
+    }
+
+    #[inline]
+    pub fn password(mut self, enabled: bool) -> Self {
+        self.password = enabled;
+        self
+    }
+
+    #[inline]
+    pub fn readonly(mut self, enabled: bool) -> Self {
+        self.readonly = enabled;
+        self
+    }
+
+    #[inline]
+    pub fn select_all_on_focus(mut self, enabled: bool) -> Self {
+        self.select_all_on_focus = enabled;
+        self
+    }
+
+    #[inline]
+    pub fn accept_tab(mut self, enabled: bool) -> Self {
+        self.accept_tab = enabled;
+        self
+    }
+
+    #[inline]
+    pub fn submit_on_enter(mut self, enabled: bool) -> Self {
+        self.submit_on_enter = enabled;
+        self
+    }
+
+    #[inline]
+    pub fn size(mut self, w: f32, h: f32) -> Self {
+        self.box_.width = finite_pos(w);
+        self.box_.height = finite_pos(h);
+        self
+    }
+
+    #[inline]
+    pub fn width(mut self, w: f32) -> Self {
+        self.box_.width = finite_pos(w);
+        self
+    }
+
+    #[inline]
+    pub fn height(mut self, h: f32) -> Self {
+        self.box_.height = finite_pos(h);
+        self
+    }
+
+    #[inline]
+    pub fn flex(mut self, grow: f32) -> Self {
+        self.box_.flex = finite_pos(grow);
+        self
+    }
+
+    #[inline]
+    pub fn style(mut self, style: Style) -> Self {
+        self.style = Some(style);
+        self
+    }
+
+    pub fn show(mut self) -> Response {
+        let c_id = Some(cstr(self.id));
+        let c_ph = self.placeholder.map(cstr);
+        fill_box(&mut self.box_, &c_id, &None, self.style);
+        let (ptr, cap) = self.buf.raw_parts_mut();
+        let opts = sys::optics_ui_textedit_opts {
+            box_: self.box_,
+            buf: ptr,
+            cap,
+            placeholder: c_ph.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()),
+            multiline: self.multiline,
+            rows: self.rows,
+            password: self.password,
+            select_all_on_focus: self.select_all_on_focus,
+            readonly: self.readonly,
+            accept_tab: self.accept_tab,
+            submit_on_enter: self.submit_on_enter,
+        };
+        Response::from_raw(unsafe { sys::optics_ui_textedit(self.frame.as_raw(), &opts) })
+    }
+}
+
+/// Fluent builder for `optics_ui_viewport` (ADR-0181).
+///
+/// The display list is only borrowed for the [`ViewportBuilder::show`] call:
+/// ui takes its own reference for as long as the frame's commands live, so the
+/// list may be dropped as soon as `show` returns. Content is clipped to the
+/// viewport rect.
+pub struct ViewportBuilder<'a, 'frame> {
+    frame: &'a mut Frame<'frame>,
+    id: &'a str,
+    list: Option<&'a optics_gfx::DisplayList>,
+    revision: u64,
+    box_: sys::optics_ui_box,
+    bg: Color,
+    corner_radii: CornerRadii,
+    corner_curvature: f32,
+    border: Color,
+    border_width: f32,
+    border_edges: BorderEdges,
+    cursor: CursorHint,
+    focusable: bool,
+}
+
+impl<'a, 'frame> ViewportBuilder<'a, 'frame> {
+    pub(crate) fn new(
+        frame: &'a mut Frame<'frame>,
+        id: &'a str,
+        list: Option<&'a optics_gfx::DisplayList>,
+        revision: u64,
+    ) -> Self {
+        Self {
+            frame,
+            id,
+            list,
+            revision,
+            box_: sys::optics_ui_box::default(),
+            bg: Color::TRANSPARENT,
+            corner_radii: CornerRadii::ZERO,
+            corner_curvature: 0.0,
+            border: Color::TRANSPARENT,
+            border_width: 0.0,
+            border_edges: BorderEdges::NONE,
+            cursor: CursorHint::Default,
+            focusable: false,
+        }
+    }
+
+    #[inline]
+    pub fn flex(mut self, grow: f32) -> Self {
+        self.box_.flex = finite_pos(grow);
+        self
+    }
+
+    #[inline]
+    pub fn size(mut self, w: f32, h: f32) -> Self {
+        self.box_.width = finite_pos(w);
+        self.box_.height = finite_pos(h);
+        self
+    }
+
+    #[inline]
+    pub fn width(mut self, w: f32) -> Self {
+        self.box_.width = finite_pos(w);
+        self
+    }
+
+    #[inline]
+    pub fn height(mut self, h: f32) -> Self {
+        self.box_.height = finite_pos(h);
+        self
+    }
+
+    #[inline]
+    pub fn min_size(mut self, w: f32, h: f32) -> Self {
+        self.box_.min_width = finite_pos(w);
+        self.box_.min_height = finite_pos(h);
+        self
+    }
+
+    #[inline]
+    pub fn bg(mut self, color: Color) -> Self {
+        self.bg = color;
+        self
+    }
+
+    #[inline]
+    pub fn corner_radii(mut self, radii: impl Into<CornerRadii>) -> Self {
+        self.corner_radii = radii.into();
+        self
+    }
+
+    #[inline]
+    pub fn corner_curvature(mut self, curvature: f32) -> Self {
+        self.corner_curvature = curvature;
+        self
+    }
+
+    #[inline]
+    pub fn border(mut self, color: Color) -> Self {
+        self.border = color;
+        self
+    }
+
+    #[inline]
+    pub fn border_width(mut self, w: f32) -> Self {
+        self.border_width = finite_pos(w);
+        self
+    }
+
+    #[inline]
+    pub fn border_edges(mut self, edges: BorderEdges) -> Self {
+        self.border_edges = edges;
+        self
+    }
+
+    #[inline]
+    pub fn cursor(mut self, cursor: CursorHint) -> Self {
+        self.cursor = cursor;
+        self
+    }
+
+    #[inline]
+    pub fn focusable(mut self) -> Self {
+        self.focusable = true;
+        self
+    }
+
+    pub fn show(mut self) -> Response {
+        let c_id = cstr(self.id);
+        self.box_.id = c_id.as_ptr();
+        let opts = sys::optics_ui_viewport_opts {
+            box_: self.box_,
+            list: self.list.map_or(std::ptr::null(), |dl| dl.as_raw().cast()),
+            revision: self.revision,
+            bg: self.bg.raw(),
+            corner_radii: raw_corner_radii(self.corner_radii),
+            corner_curvature: clamp_curvature(self.corner_curvature),
+            border: self.border.raw(),
+            border_width: self.border_width,
+            border_edges: self.border_edges.0,
+            cursor: self.cursor.raw(),
+            focusable: self.focusable,
+        };
+        Response::from_raw(unsafe { sys::optics_ui_viewport(self.frame.as_raw(), &opts) })
+    }
+}
+
+/// Fluent builder for `optics_ui_scroll_begin/end`.
+pub struct ScrollBuilder<'a, 'frame> {
+    frame: &'a mut Frame<'frame>,
+    id: &'a str,
+    box_: sys::optics_ui_box,
+    autohide: bool,
+}
+
+impl<'a, 'frame> ScrollBuilder<'a, 'frame> {
+    pub(crate) fn new(frame: &'a mut Frame<'frame>, id: &'a str) -> Self {
+        Self {
+            frame,
+            id,
+            box_: sys::optics_ui_box::default(),
+            autohide: false,
+        }
+    }
+
+    #[inline]
+    pub fn flex(mut self, grow: f32) -> Self {
+        self.box_.flex = finite_pos(grow);
+        self
+    }
+
+    #[inline]
+    pub fn width(mut self, w: f32) -> Self {
+        self.box_.width = finite_pos(w);
+        self
+    }
+
+    #[inline]
+    pub fn height(mut self, h: f32) -> Self {
+        self.box_.height = finite_pos(h);
+        self
+    }
+
+    #[inline]
+    pub fn autohide(mut self, enabled: bool) -> Self {
+        self.autohide = enabled;
+        self
+    }
+
+    pub fn show<R>(mut self, body: impl FnOnce(&mut Frame) -> R) -> R {
+        let c_id = cstr(self.id);
+        self.box_.id = c_id.as_ptr();
+        let opts = sys::optics_ui_scroll_opts {
+            box_: self.box_,
+            autohide: self.autohide,
+        };
+        unsafe { sys::optics_ui_scroll_begin(self.frame.as_raw(), &opts) };
+        let r = body(self.frame);
+        unsafe { sys::optics_ui_scroll_end(self.frame.as_raw()) };
+        r
+    }
+}

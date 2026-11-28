@@ -207,4 +207,53 @@ int64_t optics_window_pacer_refresh_ns(const optics_window_pacer *p);
 [[nodiscard]] optics_window_pace_decision
 optics_window_pacer_tick(optics_window_pacer *p, const optics_window_pace_inputs *in);
 
+/* ---- Host-scheduled wake deadlines (optics_window_schedule_wake_ms, ADR-0178) ----
+ *
+ * One deadline per loop, in the backend's monotonic nanoseconds; 0 = none.
+ * Shared by every backend so the merge / clamp / consume rules cannot drift. */
+
+/* Smallest delay a wake may request: a zero delay would turn the wait into a
+ * non-blocking poll, which is the spin INV-PACE forbids. */
+#define OPTICS_WINDOW_WAKE_MIN_NS 1000000LL
+
+/* Fold a new request into the pending deadline: the earliest deadline wins. */
+[[nodiscard]] static inline int64_t optics_window_wake_merge(int64_t deadline_ns, int64_t now_ns,
+                                                             uint32_t delay_ms) {
+    int64_t delay_ns = (int64_t)delay_ms * 1000000LL;
+    if (delay_ns < OPTICS_WINDOW_WAKE_MIN_NS)
+        delay_ns = OPTICS_WINDOW_WAKE_MIN_NS;
+    const int64_t target = now_ns + delay_ns;
+    return (deadline_ns == 0 || target < deadline_ns) ? target : deadline_ns;
+}
+
+/* Clamp the loop's wait so it wakes no later than the deadline. `wait_ns < 0`
+ * means "wait indefinitely"; `wait_ns == 0` (a frame already due) stays 0. A
+ * pending deadline never yields less than OPTICS_WINDOW_WAKE_MIN_NS, so an
+ * overdue deadline is consumed by the next iteration instead of spinning. */
+[[nodiscard]] static inline int64_t optics_window_wake_clamp(int64_t deadline_ns, int64_t now_ns,
+                                                             int64_t wait_ns) {
+    if (deadline_ns <= 0 || wait_ns == 0)
+        return wait_ns;
+    int64_t remaining = deadline_ns - now_ns;
+    if (remaining < OPTICS_WINDOW_WAKE_MIN_NS)
+        remaining = OPTICS_WINDOW_WAKE_MIN_NS;
+    return (wait_ns < 0 || remaining < wait_ns) ? remaining : wait_ns;
+}
+
+/* Consume the deadline once reached: returns true (and clears it) when due. */
+[[nodiscard]] static inline bool optics_window_wake_take_due(int64_t *deadline_ns, int64_t now_ns) {
+    if (!deadline_ns || *deadline_ns <= 0 || now_ns < *deadline_ns)
+        return false;
+    *deadline_ns = 0;
+    return true;
+}
+
+/* Milliseconds for a millisecond-granular wait API, rounded up so the loop
+ * never wakes before the deadline it was clamped to. Negative stays negative. */
+[[nodiscard]] static inline int64_t optics_window_wake_ns_to_ms_ceil(int64_t wait_ns) {
+    if (wait_ns <= 0)
+        return wait_ns < 0 ? -1 : 0;
+    return (wait_ns + 999999LL) / 1000000LL;
+}
+
 #endif /* OPTICS_WINDOW_DISPLAY_PACER_H */

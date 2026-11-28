@@ -205,6 +205,64 @@ static void test_text_context_textarea(void) {
     optics_ui_release(ui);
 }
 
+/* App-owned editing surface (custom canvas editor) reports its own surrounding
+ * text via optics_ui_set_text_context (ADR-0178). The slice is arena-copied so
+ * the caller's stack buffer does not need to outlive the build closure. */
+static void test_host_set_text_context(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    optics_ui_input in = {.display_size = {200, 120}, .dt_seconds = 0.016f};
+
+    optics_ui_begin(ui, &in);
+    {
+        char stack_buf[32] = "hello world";
+        optics_ui_set_text_context(ui, &(optics_ui_text_context_opts){.utf8 = stack_buf,
+                                                                      .len = 11,
+                                                                      .cursor = 999, /* clamped */
+                                                                      .multiline = true});
+        memset(stack_buf, 'X', sizeof stack_buf);
+    }
+    optics_ui_test_end(ui);
+
+    optics_ui_text_context tc = optics_ui_text_context_get(ui);
+    OT_REQUIRE(tc.utf8 != nullptr);
+    OT_EXPECT(tc.len == 11);
+    OT_EXPECT(tc.cursor == 11);
+    OT_EXPECT(tc.multiline == true);
+    OT_EXPECT(memcmp(tc.utf8, "hello world", 11) == 0);
+
+    /* Next frame without reporting clears the context automatically. */
+    optics_ui_begin(ui, &in);
+    optics_ui_test_end(ui);
+    tc = optics_ui_text_context_get(ui);
+    OT_EXPECT(tc.utf8 == nullptr);
+    OT_EXPECT(tc.len == 0 && tc.cursor == 0 && tc.multiline == false);
+
+    optics_ui_release(ui);
+}
+
+/* Arena exhaustion must drop the context, never report `len` bytes over a
+ * shorter buffer (the platform IME would read past its end). */
+static void test_host_set_text_context_arena_exhaustion(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(
+        optics_ui_create(&(optics_ui_desc){.size = sizeof(optics_ui_desc), .arena_bytes = 4096},
+                         &ui) == OPTICS_GFX_OK);
+    optics_ui_input in = {.display_size = {200, 120}, .dt_seconds = 0.016f};
+    static char huge[64 * 1024];
+    memset(huge, 'a', sizeof huge);
+
+    optics_ui_begin(ui, &in);
+    optics_ui_set_text_context(ui, &(optics_ui_text_context_opts){
+                                       .utf8 = huge, .len = (uint32_t)sizeof huge, .cursor = 3});
+    optics_ui_text_context tc = optics_ui_text_context_get(ui);
+    OT_EXPECT(tc.utf8 == nullptr);
+    OT_EXPECT(tc.len == 0 && tc.cursor == 0);
+    optics_ui_end(ui);
+    OT_EXPECT(optics_ui_overflowed(ui));
+    optics_ui_release(ui);
+}
+
 int main(void) {
     test_copy_and_request();
     test_copy_without_clipboard_is_noop();
@@ -213,5 +271,7 @@ int main(void) {
     test_text_context_default_null();
     test_text_context_textfield();
     test_text_context_textarea();
+    test_host_set_text_context();
+    test_host_set_text_context_arena_exhaustion();
     return OT_REPORT();
 }

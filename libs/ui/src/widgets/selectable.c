@@ -71,6 +71,7 @@ optics_ui_response optics_ui_selectable(optics_ui *ui, const optics_ui_selectabl
                                  {
                                      .label = label,
                                      .text = tm,
+                                     .overflow = opts->overflow,
                                      .icon = opts->icon,
                                      .glyph_size = icon_size,
                                  },

@@ -55,7 +55,7 @@ static void optics_ui__skin_scrollbar(optics_ui *ui, optics_ui_node *n) {
             max_y = r.y + r.h;
     }
     float content_h = max_y - min_y;
-    float viewport_h = n->final_rect.h - 2.0f * n->pad;
+    float viewport_h = n->final_rect.h - optics_ui__insets_v(n->pad);
 
     /* Scrollbar geometry (used for both drawing and thumb hit-testing).
      * Every dimension and colour comes from the theme so a consumer can

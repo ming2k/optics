@@ -220,7 +220,9 @@ optics_gfx_result optics_ui__compile_commands(optics_ui *ui, optics_gfx_encoder 
 
         bool is_clip_cmd =
             (c->kind == OPTICS_UI_DRAW_CLIP_PUSH || c->kind == OPTICS_UI_DRAW_CLIP_POP);
-        if (!is_clip_cmd && !rect_overlaps(r, command_clip))
+        optics_gfx_rect overlap_r =
+            (c->kind == OPTICS_UI_DRAW_SHADOW) ? optics_ui__cmd_paint_extent(box, c) : r;
+        if (!is_clip_cmd && !rect_overlaps(overlap_r, command_clip))
             continue;
 
         optics_gfx_corner_radii cr_init = c->corner_radii;
@@ -241,14 +243,82 @@ optics_gfx_result optics_ui__compile_commands(optics_ui *ui, optics_gfx_encoder 
             faded = *c;
             faded.color = optics_ui__opacity_color(faded.color, alpha);
             faded.outline_color = optics_ui__opacity_color(faded.outline_color, alpha);
+            faded.shadow.color = optics_ui__opacity_color(faded.shadow.color, alpha);
             c = &faded;
         }
 
         switch (c->kind) {
+        case OPTICS_UI_DRAW_SHADOW: {
+            if (!(c->shadow.blur > 0.0f) || (c->shadow.color >> 24) == 0)
+                break;
+            /* Concentric analytic drop-shadow layers: zero offscreen passes,
+             * zero allocations, GPU/CPU parity, and respects per-corner radii
+             * and squircle curvature. */
+            static const float LAYER_T[6] = {0.10f, 0.24f, 0.42f, 0.62f, 0.82f, 1.00f};
+            static const float LAYER_W[6] = {0.26f, 0.24f, 0.20f, 0.14f, 0.10f, 0.06f};
+            float blur = c->shadow.blur;
+            float spread = c->shadow.spread;
+            for (int li = 5; li >= 0; li--) {
+                float grow = spread + blur * LAYER_T[li];
+                optics_gfx_rect sr = {
+                    r.x + c->shadow.offset_x - grow,
+                    r.y + c->shadow.offset_y - grow,
+                    r.w + 2.0f * grow,
+                    r.h + 2.0f * grow,
+                };
+                if (sr.w <= 0.0f || sr.h <= 0.0f)
+                    continue;
+                float r_add = grow > 0.0f ? grow * 0.75f : 0.0f;
+                optics_gfx_corner_radii scr = {
+                    .tl = c->corner_radii.tl > 0.0f ? c->corner_radii.tl + r_add : r_add * 0.5f,
+                    .tr = c->corner_radii.tr > 0.0f ? c->corner_radii.tr + r_add : r_add * 0.5f,
+                    .br = c->corner_radii.br > 0.0f ? c->corner_radii.br + r_add : r_add * 0.5f,
+                    .bl = c->corner_radii.bl > 0.0f ? c->corner_radii.bl + r_add : r_add * 0.5f,
+                };
+                optics_gfx_color lc = optics_ui__opacity_color(c->shadow.color, LAYER_W[li]);
+                if ((lc >> 24) == 0)
+                    continue;
+                optics_gfx_geometry g = optics_gfx_geom_rrect(sr, scr, c->corner_curvature);
+                optics_gfx_brush b = optics_gfx_brush_solid(lc);
+                optics_gfx_encoder_draw_geometry(
+                    enc, &(optics_gfx_encoder_draw_geometry_opts){.geom = &g, .brush = &b});
+            }
+            break;
+        }
         case OPTICS_UI_DRAW_RECT:
         case OPTICS_UI_DRAW_BORDER: {
             if (c->kind == OPTICS_UI_DRAW_BORDER && (c->width <= 0.0f || (c->color >> 24) == 0))
                 break;
+            if (c->kind == OPTICS_UI_DRAW_BORDER && c->border_edges != 0 &&
+                (c->border_edges & OPTICS_UI_EDGE_ALL) != OPTICS_UI_EDGE_ALL) {
+                float bw = c->width;
+                optics_gfx_brush b = optics_gfx_brush_solid(c->color);
+                if (c->border_edges & OPTICS_UI_EDGE_TOP) {
+                    optics_gfx_geometry g =
+                        optics_gfx_geom_rect((optics_gfx_rect){r.x, r.y, r.w, bw});
+                    optics_gfx_encoder_draw_geometry(
+                        enc, &(optics_gfx_encoder_draw_geometry_opts){.geom = &g, .brush = &b});
+                }
+                if (c->border_edges & OPTICS_UI_EDGE_BOTTOM) {
+                    optics_gfx_geometry g =
+                        optics_gfx_geom_rect((optics_gfx_rect){r.x, r.y + r.h - bw, r.w, bw});
+                    optics_gfx_encoder_draw_geometry(
+                        enc, &(optics_gfx_encoder_draw_geometry_opts){.geom = &g, .brush = &b});
+                }
+                if (c->border_edges & OPTICS_UI_EDGE_LEFT) {
+                    optics_gfx_geometry g =
+                        optics_gfx_geom_rect((optics_gfx_rect){r.x, r.y, bw, r.h});
+                    optics_gfx_encoder_draw_geometry(
+                        enc, &(optics_gfx_encoder_draw_geometry_opts){.geom = &g, .brush = &b});
+                }
+                if (c->border_edges & OPTICS_UI_EDGE_RIGHT) {
+                    optics_gfx_geometry g =
+                        optics_gfx_geom_rect((optics_gfx_rect){r.x + r.w - bw, r.y, bw, r.h});
+                    optics_gfx_encoder_draw_geometry(
+                        enc, &(optics_gfx_encoder_draw_geometry_opts){.geom = &g, .brush = &b});
+                }
+                break;
+            }
             optics_gfx_corner_radii cr = c->corner_radii;
             bool has_radius = cr.tl > 0.0f || cr.tr > 0.0f || cr.br > 0.0f || cr.bl > 0.0f;
             optics_gfx_geometry g = has_radius ? optics_gfx_geom_rrect(r, cr, c->corner_curvature)
@@ -469,6 +539,25 @@ optics_gfx_result optics_ui__compile_commands(optics_ui *ui, optics_gfx_encoder 
             }
             break;
         }
+        case OPTICS_UI_DRAW_DISPLAY_LIST: {
+            if (!c->display_list)
+                break;
+            /* Clipped to the viewport rect — the extent damage tracking
+             * reports for this command — so no pixel escapes the region the
+             * frame declares changed. */
+            optics_gfx_rect dl_clip = rect_intersect(r, command_clip);
+            if (dl_clip.w <= 0.0f || dl_clip.h <= 0.0f)
+                break;
+            optics_gfx_encoder_save(enc);
+            optics_gfx_encoder_clip_rect(enc, dl_clip);
+            optics_gfx_encoder_translate(enc,
+                                         &(optics_gfx_encoder_translate_opts){.x = r.x, .y = r.y});
+            optics_gfx_result dl_res = optics_gfx_encoder_draw_display_list(enc, c->display_list);
+            optics_gfx_encoder_restore(enc);
+            if (dl_res != OPTICS_GFX_OK)
+                return dl_res;
+            break;
+        }
         default:
             return OPTICS_GFX_ERROR_UNSUPPORTED;
         }
@@ -492,11 +581,14 @@ static optics_gfx_result optics_ui__compile_node_body(optics_ui *ui, optics_gfx_
 
     bool pushed_clip = false;
     if (n->is_scroll && n->first_child) {
-        float viewport_w = box.w - 2.0f * n->pad - n->scroll_gutter;
+        float viewport_w = box.w - optics_ui__insets_h(n->pad) - n->scroll_gutter;
         if (viewport_w < 0.0f)
             viewport_w = 0.0f;
-        optics_gfx_rect viewport = {box.x + n->pad, box.y + n->pad, viewport_w,
-                                    box.h - 2.0f * n->pad};
+        float viewport_h = box.h - optics_ui__insets_v(n->pad);
+        if (viewport_h < 0.0f)
+            viewport_h = 0.0f;
+        optics_gfx_rect viewport = {box.x + n->pad.left, box.y + n->pad.top, viewport_w,
+                                    viewport_h};
         clip = rect_intersect(clip, viewport);
         if (clip.w <= 0.0f || clip.h <= 0.0f) {
             return OPTICS_GFX_OK;
@@ -836,9 +928,10 @@ static optics_gfx_result capture_node(optics_ui *ui, optics_ui_scene_snapshot *s
         semantic_parent = n->id;
     if (n->is_scroll) {
         optics_gfx_rect box = n->final_rect;
-        optics_gfx_rect viewport = {box.x + n->pad, box.y + n->pad,
-                                    fmaxf(0, box.w - 2 * n->pad - n->scroll_gutter),
-                                    fmaxf(0, box.h - 2 * n->pad)};
+        optics_gfx_rect viewport = {
+            box.x + n->pad.left, box.y + n->pad.top,
+            fmaxf(0, box.w - optics_ui__insets_h(n->pad) - n->scroll_gutter),
+            fmaxf(0, box.h - optics_ui__insets_v(n->pad))};
         clip = rect_intersect(clip, viewport);
     }
     for (optics_ui_node *child = n->first_child; child; child = child->next_sibling) {

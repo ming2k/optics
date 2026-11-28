@@ -73,7 +73,7 @@ void wg_page_layout_data(optics_ui *ui, const ds_palette *p, wg_app *app) {
         tile_st.bg = p->subtle_bg;
         tile_st.corner_radius = 8.0f;
         optics_ui_column_begin(ui, &(optics_ui_layout_opts){
-                                       .pad = DS_SPACE_MD,
+                                       .padding = optics_ui_insets_all(DS_SPACE_MD),
                                        .gap = 4,
                                        .box = {.style = tile_st},
                                    });

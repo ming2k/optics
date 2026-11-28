@@ -243,6 +243,7 @@ void optics_ui_release(optics_ui *ui) {
     if (!ui)
         return;
     optics_ui_snapshot_release(ui->presented_snapshot);
+    optics_ui__frame_refs_release(ui); /* before the device the images belong to */
     optics_ui__icon_mask_pool_destroy(ui);
     optics_ui__icon_registry_destroy(ui);
     optics_ui__ghost_destroy(ui);
@@ -980,6 +981,9 @@ void optics_ui_begin(optics_ui *ui, const optics_ui_input *input) {
     ui->anim_pending = false; /* set true by any eased value still in transit */
     ui->focus_at_begin = ui->focused_id;
     ui->focus_visible_at_begin = ui->focus_visible;
+    /* The previous frame's commands die with the arena; so do the references
+     * they held on host images / display lists (and the pending text fits). */
+    optics_ui__frame_refs_release(ui);
     optics_gfx_arena_reset(&ui->arena);
     optics_ui__ghost_begin_frame(ui); /* ghosts survive the reset; clear refresh marks */
 
@@ -1083,7 +1087,7 @@ void optics_ui_begin(optics_ui *ui, const optics_ui_input *input) {
         root->axis = OPTICS_UI_COLUMN;
         root->cross = OPTICS_UI_STRETCH;
         root->gap = ui->theme.gap;
-        root->pad = 0.0f;
+        root->pad = (optics_ui_insets){};
         ui->cont_stack[ui->cont_top++] = root;
     }
     OPTICS_GFX_PROFILE_ZONE_END(z_begin);
@@ -1126,6 +1130,9 @@ void optics_ui_end(optics_ui *ui) {
      * placed subtrees) is solved and placed, before damage tracking —
      * because layout itself must not author draw commands (ADR-0059). */
     optics_ui__scrollbars_emit(ui);
+    /* Ellipsis is resolved against solved geometry for the same reason, and
+     * before damage tracking so the fitted run is what the frame reports. */
+    optics_ui__text_fit_resolve(ui);
 
     optics_ui__mark_dirty(ui);      /* compute subtree_changed for culling */
     optics_ui__ghost_capture(ui);   /* freeze leaving subtrees (ADR-0078) */

@@ -42,7 +42,13 @@ int32_t optics_ui_popup_menu(optics_ui *ui, const optics_ui_menu_opts *opts) {
                 .border_width = 1.0f,
                 .corner_radii = optics_gfx_corner_radii_uniform(
                     ui->theme.corner_radius > 0.0f ? ui->theme.corner_radius : 6.0f),
-                .pad = 4.0f,
+                .shadow =
+                    {
+                        .offset_y = 6.0f,
+                        .blur = 14.0f,
+                        .color = optics_gfx_color_rgba(0, 0, 0, 0x36),
+                    },
+                .padding = optics_ui_insets_all(4.0f),
                 .gap = 2.0f,
             },
     };
@@ -137,7 +143,7 @@ int32_t optics_ui_popup_menu(optics_ui *ui, const optics_ui_menu_opts *opts) {
                 .layout =
                     {
                         .gap = 6.0f,
-                        .pad = 4.0f,
+                        .padding = optics_ui_insets_xy(8.0f, 4.0f),
                         .bg = item_bg,
                         .corner_radii = optics_gfx_corner_radii_uniform(ui->theme.corner_radius),
                         .cross = OPTICS_UI_CENTER,
@@ -208,7 +214,7 @@ int32_t optics_ui_menubar(optics_ui *ui, const optics_ui_menubar_opts *opts) {
 
     optics_ui_row_begin(ui, &(optics_ui_layout_opts){
                                 .gap = 2.0f,
-                                .pad = 2.0f,
+                                .padding = optics_ui_insets_all(2.0f),
                                 .cross = OPTICS_UI_CENTER,
                             });
 

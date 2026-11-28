@@ -61,5 +61,8 @@ void optics_ui__skin_selectable(optics_ui *ui, optics_ui_node *n,
                              .color = fg,
                              .text = rec->content.label,
                              .text_advance = rec->content.text.width,
-                             .text_size = rs->font_size});
+                             .text_size = rs->font_size,
+                             .text_overflow = rec->content.overflow,
+                             /* leading padding + icon column, trailing padding */
+                             .text_fit_inset = x + floorf(rs->padding)});
 }

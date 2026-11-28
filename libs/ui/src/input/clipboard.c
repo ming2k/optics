@@ -150,3 +150,31 @@ void optics_ui_set_caret_rect(optics_ui *ui, optics_gfx_rect r) {
     ui->caret_rect = r;
     ui->caret_ui_owned = false;
 }
+
+void optics_ui_set_text_context(optics_ui *ui, const optics_ui_text_context_opts *opts) {
+    if (!ui)
+        return;
+    if (!opts || !opts->utf8) {
+        ui->text_context = (optics_ui_text_context){};
+        return;
+    }
+    /* Copied into the frame arena so the caller's buffer need not outlive the
+     * call. On arena exhaustion the context is dropped entirely: reporting
+     * `len` over anything shorter than the copy would send the platform IME
+     * reading past the end of the buffer. */
+    char *copy = optics_gfx_arena_alloc(&ui->arena, (size_t)opts->len + 1u);
+    if (!copy) {
+        optics_ui__set_overflow(ui);
+        ui->text_context = (optics_ui_text_context){};
+        return;
+    }
+    if (opts->len)
+        memcpy(copy, opts->utf8, opts->len);
+    copy[opts->len] = '\0';
+    ui->text_context = (optics_ui_text_context){
+        .utf8 = copy,
+        .len = opts->len,
+        .cursor = opts->cursor > opts->len ? opts->len : opts->cursor,
+        .multiline = opts->multiline,
+    };
+}

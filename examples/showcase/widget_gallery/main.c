@@ -91,7 +91,7 @@ static void on_build(optics_ui *ui, const optics_ui_input *in, void *user) {
     sb_style.fields = OPTICS_UI_STYLE_BG;
     sb_style.bg = p.sidebar_bg;
     optics_ui_column_begin(ui, &(optics_ui_layout_opts){
-                                   .pad = DS_SPACE_LG,
+                                   .padding = optics_ui_insets_all(DS_SPACE_LG),
                                    .gap = DS_SPACE_SM,
                                    .cross = OPTICS_UI_STRETCH,
                                    .box = {.width = app->sidebar_width, .style = sb_style},
@@ -187,7 +187,7 @@ static void on_build(optics_ui *ui, const optics_ui_input *in, void *user) {
     optics_ui_flex(ui, 1.0f);
     if (optics_ui_scroll_begin(ui, &(optics_ui_scroll_opts){.box = {.id = "wg_main_scroll"}})) {
         optics_ui_column_begin(ui, &(optics_ui_layout_opts){
-                                       .pad = DS_SPACE_XL,
+                                       .padding = optics_ui_insets_all(DS_SPACE_XL),
                                        .gap = DS_SPACE_XL,
                                        .cross = OPTICS_UI_STRETCH,
                                    });

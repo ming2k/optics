@@ -192,7 +192,80 @@ impl Config {
 /// closed.
 pub struct Application;
 
+/// Fluent lifecycle builder for [`Application`], avoiding combinatorial
+/// `run_with_*` methods and `None::<fn(RecordHost)>` turbofish noise.
+pub struct AppBuilder<S = fn(StartHost) -> bool, T = fn(StopHost), R = fn(RecordHost)> {
+    config: Config,
+    start: Option<S>,
+    stop: Option<T>,
+    record: Option<R>,
+}
+
+impl AppBuilder {
+    pub fn new(config: Config) -> Self {
+        Self {
+            config,
+            start: None,
+            stop: None,
+            record: None,
+        }
+    }
+}
+
+impl<S, T, R> AppBuilder<S, T, R> {
+    pub fn on_start<S2>(self, start: S2) -> AppBuilder<S2, T, R>
+    where
+        S2: FnMut(StartHost) -> bool,
+    {
+        AppBuilder {
+            config: self.config,
+            start: Some(start),
+            stop: self.stop,
+            record: self.record,
+        }
+    }
+
+    pub fn on_stop<T2>(self, stop: T2) -> AppBuilder<S, T2, R>
+    where
+        T2: FnMut(StopHost),
+    {
+        AppBuilder {
+            config: self.config,
+            start: self.start,
+            stop: Some(stop),
+            record: self.record,
+        }
+    }
+
+    pub fn on_record<R2>(self, record: R2) -> AppBuilder<S, T, R2>
+    where
+        R2: FnMut(RecordHost) + 'static,
+    {
+        AppBuilder {
+            config: self.config,
+            start: self.start,
+            stop: self.stop,
+            record: Some(record),
+        }
+    }
+
+    pub fn run<B>(self, build: B) -> Result<(), RunError>
+    where
+        B: FnMut(&mut Frame<'_>, &Input),
+        S: FnMut(StartHost) -> bool,
+        T: FnMut(StopHost),
+        R: FnMut(RecordHost) + 'static,
+    {
+        Application::run_impl(self.config, self.start, self.stop, build, self.record)
+    }
+}
+
 impl Application {
+    /// Start a fluent [`AppBuilder`] for lifecycle hooks (`on_start`, `on_stop`,
+    /// optional `on_record`).
+    pub fn builder(config: Config) -> AppBuilder {
+        AppBuilder::new(config)
+    }
     /// Run the application until the user closes the window. Blocks the
     /// calling thread; callbacks run on it. See [`Config`] for the setup
     /// surface and the crate docs for the callback model.

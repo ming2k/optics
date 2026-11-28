@@ -45,6 +45,9 @@ static optics_ui_ghost_node *snapshot_node(optics_ui *ui, optics_ui_node *n) {
             g->cmd_count++;
             if (c->kind == OPTICS_UI_DRAW_IMAGE)
                 g->cmds[i].cmd.image = optics_gfx_image_retain(c->image);
+            if (c->kind == OPTICS_UI_DRAW_DISPLAY_LIST && c->display_list)
+                g->cmds[i].cmd.display_list =
+                    optics_gfx_display_list_retain((optics_gfx_display_list *)c->display_list);
             if (c->kind == OPTICS_UI_DRAW_TEXT && c->text) {
                 size_t len = strlen(c->text) + 1;
                 char *copy = optics_ui__alloc(ui, len);
@@ -89,6 +92,10 @@ static void free_snapshot(optics_ui *ui, optics_ui_ghost_node *g) {
             for (uint32_t i = 0; i < g->cmd_count; i++) {
                 if (g->cmds[i].cmd.kind == OPTICS_UI_DRAW_IMAGE)
                     optics_gfx_image_release(g->cmds[i].cmd.image);
+                if (g->cmds[i].cmd.kind == OPTICS_UI_DRAW_DISPLAY_LIST &&
+                    g->cmds[i].cmd.display_list)
+                    optics_gfx_display_list_release(
+                        (optics_gfx_display_list *)g->cmds[i].cmd.display_list);
                 const char *t = g->cmds[i].cmd.text;
                 if (g->cmds[i].cmd.kind == OPTICS_UI_DRAW_TEXT && t)
                     optics_ui__free(ui, (void *)t);
@@ -276,9 +283,9 @@ static optics_gfx_result compile_ghost_node(optics_ui *ui, optics_gfx_encoder *e
         return result;
     bool pushed = g->is_scroll && g->first_child;
     if (pushed) {
-        float width = fmaxf(0.0f, box.w - 2.0f * g->pad - g->scroll_gutter);
-        optics_gfx_rect viewport = {box.x + g->pad, box.y + g->pad, width,
-                                    fmaxf(0.0f, box.h - 2.0f * g->pad)};
+        float width = fmaxf(0.0f, box.w - optics_ui__insets_h(g->pad) - g->scroll_gutter);
+        optics_gfx_rect viewport = {box.x + g->pad.left, box.y + g->pad.top, width,
+                                    fmaxf(0.0f, box.h - optics_ui__insets_v(g->pad))};
         clip = rect_intersect(clip, viewport);
         if (clip.w <= 0 || clip.h <= 0)
             return OPTICS_GFX_OK;

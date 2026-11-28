@@ -284,6 +284,26 @@ static void test_record_and_cpu_replay(optics_text_ctx *text) {
     OT_EXPECT(lit_outline >= lit_fill);
 }
 
+static void test_five_weight_tiers(optics_text_ctx *text) {
+    const float weights[5] = {300.0f, 400.0f, 500.0f, 600.0f, 700.0f};
+    for (int it = 0; it < 2; ++it) {
+        for (int i = 0; i < 5; ++i) {
+            optics_text_style s = {
+                .size_px = 18.0f,
+                .weight = weights[i],
+                .color = optics_gfx_color_rgba_premul(255, 255, 255, 255),
+                .family = OPTICS_TEXT_FAMILY_SANS,
+                .italic = (it != 0),
+            };
+            optics_text_metrics m = optics_text_measure(
+                text,
+                &(optics_text_measure_opts){.utf8 = "Weight Tier 0123", .len = 16, .style = &s});
+            OT_EXPECT(is_finite_metrics(m));
+            OT_EXPECT(m.width > 0.0f && m.height > 0.0f);
+        }
+    }
+}
+
 int main(void) {
     test_stats_and_deviceless_atlas();
 
@@ -293,6 +313,7 @@ int main(void) {
 
     test_malformed_utf8_resilience(text);
     test_style_variants_and_scratch_growth(text);
+    test_five_weight_tiers(text);
     test_record_and_cpu_replay(text);
 
     optics_text_release(text);

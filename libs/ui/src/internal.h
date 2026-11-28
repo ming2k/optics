@@ -57,6 +57,8 @@ typedef enum optics_ui_draw_kind : uint32_t {
     OPTICS_UI_DRAW_CLIP_PUSH = 4,
     OPTICS_UI_DRAW_CLIP_POP = 5,
     OPTICS_UI_DRAW_ICON = 6,
+    OPTICS_UI_DRAW_SHADOW = 7,
+    OPTICS_UI_DRAW_DISPLAY_LIST = 8,
 } optics_ui_draw_kind;
 
 typedef struct optics_ui_draw_cmd {
@@ -76,16 +78,46 @@ typedef struct optics_ui_draw_cmd {
     optics_gfx_color outline_color; /* opt-in foreground contour */
     optics_gfx_corner_radii corner_radii;
     float corner_curvature;
-    float width; /* border width */
+    float width;             /* border width */
+    uint32_t border_edges;   /* optics_ui_edge bitmask for OPTICS_UI_DRAW_BORDER; 0 = all */
+    optics_ui_shadow shadow; /* OPTICS_UI_DRAW_SHADOW parameters */
     float outline_width;
     const char *text; /* OPTICS_UI_DRAW_TEXT: arena-copied utf8 */
     float text_size;
-    float text_weight;         /* 0 = use theme default */
-    int32_t text_family;       /* optics_ui_text_family captured at build; 0 = default */
+    float text_weight;   /* 0 = use theme default */
+    int32_t text_family; /* optics_ui_text_family captured at build; 0 = default */
+    /* OPTICS_UI_DRAW_TEXT single-line overflow policy (ADR-0180). ELLIPSIS runs
+     * are fitted after layout against `final_rect.w - text_fit_inset`, so the
+     * truncation always matches the solved geometry of the frame that paints. */
+    optics_ui_text_overflow text_overflow;
+    float text_fit_inset; /* horizontal box space the run may not occupy */
+    /* OPTICS_UI_DRAW_TEXT: `rel.x` is the inset from the TRAILING edge and
+     * `rel.w` the run's extent, so the run follows the solved box's right
+     * edge (end-aligned text). Explicit, because a zero inset cannot be told
+     * apart from the leading edge by sign alone (-0.0f < 0 is false). */
+    bool text_anchor_end;
     optics_ui_icon_id icon_id; /* OPTICS_UI_DRAW_ICON: built-in or context-registered id */
-    optics_gfx_image *image;   /* OPTICS_UI_DRAW_IMAGE: host-owned texture, borrowed
-                          for the frame; must outlive snapshot publication */
+    /* OPTICS_UI_DRAW_IMAGE / OPTICS_UI_DRAW_DISPLAY_LIST: host objects. Each is
+     * retained in the frame reference ledger when its command is pushed, so the
+     * caller's own reference may be dropped as soon as the build call returns. */
+    optics_gfx_image *image;
+    const optics_gfx_display_list *display_list;
+    uint64_t display_list_revision; /* caller content revision; 0 = pointer identity */
 } optics_ui_draw_cmd;
+
+/* A host object a draw command of this frame references (frame reference
+ * ledger). Retained on push, released at the next optics_ui_begin or at
+ * optics_ui_release — after which no command of that frame can be compiled. */
+typedef struct optics_ui_frame_ref {
+    optics_ui_draw_kind kind; /* OPTICS_UI_DRAW_IMAGE or OPTICS_UI_DRAW_DISPLAY_LIST */
+    void *object;
+} optics_ui_frame_ref;
+
+/* An ELLIPSIS text command awaiting its post-layout fit (ADR-0180). */
+typedef struct optics_ui_text_fit {
+    optics_ui_node *node;
+    uint32_t cmd; /* index into node->cmds */
+} optics_ui_text_fit;
 
 /* Upper bound on the paint runs one icon may resolve to. */
 #define OPTICS_UI_ICON_MAX_RUNS 64u
@@ -159,7 +191,8 @@ struct optics_ui_node {
     bool transient;
     bool interactive;
     optics_ui_axis axis;
-    float gap, pad;
+    float gap;
+    optics_ui_insets pad;
     optics_ui_align cross;
     optics_ui_align align;
     bool space_between, fit;
@@ -399,13 +432,20 @@ struct optics_ui {
                              * frame-scoped: survives optics_ui_begin (same contract as
                              * scale/reduced_motion). See optics_ui_set_text_scale. */
     optics_gfx_arena arena; /* per-frame; reset each optics_ui_begin */
-    optics_text_ctx *text;  /* shared text engine (text); never NULL
-                             * after create — degrades to mono internally */
-    int text_family;        /* optics_ui_text_family for subsequently built widgets;
-                             * 0 (DEFAULT) keeps the engine's sans default */
-    float opacity;          /* optics_ui_set_opacity context switch; frame-scoped
-                             * (reset to 1.0 by optics_ui_begin), stamped per node at
-                             * build time. */
+    /* Frame reference ledger (arena-backed; caps are high-water marks that
+     * survive the reset so the first push of a frame sizes in one step). */
+    optics_ui_frame_ref *frame_refs;
+    uint32_t frame_ref_count, frame_ref_cap;
+    /* ELLIPSIS text commands fitted by optics_ui__text_fit_resolve (arena-backed). */
+    optics_ui_text_fit *text_fits;
+    uint32_t text_fit_count, text_fit_cap;
+    optics_text_ctx *text; /* shared text engine (text); never NULL
+                            * after create — degrades to mono internally */
+    int text_family;       /* optics_ui_text_family for subsequently built widgets;
+                            * 0 (DEFAULT) keeps the engine's sans default */
+    float opacity;         /* optics_ui_set_opacity context switch; frame-scoped
+                            * (reset to 1.0 by optics_ui_begin), stamped per node at
+                            * build time. */
     /* optics_ui_clip_begin/end scope, frame-scoped. `clip` is the effective
      * intersection; the stack restores the enclosing scope. `clip_overflow`
      * counts pushes beyond OPTICS_UI_CLIP_STACK_MAX so their matching ends stay
@@ -667,7 +707,7 @@ typedef struct optics_ui_ghost_cmd {
 typedef struct optics_ui_ghost_node {
     optics_gfx_rect final_rect;
     bool is_scroll;
-    float pad;
+    optics_ui_insets pad;
     float scroll_gutter;
     float opacity;
     optics_gfx_rect place_bounds;
@@ -975,6 +1015,13 @@ bool optics_ui__point_clipped_by_scroll(const optics_ui_node *n, optics_gfx_poin
 
 /* render (drawlist.c, replay.c) */
 void optics_ui__drawlist_push(optics_ui *ui, optics_ui_node *n, optics_ui_draw_cmd cmd);
+/* Drop the frame reference ledger (images, display lists) and forget the
+ * frame's text fits. Called by optics_ui_begin before the arena rewinds and by
+ * optics_ui_release. */
+void optics_ui__frame_refs_release(optics_ui *ui);
+/* Fit every ELLIPSIS text command of the frame to its solved box (post-layout,
+ * pre-damage; ADR-0180). */
+void optics_ui__text_fit_resolve(optics_ui *ui);
 optics_gfx_result optics_ui__compile_commands(optics_ui *ui, optics_gfx_encoder *encoder,
                                               optics_gfx_rect box, optics_gfx_rect clip,
                                               const optics_ui_draw_cmd *cmds, uint32_t count,
@@ -1071,7 +1118,9 @@ static inline optics_gfx_rect optics_ui__cmd_rel_rect(optics_gfx_rect box,
         w = 0.0f;
     if (h < 0.0f)
         h = 0.0f;
-    float x = (rel.x < 0.0f && rel.w > 0.0f) ? box.x + box.w + rel.x - w : box.x + rel.x;
+    float x = c->text_anchor_end               ? box.x + box.w - rel.x - w
+              : (rel.x < 0.0f && rel.w > 0.0f) ? box.x + box.w + rel.x - w
+                                               : box.x + rel.x;
     return (optics_gfx_rect){x, box.y + rel.y, w, h};
 }
 
@@ -1125,17 +1174,45 @@ static inline optics_gfx_rect optics_ui__rect_intersect(optics_gfx_rect a, optic
     return (optics_gfx_rect){x, y, right > x ? right - x : 0.0f, bottom > y ? bottom - y : 0.0f};
 }
 
+static inline optics_ui_insets optics_ui__insets_sanitize(optics_ui_insets p) {
+    return (optics_ui_insets){
+        .top = (isfinite(p.top) && p.top > 0.0f) ? p.top : 0.0f,
+        .right = (isfinite(p.right) && p.right > 0.0f) ? p.right : 0.0f,
+        .bottom = (isfinite(p.bottom) && p.bottom > 0.0f) ? p.bottom : 0.0f,
+        .left = (isfinite(p.left) && p.left > 0.0f) ? p.left : 0.0f,
+    };
+}
+
+static inline float optics_ui__insets_h(optics_ui_insets p) {
+    return p.left + p.right;
+}
+
+static inline float optics_ui__insets_v(optics_ui_insets p) {
+    return p.top + p.bottom;
+}
+
+/* Truncate `utf8[0, len)` to fit `max_width` with a trailing U+2026, copied
+ * into the frame arena (ADR-0180). Returns `utf8` itself when it already fits,
+ * and the bare ellipsis when not even that fits. `*out_advance` receives the
+ * shaped width of the returned run. Never touches the heap. */
+const char *optics_ui__ellipsize_to_arena(optics_ui *ui, const optics_text_style *style,
+                                          const char *utf8, size_t len, float max_width,
+                                          float *out_advance);
+
 static inline optics_gfx_rect optics_ui__node_child_clip(const optics_ui_node *n) {
     if (!n)
         return (optics_gfx_rect){0, 0, 0, 0};
     optics_gfx_rect clip = n->has_frame_clip ? n->frame_clip : n->final_rect;
     if (!n->is_scroll || !n->first_child)
         return clip;
-    float viewport_w = n->final_rect.w - 2.0f * n->pad - n->scroll_gutter;
+    float viewport_w = n->final_rect.w - optics_ui__insets_h(n->pad) - n->scroll_gutter;
     if (viewport_w < 0.0f)
         viewport_w = 0.0f;
-    optics_gfx_rect viewport = {n->final_rect.x + n->pad, n->final_rect.y + n->pad, viewport_w,
-                                n->final_rect.h - 2.0f * n->pad};
+    float viewport_h = n->final_rect.h - optics_ui__insets_v(n->pad);
+    if (viewport_h < 0.0f)
+        viewport_h = 0.0f;
+    optics_gfx_rect viewport = {n->final_rect.x + n->pad.left, n->final_rect.y + n->pad.top,
+                                viewport_w, viewport_h};
     return optics_ui__rect_intersect(clip, viewport);
 }
 
@@ -1211,6 +1288,15 @@ static inline optics_gfx_rect optics_ui__cmd_paint_extent(optics_gfx_rect box,
         return (optics_gfx_rect){rel_rect.x - e, rel_rect.y - e, rel_rect.w + 2.0f * e,
                                  rel_rect.h + 2.0f * e};
     }
+    case OPTICS_UI_DRAW_SHADOW: {
+        if (!(c->shadow.blur > 0.0f) || (c->shadow.color >> 24) == 0)
+            return (optics_gfx_rect){0, 0, 0, 0};
+        const float expand = fmaxf(c->shadow.blur, 0.0f) + fmaxf(c->shadow.spread, 0.0f) + 2.0f;
+        return (optics_gfx_rect){rel_rect.x + c->shadow.offset_x - expand,
+                                 rel_rect.y + c->shadow.offset_y - expand,
+                                 rel_rect.w + 2.0f * expand, rel_rect.h + 2.0f * expand};
+    }
+    case OPTICS_UI_DRAW_DISPLAY_LIST:
     case OPTICS_UI_DRAW_RECT:
     default:
         return rel_rect;

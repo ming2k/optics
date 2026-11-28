@@ -38,7 +38,37 @@ typedef struct optics_window_frame_packet {
     float scale;
     int32_t width;
     int32_t height;
+    /* The buffer is mapped onto the surface through a viewport (Wayland
+     * wp_viewporter, fractional scaling) rather than an integer buffer scale.
+     * Captured with the size and scale the packet was rendered for, so the
+     * presenter stages surface geometry that matches this buffer (ADR-0178). */
+    bool fractional_viewport;
+    /* Token of the display grant (e.g. Wayland wl_surface.frame) that this
+     * packet's commit delivers to the compositor; 0 = none. Backend-defined
+     * and monotonic, so the presenter can report which grant a failed present
+     * stranded (see optics_window_pulse_abort_applies). */
+    uint64_t pulse_token;
 } optics_window_frame_packet;
+
+/* Decide whether a present failure reported for display grant `aborted` must
+ * cancel the grant the event loop is waiting on.
+ *
+ * A grant requested on the UI thread only reaches the compositor with the
+ * presenter's next successful commit. When a present fails, the grant it
+ * carried is stranded and the loop would wait for a pulse that never comes —
+ * unless a *later* packet carrying the same grant has already committed it,
+ * or the loop has since moved on to a newer grant. Cancelling in either of
+ * those cases would drop a live grant and stall the cadence instead.
+ *
+ * `pending` / `pending_token`: the loop's outstanding grant; `committed`: the
+ * newest token the presenter has successfully committed. Pure, so the race is
+ * unit-testable without a compositor. */
+[[nodiscard]] static inline bool optics_window_pulse_abort_applies(bool pending,
+                                                                   uint64_t pending_token,
+                                                                   uint64_t aborted,
+                                                                   uint64_t committed) {
+    return pending && aborted != 0 && pending_token == aborted && committed < aborted;
+}
 
 /* Device-pixel damage scope for one frame, ready to hand to
  * `optics_gfx_canvas_pass_desc.damage` (ADR-0149).
@@ -62,10 +92,10 @@ typedef struct optics_window_frame_damage {
 } optics_window_frame_damage;
 
 /* Resolve the packet's damage set into device pixels. A packet whose
- * `force_paint` is set, whose set is empty, or whose regions all fall outside the
- * surface, yields `full = true` — never "nothing". The device extent is derived
- * from the packet's logical size and scale, so the caller never has to know which
- * unit the clip uses. */
+ * `force_paint` is set, that carries an opaque `host_list`, whose set is empty,
+ * or whose regions all fall outside the surface, yields `full = true` — never
+ * "nothing". The device extent is derived from the packet's logical size and
+ * scale, so the caller never has to know which unit the clip uses. */
 [[nodiscard]] optics_window_frame_damage
 optics_window_frame_packet_damage(const optics_window_frame_packet *pkt);
 

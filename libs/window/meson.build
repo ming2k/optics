@@ -102,6 +102,7 @@ if host_system == 'linux'
       wl.find_protocol('xdg-foreign', state : 'unstable', version : 2),
       'protocol/text-input-unstable-v3.xml',
       wl.find_protocol('fractional-scale', state : 'staging', version : 1),
+      wl.find_protocol('viewporter'),
       wl.find_protocol('primary-selection', state : 'unstable', version : 1),
       wl.find_protocol('xdg-activation', state : 'staging', version : 1),
       # presentation-time (stable): the compositor's own report of when a

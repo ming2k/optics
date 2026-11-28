@@ -175,7 +175,9 @@ void optics_ui_skin_text(optics_ui *ui, const optics_ui_skin_text_opts *opts) {
                                                   .color = opts->color,
                                                   .text = opts->utf8,
                                                   .text_size = opts->size_px,
-                                                  .text_weight = opts->weight});
+                                                  .text_weight = opts->weight,
+                                                  .text_overflow = opts->overflow,
+                                                  .text_fit_inset = opts->fit_inset});
 }
 
 void optics_ui_skin_icon(optics_ui *ui, const optics_ui_skin_icon_opts *opts) {

@@ -148,6 +148,117 @@ impl Encoder {
         Error::check(unsafe { sys::optics_gfx_encoder_draw_display_list(self.raw, list.raw) })
     }
 
+    /// Fill an axis-aligned rectangle with a packed premultiplied sRGB colour.
+    pub fn fill_rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: u32) {
+        let geom = sys::optics_gfx_geometry {
+            kind: sys::optics_gfx_geom_kind::OPTICS_GFX_GEOM_RECT,
+            _pad: [0; 3],
+            stroke: sys::optics_gfx_stroke_style {
+                width: 0.0,
+                ..Default::default()
+            },
+            __bindgen_anon_1: sys::optics_gfx_geometry__bindgen_ty_1 {
+                rect: sys::optics_gfx_geom_rect_data {
+                    rect: sys::optics_gfx_rect { x, y, w, h },
+                },
+            },
+        };
+        self.draw_solid_geometry(&geom, color);
+    }
+
+    /// Stroke an axis-aligned rectangle with a packed premultiplied sRGB colour.
+    pub fn stroke_rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: u32, width: f32) {
+        let geom = sys::optics_gfx_geometry {
+            kind: sys::optics_gfx_geom_kind::OPTICS_GFX_GEOM_RECT,
+            _pad: [0; 3],
+            stroke: sys::optics_gfx_stroke_style {
+                width,
+                ..Default::default()
+            },
+            __bindgen_anon_1: sys::optics_gfx_geometry__bindgen_ty_1 {
+                rect: sys::optics_gfx_geom_rect_data {
+                    rect: sys::optics_gfx_rect { x, y, w, h },
+                },
+            },
+        };
+        self.draw_solid_geometry(&geom, color);
+    }
+
+    /// Fill a rounded rectangle or continuous-curvature squircle (`curvature` in `0.0..=1.0`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn fill_rrect(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        radii: impl Into<CornerRadii>,
+        curvature: f32,
+        color: u32,
+    ) {
+        let geom = Self::rrect_geom(x, y, w, h, radii.into(), curvature, 0.0);
+        self.draw_solid_geometry(&geom, color);
+    }
+
+    /// Stroke a rounded rectangle or continuous-curvature squircle (`curvature` in `0.0..=1.0`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn stroke_rrect(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        radii: impl Into<CornerRadii>,
+        curvature: f32,
+        color: u32,
+        width: f32,
+    ) {
+        let geom = Self::rrect_geom(x, y, w, h, radii.into(), curvature, width);
+        self.draw_solid_geometry(&geom, color);
+    }
+
+    fn rrect_geom(
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        radii: CornerRadii,
+        curvature: f32,
+        stroke_width: f32,
+    ) -> sys::optics_gfx_geometry {
+        sys::optics_gfx_geometry {
+            kind: sys::optics_gfx_geom_kind::OPTICS_GFX_GEOM_RRECT,
+            _pad: [0; 3],
+            stroke: sys::optics_gfx_stroke_style {
+                width: stroke_width,
+                ..Default::default()
+            },
+            __bindgen_anon_1: sys::optics_gfx_geometry__bindgen_ty_1 {
+                rrect: sys::optics_gfx_geom_rrect_data {
+                    rect: sys::optics_gfx_rect { x, y, w, h },
+                    radii: radii.to_raw(),
+                    curvature: if curvature.is_finite() {
+                        curvature.clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    },
+                },
+            },
+        }
+    }
+
+    fn draw_solid_geometry(&mut self, geom: &sys::optics_gfx_geometry, color: u32) {
+        let brush = Brush::solid(color);
+        let opts = sys::optics_gfx_encoder_draw_geometry_opts {
+            geom,
+            brush: brush.as_raw(),
+            slot: 0,
+            use_slot: false,
+        };
+        // SAFETY: self uniquely borrows a live encoder; geom and brush outlive the call.
+        unsafe { sys::optics_gfx_encoder_draw_geometry(self.raw, &opts) };
+    }
+
     /// Record a rectangle whose image is bound at execution time by `slot`.
     /// The list carries no image reference for this draw.
     pub fn draw_image_slot(

@@ -25,9 +25,10 @@ int main(void) {
 
     /* A 34px row clamps the padded label (14px text + 2×12 pad = 38px). */
     optics_ui_begin(ui, &IN0);
-    optics_ui_row_begin(
-        ui, &(optics_ui_layout_opts){
-                .box.height = 34.0f, .gap = 7.0f, .pad = 5.0f, .cross = OPTICS_UI_CENTER});
+    optics_ui_row_begin(ui, &(optics_ui_layout_opts){.box.height = 34.0f,
+                                                     .gap = 7.0f,
+                                                     .padding = optics_ui_insets_all(5.0f),
+                                                     .cross = OPTICS_UI_CENTER});
     optics_ui_label(ui, &(optics_ui_label_opts){.text = "row label"});
     optics_ui_close(ui);
     optics_ui_test_end(ui);

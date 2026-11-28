@@ -45,6 +45,7 @@ ui_sources = files(
   'src/widgets/separator.c',
   'src/widgets/icon.c',
   'src/widgets/image.c',
+  'src/widgets/viewport.c',
   'src/patterns/segmented.c',
   'src/patterns/virtual.c',
   'src/patterns/tab_strip.c',

@@ -26,7 +26,8 @@ void optics_ui__node_reset_frame(optics_ui_node *n) {
     n->transient = false;
     n->interactive = false;
     n->axis = OPTICS_UI_ROW;
-    n->gap = n->pad = 0.0f;
+    n->gap = 0.0f;
+    n->pad = (optics_ui_insets){};
     n->cross = OPTICS_UI_STRETCH;
     n->align = OPTICS_UI_START;
     n->space_between = n->fit = n->box_disabled = false;

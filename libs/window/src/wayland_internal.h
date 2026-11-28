@@ -44,7 +44,9 @@
 #include "fractional-scale-v1-client-protocol.h"
 #include "frame_mailbox.h"
 #include "presentation-time-client-protocol.h"
+#include "surface_geometry.h"
 #include "ui_host.h"
+#include "viewporter-client-protocol.h"
 #include "xdg-activation-v1-client-protocol.h"
 #include <linux/input-event-codes.h> /* BTN_LEFT / BTN_RIGHT / BTN_MIDDLE — Linux-only, this file only */
 #include <sched.h>
@@ -250,6 +252,8 @@ typedef struct wp_platform {
     char *im_surr;
     size_t im_surr_len;
     uint32_t im_surr_cursor;
+    int32_t im_cursor_x, im_cursor_y, im_cursor_w, im_cursor_h;
+    bool im_cursor_valid;
 
     /* Pending IME state (double-buffered by text-input-v3 done event).
      * commit is sized like optics_window_input.text_utf8: a full-sentence IME
@@ -269,11 +273,23 @@ typedef struct wp_platform {
 
     wp_output outputs[WP_MAX_OUTPUTS];
     int n_outputs;
-    int buffer_scale;  /* max scale of entered outputs; ≥1     */
-    int pending_scale; /* recomputed from enter/leave + globals */
+    float scale; /* active logical -> device pixel scale (>= 1.0, fractional when viewporter active)
+                  */
+    float pending_scale; /* latest preferred scale from fractional-scale or outputs */
+    bool has_fractional_scale;
 
     struct wp_fractional_scale_manager_v1 *fractional_scale_mgr;
     struct wp_fractional_scale_v1 *fractional_scale_obj;
+    struct wp_viewporter *viewporter;
+    struct wp_viewport *viewport;
+    /* Surface geometry (buffer scale / viewport destination / opaque region)
+     * staged on the wl_surface and awaiting a commit, and the geometry of the
+     * buffer last committed. Touched only under surface_mutex by whichever
+     * thread presents, and only immediately before a present (ADR-0178). */
+    optics_window_surface_geometry geometry_pending;
+    optics_window_surface_geometry geometry_committed;
+    bool has_geometry_pending;
+    bool has_geometry_committed;
 
     int width, height;        /* surface size in *logical* pixels      */
     int pending_w, pending_h; /* from the latest toplevel.configure    */
@@ -282,6 +298,7 @@ typedef struct wp_platform {
     bool running;
     bool resized;                    /* size or scale changed -> resize swap  */
     bool animation_frame_requested;  /* host asked for active-rate follow-up */
+    int64_t wake_deadline_ns;        /* earliest host-scheduled wake deadline; 0 = none */
     bool record_static;              /* host declared this frame's canvas content static */
     bool frame_skip_render;          /* host asked to skip rendering but keep the active cadence */
     const optics_window_ui_host *ui; /* live UI host; null before start / after teardown */
@@ -318,13 +335,18 @@ typedef struct wp_platform {
     struct wp_presentation *presentation;
     struct wl_callback *frame_cb; /* outstanding wl_surface.frame, or NULL  */
     bool frame_cb_pending;        /* requested, not yet fired              */
-    bool frame_cb_fired;          /* fired this iteration                  */
-    int64_t frame_cb_time_ns;     /* compositor timestamp of that callback */
-    int64_t refresh_ns;           /* learned display period; 0 = unknown   */
+    uint64_t pulse_token;         /* main thread: token of the newest frame_cb (monotonic) */
+    _Atomic(uint64_t) pulse_committed_token; /* presenter: newest token committed */
+    _Atomic(uint64_t) pulse_aborted_token;   /* presenter: token a failed present stranded */
+    bool frame_cb_fired;                     /* fired this iteration                  */
+    int64_t frame_cb_time_ns;                /* compositor timestamp of that callback */
+    int64_t refresh_ns;                      /* learned display period; 0 = unknown   */
 
     /* Decoupled dual-thread presentation engine (ADR-0124) */
     optics_window_frame_mailbox mailbox;
     pthread_t present_thread;
+    pthread_mutex_t surface_mutex;
+    bool has_surface_mutex;
     sem_t present_sem;
     _Atomic(bool) presenter_running;
     bool has_presenter_thread;

@@ -28,11 +28,20 @@ void optics_ui__skin_label(optics_ui *ui, optics_ui_node *n, const optics_ui_wid
         return;
     }
 
+    const bool ellipsis = rec->content.overflow == OPTICS_UI_TEXT_OVERFLOW_ELLIPSIS;
     float x = rs->padding;
     float rel_w = 0.0f;
+    bool anchor_end = false;
     if (rec->content.align == OPTICS_UI_CENTER) {
         rel_w = -1.0f;
         x = 0.0f;
+    } else if (rec->content.align == OPTICS_UI_END && ellipsis) {
+        /* Anchor to the trailing edge of the SOLVED box: an ellipsized run
+         * always fits after the post-layout fit, so it can follow the final
+         * rect instead of the build-time one. */
+        anchor_end = true;
+        x = rs->padding;
+        rel_w = rec->content.text.width;
     } else if (rec->content.align == OPTICS_UI_END) {
         x = rec->bounds.w - rec->content.text.width - rs->padding;
         if (x < rs->padding)
@@ -50,5 +59,8 @@ void optics_ui__skin_label(optics_ui *ui, optics_ui_node *n, const optics_ui_wid
                                                   .text = rec->content.label,
                                                   .text_advance = rec->content.text.width,
                                                   .text_size = size,
-                                                  .text_weight = rec->content.text_weight});
+                                                  .text_weight = rec->content.text_weight,
+                                                  .text_overflow = rec->content.overflow,
+                                                  .text_fit_inset = 2.0f * rs->padding,
+                                                  .text_anchor_end = anchor_end});
 }

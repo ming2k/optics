@@ -78,7 +78,11 @@ optics_window_frame_packet_damage(const optics_window_frame_packet *pkt) {
     const float s = pkt->scale > 0.0f ? pkt->scale : 1.0f;
     const int32_t dev_w = (int32_t)ceilf((float)pkt->width * s);
     const int32_t dev_h = (int32_t)ceilf((float)pkt->height * s);
-    return optics_window_damage_from(pkt->damage, count, s, dev_w, dev_h, pkt->force_paint);
+    /* Opaque host canvas content cannot be localised by ui's damage set:
+     * scissoring the pass to a changed chrome widget (e.g. a status-bar word
+     * count) would clip away the host's own drawing. */
+    const bool force_full = pkt->force_paint || pkt->host_list != nullptr;
+    return optics_window_damage_from(pkt->damage, count, s, dev_w, dev_h, force_full);
 }
 
 optics_window_frame_damage optics_window_frame_ui_damage(const optics_window_ui_host *ui,

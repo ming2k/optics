@@ -65,12 +65,14 @@ typedef struct state {
     bool check;
     float volume;
     int clicks;
-    optics_gfx_rect ok_rect; /* where the Apply button was laid out last frame */
+    optics_gfx_rect ok_rect;         /* where the Apply button was laid out last frame */
+    optics_gfx_display_list *canvas; /* host-recorded viewport content (ADR-0181) */
 } state;
 
 static void build(optics_ui *ui, state *st) {
-    optics_ui_column_begin(ui,
-                           &(optics_ui_layout_opts){.box = {.id = "root"}, .gap = 8, .pad = 12});
+    optics_ui_column_begin(ui, &(optics_ui_layout_opts){.box = {.id = "root"},
+                                                        .gap = 8,
+                                                        .padding = optics_ui_insets_all(12)});
     (void)optics_ui_label(ui, &(optics_ui_label_opts){.box = {.id = "title"}, .text = "Settings"});
     optics_ui_row_begin(ui, &(optics_ui_layout_opts){.box = {.id = "row"}, .gap = 8});
     const optics_ui_response ok =
@@ -87,6 +89,29 @@ static void build(optics_ui *ui, state *st) {
     (void)optics_ui_slider(
         ui, &(optics_ui_slider_opts){
                 .box = {.id = "vol"}, .label = "Volume", .value = &st->volume, .min = 0, .max = 1});
+    /* ADR-0180/0181 paths: a shadowed, bottom-edged card holding a label a
+     * flex parent shrinks (post-layout ellipsis fit, arena-only) and a
+     * viewport whose display list enters the frame reference ledger
+     * (a refcount, never a heap allocation). */
+    optics_ui_row_begin(ui, &(optics_ui_layout_opts){
+                                .box = {.id = "card", .width = 220},
+                                .padding = optics_ui_insets_xy(10, 6),
+                                .bg = 0xff202020u,
+                                .border = 0xff505050u,
+                                .border_width = 1,
+                                .border_edges = OPTICS_UI_EDGE_BOTTOM,
+                                .shadow = {.offset_y = 2, .blur = 8, .color = 0x40000000u},
+                            });
+    (void)optics_ui_label(ui, &(optics_ui_label_opts){
+                                  .box = {.id = "path", .flex = 1},
+                                  .text = "/a/rather/deep/directory/structure/with/a/long/name.txt",
+                                  .overflow = OPTICS_UI_TEXT_OVERFLOW_ELLIPSIS,
+                              });
+    (void)optics_ui_viewport(
+        ui, &(optics_ui_viewport_opts){.box = {.id = "preview", .width = 48, .height = 24},
+                                       .list = st->canvas,
+                                       .revision = 1});
+    optics_ui_row_end(ui);
     for (int i = 0; i < 24; i++) {
         optics_ui_push_id_int(ui, i);
         (void)optics_ui_label(ui,
@@ -119,6 +144,16 @@ int main(void) {
     OT_REQUIRE(optics_ui_create(&(optics_ui_desc){.size = sizeof(optics_ui_desc)}, &ui) ==
                OPTICS_GFX_OK);
     state st = {.volume = 0.5f};
+    {
+        optics_gfx_encoder *enc = nullptr;
+        OT_REQUIRE(optics_gfx_encoder_create(&(optics_gfx_encoder_desc){}, &enc) == OPTICS_GFX_OK);
+        optics_gfx_geometry g = optics_gfx_geom_rect((optics_gfx_rect){0, 0, 48, 24});
+        optics_gfx_brush b = optics_gfx_brush_solid(0xff3080f0u);
+        optics_gfx_encoder_draw_geometry(
+            enc, &(optics_gfx_encoder_draw_geometry_opts){.geom = &g, .brush = &b});
+        OT_REQUIRE(optics_gfx_encoder_finish(enc, &st.canvas) == OPTICS_GFX_OK);
+        optics_gfx_encoder_destroy(enc);
+    }
 
     enum { WARMUP = 700, MEASURED = 600 };
     for (int f = 0; f < WARMUP + MEASURED; f++) {
@@ -150,6 +185,7 @@ int main(void) {
                 MEASURED, atomic_load(&g_allocs), atomic_load(&g_frees));
 
     optics_ui_release(ui);
+    optics_gfx_display_list_release(st.canvas);
     return OT_REPORT();
 }
 

@@ -94,6 +94,30 @@ The safest pattern is: keep dependencies retained for the lifetime of
 the canvas / scene that uses them, releasing only after
 `optics_gfx_device_wait_idle`.
 
+### ui frame references
+
+ui calls that embed a host gfx object in the frame's draw commands take
+**their own reference** for as long as those commands live (ADR-0181):
+from the call until the next `optics_ui_begin`, or `optics_ui_release`.
+That span covers `optics_ui_end` and the `optics_ui_snapshot_create` that
+compiles the frame; the compiled snapshot then holds its own references.
+The caller may drop its reference as soon as the call returns.
+
+| Call                                         | Retained for the frame |
+|----------------------------------------------|------------------------|
+| `optics_ui_viewport(ui, &{.list = ...})`     | `list`                 |
+| `optics_ui_image(ui, &{.image = ...})`       | `image`                |
+| `optics_ui_button(ui, &{.image = ...})`      | `image`                |
+
+Strings take the same frame lifetime by copy rather than by reference:
+widget text and `optics_ui_set_text_context`'s UTF-8 slice are copied into
+the per-frame arena. On arena exhaustion the copy is dropped (the frame
+reports `optics_ui_overflowed`) and is never handed on truncated.
+
+The references live in an arena-backed ledger, so a steady-state frame
+retains and releases them without touching the heap
+(`tests/ui/test_zero_alloc.c`).
+
 ### Arena boundary
 
 `optics_gfx_path` and `optics_gfx_brush` are value-typed objects allocated inside
@@ -195,6 +219,43 @@ key on `optics_gfx_frame_image_index()`, not the frame-in-flight slot returned b
 Multi-pass image dependencies, reverse ROI, forward damage, and target
 lifetimes are planned through gfx's RenderPlan compiler (ADR-0089 / ADR-0092),
 replacing external graph planning with a single dependency-driven execution path.
+
+## ui composition contracts
+
+- **Per-edge padding** (ADR-0180): `optics_ui_layout_opts.padding` and
+  `optics_ui_grid_opts.padding` are `optics_ui_insets` (`top`, `right`,
+  `bottom`, `left`), built with `optics_ui_insets_all`, `optics_ui_insets_xy`
+  or `optics_ui_insets_trbl`. Negative and non-finite edges are treated as 0.
+- **Selective borders and shadows** (ADR-0180): `border_edges` is an
+  `optics_ui_edge` bitmask (0 = all edges). `shadow` paints under the
+  background and is disabled when `blur <= 0` or the colour's alpha is 0. Its
+  damage extent covers offset + blur + spread on every side.
+- **Ellipsis** (ADR-0180): `OPTICS_UI_TEXT_OVERFLOW_ELLIPSIS` on labels and
+  selectables (and on `optics_ui_skin_text_opts.overflow` for custom skins) is
+  fitted **after layout**, against the solved node width minus the run's
+  insets. A run a flex parent shrinks is truncated in the same frame and
+  restored in the same frame when its box grows back. It applies to single-line
+  text; a wrapping label wraps instead.
+- **Viewports** (ADR-0181): `optics_ui_viewport` draws a display list
+  translated to the viewport origin and clipped to the viewport rect, which is
+  also its damage extent. A non-zero `revision` identifies the content (equal
+  revisions on consecutive frames promise identical pixels); 0 identifies it by
+  list identity.
+- **Overlay query**: `optics_ui_has_open_overlay` is true while any transient
+  placement (menu, dropdown, modal) is open, so a host can route keys such as
+  Escape before its own editing surface sees them.
+
+## Host wake scheduling
+
+`optics_window_schedule_wake_ms(delay_ms)` (ADR-0178) arms a one-shot wake of
+the event loop no later than `delay_ms` from now, for demand-driven hosts that
+quiesce to 0% CPU but own a deadline (a caret blink, a debounced autosave).
+Several requests keep the earliest deadline, a zero delay is raised to 1 ms so
+the loop never polls without blocking, and the wake runs exactly one build
+before the deadline is cleared. The call is thread-affine to
+`optics_window_run` and is a no-op outside an active loop. The same merge,
+clamp and consume rules apply on Wayland, Win32 and Cocoa
+(`libs/window/src/display_pacer.h`).
 
 ## Tagged descriptors
 

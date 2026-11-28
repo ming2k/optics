@@ -73,7 +73,7 @@ void wg_page_overlays_dnd(optics_ui *ui, const ds_palette *p, wg_app *app) {
                     .mode = OPTICS_UI_PLACE_CENTERED,
                     .transient = true,
                     .interactive = true,
-                    .layout = {.pad = DS_SPACE_XL, .gap = DS_SPACE_MD},
+                    .layout = {.padding = optics_ui_insets_all(DS_SPACE_XL), .gap = DS_SPACE_MD},
                 })) {
         optics_ui_label(ui, &(optics_ui_label_opts){
                                 .text = "Confirm Workspace Reset",
@@ -132,7 +132,7 @@ void wg_page_overlays_dnd(optics_ui *ui, const ds_palette *p, wg_app *app) {
     optics_ui_response drop_box = optics_ui_pressable_begin(
         ui, &(optics_ui_pressable_opts){
                 .box = {.id = "wg_dnd_target", .height = 68.0f, .style = drop_st},
-                .layout = {.pad = DS_SPACE_LG},
+                .layout = {.padding = optics_ui_insets_all(DS_SPACE_LG)},
             });
     char drop_msg[160];
     snprintf(drop_msg, sizeof drop_msg, "Drop target (%d received): %s", app->drop_count,

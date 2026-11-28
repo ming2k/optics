@@ -13,6 +13,42 @@ pre-1.0 release may break source or binary compatibility, so the SONAME
 carries the full version and a mismatched binary fails to load instead of
 silently reading a different descriptor layout.
 
+## [Unreleased]
+
+### Changed — Per-edge container padding (ADR-0180, breaking)
+
+- **`liboptics_ui`: `optics_ui_layout_opts.pad` and `optics_ui_grid_opts.pad` (`float`) are replaced by `padding` (`optics_ui_insets`: `top`, `right`, `bottom`, `left`).** Build with `optics_ui_insets_all(v)`, `optics_ui_insets_xy(h, v)` or `optics_ui_insets_trbl(t, r, b, l)`. The field is renamed so stale code fails to compile: C brace elision would otherwise accept `.pad = 8.0f` and silently mean top-only padding. Migration: `.pad = 8.0f` → `.padding = optics_ui_insets_all(8.0f)`. This applies to `optics_ui_place_opts.layout` as well.
+- **Rust (`optics-ui`):** `LayoutOpts::pad` → `LayoutOpts::padding`; `.pad()` / `.pad_xy()` → `.padding()` / `.padding_xy()` on flex, stack and grid builders. `VStack::padding` / `HStack::padding` now accept `impl Into<Insets>`. The duplicate `Theme::with_pad`, `Theme::pad` and `Style::with_pad` aliases are removed; use `with_padding` / `padding`.
+- **Rust (`optics-ui`):** `skin_text` takes a `&SkinTextOpts` descriptor instead of positional arguments, so custom skins can forward the overflow policy (`TextOverflow::from_raw`).
+
+### Added — Compositional UI (ADR-0180, ADR-0181)
+
+- **`liboptics_ui`: selective container borders.** `border_edges` (`optics_ui_edge` bitmask; 0 = all) on layout, grid and place layouts.
+- **`liboptics_ui`: analytic drop shadows.** `optics_ui_shadow` (`offset_x`, `offset_y`, `blur`, `spread`, `color`) on layout, grid and place layouts. It paints under the background with no offscreen pass and the same output on GPU and CPU, and damage tracking covers the whole halo. Built-in popup menus now use a subtle elevation shadow.
+- **`liboptics_ui`: single-line ellipsis.** `OPTICS_UI_TEXT_OVERFLOW_ELLIPSIS` on `optics_ui_label_opts.overflow` and `optics_ui_selectable_opts.overflow`, forwarded to skins through `optics_ui_widget_content.overflow` and accepted by `optics_ui_skin_text_opts.overflow` / `fit_inset`. Runs are fitted **after layout** against the solved box, so text a flex parent shrinks is truncated in the same frame and restored in the same frame when the box grows back. It needs only the frame arena and works with zero steady-state allocations.
+- **`liboptics_ui`: `optics_ui_viewport`** embeds an immutable `optics_gfx_display_list` in the retained scene graph. The viewport takes part in layout, focus and cursor hints, clips its content to its rect, and repaints only when its `revision` changes (0 = identify the content by list identity). Rust: `Frame::viewport(...)` plus the fluent `Frame::text`, `action`, `icon_action`, `item`, `field` and `scroll_area` builders.
+- **`liboptics_ui`: `optics_ui_has_open_overlay`** reports whether a menu, dropdown or modal is open (Rust: `Frame::has_open_overlay`).
+
+### Added — Host surfaces (ADR-0178)
+
+- **`liboptics_window`: `optics_window_schedule_wake_ms(delay_ms)`** arms a one-shot wake of a quiesced event loop on Wayland, Win32 and Cocoa. The earliest request wins, and a 0 ms request is raised to 1 ms so the loop never polls without blocking. Rust: `optics_window::schedule_wake_ms`.
+- **`liboptics_ui`: `optics_ui_set_text_context`** lets an app-owned editing surface feed the platform IME (Wayland `text-input-v3`) its surrounding text and cursor without a built-in text widget. The slice is copied into the frame arena. Rust: `Frame::set_text_context`.
+- **`liboptics_window` (Wayland): native fractional scaling.** When `wp_fractional_scale_v1` and `wp_viewporter` are both present, the swapchain renders at exact device resolution (1.25×, 1.5×, …) and is mapped onto the logical surface. Otherwise the backend falls back to the nearest integer buffer scale.
+- **Rust:** safe `Encoder::fill_rect` / `stroke_rect` / `fill_rrect` / `stroke_rrect`, `Text::record` / `record_outlined`, `optics_ui::Input` read accessors, and `optics_app::Application::builder` (ADR-0179, ADR-0181).
+
+### Changed
+
+- **`liboptics_ui`: host images and display lists are retained by ui for the frame.** `optics_ui_image`, `optics_ui_button` (`.image`) and `optics_ui_viewport` take their own reference until the next `optics_ui_begin` (or `optics_ui_release`), covering `optics_ui_end` and snapshot compilation. Callers may release theirs as soon as the call returns. Previously an image had to outlive snapshot publication, and a display list dropped early was read after free. The references are tracked in an arena-backed ledger, so the zero-allocation steady state is unchanged.
+- **`liboptics_text`: five weight tiers (ADR-0179).** Style slots now resolve Light (300), Regular (400), Medium (500), SemiBold (600) and Bold (700) faces per family and italic. Weight 500 no longer renders as Regular and 600 no longer renders as Bold.
+- **`liboptics_window`: frames carrying opaque host canvas content (`record` / `prepare`) always present the full extent** on every backend. ui's damage set cannot describe the host's pixels.
+
+### Fixed
+
+- **`liboptics_text`: glyphs no longer corrupt when the atlas opens a new page.** The outgoing page is flushed before the shared staging buffer is reused, and each glyph's 1 px gutter is cleared and uploaded, so reclaimed cells never bleed (ADR-0179).
+- **`liboptics_window` (Wayland): serialized surface commits.** `wl_surface` mutations are serialized between the UI and presenter threads, and buffer, damage and frame callback land in one commit. A failed present cancels only the frame callback it stranded, never one a later frame already delivered, so pacing cannot stall either way (ADR-0178).
+- **`liboptics_window` (Wayland): moving a window between outputs no longer risks a protocol disconnect, and no longer shows a stretched frame.** The buffer scale, viewport destination and opaque region used to be committed as soon as the scale or size changed, applying to the old buffer still attached. An odd-sized window moved onto a 2× output committed an illegal buffer (fatal `wl_surface` `invalid_size`), and fractional scaling showed the old buffer stretched for a frame. Surface geometry is now committed only together with the buffer rendered for it, reconciled against the swapchain extent actually acquired (ADR-0178).
+- **`liboptics_window` (Wayland): the IME cursor rectangle is sent only when it changes**, rather than every frame.
+
 ## [0.0.91] - 2026-11-27
 
 ### Changed — Retire Rust `optics` facade crate (ADR-0176, breaking)

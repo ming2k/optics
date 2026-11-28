@@ -26,6 +26,18 @@ OPTICS_WINDOW_API void optics_window_request_animation_frame(void) {
 #endif
 }
 
+OPTICS_WINDOW_API void optics_window_schedule_wake_ms(uint32_t delay_ms) {
+#if defined(OPTICS_WINDOW_BACKEND_WAYLAND)
+    optics_window_schedule_wake_ms_wayland(delay_ms);
+#elif defined(OPTICS_WINDOW_BACKEND_WIN32)
+    optics_window_schedule_wake_ms_win32(delay_ms);
+#elif defined(OPTICS_WINDOW_BACKEND_COCOA)
+    optics_window_schedule_wake_ms_cocoa(delay_ms);
+#else
+    (void)delay_ms;
+#endif
+}
+
 OPTICS_WINDOW_API void optics_window_record_mark_static(void) {
 #if defined(OPTICS_WINDOW_BACKEND_WAYLAND)
     optics_window_record_mark_static_wayland();

@@ -104,7 +104,7 @@ optics_ui_tree_action optics_ui_tree_view(optics_ui *ui, const optics_ui_tree_op
                                        .autohide = true,
                                    });
     } else {
-        optics_ui_column_begin(ui, &(optics_ui_layout_opts){.gap = 1.0f, .pad = 0.0f});
+        optics_ui_column_begin(ui, &(optics_ui_layout_opts){.gap = 1.0f});
     }
 
     for (uint32_t i = 0; i < item_count; i++) {
@@ -124,7 +124,7 @@ optics_ui_tree_action optics_ui_tree_view(optics_ui *ui, const optics_ui_tree_op
                 .layout =
                     {
                         .gap = 4.0f,
-                        .pad = 2.0f,
+                        .padding = optics_ui_insets_all(2.0f),
                         .bg = row_bg,
                         .corner_radii = optics_gfx_corner_radii_uniform(ui->theme.corner_radius),
                         .cross = OPTICS_UI_CENTER,
