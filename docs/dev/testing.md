@@ -5,7 +5,8 @@
 The root Meson build owns all C tests for the libraries under `libs/`.
 The Rust crates live at repository-root `crates/` under the root Cargo
 workspace (ADR-0159, ADR-0163, ADR-0169). Windowed examples remain
-manual checks because they need a compositor and GPU surface.
+manual checks because they need a compositor and GPU surface; the run
+procedure for them lives in [Build and run](build-and-run.md).
 
 The test system is a three-layer pyramid with orthogonal quality lanes
 ([ADR-0162](../adr/0162-layered-test-architecture-one-harness-three-layers-public-api-e2e.md)).
@@ -158,7 +159,8 @@ The `lint` lane runs essential tree-level gates that no single test binary can o
 |------|----------------|
 | `wayland_listeners` | Every Wayland listener event has a non-NULL slot (prevents `libwayland` aborts). |
 | `version_lockstep_tree` | Meson, the umbrella header, every library header, and the Cargo workspace name one version. |
-| `library_purity` | Shared libraries do not write to stdout; no retired top-level libraries or branded materials; every public header is installed with an `extern "C"` guard. |
+| `library_purity` | Shared libraries do not write to stdout; no retired top-level libraries or branded materials in `.c`, `.h` **or `.slang`**; every public header is installed with an `extern "C"` guard. |
+| `library_purity_selftest` | The branded-material matchers still reject every spelling the rule claims to forbid, and still accept prose and unrelated identifiers (ADR-0183). |
 | `symbol_reference` | `docs/reference/symbols.md` matches the exported public headers. |
 
 ## Running Tests
@@ -296,19 +298,20 @@ expectation belongs in the same commit as the visual change that motivated it.
 Build examples with `-Dexamples=true`, then run the smallest relevant program:
 
 ```bash
-./build/examples/getting_started/canvas_window
-./build/examples/getting_started/headless_canvas /tmp/out.ppm
 ./build/examples/getting_started/hello_app
+./build/examples/getting_started/canvas_window
+./build/examples/getting_started/custom_effect /tmp/custom_effect.ppm
 ```
 
 Record the compositor, driver, and GPU when reporting a visual or
-platform-specific result. For the complete interactive inspection protocol and
-cross-platform matrix, see [Manual testing](manual-testing.md).
+platform-specific result. For the per-binary runbook — what each program prints,
+what a healthy run looks like, validation-layer verification, and the pre-release
+smoke sequence — see [Build and run](build-and-run.md).
 
 ## See Also
 
 - [ADR-0162: Layered test architecture](../adr/0162-layered-test-architecture-one-harness-three-layers-public-api-e2e.md)
-- [Manual testing](manual-testing.md)
+- [Build and run](build-and-run.md)
 - [Setup](setup.md)
 - [Project layout](project-layout.md)
 - [Application architecture](../explanation/application-architecture.md)

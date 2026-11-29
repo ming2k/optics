@@ -288,23 +288,20 @@ void optics_gfx_vk_deallocate(optics_gfx_device *d, optics_gfx_vk_alloc *alloc);
 /*  Bindless descriptor heap                                          */
 /* ------------------------------------------------------------------ */
 
-#define OPTICS_GFX_BINDLESS_BINDINGS 4
-#define OPTICS_GFX_BINDLESS_BIND_SAMPLED_IMAGE 0
-#define OPTICS_GFX_BINDLESS_BIND_STORAGE_IMAGE 1
-#define OPTICS_GFX_BINDLESS_BIND_SAMPLER 2
-#define OPTICS_GFX_BINDLESS_BIND_STORAGE_BUFFER 3
+/* The binding numbers and the set layout are public ABI now
+ * (<optics/gfx/vulkan.h>, ADR-0182). Internal code names them through the
+ * public enum so a renumbering attempt fails to compile everywhere at once
+ * instead of silently disagreeing with the shader-visible contract. */
+#define OPTICS_GFX_BINDLESS_BINDINGS ((uint32_t)OPTICS_GFX_BINDLESS_BINDING_COUNT)
 
 /* Largest push-constant range the library imposes on a device.
  * Currently driven by optics_gfx_canvas_push (canvas pipelines). Every
  * module's push struct is static_assert'd not to exceed this in
- * its own translation unit.
- *
- * Vulkan's minimum guarantee is 128 bytes. We need 160 (the canvas
- * image draw carries both image_dst and image_src rects). Intel ARL,
- * NVIDIA, AMD, Apple, and all of the lavapipe family of drivers
- * report ≥256 bytes; the device-init check below catches the
- * unlikely case of a host that reports the bare 128B minimum. */
-#define OPTICS_GFX_DEVICE_REQUIRED_PUSH_BYTES 160u
+ * its own translation unit. The public name is the same value: a custom
+ * effect pipeline sizes its shader to it (ADR-0182). */
+#define OPTICS_GFX_DEVICE_REQUIRED_PUSH_BYTES OPTICS_GFX_PUSH_CONSTANT_BYTES
+static_assert(OPTICS_GFX_PUSH_CONSTANT_BYTES == 160u,
+              "the public push-constant budget changed; update the shaders that size to it");
 
 typedef struct optics_gfx_bindless_pool {
     uint32_t capacity;

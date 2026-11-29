@@ -1,10 +1,10 @@
 ---
 id: ADR-0102
 title: "Decoupled Dielectric Optics, Contact Ambient Occlusion, and Uncompromised Material Contrast"
-status: accepted
+status: superseded
 date: 2026-09-18
 scope: libs/material, libs/ui, examples/showcase
-superseded_by: null
+superseded_by: ADR-0174
 negative_knowledge: true
 ---
 

@@ -73,6 +73,14 @@ static void test_sequential_handshake(void) {
      * smaller than its own bounding box, which is the whole point. */
     OT_EXPECT(set.rects[0].x + set.rects[0].w < set.rects[1].x);
 
+    /* A single damage rect covering the entire surface promotes to `full` so
+     * the canvas pass can use its whole-extent clear path. */
+    c1->damage[0] = (optics_gfx_rect){0, 0, 500, 500};
+    c1->damage_count = 1;
+    set = optics_window_frame_packet_damage(c1);
+    OT_EXPECT(set.full);
+    OT_EXPECT(set.count == 0);
+
     /* No damage means "paint everything", never "nothing changed". */
     c1->damage_count = 0;
     set = optics_window_frame_packet_damage(c1);
@@ -346,8 +354,41 @@ static void test_pulse_abort_targets_only_the_stranded_grant(void) {
     OT_EXPECT(!optics_window_pulse_abort_applies(true, 3, 0, 0));
 }
 
+/* Presenter-side continuity: a superseded packet (sequence gap) or a clear
+ * colour flip must upgrade regional damage to a full-extent pass. */
+static void test_present_continuity_guards_supersede_and_clear_flip(void) {
+    optics_window_present_state st = {};
+    const optics_gfx_color dark = optics_gfx_color_rgba(14, 14, 17, 255);
+    const optics_gfx_color light = optics_gfx_color_rgba(250, 250, 251, 255);
+
+    optics_window_frame_packet p1 = {.sequence = 1, .has_clear = true, .clear_color = dark};
+    OT_EXPECT(optics_window_present_needs_full(&st, &p1)); /* first frame */
+    optics_window_present_record(&st, &p1);
+
+    /* Consecutive frame with the same clear colour stays localized. */
+    optics_window_frame_packet p2 = {.sequence = 2, .has_clear = true, .clear_color = dark};
+    OT_EXPECT(!optics_window_present_needs_full(&st, &p2));
+    optics_window_present_record(&st, &p2);
+
+    /* Clear colour flips on a consecutive frame → must clear full extent. */
+    optics_window_frame_packet p3 = {.sequence = 3, .has_clear = true, .clear_color = light};
+    OT_EXPECT(optics_window_present_needs_full(&st, &p3));
+    optics_window_present_record(&st, &p3);
+
+    /* Packet 4 was superseded in the mailbox (or failed to present); packet 5
+     * arrives with only the delta from 4→5 → must clear full extent. */
+    optics_window_frame_packet p5 = {.sequence = 5, .has_clear = true, .clear_color = light};
+    OT_EXPECT(optics_window_present_needs_full(&st, &p5));
+    optics_window_present_record(&st, &p5);
+
+    /* Next consecutive frame resumes localized updates. */
+    optics_window_frame_packet p6 = {.sequence = 6, .has_clear = true, .clear_color = light};
+    OT_EXPECT(!optics_window_present_needs_full(&st, &p6));
+}
+
 int main(void) {
     test_pulse_abort_targets_only_the_stranded_grant();
+    test_present_continuity_guards_supersede_and_clear_flip();
     test_init_destroy_clean();
     test_sequential_handshake();
     test_fast_producer_supersede();

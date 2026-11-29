@@ -395,10 +395,14 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_frame_vk_transient_buffer` | The transient ring buffer underlying optics_gfx_frame_alloc_transient. |
 | `optics_gfx_format_to_vk` |  |
 | `optics_gfx_format_from_vk` |  |
-| `optics_gfx_bindless_register_image` |  |
+| `optics_gfx_bindless_handle_binding` | Binding index a handle belongs to. |
+| `optics_gfx_bindless_handle_slot` | Array index inside that binding — the value a shader indexes with. |
+| `optics_gfx_bindless_handle_pack` | Inverse of the two accessors. |
+| `optics_gfx_bindless_register_image` | Register a sampled-image view. |
 | `optics_gfx_bindless_register_storage_image` | Register a storage-image view (writable from shaders). |
 | `optics_gfx_bindless_register_sampler` |  |
-| `optics_gfx_bindless_release` |  |
+| `optics_gfx_bindless_register_storage_buffer` | Register a storage (read-write) buffer window. |
+| `optics_gfx_bindless_release` | Return a handle's slot to the heap. |
 | `optics_gfx_device_bindless_set` |  |
 | `optics_gfx_device_bindless_layout` |  |
 | `optics_gfx_device_default_sampler_handle` | Lazily creates and returns the bindless handle of the device-owned default sampler (linear filtering, clamp-to-edge). |

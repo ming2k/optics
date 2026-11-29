@@ -57,6 +57,13 @@ static optics_window_frame_damage optics_window_damage_from(const optics_gfx_rec
         out.full = true;
         return out;
     }
+    if (kept == 1 && out.rects[0].x <= 0.0f && out.rects[0].y <= 0.0f &&
+        out.rects[0].w >= (float)width && out.rects[0].h >= (float)height) {
+        /* A single region that already covers the whole surface is equivalent
+         * to `full`, letting the canvas pass use its whole-extent clear path. */
+        out.full = true;
+        return out;
+    }
     out.count = kept;
     return out;
 }

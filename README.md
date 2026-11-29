@@ -64,8 +64,7 @@ meson compile -C build
 
 - **Minimal GUI App** (`app` + `ui`): `./build/examples/getting_started/hello_app`
 - **Canvas Window without UI** (`window` + `gfx`): `./build/examples/getting_started/canvas_window`
-- **Headless CPU Canvas** (`gfx`): `./build/examples/getting_started/headless_canvas out.ppm`
-- **Headless Compute Shader** (`gfx`): `./build/examples/getting_started/compute_pass`
+- **Custom Image Effect** (`gfx`): `./build/examples/getting_started/custom_effect out.ppm` — capture → blur → your own compute pass on the published bindless contract ([how-to](docs/how-to/write-a-custom-effect.md))
 
 ---
 

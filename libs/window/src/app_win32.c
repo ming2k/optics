@@ -256,6 +256,7 @@ static void w32_on_color_scheme_changed(optics_window_color_scheme scheme, void 
     if (!pl || !pl->ui)
         return;
     optics_window__ui_set_color_scheme(pl->ui, scheme);
+    pl->animation_frame_requested = true;
 }
 
 /* Accessibility-preference watcher callback (ADR-0075): delivered from the
@@ -1862,6 +1863,8 @@ static DWORD WINAPI win32_presenter_thread_main(LPVOID arg) {
      * is not starved by background compilation or user-space compute tasks. */
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
 
+    optics_window_present_state present_state = {};
+
     while (atomic_load_explicit(&pl->presenter_running, memory_order_acquire)) {
         DWORD wait_ms = (pl->refresh_ns > 0) ? (DWORD)((pl->refresh_ns * 15) / 10000000) : 40;
         if (wait_ms < 10)
@@ -1886,12 +1889,14 @@ static DWORD WINAPI win32_presenter_thread_main(LPVOID arg) {
             if (target_w > 0 && target_h > 0 &&
                 (sinfo.width != target_w || sinfo.height != target_h)) {
                 (void)optics_gfx_surface_resize(ctx->surface, target_w, target_h);
+                present_state = (optics_window_present_state){};
             }
 
             optics_gfx_frame *frame = nullptr;
             optics_gfx_result r = optics_gfx_surface_begin_frame(ctx->surface, nullptr, &frame);
             if (r == OPTICS_GFX_ERROR_SURFACE_LOST && target_w > 0 && target_h > 0) {
                 if (optics_gfx_surface_resize(ctx->surface, target_w, target_h) == OPTICS_GFX_OK) {
+                    present_state = (optics_window_present_state){};
                     r = optics_gfx_surface_begin_frame(ctx->surface, nullptr, &frame);
                 }
             }
@@ -1905,6 +1910,10 @@ static DWORD WINAPI win32_presenter_thread_main(LPVOID arg) {
                  * scoped frame; gfx's present-time content copy does exactly
                  * that, restricted to what this frame wrote. */
                 optics_window_frame_damage dmg = optics_window_frame_packet_damage(pkt);
+                if (optics_window_present_needs_full(&present_state, pkt)) {
+                    dmg.full = true;
+                    dmg.count = 0;
+                }
 
                 optics_gfx_canvas_pass_desc pass_desc = {
                     .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
@@ -1938,7 +1947,9 @@ static DWORD WINAPI win32_presenter_thread_main(LPVOID arg) {
                     optics_gfx_result pr = optics_gfx_frame_present(frame);
                     if (pr == OPTICS_GFX_ERROR_SURFACE_LOST && target_w > 0 && target_h > 0) {
                         (void)optics_gfx_surface_resize(ctx->surface, target_w, target_h);
+                        present_state = (optics_window_present_state){};
                     } else if (pr == OPTICS_GFX_OK) {
+                        optics_window_present_record(&present_state, pkt);
                         /* Synchronize with hardware DWM VBlank cycle */
                         (void)DwmFlush();
                     }
@@ -2190,6 +2201,8 @@ int optics_window_run_win32(const optics_window_opts *cfg) {
     /* Sticky until a frame containing the latest ui build is actually
      * presented (see app_wayland.c for the acquire-timeout rationale). */
     bool surface_needs_paint = true;
+    bool has_presented_clear = false;
+    optics_gfx_color last_presented_clear = {};
     bool quiesced = false;
     long long wait_ns = 0;
     long long last_sim_ns = 0;
@@ -2267,7 +2280,8 @@ int optics_window_run_win32(const optics_window_opts *cfg) {
 
         /* Quiescent fast-path: when completely idle with no pending events or
          * input, evaluate idle pacer tick and sleep until external message. */
-        if (quiesced && !input_active && !woke_on_event && !host_wake_due) {
+        if (quiesced && !input_active && !woke_on_event && !host_wake_due &&
+            !pl.animation_frame_requested) {
             optics_window_pace_inputs idle_in = {
                 .now_ns = now,
                 .refresh_ns = pl.refresh_ns,
@@ -2473,7 +2487,9 @@ int optics_window_run_win32(const optics_window_opts *cfg) {
              * asks for the full extent instead — its own content is not something
              * ui can localise. */
             optics_window_frame_damage dmg = {};
-            const bool localize = !surface_forced && !has_host_content;
+            const bool clear_changed =
+                !cfg->no_clear && (!has_presented_clear || clear != last_presented_clear);
+            const bool localize = !surface_forced && !has_host_content && !clear_changed;
             if (localize) {
                 dmg = optics_window_frame_ui_damage(ui, pl.scale, (int32_t)info.width,
                                                     (int32_t)info.height,
@@ -2523,11 +2539,12 @@ int optics_window_run_win32(const optics_window_opts *cfg) {
                 goto fail;
             }
             r = optics_gfx_frame_present(frame);
-            if (r == OPTICS_GFX_ERROR_SURFACE_LOST)
+            if (r == OPTICS_GFX_ERROR_SURFACE_LOST) {
                 (void)optics_gfx_surface_resize(surface,
                                                 (uint32_t)lroundf((float)pl.width * pl.scale),
                                                 (uint32_t)lroundf((float)pl.height * pl.scale));
-            else if (r != OPTICS_GFX_OK) {
+                has_presented_clear = false;
+            } else if (r != OPTICS_GFX_OK) {
                 optics_window__ui_snapshot_release(ui, snapshot);
                 goto fail;
             } else if (drew) {
@@ -2536,6 +2553,12 @@ int optics_window_run_win32(const optics_window_opts *cfg) {
                     goto fail;
                 }
                 surface_needs_paint = false;
+                if (!cfg->no_clear) {
+                    last_presented_clear = clear;
+                    has_presented_clear = true;
+                } else {
+                    has_presented_clear = false;
+                }
             }
 
             optics_window__ui_snapshot_release(ui, snapshot);

@@ -1,10 +1,10 @@
 ---
 id: ADR-0080
 title: "Explicit offscreen composition graph above flux"
-status: accepted
+status: superseded
 date: 2026-08-25
 scope: gfx-composition-graph
-superseded_by: null
+superseded_by: ADR-0174
 negative_knowledge: true
 ---
 

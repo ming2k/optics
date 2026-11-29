@@ -1,10 +1,10 @@
 ---
 id: ADR-0150
 title: "SVG is a document compiler, not a rendering feature — one library owns the format, every consumer links it"
-status: accepted
+status: superseded
 date: 2026-11-06
 scope: [svg, gfx, ui, architecture, build]
-superseded_by: null
+superseded_by: ADR-0174
 negative_knowledge: true
 ---
 

@@ -2011,18 +2011,21 @@ static optics_gfx_result init_pool(optics_gfx_bindless_pool *p, uint32_t capacit
 static uint32_t cap_for_binding(optics_gfx_device *d, uint32_t binding, uint32_t want) {
     const VkPhysicalDeviceDescriptorIndexingProperties *di = &d->descriptor_indexing_props;
     uint32_t hw = 0;
-    switch (binding) {
-    case OPTICS_GFX_BINDLESS_BIND_SAMPLED_IMAGE:
+    switch ((optics_gfx_bindless_binding)binding) {
+    case OPTICS_GFX_BINDLESS_BINDING_SAMPLED_IMAGE:
         hw = di->maxPerStageDescriptorUpdateAfterBindSampledImages;
         break;
-    case OPTICS_GFX_BINDLESS_BIND_STORAGE_IMAGE:
+    case OPTICS_GFX_BINDLESS_BINDING_STORAGE_IMAGE:
         hw = di->maxPerStageDescriptorUpdateAfterBindStorageImages;
         break;
-    case OPTICS_GFX_BINDLESS_BIND_SAMPLER:
+    case OPTICS_GFX_BINDLESS_BINDING_SAMPLER:
         hw = di->maxPerStageDescriptorUpdateAfterBindSamplers;
         break;
-    case OPTICS_GFX_BINDLESS_BIND_STORAGE_BUFFER:
+    case OPTICS_GFX_BINDLESS_BINDING_STORAGE_BUFFER:
         hw = di->maxPerStageDescriptorUpdateAfterBindStorageBuffers;
+        break;
+    case OPTICS_GFX_BINDLESS_BINDING_COUNT:
+    case OPTICS_GFX_BINDLESS_BINDING_NONE:
         break;
     }
     if (hw == 0)
@@ -2030,40 +2033,57 @@ static uint32_t cap_for_binding(optics_gfx_device *d, uint32_t binding, uint32_t
     return want < hw ? want : hw;
 }
 
-/* Handle layout: top 4 bits = binding index (0..15), low 28 bits = slot index. */
-#define OPTICS_GFX_BL_BIND_SHIFT 28u
-#define OPTICS_GFX_BL_SLOT_MASK ((1u << OPTICS_GFX_BL_BIND_SHIFT) - 1u)
-
+/* Handle layout: top 4 bits = binding index (0..15), low 28 bits = slot index.
+ * The packing is public ABI (<optics/gfx/vulkan.h>, ADR-0182); these three
+ * functions are the single implementation the public accessors delegate to,
+ * so the host half of the contract cannot drift from the shader half. */
 static optics_gfx_bindless_handle pack_handle(uint32_t binding, uint32_t slot) {
-    if (slot > OPTICS_GFX_BL_SLOT_MASK)
-        return OPTICS_GFX_BINDLESS_INVALID;
-    return (binding << OPTICS_GFX_BL_BIND_SHIFT) | slot;
+    return optics_gfx_bindless_handle_pack((optics_gfx_bindless_binding)binding, slot);
 }
 static uint32_t handle_binding(optics_gfx_bindless_handle h) {
-    return h >> OPTICS_GFX_BL_BIND_SHIFT;
+    return (uint32_t)optics_gfx_bindless_handle_binding(h);
 }
 static uint32_t handle_slot(optics_gfx_bindless_handle h) {
-    return h & OPTICS_GFX_BL_SLOT_MASK;
+    return optics_gfx_bindless_handle_slot(h);
+}
+
+optics_gfx_bindless_binding optics_gfx_bindless_handle_binding(optics_gfx_bindless_handle h) {
+    uint32_t binding = h >> OPTICS_GFX_BINDLESS_BINDING_SHIFT;
+    if (h == OPTICS_GFX_BINDLESS_INVALID || binding >= OPTICS_GFX_BINDLESS_BINDING_COUNT)
+        return OPTICS_GFX_BINDLESS_BINDING_NONE;
+    return (optics_gfx_bindless_binding)binding;
+}
+
+uint32_t optics_gfx_bindless_handle_slot(optics_gfx_bindless_handle h) {
+    return h & OPTICS_GFX_BINDLESS_SLOT_MASK;
+}
+
+optics_gfx_bindless_handle optics_gfx_bindless_handle_pack(optics_gfx_bindless_binding binding,
+                                                           uint32_t slot) {
+    if ((uint32_t)binding >= OPTICS_GFX_BINDLESS_BINDING_COUNT ||
+        slot > OPTICS_GFX_BINDLESS_SLOT_MASK)
+        return OPTICS_GFX_BINDLESS_INVALID;
+    return ((uint32_t)binding << OPTICS_GFX_BINDLESS_BINDING_SHIFT) | slot;
 }
 
 optics_gfx_result optics_gfx_bindless_heap_init(optics_gfx_device *d) {
     optics_gfx_bindless_heap *h = &d->bindless;
 
     const uint32_t defaults[OPTICS_GFX_BINDLESS_BINDINGS] = {
-        [OPTICS_GFX_BINDLESS_BIND_SAMPLED_IMAGE] = 16384,
-        [OPTICS_GFX_BINDLESS_BIND_STORAGE_IMAGE] = 4096,
-        [OPTICS_GFX_BINDLESS_BIND_SAMPLER] = 256,
-        [OPTICS_GFX_BINDLESS_BIND_STORAGE_BUFFER] = 4096,
+        [OPTICS_GFX_BINDLESS_BINDING_SAMPLED_IMAGE] = 16384,
+        [OPTICS_GFX_BINDLESS_BINDING_STORAGE_IMAGE] = 4096,
+        [OPTICS_GFX_BINDLESS_BINDING_SAMPLER] = 256,
+        [OPTICS_GFX_BINDLESS_BINDING_STORAGE_BUFFER] = 4096,
     };
     uint32_t caps[OPTICS_GFX_BINDLESS_BINDINGS];
     for (uint32_t i = 0; i < OPTICS_GFX_BINDLESS_BINDINGS; ++i)
         caps[i] = cap_for_binding(d, i, defaults[i]);
 
     VkDescriptorType types[OPTICS_GFX_BINDLESS_BINDINGS] = {
-        [OPTICS_GFX_BINDLESS_BIND_SAMPLED_IMAGE] = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
-        [OPTICS_GFX_BINDLESS_BIND_STORAGE_IMAGE] = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
-        [OPTICS_GFX_BINDLESS_BIND_SAMPLER] = VK_DESCRIPTOR_TYPE_SAMPLER,
-        [OPTICS_GFX_BINDLESS_BIND_STORAGE_BUFFER] = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+        [OPTICS_GFX_BINDLESS_BINDING_SAMPLED_IMAGE] = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+        [OPTICS_GFX_BINDLESS_BINDING_STORAGE_IMAGE] = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+        [OPTICS_GFX_BINDLESS_BINDING_SAMPLER] = VK_DESCRIPTOR_TYPE_SAMPLER,
+        [OPTICS_GFX_BINDLESS_BINDING_STORAGE_BUFFER] = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
     };
 
     VkDescriptorSetLayoutBinding bindings[OPTICS_GFX_BINDLESS_BINDINGS];
@@ -2157,18 +2177,18 @@ void optics_gfx_bindless_heap_destroy(optics_gfx_device *d) {
     memset(h, 0, sizeof(*h));
 }
 
-static optics_gfx_result write_image(optics_gfx_device *d, uint32_t binding, VkImageView view,
-                                     VkImageLayout layout, VkSampler sampler,
-                                     optics_gfx_bindless_handle *out) {
+/* Allocate a slot in `binding`'s pool and write one descriptor into it.
+ * `image_info` and `buffer_info` are mutually exclusive; the caller passes
+ * whichever matches the binding. */
+static optics_gfx_result bindless_write(optics_gfx_device *d, optics_gfx_bindless_binding binding,
+                                        VkDescriptorType dtype,
+                                        const VkDescriptorImageInfo *image_info,
+                                        const VkDescriptorBufferInfo *buffer_info,
+                                        optics_gfx_bindless_handle *out) {
     if (!d || !out)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    /* Writing a null handle into a descriptor is undefined behavior
-     * per spec (VUID-VkWriteDescriptorSet-descriptorType-00325/-00326)
-     * — ANV happens to tolerate it; lavapipe crashes. Reject it here
-     * so the error is defined and driver-independent. */
-    if (binding == OPTICS_GFX_BINDLESS_BIND_SAMPLER ? sampler == VK_NULL_HANDLE
-                                                    : view == VK_NULL_HANDLE) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT, "bindless register: null handle");
+    if ((uint32_t)binding >= OPTICS_GFX_BINDLESS_BINDING_COUNT) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT, "bindless register: unknown binding");
         *out = OPTICS_GFX_BINDLESS_INVALID;
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
@@ -2183,49 +2203,111 @@ static optics_gfx_result write_image(optics_gfx_device *d, uint32_t binding, VkI
         return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
     }
 
-    VkDescriptorImageInfo dii = {.imageView = view, .imageLayout = layout, .sampler = sampler};
-    VkDescriptorType dtype =
-        (binding == OPTICS_GFX_BINDLESS_BIND_SAMPLED_IMAGE)   ? VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE
-        : (binding == OPTICS_GFX_BINDLESS_BIND_STORAGE_IMAGE) ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
-                                                              : VK_DESCRIPTOR_TYPE_SAMPLER;
     VkWriteDescriptorSet w = {
         .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
         .dstSet = d->bindless.set,
-        .dstBinding = binding,
+        .dstBinding = (uint32_t)binding,
         .dstArrayElement = slot,
         .descriptorCount = 1,
         .descriptorType = dtype,
-        .pImageInfo = &dii,
+        .pImageInfo = image_info,
+        .pBufferInfo = buffer_info,
     };
     /* Vulkan requires external synchronisation on writes to a single
      * descriptor set; the same lock covers our slot allocator and
      * the descriptor write. */
     vkUpdateDescriptorSets(d->device, 1, &w, 0, nullptr);
     optics_gfx_platform_mutex_unlock(&d->bindless.lock);
-    *out = pack_handle(binding, slot);
+    *out = pack_handle((uint32_t)binding, slot);
     OPTICS_GFX_OBSERVE_ACQUIRE(d, OPTICS_GFX_SCOPE_DEVICE, OPTICS_GFX_LIFETIME_CONTEXT, "bindless",
                                "gfx/core", 0, OPTICS_GFX_SITE_BINDLESS);
     return OPTICS_GFX_OK;
 }
 
+static optics_gfx_result write_image(optics_gfx_device *d, optics_gfx_bindless_binding binding,
+                                     VkImageView view, VkImageLayout layout, VkSampler sampler,
+                                     optics_gfx_bindless_handle *out) {
+    if (!d || !out)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    /* Writing a null handle into a descriptor is undefined behavior
+     * per spec (VUID-VkWriteDescriptorSet-descriptorType-00325/-00326)
+     * — ANV happens to tolerate it; lavapipe crashes. Reject it here
+     * so the error is defined and driver-independent. */
+    if (binding == OPTICS_GFX_BINDLESS_BINDING_SAMPLER ? sampler == VK_NULL_HANDLE
+                                                       : view == VK_NULL_HANDLE) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT, "bindless register: null handle");
+        *out = OPTICS_GFX_BINDLESS_INVALID;
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    }
+    VkDescriptorImageInfo dii = {.imageView = view, .imageLayout = layout, .sampler = sampler};
+    VkDescriptorType dtype =
+        (binding == OPTICS_GFX_BINDLESS_BINDING_SAMPLED_IMAGE)   ? VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE
+        : (binding == OPTICS_GFX_BINDLESS_BINDING_STORAGE_IMAGE) ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
+                                                                 : VK_DESCRIPTOR_TYPE_SAMPLER;
+    return bindless_write(d, binding, dtype, &dii, nullptr, out);
+}
+
 optics_gfx_result optics_gfx_bindless_register_image(optics_gfx_device *d, VkImageView view,
                                                      VkImageLayout layout,
                                                      optics_gfx_bindless_handle *out) {
-    return write_image(d, OPTICS_GFX_BINDLESS_BIND_SAMPLED_IMAGE, view, layout, VK_NULL_HANDLE,
+    return write_image(d, OPTICS_GFX_BINDLESS_BINDING_SAMPLED_IMAGE, view, layout, VK_NULL_HANDLE,
                        out);
 }
 
 optics_gfx_result optics_gfx_bindless_register_storage_image(optics_gfx_device *d, VkImageView view,
                                                              VkImageLayout layout,
                                                              optics_gfx_bindless_handle *out) {
-    return write_image(d, OPTICS_GFX_BINDLESS_BIND_STORAGE_IMAGE, view, layout, VK_NULL_HANDLE,
+    return write_image(d, OPTICS_GFX_BINDLESS_BINDING_STORAGE_IMAGE, view, layout, VK_NULL_HANDLE,
                        out);
 }
 
 optics_gfx_result optics_gfx_bindless_register_sampler(optics_gfx_device *d, VkSampler sampler,
                                                        optics_gfx_bindless_handle *out) {
-    return write_image(d, OPTICS_GFX_BINDLESS_BIND_SAMPLER, VK_NULL_HANDLE,
+    return write_image(d, OPTICS_GFX_BINDLESS_BINDING_SAMPLER, VK_NULL_HANDLE,
                        VK_IMAGE_LAYOUT_UNDEFINED, sampler, out);
+}
+
+optics_gfx_result
+optics_gfx_bindless_register_storage_buffer(optics_gfx_device *d,
+                                            const optics_gfx_bindless_storage_buffer_desc *desc,
+                                            optics_gfx_bindless_handle *out) {
+    if (!d || !desc || !out)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    *out = OPTICS_GFX_BINDLESS_INVALID;
+    if (desc->type != OPTICS_GFX_TYPE_BINDLESS_STORAGE_BUFFER_DESC || desc->next) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                        "desc->type != OPTICS_GFX_TYPE_BINDLESS_STORAGE_BUFFER_DESC");
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    }
+    VkBuffer buffer = optics_gfx_buffer_vk_buffer(desc->buffer);
+    size_t buffer_size = optics_gfx_buffer_size(desc->buffer);
+    if (buffer == VK_NULL_HANDLE || buffer_size == 0) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                        "bindless storage buffer: null or empty buffer");
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    }
+    /* A window outside the buffer is a descriptor write the driver may
+     * accept and the shader will then read out of bounds. Reject it here. */
+    if (desc->offset > buffer_size) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_OUT_OF_RANGE,
+                        "bindless storage buffer: offset beyond the buffer");
+        return OPTICS_GFX_ERROR_OUT_OF_RANGE;
+    }
+    VkDeviceSize range = desc->range;
+    if (range == VK_WHOLE_SIZE)
+        range = (VkDeviceSize)buffer_size - desc->offset;
+    else if (range == 0 || range > (VkDeviceSize)buffer_size - desc->offset) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_OUT_OF_RANGE,
+                        "bindless storage buffer: range outside the buffer");
+        return OPTICS_GFX_ERROR_OUT_OF_RANGE;
+    }
+    VkDescriptorBufferInfo dbi = {
+        .buffer = buffer,
+        .offset = desc->offset,
+        .range = range,
+    };
+    return bindless_write(d, OPTICS_GFX_BINDLESS_BINDING_STORAGE_BUFFER,
+                          VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &dbi, out);
 }
 
 void optics_gfx_bindless_release(optics_gfx_device *d, optics_gfx_bindless_handle h) {
@@ -2233,8 +2315,11 @@ void optics_gfx_bindless_release(optics_gfx_device *d, optics_gfx_bindless_handl
         return;
     uint32_t binding = handle_binding(h);
     uint32_t slot = handle_slot(h);
-    if (binding >= OPTICS_GFX_BINDLESS_BINDINGS)
+    if (binding >= OPTICS_GFX_BINDLESS_BINDINGS) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                        "bindless release: handle names no binding");
         return;
+    }
     optics_gfx_platform_mutex_lock(&d->bindless.lock);
     bool released = slot_free(&d->bindless.pools[binding], slot);
     optics_gfx_platform_mutex_unlock(&d->bindless.lock);

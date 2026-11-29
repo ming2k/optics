@@ -1,10 +1,10 @@
 ---
 id: ADR-0137
 title: "Caller-declared content revisions for prism backdrop-layer output caching"
-status: accepted
+status: superseded
 date: 2026-11-02
 scope: libs/material, architecture
-superseded_by: null
+superseded_by: ADR-0174
 negative_knowledge: true
 ---
 

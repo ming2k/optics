@@ -1,10 +1,10 @@
 ---
 id: ADR-0161
 title: "Reticle Vector Compiler and Vista Subsystem Boundary"
-status: accepted
+status: superseded
 date: 2026-11-12
 scope: libs/svg/, libs/ui/, tests/scene/, tests/svg/, bindings/crates/reticle/
-superseded_by: null
+superseded_by: ADR-0174
 negative_knowledge: true
 ---
 

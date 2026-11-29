@@ -2,13 +2,11 @@
  * effect_shadow.comp.slang — Drop shadow compute pipeline in Slang (ADR-0074).
  */
 
-[[vk::binding(0, 0)]] Texture2D u_sampled[];
+/* 16F working space selects the rgba16f storage variant (ADR-0069). */
 #ifdef EFFECT_STORAGE_RGBA16F
-[[vk::binding(1, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> u_storage[];
-#else
-[[vk::binding(1, 0)]] [[vk::image_format("rgba8")]] RWTexture2D<float4> u_storage[];
+#define OPTICS_GFX_BINDLESS_STORAGE_RGBA16F
 #endif
-[[vk::binding(2, 0)]] SamplerState u_samplers[];
+#include "optics_gfx_bindless.slang"
 
 struct PushConstants {
     uint32_t in_handle;
@@ -49,15 +47,15 @@ void main(uint3 groupThreadID : SV_GroupThreadID, uint3 dispatchID : SV_Dispatch
         uint2 p = dispatchID.xy;
         if (p.x >= pc.width || p.y >= pc.height) return;
 
-        uint32_t ih = pc.in_handle      & 0x0FFFFFFFu;
-        uint32_t sh = pc.sampler_handle & 0x0FFFFFFFu;
-        uint32_t oh = pc.out_handle     & 0x0FFFFFFFu;
+        uint32_t ih = pc.in_handle      & OPTICS_GFX_BINDLESS_SLOT_MASK;
+        uint32_t sh = pc.sampler_handle & OPTICS_GFX_BINDLESS_SLOT_MASK;
+        uint32_t oh = pc.out_handle     & OPTICS_GFX_BINDLESS_SLOT_MASK;
         float2 inv_size = 1.0f / float2(float(pc.width), float(pc.height));
         float2 base_uv  = (float2(p) + 0.5f) * inv_size;
 
         if (pc.radius == 0) {
-            float4 c = u_sampled[NonUniformResourceIndex(ih)].Sample(u_samplers[NonUniformResourceIndex(sh)], base_uv);
-            u_storage[NonUniformResourceIndex(oh)][int2(p)] = c;
+            float4 c = optics_gfx_bindless_sampled[NonUniformResourceIndex(ih)].Sample(optics_gfx_bindless_samplers[NonUniformResourceIndex(sh)], base_uv);
+            optics_gfx_bindless_storage[NonUniformResourceIndex(oh)][int2(p)] = c;
             return;
         }
 
@@ -67,12 +65,12 @@ void main(uint3 groupThreadID : SV_GroupThreadID, uint3 dispatchID : SV_Dispatch
             float2 off = (pc.mode == 0u) ? float2(float(i), 0.0f) : float2(0.0f, float(i));
             float2 uv  = base_uv + off * inv_size;
             float  w   = kernel_weights[abs(i)];
-            float4 c   = u_sampled[NonUniformResourceIndex(ih)].Sample(u_samplers[NonUniformResourceIndex(sh)], uv);
+            float4 c   = optics_gfx_bindless_sampled[NonUniformResourceIndex(ih)].Sample(optics_gfx_bindless_samplers[NonUniformResourceIndex(sh)], uv);
             colour_sum += c * w;
             weight_sum += w;
         }
         float4 result = colour_sum / weight_sum;
-        u_storage[NonUniformResourceIndex(oh)][int2(p)] = result;
+        optics_gfx_bindless_storage[NonUniformResourceIndex(oh)][int2(p)] = result;
         return;
     }
 
@@ -80,14 +78,14 @@ void main(uint3 groupThreadID : SV_GroupThreadID, uint3 dispatchID : SV_Dispatch
     uint2 p = dispatchID.xy;
     if (p.x >= pc.width || p.y >= pc.height) return;
 
-    uint32_t ih = pc.in_handle      & 0x0FFFFFFFu;
-    uint32_t sh = pc.sampler_handle & 0x0FFFFFFFu;
-    uint32_t oh = pc.out_handle     & 0x0FFFFFFFu;
+    uint32_t ih = pc.in_handle      & OPTICS_GFX_BINDLESS_SLOT_MASK;
+    uint32_t sh = pc.sampler_handle & OPTICS_GFX_BINDLESS_SLOT_MASK;
+    uint32_t oh = pc.out_handle     & OPTICS_GFX_BINDLESS_SLOT_MASK;
     float2 inv_size = 1.0f / float2(float(pc.width), float(pc.height));
     float2 base_uv  = (float2(p) + 0.5f) * inv_size;
     float2 offset_uv = float2(pc.offset_x, pc.offset_y) * inv_size;
 
-    float m = u_sampled[NonUniformResourceIndex(ih)].Sample(u_samplers[NonUniformResourceIndex(sh)], base_uv - offset_uv).a;
+    float m = optics_gfx_bindless_sampled[NonUniformResourceIndex(ih)].Sample(optics_gfx_bindless_samplers[NonUniformResourceIndex(sh)], base_uv - offset_uv).a;
     float4 tinted = float4(pc.tint_r, pc.tint_g, pc.tint_b, m * pc.alpha);
-    u_storage[NonUniformResourceIndex(oh)][int2(p)] = float4(tinted.rgb * tinted.a, tinted.a);
+    optics_gfx_bindless_storage[NonUniformResourceIndex(oh)][int2(p)] = float4(tinted.rgb * tinted.a, tinted.a);
 }

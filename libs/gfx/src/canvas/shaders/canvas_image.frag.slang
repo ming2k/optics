@@ -40,11 +40,10 @@ struct FragmentInput {
 float4 main(FragmentInput input) : SV_Target {
     float2 uv = pc.image_src.xy + input.v_uv * pc.image_src.zw;
     uint32_t kind = pc.kind & 0xFFu;
-    uint32_t ih = pc.image_handle & 0x0FFFFFFFu;
-    uint32_t sh = pc.sampler_handle & 0x0FFFFFFFu;
+    uint32_t ih = pc.image_handle & OPTICS_GFX_BINDLESS_SLOT_MASK;
+    uint32_t sh = pc.sampler_handle & OPTICS_GFX_BINDLESS_SLOT_MASK;
 
-    float4 texel =
-        u_textures[NonUniformResourceIndex(ih)].Sample(u_samplers[NonUniformResourceIndex(sh)], uv);
+    float4 texel = optics_gfx_bindless_sample(pc.image_handle, pc.sampler_handle, uv);
 
     if (kind == 6u)
         texel.a = 1.0f;

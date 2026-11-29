@@ -1,10 +1,10 @@
 ---
 id: ADR-0111
 title: "Lens Runtime SVG Mixed Paint Runs and Orthogonal Icon Sizing"
-status: accepted
+status: superseded
 date: 2026-10-22
 scope: libs/ui, bindings/lens-rs, docs/reference
-superseded_by: null
+superseded_by: ADR-0174
 negative_knowledge: true
 ---
 

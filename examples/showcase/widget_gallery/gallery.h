@@ -28,6 +28,7 @@ typedef struct wg_app {
     wg_page page;
     float sidebar_width;
     bool dark;
+    bool applied_dark;
     uint32_t text_scale_idx; /* 0 = 90%, 1 = 100%, 2 = 115% */
     bool reduced_motion;
 

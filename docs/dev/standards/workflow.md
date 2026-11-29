@@ -46,7 +46,12 @@ Prior to creating a release tag:
 1. **Formatting**: Run `./tools/format.sh --check` to ensure clean code style.
 2. **Layer Test Matrix**: Run each layer explicitly and verify 100% pass/skip on its own gate:
    `meson test -C build --suite unit`, `--suite integration`, `--suite e2e`, and `--suite lint`
-   (`wayland_listeners`, `version_lockstep_tree`, `library_purity`, `symbol_reference`).
+   (`wayland_listeners`, `version_lockstep_tree`, `library_purity`, `library_purity_selftest`,
+   `symbol_reference`).
 3. **Rust Bindings Verification**: Run `cargo test --workspace` from the repository root to verify safe bindings.
-4. **Changelog Integrity**: Ensure user-facing features, breaking changes, and migrations are recorded in `CHANGELOG.md`.
-5. **Clean Git State**: Verify no untracked experimental files or temporary debug assets remain in the tree (`git status --porcelain` is clean).
+4. **Binary Smoke Run**: Build with `-Dexamples=true` and run the binaries named in the
+   [pre-release smoke section](../build-and-run.md#7-pre-release-smoke-run) — the headless
+   `custom_effect` plus the windowed `hello_app`, `canvas_window`, and `widget_gallery`. Automated
+   layers cannot see swapchain resizing, live compositor presentation, or interactive input.
+5. **Changelog Integrity**: Ensure user-facing features, breaking changes, and migrations are recorded in `CHANGELOG.md`.
+6. **Clean Git State**: Verify no untracked experimental files or temporary debug assets remain in the tree (`git status --porcelain` is clean).

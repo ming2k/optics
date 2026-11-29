@@ -548,7 +548,9 @@ typedef struct optics_ui_style {
 } optics_ui_style;
 
 /* Empty style: nothing set, everything resolves to the theme. */
-#define OPTICS_UI_STYLE_INIT {.fields = 0}
+#define OPTICS_UI_STYLE_INIT                                                                       \
+    {                                                                                              \
+    }
 
 static inline optics_ui_style optics_ui_style_init(void) {
     optics_ui_style s = OPTICS_UI_STYLE_INIT;
@@ -930,7 +932,7 @@ OPTICS_GFX_NODISCARD OPTICS_UI_API optics_gfx_result optics_ui_create(const opti
                                                                       optics_ui **out);
 
 /* Zero-init + append-safe descriptor preset (matches the OPTICS_GFX_*_DESC_INIT
- * convention). New code should prefer this over a bare {0}: it pins the
+ * convention). New code should prefer this over a bare {}: it pins the
  * size guard so a future field append can't silently leave it stale. */
 #define OPTICS_UI_DESC_INIT /* clang-format off */ \
     { .size = sizeof(optics_ui_desc) } /* clang-format on */

@@ -94,13 +94,14 @@ float4 main(FragmentInput input) : SV_Target {
         float t = clamp(length(p - pc.grad_from) / pc.grad_radius, 0.0f, 1.0f);
         src_color = eval_grad(t, input.v_color);
     } else {
-        uint32_t ih = pc.image_handle & 0x0FFFFFFFu;
-        uint32_t sh = pc.sampler_handle & 0x0FFFFFFFu;
+        uint32_t ih = pc.image_handle & OPTICS_GFX_BINDLESS_SLOT_MASK;
+        uint32_t sh = pc.sampler_handle & OPTICS_GFX_BINDLESS_SLOT_MASK;
         float2 uv = float2(dot(pc.uv_row0, p) + pc.uv_off.x, dot(pc.uv_row1, p) + pc.uv_off.y);
         float2 uv_ddx = float2(pc.uv_row0.x, pc.uv_row1.x);
         float2 uv_ddy = float2(pc.uv_row0.y, pc.uv_row1.y);
-        float4 texel = u_textures[NonUniformResourceIndex(ih)].SampleGrad(
-            u_samplers[NonUniformResourceIndex(sh)], uv, uv_ddx, uv_ddy);
+        float4 texel =
+            optics_gfx_bindless_sampled[NonUniformResourceIndex(ih)].SampleGrad(
+                optics_gfx_bindless_samplers[NonUniformResourceIndex(sh)], uv, uv_ddx, uv_ddy);
         if (base_kind == 6u)
             texel.a = 1.0f;
         texel = optics_gfx_canvas_decode_texel(texel, pc.kind, sh, pc.color_params);

@@ -421,17 +421,20 @@ typedef struct optics_ui__icon_mask_pool {
 struct optics_ui {
     optics_gfx_device *device; /* may be NULL (headless) */
     optics_ui_theme theme;
-    float scale;            /* device-pixel scale (HiDPI); 1.0 by default */
-    float text_scale;       /* user text-scale factor (accessibility);
-                             * multiplies every font-size token when the resolved
-                             * style is built (optics_ui__style_resolve + optics_ui__font_px), so
-                             * glyphs, caret metrics, and every widget height
-                             * derived from a font token scale together. Geometry
-                             * that is a pure px constant (padding, stroke widths,
-                             * icon glyph boxes) stays put. 1.0 = default. Not
-                             * frame-scoped: survives optics_ui_begin (same contract as
-                             * scale/reduced_motion). See optics_ui_set_text_scale. */
-    optics_gfx_arena arena; /* per-frame; reset each optics_ui_begin */
+    optics_gfx_color presented_bg; /* theme.color_bg of the last presented snapshot */
+    bool has_presented_bg;
+    bool theme_changed_this_frame; /* optics_ui_set_theme mutated theme mid-frame */
+    float scale;                   /* device-pixel scale (HiDPI); 1.0 by default */
+    float text_scale;              /* user text-scale factor (accessibility);
+                                    * multiplies every font-size token when the resolved
+                                    * style is built (optics_ui__style_resolve + optics_ui__font_px), so
+                                    * glyphs, caret metrics, and every widget height
+                                    * derived from a font token scale together. Geometry
+                                    * that is a pure px constant (padding, stroke widths,
+                                    * icon glyph boxes) stays put. 1.0 = default. Not
+                                    * frame-scoped: survives optics_ui_begin (same contract as
+                                    * scale/reduced_motion). See optics_ui_set_text_scale. */
+    optics_gfx_arena arena;        /* per-frame; reset each optics_ui_begin */
     /* Frame reference ledger (arena-backed; caps are high-water marks that
      * survive the reset so the first push of a frame sizes in one step). */
     optics_ui_frame_ref *frame_refs;

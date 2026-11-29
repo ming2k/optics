@@ -51,6 +51,10 @@ struct optics_ui_scene_snapshot {
      * (ADR-0151). Activation records it as "what is on screen", which is
      * what the next frame's phase comparison is made against. */
     bool caret_visible;
+    /* The theme background colour this snapshot was built against. Hosts clear
+     * the surface to `theme.color_bg`, which no widget draw command paints, so
+     * activation records it alongside the node state for background damage. */
+    optics_gfx_color bg_color;
     uint64_t owner_identity;
     snapshot_node *nodes;
     size_t node_count, overlay_head;
@@ -802,6 +806,7 @@ optics_gfx_result optics_ui_snapshot_create(optics_ui *ui,
      * advanced its clock (and built a newer snapshot) by the time this one is
      * presented, and the pixels being published are this snapshot's. */
     s->caret_visible = ui->caret_visible;
+    s->bg_color = ui->theme.color_bg;
     optics_gfx_result result = capture_metadata(ui, s);
     if (result == OPTICS_GFX_OK)
         result = compile_visuals(ui, &s->display_list);
@@ -1023,6 +1028,8 @@ optics_gfx_result optics_ui_snapshot_activate(optics_ui *ui, optics_ui_scene_sna
      * pending: the next build compares its phase against the one the user is
      * actually looking at. */
     ui->caret_presented_visible = snapshot->caret_visible;
+    ui->presented_bg = snapshot->bg_color;
+    ui->has_presented_bg = true;
     return OPTICS_GFX_OK;
 }
 

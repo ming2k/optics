@@ -1,10 +1,10 @@
 ---
 id: ADR-0134
 title: "Material and scene ownership is attributed to its own library, not to flux"
-status: accepted
+status: superseded
 date: 2026-11-02
 scope: [material, scene, gfx, tools]
-superseded_by: null
+superseded_by: ADR-0174
 negative_knowledge: true
 ---
 

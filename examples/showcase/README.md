@@ -1,10 +1,14 @@
 # Showcase Examples
 
-Flagship desktop application built on Optics. Unlike the minimal starters under
-`examples/getting_started/`, this showcase combines all layers of the core stack
+Flagship desktop applications built on Optics. Unlike the minimal starters under
+`examples/getting_started/`, a showcase combines all layers of the core stack
 (`gfx` rendering + `text` + `ui` + `window` + `app`) into a complete
 program with native Wayland cursor-shape and fractional HiDPI support
 ([ADR-0171](../../docs/adr/0171-curated-examples-taxonomy-and-showcase-design-system.md)).
+
+The taxonomy is two directories — starters and showcases — and it is current. The
+inventory is not frozen: ADR-0174 retired `material_gallery` and `scene_studio`
+along with the libraries they demonstrated, so one showcase remains.
 
 ```sh
 meson setup build -Dexamples=true

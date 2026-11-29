@@ -1,10 +1,10 @@
 ---
 id: ADR-0076
 title: "Per-shape paint runs for runtime SVG icons"
-status: accepted
+status: superseded
 date: 2026-08-23
 scope: ui
-superseded_by: null
+superseded_by: ADR-0174
 negative_knowledge: true
 ---
 

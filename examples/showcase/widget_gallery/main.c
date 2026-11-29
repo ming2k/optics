@@ -18,6 +18,7 @@ static void wg_init(wg_app *app) {
         .page = WG_PAGE_TYPOGRAPHY,
         .sidebar_width = 232.0f,
         .dark = true,
+        .applied_dark = true,
         .text_scale_idx = 1,
         .reduced_motion = false,
         .opt_autosave = true,
@@ -51,7 +52,7 @@ static void wg_init(wg_app *app) {
     app->tree_items[4] =
         (optics_ui_tree_item){.label = "libs/app", .depth = 1, .is_leaf = true, .badge = "shell"};
     app->tree_items[5] = (optics_ui_tree_item){
-        .label = "examples", .depth = 0, .is_leaf = false, .expanded = true, .badge = "8 bins"};
+        .label = "examples", .depth = 0, .is_leaf = false, .expanded = true, .badge = "4 bins"};
     app->tree_items[6] = (optics_ui_tree_item){
         .label = "showcase/widget_gallery", .depth = 1, .is_leaf = true, .badge = "active"};
 
@@ -79,6 +80,13 @@ static void on_build(optics_ui *ui, const optics_ui_input *in, void *user) {
         if (key >= '1' && key <= '5') {
             app->page = (wg_page)(key - '1');
         }
+    }
+
+    /* Apply theme polarity before reading palette tokens or emitting any
+     * widgets so a switch transitions atomically without a 1-frame mismatch. */
+    if (app->dark != app->applied_dark) {
+        ds_apply_showcase_theme(ui, app->dark);
+        app->applied_dark = app->dark;
     }
 
     const ds_palette p = ds_palette_for(app->dark);
@@ -145,7 +153,7 @@ static void on_build(optics_ui *ui, const optics_ui_input *in, void *user) {
                          })
             .clicked) {
         app->dark = !app->dark;
-        ds_apply_showcase_theme(ui, app->dark);
+        optics_app_request_frame();
     }
 
     static const optics_ui_segmented_item scale_items[3] = {
@@ -224,6 +232,7 @@ static bool on_start(optics_ui *ui, optics_gfx_device *device, void *user) {
     (void)device;
     wg_app *app = user;
     ds_apply_showcase_theme(ui, app->dark);
+    app->applied_dark = app->dark;
     return true;
 }
 

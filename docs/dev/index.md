@@ -4,8 +4,8 @@ These pages cover the internal engineering, testing, maintenance, and quality st
 
 - **[Engineering Standards](standards/README.md)** — Repository architecture topology, system invariants, C23 API guidelines, and PR review gates.
 - **[Setup](setup.md)** — Install dependencies, configure the build matrix, and manage toolchains.
+- **[Build and Run](build-and-run.md)** — Configure a developer tree, run each windowed and headless binary, read its output, and smoke-test a release.
 - **[Testing](testing.md)** — Run, select, debug, and extend the C, Rust, and benchmark test suites.
-- **[Manual Testing](manual-testing.md)** — Build commands, interactive examples, and platform verification checklists.
 - **[Cross-Platform Invariants](cross-platform.md)** — Linux (Wayland), Windows (Win32), and macOS (Cocoa/MoltenVK) requirements and verification tooling.
 - **[Project Layout](project-layout.md)** — Structural map of libraries, tests, examples, bindings, and documentation assets.
 - **[Release & Versioning](release.md)** — Release checklist, version lockstep, and packaging procedures.

@@ -70,6 +70,47 @@ typedef struct optics_window_frame_packet {
     return pending && aborted != 0 && pending_token == aborted && committed < aborted;
 }
 
+/* Presenter-side surface continuity tracker (presentation thread only).
+ *
+ * Regional damage in `pkt->damage` describes only the delta from `sequence - 1`
+ * to `sequence` against the clear colour of `sequence - 1`. If an intermediate
+ * packet was superseded in the triple-buffered mailbox, if the previous present
+ * failed, if the surface resized, or if `clear_color` changed, the persistent
+ * surface content no longer matches the baseline `pkt->damage` was computed
+ * against — so the pass must cover the full extent. */
+typedef struct optics_window_present_state {
+    uint64_t last_sequence;
+    optics_gfx_color last_clear_color;
+    bool has_presented;
+    bool has_clear;
+} optics_window_present_state;
+
+[[nodiscard]] static inline bool
+optics_window_present_needs_full(const optics_window_present_state *state,
+                                 const optics_window_frame_packet *pkt) {
+    if (!state || !pkt || !state->has_presented)
+        return true;
+    if (pkt->sequence != state->last_sequence + 1u)
+        return true;
+    if (pkt->has_clear && (!state->has_clear || pkt->clear_color != state->last_clear_color))
+        return true;
+    return false;
+}
+
+static inline void optics_window_present_record(optics_window_present_state *state,
+                                                const optics_window_frame_packet *pkt) {
+    if (!state || !pkt)
+        return;
+    state->last_sequence = pkt->sequence;
+    state->has_presented = true;
+    if (pkt->has_clear) {
+        state->last_clear_color = pkt->clear_color;
+        state->has_clear = true;
+    } else {
+        state->has_clear = false;
+    }
+}
+
 /* Device-pixel damage scope for one frame, ready to hand to
  * `optics_gfx_canvas_pass_desc.damage` (ADR-0149).
  *

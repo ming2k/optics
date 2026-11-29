@@ -313,8 +313,12 @@ optics_ui_text_family optics_ui_get_text_family(const optics_ui *ui) {
 void optics_ui_set_theme(optics_ui *ui, optics_ui_theme theme) {
     if (!ui)
         return;
-    ui->theme = theme.size ? optics_ui__theme_copy_in(&theme) : optics_ui_theme_default();
-    optics_ui__theme_normalize(&ui->theme);
+    optics_ui_theme next =
+        theme.size ? optics_ui__theme_copy_in(&theme) : optics_ui_theme_default();
+    optics_ui__theme_normalize(&next);
+    if (ui->building && memcmp(&ui->theme, &next, sizeof next) != 0)
+        ui->theme_changed_this_frame = true;
+    ui->theme = next;
 }
 
 optics_ui_theme optics_ui_get_theme(const optics_ui *ui) {
@@ -481,12 +485,22 @@ bool optics_ui_caret_clock_live(const optics_ui *ui) {
     return ui->caret_rect.w > 0.0f && ui->caret_rect.h > 0.0f;
 }
 
+static bool optics_ui__bg_changed(const optics_ui *ui) {
+    return ui && ui->has_presented_bg && ui->theme.color_bg != ui->presented_bg;
+}
+
 /* Read-only repaint query for damage-driven hosts (valid between optics_ui_end
  * and the next optics_ui_begin). True when anything the last snapshot publication would
  * have produced differs from what is already on screen. */
 bool optics_ui_frame_needs_repaint(const optics_ui *ui) {
     if (!ui)
         return false;
+
+    /* Surface background change: hosts clear to `theme.color_bg`, which no
+     * widget draw command paints, so a colour flip damages the whole extent
+     * even when widgets are sparse or unchanged. */
+    if (optics_ui__bg_changed(ui))
+        return true;
 
     /* Base tree damage: lifecycle, geometry, hover/active eases and
      * draw-list hash changes, rolled up bottom-up by optics_ui__mark_dirty. */
@@ -834,6 +848,24 @@ static uint32_t damage_resolve(const optics_ui *ui, const optics_ui_damage_opts 
     if (capacity > OPTICS_UI_DAMAGE_RECTS_CAPACITY)
         capacity = OPTICS_UI_DAMAGE_RECTS_CAPACITY;
 
+    /* When `theme.color_bg` changed since the last presented snapshot, the
+     * host's surface clear colour changed across the whole viewport. Widget
+     * paint bounds only cover individual controls and would leave stale
+     * background pixels everywhere else. */
+    if (optics_ui__bg_changed(ui)) {
+        const optics_gfx_rect viewport = {0, 0, ui->input.display_size.x, ui->input.display_size.y};
+        const optics_gfx_rect cover =
+            viewport.w > 0.0f && viewport.h > 0.0f
+                ? viewport
+                : (ui->root ? ui->root->final_rect : (optics_gfx_rect){0, 0, 0, 0});
+        if (cover.w <= 0.0f || cover.h <= 0.0f)
+            return 0;
+        if (capacity == 0)
+            return 1;
+        out[0] = cover;
+        return 1;
+    }
+
     /* Two fixed buffers: raw accumulation and the normalized result. Both are
      * bounded by the public contract, so the walk never allocates. */
     optics_gfx_rect raw[OPTICS_UI_DAMAGE_RECTS_CAPACITY];
@@ -1048,6 +1080,7 @@ void optics_ui_begin(optics_ui *ui, const optics_ui_input *input) {
                    ? (optics_gfx_rect){0, 0, ui->input.display_size.x, ui->input.display_size.y}
                    : (optics_gfx_rect){-1e6f, -1e6f, 2e6f, 2e6f};
     ui->click_hit_focusable = false;
+    ui->theme_changed_this_frame = false;
     ui->scroll_hot_id = 0;
     ui->cursor_hint = OPTICS_UI_CURSOR_DEFAULT;
     ui->tab_order = nullptr;
@@ -1123,6 +1156,14 @@ void optics_ui_end(optics_ui *ui) {
      * the pre-frame focus state. Request one follow-up frame so old and new
      * focus borders settle immediately without waiting for unrelated input. */
     if (ui->focused_id != ui->focus_at_begin || ui->focus_visible != ui->focus_visible_at_begin) {
+        ui->anim_pending = true;
+    }
+
+    /* If the caller switched themes mid-frame (for example inside a button's
+     * click handler), widgets built earlier in this pass still carry the old
+     * theme's tokens. Request one follow-up frame so the whole tree converges
+     * immediately even under reduced motion or without further pointer input. */
+    if (ui->theme_changed_this_frame) {
         ui->anim_pending = true;
     }
 

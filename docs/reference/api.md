@@ -19,6 +19,9 @@ lookup surfaces for this checkout.
 | `<optics/gfx/dmabuf.h>`     | Yes (Linux-only behaviour) | Linux dma-buf import into sampled `optics_gfx_image` objects.            |
 | `<optics/gfx/compute.h>`    | Yes              | Compute pipeline + dispatch.                                       |
 | `<optics/gfx/effect.h>`     | Yes              | Image-domain effects (blur, shadow). See [effect reference](effect.md). |
+| `<optics/gfx/shaders/optics_gfx_bindless.slang>` | Yes (Slang source, installed) | Shader half of the bindless descriptor contract: the four array declarations and their helpers. See [write a custom effect](../how-to/write-a-custom-effect.md). |
+| `<optics/gfx/shaders/optics_gfx_sdf.slang>` | Yes (Slang source, installed) | The single analytic distance-field definition (rounded rect, ring, squircle) and its derivative, shared with `<optics/gfx/sdf.h>`. |
+| `<optics/gfx/shaders/optics_gfx_vector_eval.slang>` | Yes (Slang source, installed) | The shared analytic curve-evaluation kernel. |
 | `<optics/text.h>`     | Iff `-Dtext=true`   | Sibling library: shaping, glyph atlas, text measure/draw.          |
 | `<optics/ui.h>` | Iff `OPTICS_HAVE_UI` | Immediate-mode UI, layout, widget and snapshot surface. |
 | `<optics/ui/motion.h>` | Iff `OPTICS_HAVE_UI` | Header-only closed-form spring, easing, and hysteresis vocabulary (included by `<optics/ui.h>`; standalone-includable). |
@@ -518,6 +521,33 @@ Feature discovery is by query, not by failure.
 | `optics_gfx_device_enabled_features` | Semantic features enabled on the logical device. |
 | `optics_gfx_dmabuf_supported` / `optics_gfx_dmabuf_sync_supported` | dma-buf import capability. |
 
+## Bindless descriptor heap
+
+`set = 0` is one descriptor set, bound by every pipeline gfx creates, holding
+four unbounded arrays. The binding numbers, the handle packing, and the
+push-constant budget are public ABI (ADR-0182):
+
+| Binding | Shader type | Registration | Handle accessor |
+|---|---|---|---|
+| `0` | `Texture2D<float4>` | `optics_gfx_bindless_register_image` | `optics_gfx_image_bindless_handle` |
+| `1` | `RWTexture2D<float4>` | `optics_gfx_bindless_register_storage_image` | `optics_gfx_image_bindless_storage_handle` |
+| `2` | `SamplerState` | `optics_gfx_bindless_register_sampler` | `optics_gfx_device_default_sampler_handle` |
+| `3` | `RWByteAddressBuffer` | `optics_gfx_bindless_register_storage_buffer` | returned by that call |
+
+A handle is `binding << OPTICS_GFX_BINDLESS_BINDING_SHIFT | slot`; a shader
+indexes with `handle & OPTICS_GFX_BINDLESS_SLOT_MASK`, and on the host
+`optics_gfx_bindless_handle_pack` / `..._handle_binding` / `..._handle_slot`
+implement the same rule. Include
+`<optics/gfx/shaders/optics_gfx_bindless.slang>` and none of the numbers appear in
+your shader. `OPTICS_GFX_PUSH_CONSTANT_BYTES` is the push-constant budget every
+accepted device provides. The storage-image binding carries one shader-visible
+format per pipeline (`rgba8`, or `rgba16f` under
+`OPTICS_GFX_BINDLESS_STORAGE_RGBA16F`).
+
+`optics_gfx_bindless_release` refuses a handle that was already released or that
+names no binding, and logs it (ADR-0131). See
+[Write a Custom Image Effect](../how-to/write-a-custom-effect.md).
+
 ## One-shot submission
 
 `optics_gfx_oneshot_begin` / `optics_gfx_oneshot_submit_and_end` / `optics_gfx_oneshot_run`
@@ -533,10 +563,10 @@ submit-and-end, nothing recorded is pending. Required reading for
 
 - Retire-queued (safe at any time): images, buffers, meshes, samplers,
   targets — destruction is deferred until in-flight batches complete.
-- Pipelines and materials: `optics_gfx_compute_pipeline_release`,
-  `optics_gfx_graphics_pipeline_release` and `optics_gfx_material_release` park
-  the `VkPipeline` on the device's retire queue, so they are safe to call while
-  work that uses it is still in flight (VUID-vkDestroyPipeline-00765).
+- Pipelines: `optics_gfx_compute_pipeline_release` and
+  `optics_gfx_graphics_pipeline_release` park the `VkPipeline` on the device's
+  retire queue, so they are safe to call while work that uses it is still in
+  flight (VUID-vkDestroyPipeline-00765).
 
 ## Library versioning
 

@@ -49,9 +49,9 @@ Point the binding build scripts at `build-release` and run the repository-root
 Cargo workspace as described in [Testing](testing.md#rust-workspaces). Verify
 that `meson install -C build-release --destdir=<stage>` produces a self-contained
 prefix whose `optics.pc` validates via `pkg-config --validate` and compiles C23
-and C++23 umbrella consumers. Follow the
-[Pre-release smoke verification checklist](manual-testing.md#6-pre-release-smoke-verification-checklist)
-to manually verify interactive `gfx`, `ui`, and `window` applications.
+and C++23 umbrella consumers. Then run the
+[pre-release smoke sequence](build-and-run.md#7-pre-release-smoke-run) to verify
+the interactive `gfx`, `ui`, and `window` binaries by hand.
 
 ## Create the Source Artifact
 

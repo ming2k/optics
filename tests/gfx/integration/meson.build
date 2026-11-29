@@ -167,6 +167,36 @@ test_sdf_parity = executable('test_sdf_parity',
 )
 test('sdf_parity', test_sdf_parity, suite : 'integration')
 
+# Bindless descriptor contract (ADR-0182): the published shader header
+# <optics/gfx/shaders/optics_gfx_bindless.slang> dispatched against the
+# published host accessors, plus the storage-buffer registration that makes
+# binding 3 reachable.
+gfx_bindless_slang = files(
+  meson.project_source_root() / 'libs/gfx/include/optics/gfx/shaders/optics_gfx_bindless.slang',
+)
+bindless_contract_spv = custom_target('test_bindless_contract.comp.spv',
+  input        : 'shaders/bindless_contract.comp.slang',
+  depend_files : gfx_bindless_slang,
+  output       : 'bindless_contract.comp.spv',
+  command      : [slangc, gfx_sdf_inc, '-target', 'spirv', '-profile', 'spirv_1_6',
+                  '-entry', 'main', '-stage', 'compute', '@INPUT@', '-o', '@OUTPUT@'],
+)
+test_bindless_contract = executable('test_bindless_contract',
+  'test_bindless_contract.c',
+  bindless_contract_spv,
+  dependencies : [optics_gfx_test_support_dep],
+)
+test('bindless_contract', test_bindless_contract, suite : 'integration')
+
+# `optics_gfx_blur_filter_current` had no caller in the tree: the slot-borrow
+# path, its three error branches, and "the query registers no second pass"
+# were unverified (ADR-0183).
+test_blur_filter_current = executable('test_blur_filter_current',
+  'test_blur_filter_current.c',
+  dependencies : [optics_gfx_test_support_dep],
+)
+test('blur_filter_current', test_blur_filter_current, suite : 'integration')
+
 
 # GPU integration: needs a compiled compute shader.
 test_compute_golden = executable('test_compute_golden',

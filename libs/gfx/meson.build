@@ -183,9 +183,12 @@ install_headers(
 )
 
 # The analytic distance field and curve evaluation kernels are installed for
-# external Slang shader consumers too (ADR-0118, ADR-0156).
+# external Slang shader consumers too (ADR-0118, ADR-0156). The bindless
+# descriptor contract is installed for the same reason: a custom effect
+# shader includes it instead of restating the binding numbers (ADR-0182).
 install_headers('include/optics/gfx/shaders/optics_gfx_sdf.slang',
                 'include/optics/gfx/shaders/optics_gfx_vector_eval.slang',
+                'include/optics/gfx/shaders/optics_gfx_bindless.slang',
                 subdir : 'optics/gfx/shaders')
 
 gfx_dep = declare_dependency(

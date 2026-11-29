@@ -2,13 +2,11 @@
  * effect_backdrop.comp.slang — Fixed-cost Dual-Kawase filter for animated backdrops in Slang.
  */
 
-[[vk::binding(0, 0)]] Texture2D u_sampled[];
+/* 16F working space selects the rgba16f storage variant (ADR-0069). */
 #ifdef EFFECT_STORAGE_RGBA16F
-[[vk::binding(1, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> u_storage[];
-#else
-[[vk::binding(1, 0)]] [[vk::image_format("rgba8")]] RWTexture2D<float4> u_storage[];
+#define OPTICS_GFX_BINDLESS_STORAGE_RGBA16F
 #endif
-[[vk::binding(2, 0)]] SamplerState u_samplers[];
+#include "optics_gfx_bindless.slang"
 
 struct PushConstants {
     uint32_t in_handle;
@@ -31,8 +29,8 @@ PushConstants pc;
 
 float4 sample_input(uint32_t image_handle, uint32_t sampler_handle, float2 uv, float2 uv_min, float2 uv_max)
 {
-    return u_sampled[NonUniformResourceIndex(image_handle)].Sample(
-        u_samplers[NonUniformResourceIndex(sampler_handle)],
+    return optics_gfx_bindless_sampled[NonUniformResourceIndex(image_handle)].Sample(
+        optics_gfx_bindless_samplers[NonUniformResourceIndex(sampler_handle)],
         clamp(uv, uv_min, uv_max)
     );
 }
@@ -46,9 +44,9 @@ void main(uint3 dispatchID : SV_DispatchThreadID)
     uint2 p = local + uint2(pc.origin_x, pc.origin_y);
     if (p.x >= pc.output_width || p.y >= pc.output_height) return;
 
-    uint32_t ih = pc.in_handle      & 0x0FFFFFFFu;
-    uint32_t sh = pc.sampler_handle & 0x0FFFFFFFu;
-    uint32_t oh = pc.out_handle     & 0x0FFFFFFFu;
+    uint32_t ih = pc.in_handle      & OPTICS_GFX_BINDLESS_SLOT_MASK;
+    uint32_t sh = pc.sampler_handle & OPTICS_GFX_BINDLESS_SLOT_MASK;
+    uint32_t oh = pc.out_handle     & OPTICS_GFX_BINDLESS_SLOT_MASK;
 
     float2 inv_out = 1.0f / float2(float(pc.output_width), float(pc.output_height));
     float2 uv_min = (float2(float(pc.origin_x), float(pc.origin_y)) + 0.5f) * inv_out;
@@ -59,7 +57,7 @@ void main(uint3 dispatchID : SV_DispatchThreadID)
     float2 uv = (float2(p) + 0.5f) * inv_out;
 
     if (pc.mode == 2u) {
-        u_storage[NonUniformResourceIndex(oh)][int2(p)] = sample_input(ih, sh, uv, uv_min, uv_max);
+        optics_gfx_bindless_storage[NonUniformResourceIndex(oh)][int2(p)] = sample_input(ih, sh, uv, uv_min, uv_max);
         return;
     }
 
@@ -84,5 +82,5 @@ void main(uint3 dispatchID : SV_DispatchThreadID)
         colour /= 12.0f;
     }
 
-    u_storage[NonUniformResourceIndex(oh)][int2(p)] = colour;
+    optics_gfx_bindless_storage[NonUniformResourceIndex(oh)][int2(p)] = colour;
 }
