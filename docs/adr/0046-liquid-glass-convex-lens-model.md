@@ -1,10 +1,10 @@
 ---
 id: ADR-0046
 title: "Liquid glass as a convex-lens material"
-status: accepted
+status: superseded
 date: 2026-08-01
 scope: ui
-superseded_by: null
+superseded_by: ADR-0174
 negative_knowledge: true
 ---
 

@@ -42,7 +42,15 @@ Demonstrates `optics_ui`, `optics_app`, `optics_window`, and `optics_text` in a 
 
 | Binary | Libraries | What it teaches |
 | :--- | :--- | :--- |
-| `build/examples/getting_started/hello_app` | `app`, `ui`, `window` | Minimal windowed GUI app with immediate-mode state and theme switching. |
+| `build/examples/getting_started/hello_app` | `app`, `ui`, `window` | Minimal windowed GUI app with an interactive click counter following the system theme. |
 | `build/examples/getting_started/canvas_window` | `window`, `gfx` | Native window drawing 2D vector geometry without linking `ui`. |
-| `build/examples/getting_started/headless_canvas` | `gfx` | GPU-free CPU canvas (`<optics/gfx/canvas_cpu.h>`) rendering to PPM. |
-| `build/examples/getting_started/compute_pass` | `gfx` | Headless Vulkan compute shader dispatch (`Slang -> SPIR-V`) and readback. |
+| `build/examples/getting_started/custom_effect` | `gfx` | Capture → blur → a **caller-owned** compute effect registered as a deferred pass, built on the published bindless contract (ADR-0182). The template for your own surface look. |
+
+---
+
+## 4. Writing your own effect
+
+`custom_effect` is the runnable half of
+[Write a Custom Image Effect](write-a-custom-effect.md), which walks the whole
+path: the shader-visible bindless contract, the push-constant budget, joining
+the frame plan, and the failure modes.

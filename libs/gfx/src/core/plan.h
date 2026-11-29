@@ -46,7 +46,7 @@
 struct optics_gfx_image;
 
 /* Deferred passes one frame can hold. Effects compose in ones and twos per
- * surface (a backdrop capture blur, then a material that samples it); the
+ * surface (a backdrop capture blur, then a custom effect that samples it); the
  * ceiling exists so the plan is a fixed array rather than a growable one. */
 #define OPTICS_GFX_PLAN_MAX_PASSES 64u
 

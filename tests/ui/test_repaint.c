@@ -1948,6 +1948,109 @@ static void test_wrapped_label_bottom_lines_reported_in_damage(void) {
     optics_ui_release(ui);
 }
 
+/* Regression: switching theme polarity changes `theme.color_bg`, which hosts
+ * use as the canvas clear colour and no widget draw command paints. Damage
+ * tracking must report the full viewport so regional repaint clears the whole
+ * surface rather than cutting light boxes out of a stale dark background. */
+static void test_theme_bg_change_damages_full_viewport(void) {
+    optics_ui *ui = nullptr;
+    optics_gfx_canvas *canvas = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.theme = optics_ui_theme_dark()}, &ui) ==
+              OPTICS_GFX_OK);
+    OT_EXPECT(
+        optics_gfx_canvas_create(&(optics_gfx_canvas_desc){.type = OPTICS_GFX_TYPE_CANVAS_DESC,
+                                                           .backend = OPTICS_GFX_CANVAS_BACKEND_CPU,
+                                                           .scale = 1.0f,
+                                                           .width = 400,
+                                                           .height = 200},
+                                 &canvas) == OPTICS_GFX_OK);
+
+    /* Settle in dark theme. */
+    for (int i = 0; i < 2; i++) {
+        optics_ui_begin(ui, &IN0);
+        optics_ui_label(ui, &(optics_ui_label_opts){.text = "Hello"});
+        optics_ui_end(ui);
+        optics_ui_scene_snapshot *snap = nullptr;
+        OT_EXPECT(optics_ui_snapshot_create(ui, &snap) == OPTICS_GFX_OK);
+        optics_gfx_color clear = optics_ui_get_theme(ui).color_bg;
+        OT_EXPECT(optics_gfx_canvas_begin(canvas, &(optics_gfx_canvas_pass_desc){
+                                                      .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
+                                                      .clear_color = &clear}) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_ui_snapshot_submit(snap, canvas) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_canvas_end(canvas) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_ui_snapshot_activate(ui, snap) == OPTICS_GFX_OK);
+        optics_ui_snapshot_release(snap);
+    }
+
+    optics_ui_begin(ui, &IN0);
+    optics_ui_label(ui, &(optics_ui_label_opts){.text = "Hello"});
+    optics_ui_end(ui);
+    OT_EXPECT(!optics_ui_frame_needs_repaint(ui));
+
+    /* Switch to light theme and repaint regionally using ONLY `damage_rects`. */
+    optics_ui_set_theme(ui, optics_ui_theme_default());
+    optics_ui_begin(ui, &IN0);
+    optics_ui_label(ui, &(optics_ui_label_opts){.text = "Hello"});
+    optics_ui_end(ui);
+
+    OT_EXPECT(optics_ui_frame_needs_repaint(ui));
+    uint32_t count = 0;
+    const optics_gfx_rect *rects = damage_rects(ui, &count);
+    OT_EXPECT(count == 1);
+    OT_EXPECT(rect_covers(rects[0], (optics_gfx_rect){0, 0, 400, 200}));
+
+    optics_ui_scene_snapshot *snap = nullptr;
+    OT_EXPECT(optics_ui_snapshot_create(ui, &snap) == OPTICS_GFX_OK);
+    optics_gfx_color light_clear = optics_ui_get_theme(ui).color_bg;
+    OT_EXPECT(optics_gfx_canvas_begin(
+                  canvas, &(optics_gfx_canvas_pass_desc){
+                              .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
+                              .clear_color = &light_clear,
+                              .damage = {.rects = rects, .count = count}}) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_ui_snapshot_submit(snap, canvas) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_gfx_canvas_end(canvas) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_ui_snapshot_activate(ui, snap) == OPTICS_GFX_OK);
+    optics_ui_snapshot_release(snap);
+
+    /* Bottom-right corner (far from the top-left label) must be cleared to light. */
+    uint32_t w = 0, h = 0, stride = 0;
+    const uint8_t *fb = optics_gfx_canvas_read_pixels(canvas, &w, &h, &stride);
+    const uint8_t *corner = fb + (size_t)190 * stride + (size_t)390 * 4;
+    OT_EXPECT(corner[0] > 230 && corner[1] > 230 && corner[2] > 230);
+
+    /* Next steady-state frame settles with zero damage. */
+    optics_ui_begin(ui, &IN0);
+    optics_ui_label(ui, &(optics_ui_label_opts){.text = "Hello"});
+    optics_ui_end(ui);
+    OT_EXPECT(!optics_ui_frame_needs_repaint(ui));
+
+    optics_gfx_canvas_release(canvas);
+    optics_ui_release(ui);
+}
+
+/* Switching theme mid-frame (e.g. inside a button click handler) must request
+ * one follow-up frame so widgets built earlier in the pass converge immediately
+ * even under reduced motion. */
+static void test_mid_frame_theme_change_requests_settle_frame(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.theme = optics_ui_theme_dark()}, &ui) ==
+              OPTICS_GFX_OK);
+    optics_ui_set_reduced_motion(ui, true);
+
+    optics_ui_begin(ui, &IN0);
+    optics_ui_label(ui, &(optics_ui_label_opts){.text = "Before"});
+    optics_ui_set_theme(ui, optics_ui_theme_default());
+    optics_ui_end(ui);
+    OT_EXPECT(optics_ui_anim_pending(ui));
+
+    optics_ui_begin(ui, &IN0);
+    optics_ui_label(ui, &(optics_ui_label_opts){.text = "Before"});
+    optics_ui_end(ui);
+    OT_EXPECT(!optics_ui_anim_pending(ui));
+
+    optics_ui_release(ui);
+}
+
 int main(void) {
     test_null_safety();
     test_first_frames_repaint_then_settle();
@@ -1980,5 +2083,7 @@ int main(void) {
     test_skipped_frame_preserves_flow_node_damage();
     test_right_aligned_label_reports_localized_damage();
     test_wrapped_label_bottom_lines_reported_in_damage();
+    test_theme_bg_change_damages_full_viewport();
+    test_mid_frame_theme_change_requests_settle_frame();
     return OT_REPORT();
 }

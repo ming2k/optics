@@ -1,7 +1,7 @@
 /*
  * canvas_window.c — native window drawing 2D vectors without optics_ui (ADR-0171).
  *
- * Links only optics_window and optics_gfx (no UI engine, no text shaping, no SVG).
+ * Links only optics_window and optics_gfx (no UI engine, no text shaping).
  * Demonstrates recorded display lists, smooth animation pacing, and direct input.
  * Press Esc to close.
  */

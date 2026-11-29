@@ -17,6 +17,7 @@ static void wp_on_color_scheme_changed(optics_window_color_scheme scheme, void *
     if (!pl || !pl->ui)
         return;
     optics_window__ui_set_color_scheme(pl->ui, scheme);
+    pl->animation_frame_requested = true;
 }
 
 /* Accessibility-preference watcher callback (ADR-0075): same delivery path
@@ -28,6 +29,7 @@ static void wp_on_a11y_prefs(const optics_window_a11y_prefs *prefs, void *user) 
     if (!pl || !pl->ui)
         return;
     optics_window__ui_set_a11y_prefs(pl->ui, prefs);
+    pl->animation_frame_requested = true;
 }
 
 /* Recompute the scale we should use: max integer scale across the outputs
@@ -2360,6 +2362,8 @@ static void *wp_presenter_thread_main(void *arg) {
     }
 #endif
 
+    optics_window_present_state present_state = {};
+
     while (atomic_load_explicit(&pl->presenter_running, memory_order_acquire)) {
         struct timespec ts;
         clock_gettime(CLOCK_REALTIME, &ts);
@@ -2398,6 +2402,7 @@ static void *wp_presenter_thread_main(void *arg) {
             if (target_w > 0 && target_h > 0 &&
                 (sinfo.width != target_w || sinfo.height != target_h)) {
                 (void)optics_gfx_surface_resize(target_surface, target_w, target_h);
+                present_state = (optics_window_present_state){};
             }
 
             bool presented = false;
@@ -2406,6 +2411,7 @@ static void *wp_presenter_thread_main(void *arg) {
             if (r == OPTICS_GFX_ERROR_SURFACE_LOST && target_w > 0 && target_h > 0) {
                 if (optics_gfx_surface_resize(target_surface, target_w, target_h) ==
                     OPTICS_GFX_OK) {
+                    present_state = (optics_window_present_state){};
                     r = optics_gfx_surface_begin_frame(target_surface, nullptr, &frame);
                 }
             }
@@ -2416,8 +2422,15 @@ static void *wp_presenter_thread_main(void *arg) {
                 /* The packet's damage set travels to the pass unchanged
                  * (ADR-0149): the canvas scissors each rectangle, so collapsing
                  * it to a box here — the shape this call site used to have —
-                 * would repaint every widget between two distant bands. */
+                 * would repaint every widget between two distant bands. If an
+                 * intermediate packet was superseded, a previous present failed,
+                 * or the clear colour changed, the persistent surface no longer
+                 * matches the baseline this packet's delta was computed against. */
                 optics_window_frame_damage dmg = optics_window_frame_packet_damage(pkt);
+                if (optics_window_present_needs_full(&present_state, pkt)) {
+                    dmg.full = true;
+                    dmg.count = 0;
+                }
 
                 optics_gfx_canvas_pass_desc pass_desc = {
                     .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
@@ -2457,10 +2470,12 @@ static void *wp_presenter_thread_main(void *arg) {
                     } else if (pr == OPTICS_GFX_ERROR_SURFACE_LOST && target_w > 0 &&
                                target_h > 0) {
                         (void)optics_gfx_surface_resize(target_surface, target_w, target_h);
+                        present_state = (optics_window_present_state){};
                     }
                 }
             }
             if (presented) {
+                optics_window_present_record(&present_state, pkt);
                 if (pkt->pulse_token)
                     atomic_store_explicit(&pl->pulse_committed_token, pkt->pulse_token,
                                           memory_order_release);
@@ -2785,6 +2800,8 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
      * host-side latch an acquire timeout could let the next identical build
      * look clean and permanently skip content that never reached screen. */
     bool surface_needs_paint = true;
+    bool has_presented_clear = false;
+    optics_gfx_color last_presented_clear = {};
     /* No frame pending: block in poll() until something external happens.
      * Seeded false so the first iteration always runs the build. */
     bool quiesced = false;
@@ -2894,7 +2911,8 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
          * Fully quiesced with no wake reason: no build, no GPU, straight back
          * to poll(). A non-input event (theme change, a11y, configure/scale)
          * or a due host deadline runs one build so ui/host see the new state. */
-        if (quiesced && !input_active && !pulse_fired && !woke_on_event && !host_wake_due) {
+        if (quiesced && !input_active && !pulse_fired && !woke_on_event && !host_wake_due &&
+            !pl.animation_frame_requested) {
             optics_window_pace_inputs idle_in = {
                 .now_ns = now,
                 .refresh_ns = pl.refresh_ns,
@@ -3158,7 +3176,9 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
              * canvas content (or a forced repaint) asks for the full extent
              * instead, because its own content is not something ui can localise. */
             optics_window_frame_damage dmg = {};
-            const bool localize = !surface_forced && !has_host_content;
+            const bool clear_changed =
+                !cfg->no_clear && (!has_presented_clear || clear != last_presented_clear);
+            const bool localize = !surface_forced && !has_host_content && !clear_changed;
             if (localize) {
                 dmg = optics_window_frame_ui_damage(ui, pl.scale, (int32_t)info.width,
                                                     (int32_t)info.height, /*force_full=*/false);
@@ -3224,6 +3244,7 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
                 wp_cancel_pulse(&pl);
                 (void)optics_gfx_surface_resize(surface, frame_geometry.buffer_w,
                                                 frame_geometry.buffer_h);
+                has_presented_clear = false;
             } else if (r != OPTICS_GFX_OK) {
                 optics_window__ui_snapshot_release(ui, snapshot);
                 goto fail;
@@ -3233,6 +3254,12 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
                     goto fail;
                 }
                 surface_needs_paint = false;
+                if (!cfg->no_clear) {
+                    last_presented_clear = clear;
+                    has_presented_clear = true;
+                } else {
+                    has_presented_clear = false;
+                }
             }
             optics_window__ui_snapshot_release(ui, snapshot);
 

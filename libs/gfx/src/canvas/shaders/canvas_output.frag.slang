@@ -3,9 +3,7 @@
  */
 
 #include "canvas_color.slang"
-
-[[vk::binding(0, 0)]] Texture2D u_textures[];
-[[vk::binding(2, 0)]] SamplerState u_samplers[];
+#include "optics_gfx_bindless.slang"
 
 #define OPTICS_GFX_OUTPUT_F_DECODE    0x1u
 #define OPTICS_GFX_OUTPUT_F_NO_DITHER 0x2u
@@ -34,10 +32,10 @@ struct FragmentInput {
 [shader("fragment")]
 float4 main(FragmentInput input) : SV_Target
 {
-    uint32_t ih = pc.image_handle   & 0x0FFFFFFFu;
-    uint32_t sh = pc.sampler_handle & 0x0FFFFFFFu;
+    uint32_t ih = pc.image_handle & OPTICS_GFX_BINDLESS_SLOT_MASK;
+    uint32_t sh = pc.sampler_handle & OPTICS_GFX_BINDLESS_SLOT_MASK;
     float2 uv = clamp(input.v_uv, float2(0.0f, 0.0f), float2(1.0f, 1.0f)) * float2(pc.uv_scale_u, pc.uv_scale_v);
-    float4 c = u_textures[NonUniformResourceIndex(ih)].Sample(u_samplers[NonUniformResourceIndex(sh)], uv);
+    float4 c = optics_gfx_bindless_sample(ih, sh, uv);
 
     float a = c.a;
     float3 straight = a > 0.0f ? c.rgb / a : float3(0.0f, 0.0f, 0.0f);

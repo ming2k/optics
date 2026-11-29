@@ -81,12 +81,73 @@ OPTICS_GFX_API optics_gfx_format optics_gfx_format_from_vk(VkFormat vf);
 /*  Bindless descriptor heap (device-owned)                           */
 /* ================================================================== */
 
-/* Single set on slot 0 with descriptor indexing. Slots are stable for
- * the lifetime of the device until released. */
+/* One descriptor set at `set = 0` for every pipeline gfx creates
+ * (`optics_gfx_compute_pipeline_create`, `optics_gfx_graphics_pipeline_create`,
+ * and every internal canvas/effect pipeline). Slots are stable for the
+ * lifetime of the device until released.
+ *
+ * ---- Shader-visible contract (ADR-0182) ----
+ *
+ * A shader addresses this heap with four array bindings. The numbers are
+ * public ABI: a custom `.comp.slang` that hardcodes them is correct, and
+ * `<optics/gfx/shaders/optics_gfx_bindless.slang>` declares them so most
+ * callers never write a number at all.
+ *
+ *     binding 0  set 0   Texture2D      optics_gfx_bindless_sampled[]
+ *     binding 1  set 0   RWTexture2D    optics_gfx_bindless_storage[]
+ *     binding 2  set 0   SamplerState   optics_gfx_bindless_samplers[]
+ *     binding 3  set 0   RWByteAddressBuffer optics_gfx_bindless_storage_buffers[]
+ *
+ * A handle packs its binding in the top 4 bits and its slot in the low 28,
+ * so the array index a shader uses is `handle & OPTICS_GFX_BINDLESS_SLOT_MASK`.
+ * The helpers below decode a handle on the host; they are the host half of
+ * the same contract and are pinned against the Slang declarations by
+ * `tests/gfx/integration/test_bindless_contract.c`.
+ *
+ * The storage-image binding is declared with ONE shader-visible format per
+ * pipeline: `rgba8` for SDR content, `rgba16f` when the pipeline was built
+ * for 16F working space. A dispatch may therefore write only images of the
+ * matching format; mixing them in one pipeline is undefined. This mirrors
+ * the two SPIR-V variants every gfx effect already ships (ADR-0069). */
 
 typedef uint32_t optics_gfx_bindless_handle;
 #define OPTICS_GFX_BINDLESS_INVALID UINT32_C(0xffffffff)
 
+/* Descriptor-set bindings. Values are the shader-visible binding numbers and
+ * are ABI: append only, never renumber. */
+typedef enum optics_gfx_bindless_binding : uint32_t {
+    OPTICS_GFX_BINDLESS_BINDING_SAMPLED_IMAGE = 0,
+    OPTICS_GFX_BINDLESS_BINDING_STORAGE_IMAGE = 1,
+    OPTICS_GFX_BINDLESS_BINDING_SAMPLER = 2,
+    OPTICS_GFX_BINDLESS_BINDING_STORAGE_BUFFER = 3,
+    OPTICS_GFX_BINDLESS_BINDING_COUNT = 4,
+    /* Returned by optics_gfx_bindless_handle_binding for a handle that names
+     * no binding (including OPTICS_GFX_BINDLESS_INVALID). Never a real
+     * binding, and never to be used as an array index. */
+    OPTICS_GFX_BINDLESS_BINDING_NONE = UINT32_C(0xffffffff),
+} optics_gfx_bindless_binding;
+
+/* Handle packing: bits 28..31 binding, bits 0..27 slot. */
+#define OPTICS_GFX_BINDLESS_BINDING_SHIFT 28u
+#define OPTICS_GFX_BINDLESS_SLOT_MASK UINT32_C(0x0fffffff)
+#define OPTICS_GFX_BINDLESS_SLOT_LIMIT (OPTICS_GFX_BINDLESS_SLOT_MASK + 1u)
+
+/* Binding index a handle belongs to. OPTICS_GFX_BINDLESS_INVALID for
+ * OPTICS_GFX_BINDLESS_INVALID or any handle naming a binding >= COUNT. */
+OPTICS_GFX_API optics_gfx_bindless_binding
+optics_gfx_bindless_handle_binding(optics_gfx_bindless_handle h);
+
+/* Array index inside that binding — the value a shader indexes with. */
+OPTICS_GFX_API uint32_t optics_gfx_bindless_handle_slot(optics_gfx_bindless_handle h);
+
+/* Inverse of the two accessors. Returns OPTICS_GFX_BINDLESS_INVALID when
+ * `binding >= OPTICS_GFX_BINDLESS_BINDING_COUNT` or `slot` exceeds
+ * OPTICS_GFX_BINDLESS_SLOT_MASK. */
+OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_bindless_handle
+optics_gfx_bindless_handle_pack(optics_gfx_bindless_binding binding, uint32_t slot);
+
+/* Register a sampled-image view. `layout` is the layout the shader samples
+ * from; gfx does not transition the view, so the caller keeps it valid. */
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result
 optics_gfx_bindless_register_image(optics_gfx_device *d, VkImageView view, VkImageLayout layout,
                                    optics_gfx_bindless_handle *out_handle);
@@ -102,6 +163,44 @@ OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_bindless_regist
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_bindless_register_sampler(
     optics_gfx_device *d, VkSampler sampler, optics_gfx_bindless_handle *out_handle);
 
+/* Register a storage (read-write) buffer. This is the descriptor path for
+ * per-dispatch tables — a body/instance array a shader iterates, the
+ * counterpart of the buffer-device-address path. The buffer must have been
+ * created with OPTICS_GFX_BUFFER_USAGE_STORAGE; `offset` and `range` select
+ * the window the shader sees, and `range == VK_WHOLE_SIZE` extends to the
+ * end of the buffer.
+ *
+ * Destroying or releasing the underlying optics_gfx_buffer while a submission
+ * may still index the handle is a use-after-free; release the handle through
+ * optics_gfx_bindless_release once every batch that referenced it completed. */
+typedef struct optics_gfx_bindless_storage_buffer_desc {
+    optics_gfx_struct_type type; /* OPTICS_GFX_TYPE_BINDLESS_STORAGE_BUFFER_DESC */
+    const void *next;            /* must be nullptr */
+    optics_gfx_buffer *buffer;   /* owned by the caller, borrowed by gfx */
+    VkDeviceSize offset;
+    VkDeviceSize range; /* VK_WHOLE_SIZE = to the end of `buffer` */
+} optics_gfx_bindless_storage_buffer_desc;
+
+#define OPTICS_GFX_BINDLESS_STORAGE_BUFFER_DESC_INIT                                               \
+    {.type = OPTICS_GFX_TYPE_BINDLESS_STORAGE_BUFFER_DESC, .offset = 0, .range = VK_WHOLE_SIZE}
+
+/* Register a storage (read-write) buffer window. See
+ * optics_gfx_bindless_storage_buffer_desc for the ownership and lifetime
+ * rules; binding 3 of the heap is otherwise unreachable from a shader.
+ *
+ * Errors:
+ *   OPTICS_GFX_ERROR_INVALID_ARGUMENT — null device/desc/out, wrong `type`,
+ *     non-null `next`, or a null/empty buffer.
+ *   OPTICS_GFX_ERROR_OUT_OF_RANGE     — `offset` beyond the buffer, or a
+ *     `range` (other than VK_WHOLE_SIZE) that leaves it.
+ *   OPTICS_GFX_ERROR_OUT_OF_MEMORY    — the binding's slot pool is exhausted. */
+OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_bindless_register_storage_buffer(
+    optics_gfx_device *d, const optics_gfx_bindless_storage_buffer_desc *desc,
+    optics_gfx_bindless_handle *out_handle);
+
+/* Return a handle's slot to the heap. A handle that was already released, or
+ * that this device never issued, is refused and logged rather than silently
+ * recycled (ADR-0131). Safe to call with OPTICS_GFX_BINDLESS_INVALID. */
 OPTICS_GFX_API void optics_gfx_bindless_release(optics_gfx_device *d, optics_gfx_bindless_handle h);
 
 OPTICS_GFX_API VkDescriptorSet optics_gfx_device_bindless_set(optics_gfx_device *d);
@@ -502,18 +601,18 @@ optics_gfx_frame_pipeline_barrier(optics_gfx_frame *f,
 /* ================================================================== */
 
 /* This API takes a VkCommandBuffer, so it lives here rather than in core.h: a
- * backend-agnostic caller must never see it. Libraries that own compute work
- * and already depend on <optics/gfx/vulkan.h> — material is the one that does — use it to
- * put their dispatches under the frame's plan, so work nothing samples is
- * pruned instead of recorded. */
+ * backend-agnostic caller must never see it. Callers that own compute work and
+ * already depend on <optics/gfx/vulkan.h> — an application's own image effect is
+ * the case this exists for (ADR-0182) — use it to put their dispatches under the
+ * frame's plan, so work nothing samples is pruned instead of recorded. */
 
 /* Opaque handle to one registered pass. Callers never dereference it; it exists
  * so a pass can name an input as "the output of that pass" without exposing
  * indices or Vulkan handles. */
 typedef struct optics_gfx_deferred_token optics_gfx_deferred_token;
 
-/* Inputs and outputs one registered pass may declare. A material reads a
- * capture plus a blur and writes one slab; two outputs leaves room without
+/* Inputs and outputs one registered pass may declare. A custom effect reads a
+ * capture plus a blur and writes one image; two outputs leaves room without
  * inviting a variadic API. */
 #define OPTICS_GFX_DEFERRED_MAX_INPUTS 8u
 #define OPTICS_GFX_DEFERRED_MAX_OUTPUTS 2u
@@ -529,7 +628,7 @@ typedef struct optics_gfx_deferred_pass_desc {
 
     optics_gfx_deferred_record_fn record;
     /* Copied into the frame's plan arena by gfx before registration returns, so
-     * this may point at the caller's stack. gfx owns the copy; a material never
+     * this may point at the caller's stack. gfx owns the copy; a pass never
      * sees the arena, which is what keeps `optics_gfx_frame` opaque. */
     const void *params;
     size_t params_size;

@@ -1,10 +1,10 @@
 ---
 id: ADR-0140
 title: "Prism slab convergence: migrating Frosted, Acrylic, and Mica to footprint-quantized slabs and eliminating material memory asymmetry"
-status: accepted
+status: superseded
 date: 2026-11-02
 scope: libs/material, architecture
-superseded_by: null
+superseded_by: ADR-0174
 negative_knowledge: true
 ---
 

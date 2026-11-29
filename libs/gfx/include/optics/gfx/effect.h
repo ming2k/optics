@@ -1,17 +1,33 @@
 /*
- * gfx/effect.h — image-domain effects (blur, shadow, tone-map). *
+ * gfx/effect.h — image-domain effects: separable Gaussian blur, reusable
+ * Dual-Kawase backdrop blur, and drop shadow.
+ *
  * Effects read optics_gfx_image inputs, write a optics_gfx_image output, and
  * are recordable into any VkCommandBuffer. Inside a frame, pull
  * the cmd buffer from optics_gfx_frame_vk_command_buffer(); outside a
- * frame, the caller supplies a one-shot command buffer.
+ * frame, use optics_gfx_oneshot_begin / optics_gfx_oneshot_submit_and_end.
  *
- * Intended consumers: material (the material library) and end-user
- * showcases/effects. This header is the seam where gfx (rendering
- * mechanism) meets named materials (ADR-0063): gfx owns the effect
- * runtime, material owns material identity. It is public by design —
- * applications may compose custom image-domain effects — but there is
- * no stable-API commitment beyond the stack's own deprecation policy
- * (docs/reference/api.md).
+ * Scope (ADR-0174, ADR-0182)
+ *   This header is the *operator* layer: mechanism only, no look. It ships
+ *   the operators that are generic across every consumer — blur and shadow.
+ *   It does not ship surface looks. A caller that wants a specific optical
+ *   surface (glass, frost, a tinted lens) writes its own compute shader
+ *   against the published seams and registers it with
+ *   optics_gfx_frame_register_pass: the bindless contract in
+ *   <optics/gfx/vulkan.h>, the shared analytic fields in
+ *   <optics/gfx/shaders/optics_gfx_sdf.slang>, and the push-constant budget
+ *   documented below. See `docs/how-to/write-a-custom-effect.md`.
+ *
+ *   The distinction is mechanical, not stylistic: an operator is reusable
+ *   without knowing the product, a look is the product's identity. Named
+ *   commercial OS surfaces are permanently out of scope (ADR-0174).
+ *
+ * Push-constant budget
+ *   Every gfx pipeline may declare up to `OPTICS_GFX_PUSH_CONSTANT_BYTES`
+ *   bytes; device creation rejects a host that cannot provide it, so a
+ *   shader built against that figure is portable across every device gfx
+ *   accepts. Custom effect passes share that budget with whatever the
+ *   pipeline needs for handles and window state.
  *
  * Output ownership and lifetime
  *   The effect owns the output image. It is leased exclusively from a
@@ -28,7 +44,8 @@
  *   Effects are not thread-safe per device. Serialize calls per
  *   device, as you would for any other recording API.
  *
- * See ADR-0008 for the design rationale.
+ * See ADR-0008 for the effect-module rationale and ADR-0182 for the
+ * extension seam a custom effect uses.
  */
 
 #ifndef OPTICS_GFX_EFFECT_H

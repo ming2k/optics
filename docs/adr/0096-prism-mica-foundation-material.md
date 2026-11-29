@@ -1,10 +1,10 @@
 ---
 id: ADR-0096
 title: "Prism Mica foundation material — screen-anchored wallpaper composite"
-status: accepted
+status: superseded
 date: 2026-09-15
 scope: New material component in libs/material (<optics/material/mica.h>), compute shaders (src/shaders/mica.comp), and filter implementation (src/mica.c)
-superseded_by: null
+superseded_by: ADR-0174
 negative_knowledge: true
 ---
 

@@ -1,10 +1,10 @@
 ---
 id: ADR-0065
 title: "Per-group material overrides and backdrop statistics"
-status: accepted
+status: superseded
 date: 2026-08-12
 scope: unrecorded
-superseded_by: null
+superseded_by: ADR-0174
 negative_knowledge: true
 ---
 

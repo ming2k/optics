@@ -1,5 +1,5 @@
 /*
- * gfx_test.h — Vulkan device fixtures shared by gfx, material and scene tests.
+ * gfx_test.h — Vulkan device fixtures shared by every test that needs a device.
  *
  * This header carries *fixtures only*, no assertions. Every test binary uses
  * the one assertion harness from <optics_test.h>; a device fixture is not a

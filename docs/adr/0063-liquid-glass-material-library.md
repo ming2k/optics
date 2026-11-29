@@ -1,10 +1,10 @@
 ---
 id: ADR-0063
 title: "Liquid glass moves to the prism material library"
-status: accepted
+status: superseded
 date: 2026-08-11
 scope: unrecorded
-superseded_by: null
+superseded_by: ADR-0174
 negative_knowledge: true
 ---
 

@@ -22,7 +22,7 @@ All engineering standards reside flatly in `docs/dev/standards/`:
 | **[`workflow.md`](workflow.md)** | **Engineering Workflow & PR Gates**: Review gates, Meson test lanes, code-to-doc synchronization, and pre-release hygiene. |
 | **[`postmortems.md`](postmortems.md)** | **Blameless Incident Postmortems**: Root-cause analysis, timeline reconstruction, detection gap mitigation, and defense-in-depth principles. |
 
-For hands-on testing execution and QA runbooks, see [`docs/dev/testing.md`](../testing.md) and [`docs/dev/manual-testing.md`](../manual-testing.md).
+For hands-on testing execution and QA runbooks, see [`docs/dev/testing.md`](../testing.md); building and running the binaries by hand is covered by [`docs/dev/build-and-run.md`](../build-and-run.md).
 
 ---
 

@@ -14,26 +14,32 @@ executable('canvas_window',
   install      : false,
 )
 
-executable('headless_canvas',
-  'headless_canvas.c',
-  dependencies : [gfx_dep],
-  install      : false,
-)
-
-# Compute shader starter (Slang -> SPIR-V)
+# The extension seam: a caller-owned image-domain effect registered as a
+# deferred pass, built on the published bindless contract (ADR-0182).
 gs_slangc = find_program('slangc', required : true)
 gs_slang_flags = ['-target', 'spirv', '-profile', 'spirv_1_6', '-Wno-41012']
 gs_embed_args = ['--embed-dir=' + meson.current_build_dir()]
-
-fill_spv = custom_target('gs_fill.comp.spv',
-  input   : 'shaders/fill.slang',
-  output  : 'fill.comp.spv',
-  command : [gs_slangc, gs_slang_flags, '-entry', 'main', '-stage', 'compute', '@INPUT@', '-o', '@OUTPUT@'],
+# The engine headers are installed for out-of-tree shader consumers too; an
+# in-tree example includes them the same way an outside project does.
+gs_shader_inc = [
+  '-I' + meson.project_source_root() / 'libs/gfx/include',
+  '-I' + meson.project_source_root() / 'libs/gfx/include/optics/gfx/shaders',
+]
+gs_bindless_slang = files(
+  meson.project_source_root() / 'libs/gfx/include/optics/gfx/shaders/optics_gfx_bindless.slang',
 )
 
-executable('compute_pass',
-  ['compute_pass.c', fill_spv],
+custom_effect_spv = custom_target('gs_custom_effect.comp.spv',
+  input        : 'shaders/custom_effect.comp.slang',
+  depend_files : gs_bindless_slang,
+  output       : 'custom_effect.comp.spv',
+  command      : [gs_slangc, gs_slang_flags, gs_shader_inc, '-entry', 'main', '-stage', 'compute',
+                  '@INPUT@', '-o', '@OUTPUT@'],
+)
+
+executable('custom_effect',
+  ['custom_effect.c', custom_effect_spv],
   c_args       : gs_embed_args,
-  dependencies : [gfx_dep, vulkan_dep],
+  dependencies : [gfx_dep, vulkan_dep, m_dep],
   install      : false,
 )

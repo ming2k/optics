@@ -1,10 +1,10 @@
 ---
 id: ADR-0048
 title: "Textured surface materials and core images"
-status: accepted
+status: superseded
 date: 2026-08-02
 scope: unrecorded
-superseded_by: null
+superseded_by: ADR-0174
 negative_knowledge: true
 ---
 

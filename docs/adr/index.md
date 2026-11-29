@@ -87,11 +87,11 @@ them; the current names are:
 | 0043 | [Iris project foundations — L3 application toolkit](0043-iris-foundations.md) | Accepted |
 | 0044 | [Iris backend compile-time selection](0044-iris-backend-selection.md) | Accepted |
 | 0045 | [Iris host resource lifecycle callbacks](0045-iris-host-resource-lifecycle.md) | Accepted |
-| 0046 | [Liquid glass as a convex-lens material](0046-liquid-glass-convex-lens-model.md) | Accepted |
+| 0046 | [Liquid glass as a convex-lens material](0046-liquid-glass-convex-lens-model.md) | Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md) |
 | 0047 | [Caller-owned policy boundary for flux effects](0047-caller-owned-policy-boundary-for-flux-effects.md) | Superseded by ADR-0063 |
-| 0048 | [Textured surface materials and core images](0048-textured-surface-materials-and-core-images.md) | Accepted |
+| 0048 | [Textured surface materials and core images](0048-textured-surface-materials-and-core-images.md) | Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md) |
 | 0049 | [Strict DRM identity for Vulkan device selection](0049-strict-drm-vulkan-device-selection.md) | Accepted |
-| 0050 | [Single-body liquid-glass focus field](0050-single-body-liquid-glass-focus-field.md) | Accepted |
+| 0050 | [Single-body liquid-glass focus field](0050-single-body-liquid-glass-focus-field.md) | Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md) |
 | 0051 | [Independent rounded image clip for composed previews](0051-independent-rounded-image-clip.md) | Accepted |
 | 0052 | [flux platform abstraction layer + Linux-only dma-buf gate](0052-flux-platform-layer-and-dmabuf-gate.md) | Accepted |
 | 0053 | [Shader embedding — C23 #embed with generated-header fallback](0053-shader-embed-fallback.md) | Superseded by ADR-0173 |
@@ -104,9 +104,9 @@ them; the current names are:
 | 0060 | [Lens single-tree placement and z bands — place/band supersedes parallel overlay roots](0060-lens-single-tree-placement-and-z-bands.md) | Accepted |
 | 0061 | [Lens style cascade and the mechanism / neutral-default / flavor rule](0061-lens-style-cascade-mechanism-neutral-flavor.md) | Accepted |
 | 0062 | [Bidirectional accessibility — a11y action invocation and text-changed events](0062-lens-bidirectional-a11y-action-and-text-changed.md) | Accepted |
-| 0063 | [Liquid glass moves to the prism material library](0063-liquid-glass-material-library.md) | Accepted |
+| 0063 | [Liquid glass moves to the prism material library](0063-liquid-glass-material-library.md) | Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md) |
 | 0064 | [Host-controlled caret and selection for lens_textfield](0064-lens-textfield-host-caret-selection.md) | Accepted |
-| 0065 | [Per-group material overrides and backdrop statistics](0065-per-group-overrides-and-backdrop-stats.md) | Accepted |
+| 0065 | [Per-group material overrides and backdrop statistics](0065-per-group-overrides-and-backdrop-stats.md) | Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md) |
 | 0066 | [Keyboard cursor, icons, and host-owned selection for lens_table](0066-lens-table-keyboard-icons-host-selection.md) | Accepted |
 | 0067 | [Wayland text-input depth — key repeat, compose, per-widget IME sessions](0067-wayland-text-input-depth.md) | Accepted |
 | 0068 | [Frame-scoped, node-stamped opacity for lens](0068-lens-frame-scoped-node-stamped-opacity.md) | Accepted |
@@ -117,11 +117,11 @@ them; the current names are:
 | 0073 | [Widget-kind extension range and the user-widget contract](0073-lens-user-widget-kind-range.md) | Accepted |
 | 0074 | [Effect intake path — new visual operators and where choreography never enters](0074-effect-intake-path.md) | Accepted |
 | 0075 | [System accessibility preferences — lens executes, iris observes, the OS owns](0075-system-accessibility-preferences.md) | Accepted |
-| 0076 | [Per-shape paint runs for runtime SVG icons](0076-lens-icon-paint-runs.md) | Accepted |
+| 0076 | [Per-shape paint runs for runtime SVG icons](0076-lens-icon-paint-runs.md) | Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md) |
 | 0077 | [The `anim` motion vocabulary library — provable math, host-owned clocks](0077-anim-motion-vocabulary-library.md) | Superseded by [0177](0177-absorb-motion-into-ui.md) |
 | 0078 | [Ghost replay — the render surface for leave animations](0078-lens-ghost-replay-leave-surface.md) | Accepted |
-| 0079 | [Layered backdrop material — frost beneath glass in one dispatch](0079-layered-backdrop-material.md) | Accepted (glass-over-glass scope superseded by [0080](0080-explicit-offscreen-composition-graph.md)) |
-| 0080 | [Explicit offscreen composition graph above flux](0080-explicit-offscreen-composition-graph.md) | Accepted |
+| 0079 | [Layered backdrop material — frost beneath glass in one dispatch](0079-layered-backdrop-material.md) | Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md) |
+| 0080 | [Explicit offscreen composition graph above flux](0080-explicit-offscreen-composition-graph.md) | Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md) |
 | 0081 | [Lens unified fluent flex containers and component orthogonality](0081-lens-unified-fluent-flex-containers-and-component-orthogonality.md) | Accepted |
 | 0082 | [Lens minimal orthogonal components and single descriptor API](0082-lens-minimal-orthogonal-components-and-single-descriptor-api.md) | Accepted |
 | 0083 | [Flux orthogonal shape-paint model and full C23 baseline](0083-flux-orthogonal-shape-paint-model-and-c23-baseline.md) | Accepted |
@@ -138,13 +138,13 @@ them; the current names are:
 | 0093 | [C state contracts and Rust execution sessions](0093-c-state-contracts-and-rust-sessions.md) | Accepted |
 | 0094 | [Lens scene snapshots and explicit invalidation](0094-lens-scene-snapshots-and-invalidation.md) | Accepted |
 | 0095 | [Flux public contract convergence](0095-flux-public-contract-convergence.md) | Accepted (supersedes ADR-0087; refines ADR-0091, ADR-0093) |
-| 0096 | [Prism Mica foundation material — screen-anchored wallpaper composite](0096-prism-mica-foundation-material.md) | Accepted |
+| 0096 | [Prism Mica foundation material — screen-anchored wallpaper composite](0096-prism-mica-foundation-material.md) | Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md) |
 | 0097 | [Canonical example taxonomy, legacy pruning, and lifecycle governance](0097-canonical-example-taxonomy-and-governance.md) | Accepted |
 | 0098 | [Developer tooling taxonomy, architecture guardrails, and unified verification](0098-developer-tooling-and-architecture-guardrails.md) | Superseded by [ADR-0126](0126-developer-tooling-domain-modularization-and-unified-optics-cli.md) |
 | 0099 | [Desktop platform integration — extended function keys, focus activation, and MIME clipboard interop](0099-desktop-integration-fkeys-activation-and-clipboard.md) | Accepted |
-| 0100 | [Liquid Glass dual-rim TIR and screen-space environmental optics](0100-liquid-glass-dual-rim-and-screen-space-environmental-optics.md) | Accepted |
-| 0101 | [Physical Sampling Governor and Bounded Material Dispatch](0101-physical-sampling-governor-and-bounded-material-dispatch.md) | Accepted |
-| 0102 | [Decoupled Dielectric Optics, Contact Ambient Occlusion, and Uncompromised Material Contrast](0102-uncompromised-dielectric-optics-and-contact-ao.md) | Accepted |
+| 0100 | [Liquid Glass dual-rim TIR and screen-space environmental optics](0100-liquid-glass-dual-rim-and-screen-space-environmental-optics.md) | Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md) |
+| 0101 | [Physical Sampling Governor and Bounded Material Dispatch](0101-physical-sampling-governor-and-bounded-material-dispatch.md) | Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md) |
+| 0102 | [Decoupled Dielectric Optics, Contact Ambient Occlusion, and Uncompromised Material Contrast](0102-uncompromised-dielectric-optics-and-contact-ao.md) | Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md) |
 | 0103 | [Platform-Agnostic Accessibility Bridge, Asynchronous Transport, and Lazy Screen-Reader Activation](0103-platform-agnostic-accessibility-bridge-and-lazy-activation.md) | Accepted |
 | 0104 | [Lens unified orthogonal 2D grid and 1D flex layout subsystem](0104-lens-unified-orthogonal-2d-grid-and-1d-flex-layout.md) | Accepted |
 | 0105 | [Lens flow wrap and stack in-tree layout subsystems and semantic surface tokens](0105-lens-flow-wrap-and-stack-layout-and-surface-tokens.md) | Accepted |
@@ -153,7 +153,7 @@ them; the current names are:
 | 0108 | [Motion Sub-stepping Integration and Render Target Bucket Allocation for Realtime Animation Safety](0108-motion-substepping-and-render-target-bucket-allocation.md) | Accepted |
 | 0109 | [Premultiplied Command Opacity Modulation, Scissor-Bounded Vulkan Layer Passes, and GPU Glyph Run Batching](0109-premultiplied-command-opacity-scissor-bounded-layers-and-glyph-run-batching.md) | Accepted |
 | 0110 | [Frame-Slot Abandonment Without Ring Advance and Region-Clamped Backdrop Sampling](0110-frame-slot-abandonment-without-ring-advance.md) | Accepted |
-| 0111 | [Lens Runtime SVG Mixed Paint Runs and Orthogonal Icon Sizing](0111-lens-runtime-svg-mixed-paint-runs-and-orthogonal-icon-sizing.md) | Accepted |
+| 0111 | [Lens Runtime SVG Mixed Paint Runs and Orthogonal Icon Sizing](0111-lens-runtime-svg-mixed-paint-runs-and-orthogonal-icon-sizing.md) | Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md) |
 | 0112 | [Device-Resolution Icon Coverage Masks and Explicit Supersampling for the Software Rasteriser](0112-device-resolution-icon-coverage-masks.md) | Superseded as the default by [ADR-0116](0116-coverage-contract-canvas-rasterization.md); technique deposited as an explicit opt-in by [ADR-0118](0118-coverage-strategy-placement-distance-fields-and-curve-kernel.md) |
 | 0113 | [Convex fast-path tessellation and winding-robust convexity test](0113-convex-fast-path-tessellation.md) | Superseded by [ADR-0115](0115-analytic-curve-kernel-single-geometry-authority.md) |
 | 0114 | [Incremental non-convex candidate list for ear clipping](0114-ear-clip-candidate-list.md) | Superseded by [ADR-0115](0115-analytic-curve-kernel-single-geometry-authority.md) |
@@ -176,15 +176,15 @@ them; the current names are:
 | 0131 | [Bindless slots carry an occupancy bitmap — a double release is an error, not a silent alias](0131-bindless-slot-occupancy-bitmap.md) | Accepted |
 | 0132 | [Debug names are ledger-derived per-instance handles, not stack-buffer snprintf](0132-ledger-derived-debug-names.md) | Accepted |
 | 0133 | [Pass labels ride the frame pass seam; the CPU backend is a no-op, not a special case](0133-pass-labels-on-the-frame-pass-seam.md) | Accepted |
-| 0134 | [Material and scene ownership is attributed to its own library, not to flux](0134-material-and-scene-attribution.md) | Accepted |
+| 0134 | [Material and scene ownership is attributed to its own library, not to flux](0134-material-and-scene-attribution.md) | Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md) |
 | 0135 | [Host allocation is attributed — flux_device_alloc carries owner and kind, and the contract is finally tested](0135-host-allocation-attribution-and-contract.md) | Accepted (breaks the allocator ABI intentionally) |
 | 0136 | [Device-less by design — the process icon registry and its parser, with a closed marker vocabulary](0136-device-less-by-design.md) | Accepted |
-| 0137 | [Caller-declared content revisions for prism backdrop-layer output caching](0137-caller-declared-backdrop-layer-revisions.md) | Accepted |
+| 0137 | [Caller-declared content revisions for prism backdrop-layer output caching](0137-caller-declared-backdrop-layer-revisions.md) | Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md) |
 | 0138 | [Unified Tracy profiler telemetry and zero-overhead C23 instrumentation facade](0138-unified-tracy-profiler-telemetry-and-c23-facade.md) | Accepted |
-| 0139 | [Footprint-sized material slabs, batched body dispatch, and the prism_material_output contract](0139-footprint-sized-material-slabs-and-batched-dispatch.md) | Accepted |
-| 0140 | [Prism slab convergence — migrating Frosted, Acrylic, and Mica to footprint-quantized slabs](0140-prism-slab-convergence-frosted-acrylic-mica.md) | Accepted |
-| 0141 | [Material compute pipeline pre-warming, cold-start hitch elimination, and headless performance governance](0141-material-compute-pipeline-prewarming-and-headless-performance-governance.md) | Accepted |
-| 0142 | [Prism-rs safe descriptor modernization, material warmup options, and caller-declared revision caching](0142-prism-rs-descriptor-modernization-warmup-revision.md) | Accepted |
+| 0139 | [Footprint-sized material slabs, batched body dispatch, and the prism_material_output contract](0139-footprint-sized-material-slabs-and-batched-dispatch.md) | Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md) |
+| 0140 | [Prism slab convergence — migrating Frosted, Acrylic, and Mica to footprint-quantized slabs](0140-prism-slab-convergence-frosted-acrylic-mica.md) | Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md) |
+| 0141 | [Material compute pipeline pre-warming, cold-start hitch elimination, and headless performance governance](0141-material-compute-pipeline-prewarming-and-headless-performance-governance.md) | Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md) |
+| 0142 | [Prism-rs safe descriptor modernization, material warmup options, and caller-declared revision caching](0142-prism-rs-descriptor-modernization-warmup-revision.md) | Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md) |
 | 0143 | [Regional frame damage as a rect list, and paint-bounds localization](0143-regional-damage-rect-lists-and-paint-bounds-localization.md) | Accepted |
 | 0144 | [Never partial-paint a swapchain — damage-rect passes and departed subtrees](0144-partial-paint-requires-complete-image.md) | Accepted (swapchain clause superseded by [0149](0149-damage-scoped-windowed-frames.md)) |
 | 0145 | [Wayland listener slots are a pinned, mechanically verified contract](0145-wayland-listener-slot-contract.md) | Accepted |
@@ -192,7 +192,7 @@ them; the current names are:
 | 0147 | [Deferred effect passes — register, require, flush, prune](0147-deferred-effect-passes.md) | Accepted |
 | 0148 | [A distance field owns its derivative — analytic normals, pow-free fields, one evaluation](0148-sdf-derivative-co-location-analytic-normals.md) | Accepted |
 | 0149 | [Damage-scoped frames on a windowed surface — content image and write-epoch history](0149-damage-scoped-windowed-frames.md) | Accepted |
-| 0150 | [SVG is a document compiler, not a rendering feature — one library owns the format, every consumer links it](0150-svg-vector-document-compiler.md) | Accepted |
+| 0150 | [SVG is a document compiler, not a rendering feature — one library owns the format, every consumer links it](0150-svg-vector-document-compiler.md) | Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md) |
 | 0151 | [A caret blink is a phase, not a level — lens owns the clock, the host forwards the edge](0151-caret-blink-is-a-phase-not-a-level.md) | Accepted |
 | 0152 | [An ease must terminate — settled values snap, and a poll cap bounds only what can wake it](0152-an-ease-must-terminate.md) | Accepted |
 | 0153 | [A binding must carry the library's diagnostic, not just its result code](0153-a-binding-carries-the-library-diagnostic.md) | Accepted |
@@ -203,7 +203,7 @@ them; the current names are:
 | 0158 | [Transit is a header-only vocabulary — zero shared object, pure inline math, and FFI elimination](0158-transit-header-only-and-zero-so-motion-vocabulary.md) | Superseded by [0177](0177-absorb-motion-into-ui.md) |
 | 0159 | [Unified Cargo Workspace and Optics Facade Bindings](0159-unified-cargo-workspace-and-optics-facade-bindings.md) | Accepted |
 | 0160 | [Unified Optics C Facade and Umbrella Distribution](0160-unified-optics-c-facade-and-umbrella-distribution.md) | Accepted |
-| 0161 | [Reticle Vector Compiler and Vista Subsystem Boundary](0161-reticle-vector-compiler-and-vista-boundary.md) | Accepted |
+| 0161 | [Reticle Vector Compiler and Vista Subsystem Boundary](0161-reticle-vector-compiler-and-vista-boundary.md) | Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md) |
 | 0162 | [Layered Test Architecture: One Harness, Three Layers, Public-API E2E](0162-layered-test-architecture-one-harness-three-layers-public-api-e2e.md) | Accepted |
 | 0163 | [Repository-Root Cargo Workspace and a Honest Git-Dependency Boundary](0163-repository-root-cargo-workspace.md) | Accepted |
 | 0164 | [Umbrella Feature Detection Uses Distribution Flags, Not Host Header Probing](0164-umbrella-feature-detection-flags.md) | Accepted |
@@ -224,3 +224,6 @@ them; the current names are:
 | 0179 | [Multi-Page Glyph Atlas Coherence, Five-Tier CSS Font Weights, and Safe Rust Recording APIs](0179-multi-page-atlas-coherence-and-five-tier-font-weights.md) | Accepted |
 | 0180 | [Compositional UI Expressiveness — Per-Edge Insets, Selective Borders, Ellipsis Overflow, and Analytic Drop Shadows](0180-ui-compositional-expressiveness-insets-edges-ellipsis-shadow.md) | Accepted |
 | 0181 | [First-Class Compositional DisplayList Viewports (`optics_ui_viewport`) — Unified Scene Graph Over Chrome and Custom Surfaces](0181-first-class-compositional-display-list-viewports.md) | Accepted |
+| 0182 | [Publish the bindless descriptor contract and the custom-effect seam](0182-published-bindless-contract-and-custom-effect-seam.md) | Accepted |
+| 0183 | [Retired capability claims — superseded ADRs, a purity gate with teeth, and no stale example inventory](0183-retired-capability-claims.md) | Accepted |
+| 0184 | [Presenter-side surface continuity and theme-background damage integrity](0184-presenter-surface-continuity-and-background-damage.md) | Accepted |

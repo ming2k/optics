@@ -326,6 +326,7 @@ typedef enum optics_gfx_struct_type : uint32_t {
     OPTICS_GFX_TYPE_DEFERRED_PASS_DESC = 52,
     OPTICS_GFX_TYPE_DISPLAY_LIST_SERIALIZE_OPTS = 53,
     OPTICS_GFX_TYPE_DISPLAY_LIST_DESERIALIZE_OPTS = 54,
+    OPTICS_GFX_TYPE_BINDLESS_STORAGE_BUFFER_DESC = 55,
     /* Append only. Never repurpose. */
 } optics_gfx_struct_type;
 
@@ -797,8 +798,8 @@ typedef struct optics_gfx_device_alloc_opts {
     optics_gfx_struct_type type; /* OPTICS_GFX_TYPE_DEVICE_ALLOC_OPTS */
     const void *next;
     size_t bytes;
-    const char *owner;      /* subsystem: "material", "text/core", … */
-    const char *kind;       /* resource: "filter_mica", "atlas", "store", … */
+    const char *owner;      /* subsystem: "gfx/effect", "text/core", … */
+    const char *kind;       /* resource: "vk_image", "atlas", "store", … */
     optics_gfx_scope scope; /* DEVICE for device-bound, CONTEXT for context-bound */
 } optics_gfx_device_alloc_opts;
 
@@ -1426,6 +1427,16 @@ OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_surface_begin_f
  * this. */
 #define OPTICS_GFX_MAX_FRAMES_IN_FLIGHT 3
 
+/* Push-constant bytes every pipeline gfx creates may declare, and therefore
+ * the figure a custom effect shader may rely on. `optics_gfx_device_create`
+ * rejects any host that reports `maxPushConstantsSize` below this, so a
+ * shader sized to it is portable across every device gfx accepts (ADR-0182).
+ *
+ * Vulkan's guaranteed minimum is 128 bytes; gfx requires 160 because the
+ * canvas image draw carries two rectangles plus handles. Every driver in
+ * practice reports >= 256. */
+#define OPTICS_GFX_PUSH_CONSTANT_BYTES 160u
+
 /* Frame lifecycle state. Frames follow a strict single-use machine:
  * INVALID -> RECORDING (begin_frame) -> SUBMITTED -> PRESENTED. */
 typedef enum optics_gfx_frame_state : uint32_t {
@@ -1505,7 +1516,7 @@ OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_frame_alloc_tra
  * lazily: the work exists on paper the moment the call returns, but its
  * command buffer is only built and submitted when something asks for the
  * pixels. This call is that ask, for consumers that record into the frame's
- * command buffer directly (a material filter, a compute pass) rather than
+ * command buffer directly (a custom effect pass, a compute pass) rather than
  * being a deferred pass themselves.
  *
  * Must be called at a pass boundary — no canvas pass active — because

@@ -81,7 +81,8 @@ light.
 Drop shadow from a shape mask (ADR-0074): the input's alpha channel is the
 shape coverage; the output is a premultiplied tinted shadow (`rgb = tint * a`)
 of the same extent. Geometry-neutral — building the mask is the caller's job
-(the canvas already draws rounded rects; material owns its own SDF path).
+(the canvas already draws rounded rects; a caller's own effect supplies its own
+SDF path).
 
 ```c
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_effect_shadow(
@@ -180,15 +181,16 @@ filter for one surface/frame stream, retain it across frames, and apply it only
 at a frame pass boundary:
 
 ```c
-optics_gfx_blur_filter *filter = NULL;
+optics_gfx_blur_filter *filter = nullptr;
 optics_gfx_blur_filter_create(device, &filter);
 
 optics_gfx_effect_blur_desc blur = OPTICS_GFX_EFFECT_BLUR_DESC_INIT;
 blur.input = captured_scene;
 blur.sigma = 5.0f;
 
-optics_gfx_image *output = NULL; /* borrowed; do not release */
-optics_gfx_blur_filter_apply(filter, frame, &blur, &output);
+optics_gfx_image *output = nullptr; /* borrowed; do not release */
+optics_gfx_blur_filter_apply(filter, &(optics_gfx_blur_filter_apply_opts){
+                                         .frame = frame, .desc = &blur, .out = &output});
 ```
 
 The filter selects storage by `optics_gfx_frame_index(frame)`. Since
@@ -201,10 +203,30 @@ released. Positive `sigma` values control bounded sample offsets; they never
 increase the four-dispatch sample count. Sigma 0 records a copy. Release the
 filter only after GPU work that references it has completed.
 
+### Borrowing the slot again: `optics_gfx_blur_filter_current`
+
+Two consumers that want the *same* blurred backdrop in one frame should not each
+register a pyramid. `optics_gfx_blur_filter_current(filter, &opts)` returns the
+slot's output without registering anything, and it is strict about when that is
+meaningful:
+
+| Situation | Result |
+|---|---|
+| No `apply` yet for this slot | `OPTICS_GFX_ERROR_INVALID_STATE` |
+| `apply` ran but the deferred pass has not executed | `OPTICS_GFX_ERROR_INVALID_STATE` — handing the image back would let the caller sample last frame's pixels |
+| Inside a canvas pass | `OPTICS_GFX_ERROR_INVALID_STATE` — the query needs a pass boundary |
+| After `optics_gfx_frame_materialize_image` | `OPTICS_GFX_OK`, the same image `apply` returned, no second pass registered |
+
+Asking twice in one frame is idempotent. Pinned by
+`tests/gfx/integration/test_blur_filter_current.c`.
+
 Branded OS surface shaders (Liquid Glass, Frosted Glass, Acrylic, Mica) do not
-live in Optics ([ADR-0174](../adr/0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md));
-`gfx` exposes the orthogonal compute, SDF, blur, backdrop, and shadow
-mechanisms so callers can compose custom effects outside the core stack.
+live in Optics ([ADR-0174](../adr/0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md)).
+`gfx` ships *operators* — blur, backdrop blur, shadow — and publishes the
+mechanism a caller's own look is built on: the bindless descriptor contract, the
+frame pass plan, the shared analytic SDF, and the push-constant budget
+([ADR-0182](../adr/0182-published-bindless-contract-and-custom-effect-seam.md)).
+See [Write a Custom Image Effect](../how-to/write-a-custom-effect.md).
 
 ## Deferred execution
 

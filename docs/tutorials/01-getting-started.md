@@ -63,18 +63,18 @@ output is stored in `build/meson-logs/testlog.txt`; pass `-v` to
 ./build/examples/getting_started/hello_app
 ```
 
-A window opens with a button, a click counter, and a dark/light theme toggle.
-This is the smallest complete application: `optics_app` runs an `optics_ui`
-frame loop inside a native `optics_window`. Press `Esc` or close the window to
-exit.
+A window opens following your system theme with a greeting, a click counter, and
+a button. This is the smallest complete application: `optics_app` runs an
+`optics_ui` frame loop inside a native `optics_window`. Press `Esc` or close the
+window to exit.
 
-If the binary was not built, confirm that the UI stack is enabled (`text` and
-`svg` are both `true`) and that the Wayland and Vulkan development packages are
-installed, then reconfigure the build. If no display is available, run the
-headless compute example instead:
+If the binary was not built, confirm that the UI stack is enabled (`text` is
+`true`) and that the Wayland and Vulkan development packages are installed, then
+reconfigure the build. If no display is available, run the headless example
+instead:
 
 ```bash
-./build/examples/getting_started/compute_pass
+./build/examples/getting_started/custom_effect /tmp/custom_effect.ppm
 ```
 
 ## Step 5 — Explore 2D and UI

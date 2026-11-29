@@ -71,16 +71,20 @@ Useful feature options are defined in `meson_options.txt`:
 | Option | Default | Effect |
 |--------|---------|--------|
 | `text` | `true` | Build the `text` (`liboptics_text`) shaping library. |
-| `motion` | `true` | Install the header-only `<optics/motion.h>` motion vocabulary. |
 | `examples` | `false` | Build all available C examples. |
 | `tests` | `false` | Build C tests and benchmarks. |
 | `fuzz` | `false` | Build fuzz harnesses (libFuzzer when available). |
+| `observe_attribution` | `false` | Compile object-name and creation-site attribution into the observation ledger. |
+| `tracy` | `false` | Compile Tracy profiler instrumentation into the libraries. |
 
 `gfx` itself has no module switches: every `liboptics_gfx` carries the canvas,
 compute and effect modules, so its ABI is identified by its version alone. The
 options above only select which sibling libraries are built. The `ui`/`app`
-stack is built only when `text` is enabled. A `gfx`+`window`-only build is
-`-Dtext=false -Dmotion=false`.
+stack is built only when `text` is enabled, so a `gfx`+`window`-only build is
+`-Dtext=false`.
+
+The header-only motion vocabulary is `<optics/ui/motion.h>`, part of `ui`; it has
+no build option of its own (ADR-0177).
 
 After changing options or installing a missing dependency, reconfigure:
 
@@ -99,13 +103,14 @@ Run representative binaries from their module directories:
 
 ```bash
 ./build/examples/showcase/widget_gallery
-./build/examples/getting_started/headless_canvas /tmp/out.ppm
+./build/examples/getting_started/custom_effect /tmp/out.ppm
 ```
 
-The interactive examples need a Wayland session; the headless starters need no
+The interactive examples need a Wayland session; the headless starter needs no
 display. Most `gfx` integration tests can use either a physical Vulkan device or
 Lavapipe. For a complete catalog of visual effect demos and UI examples,
-see [Interactive examples showcase](../how-to/run-and-explore-examples.md).
+see [Interactive examples showcase](../how-to/run-and-explore-examples.md); for
+per-binary run instructions see [Build and Run](build-and-run.md).
 
 ## Build Directory Conventions & Hygiene
 

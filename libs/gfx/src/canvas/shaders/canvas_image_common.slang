@@ -7,9 +7,7 @@
 #define CANVAS_IMAGE_COMMON_SLANG
 
 #include "canvas_color.slang"
-
-[[vk::binding(0, 0)]] Texture2D u_textures[];
-[[vk::binding(2, 0)]] SamplerState u_samplers[];
+#include "optics_gfx_bindless.slang"
 
 struct ColorParams {
     float4   primaries[3];
@@ -25,11 +23,15 @@ float3 optics_gfx_canvas_sample_lut3d(uint32_t ih, uint32_t sh, float n, float3 
     float b1 = min(b0 + 1.0f, n - 1.0f);
     float2 uv0 = float2((b0 * n + c.r + 0.5f) / (n * n), (c.g + 0.5f) / n);
     float2 uv1 = float2((b1 * n + c.r + 0.5f) / (n * n), (c.g + 0.5f) / n);
-    float3 s0 = u_textures[NonUniformResourceIndex(ih)]
-                    .SampleLevel(u_samplers[NonUniformResourceIndex(sh)], uv0, 0.0f)
+    float3 s0 = optics_gfx_bindless_sampled[NonUniformResourceIndex(optics_gfx_bindless_slot(ih))]
+                    .SampleLevel(optics_gfx_bindless_samplers[NonUniformResourceIndex(
+                                     optics_gfx_bindless_slot(sh))],
+                                 uv0, 0.0f)
                     .rgb;
-    float3 s1 = u_textures[NonUniformResourceIndex(ih)]
-                    .SampleLevel(u_samplers[NonUniformResourceIndex(sh)], uv1, 0.0f)
+    float3 s1 = optics_gfx_bindless_sampled[NonUniformResourceIndex(optics_gfx_bindless_slot(ih))]
+                    .SampleLevel(optics_gfx_bindless_samplers[NonUniformResourceIndex(
+                                     optics_gfx_bindless_slot(sh))],
+                                 uv1, 0.0f)
                     .rgb;
     return lerp(s0, s1, c.b - b0);
 }

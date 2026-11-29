@@ -1,10 +1,10 @@
 ---
 id: ADR-0141
 title: "Material compute pipeline pre-warming, cold-start hitch elimination, and headless performance governance"
-status: accepted
+status: superseded
 date: 2026-11-03
 scope: [material, gfx, tools, architecture]
-superseded_by: null
+superseded_by: ADR-0174
 negative_knowledge: true
 ---
 

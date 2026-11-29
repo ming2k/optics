@@ -1,10 +1,10 @@
 ---
 id: ADR-0050
 title: "Single-body liquid-glass focus field"
-status: accepted
+status: superseded
 date: 2026-08-03
 scope: unrecorded
-superseded_by: null
+superseded_by: ADR-0174
 negative_knowledge: true
 ---
 

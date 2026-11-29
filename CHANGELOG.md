@@ -13,6 +13,50 @@ pre-1.0 release may break source or binary compatibility, so the SONAME
 carries the full version and a mismatched binary fails to load instead of
 silently reading a different descriptor layout.
 
+## [Unreleased]
+
+### Added — Published custom-effect seam (ADR-0182)
+
+- **`liboptics_gfx`: the bindless descriptor contract is public ABI.** `<optics/gfx/vulkan.h>` publishes the four shader-visible bindings as `optics_gfx_bindless_binding` (`SAMPLED_IMAGE = 0`, `STORAGE_IMAGE = 1`, `SAMPLER = 2`, `STORAGE_BUFFER = 3`, `COUNT = 4`, plus `NONE`), the packing constants `OPTICS_GFX_BINDLESS_BINDING_SHIFT` / `OPTICS_GFX_BINDLESS_SLOT_MASK` / `OPTICS_GFX_BINDLESS_SLOT_LIMIT`, and the host half of the packing rule: `optics_gfx_bindless_handle_pack`, `optics_gfx_bindless_handle_binding`, `optics_gfx_bindless_handle_slot`. Previously all of it lived in `libs/gfx/src/core/internal.h`, so a caller writing a custom effect could only learn the contract by reading gfx's source and copying a shipped shader. Values are ABI: append only, never renumber.
+- **`liboptics_gfx`: `<optics/gfx/shaders/optics_gfx_bindless.slang>` is installed.** The shader half of the contract — the four array declarations, the slot mask, and `optics_gfx_bindless_sample` / `_fetch` / `_store` / `_slot` / `_binding`. Include it instead of restating binding numbers. `OPTICS_GFX_BINDLESS_STORAGE_RGBA16F` selects the `rgba16f` storage variant (ADR-0069). Every in-tree shader now consumes it; the tree no longer contains a second copy of the contract to drift.
+- **`liboptics_gfx`: `optics_gfx_bindless_register_storage_buffer`** with `optics_gfx_bindless_storage_buffer_desc` (`type`/`next`, `buffer`, `offset`, `range`) makes binding 3 reachable. The heap reserved 4096 storage-buffer slots that no public call could fill. The window is validated: an `offset` past the buffer, a `range` outside it, or `range == 0` (not "the whole buffer" — `VK_WHOLE_SIZE` is) returns `OPTICS_GFX_ERROR_OUT_OF_RANGE`.
+- **`liboptics_gfx`: `OPTICS_GFX_PUSH_CONSTANT_BYTES`** (`<optics/gfx/core.h>`, 160) publishes the push-constant budget `optics_gfx_device_create` already enforces, so a shader may size itself to it without querying. `OPTICS_GFX_DEVICE_REQUIRED_PUSH_BYTES` is now an alias of it, pinned by a `static_assert`.
+- **`examples/getting_started/custom_effect.c`** — the seam as a runnable program: capture → blur → a caller-owned compute effect registered with `optics_gfx_frame_register_pass` and required with `optics_gfx_frame_require_pass` → composite → PPM. Headless, public headers only.
+- **`docs/how-to/write-a-custom-effect.md`** — the whole path: the contract tables, the push-constant budget, joining the frame plan, the common shapes, and a troubleshooting table keyed to the error codes the API actually returns.
+- **`tests/gfx/integration/test_bindless_contract.c`** dispatches the installed `optics_gfx_bindless.slang` against the published host accessors in one submission, so neither half can drift. It covers the packing rule against literals, the push budget, bindings 0/1/2 through pixels, binding 3 through a real table read, and every window-validation refusal.
+
+### Added — Coverage the tree was missing
+
+- **`tests/gfx/integration/test_blur_filter_current.c`.** `optics_gfx_blur_filter_current` had no caller anywhere in the tree: its three documented error branches and its "the query registers no second pass" property were unverified. The test pins all of them, plus GPU readback proving the borrowed handle carries the blurred pixels.
+- **`tests/ui/test_shadow_render.c`.** ADR-0180's analytic shadow had only command-stream assertions (`test_compositional_cmds` checks `OPTICS_UI_DRAW_SHADOW` and the damage extent), so no test in the tree proved it reached a pixel. This one measures the halo on the CPU backend: bounded by offset + blur + spread, absent above the card when the offset clears the blur, silent for `blur == 0` and for zero alpha, and wider for a larger `blur`.
+- **`library_purity_selftest`** joins the `lint` suite: `tools/check_library_purity.py --self-test` pins every branded-material spelling the boundary claims to reject (ADR-0183).
+
+### Fixed — Presenter surface continuity and theme-background damage (ADR-0184)
+
+- **`liboptics_window`:** Added presenter-side surface continuity tracking (`optics_window_present_state`) across Wayland, Win32, and Cocoa. Regional damage is applied only when the frame sequence is contiguous with the last presented packet, the surface was not resized or lost, and `clear_color` is unchanged; otherwise the pass upgrades to full-extent repaint. Single-rect damage covering the full extent now folds to `full`. Wayland color-scheme and accessibility-preference callbacks now wake a quiesced event loop.
+- **`liboptics_ui`:** `optics_ui_scene_snapshot` now records `bg_color` and updates `presented_bg` on activation so theme background changes trigger full-frame damage even where no widget draws; mid-frame `optics_ui_set_theme` mutations are tracked for repaint.
+
+### Fixed — C++23 strict warning compatibility in `<optics/ui.h>`
+
+- **`liboptics_ui`:** `OPTICS_UI_STYLE_INIT` now expands to `{}` instead of `{.fields = 0}`, eliminating `-Wmissing-field-initializers` under C++23 `-Wall -Wextra -Werror`. Added the `optics_cpp23` Meson integration test (`tests/optics/test_optics_cpp23.cpp`) to enforce strict C++23 umbrella header compilation continuously.
+
+### Fixed — `optics_gfx_blur_filter_current` reported a bare state error
+
+- **`liboptics_gfx`:** `optics_gfx_blur_filter_current` returned `OPTICS_GFX_ERROR_INVALID_STATE` for a slot with no output without recording a diagnostic, so `optics_gfx_get_last_error` described an unrelated earlier failure. It now records its own message.
+
+### Fixed — Documentation that asserted retired capabilities
+
+- **Prose that stated a retired capability is corrected (ADR-0183).** Four documents described state a later ADR had replaced: ADR-0171 listed `headless_svg`, `material_gallery` and `scene_studio` as current, counted "8 high-signal binaries (5 starters + 3 flagship showcases)", and named the retired `tools/check_naming.py` as its enforcement; `examples/showcase/README.md` described the showcase in the singular; `docs/tutorials/01-getting-started.md` still asked the reader to confirm a `-Dsvg` option that ADR-0174 removed; `docs/dev/setup.md` documented a `motion` feature option and a `-Dtext=false -Dmotion=false` build that ADR-0177 removed (and omitted `observe_attribution`/`tracy`). ADR-0171's inventory is annotated in place — each removed entry marked with the ADR that removed it — while its taxonomy decision is untouched. The live inventory and option set live in `meson.build`/`meson_options.txt` and one guide, not in a second list that can drift.
+- **Twenty-one ADRs move to `superseded` with `superseded_by: ADR-0174`** (0046, 0048, 0050, 0063, 0065, 0076, 0079, 0080, 0096, 0100, 0101, 0102, 0111, 0134, 0137, 0139, 0140, 0141, 0142, 0150, 0161), and `docs/adr/index.md` is regenerated to match (ADR-0183). They still said "Accepted" after ADR-0174 retired the libraries they describe, so a reader starting from ADR-0046 or ADR-0100 concluded liquid glass was a current feature. Bodies are unchanged: the lifecycle is a frontmatter transition and the historical reasoning stays as negative knowledge.
+- **`<optics/gfx/effect.h>` states the operator/look boundary.** The header comment no longer references the removed material library or ADR-0063, no longer claims a `tone-map` operator that does not exist, and now documents the push-constant budget and the published seam a caller's own look uses.
+- **`docs/dev/manual-testing.md` is replaced by [Build and Run](docs/dev/build-and-run.md).** The retired guide could not be executed: two of the four programs it told the reader to run (`compute_pass`, `headless_canvas`) do not exist, and `VK_LAYER_KHR_VALIDATION=1` — its recommended way to turn on validation layers — is not read by anything in the tree. Validation is `optics_gfx_device_desc.validation` (`OPTICS_GFX_VALIDATION_AUTO` resolves from `NDEBUG`), and the layer is enabled only when the loader enumerates it. The replacement is derived from the tree: it lists what the build actually produces and which of those need a live session, the startup handshake each windowed host prints, the headless program's expected `stdout` line, how to confirm `validation=on` from that handshake, the environment variables the code actually reads, and the pre-release smoke sequence with a `debugoptimized` pass so the debug-utils messenger is genuinely exercised.
+
+### Changed — The purity gate can now detect what it forbids (ADR-0183)
+
+- **`tools/check_library_purity.py`.** `MATERIAL_RE` is case-insensitive and matches identifier fragments and enum families instead of whole words, because `\b`-anchored names missed every shape a reintroduction actually takes — `optics_gfx_effect_liquid_glass`, `liquid_glass_apply`, `OPTICS_GFX_EFFECT_LIQUID_GLASS`. Ten of the twenty-two spellings the gate now claims to reject were invisible before, measured by running the old pattern against them.
+- **Shader sources are in scope.** The boundary scan covered `libs/gfx` with `glob("**/*.[ch]")` — 73 files and zero of its 20 `.slang` files. Copying a surface material's compute shader back into the tree left the gate green. `.slang`/`.glsl`/`.comp`/`.frag`/`.vert` are now scanned.
+- **`library_purity` no longer passes while the boundary is open.** The self-test data table (`MUST_MATCH`, `MUST_NOT_MATCH`, and two prose cases) makes the gate fail when it stops detecting, and keeps it a boundary rather than a keyword ban.
+
 ## [0.0.92] - 2026-11-29
 
 ### Changed — Per-edge container padding (ADR-0180, breaking)

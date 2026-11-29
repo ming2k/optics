@@ -1479,8 +1479,11 @@ optics_gfx_result optics_gfx_blur_filter_current(optics_gfx_blur_filter *filter,
     if (index >= OPTICS_GFX_MAX_FRAMES_IN_FLIGHT)
         return OPTICS_GFX_ERROR_OUT_OF_RANGE;
     blur_filter_slot *slot = &filter->slots[index];
-    if (!slot->valid || !slot->output)
+    if (!slot->valid || !slot->output) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_STATE,
+                        "blur filter slot has no output for this frame; apply it first");
         return OPTICS_GFX_ERROR_INVALID_STATE;
+    }
     /* ADR-0147: `valid` only says this slot's output belongs to the current
      * recording; the pass that writes it may still be deferred. Handing back
      * a pending image would let the caller sample last frame's pixels, so the

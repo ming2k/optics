@@ -2,8 +2,7 @@
  * canvas_glyph.frag.slang — Batched glyph-run fragment shader (ADR-0010) in Slang.
  */
 
-[[vk::binding(0, 0)]] Texture2D u_textures[];
-[[vk::binding(2, 0)]] SamplerState u_samplers[];
+#include "optics_gfx_bindless.slang"
 
 struct PushConstants {
     uint64_t verts_address;
@@ -34,8 +33,11 @@ struct FragmentInput {
 [shader("fragment")]
 float4 main(FragmentInput input) : SV_Target
 {
-    uint32_t ih = pc.image_handle   & 0x0FFFFFFFu;
-    uint32_t sh = pc.sampler_handle & 0x0FFFFFFFu;
-    float coverage = u_textures[NonUniformResourceIndex(ih)].Sample(u_samplers[NonUniformResourceIndex(sh)], input.v_uv).r;
+    uint32_t ih = pc.image_handle & OPTICS_GFX_BINDLESS_SLOT_MASK;
+    uint32_t sh = pc.sampler_handle & OPTICS_GFX_BINDLESS_SLOT_MASK;
+    float coverage =
+        optics_gfx_bindless_sampled[NonUniformResourceIndex(ih)].Sample(
+            optics_gfx_bindless_samplers[NonUniformResourceIndex(sh)], input.v_uv)
+            .r;
     return input.v_color * coverage;
 }

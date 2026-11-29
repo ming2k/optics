@@ -20,6 +20,10 @@ tests = ['test_id', 'test_store', 'test_layout', 'test_input',
          # ADR-0180/0181 command stream: post-layout ellipsis, shadows,
          # selective borders, viewport display-list retention.
          'test_compositional_cmds',
+         # ADR-0180 shadows at the pixel level: the analytic halo is the one
+         # additive visual painted with no offscreen pass, and nothing else in
+         # the tree asserts it reaches a pixel.
+         'test_shadow_render',
          # The zero-allocation frame walk, enforced by allocator interposition.
          'test_zero_alloc']
 

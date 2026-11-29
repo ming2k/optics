@@ -14,6 +14,19 @@
 
 Comments and string/character literals are stripped before matching so a
 comment that *describes* the rule cannot fail the rule.
+
+Matching rules (ADR-0183). The boundary regexes match the branded-material
+*family* rather than whole words, because the retired names reappear as
+identifier fragments: `optics_gfx_effect_liquid_glass`,
+`OPTICS_UI_MATERIAL_MICA`, `liquid_glass_apply`. A `\\b`-anchored pattern of
+the bare name catches none of them, which is how the boundary was nominally
+enforced while being trivially bypassable. `--self-test` pins every one of
+those spellings against the matchers, so the gate fails when it stops
+detecting what it claims to detect.
+
+Shader sources under `libs/` are scanned too: a branded material's algorithm
+lives in its `.comp.slang`, so a gate that only reads `.c`/`.h` cannot see the
+thing it forbids.
 """
 
 from __future__ import annotations
@@ -30,25 +43,47 @@ STDOUT_RE = re.compile(
     r"|fputs\s*\([^,;]+,\s*stdout\b"
     r"|fwrite\s*\([^;]+,\s*stdout\b"
 )
+
+# Branded OS surface materials and the retired material library. Matched as
+# identifier fragments, in any case, so a renamed or prefixed spelling cannot
+# slip through. See the module docstring for why the anchoring matters.
 MATERIAL_RE = re.compile(
-    r"\boptics_material_[A-Za-z0-9_]*"
-    r"|\bprism_[A-Za-z0-9_]*"
-    r"|\bliquid_glass\b"
-    r"|\bfrosted_glass\b"
-    r"|\bacrylic_[A-Za-z0-9_]*"
-    r"|\bmica_[A-Za-z0-9_]*"
-    r"|#\s*include\s*<optics/material(?:\.h|/)"
+    r"optics_material"
+    r"|prism_"
+    r"|liquid_glass"
+    r"|frosted_glass"
+    r"|frosted_vibrancy"
+    r"|acrylic"
+    r"|\bmica\b"
+    r"|mica_[a-z0-9_]"
+    r"|_mica\b"
+    r"|#\s*include\s*[<\"]optics/material(?:\.h|/)"
+    r"|OPTICS_(?:UI|GFX)_[A-Z0-9_]*"
+    r"(?:LIQUID_GLASS|FROSTED|ACRYLIC|MICA)[A-Z0-9_]*",
+    re.IGNORECASE,
 )
+# The same family, but only where a *public name* would carry it. Used to
+# keep the leak-out-of-the-API check narrow: a legitimate word such as
+# "acrylic-free" in prose is stripped before matching anyway.
 RETIRED_MOTION_RE = re.compile(
-    r"\boptics_motion_[A-Za-z0-9_]*"
-    r"|\bOPTICS_MOTION_[A-Za-z0-9_]*"
-    r"|#\s*include\s*<optics/motion(?:\.h|/)"
+    r"optics_motion_"
+    r"|OPTICS_MOTION_"
+    r"|#\s*include\s*[<\"]optics/motion(?:\.h|/)"
 )
+
 PUBLIC_SYMBOL_DECL_RE = re.compile(
     r"\bOPTICS_[A-Z]+_(?:API|INLINE)\b[^;{]*?\boptics_[a-z]+_[a-z0-9_]+\s*\("
 )
 INSTALL_HEADERS_BLOCK_RE = re.compile(r"install_headers\s*\((.*?)\)", re.DOTALL)
 STRING_LITERAL_RE = re.compile(r"'([^']+)'")
+
+# Retired top-level library directories. Their absence is structural: a
+# resurrected `libs/material` reintroduces the whole retired surface at once.
+FORBIDDEN_LIB_DIRS = ("svg", "scene", "material", "motion")
+
+# Source suffixes the boundary rules apply to. `.slang` is not optional: it is
+# where a surface material's algorithm actually lives.
+BOUNDARY_SUFFIXES = {".c", ".h", ".slang", ".glsl", ".comp", ".frag", ".vert"}
 
 
 def strip_comments_and_literals(text: str) -> str:
@@ -128,6 +163,13 @@ def check_file(path: Path, pattern: re.Pattern[str], message: str) -> list[str]:
     return errors
 
 
+def library_sources(subdir: Path) -> list[Path]:
+    """Every source file under `subdir` the boundary rules apply to."""
+    return sorted(
+        p for p in subdir.rglob("*") if p.is_file() and p.suffix in BOUNDARY_SUFFIXES
+    )
+
+
 def installed_header_paths(meson_file: Path) -> set[str]:
     text = meson_file.read_text(encoding="utf-8")
     installed: set[str] = set()
@@ -180,26 +222,27 @@ def check_extern_c_guards() -> list[str]:
     return errors
 
 
-def main() -> int:
+def check_tree() -> list[str]:
+    """Every rule that reads the working tree. `--self-test` uses the same
+    matchers, so the pair cannot drift."""
     errors: list[str] = []
 
     for path in sorted((ROOT / "libs").glob("*/src/**/*.c")):
         errors += check_file(path, STDOUT_RE, "shared library writes to stdout")
 
-    for path in sorted((ROOT / "libs" / "gfx").glob("**/*.[ch]")):
-        errors += check_file(path, MATERIAL_RE, "gfx references a named material")
-
-    for path in sorted((ROOT / "libs" / "ui").glob("**/*.[ch]")):
+    for path in library_sources(ROOT / "libs" / "gfx"):
+        errors += check_file(path, MATERIAL_RE, "gfx references a branded OS material")
+    for path in library_sources(ROOT / "libs" / "ui"):
         errors += check_file(path, MATERIAL_RE, "ui references a branded OS material")
 
-    for path in sorted((ROOT / "libs").glob("**/*.[ch]")):
+    for path in library_sources(ROOT / "libs"):
         errors += check_file(
             path,
             RETIRED_MOTION_RE,
             "references retired top-level motion library (use <optics/ui/motion.h>)",
         )
 
-    for forbidden_mod in ("svg", "scene", "material", "motion"):
+    for forbidden_mod in FORBIDDEN_LIB_DIRS:
         if (ROOT / "libs" / forbidden_mod).exists():
             errors.append(
                 f"libs/{forbidden_mod}: retired top-level library must not exist in the core stack"
@@ -207,6 +250,103 @@ def main() -> int:
 
     errors += check_installed_headers()
     errors += check_extern_c_guards()
+    return errors
+
+
+# Spellings the branded-material boundary must reject. Each one is a shape the
+# retired surface actually took, or a rename a future reintroduction would
+# plausibly choose. A pattern that misses any of them is a toothless
+# declaration (docs/dev/standards/adr.md).
+MUST_MATCH = (
+    # The retired library prefix and its symbols.
+    "optics_material_liquid_glass_filter_create",
+    "optics_material_version",
+    "prism_liquid_glass_apply",
+    "prism_acrylic_apply",
+    # The old shader and file names.
+    "liquid_glass",
+    "liquid_glass.comp.slang",
+    "frosted_glass",
+    "frosted_vibrancy",
+    "mica.comp.slang",
+    # Identifier fragments: the shapes a `\\b`-anchored name-only pattern misses.
+    "optics_gfx_effect_liquid_glass",
+    "optics_gfx_effect_frosted_glass",
+    "optics_ui_style_liquid_glass_apply",
+    "liquid_glass_apply",
+    "acrylic_warmth",
+    "mica_surface",
+    "mica_blur",
+    # Enum / macro spellings, which the C ABI leaked before ADR-0174.
+    "OPTICS_UI_MATERIAL_MICA",
+    "OPTICS_UI_MATERIAL_LIQUID_GLASS",
+    "OPTICS_GFX_EFFECT_LIQUID_GLASS",
+    "OPTICS_GFX_MICA_STRENGTH",
+    # The removed public header.
+    '#include <optics/material.h>',
+    '#include <optics/material/mica.h>',
+)
+
+# Text the boundary must NOT reject, so the rule stays a boundary and not a
+# keyword ban on prose or on unrelated identifiers.
+MUST_NOT_MATCH = (
+    "optics_gfx_effect_blur",
+    "optics_gfx_effect_shadow",
+    "optics_ui_layout_opts",
+    "critical_section",
+    "medical_imaging",
+    "metrics",
+    "acropolis",  # contains no boundary token; guards against `acrylic`-like over-match
+    "optics_gfx_bindless_register_storage_buffer",
+)
+
+
+def self_test() -> list[str]:
+    """Pin both matchers against the spellings above."""
+    errors: list[str] = []
+    for text in MUST_MATCH:
+        if not MATERIAL_RE.search(text):
+            errors.append(f"MATERIAL_RE misses a branded-material spelling: {text!r}")
+    for text in MUST_NOT_MATCH:
+        match = MATERIAL_RE.search(text)
+        if match:
+            errors.append(
+                f"MATERIAL_RE over-matches {text!r} at {match.group(0)!r}; "
+                "the rule is a boundary, not a keyword ban"
+            )
+
+    # Comments describe the rule; a comment that names a retired material must
+    # not fail the rule. This is the property that keeps the error messages and
+    # the ADR references writable.
+    prose = "/* do not reintroduce liquid_glass here (ADR-0174) */\nint x;\n"
+    if MATERIAL_RE.search(strip_comments_and_literals(prose)):
+        errors.append("a comment naming a retired material must not fail the rule")
+    literal = 'const char *s = "liquid_glass";\n'
+    if MATERIAL_RE.search(strip_comments_and_literals(literal)):
+        errors.append("a string literal naming a retired material must not fail the rule")
+
+    # The gate must actually read shader sources, since that is where a
+    # branded material's algorithm lives.
+    if ".slang" not in BOUNDARY_SUFFIXES:
+        errors.append("BOUNDARY_SUFFIXES must include .slang")
+    return errors
+
+
+def main() -> int:
+    if "--self-test" in sys.argv[1:]:
+        errors = self_test()
+        if errors:
+            sys.stderr.write("library purity self-test failed:\n")
+            for error in errors:
+                sys.stderr.write(f"  - {error}\n")
+            return 1
+        print(
+            "library purity self-test ok: every branded-material spelling is rejected, "
+            "prose and unrelated identifiers are not"
+        )
+        return 0
+
+    errors = check_tree()
 
     if errors:
         sys.stderr.write("library purity failed:\n")

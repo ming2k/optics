@@ -14,7 +14,7 @@ Choose a section based on what you are trying to do:
 - **[Reference Specifications](reference/index.md)** — Authoritative lookup tables: C API contracts, public symbol catalog, effect operators, and thread safety.
 - **[Explanation & Architecture](explanation/index.md)** — Deep conceptual foundations: Value-Semantic Rendering (VSR), analytic curve coverage, scene snapshots, and Vulkan backend design.
 - **[Architecture Decision Records](adr/index.md)** — Ratified architectural ledger detailing structural contracts and negative knowledge.
-- **[Developer & Contributor Documentation](dev/index.md)** — Build configuration, automated testing runbooks, manual verification suites, and release hygiene.
+- **[Developer & Contributor Documentation](dev/index.md)** — Build configuration, binary run instructions, automated testing runbooks, and release hygiene.
 - **[Engineering Standards](dev/standards/README.md)** — Repository architecture topology, system invariants, C23 API guidelines, and PR verification gates.
 
 The current source tree and root `meson.build` are authoritative when a historical ADR describes an older layout.

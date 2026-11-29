@@ -1,10 +1,10 @@
 ---
 id: ADR-0142
 title: "Prism-rs safe descriptor modernization, material warmup options, and caller-declared revision caching"
-status: accepted
+status: superseded
 date: 2026-11-03
 scope: [material, bindings, architecture]
-superseded_by: null
+superseded_by: ADR-0174
 negative_knowledge: true
 ---
 

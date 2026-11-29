@@ -37,14 +37,15 @@ You have a `optics_gfx_device *d`, a `optics_gfx_image *input` in
 
 Create the filter once, then apply it with the recording `optics_gfx_frame`:
 
-    optics_gfx_blur_filter *filter = NULL;
+    optics_gfx_blur_filter *filter = nullptr;
     optics_gfx_blur_filter_create(d, &filter);
 
     /* Per frame, outside a render pass: */
-    optics_gfx_image *blurred = NULL; /* borrowed from filter */
-    optics_gfx_blur_filter_apply(filter, frame, &bd, &blurred);
+    optics_gfx_image *blurred = nullptr; /* borrowed from filter */
+    optics_gfx_blur_filter_apply(filter, &(optics_gfx_blur_filter_apply_opts){
+                                             .frame = frame, .desc = &bd, .out = &blurred});
     optics_gfx_canvas_draw_image(canvas, blurred,
-        (optics_gfx_rect){ 0, 0, (float)w, (float)h }, NULL);
+        (optics_gfx_rect){ 0, 0, (float)w, (float)h }, nullptr);
 
 Keep one filter per surface/frame stream. Release it after the last referencing
 frame has completed. The output keeps the input dimensions and uses
@@ -102,6 +103,22 @@ The input image is **not** transitioned — it must already be in
 compute reads. Images created via `optics_gfx_image_create` are in
 `SHADER_READ_ONLY_OPTIMAL` once create returns, so the typical path
 is fine.
+
+## A second consumer of the same blurred image
+
+Within one frame, `optics_gfx_blur_filter_current` borrows the slot's output
+without registering a second pyramid. It refuses while the pass is still
+pending — handing back an unexecuted output would let the caller sample last
+frame's pixels — so materialize first:
+
+    optics_gfx_frame_materialize_image(frame, blurred);
+    optics_gfx_image *same = nullptr;
+    optics_gfx_blur_filter_current(filter, &(optics_gfx_blur_filter_current_opts){
+                                               .frame = frame, .out = &same});
+
+`same == blurred` and the plan gained no pass. See
+[effect reference](../reference/effect.md#borrowing-the-slot-again-optics_gfx_blur_filter_current)
+for the full contract.
 
 ## End-of-frame housekeeping
 

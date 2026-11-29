@@ -13,6 +13,7 @@ Task-oriented problem-solving recipes for common rendering, layout, and visual c
 | **[Use Optics from a Rust Project](use-optics-from-rust.md)** | Add an `optics-*` crate to an external Cargo project: build the C libraries at the matching version, point the build at them, and run the result. |
 | **[Choose a Static or Shared Link](choose-a-static-or-shared-link.md)** | Link the shared objects (the default) or embed the archives with the `static` feature: precedence, how the probe decides, and link-failure triage. |
 | **[Apply a Blur Effect](apply-a-blur-effect.md)** | Run an exact separable Gaussian or dual-pass blur on a `optics_gfx_image` and manage transient targets. |
+| **[Write a Custom Image Effect](write-a-custom-effect.md)** | Author your own GPU effect (a lens, a frost, a grade) against the published bindless contract, and register it as a deferred pass so unsampled work costs nothing. |
 | **[Render on the CPU (No GPU)](render-on-cpu.md)** | Execute headless 2D canvas drawing on the CPU via `<optics/gfx/canvas_cpu.h>` without a Vulkan ICD. |
 | **[Render Offscreen (No Window)](render-offscreen.md)** | Render 2D vector content into an offscreen image target and read back pixels for tests. |
 | **[Manage Color](manage-color.md)** | Work with linear RGBA16F intermediate buffers, ICC color profiles, and calibrated presentation. |
