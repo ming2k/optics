@@ -1010,7 +1010,8 @@ void optics_ui_begin(optics_ui *ui, const optics_ui_input *input) {
     ui->frame++;
     ui->overflow = false;
     ui->duplicate_ids = false;
-    ui->anim_pending = false; /* set true by any eased value still in transit */
+    ui->anim_pending = false;     /* set true by any eased value still in transit */
+    ui->inspect_captured = false; /* the probe captures at most one node per frame */
     ui->focus_at_begin = ui->focused_id;
     ui->focus_visible_at_begin = ui->focus_visible;
     /* The previous frame's commands die with the arena; so do the references
@@ -1266,6 +1267,7 @@ bool optics_ui_get_stats(const optics_ui *ui, optics_ui_stats *out) {
         .duplicate_ids = ui->duplicate_ids,
         .generation = ui->generation,
         .presented_generation = ui->last_presented_generation,
+        .pending_announcements = ui->announce_count,
     };
     /* The damage list is only defined between end and the next begin; a
      * mid-build query must not report a half-built answer. */
@@ -1284,6 +1286,15 @@ optics_ui_band optics_ui_node_band(const optics_ui_node *n) {
 
 optics_gfx_rect optics_ui_node_paint_rect(const optics_ui_node *n) {
     return n ? optics_ui__node_paint_bounds(n) : (optics_gfx_rect){0, 0, 0, 0};
+}
+
+bool optics_ui_node_style(const optics_ui_node *n, optics_ui_node_style_info *out) {
+    if (!n || !out || !n->ui || !n->ui->inspect_captured)
+        return false;
+    if (n->ui->inspect_capture.id != n->id)
+        return false;
+    *out = n->ui->inspect_capture;
+    return true;
 }
 
 bool optics_ui_node_semantics(const optics_ui_node *n, optics_ui_semantics *out) {

@@ -361,6 +361,25 @@ typedef struct optics_ui_toast_opts {
 OPTICS_UI_API uint32_t optics_ui_toast(optics_ui *ui, const optics_ui_toast_opts *opts);
 
 /* ================================================================== */
+/*  Progress (ADR-0188 components)                                    */
+/* ================================================================== */
+
+/* A read-only determinate progress bar. The value is clamped to [0, 1]; the
+ * a11y node is OPTICS_UI_ROLE_PROGRESS with the percentage (or `value_text`)
+ * as its value, so a screen reader announces it as a progress indicator, not a
+ * slider. */
+typedef struct optics_ui_progress_opts {
+    optics_ui_box box;
+    float value;            /* clamped to [0, 1] */
+    const char *label;      /* a11y name; nullptr = "Progress" */
+    const char *value_text; /* a11y value; nullptr = "NN%" */
+    float thickness;        /* 0 = 8 logical px; box.height wins when set */
+} optics_ui_progress_opts;
+
+OPTICS_UI_API optics_ui_response optics_ui_progress(optics_ui *ui,
+                                                    const optics_ui_progress_opts *opts);
+
+/* ================================================================== */
 /*  Combobox (ADR-0188)                                               */
 /* ================================================================== */
 

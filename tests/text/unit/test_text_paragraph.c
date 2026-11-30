@@ -267,6 +267,24 @@ int main(void) {
         OT_EXPECT(near(lines[0].width, w2));
     }
 
+    /* 10d. A truncated/ellipsized last line is never justified. */
+    {
+        const float budget = measure(t, "aa");
+        optics_text_line_run runs[8] = {};
+        optics_text_paragraph_layout_opts o = opts_for("aa aa aa aa", budget, lines, 16);
+        o.runs = runs;
+        o.run_capacity = 8;
+        o.paragraph.align = OPTICS_TEXT_ALIGN_JUSTIFY;
+        o.paragraph.max_lines = 2;
+        o.paragraph.overflow = OPTICS_TEXT_OVERFLOW_ELLIPSIS;
+        optics_text_paragraph p = {};
+        OT_EXPECT(optics_text_paragraph_layout(t, &o, &p) == OPTICS_GFX_OK);
+        OT_EXPECT(p.total_lines == 2);
+        OT_EXPECT(p.truncated);
+        OT_EXPECT(lines[1].ellipsized);
+        OT_EXPECT(lines[1].run_count == 0);
+    }
+
     /* 11. Argument contract. */
     OT_EXPECT(optics_text_paragraph_layout(nullptr, nullptr, nullptr) ==
               OPTICS_GFX_ERROR_INVALID_ARGUMENT);

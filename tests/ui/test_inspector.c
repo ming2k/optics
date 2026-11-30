@@ -17,6 +17,7 @@ typedef struct host {
     optics_ui_id selected;
     optics_ui_inspector_panel panel;
     optics_ui_id target;
+    optics_ui_id styled;
 } host;
 
 static void frame(optics_ui *ui, host *h, const optics_ui_input *in) {
@@ -27,6 +28,16 @@ static void frame(optics_ui *ui, host *h, const optics_ui_input *in) {
                                      .label = "target",
                                  })
                     .id;
+    /* A widget whose resolved style is worth inspecting. */
+    optics_ui_push_style(ui, (optics_ui_style){.fields = OPTICS_UI_STYLE_BG, .bg = 0xff112233u});
+    h->styled = optics_ui_label(ui,
+                                &(optics_ui_label_opts){
+                                    .box = {.id = "styled"},
+                                    .text = "Styled",
+                                    .size = 18.0f,
+                                })
+                    .id;
+    optics_ui_pop_style(ui);
     const bool visible = optics_ui_inspector(ui, &(optics_ui_inspector_opts){
                                                      .open = &h->open,
                                                      .picking = &h->picking,
@@ -100,6 +111,23 @@ int main(void) {
     frame(ui, &h, &in);
     OT_EXPECT(!h.picking);
     OT_EXPECT(h.selected == target);
+
+    /* The style probe captures the selected node on the next build (ADR-0189). */
+    h.selected = h.styled;
+    frame(ui, &h, &IN0);
+    frame(ui, &h, &IN0);
+    optics_ui_node *styled = optics_ui_find(ui, h.styled);
+    OT_REQUIRE(styled != nullptr);
+    optics_ui_node_style_info si = {};
+    OT_EXPECT(optics_ui_node_style(styled, &si));
+    OT_EXPECT(si.id == h.styled);
+    OT_EXPECT(si.text_size == 18.0f);
+    OT_EXPECT(si.style.bg == 0xff112233u);
+    OT_EXPECT((si.style_fields & OPTICS_UI_STYLE_BG) != 0);
+    /* A node the probe did not capture answers false. */
+    optics_ui_node *plain = optics_ui_find(ui, target);
+    OT_REQUIRE(plain != nullptr);
+    OT_EXPECT(!optics_ui_node_style(plain, &si));
 
     /* Every panel lays out without arena overflow and with a real tree. */
     for (uint32_t p = 0; p < OPTICS_UI_INSPECTOR_PANEL_COUNT; ++p) {

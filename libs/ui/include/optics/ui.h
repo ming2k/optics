@@ -1840,12 +1840,13 @@ typedef struct optics_ui_stats {
     uint32_t damage_rects;  /* named regions the last build reported; 0 mid-build */
     size_t arena_used;      /* per-frame arena high-water this frame */
     size_t arena_capacity;
-    uint32_t style_depth;          /* optics_ui_push_style depth */
-    uint32_t open_overlays;        /* transient overlays currently open */
-    bool overflowed;               /* arena/scratch overflow this frame */
-    bool duplicate_ids;            /* an id collision was reported this frame */
-    uint64_t generation;           /* built-frame generation */
-    uint64_t presented_generation; /* generation of the activated snapshot */
+    uint32_t style_depth;           /* optics_ui_push_style depth */
+    uint32_t open_overlays;         /* transient overlays currently open */
+    bool overflowed;                /* arena/scratch overflow this frame */
+    bool duplicate_ids;             /* an id collision was reported this frame */
+    uint64_t generation;            /* built-frame generation */
+    uint64_t presented_generation;  /* generation of the activated snapshot */
+    uint32_t pending_announcements; /* live-region ring depth (ADR-0191) */
 } optics_ui_stats;
 
 /* Fill `out`. Returns false on null `ui`/`out`. Zero-init `out`; the callee
@@ -1871,6 +1872,21 @@ OPTICS_UI_API optics_gfx_rect optics_ui_node_paint_rect(const optics_ui_node *n)
 /* Copy the node's semantic record. Returns false when it declares none
  * (OPTICS_UI_ROLE_NONE). The strings are borrowed until the next begin. */
 OPTICS_UI_API bool optics_ui_node_semantics(const optics_ui_node *n, optics_ui_semantics *out);
+
+/* The style a widget actually resolved this frame (ADR-0189). Resolved style is
+ * not retained per node by default: it is captured only while a host asks for
+ * it (the inspector sets the probe for its selected node), so widgets pay
+ * nothing when nobody is inspecting. `id` is the captured node; a query for
+ * any other node returns false. */
+typedef struct optics_ui_node_style_info {
+    optics_ui_id id;
+    optics_ui_style_resolved style;
+    uint32_t style_fields; /* OPTICS_UI_STYLE_* bits the instance set */
+    float text_size;       /* resolved text size, 0 when the widget has no text */
+    float text_weight;
+} optics_ui_node_style_info;
+
+OPTICS_UI_API bool optics_ui_node_style(const optics_ui_node *n, optics_ui_node_style_info *out);
 
 #ifdef __cplusplus
 }

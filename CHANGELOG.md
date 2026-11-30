@@ -75,6 +75,28 @@ silently reading a different descriptor layout.
   / `ToastLevel`, and `patterns::Nav` / `NavResult` with `nav_push` /
   `nav_replace` / `nav_back` / `nav_forward`. Safe borrows, CString lifetimes
   kept inside the call, and headless smoke coverage for all three.
+- **`liboptics_ui`: `optics_ui_progress`** adds the determinate progress bar:
+  one node carries the track and the value rect, clamped to [0, 1], and the
+  semantic record is `OPTICS_UI_ROLE_PROGRESS` with the percentage (or a
+  caller's `value_text`) as its value — never a slider. Rust:
+  `Frame::progress`. Covered by `tests/ui/test_progress.c`.
+- **`liboptics_ui` (inspection): `optics_ui_node_style`** returns the style a
+  widget actually resolved (bg/fg/border/spacing/corner atoms, text size and
+  weight). Resolved style is captured for one node per frame, and only while a
+  host asks (the inspector does), so widgets pay nothing otherwise. The
+  inspector's Layout panel shows it. Covered by `tests/ui/test_inspector.c`.
+- **`liboptics_ui`: `optics_ui_progress`** adds the determinate progress bar:
+  one node carries the track and the value rect, clamped to [0, 1], and the
+  semantic record is `OPTICS_UI_ROLE_PROGRESS` with the percentage (or a
+  caller's `value_text`) as its value - never a slider. Rust:
+  `Frame::progress`. Covered by `tests/ui/test_progress.c`.
+- **`liboptics_ui` (inspection): `optics_ui_node_style`** returns the style a
+  widget actually resolved (bg/fg/border/spacing/corner atoms, text size and
+  weight). Resolved style is captured for one node per frame, and only while a
+  host asks (the inspector does), so widgets pay nothing otherwise. The
+  inspector's Layout panel shows it. Covered by `tests/ui/test_inspector.c`.
+- **`liboptics_ui`: `optics_ui_stats.pending_announcements`** exposes the
+  live-region ring depth; the inspector's Frame panel shows it.
 - **`liboptics_ui` / `liboptics_app`: a live-region announcement channel.**
   `optics_ui_announce` queues up to four fixed-size messages (oldest dropped
   when full); `optics_ui_take_announcement` drains them FIFO with priority.

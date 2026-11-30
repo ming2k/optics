@@ -85,6 +85,20 @@ void optics_ui_set_skin_userdata(optics_ui *ui, optics_ui_widget_kind kind,
 }
 
 void optics_ui__skin_emit(optics_ui *ui, optics_ui_node *n, const optics_ui_widget_record *rec) {
+    /* Inspector style probe (ADR-0189): capture the one node the host asked
+     * about before dispatching, so the panel reads the style the widget really
+     * resolved — not a re-derivation. */
+    if (ui->inspect_style && n && n->id == ui->inspect_selected) {
+        ui->inspect_capture = (optics_ui_node_style_info){
+            .id = n->id,
+            .style = rec->style,
+            .style_fields = rec->style_fields,
+            .text_size = rec->content.text_size,
+            .text_weight = rec->content.text_weight,
+        };
+        ui->inspect_captured = true;
+    }
+
     /* User-kind lookup first (ADR-0073): no built-in default exists there,
      * so a missing host skin means no emission — by design. */
     if ((uint32_t)rec->kind >= (uint32_t)OPTICS_UI_WIDGET_KIND_USER_BASE) {
