@@ -75,6 +75,12 @@ silently reading a different descriptor layout.
   / `ToastLevel`, and `patterns::Nav` / `NavResult` with `nav_push` /
   `nav_replace` / `nav_back` / `nav_forward`. Safe borrows, CString lifetimes
   kept inside the call, and headless smoke coverage for all three.
+- **`liboptics_ui`: `optics_ui_palette`** adds the command palette: a modal
+  `BAND_MODAL` panel with a real query field (selection, IME and paste work),
+  case-insensitive substring filtering over a host-owned command table,
+  Up/Down traversal that skips disabled rows and scrolls the highlight into
+  view, Enter to activate and Escape to close. Covered by
+  `tests/ui/test_palette.c`.
 - **`liboptics_ui`: `optics_ui_toast_push` / `optics_ui_toast`** add a bounded,
   host-owned notification queue: fixed capacity (a burst drops the oldest, never
   the newest), text copied in, aged by the frame delta, rendered as a

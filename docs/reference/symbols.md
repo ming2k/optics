@@ -768,6 +768,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_tree_view` |  |
 | `optics_ui_popup_menu` | Render an anchored popup menu in OPTICS_UI_BAND_POPUP with auto-flip and transient dismissal. |
 | `optics_ui_menubar` | Render a horizontal menu bar. |
+| `optics_ui_palette` |  |
 | `optics_ui_toast_push` | Enqueue one toast. |
 | `optics_ui_toast` | Age the queue by this frame's dt, then render the surviving toasts as one BAND_NOTIFY stack docked bottom-right. |
 | `optics_ui_combobox` |  |

@@ -166,6 +166,38 @@ fn patterns_nav_stack_runs_headless() {
 }
 
 #[test]
+fn patterns_command_palette_runs_headless() {
+    use optics_ui::patterns::{Palette, PaletteCommand};
+
+    let mut ui = Ui::headless().expect("create headless ui");
+    let input = Input::new((800.0, 600.0), 1.0 / 60.0);
+    let commands = [
+        PaletteCommand::new("Open File").hint("Ctrl+O"),
+        PaletteCommand::new("Close Window").hint("Ctrl+W"),
+    ];
+    let mut open = true;
+    let mut query = TextBuf::new(64, "");
+
+    let mut visible = 0u32;
+    let mut activated = 0i32;
+    ui.frame(&input, |f| {
+        let r = Palette::new("pal").show(f, &commands, &mut open, &mut query);
+        visible = r.visible_count;
+        activated = r.activated;
+    });
+    assert_eq!(visible, 2);
+    assert_eq!(activated, -1);
+    assert!(open, "no key was pressed, the palette stays open");
+
+    open = false;
+    ui.frame(&input, |f| {
+        let r = Palette::new("pal").show(f, &commands, &mut open, &mut query);
+        assert!(!r.open);
+        assert_eq!(r.visible_count, 0);
+    });
+}
+
+#[test]
 fn headless_frame_drives_containers() {
     let mut ui = Ui::headless().expect("create headless ui");
     let input = Input::new((800.0, 600.0), 1.0 / 60.0);
