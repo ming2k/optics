@@ -1160,4 +1160,5 @@ void optics_text_compact(optics_text_ctx *t) {
     t->runs_cap = 0;
     txt_itemize_release_scratch(t);
     txt_layout_cache_reset(t);
+    txt_paragraph_release_all(t);
 }

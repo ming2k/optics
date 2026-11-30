@@ -1,0 +1,235 @@
+/* test_text_paragraph.c — paragraph layout contract (ADR-0186).
+ *
+ * Runs on the measure-only monospace fallback (no GPU, no font), so the
+ * expected geometry is deterministic: advance = 0.6 * size per ASCII byte,
+ * line height = 1.4 * size, baseline = 1.1 * size.
+ */
+
+#include "optics_test.h"
+#include <math.h>
+#include <optics/text.h>
+#include <string.h>
+
+static bool near(float a, float b) {
+    return fabsf(a - b) <= 0.05f;
+}
+
+static const optics_text_style STYLE_10 = {.size_px = 10.0f, .weight = 400.0f};
+
+static optics_text_paragraph_layout_opts opts_for(const char *text, float max_width,
+                                                  optics_text_line *lines, uint32_t cap) {
+    return (optics_text_paragraph_layout_opts){
+        .paragraph = {.utf8 = text,
+                      .len = strlen(text),
+                      .style = &STYLE_10,
+                      .max_width = max_width,
+                      .line_height = 14.0f,
+                      .align = OPTICS_TEXT_ALIGN_START},
+        .lines = lines,
+        .line_capacity = cap,
+    };
+}
+
+static float measure(const optics_text_ctx *t, const char *s) {
+    return optics_text_measure(
+               (optics_text_ctx *)t,
+               &(optics_text_measure_opts){.utf8 = s, .len = strlen(s), .style = &STYLE_10})
+        .width;
+}
+
+int main(void) {
+    optics_text_ctx *t = nullptr;
+    OT_EXPECT(optics_text_create(&(optics_text_desc){}, &t) == OPTICS_GFX_OK);
+    OT_EXPECT(t != nullptr);
+
+    optics_text_line lines[16] = {};
+    optics_text_paragraph para = {};
+
+    /* 1. Mandatory hard breaks, unconstrained width. */
+    {
+        optics_text_paragraph_layout_opts o = opts_for("aa\nbb\ncc", 0.0f, lines, 16);
+        OT_EXPECT(optics_text_paragraph_layout(t, &o, &para) == OPTICS_GFX_OK);
+        OT_EXPECT(para.line_count == 3);
+        OT_EXPECT(para.total_lines == 3);
+        OT_EXPECT(!para.truncated);
+        OT_EXPECT(lines[0].byte_start == 0 && lines[0].byte_end == 2);
+        OT_EXPECT(lines[1].byte_start == 3 && lines[1].byte_end == 5);
+        OT_EXPECT(lines[2].byte_start == 6 && lines[2].byte_end == 8);
+        /* line_height is pinned to 14, so the pitch is exact; the baseline
+         * lands inside the line box and the width matches the measurement. */
+        OT_EXPECT(near(lines[1].y, 14.0f));
+        OT_EXPECT(near(lines[2].y, 28.0f));
+        OT_EXPECT(lines[0].baseline > 0.0f && lines[0].baseline < 14.0f);
+        OT_EXPECT(near(lines[0].width, measure(t, "aa")));
+        OT_EXPECT(near(para.height, 42.0f));
+    }
+
+    /* 2. An empty hard line still occupies a line box. */
+    {
+        optics_text_paragraph_layout_opts o = opts_for("a\n\nb", 0.0f, lines, 16);
+        OT_EXPECT(optics_text_paragraph_layout(t, &o, &para) == OPTICS_GFX_OK);
+        OT_EXPECT(para.line_count == 3);
+        OT_EXPECT(lines[1].byte_start == lines[1].byte_end);
+        OT_EXPECT(near(lines[1].width, 0.0f));
+        OT_EXPECT(near(para.height, 42.0f));
+    }
+
+    /* 3. Soft wrapping on spaces. The budget is exactly one two-character
+     * word, so "aaa" cannot fit but "aa" can — font-independent. */
+    {
+        const float budget = measure(t, "aa");
+        optics_text_paragraph_layout_opts o = opts_for("aa aa aa", budget, lines, 16);
+        OT_EXPECT(optics_text_paragraph_layout(t, &o, &para) == OPTICS_GFX_OK);
+        OT_EXPECT(para.line_count == 3);
+        OT_EXPECT(lines[0].byte_start == 0 && lines[0].byte_end == 2);
+        OT_EXPECT(lines[1].byte_start == 3 && lines[1].byte_end == 5);
+        OT_EXPECT(lines[2].byte_start == 6 && lines[2].byte_end == 8);
+        OT_EXPECT(near(lines[0].width, measure(t, "aa")));
+        OT_EXPECT(near(para.width, measure(t, "aa")));
+    }
+
+    /* 4. Hard break when a single word cannot fit. */
+    {
+        const float budget = measure(t, "ab");
+        optics_text_paragraph_layout_opts o = opts_for("abcdef", budget, lines, 16);
+        OT_EXPECT(optics_text_paragraph_layout(t, &o, &para) == OPTICS_GFX_OK);
+        OT_EXPECT(para.line_count == 3);
+        OT_EXPECT(lines[0].byte_end - lines[0].byte_start == 2);
+        OT_EXPECT(lines[2].byte_end == 6);
+    }
+
+    /* 5. Alignment offsets within max_width (font-independent expectations). */
+    {
+        const float w = measure(t, "aa");
+        const float max_w = w + 8.0f;
+        optics_text_paragraph_layout_opts o = opts_for("aa", max_w, lines, 16);
+        o.paragraph.align = OPTICS_TEXT_ALIGN_CENTER;
+        OT_EXPECT(optics_text_paragraph_layout(t, &o, &para) == OPTICS_GFX_OK);
+        OT_EXPECT(para.line_count == 1);
+        OT_EXPECT(near(lines[0].x, (max_w - w) * 0.5f));
+        o.paragraph.align = OPTICS_TEXT_ALIGN_END;
+        optics_text_paragraph para2 = {};
+        OT_EXPECT(optics_text_paragraph_layout(t, &o, &para2) == OPTICS_GFX_OK);
+        OT_EXPECT(near(lines[0].x, max_w - w));
+    }
+
+    /* 6. max_lines + ellipsis truncation. */
+    {
+        const float budget = measure(t, "aa");
+        optics_text_paragraph_layout_opts o = opts_for("aa aa aa aa", budget, lines, 16);
+        o.paragraph.max_lines = 2;
+        o.paragraph.overflow = OPTICS_TEXT_OVERFLOW_ELLIPSIS;
+        OT_EXPECT(optics_text_paragraph_layout(t, &o, &para) == OPTICS_GFX_OK);
+        OT_EXPECT(para.total_lines == 2);
+        OT_EXPECT(para.truncated);
+        OT_EXPECT(lines[1].ellipsized);
+        OT_EXPECT(lines[1].width <= budget + 0.05f);
+    }
+
+    /* 7. CJK ideographs break between characters (UAX#14 ID ÷ ID). The
+     * width budget is derived from measured widths so the case is
+     * font-independent: two glyphs fit, three do not. */
+    {
+        const char *cjk = "\xe4\xbd\xa0\xe5\xa5\xbd\xe4\xb8\x96\xe7\x95\x8c";
+        const optics_text_style cst = {.size_px = 10.0f, .weight = 400.0f};
+        const float w2 = optics_text_measure(
+                             t, &(optics_text_measure_opts){.utf8 = cjk, .len = 6, .style = &cst})
+                             .width;
+        const float w3 = optics_text_measure(
+                             t, &(optics_text_measure_opts){.utf8 = cjk, .len = 9, .style = &cst})
+                             .width;
+        optics_text_paragraph_layout_opts o = opts_for(cjk, (w2 + w3) * 0.5f, lines, 16);
+        OT_EXPECT(optics_text_paragraph_layout(t, &o, &para) == OPTICS_GFX_OK);
+        OT_EXPECT(para.line_count == 2);
+        OT_EXPECT(lines[0].byte_start == 0 && lines[0].byte_end == 6);
+        OT_EXPECT(lines[1].byte_start == 6 && lines[1].byte_end == 12);
+    }
+
+    /* 8. Caller buffer smaller than the layout: counts, never overruns. */
+    {
+        optics_text_paragraph_layout_opts o = opts_for("aa\nbb\ncc", 0.0f, lines, 1);
+        OT_EXPECT(optics_text_paragraph_layout(t, &o, &para) == OPTICS_GFX_OK);
+        OT_EXPECT(para.line_count == 1);
+        OT_EXPECT(para.total_lines == 3);
+    }
+
+    /* 9. Line-aware caret mapping. */
+    {
+        const float budget = measure(t, "aa");
+        optics_text_paragraph_layout_opts o = opts_for("aa aa aa", budget, lines, 16);
+        OT_EXPECT(optics_text_paragraph_layout(t, &o, &para) == OPTICS_GFX_OK);
+        const uint32_t li = 1; /* second "aa" at bytes 3..5 */
+        OT_EXPECT(near(optics_text_paragraph_x_for_byte(t,
+                                                        &(optics_text_paragraph_x_for_byte_opts){
+                                                            .utf8 = "aa aa aa",
+                                                            .len = 8,
+                                                            .paragraph = &para,
+                                                            .line = li,
+                                                            .byte = 3,
+                                                        }),
+                       0.0f));
+        OT_EXPECT(near(optics_text_paragraph_x_for_byte(t,
+                                                        &(optics_text_paragraph_x_for_byte_opts){
+                                                            .utf8 = "aa aa aa",
+                                                            .len = 8,
+                                                            .paragraph = &para,
+                                                            .line = li,
+                                                            .byte = 5,
+                                                        }),
+                       measure(t, "aa")));
+        OT_EXPECT(optics_text_paragraph_byte_at(t, &(optics_text_paragraph_byte_at_opts){
+                                                       .utf8 = "aa aa aa",
+                                                       .len = 8,
+                                                       .paragraph = &para,
+                                                       .line = li,
+                                                       .local_x = 0.0f,
+                                                   }) == 3);
+        OT_EXPECT(optics_text_paragraph_byte_at(t, &(optics_text_paragraph_byte_at_opts){
+                                                       .utf8 = "aa aa aa",
+                                                       .len = 8,
+                                                       .paragraph = &para,
+                                                       .line = li,
+                                                       .local_x = 1000.0f,
+                                                   }) == 5);
+    }
+
+    /* 10. The cache returns an identical layout on the second call. */
+    {
+        optics_text_paragraph_layout_opts o = opts_for("aa aa aa", 12.0f, lines, 16);
+        optics_text_paragraph a = {};
+        optics_text_paragraph b = {};
+        optics_text_line lines_b[16] = {};
+        OT_EXPECT(optics_text_paragraph_layout(t, &o, &a) == OPTICS_GFX_OK);
+        o.lines = lines_b;
+        OT_EXPECT(optics_text_paragraph_layout(t, &o, &b) == OPTICS_GFX_OK);
+        OT_EXPECT(a.total_lines == b.total_lines);
+        OT_EXPECT(near(a.width, b.width) && near(a.height, b.height));
+        for (uint32_t i = 0; i < a.line_count; i++) {
+            OT_EXPECT(lines[i].byte_start == lines_b[i].byte_start);
+            OT_EXPECT(lines[i].byte_end == lines_b[i].byte_end);
+            OT_EXPECT(near(lines[i].x, lines_b[i].x));
+        }
+    }
+
+    /* 11. Argument contract. */
+    OT_EXPECT(optics_text_paragraph_layout(nullptr, nullptr, nullptr) ==
+              OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+    {
+        optics_text_paragraph_layout_opts o = opts_for("x", 10.0f, nullptr, 4);
+        OT_EXPECT(optics_text_paragraph_layout(t, &o, &para) == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+        o = opts_for("", 10.0f, lines, 16);
+        OT_EXPECT(optics_text_paragraph_layout(t, &o, &para) == OPTICS_GFX_OK);
+        OT_EXPECT(para.line_count == 0);
+    }
+
+    /* 12. Compaction releases paragraph scratch; the next call still works. */
+    optics_text_compact(t);
+    {
+        optics_text_paragraph_layout_opts o = opts_for("aa bb", 12.0f, lines, 16);
+        OT_EXPECT(optics_text_paragraph_layout(t, &o, &para) == OPTICS_GFX_OK);
+        OT_EXPECT(para.line_count >= 1);
+    }
+
+    optics_text_release(t);
+    return OT_REPORT();
+}

@@ -460,6 +460,9 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_text_byte_for_x` |  |
 | `optics_text_selection_rects` |  |
 | `optics_text_visual_move` |  |
+| `optics_text_paragraph_layout` | Lay out a paragraph using UAX#14 line breaking and per-line BiDi shaping. |
+| `optics_text_paragraph_x_for_byte` |  |
+| `optics_text_paragraph_byte_at` |  |
 
 ## window — native window, event pump and platform services
 
