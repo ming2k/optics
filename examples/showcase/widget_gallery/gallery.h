@@ -29,7 +29,10 @@ enum : int32_t { WG_CONTENT_MAX_WIDTH = 820 };
 
 typedef struct wg_app {
     /* Shell state */
-    wg_page page;
+    wg_page page;       /* derived from nav_route; kept for readable switches */
+    uint32_t nav_route; /* the nav stack's in-out route index (ADR-0188) */
+    int32_t pending_route; /* >= 0: push this route after the nav scope opens */
+    int8_t pending_nav;    /* 0 = none, 1 = back, 2 = forward */
     float sidebar_width;
     bool dark;
     bool applied_dark;
