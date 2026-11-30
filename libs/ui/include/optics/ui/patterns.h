@@ -271,6 +271,42 @@ typedef struct optics_ui_menubar_opts {
 OPTICS_UI_API int32_t optics_ui_menubar(optics_ui *ui, const optics_ui_menubar_opts *opts);
 
 /* ================================================================== */
+/*  Command palette (ADR-0188)                                        */
+/* ================================================================== */
+
+/* A modal search surface over a host-owned command table. Filtering is a
+ * case-insensitive substring match on the label; the query is an ordinary
+ * textedit (so selection, IME and paste work), and Up/Down/Enter/Escape are
+ * handled by the palette before the field sees them. */
+typedef struct optics_ui_palette_command {
+    const char *label; /* required */
+    const char *hint;  /* optional: shortcut or category, right-aligned */
+    optics_ui_icon_id icon;
+    bool disabled;
+} optics_ui_palette_command;
+
+typedef struct optics_ui_palette_opts {
+    const char *id; /* identity seed; nullptr = "palette" */
+    bool *open;     /* required, in-out */
+    char *query;    /* required, in-out NUL-terminated */
+    size_t query_cap;
+    const optics_ui_palette_command *commands; /* required */
+    uint32_t command_count;
+    int32_t *highlight; /* optional in-out: highlighted command index, -1 = none */
+    float width;        /* 0 = 520 logical px */
+    float max_height;   /* 0 = 360 logical px (list scrolls inside) */
+} optics_ui_palette_opts;
+
+typedef struct optics_ui_palette_result {
+    int32_t activated;      /* index into commands activated this frame, or -1 */
+    bool open;              /* state after this frame */
+    uint32_t visible_count; /* commands matching the query */
+} optics_ui_palette_result;
+
+OPTICS_UI_API optics_ui_palette_result optics_ui_palette(optics_ui *ui,
+                                                         const optics_ui_palette_opts *opts);
+
+/* ================================================================== */
 /*  Toast queue (ADR-0188)                                            */
 /* ================================================================== */
 
