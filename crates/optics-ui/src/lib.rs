@@ -118,10 +118,11 @@ pub use input::{Input, KeyEvent, MouseButton, key, mods};
 pub use optics_gfx::CornerRadii;
 pub use patterns::{SegmentedControl, SegmentedItem};
 pub use types::{
-    Align, Band, BorderEdges, ButtonVariant, CheckboxAppearance, Color, CursorHint, CursorPolicy, DndDropInfo,
-    FontFamily, Icon, Insets, LabelOpts, LayoutOpts, PlaceMode, PlaceOpts, Rect, Response,
-    SelectableOpts, Shadow, SkinFn, SliderOpts, Style, StyleResolved, TextEditOpts, TextLine,
-    TextMetrics, TextOverflow, Theme, WidgetContent, WidgetKind, WidgetRecord, WidgetState,
+    Align, Band, BorderEdges, ButtonVariant, CheckboxAppearance, Color, CursorHint, CursorPolicy,
+    DndDropInfo, FontFamily, Icon, Insets, LabelOpts, LayoutOpts, PlaceMode, PlaceOpts, Rect,
+    Response, SelectableOpts, Shadow, SkinFn, SliderOpts, Style, StyleResolved, TextEditOpts,
+    TextLine, TextMetrics, TextOverflow, Theme, WidgetContent, WidgetKind, WidgetRecord,
+    WidgetState,
 };
 
 /// The retained UI context. Owns the persistent tree, layout, and draw list.

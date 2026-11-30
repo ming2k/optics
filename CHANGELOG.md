@@ -70,6 +70,11 @@ silently reading a different descriptor layout.
   codepoint: it asks `optics_text_paragraph_layout` for one ellipsized line and
   copies the returned byte range. `optics_ui_text_line` gains `height` and
   `baseline`, filled from the paragraph line box (ADR-0186 stage 2a).
+- **`crates/optics-ui` (Rust): the new patterns are mirrored 1:1** —
+  `patterns::ComboBox` / `ComboBoxItem` / `ComboBoxResult`, `patterns::ToastQueue`
+  / `ToastLevel`, and `patterns::Nav` / `NavResult` with `nav_push` /
+  `nav_replace` / `nav_back` / `nav_forward`. Safe borrows, CString lifetimes
+  kept inside the call, and headless smoke coverage for all three.
 - **`liboptics_ui`: `optics_ui_toast_push` / `optics_ui_toast`** add a bounded,
   host-owned notification queue: fixed capacity (a burst drops the oldest, never
   the newest), text copied in, aged by the frame delta, rendered as a

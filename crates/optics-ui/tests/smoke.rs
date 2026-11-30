@@ -103,6 +103,69 @@ fn headless_frame_drives_widgets() {
 }
 
 #[test]
+fn patterns_combobox_and_toast_run_headless() {
+    use optics_ui::patterns::{ComboBox, ComboBoxItem, ToastLevel, ToastQueue};
+
+    let mut ui = Ui::headless().expect("create headless ui");
+    let input = Input::new((800.0, 600.0), 1.0 / 60.0);
+    let mut selected = -1i32;
+    let items = [ComboBoxItem::new("Alpha"), ComboBoxItem::new("Beta")];
+    let mut toasts = ToastQueue::new();
+    toasts.push("Saved", ToastLevel::Success, 1.0);
+    assert_eq!(toasts.len(), 1);
+
+    let mut saw_open = false;
+    let mut drawn = 0u32;
+    for _ in 0..3 {
+        ui.frame(&input, |f| {
+            let r = ComboBox::new("cb").show(f, &items, &mut selected);
+            saw_open |= r.open;
+            drawn = toasts.show(f);
+        });
+    }
+    assert!(!saw_open, "a combobox with no click must stay closed");
+    assert_eq!(selected, -1);
+    assert_eq!(drawn, 1, "the queued toast is drawn");
+    assert!(!toasts.is_empty());
+}
+
+#[test]
+fn patterns_nav_stack_runs_headless() {
+    use optics_ui::patterns::{Nav, nav_back, nav_push};
+
+    let mut ui = Ui::headless().expect("create headless ui");
+    let input = Input::new((800.0, 600.0), 1.0 / 60.0);
+    let mut route = 0u32;
+    let mut changed = false;
+
+    for _ in 0..2 {
+        ui.frame(&input, |f| {
+            let nav = Nav::new("nav", 3).show(f, &mut route, |f| {
+                f.label("page");
+            });
+            changed |= nav.changed;
+        });
+    }
+    assert_eq!(route, 0);
+    assert!(!changed);
+
+    ui.frame(&input, |f| {
+        let _ = Nav::new("nav", 3).show(f, &mut route, |f| {
+            assert!(nav_push(f, 2));
+        });
+    });
+    assert_eq!(route, 2);
+
+    ui.frame(&input, |f| {
+        let nav = Nav::new("nav", 3).show(f, &mut route, |f| {
+            assert!(nav_back(f));
+        });
+        assert!(nav.can_back || nav.can_forward);
+    });
+    assert_eq!(route, 0);
+}
+
+#[test]
 fn headless_frame_drives_containers() {
     let mut ui = Ui::headless().expect("create headless ui");
     let input = Input::new((800.0, 600.0), 1.0 / 60.0);
