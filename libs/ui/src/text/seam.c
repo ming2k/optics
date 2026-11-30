@@ -126,29 +126,32 @@ const char *optics_ui__ellipsize_to_arena(optics_ui *ui, const optics_text_style
         return ELLIPSIS;
     }
 
-    const float budget = max_width - ell_m.width;
-    size_t cut = optics_text_byte_for_x(
-        ui->text, &(optics_text_byte_for_x_opts){
-                      .utf8 = utf8, .len = len, .local_x = budget, .style = style});
-    if (cut > len)
-        cut = len;
-    /* Clamp back to a UTF-8 codepoint boundary, then step back whole
-     * codepoints until the shaped prefix fits (kerning / ligatures can make
-     * the hit-tested byte land one cluster too far). */
-    while (cut > 0 && cut < len && ((unsigned char)utf8[cut] & 0xc0u) == 0x80u)
-        cut--;
-    while (cut > 0) {
-        const optics_text_metrics pm = optics_text_measure(
-            ui->text, &(optics_text_measure_opts){.utf8 = utf8, .len = cut, .style = style});
-        if (pm.width <= budget)
-            break;
-        cut--;
-        while (cut > 0 && ((unsigned char)utf8[cut] & 0xc0u) == 0x80u)
-            cut--;
+    /* ADR-0186: truncation is the paragraph authority's job, not a second
+     * per-codepoint fitting loop. One line, ellipsis, same budget -> the
+     * returned byte range already reserves the ellipsis width. */
+    optics_text_line line = {};
+    optics_text_paragraph para = {};
+    const optics_text_paragraph_layout_opts lopts = {
+        .paragraph =
+            {
+                .utf8 = utf8,
+                .len = len,
+                .style = style,
+                .max_width = max_width,
+                .max_lines = 1,
+                .overflow = OPTICS_TEXT_OVERFLOW_ELLIPSIS,
+            },
+        .lines = &line,
+        .line_capacity = 1,
+    };
+    if (optics_text_paragraph_layout(ui->text, &lopts, &para) != OPTICS_GFX_OK ||
+        !line.ellipsized) {
+        /* A degenerate measure (e.g. scratch exhaustion) must not truncate
+         * mid-cluster: keep the run whole and let the replay clip it. */
+        *out_advance = full.width;
+        return utf8;
     }
-    /* Trim trailing ASCII whitespace immediately before the ellipsis. */
-    while (cut > 0 && (utf8[cut - 1] == ' ' || utf8[cut - 1] == '\t'))
-        cut--;
+    const size_t cut = line.byte_end;
 
     char *buf = optics_gfx_arena_alloc(&ui->arena, cut + ell_len + 1u);
     if (!buf) {

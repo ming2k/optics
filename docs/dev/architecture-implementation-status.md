@@ -23,7 +23,7 @@ program; it is updated in the same commit as the code it describes.
 | Capability | What exists now | Test |
 |---|---|---|
 | Navigation | `optics_ui_nav_begin/end/push/replace/back/forward` with focus save/restore, bounded history, edge-triggered change (ADR-0188) | `tests/ui/test_nav.c` |
-| Paragraph layout (stage 1) | `uax14.c` + `optics_text_paragraph_layout` + line-aware caret queries; label consumer switched, ASCII wrapper deleted (ADR-0186) | `tests/text/unit/test_uax14.c`, `test_text_paragraph.c` |
+| Paragraph layout (stage 1–2a) | `uax14.c` + `optics_text_paragraph_layout` + line-aware caret queries; label consumer switched (ASCII wrapper deleted); ellipsis truncation and `optics_ui_text_line.height/baseline` now come from the engine (ADR-0186) | `tests/text/unit/test_uax14.c`, `test_text_paragraph.c`; ui ellipsis pixels via `test_compositional_cmds`/`test_text_containment` |
 | Introspection | `optics_ui_get_stats`, `optics_ui_node_at`, `_child_count`, `_band`, `_paint_rect`, `_semantics` (ADR-0189) | `tests/ui/test_inspector.c` |
 | DevInspector | `<optics/ui/inspector.h>`, `optics_ui_inspector`, five panels, F12 + element picker; `optics_app_opts.inspector` binds it (ADR-0189) | `tests/ui/test_inspector.c`; static panels join `tests/ui/test_zero_alloc.c` |
 | Layer bounds | `save_layer` bounds are authoritative in both backends; CPU layer storage pooled, area-bounded blend (ADR-0190) | `tests/gfx/unit/test_canvas_layer_bounds.c`, `test_display_list.c` |
@@ -35,9 +35,9 @@ its gate):**
 
 - **Paragraph layout** (ADR-0186, Draft): **stage 1 landed** — UAX#14 line
   breaking, `optics_text_paragraph_layout`, line-aware caret queries and the
-  label consumer (ASCII-space wrapper deleted). **Stage 2 pending**: textedit
-  soft wrap, `seam.c` ellipsize removal, and the `optics_ui_text_line`
-  `height`/`baseline` fields.
+  label consumer (ASCII-space wrapper deleted), ellipsis truncation and the
+  `optics_ui_text_line` `height`/`baseline` fields via the engine (stage 2a).
+  **Stage 2b pending**: textedit's line helpers and soft wrap.
 - **Presentation timing** (ADR-0187, stage 2): the
   `OPTICS_GFX_DEVICE_FEATURE_PRESENT_TIMING` bundle (present id/wait),
   captured `wp_presentation` presented timestamps, and real Win32/Cocoa pulse

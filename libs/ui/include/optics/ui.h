@@ -697,6 +697,11 @@ typedef struct optics_ui_text_line {
      * rasteriser and damage tracking position the run identically without either
      * re-shaping. */
     float advance;
+    /* Resolved line box, from the paragraph authority (ADR-0186). Skins that
+     * draw selection or carets use these instead of re-deriving a line height
+     * from the font size. */
+    float height;
+    float baseline; /* from the line top */
 } optics_ui_text_line;
 
 typedef enum optics_ui_button_variant : uint32_t {

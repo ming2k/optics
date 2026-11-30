@@ -217,13 +217,19 @@ deleted; labels now lay out through `optics_text_paragraph_layout`. Verified by
 `tests/text/unit/test_text_paragraph.c` (71 checks, font-independent), plus the
 unchanged `tests/ui` suite and `test_zero_alloc`.
 
-**Stage 2 pending** (the ADR is not Accepted until it lands): textedit's
+**Stage 2a landed** (2026-11-30): `optics_ui__ellipsize_to_arena` no longer
+contains a second per-codepoint fitting loop — it asks
+`optics_text_paragraph_layout` for one ellipsized line and copies the returned
+byte range (`seam.c`). `optics_ui_text_line` gains `height`/`baseline`, filled
+from the paragraph line box, so skins no longer re-derive a line height from
+the font size. Verified by the unchanged `test_compositional_cmds`,
+`test_text_containment`, `test_label_centering` and `test_zero_alloc`.
+
+**Stage 2b pending** (the ADR is not Accepted until it lands): textedit's
 `find_line`/`line_length`/`prefix_width`/`hit_test_line` and its 1.4× line
-height move to the paragraph engine (soft-wrapped editing), `seam.c`'s
-`optics_ui__ellipsize_to_arena` is removed in favour of the paragraph
-truncation, and `optics_ui_text_line` gains `height`/`baseline`. The
-"two wrappers are two truths" rule binds at the end of Stage 2: textedit is the
-remaining second wrapper.
+height move to the paragraph engine (soft-wrapped editing). The "two wrappers
+are two truths" rule binds at the end of Stage 2b: textedit is the remaining
+second line authority.
 
 Stage 3: `justify` distribution at SP/ID opportunities (the field exists and
 currently resolves to START) and a generated pair-table conformance test.

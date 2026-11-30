@@ -5,7 +5,7 @@
 
 static void push_line_slice(optics_ui *ui, optics_ui_text_line **lines, int *count, int *cap,
                             const char *text, size_t len, bool ellipsized, float x, float y,
-                            float advance) {
+                            float advance, float height, float baseline) {
     if (len == 0 && !ellipsized)
         return;
     if (*count == *cap) {
@@ -34,7 +34,8 @@ static void push_line_slice(optics_ui *ui, optics_ui_text_line **lines, int *cou
         line[len + 2] = '\xa6';
     }
     line[len + suffix] = '\0';
-    (*lines)[*count] = (optics_ui_text_line){.text = line, .x = x, .y = y, .advance = advance};
+    (*lines)[*count] = (optics_ui_text_line){
+        .text = line, .x = x, .y = y, .advance = advance, .height = height, .baseline = baseline};
     (*count)++;
 }
 
@@ -134,7 +135,7 @@ optics_ui_response optics_ui_label(optics_ui *ui, const optics_ui_label_opts *op
             const optics_text_line *L = &para.lines[i];
             push_line_slice(ui, &lines, &line_count, &line_cap, text + L->byte_start,
                             L->byte_end - L->byte_start, L->ellipsized, padding + L->x,
-                            padding + (float)i * line_step, L->width);
+                            padding + (float)i * line_step, L->width, L->height, L->baseline);
         }
 
         const uint32_t nlines = para.total_lines > 0 ? para.total_lines : 1u;
