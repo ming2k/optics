@@ -42,7 +42,7 @@ void wg_page_controls(optics_ui *ui, const ds_palette *p, wg_app *app) {
     optics_ui_label(ui,
                     &(optics_ui_label_opts){
                         .text = click_msg,
-                        .size = 12.5f,
+                        .size = (float)DS_TYPE_CAPTION,
                         .box = {.style = {.fields = OPTICS_UI_STYLE_FG, .fg = p->text_secondary}},
                     });
     ds_card_end(ui);
@@ -69,7 +69,7 @@ void wg_page_controls(optics_ui *ui, const ds_palette *p, wg_app *app) {
     optics_ui_label(ui,
                     &(optics_ui_label_opts){
                         .text = "Density",
-                        .size = 13.5f,
+                        .size = (float)DS_TYPE_BODY,
                         .box = {.width = 96.0f,
                                 .style = {.fields = OPTICS_UI_STYLE_FG, .fg = p->text_secondary}},
                     });
@@ -139,7 +139,7 @@ void wg_page_controls(optics_ui *ui, const ds_palette *p, wg_app *app) {
              sizeof app->note_buf - 1);
     optics_ui_label(ui, &(optics_ui_label_opts){
                             .text = len_msg,
-                            .size = 12.0f,
+                            .size = (float)DS_TYPE_CAPTION,
                             .box = {.style = {.fields = OPTICS_UI_STYLE_FG, .fg = p->text_muted}},
                         });
     ds_card_end(ui);

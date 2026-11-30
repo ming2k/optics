@@ -145,7 +145,10 @@ void optics_ui__skin_checkbox(optics_ui *ui, optics_ui_node *n,
     float box_y = roundf((rec->bounds.h - box) * 0.5f);
     float label_x = rs->padding + box + 8.0f;
     float text_y = fmaxf((rec->bounds.h - rs->font_size) * 0.5f - 1.0f, 0.0f);
-    float radius = rs->corner_radius > 0.0f ? fminf(rs->corner_radius, 4.0f) : 3.0f;
+    /* A control box is small: a corner radius straight from the theme's
+     * card scale turns it into a pill. Cap it so a 14px box keeps a corner,
+     * not a bubble. */
+    float radius = rs->corner_radius > 0.0f ? fminf(rs->corner_radius * 0.4f, 3.0f) : 3.0f;
 
     optics_gfx_color off_bg = (rs->border_width > 0.0f) ? rs->bg : ui->theme.color_surface_sunken;
     optics_gfx_color box_bg = on ? (disabled ? rs->disabled : rs->accent) : off_bg;
@@ -171,17 +174,25 @@ void optics_ui__skin_checkbox(optics_ui *ui, optics_ui_node *n,
     }
 
     if (on) {
-        float mark = roundf(box * 0.5f);
-        float mark_x = rs->padding + roundf((box - mark) * 0.5f);
-        float mark_y = box_y + roundf((box - mark) * 0.5f);
+        /* A stroked check mark, not a filled square: a smaller white square
+         * inside an accent square is a placeholder shape — it reads as a
+         * glyph someone forgot to draw. The built-in check path is optimised
+         * for this size (it stays legible down to ~12 device pixels) and its
+         * stroke scales with the box, so the mark keeps the same weight at
+         * every text scale. */
+        float glyph = roundf(box);
+        float glyph_x = rs->padding + roundf((box - glyph) * 0.5f);
+        float glyph_y = box_y + roundf((box - glyph) * 0.5f);
+        optics_gfx_color on_color = optics_gfx_color_rgba_premul(255, 255, 255, 255);
         optics_gfx_color mark_col =
-            disabled ? rs->disabled : optics_gfx_color_rgba_premul(255, 255, 255, 255);
+            disabled ? optics_ui__lerp_color(rs->disabled, on_color, 0.45f) : on_color;
         optics_ui__drawlist_push(ui, n,
                                  (optics_ui_draw_cmd){
-                                     .kind = OPTICS_UI_DRAW_RECT,
-                                     .rel = {mark_x, mark_y, mark, mark},
+                                     .kind = OPTICS_UI_DRAW_ICON,
+                                     .rel = {glyph_x, glyph_y, glyph, glyph},
                                      .color = mark_col,
-                                     .corner_radii = optics_gfx_corner_radii_uniform(1.0f),
+                                     .width = fmaxf(1.5f, box * 0.13f),
+                                     .icon_id = OPTICS_UI_ICON_CHECK,
                                  });
     }
 

@@ -17,6 +17,7 @@
 
 #include "optics_test.h"
 #include <optics/ui.h>
+#include <optics/ui/inspector.h>
 
 #include <stdatomic.h>
 #include <stddef.h>
@@ -69,6 +70,13 @@ typedef struct state {
     optics_gfx_display_list *canvas; /* host-recorded viewport content (ADR-0181) */
 } state;
 
+/* ADR-0189: the inspector is part of the measured scene. Its widgets must be
+ * as allocation-free in steady state as the application's. */
+static bool g_inspector_open = true;
+static bool g_inspector_picking;
+static optics_ui_id g_inspector_selected;
+static optics_ui_inspector_panel g_inspector_panel = OPTICS_UI_INSPECTOR_TREE;
+
 static void build(optics_ui *ui, state *st) {
     optics_ui_column_begin(ui, &(optics_ui_layout_opts){.box = {.id = "root"},
                                                         .gap = 8,
@@ -119,6 +127,13 @@ static void build(optics_ui *ui, state *st) {
         optics_ui_pop_id(ui);
     }
     optics_ui_column_end(ui);
+
+    (void)optics_ui_inspector(ui, &(optics_ui_inspector_opts){
+                                      .open = &g_inspector_open,
+                                      .picking = &g_inspector_picking,
+                                      .selected = &g_inspector_selected,
+                                      .panel = &g_inspector_panel,
+                                  });
 }
 
 static optics_ui_input input_for(int frame, const state *st) {

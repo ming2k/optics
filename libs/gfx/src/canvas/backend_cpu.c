@@ -35,8 +35,9 @@
 #define OPTICS_GFX_CPU_MAX_LAYERS 8
 
 typedef struct optics_gfx_cpu_layer {
-    float *fb;
+    float *fb; /* pooled full-extent buffer; only `area` is written/blended */
     float opacity;
+    optics_gfx_recti area;
 } optics_gfx_cpu_layer;
 
 typedef struct optics_gfx_cpu_canvas {
@@ -501,24 +502,59 @@ static void cpu_canvas_destroy(const optics_gfx_canvas_backend *self, optics_gfx
 }
 
 static optics_gfx_result cpu_save_layer(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c,
-                                        const optics_gfx_rect *bounds, float opacity) {
+                                        const optics_gfx_recti *bounds, float opacity) {
     (void)self;
-    (void)bounds;
     optics_gfx_cpu_canvas *v = cpu(c);
     if (!v)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     if (v->layer_top >= OPTICS_GFX_CPU_MAX_LAYERS)
         return OPTICS_GFX_ERROR_OUT_OF_RANGE;
 
-    size_t pixels = (size_t)v->width * v->height;
-    float *layer_fb = calloc(pixels * 4, sizeof(float));
-    if (!layer_fb)
-        return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
+    /* ADR-0190: `bounds` (physical pixels) is authoritative; intersect it with
+     * the pass's damage scope and clamp to the framebuffer. nullptr means
+     * "the whole clip". */
+    optics_gfx_recti area = bounds ? *bounds : c->states[c->state_top].scissor;
+    optics_gfx_recti selected;
+    if (area.w == 0 || area.h == 0 || !canvas_damage_select(&c->pass_damage, area, &selected))
+        selected = (optics_gfx_recti){0, 0, 0, 0};
+    area = selected;
 
-    v->layers[v->layer_top].fb = layer_fb;
-    v->layers[v->layer_top].opacity = opacity;
+    if (area.x < 0) {
+        area.w = area.w > (uint32_t)(-area.x) ? area.w - (uint32_t)(-area.x) : 0;
+        area.x = 0;
+    }
+    if (area.y < 0) {
+        area.h = area.h > (uint32_t)(-area.y) ? area.h - (uint32_t)(-area.y) : 0;
+        area.y = 0;
+    }
+    if ((uint32_t)area.x >= v->width || (uint32_t)area.y >= v->height) {
+        area = (optics_gfx_recti){0, 0, 0, 0};
+    } else {
+        if ((uint32_t)area.x + area.w > v->width)
+            area.w = v->width - (uint32_t)area.x;
+        if ((uint32_t)area.y + area.h > v->height)
+            area.h = v->height - (uint32_t)area.y;
+    }
+
+    optics_gfx_cpu_layer *layer = &v->layers[v->layer_top];
+    if (!layer->fb) {
+        /* High-water storage, reused for the canvas lifetime: a layer is a
+         * per-frame operation and may not allocate per save (ADR-0190). */
+        layer->fb = calloc((size_t)v->width * v->height * 4, sizeof(float));
+        if (!layer->fb)
+            return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
+    } else if (area.w > 0 && area.h > 0) {
+        /* Clear only the area: pixels outside it are never read by restore,
+         * so stale content there is inert (and the pooled buffer is reused). */
+        for (uint32_t y = 0; y < area.h; ++y)
+            memset(layer->fb + ((size_t)(area.y + (int32_t)y) * v->width + (size_t)area.x) * 4, 0,
+                   (size_t)area.w * 4 * sizeof(float));
+    }
+
+    layer->opacity = opacity;
+    layer->area = area;
     v->layer_top++;
-    v->fb = layer_fb;
+    v->fb = layer->fb;
     return OPTICS_GFX_OK;
 }
 
@@ -529,8 +565,10 @@ static void cpu_restore_layer(const optics_gfx_canvas_backend *self, optics_gfx_
         return;
 
     v->layer_top--;
-    float *layer_fb = v->layers[v->layer_top].fb;
-    float opacity = v->layers[v->layer_top].opacity;
+    optics_gfx_cpu_layer *layer = &v->layers[v->layer_top];
+    const optics_gfx_recti area = layer->area;
+    float *layer_fb = layer->fb;
+    float opacity = layer->opacity;
     if (opacity < 0.0f)
         opacity = 0.0f;
     if (opacity > 1.0f)
@@ -538,25 +576,29 @@ static void cpu_restore_layer(const optics_gfx_canvas_backend *self, optics_gfx_
 
     float *parent_fb = (v->layer_top > 0) ? v->layers[v->layer_top - 1].fb : v->base_fb;
 
-    size_t pixels = (size_t)v->width * v->height;
-    for (size_t i = 0; i < pixels; ++i) {
-        float *l = &layer_fb[i * 4];
-        float la = l[3] * opacity;
-        if (la <= 0.0f)
-            continue;
-        float lr = l[0] * opacity;
-        float lg = l[1] * opacity;
-        float lb = l[2] * opacity;
-        float *p = &parent_fb[i * 4];
-        float inv_la = 1.0f - la;
-        p[0] = lr + p[0] * inv_la;
-        p[1] = lg + p[1] * inv_la;
-        p[2] = lb + p[2] * inv_la;
-        p[3] = la + p[3] * inv_la;
+    /* ADR-0190: composite exactly the layer area, never the whole extent. */
+    for (uint32_t y = 0; y < area.h; ++y) {
+        for (uint32_t x = 0; x < area.w; ++x) {
+            const size_t i =
+                ((size_t)(area.y + (int32_t)y) * v->width + (size_t)(area.x + (int32_t)x));
+            float *l = &layer_fb[i * 4];
+            float la = l[3] * opacity;
+            if (la <= 0.0f)
+                continue;
+            float lr = l[0] * opacity;
+            float lg = l[1] * opacity;
+            float lb = l[2] * opacity;
+            float *p = &parent_fb[i * 4];
+            float inv_la = 1.0f - la;
+            p[0] = lr + p[0] * inv_la;
+            p[1] = lg + p[1] * inv_la;
+            p[2] = lb + p[2] * inv_la;
+            p[3] = la + p[3] * inv_la;
+        }
     }
 
-    free(layer_fb);
-    v->layers[v->layer_top].fb = nullptr;
+    /* The buffer stays pooled for this depth; the next save clears its area. */
+    layer->area = (optics_gfx_recti){0, 0, 0, 0};
     v->fb = parent_fb;
 }
 

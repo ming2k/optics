@@ -1,16 +1,16 @@
 ---
 id: ADR-0123
 title: "Multi-layer compositing, hardware subsurfaces, and incremental damage presentation"
-status: accepted
+status: superseded
 date: 2026-10-28
 scope: libs/gfx, libs/ui, libs/window, libs/material, architecture
-superseded_by: null
+superseded_by: ADR-0190
 negative_knowledge: true
 ---
 
 # ADR-0123: Multi-layer compositing, hardware subsurfaces, and incremental damage presentation
 
-- Status: Accepted
+- Status: Superseded by [ADR-0190](0190-layer-composition-bounded-layers-and-transient-surfaces.md)
 - Date: 2026-10-28
 - Scope: `libs/flux/include/flux/`, `libs/flux/src/compositor/`, `libs/lens/include/lens/`, `libs/lens/src/render/`, `libs/iris/`, `libs/prism/`.
 - Implementation: **Landed on Wayland, Win32, and Cocoa.** Landed: `lens_damage_rect(ui)` computing tight visual damage bounding boxes across dirty nodes, tooltips, and carets, clipped to the layout viewport (`tests/lens/test_repaint.c`); incremental damage dynamic rendering pass clipping (`render_offset_x/y`, `render_width/height`) and `wl_surface_damage_buffer` across all three backends; hardware dual-plane subsurface composition (`wl_subcompositor` + `wl_subsurface` with premultiplied alpha) on Wayland, physically isolating Host Canvas (`cfg->paint`) from Lens UI chrome (`[INV-COMP-01]`, `[INV-COMP-03]`); and persistent Material Backdrop Boundary caching in `prism_backdrop_layer_filter` skipping compute passes on static scenes (`[INV-COMP-04]`, verified by `tests/prism/integration/test_backdrop_layer.c`).

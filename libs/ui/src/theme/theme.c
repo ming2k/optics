@@ -19,7 +19,11 @@ optics_ui_theme optics_ui_theme_dark(void) {
     t.color_error = optics_gfx_color_rgba(0xef, 0x44, 0x44, 0xff);    /* modern red */
 
     t.color_surface = optics_gfx_color_rgba(0x15, 0x15, 0x1a, 0xff);
-    t.color_surface_sunken = optics_gfx_color_rgba(0x12, 0x12, 0x16, 0xff);
+    /* A borderless design language draws control boundaries with surface
+     * steps, not strokes (ADR-0105): the sunken well has to clear the
+     * resting surface by a visible margin or an unchecked checkbox / an
+     * empty text field becomes an invisible rectangle. */
+    t.color_surface_sunken = optics_gfx_color_rgba(0x08, 0x08, 0x0b, 0xff);
     t.color_surface_elevated = optics_gfx_color_rgba(0x1c, 0x1c, 0x24, 0xff);
 
     t.padding = 12.0f;
@@ -41,10 +45,13 @@ optics_ui_theme optics_ui_theme_dark(void) {
     t.scrollbar_width = 6.0f;
     t.scrollbar_radius = 3.0f;
     t.scrollbar_min_thumb_h = 32.0f;
-    t.color_scrollbar_track = optics_gfx_color_rgba(0xff, 0xff, 0xff, 0x08);
-    t.color_scrollbar_thumb = optics_gfx_color_rgba(0xff, 0xff, 0xff, 0x24);
-    t.color_scrollbar_thumb_hover = optics_gfx_color_rgba(0xff, 0xff, 0xff, 0x40);
-    t.color_scrollbar_thumb_active = optics_gfx_color_rgba(0xff, 0xff, 0xff, 0x66);
+    /* Colors are PREMULTIPLIED (see optics_gfx_color): a translucent white
+     * must go through _premul, or its RGB stays 255 and the "subtle" thumb
+     * composites as an opaque white slab over the content. */
+    t.color_scrollbar_track = optics_gfx_color_rgba_premul(0xff, 0xff, 0xff, 0x08);
+    t.color_scrollbar_thumb = optics_gfx_color_rgba_premul(0xff, 0xff, 0xff, 0x24);
+    t.color_scrollbar_thumb_hover = optics_gfx_color_rgba_premul(0xff, 0xff, 0xff, 0x40);
+    t.color_scrollbar_thumb_active = optics_gfx_color_rgba_premul(0xff, 0xff, 0xff, 0x66);
     t.color_slider_track = t.color_surface_sunken;
     t.color_slider_fill = t.color_accent;
     t.color_slider_knob = t.color_fg;
@@ -70,7 +77,8 @@ optics_ui_theme optics_ui_theme_default(void) {
     t.color_error = optics_gfx_color_rgba(0xdc, 0x26, 0x26, 0xff);
 
     t.color_surface = optics_gfx_color_rgba(0xff, 0xff, 0xff, 0xff);
-    t.color_surface_sunken = optics_gfx_color_rgba(0xf1, 0xf3, 0xf5, 0xff);
+    /* See the dark theme note: the well must read against the surface. */
+    t.color_surface_sunken = optics_gfx_color_rgba(0xee, 0xf1, 0xf5, 0xff);
     t.color_surface_elevated = optics_gfx_color_rgba(0xff, 0xff, 0xff, 0xff);
 
     t.padding = 12.0f;
@@ -91,10 +99,10 @@ optics_ui_theme optics_ui_theme_default(void) {
     t.scrollbar_width = 6.0f;
     t.scrollbar_radius = 3.0f;
     t.scrollbar_min_thumb_h = 32.0f;
-    t.color_scrollbar_track = optics_gfx_color_rgba(0x00, 0x00, 0x00, 0x06);
-    t.color_scrollbar_thumb = optics_gfx_color_rgba(0x00, 0x00, 0x00, 0x1c);
-    t.color_scrollbar_thumb_hover = optics_gfx_color_rgba(0x00, 0x00, 0x00, 0x33);
-    t.color_scrollbar_thumb_active = optics_gfx_color_rgba(0x00, 0x00, 0x00, 0x4a);
+    t.color_scrollbar_track = optics_gfx_color_rgba_premul(0x00, 0x00, 0x00, 0x06);
+    t.color_scrollbar_thumb = optics_gfx_color_rgba_premul(0x00, 0x00, 0x00, 0x1c);
+    t.color_scrollbar_thumb_hover = optics_gfx_color_rgba_premul(0x00, 0x00, 0x00, 0x33);
+    t.color_scrollbar_thumb_active = optics_gfx_color_rgba_premul(0x00, 0x00, 0x00, 0x4a);
     t.color_slider_track = t.color_surface_sunken;
     t.color_slider_fill = t.color_accent;
     t.color_slider_knob = t.color_fg;

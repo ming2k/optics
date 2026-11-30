@@ -156,6 +156,7 @@ void optics_ui__frame_refs_release(optics_ui *ui) {
     ui->frame_ref_count = 0;
     ui->text_fits = nullptr;
     ui->text_fit_count = 0;
+    ui->text_scroll.node = nullptr;
 }
 
 void optics_ui__drawlist_push(optics_ui *ui, optics_ui_node *n, optics_ui_draw_cmd cmd) {

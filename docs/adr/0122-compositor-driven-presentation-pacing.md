@@ -1,16 +1,16 @@
 ---
 id: ADR-0122
 title: "Compositor-driven presentation pacing and hardware-locked display synchronization"
-status: accepted
+status: superseded
 date: 2026-10-28
 scope: libs/window, libs/motion, libs/ui, architecture
-superseded_by: null
+superseded_by: ADR-0187
 negative_knowledge: true
 ---
 
 # ADR-0122: Compositor-driven presentation pacing and hardware-locked display synchronization
 
-- Status: Accepted
+- Status: Superseded by [ADR-0187](0187-presentation-timing-pulse-contract.md)
 - Date: 2026-10-28
 - Scope: `libs/iris/include/iris/app.h`, `libs/iris/src/display_pacer.{h,c}`, `libs/iris/src/app_wayland.c`, `app_win32.c`, `app_cocoa.m`, `platform_internal.h`, `libs/transit`.
 - Implementation: **Landed across all three backends (Wayland, Win32, Cocoa).** Landed: the platform-neutral pacing state machine (`libs/iris/src/display_pacer.{h,c}`, exercised by `tests/iris/test_display_pacer.c`); dynamic display refresh discovery across Wayland (`wl_output.mode` / `wp_presentation`), Win32 (`EnumDisplaySettings`), and Cocoa (`CGDisplayModeGetRefreshRate`); `wl_surface.frame` grants as the Wayland loop's clock; the skip-render scheduling regression (0 ms poll spin eliminated across all three backends); and the simulation/presentation timestamp split (INV-PACE-01..04). Hardcoded `ACTIVE_PERIOD_NS` and `last_render_ns` are completely eradicated from all backends. Remaining: optional waitable-swapchain and display-link async drivers for Win32/Cocoa.

@@ -6,7 +6,7 @@ The root Meson build owns all C tests for the libraries under `libs/`.
 The Rust crates live at repository-root `crates/` under the root Cargo
 workspace (ADR-0159, ADR-0163, ADR-0169). Windowed examples remain
 manual checks because they need a compositor and GPU surface; the run
-procedure for them lives in [Build and run](build-and-run.md).
+procedure for them lives in [Build and Run from Source](../how-to/build-and-run.md).
 
 The test system is a three-layer pyramid with orthogonal quality lanes
 ([ADR-0162](../adr/0162-layered-test-architecture-one-harness-three-layers-public-api-e2e.md)).
@@ -305,13 +305,15 @@ Build examples with `-Dexamples=true`, then run the smallest relevant program:
 
 Record the compositor, driver, and GPU when reporting a visual or
 platform-specific result. For the per-binary runbook — what each program prints,
-what a healthy run looks like, validation-layer verification, and the pre-release
-smoke sequence — see [Build and run](build-and-run.md).
+what a healthy run looks like, and validation-layer verification — see
+[Build and Run from Source](../how-to/build-and-run.md). The manual release smoke
+sequence lives in [Release](release.md#manual-pre-release-smoke-run).
 
 ## See Also
 
 - [ADR-0162: Layered test architecture](../adr/0162-layered-test-architecture-one-harness-three-layers-public-api-e2e.md)
-- [Build and run](build-and-run.md)
+- [Build and Run from Source](../how-to/build-and-run.md)
+- [Local Development](local-dev.md)
 - [Setup](setup.md)
 - [Project layout](project-layout.md)
 - [Application architecture](../explanation/application-architecture.md)

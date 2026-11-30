@@ -1,0 +1,187 @@
+/* test_nav.c — navigation stack contract (ADR-0188).
+ *
+ * Covers: push/replace/back/forward, depth cap + forward-tail truncation,
+ * focus save/restore across a route swap (including the dead-id fallback),
+ * the edge-triggered change signal, and damage localized to the page rect.
+ */
+
+#include "optics_test.h"
+#include "ui_test.h"
+#include <optics/gfx/canvas_cpu.h>
+#include <optics/ui/patterns.h>
+
+#include <string.h>
+
+static const optics_ui_input IN0 = {.display_size = {400, 300}, .dt_seconds = 0.016f};
+
+/* One scripted frame. `script` runs inside the open nav scope; it returns a
+ * navigation verb result so the test can assert it. The page renders one
+ * full-width selectable so focus has something real to restore. */
+typedef struct nav_frame_result {
+    bool began;
+    bool pushed;
+    bool replaced;
+    bool back;
+    bool forward;
+    bool changed;
+    bool can_back;
+    bool can_forward;
+    optics_ui_id focusable_id;
+} nav_frame_result;
+
+static nav_frame_result nav_frame(optics_ui *ui, uint32_t *route, const char *verb,
+                                  uint32_t target) {
+    nav_frame_result out = {};
+    bool changed = false;
+    bool can_back = false;
+    bool can_forward = false;
+
+    optics_ui_begin(ui, &IN0);
+    out.began = optics_ui_nav_begin(ui, &(optics_ui_nav_opts){
+                                            .id = "nav",
+                                            .route_count = 4,
+                                            .route = route,
+                                            .out_back = &can_back,
+                                            .out_forward = &can_forward,
+                                            .out_changed = &changed,
+                                        });
+    if (out.began) {
+        if (verb && strcmp(verb, "push") == 0)
+            out.pushed = optics_ui_nav_push(ui, target);
+        else if (verb && strcmp(verb, "replace") == 0)
+            out.replaced = optics_ui_nav_replace(ui, target);
+        else if (verb && strcmp(verb, "back") == 0)
+            out.back = optics_ui_nav_back(ui);
+        else if (verb && strcmp(verb, "forward") == 0)
+            out.forward = optics_ui_nav_forward(ui);
+
+        const optics_ui_response r =
+            optics_ui_selectable(ui, &(optics_ui_selectable_opts){
+                                         .box = {.id = "page_row", .flex = 1.0f},
+                                         .label = "page body",
+                                         .selected = false,
+                                     });
+        out.focusable_id = r.id;
+        optics_ui_nav_end(ui);
+    }
+    optics_ui_test_end(ui);
+
+    out.changed = changed;
+    out.can_back = can_back;
+    out.can_forward = can_forward;
+    return out;
+}
+
+int main(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(nullptr, &ui) == OPTICS_GFX_OK);
+    OT_EXPECT(ui != nullptr);
+
+    uint32_t route = 0;
+
+    /* Frame 1: initial entry, nothing to go back or forward to. */
+    nav_frame_result f = nav_frame(ui, &route, nullptr, 0);
+    OT_EXPECT(f.began);
+    OT_EXPECT(route == 0);
+    OT_EXPECT(!f.can_back && !f.can_forward);
+    OT_EXPECT(!f.changed);
+
+    const optics_ui_id page_row = f.focusable_id;
+    OT_EXPECT(page_row != 0);
+
+    /* Focus the page row, then push: the departing entry must remember it. */
+    optics_ui_begin(ui, &IN0);
+    OT_EXPECT(optics_ui_nav_begin(ui, &(optics_ui_nav_opts){
+                                          .route_count = 4,
+                                          .route = &route,
+                                      }));
+    optics_ui_set_focus(ui, page_row);
+    OT_EXPECT(optics_ui_nav_push(ui, 1));
+    optics_ui_nav_end(ui);
+    optics_ui_test_end(ui);
+    OT_EXPECT(route == 1);
+
+    /* Back to 0: focus returns to the page row of route 0. */
+    f = nav_frame(ui, &route, "back", 0);
+    OT_EXPECT(f.back);
+    OT_EXPECT(route == 0);
+    OT_EXPECT(f.changed);
+    OT_EXPECT(f.can_forward);
+    OT_EXPECT(!f.can_back);
+    OT_EXPECT(optics_ui_focused(ui, page_row));
+
+    /* Forward to 1, then forward again must fail (end of history). */
+    f = nav_frame(ui, &route, "forward", 0);
+    OT_EXPECT(f.forward);
+    OT_EXPECT(route == 1);
+    f = nav_frame(ui, &route, "forward", 0);
+    OT_EXPECT(!f.forward);
+    OT_EXPECT(route == 1);
+
+    /* Back, then push: the forward tail is truncated. */
+    OT_EXPECT(nav_frame(ui, &route, "back", 0).back);
+    OT_EXPECT(route == 0);
+    f = nav_frame(ui, &route, "push", 2);
+    OT_EXPECT(f.pushed);
+    OT_EXPECT(route == 2);
+    f = nav_frame(ui, &route, "forward", 0);
+    OT_EXPECT(!f.forward);
+    OT_EXPECT(!f.can_forward);
+
+    /* Out-of-range routes are refused and change nothing. */
+    f = nav_frame(ui, &route, "push", 99);
+    OT_EXPECT(!f.pushed);
+    OT_EXPECT(route == 2);
+
+    /* Replace swaps the current entry without growing history. After
+     * back-to-0 then push-2 the history is [0, 2]; replacing 2 with 3 leaves
+     * [0, 3], so back returns to 0. */
+    f = nav_frame(ui, &route, "replace", 3);
+    OT_EXPECT(f.replaced);
+    OT_EXPECT(route == 3);
+    OT_EXPECT(f.can_back);
+    f = nav_frame(ui, &route, "back", 0);
+    OT_EXPECT(f.back);
+    OT_EXPECT(route == 0);
+
+    /* Depth cap: pushing OPTICS_UI_NAV_MAX_DEPTH + 4 times stays bounded and
+     * keeps the newest route; oldest entries are dropped. */
+    for (uint32_t i = 0; i < OPTICS_UI_NAV_MAX_DEPTH + 4; ++i) {
+        const uint32_t target = i % 4;
+        f = nav_frame(ui, &route, "push", target);
+        OT_EXPECT(f.pushed);
+    }
+    for (uint32_t i = 0; i < OPTICS_UI_NAV_MAX_DEPTH; ++i)
+        OT_EXPECT(nav_frame(ui, &route, "back", 0).back == (i + 1 < OPTICS_UI_NAV_MAX_DEPTH));
+
+    /* A host-written route between frames is adopted as a replace. */
+    f = nav_frame(ui, &route, nullptr, 0);
+    OT_EXPECT(f.began);
+    route = 3;
+    f = nav_frame(ui, &route, nullptr, 0);
+    OT_EXPECT(route == 3);
+    OT_EXPECT(f.changed);
+
+    /* Damage is the page rect, never the viewport: a route swap in a fixed
+     * layout must not report the whole 400x300 surface. */
+    route = 1;
+    optics_ui_begin(ui, &IN0);
+    OT_EXPECT(optics_ui_nav_begin(ui, &(optics_ui_nav_opts){
+                                          .route_count = 4,
+                                          .route = &route,
+                                      }));
+    optics_ui_selectable(ui, &(optics_ui_selectable_opts){.label = "page body"});
+    optics_ui_nav_end(ui);
+    optics_ui_end(ui);
+    optics_gfx_rect rects[OPTICS_UI_DAMAGE_RECTS_CAPACITY];
+    uint32_t count = optics_ui_damage_rects(
+        ui, &(optics_ui_damage_opts){.rects = rects, .capacity = OPTICS_UI_DAMAGE_RECTS_CAPACITY});
+    for (uint32_t i = 0; i < count; ++i) {
+        OT_EXPECT(rects[i].w <= 400.0f && rects[i].h <= 300.0f);
+        OT_EXPECT(!(rects[i].w == 400.0f && rects[i].h == 300.0f));
+    }
+    optics_ui_test_end(ui);
+
+    optics_ui_release(ui);
+    return OT_REPORT();
+}

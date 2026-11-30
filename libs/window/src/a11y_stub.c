@@ -11,6 +11,9 @@
 
 #include <optics/window/a11y.h>
 
+/* The capability answer is this symbol, not a table literal (ADR-0191). */
+const bool optics_window_a11y_bridge_present = false;
+
 OPTICS_WINDOW_API int optics_window_a11y_init(void) {
     return -1;
 }

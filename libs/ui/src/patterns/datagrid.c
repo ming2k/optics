@@ -1,4 +1,4 @@
-/* datagrid.c — high-performance interactive data grid pattern (ADR-Pattern-005). */
+/* datagrid.c — high-performance interactive data grid pattern (ADR-0188). */
 
 #include "../internal.h"
 #include <optics/ui/patterns.h>

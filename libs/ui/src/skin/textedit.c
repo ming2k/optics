@@ -21,6 +21,11 @@ void optics_ui__skin_textedit(optics_ui *ui, optics_ui_node *n,
                              .color = bg,
                              .corner_radii = optics_gfx_corner_radii_uniform(rs->corner_radius)});
 
+    /* Everything the field scrolls is clipped to its viewport (ADR-0185). */
+    optics_ui__drawlist_push(ui, n,
+                             (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_CLIP_PUSH,
+                                                  .rel = {c->edit_inset.x, c->edit_inset.y, 0, 0}});
+
     /* Selection highlight (behind text) */
     for (int i = 0; i < c->sel_rect_count; i++) {
         optics_ui__drawlist_push(
@@ -29,38 +34,6 @@ void optics_ui__skin_textedit(optics_ui *ui, optics_ui_node *n,
                                  .rel = c->sel_rects[i],
                                  .color = optics_ui__color_alpha(rs->accent, 0x40),
                                  .corner_radii = optics_gfx_corner_radii_uniform(1.0f)});
-    }
-
-    /* Border: disabled / error / focused chain */
-    optics_gfx_color border_color = rs->border;
-    if (disabled)
-        border_color = rs->disabled;
-    else if (c->error)
-        border_color = ui->theme.color_error;
-    else if (focused)
-        border_color = rs->accent;
-
-    if (rs->border_width > 0.0f && (border_color & 0xFF000000u) != 0) {
-        optics_ui__drawlist_push(
-            ui, n,
-            (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_BORDER,
-                                 .rel = {0, 0, 0, 0},
-                                 .color = border_color,
-                                 .width = rs->border_width,
-                                 .corner_radii =
-                                     optics_gfx_corner_radii_uniform(rs->corner_radius)});
-    } else if (focused || c->error) {
-        /* When default border is 0 (minimalist), focused or error state still provides
-         * a crisp, accessible focus outline so typing affordance is unmistakable. */
-        optics_gfx_color ring_col = c->error ? ui->theme.color_error : rs->accent;
-        optics_ui__drawlist_push(
-            ui, n,
-            (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_BORDER,
-                                 .rel = {0, 0, 0, 0},
-                                 .color = ring_col,
-                                 .width = 1.5f,
-                                 .corner_radii =
-                                     optics_gfx_corner_radii_uniform(rs->corner_radius)});
     }
 
     /* Text rendering */
@@ -76,10 +49,9 @@ void optics_ui__skin_textedit(optics_ui *ui, optics_ui_node *n,
                                      .text_size = rs->font_size});
         }
     } else if (c->edit_text) {
-        float text_x = c->edit_text_x > 0.0f ? c->edit_text_x : rs->padding;
         optics_ui__drawlist_push(ui, n,
                                  (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_TEXT,
-                                                      .rel = {text_x, c->edit_text_y, 0, 0},
+                                                      .rel = {c->edit_text_x, c->edit_text_y, 0, 0},
                                                       .color = text_color,
                                                       .text = c->edit_text,
                                                       .text_size = rs->font_size});
@@ -113,5 +85,39 @@ void optics_ui__skin_textedit(optics_ui *ui, optics_ui_node *n,
                                  .rel = c->caret,
                                  .color = rs->accent,
                                  .corner_radii = optics_gfx_corner_radii_uniform(1.0f)});
+    }
+
+    optics_ui__drawlist_push(ui, n, (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_CLIP_POP});
+
+    /* Border: disabled / error / focused chain */
+    optics_gfx_color border_color = rs->border;
+    if (disabled)
+        border_color = rs->disabled;
+    else if (c->error)
+        border_color = ui->theme.color_error;
+    else if (focused)
+        border_color = rs->accent;
+
+    if (rs->border_width > 0.0f && (border_color & 0xFF000000u) != 0) {
+        optics_ui__drawlist_push(
+            ui, n,
+            (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_BORDER,
+                                 .rel = {0, 0, 0, 0},
+                                 .color = border_color,
+                                 .width = rs->border_width,
+                                 .corner_radii =
+                                     optics_gfx_corner_radii_uniform(rs->corner_radius)});
+    } else if (focused || c->error) {
+        /* When default border is 0 (minimalist), focused or error state still provides
+         * a crisp, accessible focus outline so typing affordance is unmistakable. */
+        optics_gfx_color ring_col = c->error ? ui->theme.color_error : rs->accent;
+        optics_ui__drawlist_push(
+            ui, n,
+            (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_BORDER,
+                                 .rel = {0, 0, 0, 0},
+                                 .color = ring_col,
+                                 .width = 1.5f,
+                                 .corner_radii =
+                                     optics_gfx_corner_radii_uniform(rs->corner_radius)});
     }
 }

@@ -91,60 +91,100 @@ static void on_build(optics_ui *ui, const optics_ui_input *in, void *user) {
 
     const ds_palette p = ds_palette_for(app->dark);
 
-    /* Root horizontal split: Sidebar | Handle | Main Area */
-    optics_ui_row_begin(ui, &(optics_ui_layout_opts){.cross = OPTICS_UI_STRETCH});
+    /* Root horizontal split: Sidebar | Handle | Main Area.
+     *
+     * The rail is its own plane, one step above the canvas, and stops there:
+     * the colour step already separates navigation from content, so it draws
+     * no seam. A hairline between two surfaces that are already distinct
+     * reads as a leftover border, not as hierarchy.
+     *
+     * `box.flex = 1` makes the shell fill the display instead of growing to
+     * the height of its tallest page: without it the shell is as tall as the
+     * content, the sidebar footer lands below the window, and the rail's own
+     * scroll never engages. */
+    optics_ui_row_begin(
+        ui, &(optics_ui_layout_opts){.cross = OPTICS_UI_STRETCH, .box = {.flex = 1.0f}});
 
-    /* Sidebar */
-    optics_ui_style sb_style = OPTICS_UI_STYLE_INIT;
-    sb_style.fields = OPTICS_UI_STYLE_BG;
-    sb_style.bg = p.sidebar_bg;
+    /* Sidebar. Its groups are spaced explicitly (gap = 0): the wordmark stands
+     * alone, the section heading sits on top of the list it names, and the
+     * appearance block is a separate group at the foot. A single uniform gap
+     * cannot say any of that. */
     optics_ui_column_begin(ui, &(optics_ui_layout_opts){
-                                   .padding = optics_ui_insets_all(DS_SPACE_LG),
-                                   .gap = DS_SPACE_SM,
+                                   /* Horizontal gutter is the LIST gutter; prose
+                                    * (wordmark, headings, footer) hangs one
+                                    * optical step inside it so a selected row's
+                                    * surface can hang past the heading. */
+                                   .padding =
+                                       (optics_ui_insets){
+                                           .top = (float)DS_SPACE_LG,
+                                           .right = (float)DS_SPACE_MD,
+                                           .bottom = (float)DS_SPACE_LG,
+                                           .left = (float)DS_SPACE_MD,
+                                       },
                                    .cross = OPTICS_UI_STRETCH,
-                                   .box = {.width = app->sidebar_width, .style = sb_style},
+                                   .bg = p.sidebar_bg,
+                                   .box = {.width = app->sidebar_width},
                                });
 
-    optics_ui_row_begin(ui,
-                        &(optics_ui_layout_opts){.gap = DS_SPACE_SM, .cross = OPTICS_UI_CENTER});
+    optics_ui_row_begin(
+        ui, &(optics_ui_layout_opts){.padding = (optics_ui_insets){.left = (float)DS_OPTICAL_HANG,
+                                                                   .right = (float)DS_OPTICAL_HANG},
+                                     .gap = DS_SPACE_SM,
+                                     .cross = OPTICS_UI_CENTER});
     optics_ui_label(ui, &(optics_ui_label_opts){
                             .text = "Optics",
-                            .size = 18.0f,
+                            .size = (float)DS_TYPE_VALUE,
                             .weight = 700.0f,
                             .box = {.style = {.fields = OPTICS_UI_STYLE_FG, .fg = p.text_primary}},
                         });
     ds_badge(ui, &p, "Gallery");
     optics_ui_close(ui);
 
-    optics_ui_label(ui, &(optics_ui_label_opts){
-                            .text = "SECTIONS",
-                            .size = 11.0f,
-                            .weight = 650.0f,
-                            .box = {.style = {.fields = OPTICS_UI_STYLE_FG, .fg = p.text_muted}},
-                        });
+    ds_space(ui, DS_SPACE_XL);
 
-    for (uint32_t i = 0; i < WG_PAGE_COUNT; i++) {
-        bool selected = (app->page == (wg_page)i);
-        if (optics_ui_selectable(ui,
-                                 &(optics_ui_selectable_opts){
-                                     .label = NAV_LABELS[i],
-                                     .selected = selected,
-                                 })
-                .clicked) {
-            app->page = (wg_page)i;
+    /* Heading + list are one group: 4px apart, on one text gutter, and the
+     * list scrolls inside the group so a short window never clips the rail. */
+    optics_ui_column_begin(ui, &(optics_ui_layout_opts){
+                                   .gap = DS_SPACE_XS,
+                                   .cross = OPTICS_UI_STRETCH,
+                                   .box = {.flex = 1.0f},
+                               });
+    ds_section_label(ui, &p, "SECTIONS");
+    if (optics_ui_scroll_begin(
+            ui, &(optics_ui_scroll_opts){.box = {.id = "wg_nav_scroll", .flex = 1.0f}})) {
+        optics_ui_column_begin(ui, &(optics_ui_layout_opts){
+                                       .gap = DS_SPACE_XS,
+                                       .cross = OPTICS_UI_STRETCH,
+                                   });
+        for (uint32_t i = 0; i < WG_PAGE_COUNT; i++) {
+            bool selected = (app->page == (wg_page)i);
+            if (optics_ui_selectable(ui,
+                                     &(optics_ui_selectable_opts){
+                                         .label = NAV_LABELS[i],
+                                         .selected = selected,
+                                     })
+                    .clicked) {
+                app->page = (wg_page)i;
+            }
         }
+        optics_ui_close(ui);
+        optics_ui_scroll_end(ui);
     }
+    optics_ui_close(ui);
 
-    optics_ui_flex(ui, 1.0f);
-    optics_ui_separator(ui, &(optics_ui_separator_opts){});
+    ds_space(ui, DS_SPACE_XL);
 
-    /* Appearance controls pinned to bottom of sidebar */
-    optics_ui_label(ui, &(optics_ui_label_opts){
-                            .text = "APPEARANCE",
-                            .size = 11.0f,
-                            .weight = 650.0f,
-                            .box = {.style = {.fields = OPTICS_UI_STYLE_FG, .fg = p.text_muted}},
-                        });
+    /* Appearance controls pinned to the foot of the rail. */
+    optics_ui_column_begin(ui, &(optics_ui_layout_opts){
+                                   .padding =
+                                       (optics_ui_insets){
+                                           .left = (float)DS_OPTICAL_HANG,
+                                           .right = (float)DS_OPTICAL_HANG,
+                                       },
+                                   .gap = DS_SPACE_SM,
+                                   .cross = OPTICS_UI_STRETCH,
+                               });
+    ds_section_label(ui, &p, "APPEARANCE");
 
     if (optics_ui_button(ui,
                          &(optics_ui_button_opts){
@@ -179,10 +219,18 @@ static void on_build(optics_ui *ui, const optics_ui_input *in, void *user) {
             .changed) {
         optics_ui_set_reduced_motion(ui, app->reduced_motion);
     }
+    optics_ui_close(ui); /* appearance group */
 
     optics_ui_close(ui); /* sidebar */
 
-    /* Interactive vertical split handle */
+    /* Interactive vertical split handle. The rail and the canvas already
+     * differ by colour, so the divider draws no stroke at rest: the widened
+     * hit area and the resize cursor are the affordance, and the line only
+     * exists if a caller styles it. */
+    optics_ui_style seam = OPTICS_UI_STYLE_INIT;
+    seam.fields = OPTICS_UI_STYLE_BORDER;
+    seam.border = optics_gfx_color_rgba(0, 0, 0, 0);
+    optics_ui_push_style(ui, seam);
     optics_ui_split_handle_v(ui, "wg_sidebar_split", &app->sidebar_width,
                              &(optics_ui_split_opts){
                                  .min_size = 196.0f,
@@ -190,15 +238,21 @@ static void on_build(optics_ui *ui, const optics_ui_input *in, void *user) {
                                  .handle_width = 1.0f,
                                  .hit_expand = 4.0f,
                              });
+    optics_ui_pop_style(ui);
 
-    /* Main scrollable canvas */
+    /* Main scrollable canvas. The page column is capped at a comfortable
+     * reading measure and centred: cards stretched across a maximised window
+     * produce metre-wide sliders and text lines no one can scan. */
     optics_ui_flex(ui, 1.0f);
     if (optics_ui_scroll_begin(ui, &(optics_ui_scroll_opts){.box = {.id = "wg_main_scroll"}})) {
-        optics_ui_column_begin(ui, &(optics_ui_layout_opts){
-                                       .padding = optics_ui_insets_all(DS_SPACE_XL),
-                                       .gap = DS_SPACE_XL,
-                                       .cross = OPTICS_UI_STRETCH,
-                                   });
+        optics_ui_row_begin(ui, &(optics_ui_layout_opts){.align = OPTICS_UI_CENTER});
+        optics_ui_column_begin(ui,
+                               &(optics_ui_layout_opts){
+                                   .padding = optics_ui_insets_all(DS_SPACE_XL),
+                                   .gap = DS_SPACE_XL,
+                                   .cross = OPTICS_UI_STRETCH,
+                                   .box = {.flex = 1.0f, .max_width = (float)WG_CONTENT_MAX_WIDTH},
+                               });
 
         switch (app->page) {
         case WG_PAGE_TYPOGRAPHY:
@@ -221,7 +275,8 @@ static void on_build(optics_ui *ui, const optics_ui_input *in, void *user) {
             break;
         }
 
-        optics_ui_close(ui);
+        optics_ui_close(ui); /* page column */
+        optics_ui_close(ui); /* centring row */
         optics_ui_scroll_end(ui);
     }
 

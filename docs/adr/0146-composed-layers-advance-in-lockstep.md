@@ -1,16 +1,16 @@
 ---
 id: ADR-0146
 title: "Composed layers advance in lockstep — synchronized subsurfaces, single present point"
-status: accepted
+status: superseded
 date: 2026-11-04
 scope: [window]
-superseded_by: null
+superseded_by: ADR-0190
 negative_knowledge: true
 ---
 
 # ADR-0146: Composed layers advance in lockstep
 
-- Status: Accepted
+- Status: Superseded by [ADR-0190](0190-layer-composition-bounded-layers-and-transient-surfaces.md)
 - Date: 2026-11-04
 - Deciders: Optics Architecture Working Group
 - Consulted: `libs/iris` (Wayland host, subsurfaces, frame loop), `libs/flux` (surface present)

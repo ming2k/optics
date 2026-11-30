@@ -10,6 +10,8 @@
 
 #include <optics/window/capability.h>
 
+#include "a11y_internal.h" /* optics_window_a11y_bridge_present (ADR-0191) */
+
 /* ------------------------------------------------------------------ */
 /*  Backend identity                                                  */
 /* ------------------------------------------------------------------ */
@@ -41,7 +43,10 @@ const char *optics_window_backend_name(void) {
 static const int irisi_caps_wayland[] = {
     1, /* OPTICS_WINDOW_CAP_WINDOW_CONTROL  */
     1, /* OPTICS_WINDOW_CAP_THEME_WATCH     */
-    1, /* OPTICS_WINDOW_CAP_A11Y            */
+    /* OPTICS_WINDOW_CAP_A11Y is answered by the bridge itself, below:
+     * capability must never claim a transport this build does not link
+     * (ADR-0191). Slot kept for the table's shape. */
+    0, /* OPTICS_WINDOW_CAP_A11Y — see optics_window_supports */
     1, /* OPTICS_WINDOW_CAP_FILE_DIALOG     */
     1, /* OPTICS_WINDOW_CAP_CLIPBOARD       */
     1, /* OPTICS_WINDOW_CAP_PRIMARY_SELECTION */
@@ -105,6 +110,11 @@ _Static_assert(sizeof(irisi_caps_cocoa) == sizeof(irisi_caps_wayland), "capabili
 int optics_window_supports(optics_window_capability cap) {
     if ((int)cap < 0 || (int)cap >= IRISI_CAP_COUNT)
         return 0; /* forward-compat: unknown newer values */
+    /* A11Y is answered by the linked bridge, not by a table literal: a Wayland
+     * build without libsystemd compiles a11y_stub.c and must answer 0
+     * (ADR-0191). The symbol is const, so the answer stays static per build. */
+    if (cap == OPTICS_WINDOW_CAP_A11Y)
+        return optics_window_a11y_bridge_present ? 1 : 0;
 #if defined(OPTICS_WINDOW_BACKEND_WAYLAND)
     return irisi_caps_wayland[(int)cap];
 #elif defined(OPTICS_WINDOW_BACKEND_WIN32)

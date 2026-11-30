@@ -76,6 +76,10 @@ typedef struct optics_app_opts {
     optics_window_record_fn record;   /* host canvas content under the UI (optional) */
     optics_window_prepare_fn prepare; /* pre-canvas GPU pass (optional)        */
     void *user;                       /* passed to every callback              */
+    /* Runtime developer inspector (ADR-0189): F12 toggles a diagnostics panel
+     * docked to the window's right edge. Off by default; no cost when off
+     * beyond one key check per frame. */
+    bool inspector;
 } optics_app_opts;
 
 /* Run the application until its window closes. Returns 0 on success, non-zero

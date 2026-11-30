@@ -1,0 +1,287 @@
+# Local Development
+
+This page is the contributor loop for the Optics monorepo: rebuild a C change,
+run it through the Rust bindings, attach a debugger, iterate on shaders and UI,
+and run the fast test layer while working. It assumes the toolchain and
+dependencies from [Setup](setup.md).
+
+User-facing instructions for building the examples and interpreting their output
+live in [Build and Run from Source](../how-to/build-and-run.md). The test
+architecture and layer contracts live in [Testing](testing.md).
+
+---
+
+## 1. One Build Tree, One Source of Truth
+
+The Meson tree is the authority for every C library, example, and test:
+
+```bash
+meson setup build -Dexamples=true -Dtests=true
+meson compile -C build
+```
+
+`build/` is the canonical local development directory. The Rust crates under
+`crates/` discover it through `optics-build`, so the C tree does not need to be
+installed for `cargo` to work. Keep matrix and sanitizer trees separate
+(`build-release`, `build-asan`, `build-vk`, …), treat them as disposable, and
+remove them when the experiment ends:
+
+```bash
+rm -rf build-*
+```
+
+Reconfigure only when an option or a dependency changed:
+
+```bash
+meson setup --reconfigure build -Dexamples=true -Dtests=true
+```
+
+For the option matrix, build-directory conventions, and editor setup, see
+[Setup](setup.md). `build/compile_commands.json` is what `clangd` needs; symlink
+it into the repository root if the root path is unused.
+
+---
+
+## 2. The Daily C Loop
+
+A C change is one incremental compile plus a relaunch:
+
+```bash
+meson compile -C build
+./build/examples/showcase/widget_gallery
+```
+
+`meson compile` rebuilds only what changed. A header edit can rebuild much of the
+tree; a `.c` edit usually relinks one library and the example that uses it. Do
+not rerun `meson setup` for source edits.
+
+Run the smallest binary that exercises the change:
+
+| Change | First program to run |
+| :--- | :--- |
+| `gfx` canvas, effects, readback | `./build/examples/getting_started/custom_effect /tmp/out.ppm` (headless) |
+| `window` event loop, presentation | `./build/examples/getting_started/canvas_window` |
+| `ui` widgets, layout, text | `./build/examples/showcase/widget_gallery` |
+| `app` shell, frame cadence | `./build/examples/getting_started/hello_app` |
+
+The startup handshake and expected per-program behaviour are documented in
+[Build and Run from Source](../how-to/build-and-run.md#3-run-the-windowed-programs).
+
+---
+
+## 3. Run Through Cargo
+
+Build the C tree once, then drive the Rust side from the repository root. The
+workspace example is `optics-app`'s `hello`:
+
+```bash
+cargo run -p optics-app --example hello
+```
+
+The Rust side additionally needs Rust 1.85 or newer, `pkg-config`, and
+`libclang` for `bindgen`; [Use Optics from a Rust
+Project](../how-to/use-optics-from-rust.md#1-install-the-prerequisites) lists the
+full set.
+
+`optics-build` finds the checkout, prepends `build/meson-uninstalled/` to
+`PKG_CONFIG_PATH`, and relays rpaths for the shared libraries, so no
+`LD_LIBRARY_PATH` is needed on Linux and the DLLs are staged on Windows. The
+probe requires the C build and crate versions to match exactly.
+
+Useful overrides:
+
+| Variable | Effect |
+| :--- | :--- |
+| `OPTICS_BUILD_DIR=/path/to/build` | Probe a build tree other than `<checkout>/build`. |
+| `OPTICS_SOURCE_DIR=/path/to/checkout` | Point `bindgen` at headers from a different checkout. |
+| `OPTICS_STATIC=1` / `OPTICS_DYNAMIC=1` | Force one link mode for every Optics module in the build. |
+
+A C change always needs a Meson rebuild before Cargo sees it:
+
+```bash
+meson compile -C build
+cargo run -p optics-app --example hello
+```
+
+`cargo` does not drive Meson. With a shared link, a rebuilt library is loaded on
+the next process start; with `OPTICS_STATIC=1` or the `static` feature, relink
+with `cargo build` first. External Rust projects follow the same rules plus the
+loader setup in [Use Optics from a Rust Project](../how-to/use-optics-from-rust.md).
+
+---
+
+## 4. Debugging
+
+### Debug symbols and validation
+
+The default Meson buildtype is `debug`, so examples carry symbols and
+`OPTICS_GFX_VALIDATION_AUTO` resolves to on. Use `debugoptimized` when the
+problem needs optimizer-sensitive code but still wants symbols and validation:
+
+```bash
+meson setup build-vk --buildtype=debugoptimized -Dexamples=true
+meson compile -C build-vk
+```
+
+Confirm the effective layer state from the startup line
+(`validation=on`); `--buildtype=release` defines `NDEBUG`, which resolves `AUTO`
+to off. Validation and GPU-selection variables are listed in
+[Build and Run from Source](../how-to/build-and-run.md#5-validation-layers-and-gpu-selection).
+
+### C with gdb or lldb
+
+```bash
+gdb --args ./build/examples/getting_started/custom_effect /tmp/out.ppm
+# or
+lldb -- ./build/examples/getting_started/custom_effect /tmp/out.ppm
+```
+
+Set breakpoints on the public function named in the failure, then step inward.
+`optics_gfx_get_last_error` returns the message attached to the last failing
+`gfx` call; read it before unwinding past the call site. For a crash without a
+debugger, enable core dumps in the shell rather than adding print statements to
+shared libraries.
+
+### Rust with rust-gdb
+
+```bash
+RUST_BACKTRACE=1 cargo run -p optics-app --example hello
+rust-gdb --args target/debug/examples/hello
+```
+
+The Rust example calls into the same shared libraries, so a C breakpoint works
+from the same debugger session. Build the C tree with debug symbols first.
+
+### Sanitizers
+
+Use a dedicated tree; the flags must not leak into `build/`:
+
+```bash
+meson setup build-asan -Dtests=true -Dexamples=true \
+  -Db_sanitize=address,undefined -Db_lundef=false
+meson compile -C build-asan
+meson test -C build-asan --no-suite bench --no-suite fuzz
+```
+
+Meson activates the `sanitizer` test setup automatically, including the
+`tools/config/lsan.supp` suppression file. To run an example under the
+sanitizers, launch it from `build-asan` the same way as from `build/`. Details
+are in [Testing](testing.md#sanitizers).
+
+### Profiling
+
+Configure with `-Dtracy=true` to compile the Tracy instrumentation into the
+libraries, then connect the Tracy GUI to the running program. Without the
+option, the telemetry facade compiles to no-ops and adds no link dependency
+(ADR-0138).
+
+The two developer probes make pacing regressions visible under a profiler:
+
+```bash
+./build/tools/probes/frame_skip_demo     # one paint in four, display-locked cadence
+./build/tools/probes/paint_static_demo   # animate 1s / static 1s duty cycle
+```
+
+Both need a live session and print counters to `stderr` every couple of seconds.
+`frame_skip_demo` is the runtime check for ADR-0122: ticks must track the display
+refresh rate (roughly 120/s on a 120 Hz panel), paints/skips must hold the
+requested 1-in-4 duty cycle, and the loop must not busy-spin a core while the
+window sits still. `paint_static_demo` proves `optics_window_record_mark_static`
+works through the live composer: a static phase must present far fewer frames
+than an animating one (ADR-0127). Measure CPU alongside either probe with
+`/usr/bin/time -v` or `top -p $(pgrep frame_skip_demo)`.
+
+---
+
+## 5. Hot Reload and the Edit Loop
+
+Optics has no in-process hot reload. Nothing swaps a widget tree, a shader
+module, or a shared library under a running process, and application state is not
+serialized across launches. The supported loop is **rebuild, relaunch, restore
+the state you need**.
+
+| Edit | Rebuild command | Then |
+| :--- | :--- | :--- |
+| `.c` / `.h` under `libs/` or `examples/` | `meson compile -C build` | Relaunch the binary. |
+| `.slang` shader | `meson compile -C build` | Relaunch the binary; shaders are compiled to SPIR-V and embedded at build time (ADR-0156). |
+| Rust binding or example | `cargo run -p optics-app --example hello` | Cargo rebuilds the Rust side. If the C libraries changed too, run the Meson compile first. |
+| Build option or dependency | `meson setup --reconfigure build ...` | `meson compile -C build`. |
+
+Because each launch starts from the closure's initial values, keep the state that
+matters (selected page, slider positions, loaded document) in a small explicit
+struct and seed it from a file or environment variable while iterating. That is
+application code, not a framework feature.
+
+Optional file-watcher automation, if the tool is installed:
+
+```bash
+# Recompile C on save; relaunch remains manual.
+watchexec -w libs -w examples -- meson compile -C build
+
+# Rust-only edits: rebuild and restart the example.
+cargo watch -x 'run -p optics-app --example hello'
+```
+
+`cargo watch` does not watch `libs/`; `watchexec` does not restart a windowed
+process. Do not run two Meson compiles against `build/` at once — the build
+directory serializes access and the second invocation waits or fails.
+
+---
+
+## 6. Unit Tests While Iterating
+
+The fast loop is the `unit` suite: CPU-only, deterministic, and independent of a
+Vulkan device or a compositor. Run it after a change, then widen to
+`integration`/`e2e` before pushing:
+
+```bash
+meson test -C build --suite unit
+meson test -C build -v test_zero_alloc     # one test, full output
+```
+
+A failing unit test prints `file:line` through `OT_EXPECT`; the matching source
+is under `tests/<library>/unit/`. Full logs land in
+`build/meson-logs/testlog.txt`.
+
+Rust tests are a separate layer:
+
+```bash
+cargo test --workspace
+cargo test -p optics-app
+cargo test -p optics-gfx --test cpu_canvas
+cargo clippy --workspace --all-targets -- -D warnings
+```
+
+Run the formatting gate before declaring the work done:
+
+```bash
+./tools/format.sh --check
+```
+
+The layer contract, skip semantics, sanitizer setup, and the decision tree for
+adding a test are in [Testing](testing.md). Before a release, run the manual
+smoke sequence in [Release](release.md#manual-pre-release-smoke-run).
+
+---
+
+## 7. Common Failures
+
+| Symptom | First check |
+| :--- | :--- |
+| `pkg-config failed for optics-gfx` in a Cargo build | `build/meson-uninstalled/optics-gfx-uninstalled.pc` exists; run `meson setup build -Dtests=false && meson compile -C build`. |
+| The same error although `pkg-config --modversion optics-gfx` works | The C tree and crate versions differ; the probe requires an exact match. |
+| `cannot open shared object file` when a Rust example starts | The link is shared and the loader cannot see the build tree. Keep `build/` discoverable, use the emitted rpaths, or set `OPTICS_STATIC=1`. |
+| A C change does not appear in a Cargo run | `cargo` does not rebuild Meson output; run `meson compile -C build` first. |
+| `validation=off` in a debug run | The validation layer is not installed or not enumerated by the loader. |
+| A windowed run fails before `device created` | Loader, driver, or compositor setup — not widget code. |
+| A window is blank after `first frame presented` | The `record` / `build` callback drew nothing or drew outside the damage set. |
+
+---
+
+## See Also
+
+- [Setup](setup.md) — dependencies, build options, and editor integration.
+- [Testing](testing.md) — layer contracts, test selection, and sanitizers.
+- [Build and Run from Source](../how-to/build-and-run.md) — the public build, run, and output runbook.
+- [Cross-platform](cross-platform.md) — backend-specific requirements and verification.
+- [Release](release.md) — release gates and the manual smoke sequence.

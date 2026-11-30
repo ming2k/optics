@@ -49,7 +49,7 @@ void wg_page_layout_data(optics_ui *ui, const ds_palette *p, wg_app *app) {
     optics_ui_label(ui,
                     &(optics_ui_label_opts){
                         .text = tab_info,
-                        .size = 13.0f,
+                        .size = (float)DS_TYPE_BODY,
                         .box = {.style = {.fields = OPTICS_UI_STYLE_FG, .fg = p->text_secondary}},
                     });
     ds_card_end(ui);
@@ -80,19 +80,19 @@ void wg_page_layout_data(optics_ui *ui, const ds_palette *p, wg_app *app) {
         optics_ui_label(ui,
                         &(optics_ui_label_opts){
                             .text = metrics[i].k,
-                            .size = 11.0f,
+                            .size = (float)DS_TYPE_EYEBROW,
                             .weight = 650.0f,
                             .box = {.style = {.fields = OPTICS_UI_STYLE_FG, .fg = p->text_muted}},
                         });
         optics_ui_label(ui, &(optics_ui_label_opts){
                                 .text = metrics[i].v,
-                                .size = 18.0f,
+                                .size = (float)DS_TYPE_VALUE,
                                 .weight = 650.0f,
                             });
         optics_ui_label(
             ui, &(optics_ui_label_opts){
                     .text = metrics[i].sub,
-                    .size = 12.0f,
+                    .size = (float)DS_TYPE_CAPTION,
                     .box = {.style = {.fields = OPTICS_UI_STYLE_FG, .fg = p->text_secondary}},
                 });
         optics_ui_close(ui);

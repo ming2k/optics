@@ -138,6 +138,7 @@ pub struct Config {
     height: i32,
     dark: bool,
     log_raw: bool,
+    inspector: bool,
 }
 
 impl Config {
@@ -152,6 +153,7 @@ impl Config {
             height: 640,
             dark: false,
             log_raw: false,
+            inspector: false,
         })
     }
 
@@ -178,6 +180,13 @@ impl Config {
     /// Log raw platform input events to stderr (debugging).
     pub fn log_raw(mut self) -> Self {
         self.log_raw = true;
+        self
+    }
+
+    /// Enable the runtime developer inspector (ADR-0189). F12 toggles a
+    /// diagnostics panel docked to the window's right edge.
+    pub fn inspector(mut self) -> Self {
+        self.inspector = true;
         self
     }
 }
@@ -479,6 +488,7 @@ impl Application {
             record: record_fn,
             prepare: None,
             user: user_ptr,
+            inspector: config.inspector,
         };
 
         let rc = unsafe { sys::optics_app_run(&cfg) };

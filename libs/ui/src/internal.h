@@ -442,6 +442,14 @@ struct optics_ui {
     /* ELLIPSIS text commands fitted by optics_ui__text_fit_resolve (arena-backed). */
     optics_ui_text_fit *text_fits;
     uint32_t text_fit_count, text_fit_cap;
+    /* The focused text edit's viewport scroll basis (ADR-0185): the width and
+     * height its scroll was resolved against at build time. Checked against
+     * the solved box by optics_ui__text_scroll_resolve; one slot because
+     * focus is unique. Cleared with the frame's text fits. */
+    struct {
+        optics_ui_node *node;
+        float w, h;
+    } text_scroll;
     optics_text_ctx *text; /* shared text engine (text); never NULL
                             * after create — degrades to mono internally */
     int text_family;       /* optics_ui_text_family for subsequently built widgets;
@@ -521,6 +529,10 @@ struct optics_ui {
      * context-global hovered id had no reader (dead state). */
     optics_ui_id active_id; /* captured (e.g. dragging) */
     optics_ui_id focused_id;
+    /* Active navigation scope (ADR-0188). Non-null only between
+     * optics_ui_nav_begin and optics_ui_nav_end; typed as void * so the
+     * pattern's state struct stays private to patterns/nav.c. */
+    void *nav_active;
     bool focus_visible;          /* keyboard modality (ADR-0058): true when the last
                                   * focus move came from Tab traversal; cleared by a
                                   * pointer press or programmatic optics_ui_set_focus.
@@ -1025,6 +1037,10 @@ void optics_ui__frame_refs_release(optics_ui *ui);
 /* Fit every ELLIPSIS text command of the frame to its solved box (post-layout,
  * pre-damage; ADR-0180). */
 void optics_ui__text_fit_resolve(optics_ui *ui);
+/* Post-layout: when the focused text edit's solved box differs from the size
+ * its viewport scroll was resolved against, request one follow-up frame so the
+ * scroll converges on the solved geometry (ADR-0185). */
+void optics_ui__text_scroll_resolve(optics_ui *ui);
 optics_gfx_result optics_ui__compile_commands(optics_ui *ui, optics_gfx_encoder *encoder,
                                               optics_gfx_rect box, optics_gfx_rect clip,
                                               const optics_ui_draw_cmd *cmds, uint32_t count,

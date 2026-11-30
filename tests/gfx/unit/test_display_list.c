@@ -178,17 +178,36 @@ static void terminal_and_failure(void) {
     optics_gfx_encoder_destroy(enc);
 }
 
-static void layer_bounds_are_hints(void) {
-    optics_gfx_canvas *c = canvas();
+/* ADR-0190 (supersedes the old `layer_bounds_are_hints` contract): `bounds`
+ * is the layer area, not a hint. A draw outside it is discarded. */
+static void layer_bounds_are_bounds(void) {
+    optics_gfx_geometry g = optics_gfx_geom_rect((optics_gfx_rect){2, 2, 8, 8});
+    optics_gfx_brush white = optics_gfx_brush_solid(0xffffffff);
     optics_gfx_color clear = 0;
+
+    /* Bounds that do not cover the geometry: nothing is composited. */
+    optics_gfx_canvas *c = canvas();
     OT_EXPECT(optics_gfx_canvas_begin(
                   c, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                     .clear_color = &clear}) == OPTICS_GFX_OK);
-    optics_gfx_rect hint = {0, 0, 1, 1};
+    optics_gfx_rect narrow = {0, 0, 1, 1};
     optics_gfx_canvas_save_layer(
-        c, &(optics_gfx_canvas_save_layer_opts){.bounds = &hint, .opacity = 0.5f});
-    optics_gfx_geometry g = optics_gfx_geom_rect((optics_gfx_rect){2, 2, 8, 8});
-    optics_gfx_brush white = optics_gfx_brush_solid(0xffffffff);
+        c, &(optics_gfx_canvas_save_layer_opts){.bounds = &narrow, .opacity = 0.5f});
+    optics_gfx_canvas_draw_geometry(
+        c, &(optics_gfx_canvas_draw_geometry_opts){.geom = &g, .brush = &white});
+    optics_gfx_canvas_restore(c);
+    OT_EXPECT(optics_gfx_canvas_end(c) == OPTICS_GFX_OK);
+    OT_EXPECT(alpha(c, 4, 4) == 0);
+    optics_gfx_canvas_release(c);
+
+    /* Bounds that cover the geometry: half-opacity composite inside them. */
+    c = canvas();
+    OT_EXPECT(optics_gfx_canvas_begin(
+                  c, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
+                                                    .clear_color = &clear}) == OPTICS_GFX_OK);
+    optics_gfx_rect wide = {0, 0, 16, 16};
+    optics_gfx_canvas_save_layer(
+        c, &(optics_gfx_canvas_save_layer_opts){.bounds = &wide, .opacity = 0.5f});
     optics_gfx_canvas_draw_geometry(
         c, &(optics_gfx_canvas_draw_geometry_opts){.geom = &g, .brush = &white});
     optics_gfx_canvas_restore(c);
@@ -521,7 +540,7 @@ int main(void) {
     captured_glyphs();
     isolated_state();
     terminal_and_failure();
-    layer_bounds_are_hints();
+    layer_bounds_are_bounds();
     append_and_splice();
     child_ownership_and_state();
     cropped_glyph_capture_and_execution_budget();

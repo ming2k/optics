@@ -338,10 +338,12 @@ static void test_textedit_selection_color_is_premultiplied(void) {
     optics_ui_test_end(ui);
 
     optics_ui_node *n = optics_ui_find(ui, optics_ui_current_id(ui, "sel_tf"));
-    OT_EXPECT(n != nullptr && n->cmd_count >= 2);
-    if (n && n->cmd_count >= 2) {
-        /* cmds[0] = background rect, cmds[1] = selection highlight rect */
-        const optics_gfx_color col = n->cmds[1].color;
+    OT_EXPECT(n != nullptr && n->cmd_count >= 3);
+    if (n && n->cmd_count >= 3) {
+        /* cmds[0] = background rect, cmds[1] = viewport clip (ADR-0185),
+         * cmds[2] = selection highlight rect */
+        OT_EXPECT(n->cmds[1].kind == OPTICS_UI_DRAW_CLIP_PUSH);
+        const optics_gfx_color col = n->cmds[2].color;
         const uint32_t a = (col >> 24) & 0xFFu;
         const uint32_t r = (col >> 16) & 0xFFu;
         const uint32_t g = (col >> 8) & 0xFFu;

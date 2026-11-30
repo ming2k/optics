@@ -41,7 +41,10 @@ void optics_ui__skin_selectable(optics_ui *ui, optics_ui_node *n,
     if (text_y < 0.0f)
         text_y = 0.0f;
 
-    float x = floorf(rs->padding);
+    /* The row's inset, not the container padding: see optics_ui_selectable
+     * (a list row is inset by the gap token on every side). */
+    float row_inset = rs->gap > 0.0f ? rs->gap : 8.0f;
+    float x = floorf(row_inset);
     optics_gfx_color fg = disabled ? rs->disabled : rs->fg;
     if (has_icon) {
         float icon_y = floorf((h - icon_size) * 0.5f);
@@ -63,6 +66,6 @@ void optics_ui__skin_selectable(optics_ui *ui, optics_ui_node *n,
                              .text_advance = rec->content.text.width,
                              .text_size = rs->font_size,
                              .text_overflow = rec->content.overflow,
-                             /* leading padding + icon column, trailing padding */
-                             .text_fit_inset = x + floorf(rs->padding)});
+                             /* leading inset + icon column, trailing inset */
+                             .text_fit_inset = x + floorf(row_inset)});
 }

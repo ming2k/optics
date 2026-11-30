@@ -1,4 +1,4 @@
-/* menu.c — cascading popup menu and menubar pattern (ADR-Pattern-007). */
+/* menu.c — cascading popup menu and menubar pattern (ADR-0188). */
 
 #include "../internal.h"
 #include <optics/ui/patterns.h>
@@ -38,8 +38,11 @@ int32_t optics_ui_popup_menu(optics_ui *ui, const optics_ui_menu_opts *opts) {
             {
                 .box = {.width = menu_w},
                 .bg = ui->theme.color_surface_elevated,
+                /* The outline follows the theme hairline token: a
+                 * borderless theme (border_width 0) separates the menu
+                 * by its shadow alone. */
                 .border = ui->theme.color_border,
-                .border_width = 1.0f,
+                .border_width = ui->theme.border_width,
                 .corner_radii = optics_gfx_corner_radii_uniform(
                     ui->theme.corner_radius > 0.0f ? ui->theme.corner_radius : 6.0f),
                 .shadow =

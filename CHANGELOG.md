@@ -13,6 +13,96 @@ pre-1.0 release may break source or binary compatibility, so the SONAME
 carries the full version and a mismatched binary fails to load instead of
 silently reading a different descriptor layout.
 
+## [Unreleased]
+
+### Added — Capability closure program (ADR-0186 … ADR-0192)
+
+- **`liboptics_ui`: a navigation stack (`optics_ui_nav_*`)** with a bounded
+  history of opaque route indices, browser semantics (push truncates the
+  forward tail, `replace`, `back`, `forward`), focus save/restore across a
+  route swap, and an edge-triggered change signal. The host owns the route
+  table; ui never parses a string. `<optics/ui/patterns.h>`. Covered by
+  `tests/ui/test_nav.c` (ADR-0188).
+- **`liboptics_ui`: a public introspection contract** — `optics_ui_get_stats`
+  (`optics_ui_stats`), `optics_ui_node_at` (topmost node in presented paint
+  order, respecting band order and scroll clipping), `optics_ui_node_child_count`,
+  `_band`, `_paint_rect`, `_semantics`. Additive ABI (ADR-0189).
+- **`liboptics_ui`: the runtime developer inspector** — `<optics/ui/inspector.h>`
+  and `optics_ui_inspector`: F12 toggle, an ABS panel in `OPTICS_UI_BAND_NOTIFY`,
+  Tree / Layout / Damage / A11y / Frame panels, and an element picker built on
+  `optics_ui_node_at`. `optics_app_opts.inspector` (Rust `Config::inspector()`)
+  binds it; `window` still never includes a UI header. The static panels join
+  `tests/ui/test_zero_alloc.c`; `tests/ui/test_inspector.c` covers the rest
+  (ADR-0189).
+- **`liboptics_ui`: `optics_ui/inspector.h` is installed** with the other ui
+  headers.
+
+### Changed — Behaviour and platform truth (clean break, pre-1.0)
+
+- **`liboptics_gfx` (behaviour): `save_layer` `bounds` is a bound, not a hint.**
+  Both backends intersect `bounds` (transformed to physical pixels) with the
+  active clip and damage scope, draw only inside it, and composite only inside
+  it. The CPU backend no longer allocates and frees a full-extent layer buffer
+  per save: storage is pooled per depth and only the layer area is cleared and
+  blended. A caller that relied on `bounds` being ignored was relying on the
+  defect; `tests/gfx/unit/test_display_list.c`'s `layer_bounds_are_hints` case
+  becomes `layer_bounds_are_bounds`, and `test_canvas_layer_bounds` is new
+  (ADR-0190).
+- **`liboptics_window`: `optics_window_supports(OPTICS_WINDOW_CAP_A11Y)`
+  reports the linked bridge.** A Wayland build without libsystemd previously
+  answered `1` from a table literal while `a11y_init` returned `-1`; the answer
+  is now the bridge's own symbol, so it is still static per build and truthful.
+  Asserted by `tests/window/test_capability.c` (ADR-0191).
+- **Docs: ADR-0122, ADR-0123 and ADR-0146 are superseded.** ADR-0122's
+  Win32/Cocoa display-link and projected-present-time claims, ADR-0123's and
+  ADR-0146's hardware-subsurface claims were not true of the tree.
+  [ADR-0187](docs/adr/0187-presentation-timing-pulse-contract.md) restates the
+  pacing contract, and
+  [ADR-0190](docs/adr/0190-layer-composition-bounded-layers-and-transient-surfaces.md)
+  defines the layer tiers (in-surface landed, native transient surfaces gated).
+  `patterns.h`'s `ADR-Pattern-00N` citations now resolve to ADR-0188.
+- **Docs: ADR-0186 (paragraph layout) is Draft and not landed; ADR-0187/0191
+  platform timing and a11y parity items are gated.** The implementation ledger
+  in `docs/dev/architecture-implementation-status.md` names exactly what is
+  reachable and what is not.
+
+### Fixed — Default skin chrome and the surface ramp
+
+- **`liboptics_ui` (ABI): a hovered selectable row asks for the hand cursor.** `optics_ui_selectable_opts.pointer_cursor` (bool, default false = desktop arrow) becomes `optics_ui_selectable_opts.cursor` — `optics_ui_cursor_policy` with `AUTO` (default), `ARROW` and `POINTER` (Rust `SelectableOpts::cursor` / `CursorPolicy`, builders `.pointer()`, `.arrow()`, `.cursor()`). The interaction seam already asks for the hand on EVERY interactive widget under the pointer — buttons, tabs, pressable rows, menus — and the row was the one widget that reset that request back to the arrow, so a navigation rail (a column of clickable rows) was the single place in an application where nothing reacted to the pointer. `AUTO` leaves the seam's request alone, `ARROW` restores the desktop convention for rows that select data rather than navigate, and a row never steals the cursor from its container. Covered by `tests/ui/test_selectable.c`.
+- **`liboptics_ui`: a selectable row insets by the GAP token, not the container padding.** A list row took `theme.padding` (12 by default) on all four sides, so a row was `font + 24` tall — 38px at the default font, 42px pitch in any list with a normal gap — and the selected surface wrapped its label in a cushion twice the size the text needed. Rows now inset by `theme.gap` (8): 30px tall, 8px of surface padding on both axes, and the text gutter a heading can align to. `padding` keeps its container meaning; a caller that wants a denser or airier row sets the GAP atom on the row style. Covered by the existing `tests/ui/test_selectable.c` pixel assertions (the selected surface still spans the row box, corners rounded).
+- **`liboptics_ui`: `OPTICS_UI_ICON_CHECK`** joins the built-in chrome glyphs (`optics_ui_icon_id`, id 5; Rust `Icon::Check`). It is a stroked polyline in the 24×24 icon box, inset from the edges and weighted to stay legible down to ~12 device pixels.
+- **`liboptics_ui`: the default checkbox draws that glyph.** A measured checkbox used to paint a centred white square inside the accent square — a placeholder shape rather than a mark — and the box's corner radius came straight from the card scale (a 14px box with a 4px radius, i.e. a bubble). The mark is now the check icon with a box-scaled stroke, and the radius is capped at 3px. Covered by `tests/ui/test_audit_fixes.c`.
+- **`liboptics_ui`: a disabled button keeps a readable label.** The skin filled the control with `color_disabled` *and* drew the label in the same colour, so every disabled action rendered as a bright slab with no text. The fill is now the control's own resting colour tinted toward `color_disabled`, and the label keeps `55%` of the foreground's contrast against that fill (≥ 2:1, asserted in `tests/ui/test_audit_fixes.c`). The link variant dims the same way instead of switching to a fill colour.
+- **`liboptics_ui`: surface tokens are a real ramp.** `optics_ui_theme_dark` / `_default` shipped `color_surface_sunken` three levels from `color_surface`. A borderless theme draws control boundaries with surface steps rather than strokes (ADR-0105), and a well the colour of its container is an invisible control: unchecked checkboxes, empty text fields, segmented tracks and slider tracks. The sunken token is now a clear step below the resting surface in both themes. Note for theme authors: `color_surface_sunken` must contrast with `color_surface` **and** `color_bg`.
+- **`liboptics_ui`: the stock scrollbar colours are premultiplied.** `optics_gfx_color` is premultiplied AARRGGBB, so the theme's translucent white thumb (built with `optics_gfx_color_rgba`) kept `RGB = 255` and composited as an opaque white bar. Both stock themes now build those tokens with `optics_gfx_color_rgba_premul`.
+- **`liboptics_ui`: a primary button's hover and pressed states ride the accent.** Pressed used the resolved `bg_pressed` — a neutral surface — so pressing (or selecting) a primary control turned it grey, and an ambient `bg` scope turned it grey permanently. Hover lifts the accent, pressed deepens it; both stay accent-coloured whatever the surrounding surface.
+
+### Fixed — Container surfaces, scroll chrome and layout
+
+- **`liboptics_ui`: `optics_ui_layout_opts.box.style` paints the container.** Row / column / stack / grid containers read only `opts.bg` / `.border` / `.border_width` / `.corner_radii` and ignored the style atoms in their own `box`, although the field is documented as the box's "sole source of … style". A container built with only `box.style.bg` (the shape every card helper in `examples/showcase/common/design.h` uses) rendered nothing behind its children. The direct fields still win; the style atoms fill what they leave unset. Style atoms are not a scope for children — that remains `optics_ui_push_style`.
+- **`liboptics_ui`: scroll areas keep their content off the scrollbar.** The gutter reserved for the bar now includes a small gap, and it is reserved during *measure* as well as arrange. Reserving it only at arrange time clipped the last few pixels of every intrinsically sized row — a trailing badge, a right-aligned value — under the thumb, and left the thumb flush against the content's edge.
+- **`examples/showcase/widget_gallery`: the shell fills the display.** The root row grew to the height of its tallest page, so the sidebar footer landed below the window and the rail could not scroll. The shell row now takes `box.flex = 1`; the navigation list scrolls inside the rail and the appearance footer stays pinned.
+
+### Changed — `examples/showcase`: one design language
+
+- **`examples/showcase/widget_gallery`: the rail has a spatial hierarchy, and its selection hangs.** The wordmark stands alone (24px gap), the section heading sits 4px above the list it names, and the appearance block is its own group at the foot. The list gutter is 12px while prose (wordmark, headings, footer) sits at 16px, so a selected row's surface hangs one optical step (4px) past the heading it belongs to — a background that ends exactly on a glyph edge reads as inset by that glyph's side bearing. (`DS_OPTICAL_HANG`; the row surface itself stays full-bleed inside the list viewport, so the scroll clip never truncates it.) The rail draws no seam: the colour step between the two planes is the separation, so the divider stroke is transparent at rest (the split handle keeps its widened hit area and resize cursor).
+- **`examples/showcase/common/design.h`** maps the whole palette onto the theme token set (bg / fg / border / hover / active / disabled / surface / sunken / elevated / scrollbar / slider) instead of bg and accent only, and adds `control_bg` for the surface a card hands to its controls (pushed once per card as a style scope, so default buttons stop resting on the page colour). Translucent tokens are premultiplied. Card content stretches; the type scale is one ramp (`DS_TYPE_*` replaced ad-hoc 12.5 / 13.5 / 11.5 sizes); the page column is capped at a readable measure (`WG_CONTENT_MAX_WIDTH`).
+
+### Fixed — Text containment and the text-edit viewport (ADR-0185)
+
+- **`liboptics_ui`: text edits scroll.** A single-line `optics_ui_textedit` whose content is wider than the field scrolls horizontally to keep the caret visible, and a multi-line field scrolls on both axes. Previously the text, selection and caret ran out of the field over neighbouring widgets, and `scroll_y` was never assigned. Pointer hit-testing and the IME caret rect follow the scroll. An unfocused field rests at its origin. A focused flexed field whose solved width changes requests one follow-up frame so the scroll converges on the solved geometry.
+- **`liboptics_ui`: the default text-edit skin clips its content** (text, selection, preedit marks, caret) to the viewport, and draws the border after the content.
+- **`liboptics_ui`: `OPTICS_UI_TEXT_OVERFLOW_CLIP` clips.** Replay cuts a measured text run at the extent the damage walk reports for it. Previously an over-long run painted past its box, and past its reported damage, which left stale pixels under regional repaint. Runs that fit take no clip.
+- **`liboptics_ui`: tab titles ellipsize.** `optics_ui_tab_strip` builds titles with `OPTICS_UI_TEXT_OVERFLOW_ELLIPSIS`, and a closable tab always reserves its close button's slot, so a long title neither runs under the button nor re-truncates on hover.
+- **`liboptics_ui`: a text edit drops its selection when it loses focus.** Previously a select-all-on-focus field kept painting its highlight after the user clicked elsewhere. Only the blur transition clears, so a selection set on a field before focusing it (e.g. a rename seeding the file stem) still applies.
+- **`liboptics_ui`: a multi-line text edit with more than eight lines no longer writes past its arena line table.**
+
+### Changed
+
+- **Documentation: the build/run guide is user-facing and local development has its own page.** The former `docs/dev/build-and-run.md` moved to [Build and Run from Source](docs/how-to/build-and-run.md) and now covers only configuring, running, reading, and reporting on the shipped programs; contributor material (Cargo runs, debugging, sanitizers, profiling, probes, the rebuild/relaunch loop, and fast unit tests) lives in [Local Development](docs/dev/local-dev.md). The manual pre-release smoke sequence moved to [Release](docs/dev/release.md#manual-pre-release-smoke-run).
+- **`liboptics_ui` (ABI): `optics_ui_textedit_opts.rest_at_end`** (Rust `TextEditOpts::rest_at_end`, `TextEditBuilder::rest_at_end`). An unfocused single-line field whose value is wider than the field rests scrolled to its end, so a path field shows its leaf. Off by default: unfocused fields still rest at the origin.
+- **`liboptics_ui` (ABI): `optics_ui_widget_content.edit_inset`** (`optics_gfx_point`) carries the text-edit viewport's symmetric inset for custom skins. Text-edit payload geometry is now scroll-offset node-local, and `edit_text_x` is used as given (a non-positive value no longer falls back to the padding). The default skin's command stream gains a `CLIP_PUSH`/`CLIP_POP` pair.
+
 ## [0.0.93] - 2026-11-29
 
 ### Added — Published custom-effect seam (ADR-0182)
@@ -49,7 +139,7 @@ silently reading a different descriptor layout.
 - **Prose that stated a retired capability is corrected (ADR-0183).** Four documents described state a later ADR had replaced: ADR-0171 listed `headless_svg`, `material_gallery` and `scene_studio` as current, counted "8 high-signal binaries (5 starters + 3 flagship showcases)", and named the retired `tools/check_naming.py` as its enforcement; `examples/showcase/README.md` described the showcase in the singular; `docs/tutorials/01-getting-started.md` still asked the reader to confirm a `-Dsvg` option that ADR-0174 removed; `docs/dev/setup.md` documented a `motion` feature option and a `-Dtext=false -Dmotion=false` build that ADR-0177 removed (and omitted `observe_attribution`/`tracy`). ADR-0171's inventory is annotated in place — each removed entry marked with the ADR that removed it — while its taxonomy decision is untouched. The live inventory and option set live in `meson.build`/`meson_options.txt` and one guide, not in a second list that can drift.
 - **Twenty-one ADRs move to `superseded` with `superseded_by: ADR-0174`** (0046, 0048, 0050, 0063, 0065, 0076, 0079, 0080, 0096, 0100, 0101, 0102, 0111, 0134, 0137, 0139, 0140, 0141, 0142, 0150, 0161), and `docs/adr/index.md` is regenerated to match (ADR-0183). They still said "Accepted" after ADR-0174 retired the libraries they describe, so a reader starting from ADR-0046 or ADR-0100 concluded liquid glass was a current feature. Bodies are unchanged: the lifecycle is a frontmatter transition and the historical reasoning stays as negative knowledge.
 - **`<optics/gfx/effect.h>` states the operator/look boundary.** The header comment no longer references the removed material library or ADR-0063, no longer claims a `tone-map` operator that does not exist, and now documents the push-constant budget and the published seam a caller's own look uses.
-- **`docs/dev/manual-testing.md` is replaced by [Build and Run](docs/dev/build-and-run.md).** The retired guide could not be executed: two of the four programs it told the reader to run (`compute_pass`, `headless_canvas`) do not exist, and `VK_LAYER_KHR_VALIDATION=1` — its recommended way to turn on validation layers — is not read by anything in the tree. Validation is `optics_gfx_device_desc.validation` (`OPTICS_GFX_VALIDATION_AUTO` resolves from `NDEBUG`), and the layer is enabled only when the loader enumerates it. The replacement is derived from the tree: it lists what the build actually produces and which of those need a live session, the startup handshake each windowed host prints, the headless program's expected `stdout` line, how to confirm `validation=on` from that handshake, the environment variables the code actually reads, and the pre-release smoke sequence with a `debugoptimized` pass so the debug-utils messenger is genuinely exercised.
+- **`docs/dev/manual-testing.md` is replaced by [Build and Run from Source](docs/how-to/build-and-run.md).** The retired guide could not be executed: two of the four programs it told the reader to run (`compute_pass`, `headless_canvas`) do not exist, and `VK_LAYER_KHR_VALIDATION=1` — its recommended way to turn on validation layers — is not read by anything in the tree. Validation is `optics_gfx_device_desc.validation` (`OPTICS_GFX_VALIDATION_AUTO` resolves from `NDEBUG`), and the layer is enabled only when the loader enumerates it. The replacement is derived from the tree: it lists what the build actually produces and which of those need a live session, the startup handshake each windowed host prints, the headless program's expected `stdout` line, how to confirm `validation=on` from that handshake, the environment variables the code actually reads, and the pre-release smoke sequence with a `debugoptimized` pass so the debug-utils messenger is genuinely exercised.
 
 ### Changed — The purity gate can now detect what it forbids (ADR-0183)
 
