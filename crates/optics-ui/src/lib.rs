@@ -635,6 +635,14 @@ pub struct Frame<'frame> {
     _scope: std::marker::PhantomData<&'frame mut &'frame ()>,
 }
 
+/// Live-region priority (ADR-0191): Polite waits for an idle opportunity,
+/// Assertive interrupts current speech.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AnnouncementPriority {
+    Polite,
+    Assertive,
+}
+
 impl<'frame> Frame<'frame> {
     /// Wrap a raw `ui` that the caller has already `optics_ui_begin`'d. Used by
     /// `ui-shell-wayland`, whose host owns the begin/end envelope.
@@ -1158,6 +1166,25 @@ impl<'frame> Frame<'frame> {
             ..Default::default()
         };
         unsafe { sys::optics_ui_button(self.ui, &opts).clicked }
+    }
+
+    /// Queue a live-region announcement (ADR-0191). The host drains it once
+    /// per frame through `optics_ui_take_announcement`; the library never
+    /// emits a platform event itself.
+    pub fn announce(&mut self, text: &str, priority: AnnouncementPriority) {
+        let c = cstr(text);
+        let opts = sys::optics_ui_announce_opts {
+            text: c.as_ptr(),
+            priority: match priority {
+                AnnouncementPriority::Polite => {
+                    sys::optics_ui_announcement_priority::OPTICS_UI_ANNOUNCEMENT_POLITE
+                }
+                AnnouncementPriority::Assertive => {
+                    sys::optics_ui_announcement_priority::OPTICS_UI_ANNOUNCEMENT_ASSERTIVE
+                }
+            },
+        };
+        unsafe { sys::optics_ui_announce(self.ui, &opts) };
     }
 
     pub fn checkbox(&mut self, label: &str, value: &mut bool) -> bool {
