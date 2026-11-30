@@ -533,6 +533,13 @@ struct optics_ui {
      * optics_ui_nav_begin and optics_ui_nav_end; typed as void * so the
      * pattern's state struct stays private to patterns/nav.c. */
     void *nav_active;
+
+    /* Live-region announcement ring (ADR-0191). Fixed capacity so the channel
+     * never allocates; `announce_head` is the oldest entry. */
+    uint8_t announce_count;
+    uint8_t announce_head;
+    char announce_text[4][256];
+    uint8_t announce_priority[4];
     bool focus_visible;          /* keyboard modality (ADR-0058): true when the last
                                   * focus move came from Tab traversal; cleared by a
                                   * pointer press or programmatic optics_ui_set_focus.

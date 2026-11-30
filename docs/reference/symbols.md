@@ -712,6 +712,8 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_node_first_child` |  |
 | `optics_ui_node_next_sibling` |  |
 | `optics_ui_node_state` | Borrow (allocating + zeroing on first touch) persistent per-node state. |
+| `optics_ui_announce` | Queue one announcement. |
+| `optics_ui_take_announcement` | Drain exactly one announcement, oldest first. |
 | `optics_ui_get_stats` | Fill `out`. |
 | `optics_ui_node_at` | Topmost node under a point, in presented paint order: band, then band order, then tree order, with the same clipping the engine hit-tests. |
 | `optics_ui_node_child_count` | Number of direct children this frame. |

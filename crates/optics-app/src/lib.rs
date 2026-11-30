@@ -489,6 +489,7 @@ impl Application {
             prepare: None,
             user: user_ptr,
             inspector: config.inspector,
+            announce: None,
         };
 
         let rc = unsafe { sys::optics_app_run(&cfg) };

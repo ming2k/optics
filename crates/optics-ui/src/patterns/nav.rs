@@ -3,7 +3,7 @@
 
 use crate::Frame;
 use optics_ui_sys as sys;
-use std::ffi::CString;
+use std::ffi::{CString, c_char};
 
 /// What the nav scope reported for this frame.
 #[derive(Debug, Clone, Copy, Default)]
@@ -25,6 +25,7 @@ pub struct Nav {
     id: String,
     route_count: u32,
     gap: f32,
+    titles: Vec<String>,
 }
 
 impl Nav {
@@ -33,11 +34,20 @@ impl Nav {
             id: id.into(),
             route_count,
             gap: 0.0,
+            titles: Vec::new(),
         }
     }
 
     pub fn gap(mut self, gap: f32) -> Self {
         self.gap = gap;
+        self
+    }
+
+    /// Page titles, one per route. A route change announces the new title on
+    /// ui's polite live-region channel (ADR-0191). Ignored unless one title per
+    /// route is supplied.
+    pub fn titles(mut self, titles: &[&str]) -> Self {
+        self.titles = titles.iter().map(|s| (*s).to_string()).collect();
         self
     }
 
@@ -51,6 +61,17 @@ impl Nav {
         body: impl FnOnce(&mut Frame),
     ) -> NavResult {
         let id_c = CString::new(self.id.as_str()).unwrap_or_default();
+        let c_titles: Vec<CString> = self
+            .titles
+            .iter()
+            .map(|t| CString::new(t.as_str()).unwrap_or_default())
+            .collect();
+        let title_ptrs: Vec<*const c_char> = c_titles.iter().map(|c| c.as_ptr()).collect();
+        let titles_ptr = if title_ptrs.len() >= self.route_count as usize {
+            title_ptrs.as_ptr()
+        } else {
+            std::ptr::null()
+        };
         let mut can_back = false;
         let mut can_forward = false;
         let mut changed = false;
@@ -65,6 +86,7 @@ impl Nav {
             out_back: &mut can_back,
             out_forward: &mut can_forward,
             out_changed: &mut changed,
+            route_titles: titles_ptr,
         };
 
         let open = unsafe { sys::optics_ui_nav_begin(frame.as_raw(), &opts) };

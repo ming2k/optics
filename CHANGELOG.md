@@ -75,6 +75,14 @@ silently reading a different descriptor layout.
   / `ToastLevel`, and `patterns::Nav` / `NavResult` with `nav_push` /
   `nav_replace` / `nav_back` / `nav_forward`. Safe borrows, CString lifetimes
   kept inside the call, and headless smoke coverage for all three.
+- **`liboptics_ui` / `liboptics_app`: a live-region announcement channel.**
+  `optics_ui_announce` queues up to four fixed-size messages (oldest dropped
+  when full); `optics_ui_take_announcement` drains them FIFO with priority.
+  `optics_app_opts.announce` receives each message once per frame, and
+  `optics_ui_nav_opts.route_titles` announces a route change politely — so a
+  host with a verified platform transport can speak navigation. The library
+  deliberately emits no AT-SPI/UIA/Cocoa event itself until that signature is
+  verified. Covered by `tests/ui/test_announce.c` and `test_nav.c`.
 - **`liboptics_ui`: `optics_ui_palette`** adds the command palette: a modal
   `BAND_MODAL` panel with a real query field (selection, IME and paste work),
   case-insensitive substring filtering over a host-owned command table,

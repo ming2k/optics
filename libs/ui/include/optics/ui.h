@@ -1789,6 +1789,43 @@ OPTICS_UI_API optics_ui_node *optics_ui_node_next_sibling(const optics_ui_node *
 OPTICS_UI_API void *optics_ui_node_state(optics_ui_node *n, size_t bytes);
 
 /* ================================================================== */
+/*  Announcements (ADR-0191)                                          */
+/*                                                                    */
+/*  A live-region channel for changes a screen reader must hear: a    */
+/*  route change, "Saved", a validation error. ui owns a small bounded */
+/*  ring; the host drains it once per frame and forwards it through   */
+/*  whatever platform transport it has verified. No allocation, no    */
+/*  network, no guessed protocol in the library.                      */
+/* ================================================================== */
+
+typedef enum optics_ui_announcement_priority : uint32_t {
+    OPTICS_UI_ANNOUNCEMENT_POLITE = 0,    /* next idle opportunity */
+    OPTICS_UI_ANNOUNCEMENT_ASSERTIVE = 1, /* interrupt the current speech */
+} optics_ui_announcement_priority;
+
+#define OPTICS_UI_ANNOUNCEMENT_TEXT_MAX 256
+
+typedef struct optics_ui_announce_opts {
+    const char *text; /* required; truncated to OPTICS_UI_ANNOUNCEMENT_TEXT_MAX - 1 */
+    optics_ui_announcement_priority priority;
+} optics_ui_announce_opts;
+
+/* Queue one announcement. When the ring is full the OLDEST is dropped: the
+ * newest message is the one the user has not heard yet. */
+OPTICS_UI_API void optics_ui_announce(optics_ui *ui, const optics_ui_announce_opts *opts);
+
+typedef struct optics_ui_take_announcement_opts {
+    char *out;                                     /* required */
+    size_t capacity;                               /* includes the NUL */
+    optics_ui_announcement_priority *out_priority; /* optional */
+} optics_ui_take_announcement_opts;
+
+/* Drain exactly one announcement, oldest first. Returns false when empty.
+ * The text is copied and truncated to `capacity - 1` bytes. */
+OPTICS_UI_API bool optics_ui_take_announcement(optics_ui *ui,
+                                               const optics_ui_take_announcement_opts *opts);
+
+/* ================================================================== */
 /*  Introspection (ADR-0189)                                          */
 /*                                                                    */
 /*  Read-only queries for diagnostics, automation and the runtime      */

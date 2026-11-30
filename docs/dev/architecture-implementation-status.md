@@ -27,6 +27,7 @@ program; it is updated in the same commit as the code it describes.
 | Introspection | `optics_ui_get_stats`, `optics_ui_node_at`, `_child_count`, `_band`, `_paint_rect`, `_semantics` (ADR-0189) | `tests/ui/test_inspector.c` |
 | DevInspector | `<optics/ui/inspector.h>`, `optics_ui_inspector`, five panels, F12 + element picker; `optics_app_opts.inspector` binds it (ADR-0189) | `tests/ui/test_inspector.c`; static panels join `tests/ui/test_zero_alloc.c` |
 | Layer bounds | `save_layer` bounds are authoritative in both backends; CPU layer storage pooled, area-bounded blend (ADR-0190) | `tests/gfx/unit/test_canvas_layer_bounds.c`, `test_display_list.c` |
+| Announcement channel | `optics_ui_announce` / `take`, app sink, nav route titles (ADR-0191) | `tests/ui/test_announce.c`, `test_nav.c` |
 | Present timing (stage 1) | `surface_info.present_mode`; explicit-degradation `present_ex` / `wait_present` / `present_timing`; pacer names its clock (ADR-0187) | `tests/gfx/integration/test_offscreen.c`, `tests/window/test_display_pacer.c` |
 | Capability truth | `OPTICS_WINDOW_CAP_A11Y` is the linked bridge's answer, not a table literal (ADR-0191) | `tests/window/test_capability.c` |
 
@@ -47,7 +48,10 @@ its gate):**
 - **Native transient surfaces** (ADR-0190 §4): no `wl_subsurface`, no layered
   window, no child `NSWindow`. Every overlay stays an in-surface layer.
 - **UIA / NSAccessibility** (ADR-0191 §4): both backends still link
-  `a11y_stub.c`; announcements have no platform transport yet.
+  `a11y_stub.c`. The live-region **channel** is landed and tested; its
+  **platform transport** (AT-SPI `Announcement`, UIA notification, Cocoa
+  announcement) is gated on verifying the signal shape against a real
+  a11y bus.
 
 ---
 

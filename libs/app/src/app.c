@@ -242,6 +242,22 @@ static void ap_frame(void *user, const optics_window_input *in, optics_window_ui
     }
     optics_ui_end(app->ui);
 
+    /* Drain the live-region ring (ADR-0191): every announcement queued during
+     * this build reaches the host once, in order. Draining happens even
+     * without a sink so the ring never carries a stale message into the next
+     * frame. */
+    {
+        char announce_text[OPTICS_UI_ANNOUNCEMENT_TEXT_MAX];
+        optics_ui_announcement_priority prio = OPTICS_UI_ANNOUNCEMENT_POLITE;
+        while (optics_ui_take_announcement(
+            app->ui, &(optics_ui_take_announcement_opts){.out = announce_text,
+                                                         .capacity = sizeof announce_text,
+                                                         .out_priority = &prio})) {
+            if (app->opts->announce)
+                app->opts->announce(announce_text, prio, app->opts->user);
+        }
+    }
+
     const optics_ui_text_context text = optics_ui_text_context_get(app->ui);
     *out = (optics_window_ui_frame){
         .damaged = optics_ui_frame_needs_repaint(app->ui),

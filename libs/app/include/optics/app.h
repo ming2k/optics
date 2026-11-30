@@ -61,6 +61,10 @@ typedef void (*optics_app_build_fn)(optics_ui *ui, const optics_ui_input *in, vo
 typedef bool (*optics_app_start_fn)(optics_ui *ui, optics_gfx_device *device, void *user);
 typedef void (*optics_app_stop_fn)(optics_ui *ui, optics_gfx_device *device, void *user);
 
+/* Live-region announcement sink (ADR-0191). `text` is borrowed for the call. */
+typedef void (*optics_app_announce_fn)(const char *text, optics_ui_announcement_priority priority,
+                                       void *user);
+
 typedef struct optics_app_opts {
     const char *title;                /* window title (UTF-8, optional)        */
     const char *app_id;               /* desktop application id (optional)     */
@@ -80,6 +84,11 @@ typedef struct optics_app_opts {
      * docked to the window's right edge. Off by default; no cost when off
      * beyond one key check per frame. */
     bool inspector;
+    /* Live-region sink (ADR-0191). The app drains ui's bounded announcement
+     * ring once per frame and hands each message to this callback; the host
+     * decides which platform transport (if any) turns it into speech. Null =
+     * announcements are drained and discarded, so the ring never grows stale. */
+    optics_app_announce_fn announce;
 } optics_app_opts;
 
 /* Run the application until its window closes. Returns 0 on success, non-zero

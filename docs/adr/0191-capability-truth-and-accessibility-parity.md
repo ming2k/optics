@@ -94,7 +94,7 @@ translation unit is conditional must be conditional the same way.
   (`-1`, `0`, or no-op), so a future `1` that cannot deliver fails the suite.
 - The no-backend build answers `0` for everything, as today.
 
-### 3. Live-region announcements (specified; **not landed**)
+### 3. Live-region announcements (ui channel + app seam **landed**; transport gated)
 
 ```c
 /* ui.h */
@@ -121,17 +121,23 @@ OPTICS_UI_API bool optics_ui_take_announcement(optics_ui *ui,
                                                const optics_ui_take_announcement_opts *opts);
 ```
 
-- The ui side is a bounded ring in context state (arena-backed, copied at call
-  time), drained by the host once per frame. It allocates nothing in steady
-  state. **Not landed:** neither `optics_ui_announce` nor the host seam exists
-  in a header yet; §5's landed list covers only the capability fix.
-- `app` drains it and forwards through a new host seam
-  `optics_window_ui_host.announce(user, text, priority)`; `window` maps it to
-  AT-SPI `org.a11y.atspi.Event.Object` `announcement` (polite/assertive) on
-  Linux.
-- `optics_ui_nav_*` (ADR-0188) takes the first user: a route change announces
-  the new route title when the host supplies one through the nav opts (a
-  `const char *const *route_titles` field).
+- **Landed:** the ui ring is four fixed slots in context state
+  (`tests/ui/test_announce.c`), `optics_ui_announce` / `optics_ui_take_announcement`
+  are public, `optics_app_opts.announce` is the host sink drained once per
+  frame, and `optics_ui_nav_opts.route_titles` announces a route change
+  politely (`tests/ui/test_nav.c`). Queueing and draining allocate nothing.
+- **Not landed:** the platform transport. No AT-SPI event is emitted yet,
+  because the exact `Announcement` signal shape could not be verified against
+  an at-spi2-core build in this tree (no protocol XML, no running a11y bus).
+  Emitting a guessed signature would be worse than silence; the app sink is
+  the seam a verified transport plugs into.
+- The host routes it. `app` drains the ring and calls
+  `optics_app_opts.announce(text, priority, user)`; a host with a verified
+  transport maps that to AT-SPI `org.a11y.atspi.Event.Object`
+  `announcement` (polite/assertive) on Linux, `UiaRaiseNotificationEvent` on
+  Win32, and `NSAccessibilityAnnouncementRequested` on Cocoa.
+- `optics_ui_nav_*` (ADR-0188) is the first user: a route change announces
+  the new route title supplied through `optics_ui_nav_opts.route_titles`.
 - Win32 (UIA `NotificationEvent`/`LiveRegionChanged`) and Cocoa
   (`NSAccessibilityAnnouncementRequested`) are gates, below.
 

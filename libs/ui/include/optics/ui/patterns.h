@@ -419,6 +419,10 @@ typedef struct optics_ui_nav_opts {
     bool *out_back;               /* optional: history available behind */
     bool *out_forward;            /* optional: history available ahead */
     bool *out_changed;            /* optional: edge-triggered for one frame */
+    /* Optional page titles, one per route. A route change announces the new
+     * title on ui's polite live-region channel (ADR-0191), so a screen reader
+     * hears the page it landed on. */
+    const char *const *route_titles;
 } optics_ui_nav_opts;
 
 /* Open the navigation scope for this frame (a column container holding the

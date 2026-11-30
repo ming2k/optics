@@ -60,6 +60,7 @@ ui_sources = files(
   'src/inspect/inspector.c',
   'src/icon_runtime.c',
   'src/a11y/semantics.c',
+  'src/a11y/announce.c',
   'src/place/place.c',
   'src/theme/theme.c',
   'src/text/seam.c',
