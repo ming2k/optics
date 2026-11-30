@@ -89,8 +89,8 @@ silently reading a different descriptor layout.
   widget actually resolved (bg/fg/border/spacing/corner atoms, text size and
   weight). Resolved style is captured for one node per frame, and only while a
   host asks (the inspector does), so widgets pay nothing otherwise. The
-  inspector's Layout panel shows it, and the Tree panel rows now carry the
-  node's size. Covered by `tests/ui/test_inspector.c`.
+  inspector's Layout panel shows it, the Tree panel rows carry the node's size,
+  and Up/Down/Home/End walk the flattened tree. Covered by `tests/ui/test_inspector.c`.
 - **`liboptics_ui`: `optics_ui_progress`** adds the determinate progress bar:
   one node carries the track and the value rect, clamped to [0, 1], with an
   indeterminate mode that advances a fixed-width segment and marks the frame

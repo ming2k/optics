@@ -129,6 +129,23 @@ int main(void) {
     OT_REQUIRE(plain != nullptr);
     OT_EXPECT(!optics_ui_node_style(plain, &si));
 
+    /* The tree walks with Up/Down without touching the pointer (ADR-0189). */
+    {
+        const optics_ui_id before = h.selected;
+        optics_ui_input in = IN0;
+        in.key_count = 1;
+        in.keys[0] = (optics_ui_key_event){.key = OPTICS_UI_KEY_DOWN, .pressed = true};
+        frame(ui, &h, &in);
+        OT_EXPECT(h.selected != before);
+        const optics_ui_id after_down = h.selected;
+        in = IN0;
+        in.key_count = 1;
+        in.keys[0] = (optics_ui_key_event){.key = OPTICS_UI_KEY_UP, .pressed = true};
+        frame(ui, &h, &in);
+        OT_EXPECT(h.selected == before);
+        (void)after_down;
+    }
+
     /* Every panel lays out without arena overflow and with a real tree. */
     for (uint32_t p = 0; p < OPTICS_UI_INSPECTOR_PANEL_COUNT; ++p) {
         h.panel = (optics_ui_inspector_panel)p;

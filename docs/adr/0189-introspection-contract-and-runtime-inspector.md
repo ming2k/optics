@@ -161,8 +161,10 @@ Behavioural contract:
   ordinary overlay and makes its damage its own rect (ADR-0060/ADR-0143).
 - **Panels.**
   - *Tree*: a depth-limited walk from the root using the new accessors, one
-    selectable row per node showing id, phase and band; selecting sets
-    `*selected`.
+    selectable row per node showing id, phase, band and arranged size; selecting
+    sets `*selected`. Up/Down/Home/End walk the same flattened tree while the
+    inspector is open (a dev overlay owns the arrows, so a session never
+    depends on the pointer).
   - *Layout*: selected node's rect, paint rect, band, parent id, child count,
     and current scroll offsets when it is a scroll container.
   - *Damage*: the damage set the host named for the frame (`metrics.damage`

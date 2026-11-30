@@ -77,54 +77,31 @@ static void panel_tree(optics_ui *ui, optics_ui_id inspector_root, optics_ui_id 
         return;
     }
 
-    /* Iterative pre-order with an explicit stack: no recursion limit to
-     * defend, and rows stay a flat list inside the scroll container. */
+    /* Collect first, emit second: the flattened pre-order is what Up/Down and
+     * Home/End walk, and a row's position never depends on whether a widget
+     * was emitted this frame. */
+    optics_ui_node *nodes[OPTICS_UI_INSPECTOR_MAX_ROWS];
+    uint32_t depths[OPTICS_UI_INSPECTOR_MAX_ROWS];
+    uint32_t count = 0;
+
     optics_ui_node *stack[OPTICS_UI_INSPECTOR_MAX_ROWS * 2];
     uint32_t depth[OPTICS_UI_INSPECTOR_MAX_ROWS * 2];
     uint32_t top = 0;
     stack[top] = root;
     depth[top] = 0;
     top++;
-
-    uint32_t rows = 0;
-    while (top > 0 && rows < OPTICS_UI_INSPECTOR_MAX_ROWS) {
+    while (top > 0 && count < OPTICS_UI_INSPECTOR_MAX_ROWS) {
         top--;
         optics_ui_node *n = stack[top];
         const uint32_t d = depth[top];
         if (is_inside(n, inspector_root))
             continue;
-
-        char label[128];
-        const optics_gfx_rect nb = optics_ui_node_bounds(n);
-        snprintf(label, sizeof(label), "%08x  %-6s %-8s %.0fx%.0f", (unsigned)optics_ui_node_id(n),
-                 phase_name(optics_ui_node_phase_of(n)), band_name(optics_ui_node_band(n)), nb.w,
-                 nb.h);
-
-        char id_seed[48];
-        snprintf(id_seed, sizeof(id_seed), "row_%08x", (unsigned)optics_ui_node_id(n));
-        optics_ui_push_id(ui, id_seed);
-        optics_ui_row_begin(ui, &(optics_ui_layout_opts){
-                                    .box = {.id = "row", .flex = 1.0f},
-                                    .gap = 4.0f,
-                                });
-        if (d > 0)
-            optics_ui_spacer(ui, (float)d * 10.0f);
-        const optics_ui_id id = optics_ui_node_id(n);
-        if (optics_ui_selectable(ui,
-                                 &(optics_ui_selectable_opts){
-                                     .box = {.flex = 1.0f},
-                                     .label = label,
-                                     .selected = *selected == id,
-                                 })
-                .clicked)
-            *selected = id;
-        optics_ui_row_end(ui);
-        optics_ui_pop_id(ui);
-        rows++;
+        nodes[count] = n;
+        depths[count] = d;
+        count++;
 
         if (d >= INSPECTOR_TREE_MAX_DEPTH)
             continue;
-        /* Push children in reverse so the first child is visited first. */
         optics_ui_node *children[OPTICS_UI_INSPECTOR_MAX_ROWS];
         uint32_t child_count = 0;
         for (optics_ui_node *c = optics_ui_node_first_child(n);
@@ -138,7 +115,66 @@ static void panel_tree(optics_ui *ui, optics_ui_id inspector_root, optics_ui_id 
             }
         }
     }
-    if (rows == OPTICS_UI_INSPECTOR_MAX_ROWS)
+
+    /* Keyboard walk over the flattened tree. The inspector is a dev overlay:
+     * while it is open it owns the arrows, so a debug session never depends on
+     * the pointer. */
+    if (count > 0) {
+        int32_t cur = -1;
+        for (uint32_t i = 0; i < count; i++)
+            if (optics_ui_node_id(nodes[i]) == *selected)
+                cur = (int32_t)i;
+        for (uint32_t k = 0; k < ui->input.key_count; k++) {
+            const optics_ui_key_event ev = ui->input.keys[k];
+            if (!ev.pressed)
+                continue;
+            int32_t next = cur;
+            if (ev.key == OPTICS_UI_KEY_DOWN)
+                next = (cur + 1) % (int32_t)count;
+            else if (ev.key == OPTICS_UI_KEY_UP)
+                next = cur < 0 ? (int32_t)count - 1 : (cur - 1 + (int32_t)count) % (int32_t)count;
+            else if (ev.key == OPTICS_UI_KEY_HOME)
+                next = 0;
+            else if (ev.key == OPTICS_UI_KEY_END)
+                next = (int32_t)count - 1;
+            else
+                continue;
+            *selected = optics_ui_node_id(nodes[next]);
+            cur = next;
+            optics_ui_consume_key(ui, ev.key);
+        }
+    }
+
+    for (uint32_t i = 0; i < count; i++) {
+        optics_ui_node *n = nodes[i];
+        char label[128];
+        const optics_gfx_rect nb = optics_ui_node_bounds(n);
+        snprintf(label, sizeof(label), "%08x  %-6s %-8s %.0fx%.0f", (unsigned)optics_ui_node_id(n),
+                 phase_name(optics_ui_node_phase_of(n)), band_name(optics_ui_node_band(n)), nb.w,
+                 nb.h);
+
+        char id_seed[48];
+        snprintf(id_seed, sizeof(id_seed), "row_%08x", (unsigned)optics_ui_node_id(n));
+        optics_ui_push_id(ui, id_seed);
+        optics_ui_row_begin(ui, &(optics_ui_layout_opts){
+                                    .box = {.id = "row", .flex = 1.0f},
+                                    .gap = 4.0f,
+                                });
+        if (depths[i] > 0)
+            optics_ui_spacer(ui, (float)depths[i] * 10.0f);
+        const optics_ui_id id = optics_ui_node_id(n);
+        if (optics_ui_selectable(ui,
+                                 &(optics_ui_selectable_opts){
+                                     .box = {.flex = 1.0f},
+                                     .label = label,
+                                     .selected = *selected == id,
+                                 })
+                .clicked)
+            *selected = id;
+        optics_ui_row_end(ui);
+        optics_ui_pop_id(ui);
+    }
+    if (count == OPTICS_UI_INSPECTOR_MAX_ROWS)
         optics_ui_label(ui, &(optics_ui_label_opts){.text = "… row limit reached"});
 }
 
