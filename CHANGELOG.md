@@ -70,6 +70,12 @@ silently reading a different descriptor layout.
   codepoint: it asks `optics_text_paragraph_layout` for one ellipsized line and
   copies the returned byte range. `optics_ui_text_line` gains `height` and
   `baseline`, filled from the paragraph line box (ADR-0186 stage 2a).
+- **`liboptics_ui`: `optics_ui_toast_push` / `optics_ui_toast`** add a bounded,
+  host-owned notification queue: fixed capacity (a burst drops the oldest, never
+  the newest), text copied in, aged by the frame delta, rendered as a
+  bottom-right `BAND_NOTIFY` stack whose cards carry a level accent on the
+  leading edge and a close affordance. Allocation-free on both paths. Covered
+  by `tests/ui/test_toast.c`.
 - **`liboptics_ui`: `optics_ui_combobox`** joins the patterns layer: a
   descriptor-driven trigger with the selected label, placeholder and chevron,
   and a transient `BAND_POPUP` list. Up/Down traverse the list skipping disabled
