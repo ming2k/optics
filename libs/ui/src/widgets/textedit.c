@@ -402,39 +402,97 @@ static bool textedit_replace_range(optics_ui_textedit_state *ts, char *buf, size
 /*  Multi-line line layout helpers                                    */
 /* ------------------------------------------------------------------ */
 
-static void find_line(const char *buf, size_t pos, size_t *line_start, int *line_index) {
-    size_t start = 0;
-    int idx = 0;
-    for (size_t i = 0; i < pos; i++) {
-        if (buf[i] == '\n') {
-            start = i + 1;
-            idx++;
-        }
-    }
-    *line_start = start;
-    *line_index = idx;
+/* ADR-0186 stage 2b: the paragraph engine is the only line authority.
+ * These helpers are caret mapping (x <-> byte on one line), not layout. */
+
+static optics_text_style te_style(optics_ui *ui, float font_size) {
+    return (optics_text_style){
+        .size_px = font_size, .weight = 0.0f, .family = (optics_text_family)ui->text_family};
 }
 
-static size_t line_length(const char *buf, size_t len, size_t start) {
-    size_t i = start;
-    while (i < len && buf[i] != '\n')
-        i++;
-    return i - start;
-}
-
-static float prefix_width(optics_ui *ui, const char *str, size_t len, float font_size) {
+static float te_x_for_byte(optics_ui *ui, const char *str, size_t len, size_t byte,
+                           float font_size) {
     if (!str || len == 0)
         return 0.0f;
-    return optics_text_measure(
-               ui->text,
-               &(optics_text_measure_opts){
-                   .utf8 = str,
-                   .len = len,
-                   .style = &(optics_text_style){.size_px = font_size,
-                                                 .weight = 0.0f,
-                                                 .family = (optics_text_family)ui->text_family},
-               })
-        .width;
+    const optics_text_style st = te_style(ui, font_size);
+    return optics_text_x_for_byte(
+        ui->text,
+        &(optics_text_x_for_byte_opts){.utf8 = str, .len = len, .byte = byte, .style = &st});
+}
+
+static size_t te_byte_for_x(optics_ui *ui, const char *str, size_t len, float x, float font_size) {
+    if (!str || len == 0)
+        return 0;
+    const optics_text_style st = te_style(ui, font_size);
+    return optics_text_byte_for_x(
+        ui->text,
+        &(optics_text_byte_for_x_opts){.utf8 = str, .len = len, .local_x = x, .style = &st});
+}
+
+/* Lay out `text` as a paragraph: hard breaks plus soft wrap at `max_width`.
+ * A trailing '\n' gets the empty last line an editor must show (the
+ * paragraph engine deliberately does not invent one). */
+/* Returns the TOTAL visual line count (which may exceed `cap`); at most
+ * `cap` entries are written. Pass cap == 0 to count without storing. */
+static uint32_t te_layout(optics_ui *ui, const optics_text_style *style, const char *text,
+                          size_t len, float max_width, float line_height, optics_text_line *lines,
+                          uint32_t cap, float *out_w, float *out_h) {
+    *out_w = 0.0f;
+    *out_h = 0.0f;
+    if (!text || len == 0)
+        return 0;
+    optics_text_paragraph para = {};
+    optics_text_paragraph_layout_opts o = {
+        .paragraph = {.utf8 = text,
+                      .len = len,
+                      .style = style,
+                      .max_width = max_width,
+                      .line_height = line_height,
+                      .align = OPTICS_TEXT_ALIGN_START},
+        .lines = lines,
+        .line_capacity = cap,
+    };
+    if (optics_text_paragraph_layout(ui->text, &o, &para) != OPTICS_GFX_OK)
+        return 0;
+    uint32_t n = para.total_lines;
+    *out_w = para.width;
+    *out_h = para.height;
+    if (text[len - 1] == '\n') {
+        if (n < cap) {
+            lines[n] = (optics_text_line){
+                .byte_start = len, .byte_end = len, .y = para.height, .height = line_height};
+        }
+        n++;
+        *out_h = para.height + line_height;
+    }
+    return n;
+}
+
+/* Index of the line that owns byte `pos` (the line before a hard break owns
+ * the break byte, matching a caret placed just before Return). */
+static uint32_t te_line_of_byte(const optics_text_line *lines, uint32_t count, size_t pos) {
+    uint32_t i = 0;
+    while (i + 1 < count && lines[i + 1].byte_start <= pos)
+        i++;
+    return i;
+}
+
+/* Point -> byte offset in the buffer, using the paragraph's visual lines. */
+static uint32_t te_hit(optics_ui *ui, const char *buf, size_t len, const optics_text_line *lines,
+                       uint32_t count, float local_x, float local_y, float line_height,
+                       float font_size) {
+    if (count == 0)
+        return 0;
+    int li = (int)floorf(local_y / line_height);
+    if (li < 0)
+        li = 0;
+    if ((uint32_t)li >= count)
+        li = (int)count - 1;
+    const optics_text_line *L = &lines[li];
+    const size_t start = L->byte_start <= len ? L->byte_start : len;
+    const size_t end = L->byte_end <= len ? L->byte_end : len;
+    const size_t llen = end > start ? end - start : 0;
+    return (uint32_t)(start + te_byte_for_x(ui, buf + start, llen, local_x - L->x, font_size));
 }
 
 /* One axis of the caret-follow scroll: the smallest move of `scroll` that
@@ -447,20 +505,6 @@ static float scroll_follow(float scroll, float lo, float hi, float view, float e
         scroll = lo;
     const float max = extent > view ? extent - view : 0.0f;
     return scroll < 0.0f ? 0.0f : (scroll > max ? max : scroll);
-}
-
-static size_t hit_test_line(optics_ui *ui, const char *line, size_t line_len, float font_size,
-                            float click_x) {
-    if (!line || line_len == 0 || click_x <= 0.0f)
-        return 0;
-    const optics_text_style style = {
-        .size_px = font_size, .weight = 0.0f, .family = (optics_text_family)ui->text_family};
-    return optics_text_byte_for_x(ui->text, &(optics_text_byte_for_x_opts){
-                                                .utf8 = line,
-                                                .len = line_len,
-                                                .local_x = click_x,
-                                                .style = &style,
-                                            });
 }
 
 /* ------------------------------------------------------------------ */
@@ -540,6 +584,37 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
             pad_x = arc_inset;
     }
 
+    /* ADR-0186 stage 2b: one paragraph layout per frame is the line authority
+     * for interaction, caret geometry and rendering. The width basis is the
+     * same one the scroll resolve uses, so a click's line index is the line
+     * the user saw. */
+    float basis_w = n->fixed_w > 0 ? n->fixed_w : (n->prev_rect.w > 0.0f ? n->prev_rect.w : w);
+    float basis_h = n->fixed_h > 0 ? n->fixed_h : (n->prev_rect.h > 0.0f ? n->prev_rect.h : h);
+    const float view_w = fmaxf(basis_w - 2.0f * pad_x, 0.0f);
+    const optics_text_style tstyle = te_style(ui, font_size);
+    optics_text_line te_stack[32];
+    optics_text_line *te_lines = te_stack;
+    uint32_t te_cap = 0;
+    uint32_t te_count = 0;
+    float te_w = 0.0f;
+    float te_h = 0.0f;
+    if (multiline && buf) {
+        te_cap = 32u;
+        const uint32_t total =
+            te_layout(ui, &tstyle, buf, len, view_w, line_height, te_lines, te_cap, &te_w, &te_h);
+        if (total > te_cap) {
+            optics_text_line *arena_lines =
+                optics_gfx_arena_alloc(&ui->arena, (size_t)total * sizeof *arena_lines);
+            if (arena_lines) {
+                te_lines = arena_lines;
+                te_cap = total;
+                (void)te_layout(ui, &tstyle, buf, len, view_w, line_height, te_lines, te_cap, &te_w,
+                                &te_h);
+            }
+        }
+        te_count = total < te_cap ? total : te_cap;
+    }
+
     /* Mouse click & drag interaction */
     if (!disabled && buf && buf_cap > 1 && !opts->readonly) {
         bool mouse_down = ui->input.mouse_down[OPTICS_UI_MOUSE_LEFT];
@@ -575,24 +650,10 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
                 uint32_t target_cursor = 0;
                 if (multiline) {
                     float local_y = ui->input.cursor.y - (n->prev_rect.y + padding - ts->scroll_y);
-                    int target_line = (int)floorf(local_y / line_height);
-                    if (target_line < 0)
-                        target_line = 0;
-                    size_t ls = 0;
-                    int li = 0;
-                    while (li < target_line && ls < len) {
-                        size_t llen = line_length(buf, len, ls);
-                        ls += llen;
-                        if (ls < len && buf[ls] == '\n') {
-                            ls++;
-                            li++;
-                        }
-                    }
-                    size_t llen = line_length(buf, len, ls);
-                    target_cursor =
-                        (uint32_t)(ls + hit_test_line(ui, buf + ls, llen, font_size, local_x));
+                    target_cursor = te_hit(ui, buf, len, te_lines, te_count, local_x, local_y,
+                                           line_height, font_size);
                 } else {
-                    target_cursor = (uint32_t)hit_test_line(ui, buf, len, font_size, local_x);
+                    target_cursor = (uint32_t)te_byte_for_x(ui, buf, len, local_x, font_size);
                 }
 
                 bool shift = (ui->input.mods & OPTICS_UI_MOD_SHIFT) != 0;
@@ -611,10 +672,10 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
                 } else if (ts->click_count == 3) {
                     /* Triple-click: select line or whole buffer */
                     size_t ls = 0, le = len;
-                    if (multiline) {
-                        int li = 0;
-                        find_line(buf, target_cursor, &ls, &li);
-                        le = ls + line_length(buf, len, ls);
+                    if (multiline && te_count > 0) {
+                        const uint32_t li = te_line_of_byte(te_lines, te_count, target_cursor);
+                        ls = te_lines[li].byte_start;
+                        le = te_lines[li].byte_end;
                     }
                     ts->sel_anchor = (uint32_t)ls;
                     ts->cursor = (uint32_t)le;
@@ -644,24 +705,10 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
                 uint32_t target_cursor = 0;
                 if (multiline) {
                     float local_y = ui->input.cursor.y - (n->prev_rect.y + padding - ts->scroll_y);
-                    int target_line = (int)floorf(local_y / line_height);
-                    if (target_line < 0)
-                        target_line = 0;
-                    size_t ls = 0;
-                    int li = 0;
-                    while (li < target_line && ls < len) {
-                        size_t llen = line_length(buf, len, ls);
-                        ls += llen;
-                        if (ls < len && buf[ls] == '\n') {
-                            ls++;
-                            li++;
-                        }
-                    }
-                    size_t llen = line_length(buf, len, ls);
-                    target_cursor =
-                        (uint32_t)(ls + hit_test_line(ui, buf + ls, llen, font_size, local_x));
+                    target_cursor = te_hit(ui, buf, len, te_lines, te_count, local_x, local_y,
+                                           line_height, font_size);
                 } else {
-                    target_cursor = (uint32_t)hit_test_line(ui, buf, len, font_size, local_x);
+                    target_cursor = (uint32_t)te_byte_for_x(ui, buf, len, local_x, font_size);
                 }
 
                 if (ts->word_select_mode) {
@@ -679,10 +726,10 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
                     }
                 } else if (ts->line_select_mode) {
                     size_t ls = 0, le = len;
-                    if (multiline) {
-                        int li = 0;
-                        find_line(buf, target_cursor, &ls, &li);
-                        le = ls + line_length(buf, len, ls);
+                    if (multiline && te_count > 0) {
+                        const uint32_t li = te_line_of_byte(te_lines, te_count, target_cursor);
+                        ls = te_lines[li].byte_start;
+                        le = te_lines[li].byte_end;
                     }
                     if (target_cursor < ts->sel_pivot_lo) {
                         ts->sel_anchor = ts->sel_pivot_hi;
@@ -805,16 +852,17 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
             } else if (k.key == OPTICS_UI_KEY_UP && multiline) {
                 if (shift && ts->sel_anchor == UINT32_MAX)
                     ts->sel_anchor = ts->cursor;
-                size_t ls;
-                int li;
-                find_line(buf, ts->cursor, &ls, &li);
-                if (li > 0) {
-                    size_t col = ts->cursor - ls;
-                    size_t prev_ls = 0;
-                    int prev_li = 0;
-                    find_line(buf, ls - 1, &prev_ls, &prev_li);
-                    size_t prev_len = line_length(buf, len, prev_ls);
-                    ts->cursor = (uint32_t)(prev_ls + (col < prev_len ? col : prev_len));
+                if (te_count > 0) {
+                    const uint32_t li = te_line_of_byte(te_lines, te_count, ts->cursor);
+                    if (li > 0) {
+                        const size_t ls = te_lines[li].byte_start;
+                        const size_t col = ts->cursor - ls;
+                        const size_t prev_ls = te_lines[li - 1].byte_start;
+                        const size_t prev_len = te_lines[li - 1].byte_end - prev_ls;
+                        ts->cursor = (uint32_t)(prev_ls + (col < prev_len ? col : prev_len));
+                    } else {
+                        ts->cursor = 0;
+                    }
                 } else {
                     ts->cursor = 0;
                 }
@@ -823,15 +871,17 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
             } else if (k.key == OPTICS_UI_KEY_DOWN && multiline) {
                 if (shift && ts->sel_anchor == UINT32_MAX)
                     ts->sel_anchor = ts->cursor;
-                size_t ls;
-                int li;
-                find_line(buf, ts->cursor, &ls, &li);
-                size_t cur_len = line_length(buf, len, ls);
-                if (ls + cur_len < len) {
-                    size_t col = ts->cursor - ls;
-                    size_t next_ls = ls + cur_len + 1;
-                    size_t next_len = line_length(buf, len, next_ls);
-                    ts->cursor = (uint32_t)(next_ls + (col < next_len ? col : next_len));
+                if (te_count > 0) {
+                    const uint32_t li = te_line_of_byte(te_lines, te_count, ts->cursor);
+                    if (li + 1 < te_count) {
+                        const size_t ls = te_lines[li].byte_start;
+                        const size_t col = ts->cursor - ls;
+                        const size_t next_ls = te_lines[li + 1].byte_start;
+                        const size_t next_len = te_lines[li + 1].byte_end - next_ls;
+                        ts->cursor = (uint32_t)(next_ls + (col < next_len ? col : next_len));
+                    } else {
+                        ts->cursor = (uint32_t)len;
+                    }
                 } else {
                     ts->cursor = (uint32_t)len;
                 }
@@ -840,11 +890,9 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
             } else if (k.key == OPTICS_UI_KEY_HOME) {
                 if (shift && ts->sel_anchor == UINT32_MAX)
                     ts->sel_anchor = ts->cursor;
-                if (multiline && !ctrl) {
-                    size_t ls;
-                    int li;
-                    find_line(buf, ts->cursor, &ls, &li);
-                    ts->cursor = (uint32_t)ls;
+                if (multiline && !ctrl && te_count > 0) {
+                    const uint32_t li = te_line_of_byte(te_lines, te_count, ts->cursor);
+                    ts->cursor = (uint32_t)te_lines[li].byte_start;
                 } else {
                     ts->cursor = 0;
                 }
@@ -853,11 +901,9 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
             } else if (k.key == OPTICS_UI_KEY_END) {
                 if (shift && ts->sel_anchor == UINT32_MAX)
                     ts->sel_anchor = ts->cursor;
-                if (multiline && !ctrl) {
-                    size_t ls;
-                    int li;
-                    find_line(buf, ts->cursor, &ls, &li);
-                    ts->cursor = (uint32_t)(ls + line_length(buf, len, ls));
+                if (multiline && !ctrl && te_count > 0) {
+                    const uint32_t li = te_line_of_byte(te_lines, te_count, ts->cursor);
+                    ts->cursor = (uint32_t)te_lines[li].byte_end;
                 } else {
                     ts->cursor = (uint32_t)len;
                 }
@@ -969,12 +1015,23 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
 
     /* Caret line: the whole buffer for single-line, the cursor's line otherwise. */
     size_t caret_ls = 0;
-    int caret_li = 0;
-    if (multiline && buf)
-        find_line(buf, ts->cursor, &caret_ls, &caret_li);
-    float line_top = multiline ? (float)caret_li * line_height : 0.0f;
-    float base_caret_x =
-        buf ? prefix_width(ui, buf + caret_ls, ts->cursor - caret_ls, font_size) : 0.0f;
+    size_t caret_line_len = buf ? len : 0; /* single-line: the whole buffer */
+    float caret_line_top = 0.0f;
+    float caret_line_x = 0.0f;
+    if (multiline && buf && te_count > 0) {
+        const uint32_t li = te_line_of_byte(te_lines, te_count, ts->cursor);
+        caret_ls = te_lines[li].byte_start;
+        caret_line_len = te_lines[li].byte_end - caret_ls;
+        caret_line_top = te_lines[li].y;
+        caret_line_x = te_lines[li].x;
+    }
+    float line_top = multiline ? caret_line_top : 0.0f;
+    float base_caret_x = 0.0f;
+    if (buf) {
+        const size_t cbyte = ts->cursor >= caret_ls ? ts->cursor - caret_ls : 0;
+        base_caret_x =
+            caret_line_x + te_x_for_byte(ui, buf + caret_ls, caret_line_len, cbyte, font_size);
+    }
     float caret_x = base_caret_x;
     /* Node-space y of the caret line (vertical scroll applies on top for multiline). */
     float text_y = multiline ? padding : (optical_baseline - fm.baseline);
@@ -1000,48 +1057,77 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
             display[display_len] = '\0';
             display_text = display;
         }
-        float pe_width = prefix_width(ui, pe, pe_len, font_size);
+        float pe_width = te_x_for_byte(ui, pe, pe_len, pe_len, font_size);
         preedit_underline = (optics_gfx_rect){base_caret_x, underline_y, pe_width, 1.5f};
         uint32_t clause_lo = ui->input.preedit_sel_lo;
         uint32_t clause_hi = ui->input.preedit_sel_hi;
         if (clause_hi > clause_lo && clause_hi <= pe_len) {
-            float clause_x = prefix_width(ui, pe, clause_lo, font_size);
-            float clause_w = prefix_width(ui, pe, clause_hi, font_size) - clause_x;
+            float clause_x = te_x_for_byte(ui, pe, pe_len, clause_lo, font_size);
+            float clause_w = te_x_for_byte(ui, pe, pe_len, clause_hi, font_size) - clause_x;
             preedit_clause =
                 (optics_gfx_rect){base_caret_x + clause_x, underline_y, clause_w, 2.5f};
         }
-        caret_x = base_caret_x + prefix_width(ui, pe, ui->input.preedit_cursor, font_size);
+        caret_x = base_caret_x + te_x_for_byte(ui, pe, pe_len, ui->input.preedit_cursor, font_size);
     }
 
-    /* Lines (multiline): one per '\n'-separated run of the display text, sized
-     * exactly, with the widest run as the horizontal content extent. */
+    /* Lines (multiline): the same paragraph authority, laid out over the
+     * display text (which may carry the IME preedit) at the same width basis.
+     * Soft wrapping therefore matches interaction and caret geometry. */
     size_t display_len = strlen(display_text);
     optics_ui_text_line *lines = nullptr;
     int line_count = 0;
     float content_w = 0.0f;
+    float content_h = 0.0f;
     if (multiline) {
-        int line_total = 1;
-        for (size_t i = 0; i < display_len; i++)
-            line_total += display_text[i] == '\n';
-        lines = optics_gfx_arena_alloc(&ui->arena, (size_t)line_total * sizeof *lines);
-        for (size_t start = 0; lines && line_count < line_total;) {
-            size_t llen = line_length(display_text, display_len, start);
-            char *line_str = optics_gfx_arena_alloc(&ui->arena, llen + 1);
+        optics_text_line pstack[32];
+        float pw = 0.0f;
+        float ph = 0.0f;
+        uint32_t total = te_layout(ui, &tstyle, display_text, display_len, view_w, line_height,
+                                   pstack, 32u, &pw, &ph);
+        optics_text_line *plines = pstack;
+        uint32_t cap = 32u;
+        if (total > cap) {
+            optics_text_line *arena_lines =
+                optics_gfx_arena_alloc(&ui->arena, (size_t)total * sizeof *arena_lines);
+            if (arena_lines) {
+                plines = arena_lines;
+                cap = total;
+                total = te_layout(ui, &tstyle, display_text, display_len, view_w, line_height,
+                                  plines, cap, &pw, &ph);
+            }
+        }
+        const uint32_t pn = total < cap ? total : cap;
+        content_w = pw;
+        content_h = ph;
+        lines = optics_gfx_arena_alloc(&ui->arena, (size_t)(pn ? pn : 1u) * sizeof *lines);
+        if (lines && pn == 0) {
+            /* Empty buffer: an editor still shows one caret line. */
+            lines[0] = (optics_ui_text_line){
+                .text = "", .y = padding, .height = line_height, .baseline = fm.baseline};
+            line_count = 1;
+            content_w = 0.0f;
+            content_h = line_height;
+        }
+        for (uint32_t i = 0; lines && i < pn; i++) {
+            const size_t s0 = plines[i].byte_start;
+            const size_t s1 = plines[i].byte_end;
+            const size_t n = s1 > s0 ? s1 - s0 : 0;
+            char *line_str = optics_gfx_arena_alloc(&ui->arena, n + 1);
             if (!line_str)
                 break;
-            memcpy(line_str, display_text + start, llen);
-            line_str[llen] = '\0';
-            content_w = fmaxf(content_w, prefix_width(ui, line_str, llen, font_size));
-            lines[line_count] = (optics_ui_text_line){
-                .text = line_str,
-                .x = 0.0f,
-                .y = padding + (float)line_count * line_height,
-            };
-            line_count++;
-            start += llen + 1;
+            if (n)
+                memcpy(line_str, display_text + s0, n);
+            line_str[n] = '\0';
+            lines[line_count++] = (optics_ui_text_line){.text = line_str,
+                                                        .x = plines[i].x,
+                                                        .y = padding + plines[i].y,
+                                                        .advance = plines[i].width,
+                                                        .height = plines[i].height,
+                                                        .baseline = plines[i].baseline};
         }
     } else {
-        content_w = prefix_width(ui, display_text, display_len, font_size);
+        content_w = te_x_for_byte(ui, display_text, display_len, display_len, font_size);
+        content_h = line_h;
     }
 
     /* Viewport scroll. The viewport is the solved box inset by the text
@@ -1050,15 +1136,11 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
      * converges on a follow-up frame (optics_ui__text_scroll_resolve). An
      * unfocused field rests at the origin, or at the end with rest_at_end. */
     float pad_y = multiline ? padding : 0.0f;
-    float basis_w = n->fixed_w > 0 ? n->fixed_w : (n->prev_rect.w > 0.0f ? n->prev_rect.w : w);
-    float basis_h = n->fixed_h > 0 ? n->fixed_h : (n->prev_rect.h > 0.0f ? n->prev_rect.h : h);
     if (r.focused && !disabled) {
-        float view_w = fmaxf(basis_w - 2.0f * pad_x, 0.0f);
         ts->scroll_x = scroll_follow(ts->scroll_x, caret_x, caret_x + OPTICS_UI_TEXTEDIT_CARET_W,
                                      view_w, content_w + OPTICS_UI_TEXTEDIT_CARET_W);
         if (multiline) {
-            float view_h = fmaxf(basis_h - 2.0f * pad_y, 0.0f);
-            float content_h = (float)(line_count > 0 ? line_count - 1 : 0) * line_height + line_h;
+            const float view_h = fmaxf(basis_h - 2.0f * pad_y, 0.0f);
             ts->scroll_y =
                 scroll_follow(ts->scroll_y, line_top, line_top + line_h, view_h, content_h);
         } else {
@@ -1072,7 +1154,6 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
          * so the field rests scrolled to the end. Same width basis and
          * convergence as the focused case; the slot is taken only when no
          * focused field holds it this frame. */
-        float view_w = fmaxf(basis_w - 2.0f * pad_x, 0.0f);
         ts->scroll_x = fmaxf(content_w - view_w, 0.0f);
         ts->scroll_y = 0.0f;
         if (!ui->text_scroll.node) {
@@ -1105,8 +1186,8 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
     int sel_rect_count = 0;
     if (sel_active(ts) && !multiline) {
         uint32_t lo = sel_lo(ts), hi = sel_hi(ts);
-        float x1 = prefix_width(ui, buf, lo, font_size);
-        float x2 = prefix_width(ui, buf, hi, font_size);
+        float x1 = te_x_for_byte(ui, buf, len, lo, font_size);
+        float x2 = te_x_for_byte(ui, buf, len, hi, font_size);
         sel_rect = (optics_gfx_rect){dx + x1, text_y, x2 - x1, line_h};
         sel_rect_count = 1;
     }

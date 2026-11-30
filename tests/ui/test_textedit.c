@@ -916,7 +916,105 @@ static void test_blur_clears_selection(void) {
     optics_ui_release(ui);
 }
 
+/* ---- soft wrapping (ADR-0186 stage 2b) ---------------------------------- */
+
+static int text_ys(const optics_ui_node *n, float *ys, int max) {
+    int count = 0;
+    for (uint32_t i = 0; n && i < n->cmd_count && count < max; i++)
+        if (n->cmds[i].kind == OPTICS_UI_DRAW_TEXT)
+            ys[count++] = n->cmds[i].rel.y;
+    return count;
+}
+
+static uint32_t key_caret(optics_ui *ui, char *buf, size_t cap, int key) {
+    optics_ui_input in = IN0;
+    in.key_count = 1;
+    in.keys[0] = (optics_ui_key_event){.key = key, .pressed = true};
+    vp_frame(ui, &in, buf, cap, true);
+    uint32_t caret = UINT32_MAX;
+    OT_EXPECT(optics_ui_textedit_get_caret(
+        ui, &(optics_ui_textedit_get_caret_opts){.label = "vp", .out_caret = &caret}));
+    return caret;
+}
+
+/* A field narrower than the text wraps it into visual lines; Up/Down, Home/End
+ * and a click address those visual lines, not the hard '
+' runs. */
+static void test_multiline_soft_wrap(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    char buf[128];
+    snprintf(buf, sizeof buf, "%s", LONG_TEXT);
+    const uint32_t len = (uint32_t)strlen(buf);
+    vp_focus_at(ui, buf, sizeof buf, true, 0);
+    vp_frame(ui, &IN0, buf, sizeof buf, true);
+
+    optics_ui_node *n = vp_node(ui);
+    OT_REQUIRE(n != nullptr);
+    float ys[16];
+    const int lines = text_ys(n, ys, 16);
+    OT_EXPECT(lines >= 2);    /* wrapped: one hard line became several */
+    OT_EXPECT(ys[1] > ys[0]); /* distinct visual lines */
+
+    /* Down from the first line lands on the second visual line's start. */
+    optics_ui_textedit_set_caret(ui,
+                                 &(optics_ui_textedit_set_caret_opts){.label = "vp", .caret = 0});
+    const uint32_t down = key_caret(ui, buf, sizeof buf, OPTICS_UI_KEY_DOWN);
+    OT_EXPECT(down > 0 && down < len);
+
+    /* End from the buffer end stays there; Home goes to the LAST visual line's
+     * start, which is past the second line's start. */
+    optics_ui_textedit_set_caret(ui,
+                                 &(optics_ui_textedit_set_caret_opts){.label = "vp", .caret = len});
+    OT_EXPECT(key_caret(ui, buf, sizeof buf, OPTICS_UI_KEY_END) == len);
+    const uint32_t home = key_caret(ui, buf, sizeof buf, OPTICS_UI_KEY_HOME);
+    OT_EXPECT(home > down && home < len);
+
+    /* Clicking the second visual line at its left edge selects its first byte,
+     * exactly where Down put the caret. Reset the caret first so the field is
+     * scrolled to the top and the captured line ys are current. */
+    optics_ui_textedit_set_caret(ui,
+                                 &(optics_ui_textedit_set_caret_opts){.label = "vp", .caret = 0});
+    vp_frame(ui, &IN0, buf, sizeof buf, true);
+    n = vp_node(ui);
+    OT_REQUIRE(n != nullptr);
+    OT_REQUIRE(text_ys(n, ys, 16) >= 2);
+    const optics_gfx_rect box = optics_ui_node_bounds(n);
+    const optics_ui_draw_cmd *clip = vp_cmd(n, OPTICS_UI_DRAW_CLIP_PUSH);
+    OT_REQUIRE(clip != nullptr);
+    optics_ui_input in = IN0;
+    in.cursor = (optics_gfx_point){box.x + clip->rel.x, box.y + ys[1] + (ys[1] - ys[0]) * 0.5f};
+    in.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = true;
+    in.mouse_down[OPTICS_UI_MOUSE_LEFT] = true;
+    vp_frame(ui, &in, buf, sizeof buf, true);
+    in.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = false;
+    in.mouse_down[OPTICS_UI_MOUSE_LEFT] = false;
+    vp_frame(ui, &in, buf, sizeof buf, true);
+    uint32_t clicked = UINT32_MAX;
+    OT_EXPECT(optics_ui_textedit_get_caret(
+        ui, &(optics_ui_textedit_get_caret_opts){.label = "vp", .out_caret = &clicked}));
+    OT_EXPECT(clicked == down);
+
+    optics_ui_release(ui);
+}
+
+/* A trailing '\n' shows the empty last line an editor must have: two text
+ * commands for "a\n", not one. */
+static void test_multiline_trailing_newline_line(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    char buf[8] = "a\n";
+    vp_frame(ui, &IN0, buf, sizeof buf, true);
+    optics_ui_node *n = vp_node(ui);
+    OT_REQUIRE(n != nullptr);
+    float ys[4];
+    OT_EXPECT(text_ys(n, ys, 4) == 2);
+    optics_ui_release(ui);
+}
+
 int main(void) {
+    test_multiline_soft_wrap();
+    test_multiline_trailing_newline_line();
     test_insert_ascii();
     test_backspace_and_delete();
     test_cursor_navigation();

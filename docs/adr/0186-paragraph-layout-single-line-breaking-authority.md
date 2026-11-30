@@ -225,14 +225,19 @@ from the paragraph line box, so skins no longer re-derive a line height from
 the font size. Verified by the unchanged `test_compositional_cmds`,
 `test_text_containment`, `test_label_centering` and `test_zero_alloc`.
 
-**Stage 2b pending** (the ADR is not Accepted until it lands): textedit's
-`find_line`/`line_length`/`prefix_width`/`hit_test_line` and its 1.4× line
-height move to the paragraph engine (soft-wrapped editing). The "two wrappers
-are two truths" rule binds at the end of Stage 2b: textedit is the remaining
-second line authority.
+**Stage 2b landed** (2026-11-30): textedit's `find_line`, `line_length`,
+`prefix_width` and `hit_test_line` are deleted. One paragraph layout per frame
+is the line authority for click/drag hit-testing, Up/Down/Home/End, triple-click
+line selection, caret geometry, content extents and rendering; soft wrapping is
+enabled by laying out against the field's viewport width. A trailing newline
+shows the empty last line an editor must have. Verified by
+`tests/ui/test_textedit.c` (294 checks, including new soft-wrap
+click/Down/Home/End and trailing-newline cases), `test_text_containment` and
+`test_zero_alloc`.
 
-Stage 3: `justify` distribution at SP/ID opportunities (the field exists and
-currently resolves to START) and a generated pair-table conformance test.
+**Stage 3 pending** (the ADR stays Draft until it lands): per-gap justification
+(the `JUSTIFY` enumerator was removed rather than silently behaving as START)
+and a generated pair-table conformance test.
 
 ---
 

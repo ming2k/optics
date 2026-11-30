@@ -241,7 +241,9 @@ typedef enum optics_text_align : uint32_t {
     OPTICS_TEXT_ALIGN_START = 0,
     OPTICS_TEXT_ALIGN_END = 1,
     OPTICS_TEXT_ALIGN_CENTER = 2,
-    OPTICS_TEXT_ALIGN_JUSTIFY = 3,
+    /* JUSTIFY is deliberately absent until per-gap run offsets exist
+     * (ADR-0186 stage 3): an enum value that silently behaved as START would
+     * be a lie in the ABI. */
 } optics_text_align;
 
 typedef enum optics_text_overflow : uint32_t {

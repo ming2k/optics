@@ -70,6 +70,17 @@ silently reading a different descriptor layout.
   codepoint: it asks `optics_text_paragraph_layout` for one ellipsized line and
   copies the returned byte range. `optics_ui_text_line` gains `height` and
   `baseline`, filled from the paragraph line box (ADR-0186 stage 2a).
+- **`liboptics_ui`: textedit is soft-wrapped by the paragraph engine (ADR-0186
+  stage 2b).** One paragraph layout per frame is the line authority for
+  click/drag hit-testing, Up/Down/Home/End, triple-click line selection, caret
+  geometry, content extents and rendering; `find_line`, `line_length`,
+  `prefix_width` and `hit_test_line` are deleted. A field narrower than its text
+  now wraps into visual lines, and a trailing newline shows the empty last
+  line. Covered by `tests/ui/test_textedit.c`.
+- **`liboptics_text` (ABI): `OPTICS_TEXT_ALIGN_JUSTIFY` is removed** rather than
+  silently behaving as START; per-gap justification returns with run offsets in
+  ADR-0186 stage 3.
+
 - **`liboptics_gfx`: presentation timing is explicit (ADR-0187 stage 1).**
   `optics_gfx_surface_info.present_mode` reports the mode the swapchain was
   created with (`NONE`/`FIFO`/`MAILBOX`/`IMMEDIATE`), so `vsync = false` no
