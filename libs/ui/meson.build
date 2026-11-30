@@ -55,6 +55,7 @@ ui_sources = files(
   'src/patterns/menu.c',
   'src/patterns/nav.c',
   'src/patterns/combobox.c',
+  'src/patterns/toast.c',
   'src/inspect/inspector.c',
   'src/icon_runtime.c',
   'src/a11y/semantics.c',

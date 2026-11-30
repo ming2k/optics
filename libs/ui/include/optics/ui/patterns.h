@@ -271,6 +271,60 @@ typedef struct optics_ui_menubar_opts {
 OPTICS_UI_API int32_t optics_ui_menubar(optics_ui *ui, const optics_ui_menubar_opts *opts);
 
 /* ================================================================== */
+/*  Toast queue (ADR-0188)                                            */
+/* ================================================================== */
+
+/* Bounded, host-owned notification queue. Pushing is allocation-free (the
+ * text is copied into the item); rendering ages each item by the frame delta
+ * and drops the expired ones. Capacity is compile-time so a queue is a plain
+ * value the host can keep in its own state. */
+typedef enum optics_ui_toast_level : uint32_t {
+    OPTICS_UI_TOAST_INFO = 0,
+    OPTICS_UI_TOAST_SUCCESS = 1,
+    OPTICS_UI_TOAST_WARNING = 2,
+    OPTICS_UI_TOAST_ERROR = 3,
+} optics_ui_toast_level;
+
+#define OPTICS_UI_TOAST_CAPACITY 4u
+#define OPTICS_UI_TOAST_TEXT_MAX 192u
+
+typedef struct optics_ui_toast_item {
+    char text[OPTICS_UI_TOAST_TEXT_MAX];
+    optics_ui_toast_level level;
+    float remaining_s; /* <= 0 after the next tick: dropped */
+    uint32_t serial;   /* stable identity for the card's widget ids */
+} optics_ui_toast_item;
+
+typedef struct optics_ui_toast_queue {
+    optics_ui_toast_item items[OPTICS_UI_TOAST_CAPACITY];
+    uint32_t count;  /* items[0..count-1], oldest first */
+    uint32_t serial; /* next identity to hand out */
+} optics_ui_toast_queue;
+
+typedef struct optics_ui_toast_desc {
+    const char *text; /* required; truncated to OPTICS_UI_TOAST_TEXT_MAX - 1 */
+    optics_ui_toast_level level;
+    float duration_s; /* 0 = 4 seconds */
+} optics_ui_toast_desc;
+
+/* Enqueue one toast. When the queue is full the OLDEST item is dropped, so a
+ * burst of errors never hides the newest. */
+OPTICS_UI_API void optics_ui_toast_push(optics_ui_toast_queue *queue,
+                                        const optics_ui_toast_desc *desc);
+
+typedef struct optics_ui_toast_opts {
+    const char *id;               /* identity seed; nullptr = "toasts" */
+    optics_ui_toast_queue *queue; /* required */
+    float width;                  /* 0 = 320 logical px */
+    float margin;                 /* 0 = 16 logical px from the window edges */
+} optics_ui_toast_opts;
+
+/* Age the queue by this frame's dt, then render the surviving toasts as one
+ * BAND_NOTIFY stack docked bottom-right. Each card has a level accent on its
+ * leading edge and a close affordance. Returns the number still queued. */
+OPTICS_UI_API uint32_t optics_ui_toast(optics_ui *ui, const optics_ui_toast_opts *opts);
+
+/* ================================================================== */
 /*  Combobox (ADR-0188)                                               */
 /* ================================================================== */
 
