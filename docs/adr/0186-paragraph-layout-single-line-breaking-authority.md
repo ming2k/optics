@@ -174,7 +174,11 @@ offsets are part of the public model.
 - `baseline = max(ascent)` over the line's runs; `height = baseline + max(descent)`;
   `line_height > 0` adds half-leading symmetrically.
 - Justification distributes the leftover width at `SP`/`ID` opportunities only;
-  the last line is left-aligned (`START`).
+  the last line is left-aligned (`START`). It is applied only to a line whose
+  boundary caret positions advance left-to-right; an RTL or mixed line stays
+  start-aligned (`run_count == 0`) because its logical order is not its visual
+  order. Run-level bidi reordering is the gate for justifying such a line —
+  until then the text is correct and unjustified, never reordered.
 - `max_lines` truncates and, with `OVERFLOW_ELLIPSIS`, replaces the last line's
   tail at a **break opportunity** (not mid-cluster), reusing the existing
   U+2026 fitting rule (`seam.c:103-167`) moved into text.
@@ -242,7 +246,8 @@ leftover width at the line's UAX#14 opportunities and exposes per-gap
 `optics_text_line_run` offsets (`paragraph.runs`, `line.first_run/run_count`);
 the ui label renders one text command per run (`optics_ui_label_opts.justify`),
 so a justified paragraph draws from the same model as a plain one. The last
-line of a paragraph and any truncated line stay start-aligned. Verification:
+line of a paragraph, any truncated line, and any RTL/mixed line stay
+start-aligned (RTL run ordering is a later gate). Verification:
 `tests/text/unit/test_text_paragraph.c` (85 checks, including the run query
 and last-line rule) and `tests/ui/test_label_justify.c` (12 checks, one command
 per run inside the measure). The pair table is now exercised by a conformance

@@ -99,8 +99,9 @@ silently reading a different descriptor layout.
   UAX#14 opportunities (spaces and ideograph boundaries) and reports
   `optics_text_line_run` offsets through `optics_text_line_run`,
   `paragraph.runs` and `line.first_run/run_count`; the last line and truncated
-  lines stay start-aligned. `optics_ui_label_opts.justify` renders one text
-  command per run. The UAX#14 pair table is now pinned by a conformance test
+  lines stay start-aligned, and an RTL/mixed line stays start-aligned too
+  (`run_count == 0`) rather than being stretched in logical order.
+  `optics_ui_label_opts.justify` renders one text command per run. The UAX#14 pair table is now pinned by a conformance test
   over all 400 ordered class pairs. ADR-0186 moves to **Accepted**.
 - **`liboptics_ui`: textedit is soft-wrapped by the paragraph engine (ADR-0186
   stage 2b).** One paragraph layout per frame is the line authority for

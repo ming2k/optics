@@ -246,6 +246,26 @@ int main(void) {
         OT_EXPECT(q.total_runs == 2);
     }
 
+    /* 10c. Justification never reorders RTL text: an RTL line stays
+     * start-aligned (run_count == 0) rather than being stretched in logical
+     * order, which would draw its runs left-to-right. */
+    {
+        const char *rtl = "\xd8\xa7 \xd8\xa7 \xd8\xa7"; /* alef SP alef SP alef */
+        const float w2 = measure(t, "\xd8\xa7 \xd8\xa7");
+        const float w3 = measure(t, rtl);
+        optics_text_line_run runs[8] = {};
+        optics_text_paragraph_layout_opts o = opts_for(rtl, (w2 + w3) * 0.5f, lines, 16);
+        o.runs = runs;
+        o.run_capacity = 8;
+        o.paragraph.align = OPTICS_TEXT_ALIGN_JUSTIFY;
+        optics_text_paragraph p = {};
+        OT_EXPECT(optics_text_paragraph_layout(t, &o, &p) == OPTICS_GFX_OK);
+        OT_EXPECT(p.line_count >= 2);
+        OT_EXPECT(lines[0].run_count == 0);
+        OT_EXPECT(p.total_runs == 0);
+        OT_EXPECT(near(lines[0].width, w2));
+    }
+
     /* 11. Argument contract. */
     OT_EXPECT(optics_text_paragraph_layout(nullptr, nullptr, nullptr) ==
               OPTICS_GFX_ERROR_INVALID_ARGUMENT);
