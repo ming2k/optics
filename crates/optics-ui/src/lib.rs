@@ -1187,6 +1187,23 @@ impl<'frame> Frame<'frame> {
         unsafe { sys::optics_ui_announce(self.ui, &opts) };
     }
 
+    /// Determinate progress bar (ADR-0188 components). `value` is clamped to
+    /// [0, 1]; the node is announced as ROLE_PROGRESS with its percentage.
+    pub fn progress(&mut self, value: f32, width: f32, height: f32) {
+        let opts = sys::optics_ui_progress_opts {
+            box_: sys::optics_ui_box {
+                width,
+                height,
+                ..Default::default()
+            },
+            value,
+            label: std::ptr::null(),
+            value_text: std::ptr::null(),
+            thickness: 0.0,
+        };
+        unsafe { sys::optics_ui_progress(self.ui, &opts) };
+    }
+
     pub fn checkbox(&mut self, label: &str, value: &mut bool) -> bool {
         let c = cstr(label);
         let opts = sys::optics_ui_checkbox_opts {

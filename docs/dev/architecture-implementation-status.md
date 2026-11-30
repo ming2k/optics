@@ -24,7 +24,7 @@ program; it is updated in the same commit as the code it describes.
 |---|---|---|
 | Navigation | `optics_ui_nav_begin/end/push/replace/back/forward` with focus save/restore, bounded history, edge-triggered change (ADR-0188) | `tests/ui/test_nav.c` |
 | Paragraph layout (stages 1–3) | `uax14.c` + `optics_text_paragraph_layout` + line-aware caret queries; label and textedit are consumers (ASCII wrapper and textedit line helpers deleted); soft-wrapped editing, ellipsis truncation, justification with per-gap runs and `optics_ui_text_line.height/baseline` come from the engine (ADR-0186) | `tests/text/unit/test_uax14.c`, `test_text_paragraph.c`; `tests/ui/test_textedit.c`, `test_text_containment`, `test_zero_alloc` |
-| Introspection | `optics_ui_get_stats`, `optics_ui_node_at`, `_child_count`, `_band`, `_paint_rect`, `_semantics` (ADR-0189) | `tests/ui/test_inspector.c` |
+| Introspection | `optics_ui_get_stats`, `optics_ui_node_at`, `_child_count`, `_band`, `_paint_rect`, `_semantics`, `_style` (opt-in probe) (ADR-0189) | `tests/ui/test_inspector.c` |
 | DevInspector | `<optics/ui/inspector.h>`, `optics_ui_inspector`, five panels, F12 + element picker; `optics_app_opts.inspector` binds it (ADR-0189) | `tests/ui/test_inspector.c`; static panels join `tests/ui/test_zero_alloc.c` |
 | Layer bounds | `save_layer` bounds are authoritative in both backends; CPU layer storage pooled, area-bounded blend (ADR-0190) | `tests/gfx/unit/test_canvas_layer_bounds.c`, `test_display_list.c` |
 | Announcement channel | `optics_ui_announce` / `take`, app sink, nav route titles (ADR-0191) | `tests/ui/test_announce.c`, `test_nav.c` |

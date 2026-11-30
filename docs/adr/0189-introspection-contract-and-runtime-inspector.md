@@ -266,10 +266,12 @@ allocation claim.
   web experience.
 - **Why rejected here**: resolved style is computed per widget at emission and
   is not retained on the node; storing it would grow every node and change the
-  memory model for a diagnostic. The tree/layout/damage/a11y panels answer the
-  questions that actually regress (wrong box, wrong band, wrong damage, missing
-  semantics). A future skin-interposition panel can recover style without a
-  node-field: a wrapper skin already receives `optics_ui_widget_record.style`.
+  memory model for a diagnostic. The answer that landed is narrower than
+  "store it everywhere": while a host asks, the skin captures the resolved
+  style of **exactly one node per frame** (the selected one) into a single
+  context slot, exposed as `optics_ui_node_style`. Widgets pay nothing when
+  nobody inspects, no node grows, and the Layout panel shows the style the
+  widget actually resolved rather than a re-derivation.
 
 ---
 

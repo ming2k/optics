@@ -19,6 +19,7 @@ tests = ['test_id', 'test_store', 'test_layout', 'test_input',
          'test_datagrid', 'test_tree_view', 'test_menu', 'test_nav', 'test_inspector',
          'test_combobox', 'test_toast', 'test_palette', 'test_label_justify', 'test_announce',
          'test_static_damage',
+         'test_progress',
          # ADR-0180/0181 command stream: post-layout ellipsis, shadows,
          # selective borders, viewport display-list retention.
          'test_compositional_cmds',

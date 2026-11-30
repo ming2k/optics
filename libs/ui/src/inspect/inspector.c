@@ -193,6 +193,24 @@ static void panel_layout(optics_ui *ui, optics_ui_id selected) {
     snprintf(buf, sizeof(buf), "%08x", parent ? (unsigned)optics_ui_node_id(parent) : 0u);
     stat_row(ui, "parent", buf);
 
+    optics_ui_node_style_info si = {};
+    if (optics_ui_node_style(n, &si)) {
+        snprintf(buf, sizeof(buf), "%.1f px / weight %.0f", si.text_size, si.text_weight);
+        stat_row(ui, "text", buf);
+        snprintf(buf, sizeof(buf), "pad %.1f  gap %.1f", si.style.padding, si.style.gap);
+        stat_row(ui, "spacing", buf);
+        snprintf(buf, sizeof(buf), "r %.1f  w %.1f", si.style.corner_radius, si.style.border_width);
+        stat_row(ui, "corners", buf);
+        snprintf(buf, sizeof(buf), "#%08x", (unsigned)si.style.bg);
+        stat_row(ui, "bg", buf);
+        snprintf(buf, sizeof(buf), "#%08x", (unsigned)si.style.fg);
+        stat_row(ui, "fg", buf);
+        snprintf(buf, sizeof(buf), "0x%x", si.style_fields);
+        stat_row(ui, "set atoms", buf);
+    } else {
+        stat_row(ui, "style", "probe off / next frame");
+    }
+
     optics_ui_semantics sem = {};
     if (optics_ui_node_semantics(n, &sem)) {
         snprintf(buf, sizeof(buf), "role %u", (unsigned)sem.role);
@@ -288,6 +306,7 @@ static void panel_frame(optics_ui *ui, const optics_ui_inspector_metrics *m) {
     stat_u32(ui, "node capacity", st.node_capacity, true);
     stat_u32(ui, "damage (ui)", st.damage_rects, true);
     stat_u32(ui, "open overlays", st.open_overlays, true);
+    stat_u32(ui, "announcements", st.pending_announcements, true);
     stat_u32(ui, "style depth", st.style_depth, true);
     snprintf(buf, sizeof(buf), "%zu / %zu", st.arena_used, st.arena_capacity);
     stat_row(ui, "arena", buf);
@@ -305,8 +324,10 @@ OPTICS_UI_API bool optics_ui_inspector(optics_ui *ui, const optics_ui_inspector_
 
     if (key_pressed_once(ui, OPTICS_UI_KEY_F12))
         *opts->open = !*opts->open;
-    if (!*opts->open)
+    if (!*opts->open) {
+        ui->inspect_style = false;
         return false;
+    }
 
     optics_ui_id selected = opts->selected ? *opts->selected : 0;
     optics_ui_inspector_panel panel =
@@ -327,6 +348,12 @@ OPTICS_UI_API bool optics_ui_inspector(optics_ui *ui, const optics_ui_inspector_
         }
         *opts->picking = false;
     }
+
+    /* The probe captures the selected node on the NEXT build (the application's
+     * widgets were already emitted this frame), so the style panel is one frame
+     * behind the selection by construction. */
+    ui->inspect_style = true;
+    ui->inspect_selected = selected;
 
     const float width = opts->width > 0.0f ? opts->width : INSPECTOR_DEFAULT_WIDTH;
     const optics_gfx_rect dock = {

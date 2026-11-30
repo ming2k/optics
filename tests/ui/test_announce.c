@@ -29,6 +29,9 @@ int main(void) {
     /* FIFO order and priority preservation. */
     push(ui, "Saved", OPTICS_UI_ANNOUNCEMENT_POLITE);
     push(ui, "Disk full", OPTICS_UI_ANNOUNCEMENT_ASSERTIVE);
+    optics_ui_stats stats = {};
+    OT_EXPECT(optics_ui_get_stats(ui, &stats));
+    OT_EXPECT(stats.pending_announcements == 2);
     OT_EXPECT(take(ui, text, sizeof text, &prio));
     OT_EXPECT(strcmp(text, "Saved") == 0);
     OT_EXPECT(prio == OPTICS_UI_ANNOUNCEMENT_POLITE);

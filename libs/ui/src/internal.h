@@ -534,6 +534,14 @@ struct optics_ui {
      * pattern's state struct stays private to patterns/nav.c. */
     void *nav_active;
 
+    /* Style probe for the inspector (ADR-0189): the skin captures the resolved
+     * style of exactly one node per frame, the one the host asked about. O(1)
+     * memory, no per-node field, nothing when nobody is inspecting. */
+    bool inspect_style;
+    optics_ui_id inspect_selected;
+    bool inspect_captured;
+    optics_ui_node_style_info inspect_capture;
+
     /* Live-region announcement ring (ADR-0191). Fixed capacity so the channel
      * never allocates; `announce_head` is the oldest entry. */
     uint8_t announce_count;

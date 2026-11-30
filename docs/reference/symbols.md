@@ -720,6 +720,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_node_band` | The band the node is composited into (ADR-0060). |
 | `optics_ui_node_paint_rect` | Union of what the node itself painted this frame, in UI logical pixels. |
 | `optics_ui_node_semantics` | Copy the node's semantic record. |
+| `optics_ui_node_style` |  |
 
 ### `<optics/ui/icon.h>`
 
@@ -773,6 +774,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_palette` |  |
 | `optics_ui_toast_push` | Enqueue one toast. |
 | `optics_ui_toast` | Age the queue by this frame's dt, then render the surviving toasts as one BAND_NOTIFY stack docked bottom-right. |
+| `optics_ui_progress` |  |
 | `optics_ui_combobox` |  |
 | `optics_ui_nav_begin` | Open the navigation scope for this frame (a column container holding the current route's page). |
 | `optics_ui_nav_end` |  |
