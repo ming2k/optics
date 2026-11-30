@@ -152,6 +152,10 @@ static void build(optics_ui *ui, state *st) {
                                      .box = {.id = "bar", .width = 140.0f},
                                      .value = 0.5f,
                                  });
+    (void)optics_ui_progress(ui, &(optics_ui_progress_opts){
+                                     .box = {.id = "busy", .width = 140.0f},
+                                     .indeterminate = true,
+                                 });
     (void)optics_ui_textedit(ui, &(optics_ui_textedit_opts){
                                      .box = {.id = "note", .width = 180, .height = 88},
                                      .buf = g_note,
