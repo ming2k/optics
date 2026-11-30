@@ -768,6 +768,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_tree_view` |  |
 | `optics_ui_popup_menu` | Render an anchored popup menu in OPTICS_UI_BAND_POPUP with auto-flip and transient dismissal. |
 | `optics_ui_menubar` | Render a horizontal menu bar. |
+| `optics_ui_combobox` |  |
 | `optics_ui_nav_begin` | Open the navigation scope for this frame (a column container holding the current route's page). |
 | `optics_ui_nav_end` |  |
 | `optics_ui_nav_push` | Navigation commands. |

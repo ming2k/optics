@@ -70,6 +70,13 @@ silently reading a different descriptor layout.
   codepoint: it asks `optics_text_paragraph_layout` for one ellipsized line and
   copies the returned byte range. `optics_ui_text_line` gains `height` and
   `baseline`, filled from the paragraph line box (ADR-0186 stage 2a).
+- **`liboptics_ui`: `optics_ui_combobox`** joins the patterns layer: a
+  descriptor-driven trigger with the selected label, placeholder and chevron,
+  and a transient `BAND_POPUP` list. Up/Down traverse the list skipping disabled
+  rows (wrapping), Enter commits, and Escape/click-outside close it through the
+  engine's dismissal pass - the host keeps no open flag. Returns
+  `optics_ui_combobox_result` (trigger id + rect, open, changed) for focus and
+  automation. Covered by `tests/ui/test_combobox.c` (69 checks).
 - **`liboptics_ui`: textedit is soft-wrapped by the paragraph engine (ADR-0186
   stage 2b).** One paragraph layout per frame is the line authority for
   click/drag hit-testing, Up/Down/Home/End, triple-click line selection, caret

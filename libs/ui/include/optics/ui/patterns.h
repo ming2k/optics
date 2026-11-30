@@ -271,6 +271,41 @@ typedef struct optics_ui_menubar_opts {
 OPTICS_UI_API int32_t optics_ui_menubar(optics_ui *ui, const optics_ui_menubar_opts *opts);
 
 /* ================================================================== */
+/*  Combobox (ADR-0188)                                               */
+/* ================================================================== */
+
+/* Trigger + popup list: one exclusive choice from `items`, opened by clicking
+ * the trigger (or Enter/Space on it) and driven by Up/Down/Enter while open.
+ * The popup is a transient BAND_POPUP overlay, so the engine's dismissal pass
+ * (Escape, click-outside) closes it without the host tracking state. */
+typedef struct optics_ui_combobox_item {
+    const char *label;      /* required */
+    optics_ui_icon_id icon; /* OPTICS_UI_ICON_NONE = none */
+    bool disabled;
+} optics_ui_combobox_item;
+
+typedef struct optics_ui_combobox_opts {
+    const char *id;                       /* identity seed; nullptr = "combobox" */
+    const optics_ui_combobox_item *items; /* required */
+    uint32_t item_count;
+    int32_t *selected;       /* required, in-out; -1 = nothing selected */
+    const char *placeholder; /* shown while *selected < 0 */
+    optics_ui_box box;       /* trigger geometry; width 0 = 200 logical px */
+    float item_height;       /* 0 = 28 logical px */
+    float popup_width;       /* 0 = trigger width */
+} optics_ui_combobox_opts;
+
+typedef struct optics_ui_combobox_result {
+    optics_ui_id id;         /* trigger node id (for focus/automation) */
+    optics_gfx_rect trigger; /* trigger rect from the last solved frame */
+    bool open;               /* popup is open after this frame's build */
+    bool changed;            /* *selected changed this frame */
+} optics_ui_combobox_result;
+
+OPTICS_UI_API optics_ui_combobox_result optics_ui_combobox(optics_ui *ui,
+                                                           const optics_ui_combobox_opts *opts);
+
+/* ================================================================== */
 /*  Navigation Stack (ADR-0188)                                       */
 /* ================================================================== */
 

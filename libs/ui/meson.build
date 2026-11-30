@@ -54,6 +54,7 @@ ui_sources = files(
   'src/patterns/tree_view.c',
   'src/patterns/menu.c',
   'src/patterns/nav.c',
+  'src/patterns/combobox.c',
   'src/inspect/inspector.c',
   'src/icon_runtime.c',
   'src/a11y/semantics.c',
