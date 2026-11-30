@@ -347,6 +347,17 @@ struct optics_text_ctx {
     uint32_t layout_entries_live; /* slots holding a valid entry          */
     uint32_t layout_entries_tomb; /* occupied-but-evicted slots           */
     uint32_t layout_cache_tick;   /* bumped once per layout build         */
+
+    /* Paragraph layout scratch & cache (ADR-0186, paragraph.c). High-water
+     * scratch avoids per-call allocation; the cache keeps steady-state UI
+     * frames allocation-free (tests/ui/test_zero_alloc.c). */
+    uint32_t *para_cp_buf;
+    uint32_t *para_bo_buf;
+    uint8_t *para_lb_buf;
+    int para_cp_cap;
+    optics_text_line *para_line_buf;
+    uint32_t para_line_cap;
+    void *para_cache; /* opaque to non-paragraph TUs; owned by paragraph.c */
 };
 
 /* ------------------------------------------------------------------ */
@@ -678,6 +689,10 @@ bool txt_text_layout_build(optics_text_ctx *t, const char *utf8, size_t len, flo
  * table itself. Null-safe on a zeroed context; the table is reallocated
  * lazily on the next insert. */
 void txt_layout_cache_reset(optics_text_ctx *t);
+
+/* paragraph.c — release paragraph scratch buffers and paragraph cache
+ * (shutdown + optics_text_compact). Null-safe and idempotent. */
+void txt_paragraph_release_all(optics_text_ctx *t);
 
 /* face.c — engine lifecycle. txt_engine_init returns NULL if FreeType/
  * Fontconfig init or font discovery fails; the public glyph_create then

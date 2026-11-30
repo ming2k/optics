@@ -206,18 +206,27 @@ ellipsized label and a wrapped textedit.
 
 ### 6. Implementation status
 
-**Not landed.** No symbol above exists in a header today. The proposal is
-accepted only when the following land together (a partial landing leaves two
-wrapping algorithms in the tree, which this ADR forbids):
+**Stage 1 landed** (2026-11-30): `uax14.c`/`uax14.h` (class + pair rules,
+pinned `OPTICS_TEXT_UNICODE_VERSION`), `paragraph.c`
+(`optics_text_paragraph_layout`, line-aware caret queries, cache keyed by
+content+style+width+flags, high-water scratch released by
+`optics_text_compact`/shutdown), and the **label** consumer: `label.c`'s
+ASCII-space wrapper, UTF-8 boundary walk and middle-dot special case are
+deleted; labels now lay out through `optics_text_paragraph_layout`. Verified by
+`tests/text/unit/test_uax14.c` (77 checks) and
+`tests/text/unit/test_text_paragraph.c` (71 checks, font-independent), plus the
+unchanged `tests/ui` suite and `test_zero_alloc`.
 
-1. `uax14.c` + unit tests for every class pair the table claims, with a
-   generated pair-table test and a pinned Unicode version.
-2. `optics_text_paragraph_layout` + `test_text_paragraph.c`: LTR/CJK/RTL/mixed,
-   `max_width` boundaries, mandatory breaks, `max_lines`+ellipsis,
-   justification, per-line `x_for_byte`.
-3. ui clean break (§4) + `test_zero_alloc` extension + `test_label_centering`,
-   `test_text_containment`, `test_textedit` updated.
-4. `docs/reference/symbols.md` regenerated (`tools/gen_symbols.py`).
+**Stage 2 pending** (the ADR is not Accepted until it lands): textedit's
+`find_line`/`line_length`/`prefix_width`/`hit_test_line` and its 1.4× line
+height move to the paragraph engine (soft-wrapped editing), `seam.c`'s
+`optics_ui__ellipsize_to_arena` is removed in favour of the paragraph
+truncation, and `optics_ui_text_line` gains `height`/`baseline`. The
+"two wrappers are two truths" rule binds at the end of Stage 2: textedit is the
+remaining second wrapper.
+
+Stage 3: `justify` distribution at SP/ID opportunities (the field exists and
+currently resolves to START) and a generated pair-table conformance test.
 
 ---
 

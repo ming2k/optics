@@ -453,17 +453,14 @@ static size_t hit_test_line(optics_ui *ui, const char *line, size_t line_len, fl
                             float click_x) {
     if (!line || line_len == 0 || click_x <= 0.0f)
         return 0;
-    size_t pos = 0;
-    float prev_x = 0.0f;
-    while (pos < line_len) {
-        size_t next = next_char_boundary(line, line_len, pos);
-        float next_x = prefix_width(ui, line, next, font_size);
-        if (click_x < (prev_x + next_x) * 0.5f)
-            return pos;
-        prev_x = next_x;
-        pos = next;
-    }
-    return line_len;
+    const optics_text_style style = {
+        .size_px = font_size, .weight = 0.0f, .family = (optics_text_family)ui->text_family};
+    return optics_text_byte_for_x(ui->text, &(optics_text_byte_for_x_opts){
+                                                .utf8 = line,
+                                                .len = line_len,
+                                                .local_x = click_x,
+                                                .style = &style,
+                                            });
 }
 
 /* ------------------------------------------------------------------ */

@@ -233,6 +233,96 @@ typedef struct optics_text_visual_move_opts {
 OPTICS_TEXT_API size_t optics_text_visual_move(optics_text_ctx *t,
                                                const optics_text_visual_move_opts *opts);
 
+/* ================================================================== */
+/*  Paragraph layout (ADR-0186)                                       */
+/* ================================================================== */
+
+typedef enum optics_text_align : uint32_t {
+    OPTICS_TEXT_ALIGN_START = 0,
+    OPTICS_TEXT_ALIGN_END = 1,
+    OPTICS_TEXT_ALIGN_CENTER = 2,
+    OPTICS_TEXT_ALIGN_JUSTIFY = 3,
+} optics_text_align;
+
+typedef enum optics_text_overflow : uint32_t {
+    OPTICS_TEXT_OVERFLOW_CLIP = 0,
+    OPTICS_TEXT_OVERFLOW_ELLIPSIS = 1,
+} optics_text_overflow;
+
+typedef struct optics_text_paragraph_opts {
+    const char *utf8;
+    size_t len;
+    const optics_text_style *style; /* nullable: engine defaults */
+    float max_width;                /* <= 0 = unconstrained (mandatory breaks only) */
+    float line_height;              /* 0 = font metrics; > 0 = absolute logical px */
+    optics_text_align align;
+    uint32_t max_lines; /* 0 = unlimited */
+    optics_text_overflow overflow;
+} optics_text_paragraph_opts;
+
+/* One resolved visual line box in paragraph-local logical pixels. */
+typedef struct optics_text_line {
+    size_t byte_start; /* inclusive logical byte offset in utf8 */
+    size_t byte_end;   /* exclusive logical byte offset (trailing break/spaces trimmed) */
+    float x;           /* alignment offset from paragraph left edge, logical px */
+    float y;           /* line top from paragraph origin, logical px */
+    float width;       /* shaped visual width of the line, logical px */
+    float height;      /* line box height, logical px */
+    float baseline;    /* baseline offset from line top, logical px */
+    bool ellipsized;   /* true when truncated for U+2026 on this line */
+} optics_text_line;
+
+typedef struct optics_text_paragraph {
+    optics_text_line *lines; /* caller-supplied buffer (from layout_opts.lines) */
+    uint32_t line_count;     /* lines written into `lines` (<= line_capacity) */
+    uint32_t total_lines;    /* total lines required (> line_capacity if truncated by buffer) */
+    float width;             /* widest line in logical px */
+    float height;            /* total paragraph height in logical px */
+    bool truncated;          /* true when max_lines cut off remaining text */
+    /* The resolved style this layout was built with. The caret queries use it
+     * when their own `style` is null, so they can never measure a line in a
+     * different size/weight than the one it was laid out in. */
+    optics_text_style style;
+} optics_text_paragraph;
+
+typedef struct optics_text_paragraph_layout_opts {
+    optics_text_paragraph_opts paragraph;
+    optics_text_line *lines; /* caller buffer; nullptr with line_capacity == 0 counts only */
+    uint32_t line_capacity;
+} optics_text_paragraph_layout_opts;
+
+/* Lay out a paragraph using UAX#14 line breaking and per-line BiDi shaping.
+ * Results are cached per context so steady-state frames allocate nothing. */
+OPTICS_GFX_NODISCARD OPTICS_TEXT_API optics_gfx_result optics_text_paragraph_layout(
+    optics_text_ctx *t, const optics_text_paragraph_layout_opts *opts, optics_text_paragraph *out);
+
+/* Line-aware caret mapping (paragraph-local logical x). `line` clamps to the
+ * last line in `paragraph`. */
+typedef struct optics_text_paragraph_x_for_byte_opts {
+    const char *utf8;
+    size_t len;
+    const optics_text_paragraph *paragraph;
+    uint32_t line;
+    size_t byte;
+    const optics_text_style *style; /* nullable: engine defaults */
+} optics_text_paragraph_x_for_byte_opts;
+
+OPTICS_TEXT_API float
+optics_text_paragraph_x_for_byte(optics_text_ctx *t,
+                                 const optics_text_paragraph_x_for_byte_opts *opts);
+
+typedef struct optics_text_paragraph_byte_at_opts {
+    const char *utf8;
+    size_t len;
+    const optics_text_paragraph *paragraph;
+    uint32_t line;
+    float local_x;
+    const optics_text_style *style; /* nullable: engine defaults */
+} optics_text_paragraph_byte_at_opts;
+
+OPTICS_TEXT_API size_t
+optics_text_paragraph_byte_at(optics_text_ctx *t, const optics_text_paragraph_byte_at_opts *opts);
+
 #ifdef __cplusplus
 }
 #endif

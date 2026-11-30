@@ -42,6 +42,8 @@ text_sources = files(
   'src/atlas.c',
   'src/itemize.c',
   'src/layout.c',
+  'src/uax14.c',
+  'src/paragraph.c',
 ) + text_platform_sources
 
 text_c_args = ['-DOPTICS_TEXT_BUILDING=1', '-DOPTICS_TEXT_HAVE_FTHB=1']

@@ -17,6 +17,18 @@ silently reading a different descriptor layout.
 
 ### Added — Capability closure program (ADR-0186 … ADR-0192)
 
+- **`liboptics_text`: UAX#14 paragraph layout (`optics_text_paragraph_layout`)**
+  — pinned Unicode 15.1.0 break classes and pair rules (`uax14.c`), mandatory
+  breaks, soft wrap on break opportunities, CJK/emoji breaks, alignment,
+  `max_lines` + ellipsis truncation, line boxes with baseline/height, and
+  line-aware caret queries (`paragraph_x_for_byte`, `paragraph_byte_at`) that
+  fall back to the paragraph's own resolved style. Results are cached per
+  context (content+style+width+flags), so steady-state frames allocate nothing;
+  high-water scratch is released by `optics_text_compact`. Stage 1 also moves
+  `optics_ui_label` onto the engine and deletes its ASCII-space wrapper
+  (ADR-0186). Covered by `tests/text/unit/test_uax14.c` and
+  `test_text_paragraph.c`.
+
 - **`liboptics_ui`: a navigation stack (`optics_ui_nav_*`)** with a bounded
   history of opaque route indices, browser semantics (push truncates the
   forward tail, `replace`, `back`, `forward`), focus save/restore across a

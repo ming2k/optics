@@ -423,6 +423,7 @@ void txt_engine_shutdown(optics_text_ctx *t) {
     glyph_cache_destroy(t->cache);
     t->cache = nullptr;
     txt_layout_cache_reset(t);
+    txt_paragraph_release_all(t);
     /* Already freed by the callees above on most paths; these are the belt-and-
      * braces frees for a context that never reached them. Routed through the
      * funnel so they match the allocation. */

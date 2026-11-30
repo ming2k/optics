@@ -1,117 +1,12 @@
-/* label.c — unified label widget (text rendering, sizing, wrapping) */
+/* label.c — unified label widget (text rendering, sizing, UAX#14 wrapping via ADR-0186). */
 
 #include "../internal.h"
 #include <string.h>
 
-static bool ascii_wrap_space(unsigned char c) {
-    return c == ' ' || c == '\t' || c == '\r';
-}
-
-static bool middle_dot_at(const char *text, size_t len, size_t pos) {
-    return pos + 1 < len && (unsigned char)text[pos] == 0xc2 &&
-           (unsigned char)text[pos + 1] == 0xb7;
-}
-
-static size_t utf8_next_boundary(const char *text, size_t len, size_t pos) {
-    if (pos >= len)
-        return len;
-    unsigned char lead = (unsigned char)text[pos];
-    size_t width = lead < 0x80 ? 1 : lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4;
-    if (width > len - pos)
-        width = 1;
-    return pos + width;
-}
-
-static size_t utf8_prev_boundary(const char *text, size_t pos) {
-    if (pos == 0)
-        return 0;
-    pos--;
-    while (pos > 0 && ((unsigned char)text[pos] & 0xc0) == 0x80)
-        pos--;
-    return pos;
-}
-
-static optics_text_metrics measure_slice(optics_ui *ui, const char *text, size_t len, float size) {
-    return optics_text_measure(
-        ui->text, &(optics_text_measure_opts){
-                      .utf8 = text,
-                      .len = len,
-                      .style = &(optics_text_style){.size_px = size,
-                                                    .weight = 0.0f,
-                                                    .family = (optics_text_family)ui->text_family},
-                  });
-}
-
-static size_t wrapped_line_end(optics_ui *ui, const char *text, size_t len, size_t start,
-                               float size, float max_width, size_t *next) {
-    size_t segment_end = start;
-    while (segment_end < len && text[segment_end] != '\n')
-        segment_end++;
-
-    if (segment_end == start) {
-        *next = segment_end < len ? segment_end + 1 : segment_end;
-        return start;
-    }
-
-    if (measure_slice(ui, text + start, segment_end - start, size).width <= max_width) {
-        *next = segment_end < len ? segment_end + 1 : segment_end;
-        return segment_end;
-    }
-
-    const char *segment = text + start;
-    size_t segment_len = segment_end - start;
-    const optics_text_style style = {
-        .size_px = size, .weight = 0.0f, .family = (optics_text_family)ui->text_family};
-    size_t cut = optics_text_byte_for_x(
-        ui->text, &(optics_text_byte_for_x_opts){
-                      .utf8 = segment, .len = segment_len, .local_x = max_width, .style = &style});
-    if (cut > segment_len)
-        cut = segment_len;
-    while (cut > 0 &&
-           optics_text_x_for_byte(
-               ui->text,
-               &(optics_text_x_for_byte_opts){
-                   .utf8 = segment, .len = segment_len, .byte = cut, .style = &style}) > max_width)
-        cut = utf8_prev_boundary(segment, cut);
-    if (cut == 0)
-        cut = utf8_next_boundary(segment, segment_len, 0);
-
-    size_t word_break = cut;
-    while (word_break > 0) {
-        size_t previous = utf8_prev_boundary(segment, word_break);
-        if (word_break - previous == 1 && ascii_wrap_space((unsigned char)segment[previous])) {
-            size_t line_end = previous;
-            while (line_end > 0 && ascii_wrap_space((unsigned char)segment[line_end - 1]))
-                line_end--;
-            if (line_end >= 2 && middle_dot_at(segment, segment_len, line_end - 2)) {
-                line_end -= 2;
-                while (line_end > 0 && ascii_wrap_space((unsigned char)segment[line_end - 1]))
-                    line_end--;
-            }
-            size_t resume = word_break;
-            while (resume < segment_len && ascii_wrap_space((unsigned char)segment[resume]))
-                resume++;
-            if (middle_dot_at(segment, segment_len, resume)) {
-                resume += 2;
-                while (resume < segment_len && ascii_wrap_space((unsigned char)segment[resume]))
-                    resume++;
-            }
-            if (line_end > 0) {
-                *next = start + resume;
-                return start + line_end;
-            }
-            break;
-        }
-        word_break = previous;
-    }
-
-    *next = start + cut;
-    return start + cut;
-}
-
 static void push_line_slice(optics_ui *ui, optics_ui_text_line **lines, int *count, int *cap,
-                            const char *text, size_t len, float x, float y, float advance) {
-    if (len == 0)
+                            const char *text, size_t len, bool ellipsized, float x, float y,
+                            float advance) {
+    if (len == 0 && !ellipsized)
         return;
     if (*count == *cap) {
         int nc = *cap ? *cap * 2 : 8;
@@ -125,15 +20,30 @@ static void push_line_slice(optics_ui *ui, optics_ui_text_line **lines, int *cou
         *lines = na;
         *cap = nc;
     }
-    char *line = optics_gfx_arena_alloc(&ui->arena, len + 1);
+    const size_t suffix = ellipsized ? 3u : 0u;
+    char *line = optics_gfx_arena_alloc(&ui->arena, len + suffix + 1u);
     if (!line) {
         optics_ui__set_overflow(ui);
         return;
     }
-    memcpy(line, text, len);
-    line[len] = '\0';
+    if (len > 0)
+        memcpy(line, text, len);
+    if (ellipsized) {
+        line[len] = '\xe2';
+        line[len + 1] = '\x80';
+        line[len + 2] = '\xa6';
+    }
+    line[len + suffix] = '\0';
     (*lines)[*count] = (optics_ui_text_line){.text = line, .x = x, .y = y, .advance = advance};
     (*count)++;
+}
+
+static optics_text_align to_text_align(optics_ui_align a) {
+    if (a == OPTICS_UI_CENTER)
+        return OPTICS_TEXT_ALIGN_CENTER;
+    if (a == OPTICS_UI_END)
+        return OPTICS_TEXT_ALIGN_END;
+    return OPTICS_TEXT_ALIGN_START;
 }
 
 optics_ui_response optics_ui_label(optics_ui *ui, const optics_ui_label_opts *opts) {
@@ -183,41 +93,54 @@ optics_ui_response optics_ui_label(optics_ui *ui, const optics_ui_label_opts *op
         w = n->fixed_w > 0.0f ? n->fixed_w
                               : fminf(intrinsic.width + 2.0f * padding, requested_width);
         float content_width = fmaxf(w - 2.0f * padding, 1.0f);
-        optics_text_metrics line_metrics = measure_slice(ui, "Ag", 2, size);
-        float line_height = line_metrics.height > 0.0f ? line_metrics.height : size;
-        float line_gap = fmaxf(size * 0.25f, 2.0f);
+        const optics_text_style tstyle = {
+            .size_px = size, .weight = opts->weight, .family = (optics_text_family)ui->text_family};
+        const float line_gap = fmaxf(size * 0.25f, 2.0f);
+        const optics_text_metrics ref_m = optics_text_measure(
+            ui->text, &(optics_text_measure_opts){.utf8 = "Ag", .len = 2, .style = &tstyle});
+        const float font_h = ref_m.height > 0.0f ? ref_m.height : size;
+        const float line_step = font_h + line_gap;
+
+        optics_text_line stack_lines[64];
+        optics_text_line *para_lines = stack_lines;
+        uint32_t para_cap = 64u;
+        const size_t len = strlen(text);
+        optics_text_paragraph para = {};
+        optics_text_paragraph_layout_opts lopts = {
+            .paragraph = {.utf8 = text,
+                          .len = len,
+                          .style = &tstyle,
+                          .max_width = content_width,
+                          .line_height = line_step,
+                          .align = to_text_align(opts->align)},
+            .lines = para_lines,
+            .line_capacity = para_cap,
+        };
+        if (optics_text_paragraph_layout(ui->text, &lopts, &para) == OPTICS_GFX_OK &&
+            para.total_lines > para_cap) {
+            optics_text_line *arena_lines =
+                optics_gfx_arena_alloc(&ui->arena, (size_t)para.total_lines * sizeof *arena_lines);
+            if (arena_lines) {
+                lopts.lines = arena_lines;
+                lopts.line_capacity = para.total_lines;
+                (void)optics_text_paragraph_layout(ui->text, &lopts, &para);
+            } else {
+                optics_ui__set_overflow(ui);
+            }
+        }
 
         int line_cap = 0;
-        int logical_lines = 0;
-        size_t len = strlen(text);
-        size_t start = 0;
-        do {
-            size_t next = start;
-            size_t end = wrapped_line_end(ui, text, len, start, size, content_width, &next);
-            float line_x = padding;
-            if (opts->align == OPTICS_UI_CENTER || opts->align == OPTICS_UI_END) {
-                optics_text_metrics lm = measure_slice(ui, text + start, end - start, size);
-                if (opts->align == OPTICS_UI_CENTER)
-                    line_x = padding + fmaxf((content_width - lm.width) * 0.5f, 0.0f);
-                else
-                    line_x = padding + fmaxf(content_width - lm.width, 0.0f);
-            }
-            /* The slice is measured once, here, so the emitted slice carries its
-             * own advance rather than making replay measure it again. */
-            const optics_text_metrics slice_metrics =
-                measure_slice(ui, text + start, end - start, size);
-            push_line_slice(ui, &lines, &line_count, &line_cap, text + start, end - start, line_x,
-                            padding + (float)logical_lines * (line_height + line_gap),
-                            slice_metrics.width);
-            logical_lines++;
-            if (next <= start)
-                break;
-            start = next;
-        } while (start < len);
+        for (uint32_t i = 0; i < para.line_count; i++) {
+            const optics_text_line *L = &para.lines[i];
+            push_line_slice(ui, &lines, &line_count, &line_cap, text + L->byte_start,
+                            L->byte_end - L->byte_start, L->ellipsized, padding + L->x,
+                            padding + (float)i * line_step, L->width);
+        }
 
-        float content_height = (float)logical_lines * line_height;
-        if (logical_lines > 1)
-            content_height += (float)(logical_lines - 1) * line_gap;
+        const uint32_t nlines = para.total_lines > 0 ? para.total_lines : 1u;
+        float content_height = (float)nlines * font_h;
+        if (nlines > 1)
+            content_height += (float)(nlines - 1) * line_gap;
         h = n->fixed_h > 0.0f ? n->fixed_h : content_height + 2.0f * padding;
     } else {
         w = (n->fixed_w > 0) ? n->fixed_w : intrinsic.width + 2.0f * padding;
