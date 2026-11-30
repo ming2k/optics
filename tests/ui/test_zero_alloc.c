@@ -18,6 +18,7 @@
 #include "optics_test.h"
 #include <optics/ui.h>
 #include <optics/ui/inspector.h>
+#include <optics/ui/patterns.h>
 
 #include <stdatomic.h>
 #include <stddef.h>
@@ -132,6 +133,25 @@ static void build(optics_ui *ui, state *st) {
                                   .wrap = true,
                                   .justify = true,
                               });
+    static const optics_ui_combobox_item combo_items[2] = {{.label = "One"}, {.label = "Two"}};
+    static int32_t combo_choice = 0;
+    /* Indented past the synthetic pointer's x=40 so the click walk never opens
+     * the popup: this scene measures the steady state, and opening a popup is a
+     * structural change (new nodes) by design. */
+    optics_ui_row_begin(ui, &(optics_ui_layout_opts){.box = {.id = "combo_row"}, .gap = 8});
+    (void)optics_ui_label(ui, &(optics_ui_label_opts){.text = "Density", .box = {.width = 96}});
+    (void)optics_ui_combobox(ui, &(optics_ui_combobox_opts){
+                                     .id = "combo",
+                                     .items = combo_items,
+                                     .item_count = 2,
+                                     .selected = &combo_choice,
+                                     .box = {.width = 120.0f},
+                                 });
+    optics_ui_row_end(ui);
+    (void)optics_ui_progress(ui, &(optics_ui_progress_opts){
+                                     .box = {.id = "bar", .width = 140.0f},
+                                     .value = 0.5f,
+                                 });
     (void)optics_ui_textedit(ui, &(optics_ui_textedit_opts){
                                      .box = {.id = "note", .width = 180, .height = 88},
                                      .buf = g_note,

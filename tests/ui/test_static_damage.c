@@ -4,6 +4,7 @@
 #include "optics_test.h"
 #include "ui_test.h"
 #include <optics/ui.h>
+#include <optics/ui/patterns.h>
 #include <string.h>
 
 static const optics_ui_input IN0 = {.display_size = {480, 320}, .dt_seconds = 0.016f};
@@ -19,6 +20,10 @@ static void frame(optics_ui *ui) {
                                   .wrap = true,
                                   .justify = true,
                               });
+    (void)optics_ui_progress(ui, &(optics_ui_progress_opts){
+                                     .box = {.id = "bar", .width = 160.0f},
+                                     .value = 0.4f,
+                                 });
     (void)optics_ui_textedit(ui, &(optics_ui_textedit_opts){
                                      .box = {.id = "note", .width = 220, .height = 96},
                                      .buf = g_note,

@@ -208,7 +208,7 @@ static void panel_layout(optics_ui *ui, optics_ui_id selected) {
         snprintf(buf, sizeof(buf), "0x%x", si.style_fields);
         stat_row(ui, "set atoms", buf);
     } else {
-        stat_row(ui, "style", "probe off / next frame");
+        stat_row(ui, "style", "container, or probe warming up");
     }
 
     optics_ui_semantics sem = {};
