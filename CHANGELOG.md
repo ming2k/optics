@@ -39,6 +39,11 @@ silently reading a different descriptor layout.
   (`optics_ui_stats`), `optics_ui_node_at` (topmost node in presented paint
   order, respecting band order and scroll clipping), `optics_ui_node_child_count`,
   `_band`, `_paint_rect`, `_semantics`. Additive ABI (ADR-0189).
+- **`examples/showcase/widget_gallery`: navigation and the inspector are real
+  callers.** The page switch is an `optics_ui_nav_*` stack (sidebar click /
+  `1`–`5` push, Backspace or Alt+Left/Right walk history, focus restored per
+  route), and the gallery runs with `optics_app_opts.inspector = true` so F12
+  opens the inspector on a live application (ADR-0188/0189).
 - **`liboptics_ui`: the runtime developer inspector** — `<optics/ui/inspector.h>`
   and `optics_ui_inspector`: F12 toggle, an ABS panel in `OPTICS_UI_BAND_NOTIFY`,
   Tree / Layout / Damage / A11y / Frame panels, and an element picker built on

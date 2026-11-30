@@ -16,6 +16,8 @@ static const float TEXT_SCALES[3] = {0.90f, 1.00f, 1.15f};
 static void wg_init(wg_app *app) {
     *app = (wg_app){
         .page = WG_PAGE_TYPOGRAPHY,
+        .nav_route = WG_PAGE_TYPOGRAPHY,
+        .pending_route = -1,
         .sidebar_width = 232.0f,
         .dark = true,
         .applied_dark = true,
@@ -77,9 +79,13 @@ static void on_build(optics_ui *ui, const optics_ui_input *in, void *user) {
             optics_app_quit();
             return;
         }
-        if (key >= '1' && key <= '5') {
-            app->page = (wg_page)(key - '1');
-        }
+        if (key >= '1' && key <= '5')
+            app->pending_route = key - '1';
+        if (key == OPTICS_UI_KEY_BACKSPACE ||
+            (key == OPTICS_UI_KEY_LEFT && (in->mods & OPTICS_UI_MOD_ALT)))
+            app->pending_nav = 1;
+        if (key == OPTICS_UI_KEY_RIGHT && (in->mods & OPTICS_UI_MOD_ALT))
+            app->pending_nav = 2;
     }
 
     /* Apply theme polarity before reading palette tokens or emitting any
@@ -157,14 +163,14 @@ static void on_build(optics_ui *ui, const optics_ui_input *in, void *user) {
                                        .cross = OPTICS_UI_STRETCH,
                                    });
         for (uint32_t i = 0; i < WG_PAGE_COUNT; i++) {
-            bool selected = (app->page == (wg_page)i);
+            bool selected = (app->nav_route == i);
             if (optics_ui_selectable(ui,
                                      &(optics_ui_selectable_opts){
                                          .label = NAV_LABELS[i],
                                          .selected = selected,
                                      })
                     .clicked) {
-                app->page = (wg_page)i;
+                app->pending_route = (int32_t)i;
             }
         }
         optics_ui_close(ui);
@@ -254,25 +260,56 @@ static void on_build(optics_ui *ui, const optics_ui_input *in, void *user) {
                                    .box = {.flex = 1.0f, .max_width = (float)WG_CONTENT_MAX_WIDTH},
                                });
 
-        switch (app->page) {
-        case WG_PAGE_TYPOGRAPHY:
-            wg_page_typography(ui, &p, app);
-            break;
-        case WG_PAGE_CONTROLS:
-            wg_page_controls(ui, &p, app);
-            break;
-        case WG_PAGE_LAYOUT_DATA:
-            wg_page_layout_data(ui, &p, app);
-            break;
-        case WG_PAGE_OVERLAYS_DND:
-            wg_page_overlays_dnd(ui, &p, app);
-            break;
-        case WG_PAGE_MOTION:
-            wg_page_motion(ui, &p, app);
-            break;
-        case WG_PAGE_COUNT:
-        default:
-            break;
+        /* The page area is a navigation scope (ADR-0188). Route requests made
+         * earlier in the frame (sidebar click, number keys, back keys) are
+         * applied here because navigation commands are only legal inside an
+         * open scope; the stack owns the history and the focus it restores. */
+        bool can_back = false;
+        bool can_forward = false;
+        bool page_changed = false;
+        if (optics_ui_nav_begin(ui, &(optics_ui_nav_opts){
+                                        .id = "wg_nav",
+                                        .route_count = WG_PAGE_COUNT,
+                                        .route = &app->nav_route,
+                                        .layout = {.gap = DS_SPACE_XL, .cross = OPTICS_UI_STRETCH},
+                                        .out_back = &can_back,
+                                        .out_forward = &can_forward,
+                                        .out_changed = &page_changed,
+                                    })) {
+            if (app->pending_nav == 1)
+                (void)optics_ui_nav_back(ui);
+            else if (app->pending_nav == 2)
+                (void)optics_ui_nav_forward(ui);
+            else if (app->pending_route >= 0 && (uint32_t)app->pending_route != app->nav_route)
+                (void)optics_ui_nav_push(ui, (uint32_t)app->pending_route);
+            app->pending_nav = 0;
+            app->pending_route = -1;
+            app->page = (wg_page)app->nav_route;
+
+            switch (app->page) {
+            case WG_PAGE_TYPOGRAPHY:
+                wg_page_typography(ui, &p, app);
+                break;
+            case WG_PAGE_CONTROLS:
+                wg_page_controls(ui, &p, app);
+                break;
+            case WG_PAGE_LAYOUT_DATA:
+                wg_page_layout_data(ui, &p, app);
+                break;
+            case WG_PAGE_OVERLAYS_DND:
+                wg_page_overlays_dnd(ui, &p, app);
+                break;
+            case WG_PAGE_MOTION:
+                wg_page_motion(ui, &p, app);
+                break;
+            case WG_PAGE_COUNT:
+            default:
+                break;
+            }
+
+            if (page_changed)
+                optics_app_request_frame();
+            optics_ui_nav_end(ui);
         }
 
         optics_ui_close(ui); /* page column */
@@ -303,5 +340,6 @@ int main(void) {
         .start = on_start,
         .build = on_build,
         .user = &app,
+        .inspector = true, /* F12: the runtime inspector (ADR-0189) */
     });
 }
