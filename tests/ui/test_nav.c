@@ -14,6 +14,10 @@
 
 static const optics_ui_input IN0 = {.display_size = {400, 300}, .dt_seconds = 0.016f};
 
+/* One title per route; a route change announces it on the polite channel
+ * (ADR-0191), which is what a screen reader hears after navigation. */
+static const char *const ROUTE_TITLES[4] = {"Page 0", "Page 1", "Page 2", "Page 3"};
+
 /* One scripted frame. `script` runs inside the open nav scope; it returns a
  * navigation verb result so the test can assert it. The page renders one
  * full-width selectable so focus has something real to restore. */
@@ -44,6 +48,7 @@ static nav_frame_result nav_frame(optics_ui *ui, uint32_t *route, const char *ve
                                             .out_back = &can_back,
                                             .out_forward = &can_forward,
                                             .out_changed = &changed,
+                                            .route_titles = ROUTE_TITLES,
                                         });
     if (out.began) {
         if (verb && strcmp(verb, "push") == 0)
@@ -181,6 +186,26 @@ int main(void) {
         OT_EXPECT(!(rects[i].w == 400.0f && rects[i].h == 300.0f));
     }
     optics_ui_test_end(ui);
+
+    /* A route change announces the new page title, politely. */
+    {
+        char text[64];
+        optics_ui_announcement_priority prio = OPTICS_UI_ANNOUNCEMENT_ASSERTIVE;
+        /* Drain everything the earlier navigation queued. */
+        while (optics_ui_take_announcement(
+            ui, &(optics_ui_take_announcement_opts){.out = text, .capacity = sizeof text}))
+            ;
+        /* Ensure the next push changes the route. */
+        if (route == 1)
+            OT_EXPECT(nav_frame(ui, &route, "push", 2).pushed);
+        else
+            OT_EXPECT(nav_frame(ui, &route, "push", 1).pushed);
+        OT_EXPECT(optics_ui_take_announcement(
+            ui, &(optics_ui_take_announcement_opts){
+                    .out = text, .capacity = sizeof text, .out_priority = &prio}));
+        OT_EXPECT(strcmp(text, route == 1 ? "Page 1" : "Page 2") == 0);
+        OT_EXPECT(prio == OPTICS_UI_ANNOUNCEMENT_POLITE);
+    }
 
     optics_ui_release(ui);
     return OT_REPORT();

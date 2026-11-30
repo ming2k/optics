@@ -30,6 +30,7 @@ typedef struct optics_ui_nav_state {
     bool *out_back;
     bool *out_forward;
     bool *out_changed;
+    const char *const *route_titles; /* frame-scoped; set by nav_begin */
     bool changed;
 } optics_ui_nav_state;
 
@@ -64,6 +65,17 @@ static void nav_arrive(optics_ui *ui, optics_ui_nav_state *st, uint32_t index) {
      * past the leave grace is the dead-id fallback. */
     optics_ui_set_focus(ui, node ? saved : 0);
 
+    /* Announce the page the user landed on (ADR-0191). A route without a
+     * title is silent rather than announcing an index nobody understands. */
+    if (st->route_titles && st->entries[st->cursor].route < st->route_count) {
+        const char *title = st->route_titles[st->entries[st->cursor].route];
+        if (title && title[0])
+            optics_ui_announce(ui, &(optics_ui_announce_opts){
+                                       .text = title,
+                                       .priority = OPTICS_UI_ANNOUNCEMENT_POLITE,
+                                   });
+    }
+
     st->changed = true;
     nav_publish(st);
 }
@@ -97,6 +109,7 @@ OPTICS_UI_API bool optics_ui_nav_begin(optics_ui *ui, const optics_ui_nav_opts *
     st->out_back = opts->out_back;
     st->out_forward = opts->out_forward;
     st->out_changed = opts->out_changed;
+    st->route_titles = opts->route_titles;
     st->changed = false;
 
     /* An out-of-range host value is clamped, never stored: the history must
@@ -132,6 +145,7 @@ OPTICS_UI_API void optics_ui_nav_end(optics_ui *ui) {
     st->out_back = nullptr;
     st->out_forward = nullptr;
     st->out_changed = nullptr;
+    st->route_titles = nullptr;
     ui->nav_active = nullptr;
     optics_ui_pop_id(ui);
 }
