@@ -7,6 +7,7 @@
 #include "../../../libs/text/src/uax14.h"
 #include "optics_test.h"
 
+#include <stdio.h>
 #include <string.h>
 
 static void check_breaks(const uint32_t *cps, int n, const uint8_t *expected) {
@@ -15,6 +16,92 @@ static void check_breaks(const uint32_t *cps, int n, const uint8_t *expected) {
     txt_uax14_compute(cps, n, got);
     for (int i = 0; i < n; i++)
         OT_EXPECT(got[i] == expected[i]);
+}
+
+/* ---- pair-table conformance -------------------------------------------
+ *
+ * The ADR's ordered pair rules expressed a second time, as a decision
+ * function over classes. The test walks every ordered pair of representative
+ * codepoints and requires txt_uax14_compute to agree: two routes, one table.
+ * Any rule reordering or dropped class shows up as a failing pair.
+ */
+static uint8_t expected_pair(txt_lb_class p, txt_lb_class c) {
+    const txt_lb_class p_raw = p;
+    if (p == TXT_LBC_CM || p == TXT_LBC_ZWJ)
+        p = TXT_LBC_AL; /* LB10: leading combining mark acts as AL */
+
+    const bool p_mand = p == TXT_LBC_BK || p == TXT_LBC_CR || p == TXT_LBC_LF || p == TXT_LBC_NL;
+    const bool c_mand = c == TXT_LBC_BK || c == TXT_LBC_CR || c == TXT_LBC_LF || c == TXT_LBC_NL;
+    if (p == TXT_LBC_BK || p == TXT_LBC_NL || p == TXT_LBC_LF)
+        return TXT_LB_MANDATORY; /* LB4/LB5 */
+    if (p == TXT_LBC_CR)
+        return c == TXT_LBC_LF ? TXT_LB_NONE : TXT_LB_MANDATORY; /* LB5 */
+    if (c_mand)
+        return TXT_LB_NONE; /* LB6 */
+    if (c == TXT_LBC_SP || c == TXT_LBC_ZW)
+        return TXT_LB_NONE; /* LB7 */
+    if (p_raw == TXT_LBC_ZW)
+        return TXT_LB_ALLOWED; /* LB8 */
+    if (p_raw == TXT_LBC_ZWJ)
+        return TXT_LB_NONE; /* LB8a (before LB10 would erase the ZWJ) */
+    if ((c == TXT_LBC_CM || c == TXT_LBC_ZWJ) && !p_mand && p != TXT_LBC_SP && p != TXT_LBC_ZW)
+        return TXT_LB_NONE; /* LB9 */
+    if (c == TXT_LBC_CM || c == TXT_LBC_ZWJ)
+        c = TXT_LBC_AL; /* LB10 */
+    if (p == TXT_LBC_WJ || c == TXT_LBC_WJ)
+        return TXT_LB_NONE; /* LB11 */
+    if (p == TXT_LBC_GL)
+        return TXT_LB_NONE; /* LB12 */
+    if (c == TXT_LBC_CL || c == TXT_LBC_EX || c == TXT_LBC_IS)
+        return TXT_LB_NONE; /* LB13 */
+    if (p == TXT_LBC_OP)
+        return TXT_LB_NONE; /* LB14 */
+    if (p == TXT_LBC_SP)
+        return TXT_LB_ALLOWED; /* LB18 (after LB13/LB14, which forbid the break) */
+    if (c == TXT_LBC_GL && p != TXT_LBC_BA && p != TXT_LBC_HY)
+        return TXT_LB_NONE; /* LB12a (LB21 break-after wins over GL) */
+    if (p == TXT_LBC_QU || c == TXT_LBC_QU)
+        return TXT_LB_NONE; /* LB19 */
+    if (c == TXT_LBC_BA || c == TXT_LBC_HY)
+        return TXT_LB_NONE; /* LB21 */
+    if (p == TXT_LBC_HY && c == TXT_LBC_NU)
+        return TXT_LB_NONE; /* LB25 */
+    if (p == TXT_LBC_BA || p == TXT_LBC_HY)
+        return TXT_LB_ALLOWED; /* LB21 + LB25 exception */
+    if (p == TXT_LBC_NU && c == TXT_LBC_NU)
+        return TXT_LB_NONE; /* LB25 */
+    if (p == TXT_LBC_IS && (c == TXT_LBC_NU || c == TXT_LBC_AL))
+        return TXT_LB_NONE; /* LB25 */
+    if ((p == TXT_LBC_AL || p == TXT_LBC_NU) && (c == TXT_LBC_AL || c == TXT_LBC_NU))
+        return TXT_LB_NONE; /* LB28/LB23 */
+    return TXT_LB_ALLOWED;  /* ID and everything else (LB30/LB31) */
+}
+
+static void pair_table_conformance(void) {
+    static const struct {
+        uint32_t cp;
+        txt_lb_class cls;
+    } reps[] = {
+        {'a', TXT_LBC_AL},     {0x2028u, TXT_LBC_BK},  {0x000Du, TXT_LBC_CR}, {0x000Au, TXT_LBC_LF},
+        {0x0085u, TXT_LBC_NL}, {' ', TXT_LBC_SP},      {0x200Bu, TXT_LBC_ZW}, {0x2060u, TXT_LBC_WJ},
+        {0x00A0u, TXT_LBC_GL}, {'/', TXT_LBC_BA},      {'-', TXT_LBC_HY},     {'(', TXT_LBC_OP},
+        {')', TXT_LBC_CL},     {'!', TXT_LBC_EX},      {',', TXT_LBC_IS},     {'"', TXT_LBC_QU},
+        {0x0301u, TXT_LBC_CM}, {0x200Du, TXT_LBC_ZWJ}, {0x4E00u, TXT_LBC_ID}, {'5', TXT_LBC_NU},
+    };
+    const int n = (int)(sizeof reps / sizeof reps[0]);
+    for (int i = 0; i < n; i++) {
+        for (int j = 0; j < n; j++) {
+            const uint32_t cps[2] = {reps[i].cp, reps[j].cp};
+            uint8_t br[2] = {0, 0};
+            txt_uax14_compute(cps, 2, br);
+            const uint8_t want = expected_pair(reps[i].cls, reps[j].cls);
+            if (br[0] != want) {
+                fprintf(stderr, "pair mismatch: %d/%d got %u want %u\n", i, j, br[0], want);
+            }
+            OT_EXPECT(br[0] == want);
+            OT_EXPECT(br[1] == TXT_LB_MANDATORY);
+        }
+    }
 }
 
 int main(void) {
@@ -124,6 +211,8 @@ int main(void) {
 
     /* Null / empty safety. */
     txt_uax14_compute(nullptr, 0, nullptr);
+
+    pair_table_conformance();
 
     return OT_REPORT();
 }

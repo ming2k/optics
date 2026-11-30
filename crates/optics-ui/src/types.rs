@@ -1093,6 +1093,8 @@ pub struct LabelOpts {
     pub align: Align,
     /// Single-line overflow policy (`Clip` or `Ellipsis`).
     pub overflow: TextOverflow,
+    /// Justify wrapped lines at their UAX#14 break opportunities (ADR-0186).
+    pub justify: bool,
 }
 
 /// Hover cursor a selectable row asks for.

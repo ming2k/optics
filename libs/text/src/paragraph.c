@@ -35,6 +35,8 @@ typedef struct txt_para_entry {
 
     optics_text_line *lines;
     uint32_t line_count;
+    optics_text_line_run *runs;
+    uint32_t run_count;
     float width;
     float height;
     bool truncated;
@@ -95,11 +97,31 @@ static bool para_lines_reserve(optics_text_ctx *t, uint32_t need) {
     return true;
 }
 
+static bool para_runs_reserve(optics_text_ctx *t, uint32_t need) {
+    if (need <= t->para_run_cap)
+        return true;
+    uint32_t cap = t->para_run_cap > 0 ? t->para_run_cap : 16u;
+    while (cap < need) {
+        if (cap > UINT32_MAX / 2u)
+            return false;
+        cap *= 2u;
+    }
+    optics_text_line_run *buf =
+        txt_realloc(t, t->para_run_buf, (size_t)t->para_run_cap * sizeof *buf,
+                    (size_t)cap * sizeof *buf, "para_runs");
+    if (!buf)
+        return false;
+    t->para_run_buf = buf;
+    t->para_run_cap = cap;
+    return true;
+}
+
 static void para_entry_free(optics_text_ctx *t, txt_para_entry *e) {
     if (!e || !e->live)
         return;
     txt_free(t, e->utf8, "para_key");
     txt_free(t, e->lines, "para_val");
+    txt_free(t, e->runs, "para_runs_val");
     *e = (txt_para_entry){};
 }
 
@@ -117,6 +139,10 @@ void txt_paragraph_release_all(optics_text_ctx *t) {
     txt_free(t, t->para_line_buf, "para_lines");
     t->para_line_buf = nullptr;
     t->para_line_cap = 0;
+
+    txt_free(t, t->para_run_buf, "para_runs");
+    t->para_run_buf = nullptr;
+    t->para_run_cap = 0;
 
     if (t->para_cache) {
         txt_para_cache *pc = (txt_para_cache *)t->para_cache;
@@ -183,7 +209,8 @@ static txt_para_entry *para_cache_lookup(txt_para_cache *pc, uint32_t hash, cons
 static void para_cache_insert(optics_text_ctx *t, uint32_t hash, const char *utf8, size_t len,
                               const optics_text_style *st, float scale,
                               const optics_text_paragraph_opts *po, const optics_text_line *lines,
-                              uint32_t line_count, float width, float height, bool truncated) {
+                              uint32_t line_count, const optics_text_line_run *runs,
+                              uint32_t run_count, float width, float height, bool truncated) {
     if (!t->para_cache) {
         t->para_cache = txt_alloc(t, sizeof(txt_para_cache), "para_cache");
         if (!t->para_cache)
@@ -207,15 +234,21 @@ static void para_cache_insert(optics_text_ctx *t, uint32_t hash, const char *utf
     char *key_copy = txt_alloc(t, len > 0 ? len : 1, "para_key");
     optics_text_line *val_copy =
         line_count > 0 ? txt_alloc(t, (size_t)line_count * sizeof *val_copy, "para_val") : nullptr;
-    if (!key_copy || (line_count > 0 && !val_copy)) {
+    optics_text_line_run *run_copy =
+        run_count > 0 ? txt_alloc(t, (size_t)run_count * sizeof *run_copy, "para_runs_val")
+                      : nullptr;
+    if (!key_copy || (line_count > 0 && !val_copy) || (run_count > 0 && !run_copy)) {
         txt_free(t, key_copy, "para_key");
         txt_free(t, val_copy, "para_val");
+        txt_free(t, run_copy, "para_runs_val");
         return;
     }
     if (len > 0)
         memcpy(key_copy, utf8, len);
     if (line_count > 0)
         memcpy(val_copy, lines, (size_t)line_count * sizeof *val_copy);
+    if (run_count > 0)
+        memcpy(run_copy, runs, (size_t)run_count * sizeof *run_copy);
 
     para_entry_free(t, &pc->entries[victim]);
     pc->entries[victim] = (txt_para_entry){
@@ -236,6 +269,8 @@ static void para_cache_insert(optics_text_ctx *t, uint32_t hash, const char *utf
         .overflow = po->overflow,
         .lines = val_copy,
         .line_count = line_count,
+        .runs = run_copy,
+        .run_count = run_count,
         .width = width,
         .height = height,
         .truncated = truncated,
@@ -282,6 +317,8 @@ optics_gfx_result optics_text_paragraph_layout(optics_text_ctx *t,
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     if (opts->line_capacity > 0 && !opts->lines)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    if (opts->run_capacity > 0 && !opts->runs)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
 
     const optics_text_paragraph_opts *po = &opts->paragraph;
     if (!isfinite(po->max_width) || !isfinite(po->line_height) || po->line_height < 0.0f)
@@ -289,7 +326,7 @@ optics_gfx_result optics_text_paragraph_layout(optics_text_ctx *t,
     if (po->len > TXT_MAX_INPUT_BYTES)
         return OPTICS_GFX_ERROR_OUT_OF_RANGE;
 
-    *out = (optics_text_paragraph){.lines = opts->lines};
+    *out = (optics_text_paragraph){.lines = opts->lines, .runs = opts->runs};
 
     if (!po->utf8 || po->len == 0)
         return OPTICS_GFX_OK;
@@ -310,6 +347,12 @@ optics_gfx_result optics_text_paragraph_layout(optics_text_ctx *t,
         out->total_lines = hit->line_count;
         out->width = hit->width;
         out->height = hit->height;
+        const uint32_t run_n =
+            hit->run_count < opts->run_capacity ? hit->run_count : opts->run_capacity;
+        if (run_n > 0)
+            memcpy(opts->runs, hit->runs, (size_t)run_n * sizeof(optics_text_line_run));
+        out->run_count = run_n;
+        out->total_runs = hit->run_count;
         out->truncated = hit->truncated;
         out->style = (optics_text_style){.size_px = hit->size_px,
                                          .weight = hit->weight,
@@ -358,6 +401,7 @@ optics_gfx_result optics_text_paragraph_layout(optics_text_ctx *t,
             : 0.0f;
 
     uint32_t line_count = 0;
+    uint32_t run_total = 0;
     float max_line_w = 0.0f;
     float y = 0.0f;
     bool truncated = false;
@@ -458,8 +502,49 @@ optics_gfx_result optics_text_paragraph_layout(optics_text_ctx *t,
 
             const size_t b0 = bo[cur];
             const size_t b1 = bo[line_end];
+
+            /* Justification: distribute the leftover width over the UAX#14
+             * opportunities inside the line. The last line of a paragraph and
+             * a truncated line stay start-aligned. */
+            const uint32_t line_first_run = run_total;
+            uint32_t line_runs = 0;
+            bool justified = false;
+            if (po->align == OPTICS_TEXT_ALIGN_JUSTIFY && po->max_width > 0.0f && !ellipsized &&
+                !truncated && ((next_cur < vis_end) || (seg_next < ncp))) {
+                uint32_t gaps = 0;
+                for (int k = cur; k < line_end - 1; k++)
+                    if (lb[k] == TXT_LB_ALLOWED)
+                        gaps++;
+                const float natural = measure_span(t, po->utf8, b0, b1, &st).width;
+                const float extra = po->max_width - natural;
+                if (gaps > 0 && extra > 0.0f) {
+                    if (!para_runs_reserve(t, run_total + (uint32_t)(line_end - cur)))
+                        return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
+                    const float per = extra / (float)gaps;
+                    int run_start = cur;
+                    float shift = 0.0f;
+                    for (int k = cur; k < line_end - 1; k++) {
+                        if (lb[k] != TXT_LB_ALLOWED)
+                            continue;
+                        const float natural_x =
+                            measure_span(t, po->utf8, b0, bo[run_start], &st).width;
+                        t->para_run_buf[run_total++] =
+                            (optics_text_line_run){.byte_start = bo[run_start],
+                                                   .byte_end = bo[k + 1],
+                                                   .x = natural_x + shift};
+                        run_start = k + 1;
+                        shift += per;
+                    }
+                    const float natural_x = measure_span(t, po->utf8, b0, bo[run_start], &st).width;
+                    t->para_run_buf[run_total++] = (optics_text_line_run){
+                        .byte_start = bo[run_start], .byte_end = b1, .x = natural_x + shift};
+                    line_runs = run_total - line_first_run;
+                    justified = true;
+                }
+            }
             const optics_text_metrics lm = measure_span(t, po->utf8, b0, b1, &st);
-            const float lw = lm.width + (ellipsized ? ellipsis_w : 0.0f);
+            const float lw =
+                justified ? po->max_width : lm.width + (ellipsized ? ellipsis_w : 0.0f);
             if (lw > max_line_w)
                 max_line_w = lw;
 
@@ -482,6 +567,8 @@ optics_gfx_result optics_text_paragraph_layout(optics_text_ctx *t,
                 .height = resolved_lh,
                 .baseline = line_baseline,
                 .ellipsized = ellipsized,
+                .first_run = line_first_run,
+                .run_count = line_runs,
             };
             y += resolved_lh;
 
@@ -511,14 +598,19 @@ optics_gfx_result optics_text_paragraph_layout(optics_text_ctx *t,
 
     const float total_h = y;
     para_cache_insert(t, hash, po->utf8, po->len, &st, scale, po, t->para_line_buf, line_count,
-                      max_line_w, total_h, truncated);
+                      t->para_run_buf, run_total, max_line_w, total_h, truncated);
 
     const uint32_t copy_n = line_count < opts->line_capacity ? line_count : opts->line_capacity;
     if (copy_n > 0)
         memcpy(opts->lines, t->para_line_buf, (size_t)copy_n * sizeof(optics_text_line));
 
+    const uint32_t run_n = run_total < opts->run_capacity ? run_total : opts->run_capacity;
+    if (run_n > 0)
+        memcpy(opts->runs, t->para_run_buf, (size_t)run_n * sizeof(optics_text_line_run));
     out->line_count = copy_n;
     out->total_lines = line_count;
+    out->run_count = run_n;
+    out->total_runs = run_total;
     out->width = max_line_w;
     out->height = total_h;
     out->truncated = truncated;

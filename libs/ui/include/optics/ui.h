@@ -1354,6 +1354,10 @@ typedef struct optics_ui_label_opts {
     bool wrap;                        /* wrap text on max_width or container bounds */
     optics_ui_align align;            /* OPTICS_UI_START, OPTICS_UI_CENTER, OPTICS_UI_END */
     optics_ui_text_overflow overflow; /* single-line overflow policy (CLIP / ELLIPSIS) */
+    /* Justify wrapped lines: distribute the leftover width over the line's
+     * UAX#14 break opportunities. Implies wrapping when a width is known, and
+     * overrides the horizontal `align` for every line but the last (ADR-0186). */
+    bool justify;
 } optics_ui_label_opts;
 
 OPTICS_UI_API optics_ui_response optics_ui_label(optics_ui *ui, const optics_ui_label_opts *opts);

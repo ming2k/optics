@@ -47,6 +47,7 @@ pub struct LabelBuilder<'a, 'frame> {
     wrap: bool,
     align: Align,
     overflow: TextOverflow,
+    justify: bool,
 }
 
 impl<'a, 'frame> LabelBuilder<'a, 'frame> {
@@ -62,6 +63,7 @@ impl<'a, 'frame> LabelBuilder<'a, 'frame> {
             wrap: false,
             align: Align::Start,
             overflow: TextOverflow::Clip,
+            justify: false,
         }
     }
 
@@ -138,6 +140,12 @@ impl<'a, 'frame> LabelBuilder<'a, 'frame> {
         self
     }
 
+    /// Justify wrapped lines at their break opportunities (ADR-0186).
+    pub fn justify(mut self) -> Self {
+        self.justify = true;
+        self
+    }
+
     pub fn show(mut self) -> Response {
         let c_text = cstr(self.text);
         let c_id = self.id.map(cstr);
@@ -150,6 +158,7 @@ impl<'a, 'frame> LabelBuilder<'a, 'frame> {
             wrap: self.wrap,
             align: self.align.raw(),
             overflow: self.overflow.raw(),
+            justify: self.justify,
         };
         Response::from_raw(unsafe { sys::optics_ui_label(self.frame.as_raw(), &opts) })
     }

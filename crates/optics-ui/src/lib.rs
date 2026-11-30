@@ -1372,6 +1372,7 @@ impl<'frame> Frame<'frame> {
             wrap: opts.wrap,
             align: opts.align.raw(),
             overflow: opts.overflow.raw(),
+            justify: opts.justify,
         };
         unsafe {
             sys::optics_ui_label(self.ui, &raw);

@@ -241,9 +241,11 @@ typedef enum optics_text_align : uint32_t {
     OPTICS_TEXT_ALIGN_START = 0,
     OPTICS_TEXT_ALIGN_END = 1,
     OPTICS_TEXT_ALIGN_CENTER = 2,
-    /* JUSTIFY is deliberately absent until per-gap run offsets exist
-     * (ADR-0186 stage 3): an enum value that silently behaved as START would
-     * be a lie in the ABI. */
+    /* Justification distributes the leftover width at UAX#14 break
+     * opportunities (spaces and ideograph boundaries); the last line of a
+     * paragraph stays start-aligned. Per-gap positions are exposed as
+     * optics_text_line_run, so a renderer can draw each run at its own x. */
+    OPTICS_TEXT_ALIGN_JUSTIFY = 3,
 } optics_text_align;
 
 typedef enum optics_text_overflow : uint32_t {
@@ -263,6 +265,15 @@ typedef struct optics_text_paragraph_opts {
 } optics_text_paragraph_opts;
 
 /* One resolved visual line box in paragraph-local logical pixels. */
+/* One stretch of a justified line: consecutive runs are separated by the gap
+ * the distribution widened. Non-justified lines carry no runs (run_count == 0)
+ * and are drawn as one stretch at the line's `x`. */
+typedef struct optics_text_line_run {
+    size_t byte_start; /* inclusive logical byte offset in utf8 */
+    size_t byte_end;   /* exclusive logical byte offset in utf8 */
+    float x;           /* paragraph-local visual x of this run */
+} optics_text_line_run;
+
 typedef struct optics_text_line {
     size_t byte_start; /* inclusive logical byte offset in utf8 */
     size_t byte_end;   /* exclusive logical byte offset (trailing break/spaces trimmed) */
@@ -272,6 +283,10 @@ typedef struct optics_text_line {
     float height;      /* line box height, logical px */
     float baseline;    /* baseline offset from line top, logical px */
     bool ellipsized;   /* true when truncated for U+2026 on this line */
+    /* Justified lines only: the first run's index in paragraph.runs and how
+     * many runs this line owns. 0 = draw the whole line as one run at `x`. */
+    uint32_t first_run;
+    uint32_t run_count;
 } optics_text_line;
 
 typedef struct optics_text_paragraph {
@@ -285,12 +300,24 @@ typedef struct optics_text_paragraph {
      * when their own `style` is null, so they can never measure a line in a
      * different size/weight than the one it was laid out in. */
     optics_text_style style;
+    /* Calls that declared `runs`: the caller's buffer, the runs written into
+     * it, and the total number the layout needs (equal unless the buffer was
+     * too small). */
+    optics_text_line_run *runs;
+    uint32_t run_count;
+    uint32_t total_runs;
 } optics_text_paragraph;
 
 typedef struct optics_text_paragraph_layout_opts {
     optics_text_paragraph_opts paragraph;
     optics_text_line *lines; /* caller buffer; nullptr with line_capacity == 0 counts only */
     uint32_t line_capacity;
+    /* Justification runs. Ask with runs == nullptr / run_capacity == 0 to
+     * learn paragraph.total_runs, then call again with a buffer that large;
+     * line.first_run indexes this array, so a short buffer truncates the
+     * model, not just the copy. */
+    optics_text_line_run *runs;
+    uint32_t run_capacity;
 } optics_text_paragraph_layout_opts;
 
 /* Lay out a paragraph using UAX#14 line breaking and per-line BiDi shaping.

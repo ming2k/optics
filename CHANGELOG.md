@@ -94,6 +94,14 @@ silently reading a different descriptor layout.
   engine's dismissal pass - the host keeps no open flag. Returns
   `optics_ui_combobox_result` (trigger id + rect, open, changed) for focus and
   automation. Covered by `tests/ui/test_combobox.c` (69 checks).
+- **`liboptics_text` (ABI): justification with per-gap runs.**
+  `OPTICS_TEXT_ALIGN_JUSTIFY` distributes the leftover width at the line's
+  UAX#14 opportunities (spaces and ideograph boundaries) and reports
+  `optics_text_line_run` offsets through `optics_text_line_run`,
+  `paragraph.runs` and `line.first_run/run_count`; the last line and truncated
+  lines stay start-aligned. `optics_ui_label_opts.justify` renders one text
+  command per run. The UAX#14 pair table is now pinned by a conformance test
+  over all 400 ordered class pairs. ADR-0186 moves to **Accepted**.
 - **`liboptics_ui`: textedit is soft-wrapped by the paragraph engine (ADR-0186
   stage 2b).** One paragraph layout per frame is the line authority for
   click/drag hit-testing, Up/Down/Home/End, triple-click line selection, caret

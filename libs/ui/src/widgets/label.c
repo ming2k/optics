@@ -39,12 +39,26 @@ static void push_line_slice(optics_ui *ui, optics_ui_text_line **lines, int *cou
     (*count)++;
 }
 
-static optics_text_align to_text_align(optics_ui_align a) {
+static optics_text_align to_text_align(optics_ui_align a, bool justify) {
+    if (justify)
+        return OPTICS_TEXT_ALIGN_JUSTIFY;
     if (a == OPTICS_UI_CENTER)
         return OPTICS_TEXT_ALIGN_CENTER;
     if (a == OPTICS_UI_END)
         return OPTICS_TEXT_ALIGN_END;
     return OPTICS_TEXT_ALIGN_START;
+}
+
+static float measure_slice(optics_ui *ui, const char *text, size_t start, size_t end, float size,
+                           float weight) {
+    if (end <= start)
+        return 0.0f;
+    const optics_text_style st = {
+        .size_px = size, .weight = weight, .family = (optics_text_family)ui->text_family};
+    return optics_text_measure(
+               ui->text,
+               &(optics_text_measure_opts){.utf8 = text + start, .len = end - start, .style = &st})
+        .width;
 }
 
 optics_ui_response optics_ui_label(optics_ui *ui, const optics_ui_label_opts *opts) {
@@ -82,7 +96,8 @@ optics_ui_response optics_ui_label(optics_ui *ui, const optics_ui_label_opts *op
     /* ELLIPSIS is a single-line policy: a max_width caps the line instead of
      * wrapping it, and the run is fitted to the solved box after layout. */
     const bool ellipsis = opts->overflow == OPTICS_UI_TEXT_OVERFLOW_ELLIPSIS;
-    bool wrap = opts->wrap || (max_w > 0.0f && !ellipsis);
+    const bool justify = opts->justify && max_w > 0.0f;
+    bool wrap = opts->wrap || justify || (max_w > 0.0f && !ellipsis);
 
     float w = 0.0f;
     float h = 0.0f;
@@ -113,17 +128,28 @@ optics_ui_response optics_ui_label(optics_ui *ui, const optics_ui_label_opts *op
                           .style = &tstyle,
                           .max_width = content_width,
                           .line_height = line_step,
-                          .align = to_text_align(opts->align)},
+                          .align = to_text_align(opts->align, justify)},
             .lines = para_lines,
             .line_capacity = para_cap,
         };
-        if (optics_text_paragraph_layout(ui->text, &lopts, &para) == OPTICS_GFX_OK &&
-            para.total_lines > para_cap) {
+        (void)optics_text_paragraph_layout(ui->text, &lopts, &para);
+        /* Justified lines need their run offsets; line entries index the run
+         * array, so the buffer must hold every run before the model is used. */
+        const bool want_runs = lopts.paragraph.align == OPTICS_TEXT_ALIGN_JUSTIFY;
+        if (para.total_lines > para_cap || (want_runs && para.total_runs > 0)) {
+            const uint32_t want_lines = para.total_lines > 0 ? para.total_lines : 1u;
             optics_text_line *arena_lines =
-                optics_gfx_arena_alloc(&ui->arena, (size_t)para.total_lines * sizeof *arena_lines);
-            if (arena_lines) {
+                optics_gfx_arena_alloc(&ui->arena, (size_t)want_lines * sizeof *arena_lines);
+            optics_text_line_run *arena_runs =
+                want_runs ? optics_gfx_arena_alloc(
+                                &ui->arena, (size_t)(para.total_runs > 0 ? para.total_runs : 1u) *
+                                                sizeof *arena_runs)
+                          : nullptr;
+            if (arena_lines && (!want_runs || arena_runs)) {
                 lopts.lines = arena_lines;
-                lopts.line_capacity = para.total_lines;
+                lopts.line_capacity = want_lines;
+                lopts.runs = arena_runs;
+                lopts.run_capacity = para.total_runs;
                 (void)optics_text_paragraph_layout(ui->text, &lopts, &para);
             } else {
                 optics_ui__set_overflow(ui);
@@ -133,9 +159,20 @@ optics_ui_response optics_ui_label(optics_ui *ui, const optics_ui_label_opts *op
         int line_cap = 0;
         for (uint32_t i = 0; i < para.line_count; i++) {
             const optics_text_line *L = &para.lines[i];
+            if (L->run_count > 0 && para.runs && L->first_run + L->run_count <= para.run_count) {
+                for (uint32_t r = 0; r < L->run_count; r++) {
+                    const optics_text_line_run *R = &para.runs[L->first_run + r];
+                    const float adv =
+                        measure_slice(ui, text, R->byte_start, R->byte_end, size, opts->weight);
+                    push_line_slice(ui, &lines, &line_count, &line_cap, text + R->byte_start,
+                                    R->byte_end - R->byte_start, false, padding + R->x,
+                                    padding + L->y, adv, L->height, L->baseline);
+                }
+                continue;
+            }
             push_line_slice(ui, &lines, &line_count, &line_cap, text + L->byte_start,
                             L->byte_end - L->byte_start, L->ellipsized, padding + L->x,
-                            padding + (float)i * line_step, L->width, L->height, L->baseline);
+                            padding + L->y, L->width, L->height, L->baseline);
         }
 
         const uint32_t nlines = para.total_lines > 0 ? para.total_lines : 1u;

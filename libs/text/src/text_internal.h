@@ -357,6 +357,8 @@ struct optics_text_ctx {
     int para_cp_cap;
     optics_text_line *para_line_buf;
     uint32_t para_line_cap;
+    optics_text_line_run *para_run_buf;
+    uint32_t para_run_cap;
     void *para_cache; /* opaque to non-paragraph TUs; owned by paragraph.c */
 };
 
