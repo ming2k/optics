@@ -23,7 +23,7 @@ program; it is updated in the same commit as the code it describes.
 | Capability | What exists now | Test |
 |---|---|---|
 | Navigation | `optics_ui_nav_begin/end/push/replace/back/forward` with focus save/restore, bounded history, edge-triggered change (ADR-0188) | `tests/ui/test_nav.c` |
-| Paragraph layout (stages 1–2b) | `uax14.c` + `optics_text_paragraph_layout` + line-aware caret queries; label and textedit are consumers (ASCII wrapper and textedit line helpers deleted); soft-wrapped editing, ellipsis truncation and `optics_ui_text_line.height/baseline` come from the engine (ADR-0186) | `tests/text/unit/test_uax14.c`, `test_text_paragraph.c`; `tests/ui/test_textedit.c`, `test_text_containment`, `test_zero_alloc` |
+| Paragraph layout (stages 1–3) | `uax14.c` + `optics_text_paragraph_layout` + line-aware caret queries; label and textedit are consumers (ASCII wrapper and textedit line helpers deleted); soft-wrapped editing, ellipsis truncation, justification with per-gap runs and `optics_ui_text_line.height/baseline` come from the engine (ADR-0186) | `tests/text/unit/test_uax14.c`, `test_text_paragraph.c`; `tests/ui/test_textedit.c`, `test_text_containment`, `test_zero_alloc` |
 | Introspection | `optics_ui_get_stats`, `optics_ui_node_at`, `_child_count`, `_band`, `_paint_rect`, `_semantics` (ADR-0189) | `tests/ui/test_inspector.c` |
 | DevInspector | `<optics/ui/inspector.h>`, `optics_ui_inspector`, five panels, F12 + element picker; `optics_app_opts.inspector` binds it (ADR-0189) | `tests/ui/test_inspector.c`; static panels join `tests/ui/test_zero_alloc.c` |
 | Layer bounds | `save_layer` bounds are authoritative in both backends; CPU layer storage pooled, area-bounded blend (ADR-0190) | `tests/gfx/unit/test_canvas_layer_bounds.c`, `test_display_list.c` |
@@ -33,12 +33,12 @@ program; it is updated in the same commit as the code it describes.
 **Specified, not landed (no header symbol exists yet; a status claim requires
 its gate):**
 
-- **Paragraph layout** (ADR-0186, Draft): **stages 1–2b landed** — UAX#14 line
-  breaking, `optics_text_paragraph_layout`, line-aware caret queries, the label
-  and textedit consumers (ASCII-space wrapper and textedit line helpers
-  deleted), soft-wrapped editing, ellipsis truncation, and the
-  `optics_ui_text_line` `height`/`baseline` fields via the engine. **Stage 3
-  pending**: per-gap justification and a generated pair-table conformance test.
+- **Paragraph layout** (ADR-0186, **Accepted**): stages 1–3 landed — UAX#14
+  line breaking, `optics_text_paragraph_layout`, line-aware caret queries, the
+  label and textedit consumers (ASCII-space wrapper and textedit line helpers
+  deleted), soft-wrapped editing, ellipsis truncation, per-gap justification
+  with run offsets, and the `optics_ui_text_line` `height`/`baseline` fields.
+  The pair table is pinned by a 400-pair conformance test.
 - **Presentation timing** (ADR-0187, stage 2): the
   `OPTICS_GFX_DEVICE_FEATURE_PRESENT_TIMING` bundle (present id/wait),
   captured `wp_presentation` presented timestamps, and real Win32/Cocoa pulse

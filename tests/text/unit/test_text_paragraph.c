@@ -211,6 +211,41 @@ int main(void) {
         }
     }
 
+    /* 10b. Justification: per-gap runs, last line start-aligned. */
+    {
+        const float w2 = measure(t, "aa aa");
+        const float max_w = w2 + 10.0f;
+        optics_text_line_run runs[16] = {};
+        optics_text_paragraph_layout_opts o = opts_for("aa aa aa", max_w, lines, 16);
+        o.runs = runs;
+        o.run_capacity = 16;
+        o.paragraph.align = OPTICS_TEXT_ALIGN_JUSTIFY;
+        optics_text_paragraph p = {};
+        OT_EXPECT(optics_text_paragraph_layout(t, &o, &p) == OPTICS_GFX_OK);
+        OT_EXPECT(p.total_lines >= 2);
+        OT_EXPECT(lines[0].byte_end <= 5);
+        OT_EXPECT(lines[0].run_count == 2);
+        OT_EXPECT(p.total_runs == 2);
+        OT_EXPECT(runs[0].byte_start == 0);
+        OT_EXPECT(runs[0].x == 0.0f);
+        /* The single gap absorbed the whole 10px leftover. */
+        OT_EXPECT(near(runs[1].x, measure(t, "aa ") + 10.0f));
+        OT_EXPECT(runs[1].byte_end == lines[0].byte_end);
+        /* The last line is not justified. */
+        OT_EXPECT(lines[p.line_count - 1].run_count == 0);
+        /* A justified line fills the measure. */
+        OT_EXPECT(near(lines[0].width, max_w));
+
+        /* Run-count query without a buffer. */
+        optics_text_line_run none[1] = {};
+        o.runs = none;
+        o.run_capacity = 0;
+        optics_text_paragraph q = {};
+        OT_EXPECT(optics_text_paragraph_layout(t, &o, &q) == OPTICS_GFX_OK);
+        OT_EXPECT(q.run_count == 0);
+        OT_EXPECT(q.total_runs == 2);
+    }
+
     /* 11. Argument contract. */
     OT_EXPECT(optics_text_paragraph_layout(nullptr, nullptr, nullptr) ==
               OPTICS_GFX_ERROR_INVALID_ARGUMENT);

@@ -1,7 +1,7 @@
 ---
 id: ADR-0186
 title: "Paragraph layout: one line-breaking authority inside text"
-status: draft
+status: accepted
 date: 2026-11-30
 scope: [text, ui]
 superseded_by: null
@@ -10,7 +10,7 @@ negative_knowledge: true
 
 # ADR-0186: Paragraph layout — one line-breaking authority
 
-- Status: Draft (proposal; **not landed** — see §6)
+- Status: Accepted
 - Date: 2026-11-30
 - Deciders: Optics Architecture Working Group
 - Consulted: text engine (HarfBuzz/FriBidi/FreeType), ui layout, ui textedit
@@ -162,8 +162,10 @@ others, with `OPTICS_TEXT_UNICODE_VERSION` recorded in a tracked file:
 | `CM`/`ZWJ` | attach to the preceding base |
 | fallback | grapheme-cluster hard break when a single unit exceeds `max_width` |
 
-Hyphenation dictionaries, justification by glyph insertion, tab stops and
-first-line indent are explicit non-goals for this ADR.
+Hyphenation dictionaries, tab stops and first-line indent are explicit
+non-goals. Justification distributes the leftover width at the existing
+opportunities (no glyph insertion, no kerning expansion); its per-gap run
+offsets are part of the public model.
 
 ### 3. Per-line bidi, per-line boxes
 
@@ -235,9 +237,18 @@ shows the empty last line an editor must have. Verified by
 click/Down/Home/End and trailing-newline cases), `test_text_containment` and
 `test_zero_alloc`.
 
-**Stage 3 pending** (the ADR stays Draft until it lands): per-gap justification
-(the `JUSTIFY` enumerator was removed rather than silently behaving as START)
-and a generated pair-table conformance test.
+**Stage 3 landed** (2026-11-30): `OPTICS_TEXT_ALIGN_JUSTIFY` distributes the
+leftover width at the line's UAX#14 opportunities and exposes per-gap
+`optics_text_line_run` offsets (`paragraph.runs`, `line.first_run/run_count`);
+the ui label renders one text command per run (`optics_ui_label_opts.justify`),
+so a justified paragraph draws from the same model as a plain one. The last
+line of a paragraph and any truncated line stay start-aligned. Verification:
+`tests/text/unit/test_text_paragraph.c` (85 checks, including the run query
+and last-line rule) and `tests/ui/test_label_justify.c` (12 checks, one command
+per run inside the measure). The pair table is now exercised by a conformance
+test that walks all 400 ordered class pairs against an independent expression
+of the ADR's ordered rules (`test_uax14.c`, 877 checks), so a rule reorder or a
+dropped class fails as a named pair.
 
 ---
 
