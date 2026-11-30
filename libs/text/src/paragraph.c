@@ -518,28 +518,59 @@ optics_gfx_result optics_text_paragraph_layout(optics_text_ctx *t,
                 const float natural = measure_span(t, po->utf8, b0, b1, &st).width;
                 const float extra = po->max_width - natural;
                 if (gaps > 0 && extra > 0.0f) {
-                    if (!para_runs_reserve(t, run_total + (uint32_t)(line_end - cur)))
-                        return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
-                    const float per = extra / (float)gaps;
-                    int run_start = cur;
-                    float shift = 0.0f;
-                    for (int k = cur; k < line_end - 1; k++) {
-                        if (lb[k] != TXT_LB_ALLOWED)
+                    /* Run x comes from the caret mapping, not a prefix sum: only
+                     * a line whose boundaries advance left-to-right can be
+                     * stretched this way. An RTL or mixed line's logical order is
+                     * not its visual order, so it stays start-aligned rather
+                     * than being drawn in the wrong order (ADR-0186: run-level
+                     * bidi reordering is the gate for justifying it). */
+                    bool ltr = true;
+                    float prev_x = 0.0f;
+                    for (int k = cur; k <= line_end; k++) {
+                        if (k < line_end && k != cur && lb[k] != TXT_LB_ALLOWED)
                             continue;
-                        const float natural_x =
-                            measure_span(t, po->utf8, b0, bo[run_start], &st).width;
-                        t->para_run_buf[run_total++] =
-                            (optics_text_line_run){.byte_start = bo[run_start],
-                                                   .byte_end = bo[k + 1],
-                                                   .x = natural_x + shift};
-                        run_start = k + 1;
-                        shift += per;
+                        const float x = optics_text_x_for_byte(
+                            t, &(optics_text_x_for_byte_opts){.utf8 = po->utf8 + b0,
+                                                              .len = b1 - b0,
+                                                              .byte = bo[k] - b0,
+                                                              .style = &st});
+                        if (x + 0.01f < prev_x) {
+                            ltr = false;
+                            break;
+                        }
+                        prev_x = x;
                     }
-                    const float natural_x = measure_span(t, po->utf8, b0, bo[run_start], &st).width;
-                    t->para_run_buf[run_total++] = (optics_text_line_run){
-                        .byte_start = bo[run_start], .byte_end = b1, .x = natural_x + shift};
-                    line_runs = run_total - line_first_run;
-                    justified = true;
+                    if (ltr) {
+                        if (!para_runs_reserve(t, run_total + (uint32_t)(line_end - cur)))
+                            return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
+                        const float per = extra / (float)gaps;
+                        int run_start = cur;
+                        float shift = 0.0f;
+                        for (int k = cur; k < line_end - 1; k++) {
+                            if (lb[k] != TXT_LB_ALLOWED)
+                                continue;
+                            const float natural_x = optics_text_x_for_byte(
+                                t, &(optics_text_x_for_byte_opts){.utf8 = po->utf8 + b0,
+                                                                  .len = b1 - b0,
+                                                                  .byte = bo[run_start] - b0,
+                                                                  .style = &st});
+                            t->para_run_buf[run_total++] =
+                                (optics_text_line_run){.byte_start = bo[run_start],
+                                                       .byte_end = bo[k + 1],
+                                                       .x = natural_x + shift};
+                            run_start = k + 1;
+                            shift += per;
+                        }
+                        const float natural_x = optics_text_x_for_byte(
+                            t, &(optics_text_x_for_byte_opts){.utf8 = po->utf8 + b0,
+                                                              .len = b1 - b0,
+                                                              .byte = bo[run_start] - b0,
+                                                              .style = &st});
+                        t->para_run_buf[run_total++] = (optics_text_line_run){
+                            .byte_start = bo[run_start], .byte_end = b1, .x = natural_x + shift};
+                        line_runs = run_total - line_first_run;
+                        justified = true;
+                    }
                 }
             }
             const optics_text_metrics lm = measure_span(t, po->utf8, b0, b1, &st);
