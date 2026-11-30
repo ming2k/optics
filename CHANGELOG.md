@@ -65,6 +65,11 @@ silently reading a different descriptor layout.
   defect; `tests/gfx/unit/test_display_list.c`'s `layer_bounds_are_hints` case
   becomes `layer_bounds_are_bounds`, and `test_canvas_layer_bounds` is new
   (ADR-0190).
+- **`liboptics_ui`: ellipsis and line metrics come from the paragraph engine.**
+  `optics_ui__ellipsize_to_arena` no longer re-fits a run codepoint by
+  codepoint: it asks `optics_text_paragraph_layout` for one ellipsized line and
+  copies the returned byte range. `optics_ui_text_line` gains `height` and
+  `baseline`, filled from the paragraph line box (ADR-0186 stage 2a).
 - **`liboptics_gfx`: presentation timing is explicit (ADR-0187 stage 1).**
   `optics_gfx_surface_info.present_mode` reports the mode the swapchain was
   created with (`NONE`/`FIFO`/`MAILBOX`/`IMMEDIATE`), so `vsync = false` no
