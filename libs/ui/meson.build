@@ -58,6 +58,7 @@ ui_sources = files(
   'src/patterns/toast.c',
   'src/patterns/palette.c',
   'src/patterns/progress.c',
+  'src/patterns/badge.c',
   'src/inspect/inspector.c',
   'src/icon_runtime.c',
   'src/a11y/semantics.c',

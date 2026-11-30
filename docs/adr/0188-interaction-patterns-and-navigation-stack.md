@@ -62,7 +62,7 @@ not assembled, so each application re-derives the same bug-prone loop.
 ### 1. The patterns layer is ADR-0188, and its citations resolve
 
 `<optics/ui/patterns.h>` is the sanctioned home for compound interaction
-models. Its header citations become a single reference to this ADR; the eleven
+models. Its header citations become a single reference to this ADR; the twelve
 patterns it defines are:
 
 | Pattern | API | Contract |
@@ -77,9 +77,10 @@ patterns it defines are:
 | Combobox | `optics_ui_combobox` | trigger + transient popup list; Up/Down skips disabled rows, Enter commits, engine dismissal closes |
 | Toast queue | `optics_ui_toast_push`, `optics_ui_toast` | bounded host-owned queue, dt-aged, bottom-right BAND_NOTIFY stack with per-card dismissal |
 | Command palette | `optics_ui_palette` | modal substring-filtered list, query field, Up/Down/Enter/Escape, scroll-follow |
-| Progress | `optics_ui_progress` | determinate bar; ROLE_PROGRESS with the percentage as its value, never a slider |
+| Progress | `optics_ui_progress` | determinate and indeterminate bar; ROLE_PROGRESS with the percentage (or "in progress") as its value, never a slider |
+| Badge | `optics_ui_badge` | filled/outlined status pill as a styled label; ROLE_LABEL |
 
-All eleven obey the same shape (identity seed first, caller-owned in-out state
+All twelve obey the same shape (identity seed first, caller-owned in-out state
 pointers, `0` = theme default), which is what lets the Rust `patterns` module
 mirror them one-to-one.
 

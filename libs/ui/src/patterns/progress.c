@@ -9,7 +9,12 @@
 #include "../internal.h"
 #include <optics/ui/patterns.h>
 
+#include <math.h>
 #include <stdio.h>
+
+typedef struct progress_state {
+    float phase; /* 0..1 position of the indeterminate segment */
+} progress_state;
 
 OPTICS_UI_API optics_ui_response optics_ui_progress(optics_ui *ui,
                                                     const optics_ui_progress_opts *opts) {
@@ -46,7 +51,26 @@ OPTICS_UI_API optics_ui_response optics_ui_progress(optics_ui *ui,
                                     .color = ui->theme.color_surface_sunken,
                                     .corner_radii = round,
                                 });
-        if (v > 0.0f) {
+        if (opts->indeterminate) {
+            progress_state *ps = (progress_state *)optics_ui_node_state(n, sizeof *ps);
+            float phase = 0.0f;
+            if (ps) {
+                ps->phase += ui->input.dt_seconds * 0.6f;
+                if (ps->phase > 1.0f)
+                    ps->phase -= floorf(ps->phase);
+                phase = ps->phase;
+            }
+            const float seg = w * 0.30f;
+            optics_ui_skin_rect(ui, &(optics_ui_skin_rect_opts){
+                                        .node = n,
+                                        .rel = {phase * (w - seg), 0, seg, h},
+                                        .color = ui->theme.color_accent,
+                                        .corner_radii = round,
+                                    });
+            /* Keep the cadence alive while the bar is busy: this is the
+             * documented host signal (optics_ui_anim_pending). */
+            ui->anim_pending = true;
+        } else if (v > 0.0f) {
             optics_ui_skin_rect(ui, &(optics_ui_skin_rect_opts){
                                         .node = n,
                                         .rel = {0, 0, v * w, h},
@@ -58,12 +82,14 @@ OPTICS_UI_API optics_ui_response optics_ui_progress(optics_ui *ui,
 
     char percent[32];
     snprintf(percent, sizeof percent, "%d%%", (int)(v * 100.0f + 0.5f));
-    optics_ui_a11y(ui, &(optics_ui_a11y_desc){
-                           .role = OPTICS_UI_ROLE_PROGRESS,
-                           .name = opts->label ? opts->label : "Progress",
-                           .value = opts->value_text ? opts->value_text : percent,
-                           .flags = OPTICS_UI_A11Y_READONLY,
-                       });
+    optics_ui_a11y(ui,
+                   &(optics_ui_a11y_desc){
+                       .role = OPTICS_UI_ROLE_PROGRESS,
+                       .name = opts->label ? opts->label : "Progress",
+                       .value = opts->value_text ? opts->value_text
+                                                 : (opts->indeterminate ? "in progress" : percent),
+                       .flags = OPTICS_UI_A11Y_READONLY,
+                   });
 
     ui->last_response = r;
     return r;
