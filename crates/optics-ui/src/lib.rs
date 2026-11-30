@@ -118,7 +118,7 @@ pub use input::{Input, KeyEvent, MouseButton, key, mods};
 pub use optics_gfx::CornerRadii;
 pub use patterns::{SegmentedControl, SegmentedItem};
 pub use types::{
-    Align, Band, BorderEdges, ButtonVariant, CheckboxAppearance, Color, CursorHint, DndDropInfo,
+    Align, Band, BorderEdges, ButtonVariant, CheckboxAppearance, Color, CursorHint, CursorPolicy, DndDropInfo,
     FontFamily, Icon, Insets, LabelOpts, LayoutOpts, PlaceMode, PlaceOpts, Rect, Response,
     SelectableOpts, Shadow, SkinFn, SliderOpts, Style, StyleResolved, TextEditOpts, TextLine,
     TextMetrics, TextOverflow, Theme, WidgetContent, WidgetKind, WidgetRecord, WidgetState,
@@ -1424,7 +1424,7 @@ impl<'frame> Frame<'frame> {
             } else {
                 0.0
             },
-            pointer_cursor: opts.pointer_cursor,
+            cursor: opts.cursor.raw(),
             overflow: opts.overflow.raw(),
             ..Default::default()
         };
@@ -1619,6 +1619,7 @@ impl<'frame> Frame<'frame> {
             readonly: opts.readonly,
             accept_tab: opts.accept_tab,
             submit_on_enter: opts.submit_on_enter,
+            rest_at_end: opts.rest_at_end,
         };
         Response::from_raw(unsafe { sys::optics_ui_textedit(self.ui, &raw) })
     }

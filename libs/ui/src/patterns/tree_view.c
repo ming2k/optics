@@ -1,4 +1,4 @@
-/* tree_view.c — hierarchical outliner tree view pattern (ADR-Pattern-006). */
+/* tree_view.c — hierarchical outliner tree view pattern (ADR-0188). */
 
 #include "../internal.h"
 #include <optics/ui/patterns.h>

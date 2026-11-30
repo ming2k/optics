@@ -261,6 +261,18 @@ static void draw_save_layer_opacity_group(optics_gfx_canvas *canvas, void *user)
     optics_gfx_canvas_restore(canvas);
 }
 
+/* ADR-0190: `bounds` is the layer area. The fill reaches 8..32 but only
+ * 8..16 may be composited; everything outside is untouched (black clear). */
+static void draw_layer_bounds(optics_gfx_canvas *canvas, void *user) {
+    (void)user;
+    optics_gfx_rect bounds = {0, 0, 16, 16};
+    optics_gfx_canvas_save_layer(
+        canvas, &(optics_gfx_canvas_save_layer_opts){.bounds = &bounds, .opacity = 0.5f});
+    optics_gfx_color red = optics_gfx_color_rgba_premul(255, 0, 0, 255);
+    optics_gfx_canvas_fill_rect_color(canvas, (optics_gfx_rect){8.0f, 8.0f, 24.0f, 24.0f}, red);
+    optics_gfx_canvas_restore(canvas);
+}
+
 static void draw_opaque_image(optics_gfx_canvas *canvas, void *user) {
     optics_gfx_canvas_draw_image_opaque(canvas, user, (optics_gfx_rect){0, 0, (float)W, (float)H});
 }
@@ -997,6 +1009,16 @@ int main(void) {
     OT_EXPECT(abs((int)px_single[0] - (int)px_overlap[0]) <= 2);
     OT_EXPECT(px_single[3] == 255);
     OT_EXPECT(px_overlap[3] == 255);
+
+    /* ADR-0190: layer bounds are authoritative on the GPU path too. */
+    OT_EXPECT(render_frame(s, canvas, draw_layer_bounds, nullptr) == OPTICS_GFX_OK);
+    memset(px, 0, BYTES);
+    OT_EXPECT(optics_gfx_surface_read_pixels(s, px, BYTES) == OPTICS_GFX_OK);
+    const uint8_t *px_inside = px_at(px, 12, 12);
+    const uint8_t *px_outside = px_at(px, 24, 24);
+    OT_EXPECT(abs((int)px_inside[0] - 188) <= 4);
+    OT_EXPECT(px_inside[3] == 255);
+    OT_EXPECT(px_outside[0] < 8 && px_outside[1] < 8 && px_outside[2] < 8);
 
     /* ADR-0090: snapshot and content update serialize on the image version
      * lock; a concurrent snapshot must never observe a half-swapped handle. */

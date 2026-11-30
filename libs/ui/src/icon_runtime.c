@@ -44,6 +44,16 @@ static const optics_ui_icon_cmd k_chevron_right_cmds[] = {
     {.kind = OPTICS_UI_ICON_CMD_LINE, .params = {9.0f, 6.0f}},
 };
 
+/* Check mark: one continuous polyline, deliberately inset from the 24x24 box
+ * edges so a stroked render at any size keeps its caps inside the icon box.
+ * The long stroke is at ~40 degrees, which stays legible down to 12 device
+ * pixels — the size a checkbox draws it at. */
+static const optics_ui_icon_cmd k_check_cmds[] = {
+    {.kind = OPTICS_UI_ICON_CMD_MOVE, .params = {4.5f, 12.5f}},
+    {.kind = OPTICS_UI_ICON_CMD_LINE, .params = {9.5f, 17.5f}},
+    {.kind = OPTICS_UI_ICON_CMD_LINE, .params = {19.5f, 6.5f}},
+};
+
 static const optics_ui_icon_desc k_builtin_icons[OPTICS_UI_ICON_BUILTIN_COUNT] = {
     [OPTICS_UI_ICON_NONE] = {},
     [OPTICS_UI_ICON_CHEVRON_UP] =
@@ -67,6 +77,12 @@ static const optics_ui_icon_desc k_builtin_icons[OPTICS_UI_ICON_BUILTIN_COUNT] =
     [OPTICS_UI_ICON_CHEVRON_RIGHT] =
         {
             .cmds = k_chevron_right_cmds,
+            .count = 3u,
+            .paint = OPTICS_UI_ICON_PAINT_STROKE,
+        },
+    [OPTICS_UI_ICON_CHECK] =
+        {
+            .cmds = k_check_cmds,
             .count = 3u,
             .paint = OPTICS_UI_ICON_PAINT_STROKE,
         },

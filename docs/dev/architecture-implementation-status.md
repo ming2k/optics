@@ -12,6 +12,40 @@
 > Rows below that describe them (materials, scene vector draws, SVG) are
 > history only; that code and its tests no longer exist.
 
+## Capability closure program (2026-11-30)
+
+ADR-0186 through ADR-0192 record the industrial-grade target for the twelve
+capabilities the stack claims. This section is the status ledger for that
+program; it is updated in the same commit as the code it describes.
+
+**Landed (reachable from a non-test caller, test named):**
+
+| Capability | What exists now | Test |
+|---|---|---|
+| Navigation | `optics_ui_nav_begin/end/push/replace/back/forward` with focus save/restore, bounded history, edge-triggered change (ADR-0188) | `tests/ui/test_nav.c` |
+| Introspection | `optics_ui_get_stats`, `optics_ui_node_at`, `_child_count`, `_band`, `_paint_rect`, `_semantics` (ADR-0189) | `tests/ui/test_inspector.c` |
+| DevInspector | `<optics/ui/inspector.h>`, `optics_ui_inspector`, five panels, F12 + element picker; `optics_app_opts.inspector` binds it (ADR-0189) | `tests/ui/test_inspector.c`; static panels join `tests/ui/test_zero_alloc.c` |
+| Layer bounds | `save_layer` bounds are authoritative in both backends; CPU layer storage pooled, area-bounded blend (ADR-0190) | `tests/gfx/unit/test_canvas_layer_bounds.c`, `test_display_list.c` |
+| Capability truth | `OPTICS_WINDOW_CAP_A11Y` is the linked bridge's answer, not a table literal (ADR-0191) | `tests/window/test_capability.c` |
+
+**Specified, not landed (no header symbol exists yet; a status claim requires
+its gate):**
+
+- **Paragraph layout** (ADR-0186, Draft): UAX#14 line breaking, per-line bidi,
+  alignment, `max_lines`/ellipsis, line-aware caret mapping. The ui label and
+  textedit still carry the ASCII-space wrapper until the whole ADR lands.
+- **Presentation timing** (ADR-0187): `optics_gfx_frame_present_ex`,
+  `optics_gfx_surface_wait_present`, `optics_gfx_surface_present_timing`,
+  `OPTICS_GFX_DEVICE_FEATURE_PRESENT_TIMING`, and real pulse capture on
+  Win32/Cocoa. Wayland keeps `wp_presentation` refresh discovery; the
+  presented timestamps are still discarded.
+- **Native transient surfaces** (ADR-0190 §4): no `wl_subsurface`, no layered
+  window, no child `NSWindow`. Every overlay stays an in-surface layer.
+- **UIA / NSAccessibility** (ADR-0191 §4): both backends still link
+  `a11y_stub.c`; announcements have no platform transport yet.
+
+---
+
 ## 2D rasterizer: what is live (2026-11-16)
 
 This section is current and supersedes the per-ADR rows below wherever they

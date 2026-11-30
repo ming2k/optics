@@ -427,11 +427,21 @@ typedef struct optics_ui_theme {
     optics_gfx_color color_disabled;
     optics_gfx_color color_error;
 
-    /* Semantic surface tokens (ADR-0105) */
+    /* Semantic surface tokens (ADR-0105). A borderless theme (border_width
+     * == 0) draws control boundaries with these steps instead of strokes, so
+     * `color_surface_sunken` must read clearly darker than `color_surface`
+     * and `color_bg` — text fields, segmented tracks, sliders and unchecked
+     * boxes are filled with it, and a well the colour of its container is an
+     * invisible control. */
     optics_gfx_color color_surface;          /* card / container resting surface */
     optics_gfx_color color_surface_sunken;   /* input field / segmented track sunken surface */
     optics_gfx_color color_surface_elevated; /* popup / tooltip / menu elevated surface */
 
+    /* Spacing tokens, with distinct jobs: `padding` is the inset of a
+     * CONTAINER (a card or a panel holds its content off its own edge by
+     * this much), `gap` is the space between a surface and what it holds —
+     * which is what a control row insets by (optics_ui_selectable), so list
+     * rows stay rows and do not inflate to the height of a card's inset. */
     float padding;
     float gap;
     float corner_radius;
@@ -452,14 +462,13 @@ typedef struct optics_ui_theme {
     float font_weight_bold;
 
     /* Scrollbar styling for scroll areas. The thumb is drawn flush against
-     * the right edge of a scroll container; `scrollbar_width` is also
-     * reserved on the content's cross axis so nothing paints underneath
-     * the thumb. `scrollbar_radius` is the pill corner roundness (use
-     * width*0.5 for a fully rounded pill). `scrollbar_min_thumb_h` keeps
-     * very long lists grabbable. The three thumb colours are the rest /
-     * hover / drag states; `color_scrollbar_track` fills the full viewport
-     * height — set its alpha to 0 to hide the track entirely. Defaults are
-     * applied via theme normalisation. */
+     * the right edge of a scroll container; `scrollbar_width` plus a small
+     * gutter is also reserved on the content's cross axis so nothing paints
+     * underneath the thumb and the bar never touches the content. `scrollbar_radius` is the pill
+     * corner roundness (use width*0.5 for a fully rounded pill). `scrollbar_min_thumb_h` keeps very
+     * long lists grabbable. The three thumb colours are the rest / hover / drag states;
+     * `color_scrollbar_track` fills the full viewport height — set its alpha to 0 to hide the track
+     * entirely. Defaults are applied via theme normalisation. */
     float scrollbar_width;
     float scrollbar_radius;
     float scrollbar_min_thumb_h;
@@ -731,11 +740,17 @@ typedef struct optics_ui_widget_content {
     optics_ui_checkbox_appearance appearance;
     optics_ui_button_variant variant;
 
-    /* TEXTEDIT: text-edit payload */
+    /* TEXTEDIT: text-edit payload. All geometry is node-local and already
+     * offset by the field's viewport scroll (ADR-0185), so text, selection,
+     * preedit marks and caret may lie outside the box. `edit_inset` is the
+     * symmetric (horizontal, vertical) inset of the scroll viewport from the
+     * solved box; a skin clips that content to it (the CLIP_PUSH convention
+     * `rel = {edit_inset.x, edit_inset.y, 0, 0}`). */
     bool multiline;
     const char *edit_text;
     float edit_text_x;
     float edit_text_y;
+    optics_gfx_point edit_inset;
     bool show_placeholder;
     const optics_gfx_rect *sel_rects;
     int sel_rect_count;
@@ -1184,7 +1199,9 @@ typedef struct optics_ui_box {
 /* ================================================================== */
 
 typedef struct optics_ui_layout_opts {
-    optics_ui_box box;        /* sole source of geometry, constraints, identity, style */
+    optics_ui_box box;        /* sole source of geometry, constraints, identity, style; the
+                                 style atoms BG / BORDER / BORDER_WIDTH / CORNER_RADIUS paint
+                                 this container when the direct fields below are unset */
     float gap;                /* between children, main axis                  */
     optics_ui_insets padding; /* inside the container, per-edge logical px */
     optics_ui_align align;    /* main-axis distribution                       */
@@ -1393,14 +1410,36 @@ OPTICS_UI_API optics_ui_response optics_ui_checkbox(optics_ui *ui,
                                                     const optics_ui_checkbox_opts *opts);
 
 /* 7. Selectable — selectable row item */
+
+/* What a selectable row asks the platform cursor to be while the pointer is
+ * over it.
+ *
+ * The interaction seam already requests the hand for EVERY interactive widget
+ * under the pointer (buttons, tabs, pressable rows, menus): "clickable" and
+ * "hand" are the same statement in this library. A row used to cancel that
+ * hint back to the arrow, which made a navigation rail — a column of clickable
+ * rows — the one place in an application where nothing reacted to the pointer.
+ * The policy keeps that choice available, but as an explicit one:
+ *
+ *   AUTO    (default) follow the seam: hand while hovered.
+ *   ARROW   keep the desktop arrow: a row that selects data (a file list, a
+ *           table row) rather than navigating somewhere.
+ *   POINTER force the hand, e.g. for a row whose host would otherwise leave the
+ *           cursor alone.
+ */
+typedef enum optics_ui_cursor_policy : uint32_t {
+    OPTICS_UI_CURSOR_POLICY_AUTO = 0,
+    OPTICS_UI_CURSOR_POLICY_ARROW = 1,
+    OPTICS_UI_CURSOR_POLICY_POINTER = 2,
+} optics_ui_cursor_policy;
+
 typedef struct optics_ui_selectable_opts {
     optics_ui_box box;
     const char *label;
     bool selected;
     optics_ui_icon_id icon;
-    float icon_size; /* 0 = fall back to style / theme icon_size */
-    bool
-        pointer_cursor; /* true = show web hand pointer, false (default) = standard desktop arrow */
+    float icon_size;                  /* 0 = fall back to style / theme icon_size */
+    optics_ui_cursor_policy cursor;   /* hover cursor; 0 = AUTO (hand) */
     optics_ui_text_overflow overflow; /* single-line overflow policy (CLIP / ELLIPSIS) */
 } optics_ui_selectable_opts;
 
@@ -1434,6 +1473,7 @@ typedef struct optics_ui_textedit_opts {
     bool readonly;
     bool accept_tab;      /* intercept Tab: sets r.tabbed, consumes Tab key */
     bool submit_on_enter; /* single-line: Return sets r.submitted, consumes Return key */
+    bool rest_at_end;     /* single-line, unfocused: an overflowing value shows its tail */
 } optics_ui_textedit_opts;
 
 typedef struct optics_ui_textedit_set_caret_opts {
@@ -1738,6 +1778,53 @@ OPTICS_UI_API optics_ui_node *optics_ui_node_next_sibling(const optics_ui_node *
  * state type: after first allocation, requesting a different byte size returns
  * NULL rather than moving the allocation and invalidating prior borrows. */
 OPTICS_UI_API void *optics_ui_node_state(optics_ui_node *n, size_t bytes);
+
+/* ================================================================== */
+/*  Introspection (ADR-0189)                                          */
+/*                                                                    */
+/*  Read-only queries for diagnostics, automation and the runtime      */
+/*  inspector. None of them mutate the frame. Node handles are the     */
+/*  same one-frame borrows as above.                                   */
+/* ================================================================== */
+
+typedef struct optics_ui_stats {
+    uint32_t struct_size;   /* set by the callee to sizeof(optics_ui_stats) */
+    uint32_t live_nodes;    /* occupied store entries */
+    uint32_t node_capacity; /* store table capacity (power of two) */
+    uint32_t damage_rects;  /* named regions the last build reported; 0 mid-build */
+    size_t arena_used;      /* per-frame arena high-water this frame */
+    size_t arena_capacity;
+    uint32_t style_depth;          /* optics_ui_push_style depth */
+    uint32_t open_overlays;        /* transient overlays currently open */
+    bool overflowed;               /* arena/scratch overflow this frame */
+    bool duplicate_ids;            /* an id collision was reported this frame */
+    uint64_t generation;           /* built-frame generation */
+    uint64_t presented_generation; /* generation of the activated snapshot */
+} optics_ui_stats;
+
+/* Fill `out`. Returns false on null `ui`/`out`. Zero-init `out`; the callee
+ * writes every field it knows, so an older header's trailing fields are
+ * simply not written by a newer library. */
+OPTICS_UI_NODISCARD OPTICS_UI_API bool optics_ui_get_stats(const optics_ui *ui,
+                                                           optics_ui_stats *out);
+
+/* Topmost node under a point, in presented paint order: band, then band
+ * order, then tree order, with the same clipping the engine hit-tests. `p` is
+ * in logical UI pixels (the optics_ui_input.cursor space). Queries the last
+ * activated snapshot, so it is meaningful any time after the first present and
+ * returns nullptr before it. */
+OPTICS_UI_API optics_ui_node *optics_ui_node_at(optics_ui *ui, optics_gfx_point p);
+
+/* Number of direct children this frame. */
+OPTICS_UI_API uint32_t optics_ui_node_child_count(const optics_ui_node *n);
+/* The band the node is composited into (ADR-0060). FLOW nodes report BASE. */
+OPTICS_UI_API optics_ui_band optics_ui_node_band(const optics_ui_node *n);
+/* Union of what the node itself painted this frame, in UI logical pixels.
+ * Empty when the node emitted nothing. Does not include descendants. */
+OPTICS_UI_API optics_gfx_rect optics_ui_node_paint_rect(const optics_ui_node *n);
+/* Copy the node's semantic record. Returns false when it declares none
+ * (OPTICS_UI_ROLE_NONE). The strings are borrowed until the next begin. */
+OPTICS_UI_API bool optics_ui_node_semantics(const optics_ui_node *n, optics_ui_semantics *out);
 
 #ifdef __cplusplus
 }

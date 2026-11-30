@@ -89,6 +89,7 @@ optics_ui_tab_action optics_ui_tab_strip(optics_ui *ui, const optics_ui_tab_stri
             .label = tab->title,
             .selected = is_active,
             .icon = tab->icon,
+            .overflow = OPTICS_UI_TEXT_OVERFLOW_ELLIPSIS,
         };
 
         optics_ui_response resp = optics_ui_selectable(ui, &sel);
@@ -96,6 +97,23 @@ optics_ui_tab_action optics_ui_tab_strip(optics_ui *ui, const optics_ui_tab_stri
         /* Close button geometry relative to tab rect (progressive disclosure) */
         float close_size = 16.0f;
         float pad_right = 6.0f;
+
+        /* A closable tab reserves the close slot whether or not the button is
+         * showing, so the title neither runs under it nor re-truncates on
+         * hover: the slot widens the intrinsic size (min/max still clamp) and
+         * narrows the space the title is ellipsized into (ADR-0185). */
+        if (tab->closable) {
+            optics_ui_node *tn = optics_ui__store_touch(ui, resp.id);
+            if (tn) {
+                const float slot = close_size + pad_right;
+                if (!(tn->fixed_w > 0))
+                    tn->measured.x += slot;
+                for (uint32_t k = 0; k < tn->cmd_count; k++) {
+                    if (tn->cmds[k].kind == OPTICS_UI_DRAW_TEXT)
+                        tn->cmds[k].text_fit_inset += slot;
+                }
+            }
+        }
         optics_gfx_rect r = resp.rect;
         optics_gfx_rect close_rect = {
             .x = r.x + r.w - close_size - pad_right,

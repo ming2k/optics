@@ -42,4 +42,4 @@ Do not guess repository rules or rely on stale assumptions. Consult authoritativ
   - Engineering Workflow & Gates: `docs/dev/standards/workflow.md`
   - Blameless Incident Postmortems: `docs/dev/standards/postmortems.md`
 - Testing Strategy & Execution: `docs/dev/testing.md`
-- Build and Run Guide: `docs/dev/build-and-run.md`
+- Local Development & Run Loop: `docs/dev/local-dev.md`

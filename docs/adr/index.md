@@ -164,8 +164,8 @@ them; the current names are:
 | 0119 | [Coverage-seam migration — staged plan, acceptance harness first](0119-coverage-seam-migration-staged-plan.md) | Accepted as a plan (no implementation claimed) |
 | 0120 | [GPU analytic coverage — tile-compute plan for a modern 2D rasterizer](0120-gpu-analytic-coverage-tile-compute-plan.md) | Accepted as a plan (no implementation claimed) |
 | 0121 | [Algorithm vault and unified analytic vector infrastructure](0121-algorithm-vault-and-unified-analytic-vector-infrastructure.md) | Accepted |
-| 0122 | [Compositor-driven presentation pacing and hardware-locked display synchronization](0122-compositor-driven-presentation-pacing.md) | Accepted (landed across Wayland, Win32, Cocoa — supersedes client-timer pacing in [0056](0056-win32-cocoa-backends-and-moltenvk.md)) |
-| 0123 | [Multi-layer compositing, hardware subsurfaces, and incremental damage presentation](0123-layered-compositing-subsurfaces-and-damage-tracking.md) | Accepted (landed across Wayland, Win32, Cocoa — supersedes full-tree repaint in [0030](0030-lens-damage-tracking.md)) |
+| 0122 | [Compositor-driven presentation pacing and hardware-locked display synchronization](0122-compositor-driven-presentation-pacing.md) | Superseded by [ADR-0187](0187-presentation-timing-pulse-contract.md) (the Win32/Cocoa display-link and projected-present claims were never implemented) |
+| 0123 | [Multi-layer compositing, hardware subsurfaces, and incremental damage presentation](0123-layered-compositing-subsurfaces-and-damage-tracking.md) | Superseded by [ADR-0190](0190-layer-composition-bounded-layers-and-transient-surfaces.md) (incremental damage landed; the subsurface claim did not) |
 | 0124 | [Decoupled dual-thread UI and presentation engine](0124-dual-thread-ui-and-presentation-pipeline.md) | Accepted (landed across Wayland, Win32, Cocoa) |
 | 0125 | [DocGov Decoupling, Standards Consolidation, and Documentation Modernization](0125-docgov-decoupling-standards-consolidation-and-documentation-modernization.md) | Accepted |
 | 0126 | [Developer Tooling Domain Modularization and Unified Optics CLI](0126-developer-tooling-domain-modularization-and-unified-optics-cli.md) | Accepted |
@@ -188,7 +188,7 @@ them; the current names are:
 | 0143 | [Regional frame damage as a rect list, and paint-bounds localization](0143-regional-damage-rect-lists-and-paint-bounds-localization.md) | Accepted |
 | 0144 | [Never partial-paint a swapchain — damage-rect passes and departed subtrees](0144-partial-paint-requires-complete-image.md) | Accepted (swapchain clause superseded by [0149](0149-damage-scoped-windowed-frames.md)) |
 | 0145 | [Wayland listener slots are a pinned, mechanically verified contract](0145-wayland-listener-slot-contract.md) | Accepted |
-| 0146 | [Composed layers advance in lockstep — synchronized subsurfaces, single present point](0146-composed-layers-advance-in-lockstep.md) | Accepted |
+| 0146 | [Composed layers advance in lockstep — synchronized subsurfaces, single present point](0146-composed-layers-advance-in-lockstep.md) | Superseded by [ADR-0190](0190-layer-composition-bounded-layers-and-transient-surfaces.md) |
 | 0147 | [Deferred effect passes — register, require, flush, prune](0147-deferred-effect-passes.md) | Accepted |
 | 0148 | [A distance field owns its derivative — analytic normals, pow-free fields, one evaluation](0148-sdf-derivative-co-location-analytic-normals.md) | Accepted |
 | 0149 | [Damage-scoped frames on a windowed surface — content image and write-epoch history](0149-damage-scoped-windowed-frames.md) | Accepted |
@@ -227,3 +227,11 @@ them; the current names are:
 | 0182 | [Publish the bindless descriptor contract and the custom-effect seam](0182-published-bindless-contract-and-custom-effect-seam.md) | Accepted |
 | 0183 | [Retired capability claims — superseded ADRs, a purity gate with teeth, and no stale example inventory](0183-retired-capability-claims.md) | Accepted |
 | 0184 | [Presenter-side surface continuity and theme-background damage integrity](0184-presenter-surface-continuity-and-background-damage.md) | Accepted |
+| 0185 | [Text containment: runs never paint outside their box, and text edits scroll inside a clipped viewport](0185-text-containment-and-text-edit-viewport.md) | Accepted |
+| 0186 | [Paragraph layout: one line-breaking authority inside text](0186-paragraph-layout-single-line-breaking-authority.md) | Draft (not landed) |
+| 0187 | [Presentation timing: one pulse contract, real sources, and an honest degradation](0187-presentation-timing-pulse-contract.md) | Accepted (supersedes [0122](0122-compositor-driven-presentation-pacing.md)) |
+| 0188 | [The interaction-patterns layer and a navigation stack with focus restoration](0188-interaction-patterns-and-navigation-stack.md) | Accepted |
+| 0189 | [A public introspection contract and a runtime developer inspector](0189-introspection-contract-and-runtime-inspector.md) | Accepted |
+| 0190 | [Layer composition — one surface, bounded layers, transient surfaces](0190-layer-composition-bounded-layers-and-transient-surfaces.md) | Accepted (supersedes [0123](0123-layered-compositing-subsurfaces-and-damage-tracking.md), [0146](0146-composed-layers-advance-in-lockstep.md)) |
+| 0191 | [Capability answers are compile-time truth; a11y reaches platform parity](0191-capability-truth-and-accessibility-parity.md) | Accepted |
+| 0192 | [One widget paradigm: declarative belongs to the bindings, not the C core](0192-one-widget-paradigm-declarative-boundary.md) | Accepted |

@@ -706,6 +706,12 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_node_first_child` |  |
 | `optics_ui_node_next_sibling` |  |
 | `optics_ui_node_state` | Borrow (allocating + zeroing on first touch) persistent per-node state. |
+| `optics_ui_get_stats` | Fill `out`. |
+| `optics_ui_node_at` | Topmost node under a point, in presented paint order: band, then band order, then tree order, with the same clipping the engine hit-tests. |
+| `optics_ui_node_child_count` | Number of direct children this frame. |
+| `optics_ui_node_band` | The band the node is composited into (ADR-0060). |
+| `optics_ui_node_paint_rect` | Union of what the node itself painted this frame, in UI logical pixels. |
+| `optics_ui_node_semantics` | Copy the node's semantic record. |
 
 ### `<optics/ui/icon.h>`
 
@@ -714,6 +720,12 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_icon_register` | Register a vector icon on `ui`. |
 | `optics_ui_icon_unregister` | Unregister a runtime icon previously returned by `optics_ui_icon_register`, reclaiming its storage and invalidating cached coverage masks. |
 | `optics_ui_icon_info` | Resolve an icon id (built-in or registered on `ui`) to its descriptor, or nullptr if unknown. |
+
+### `<optics/ui/inspector.h>`
+
+| Symbol | Description |
+|--------|-------------|
+| `optics_ui_inspector` | Build the inspector for this frame. |
 
 ### `<optics/ui/motion.h>`
 
@@ -750,6 +762,12 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_tree_view` |  |
 | `optics_ui_popup_menu` | Render an anchored popup menu in OPTICS_UI_BAND_POPUP with auto-flip and transient dismissal. |
 | `optics_ui_menubar` | Render a horizontal menu bar. |
+| `optics_ui_nav_begin` | Open the navigation scope for this frame (a column container holding the current route's page). |
+| `optics_ui_nav_end` |  |
+| `optics_ui_nav_push` | Navigation commands. |
+| `optics_ui_nav_replace` |  |
+| `optics_ui_nav_back` |  |
+| `optics_ui_nav_forward` |  |
 
 ## app — application shell
 

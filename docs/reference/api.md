@@ -239,6 +239,18 @@ replacing external graph planning with a single dependency-driven execution path
   insets. A run a flex parent shrinks is truncated in the same frame and
   restored in the same frame when its box grows back. It applies to single-line
   text; a wrapping label wraps instead.
+- **Text containment** (ADR-0185): a measured text run never paints past the
+  extent damage reports for it. Under `OPTICS_UI_TEXT_OVERFLOW_CLIP` an
+  over-long run is cut at its box's edge; a run that fits takes no clip.
+- **Text-edit viewport** (ADR-0185): `optics_ui_textedit` scrolls its content
+  so the caret stays inside the solved box inset by the text padding, and its
+  default skin clips the scrolled content to that viewport. An unfocused field
+  rests at its origin. Skin payload geometry (`edit_text_x`, `lines`,
+  `sel_rects`, `caret`, preedit marks) is already scroll-offset and may lie
+  outside the box; `optics_ui_widget_content.edit_inset` is the viewport's
+  symmetric inset (`CLIP_PUSH rel = {edit_inset.x, edit_inset.y, 0, 0}`).
+- **Tab titles** (ADR-0185): `optics_ui_tab_strip` ellipsizes titles and, for
+  closable tabs, always reserves the close button's slot.
 - **Viewports** (ADR-0181): `optics_ui_viewport` draws a display list
   translated to the viewport origin and clipped to the viewport rect, which is
   also its damage extent. A non-zero `revision` identifies the content (equal

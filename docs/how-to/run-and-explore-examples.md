@@ -5,6 +5,9 @@ Optics organizes its in-tree examples into two curated tiers ([ADR-0171](../adr/
 - **`examples/getting_started/`** — minimal, single-concept starters for learning each architectural path.
 - **`examples/showcase/`** — the flagship desktop UI application sharing a unified design system (`examples/showcase/common/design.h`).
 
+For build configuration, the startup handshake, and failure diagnosis, see
+[Build and Run from Source](build-and-run.md).
+
 ---
 
 ## 1. Build Configuration

@@ -165,6 +165,8 @@ pub enum Icon {
     ChevronDown,
     ChevronLeft,
     ChevronRight,
+    /// Stroked check mark: the boolean-control glyph (measured checkboxes).
+    Check,
 }
 
 impl Icon {
@@ -176,6 +178,7 @@ impl Icon {
             Icon::ChevronDown => ids::OPTICS_UI_ICON_CHEVRON_DOWN,
             Icon::ChevronLeft => ids::OPTICS_UI_ICON_CHEVRON_LEFT,
             Icon::ChevronRight => ids::OPTICS_UI_ICON_CHEVRON_RIGHT,
+            Icon::Check => ids::OPTICS_UI_ICON_CHECK,
         }
     }
 }
@@ -1092,12 +1095,38 @@ pub struct LabelOpts {
     pub overflow: TextOverflow,
 }
 
+/// Hover cursor a selectable row asks for.
+///
+/// [`CursorPolicy::Auto`] follows the interaction seam: any interactive widget
+/// under the pointer asks for the hand, so a row is a clickable row. Use
+/// [`CursorPolicy::Arrow`] for rows that select data (a file list, a table row)
+/// rather than navigate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CursorPolicy {
+    #[default]
+    Auto,
+    Arrow,
+    Pointer,
+}
+
+impl CursorPolicy {
+    pub fn raw(self) -> sys::optics_ui_cursor_policy {
+        #[allow(clippy::wildcard_imports)]
+        use sys::optics_ui_cursor_policy as raw;
+        match self {
+            CursorPolicy::Auto => raw::OPTICS_UI_CURSOR_POLICY_AUTO,
+            CursorPolicy::Arrow => raw::OPTICS_UI_CURSOR_POLICY_ARROW,
+            CursorPolicy::Pointer => raw::OPTICS_UI_CURSOR_POLICY_POINTER,
+        }
+    }
+}
+
 /// Orthogonal options for [`crate::Frame::selectable_with`].
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SelectableOpts {
     pub icon: Option<sys::optics_ui_icon_id>,
     pub icon_size: f32,
-    pub pointer_cursor: bool,
+    pub cursor: CursorPolicy,
     pub overflow: TextOverflow,
 }
 
@@ -1129,4 +1158,7 @@ pub struct TextEditOpts<'a> {
     pub accept_tab: bool,
     /// Single-line: Return sets `Response::submitted` and consumes Return.
     pub submit_on_enter: bool,
+    /// Single-line, unfocused: a value wider than the field shows its end
+    /// (e.g. a path's leaf) instead of its start.
+    pub rest_at_end: bool,
 }

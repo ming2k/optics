@@ -63,9 +63,14 @@ struct optics_gfx_canvas_backend {
     void (*set_scissor)(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c,
                         optics_gfx_recti clip);
 
-    /* Save/restore isolated compositing layer (ADR-0091). */
+    /* Save/restore isolated compositing layer (ADR-0091, ADR-0190).
+     * `bounds` is the layer area in PHYSICAL PIXELS — the front end has
+     * already applied the canvas transform and intersected nothing. The
+     * backend intersects it with the active clip and damage scope, and neither
+     * draws into nor composites outside it. nullptr means "the active clip"
+     * (the pre-0190 whole-destination meaning). */
     optics_gfx_result (*save_layer)(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c,
-                                    const optics_gfx_rect *bounds, float opacity);
+                                    const optics_gfx_recti *bounds, float opacity);
     void (*restore_layer)(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c);
 
     /* Ensure the program for `id` at the canvas's colour format is ready and

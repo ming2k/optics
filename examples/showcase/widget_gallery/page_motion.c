@@ -89,7 +89,7 @@ void wg_page_motion(optics_ui *ui, const ds_palette *p, wg_app *app) {
     optics_ui_label(ui,
                     &(optics_ui_label_opts){
                         .text = readout,
-                        .size = 13.0f,
+                        .size = (float)DS_TYPE_BODY,
                         .box = {.style = {.fields = OPTICS_UI_STYLE_FG, .fg = p->text_secondary}},
                     });
 

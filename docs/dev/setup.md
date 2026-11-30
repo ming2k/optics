@@ -109,8 +109,9 @@ Run representative binaries from their module directories:
 The interactive examples need a Wayland session; the headless starter needs no
 display. Most `gfx` integration tests can use either a physical Vulkan device or
 Lavapipe. For a complete catalog of visual effect demos and UI examples,
-see [Interactive examples showcase](../how-to/run-and-explore-examples.md); for
-per-binary run instructions see [Build and Run](build-and-run.md).
+see [Run and Explore the Examples](../how-to/run-and-explore-examples.md); for
+per-binary run instructions see [Build and Run from Source](../how-to/build-and-run.md),
+and for the daily edit/debug loop see [Local Development](local-dev.md).
 
 ## Build Directory Conventions & Hygiene
 

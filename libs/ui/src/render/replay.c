@@ -528,6 +528,19 @@ optics_gfx_result optics_ui__compile_commands(optics_ui *ui, optics_gfx_encoder 
                      * either of them re-shaping. */
                     const optics_gfx_rect run = optics_ui__text_bounds(
                         r, c->text_advance, c->rel.w < 0.0f, c->rel.h < 0.0f);
+                    /* A run never paints past the horizontal extent the damage
+                     * walk reports for it (ADR-0185): an advance wider than that
+                     * extent is cut at its edge. A run that fits takes no clip. */
+                    const bool cut = c->text_advance > run.w + 0.5f;
+                    if (cut) {
+                        const optics_gfx_rect keep =
+                            rect_intersect(command_clip, (optics_gfx_rect){run.x, command_clip.y,
+                                                                           run.w, command_clip.h});
+                        if (keep.w <= 0.0f || keep.h <= 0.0f)
+                            break;
+                        optics_gfx_encoder_save(enc);
+                        optics_gfx_encoder_clip_rect(enc, keep);
+                    }
                     optics_gfx_result result = optics_text_record(
                         ui->text, &(optics_text_record_opts){.encoder = enc,
                                                              .x = run.x,
@@ -537,6 +550,8 @@ optics_gfx_result optics_ui__compile_commands(optics_ui *ui, optics_gfx_encoder 
                                                              .style = style,
                                                              .outline_color = c->outline_color,
                                                              .outline_width = c->outline_width});
+                    if (cut)
+                        optics_gfx_encoder_restore(enc);
                     if (result != OPTICS_GFX_OK)
                         return result;
                 }
@@ -1088,4 +1103,37 @@ void optics_ui_snapshot_accessibility_walk(const optics_ui_scene_snapshot *snaps
         if (entry->semantics.role != OPTICS_UI_ROLE_NONE)
             visit(&entry->semantics, entry->bounds, entry->id, entry->semantic_parent, user);
     }
+}
+
+optics_ui_node *optics_ui_node_at(optics_ui *ui, optics_gfx_point p) {
+    if (!ui || !ui->presented_snapshot)
+        return nullptr;
+    const optics_ui_scene_snapshot *s = ui->presented_snapshot;
+
+    /* The snapshot is captured in tree pre-order, and an ABS node carries its
+     * own band and bucket order. Paint order is therefore (band rank, band
+     * order, capture index): within one bucket, a later capture is a child or
+     * a later sibling, i.e. painted after. */
+    size_t best = SIZE_MAX;
+    unsigned best_band = 0;
+    uint32_t best_order = 0;
+    for (size_t i = 0; i < s->node_count; ++i) {
+        const snapshot_node *e = &s->nodes[i];
+        if (e->hit_transparent)
+            continue;
+        if (!optics_ui__point_in(p, e->bounds) || !optics_ui__point_in(p, e->clip))
+            continue;
+        const unsigned rank = band_rank(e->band);
+        const bool better = best == SIZE_MAX || rank > best_band ||
+                            (rank == best_band && (e->band_order > best_order ||
+                                                   (e->band_order == best_order && i > best)));
+        if (better) {
+            best = i;
+            best_band = rank;
+            best_order = e->band_order;
+        }
+    }
+    if (best == SIZE_MAX)
+        return nullptr;
+    return optics_ui__store_find(ui, s->nodes[best].id);
 }

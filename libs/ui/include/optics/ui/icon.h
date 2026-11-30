@@ -7,9 +7,10 @@
  * (generated at build time, built procedurally, or translated from any external
  * format library) and register it per `optics_ui` context.
  *
- * Only four minimal geometric chrome glyphs (directional chevrons for built-in
- * disclosure/sort controls) are built in. `OPTICS_UI_ICON_NONE` is 0 so
- * C23 `{}` zero-initialization always means "no icon".
+ * Only two minimal geometric chrome glyph families (directional chevrons for
+ * built-in disclosure/sort controls, plus a check mark for boolean controls)
+ * are built in. `OPTICS_UI_ICON_NONE` is 0 so C23 `{}` zero-initialization
+ * always means "no icon".
  */
 
 #ifndef OPTICS_UI_ICON_H
@@ -34,7 +35,8 @@ typedef enum optics_ui_icon_id : uint32_t {
     OPTICS_UI_ICON_CHEVRON_DOWN = 2,
     OPTICS_UI_ICON_CHEVRON_LEFT = 3,
     OPTICS_UI_ICON_CHEVRON_RIGHT = 4,
-    OPTICS_UI_ICON_BUILTIN_COUNT = 5,
+    OPTICS_UI_ICON_CHECK = 5,
+    OPTICS_UI_ICON_BUILTIN_COUNT = 6,
 } optics_ui_icon_id;
 
 /* Primitive vector command verbs in a 24x24 icon coordinate space. */

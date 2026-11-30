@@ -14,10 +14,8 @@ static const optics_ui_icon_cmd k_box_cmds[] = {
 
 static void test_builtin_ids_resolve(void) {
     const optics_ui_icon_id ids[] = {
-        OPTICS_UI_ICON_CHEVRON_UP,
-        OPTICS_UI_ICON_CHEVRON_DOWN,
-        OPTICS_UI_ICON_CHEVRON_LEFT,
-        OPTICS_UI_ICON_CHEVRON_RIGHT,
+        OPTICS_UI_ICON_CHEVRON_UP,    OPTICS_UI_ICON_CHEVRON_DOWN, OPTICS_UI_ICON_CHEVRON_LEFT,
+        OPTICS_UI_ICON_CHEVRON_RIGHT, OPTICS_UI_ICON_CHECK,
     };
     for (size_t i = 0; i < sizeof ids / sizeof ids[0]; i++) {
         const optics_ui_icon_desc *d = optics_ui_icon_info(nullptr, ids[i]);

@@ -15,7 +15,7 @@
 
 src_inc = include_directories('../../libs/window/src')
 
-tests = ['test_version', 'test_app_api', 'test_uri', 'test_capability']
+tests = ['test_version', 'test_app_api', 'test_uri']
 
 foreach t : tests
   exe = executable(t, t + '.c',
@@ -24,6 +24,22 @@ foreach t : tests
   )
   test(t, exe, suite : 'unit')
 endforeach
+
+# ADR-0191: the a11y capability answer is the linked bridge's. Compile the test
+# with the same libsystemd detection the library uses, so the assertion
+# "no AT-SPI ⇒ CAP_A11Y == 0" holds in every configuration.
+cap_c_args = []
+if host_machine.system() == 'linux'
+  if dependency('libsystemd', required : false).found()
+    cap_c_args += '-DOPTICS_WINDOW_HAVE_ATSPI=1'
+  endif
+endif
+exe_cap = executable('test_capability', 'test_capability.c',
+  dependencies        : [window_dep, m_dep, optics_test_dep],
+  include_directories : window_inc,
+  c_args              : cap_c_args,
+)
+test('test_capability', exe_cap, suite : 'unit')
 
 # test_a11y_util compiles a11y_util.c (+ its platform_text.c dependency)
 # directly (the helpers are internal / hidden-visibility, so they are not

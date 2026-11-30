@@ -49,9 +49,49 @@ Point the binding build scripts at `build-release` and run the repository-root
 Cargo workspace as described in [Testing](testing.md#rust-workspaces). Verify
 that `meson install -C build-release --destdir=<stage>` produces a self-contained
 prefix whose `optics.pc` validates via `pkg-config --validate` and compiles C23
-and C++23 umbrella consumers. Then run the
-[pre-release smoke sequence](build-and-run.md#7-pre-release-smoke-run) to verify
-the interactive `gfx`, `ui`, and `window` binaries by hand.
+and C++23 umbrella consumers. Then run the manual smoke sequence below.
+
+## Manual Pre-Release Smoke Run
+
+From a clean checkout, before tagging:
+
+```bash
+# 1. Fresh release configuration (NDEBUG set, so validation=AUTO is off)
+git clean -fdx
+meson setup build-release --buildtype=release -Dexamples=true -Dtests=true
+meson compile -C build-release
+
+# 2. Automated baseline (see Testing for the layer-by-layer gates)
+meson test -C build-release --no-suite bench --no-suite fuzz
+
+# 3. Headless run
+./build-release/examples/getting_started/custom_effect /tmp/custom_effect.ppm
+
+# 4. Windowed runs
+./build-release/examples/getting_started/hello_app            # ~10s: click, Esc
+./build-release/examples/getting_started/canvas_window        # ~30s: resize, move the pointer, Esc
+./build-release/examples/showcase/widget_gallery              # pages 1-5, drag-and-drop, Esc
+
+# 5. Repeat 3-4 from a debugoptimized tree to run them under validation layers
+meson setup build-vk --buildtype=debugoptimized -Dexamples=true
+meson compile -C build-vk
+./build-vk/examples/getting_started/custom_effect /tmp/ce.ppm   # expect validation=on
+```
+
+The release tree proves the shipped configuration; steps 1-4 alone would never
+exercise the debug-utils messenger, because `--buildtype=release` sets `NDEBUG`
+and `OPTICS_GFX_VALIDATION_AUTO` therefore resolves to off.
+
+Acceptance checklist:
+
+- [ ] Every binary starts within one second on a cold launch.
+- [ ] `custom_effect` prints the `wrote ... (480x320)` line, exits 0, and produces a
+      blurred, tinted PPM.
+- [ ] No debug-utils message, GPU validation error, or leak report reaches `stderr`
+      from the `build-vk` (`debugoptimized`) runs of the same binaries.
+- [ ] Window resize produces no black frame flash or tearing.
+- [ ] Keyboard navigation, pointer clicks, text input, and clipboard round-trip work.
+- [ ] Each program exits cleanly on its close button and on `Esc`.
 
 ## Create the Source Artifact
 

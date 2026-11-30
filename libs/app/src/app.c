@@ -6,6 +6,7 @@
 
 #include "host_binding.h"
 
+#include <optics/ui/inspector.h>
 #include <string.h>
 
 /* ------------------------------------------------------------------ */
@@ -225,6 +226,20 @@ static void ap_frame(void *user, const optics_window_input *in, optics_window_ui
     optics_ui_begin(app->ui, &li);
     if (app->opts->build)
         app->opts->build(app->ui, &li, app->opts->user);
+    if (app->opts->inspector) {
+        (void)optics_ui_inspector(
+            app->ui,
+            &(optics_ui_inspector_opts){
+                .id = "app_inspector",
+                .open = &app->inspector_open,
+                .selected = &app->inspector_selected,
+                .picking = &app->inspector_picking,
+                .panel = &app->inspector_panel,
+                .metrics = {.struct_size = sizeof(optics_ui_inspector_metrics),
+                            .damage = app->inspector_damage_known ? app->inspector_damage : nullptr,
+                            .damage_count = app->inspector_damage_count},
+            });
+    }
     optics_ui_end(app->ui);
 
     const optics_ui_text_context text = optics_ui_text_context_get(app->ui);
@@ -289,8 +304,20 @@ static void ap_quiesce(void *user) {
 
 static uint32_t ap_damage_rects(void *user, optics_gfx_rect *rects, uint32_t capacity) {
     ap_app *app = user;
-    return optics_ui_damage_rects(app->ui,
-                                  &(optics_ui_damage_opts){.rects = rects, .capacity = capacity});
+    const uint32_t n = optics_ui_damage_rects(
+        app->ui, &(optics_ui_damage_opts){.rects = rects, .capacity = capacity});
+    /* The inspector presents the damage the host named for this frame
+     * (ADR-0189); copy it now because the list is only valid until the next
+     * begin. */
+    if (rects && app->opts->inspector) {
+        uint32_t keep = n < OPTICS_UI_DAMAGE_RECTS_CAPACITY ? n : OPTICS_UI_DAMAGE_RECTS_CAPACITY;
+        if (keep > capacity)
+            keep = capacity;
+        memcpy(app->inspector_damage, rects, (size_t)keep * sizeof(rects[0]));
+        app->inspector_damage_count = keep;
+        app->inspector_damage_known = true;
+    }
+    return n;
 }
 
 /* optics_window_ui_snapshot is optics_ui_scene_snapshot seen from below the seam. */

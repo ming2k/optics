@@ -50,7 +50,7 @@ Prior to creating a release tag:
    `symbol_reference`).
 3. **Rust Bindings Verification**: Run `cargo test --workspace` from the repository root to verify safe bindings.
 4. **Binary Smoke Run**: Build with `-Dexamples=true` and run the binaries named in the
-   [pre-release smoke section](../build-and-run.md#7-pre-release-smoke-run) — the headless
+   [manual pre-release smoke run](../release.md#manual-pre-release-smoke-run) — the headless
    `custom_effect` plus the windowed `hello_app`, `canvas_window`, and `widget_gallery`. Automated
    layers cannot see swapchain resizing, live compositor presentation, or interactive input.
 5. **Changelog Integrity**: Ensure user-facing features, breaking changes, and migrations are recorded in `CHANGELOG.md`.

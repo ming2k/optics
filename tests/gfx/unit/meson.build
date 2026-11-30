@@ -93,6 +93,14 @@ test_canvas_cpu = executable('test_canvas_cpu',
 )
 test('canvas_cpu', test_canvas_cpu, suite : 'unit')
 
+# ADR-0190: a layer's bounds are authoritative and pooled storage never blends
+# stale pixels. Pure CPU backend.
+test_canvas_layer_bounds = executable('test_canvas_layer_bounds',
+  'test_canvas_layer_bounds.c',
+  dependencies : [optics_gfx_unit_support_dep],
+)
+test('canvas_layer_bounds', test_canvas_layer_bounds, suite : 'unit')
+
 # Supersample factor and coverage-plane contracts (ADR-0112): the knobs the
 # ui icon-mask cache is built on. Uses stroked path geometry on purpose —
 # rounded rects/circles take the analytic SDF path, whose coverage is

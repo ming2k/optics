@@ -53,6 +53,8 @@ ui_sources = files(
   'src/patterns/datagrid.c',
   'src/patterns/tree_view.c',
   'src/patterns/menu.c',
+  'src/patterns/nav.c',
+  'src/inspect/inspector.c',
   'src/icon_runtime.c',
   'src/a11y/semantics.c',
   'src/place/place.c',
@@ -82,6 +84,7 @@ install_headers(
   'include/optics/ui/icon.h',
   'include/optics/ui/motion.h',
   'include/optics/ui/export.h',
+  'include/optics/ui/inspector.h',
   subdir : 'optics/ui',
 )
 

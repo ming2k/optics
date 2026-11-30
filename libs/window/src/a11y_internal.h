@@ -26,6 +26,11 @@
 #include <optics/window/host.h>
 #include <stdbool.h>
 
+/* Which accessibility transport this build links (ADR-0191). Exactly one of
+ * a11y_atspi.c (true) and a11y_stub.c (false) is compiled, so the compile-time
+ * capability answer and the entry points cannot disagree. */
+extern const bool optics_window_a11y_bridge_present;
+
 /* Poll integration for fd-capable backends (see header comment). -1 / 0 /
  * no-op respectively when the bridge is not running. Not part of the
  * public <optics/window/a11y.h> surface; hidden visibility. */

@@ -19,7 +19,7 @@ extern "C" {
 #endif
 
 /* ================================================================== */
-/*  Segmented Control (ADR-Pattern-001)                               */
+/*  Segmented Control (ADR-0188)                               */
 /* ================================================================== */
 
 typedef struct optics_ui_segmented_item {
@@ -42,7 +42,7 @@ typedef struct optics_ui_segmented_opts {
 OPTICS_UI_API bool optics_ui_segmented_control(optics_ui *ui, const optics_ui_segmented_opts *opts);
 
 /* ================================================================== */
-/*  Virtual Layout Computation (ADR-Pattern-002)                      */
+/*  Virtual Layout Computation (ADR-0188)                      */
 /* ================================================================== */
 
 typedef struct optics_ui_virtual_grid_plan {
@@ -74,7 +74,7 @@ OPTICS_UI_API optics_ui_virtual_grid_plan
 optics_ui_virtual_grid_calc(const optics_ui_virtual_grid_calc_opts *opts);
 
 /* ================================================================== */
-/*  Tab Strip Pattern (ADR-Pattern-003)                               */
+/*  Tab Strip Pattern (ADR-0188)                               */
 /* ================================================================== */
 
 typedef struct optics_ui_tab_item {
@@ -119,7 +119,7 @@ OPTICS_UI_API optics_ui_tab_action optics_ui_tab_strip(optics_ui *ui,
                                                        const optics_ui_tab_strip_opts *opts);
 
 /* ================================================================== */
-/*  Split Pane Divider Pattern (ADR-Pattern-004)                      */
+/*  Split Pane Divider Pattern (ADR-0188)                      */
 /* ================================================================== */
 
 typedef struct optics_ui_split_opts {
@@ -136,7 +136,7 @@ OPTICS_UI_API bool optics_ui_split_handle_v(optics_ui *ui, const char *id_str, f
                                             const optics_ui_split_opts *opts);
 
 /* ================================================================== */
-/*  DataGrid Pattern (ADR-Pattern-005)                                */
+/*  DataGrid Pattern (ADR-0188)                                */
 /* ================================================================== */
 
 typedef enum optics_ui_sort_dir : uint32_t {
@@ -189,7 +189,7 @@ OPTICS_UI_API optics_ui_datagrid_action optics_ui_datagrid(optics_ui *ui,
                                                            const optics_ui_datagrid_opts *opts);
 
 /* ================================================================== */
-/*  Tree View Pattern (ADR-Pattern-006)                               */
+/*  Tree View Pattern (ADR-0188)                               */
 /* ================================================================== */
 
 typedef struct optics_ui_tree_item {
@@ -227,7 +227,7 @@ OPTICS_UI_API optics_ui_tree_action optics_ui_tree_view(optics_ui *ui,
                                                         const optics_ui_tree_opts *opts);
 
 /* ================================================================== */
-/*  Cascading Menu & MenuBar Pattern (ADR-Pattern-007)                */
+/*  Cascading Menu & MenuBar Pattern (ADR-0188)                */
 /* ================================================================== */
 
 typedef struct optics_ui_menu_item {
@@ -269,6 +269,47 @@ typedef struct optics_ui_menubar_opts {
  * `opts->out_anchor` receives the bounding rectangle of the active menubar item for popup
  * placement. */
 OPTICS_UI_API int32_t optics_ui_menubar(optics_ui *ui, const optics_ui_menubar_opts *opts);
+
+/* ================================================================== */
+/*  Navigation Stack (ADR-0188)                                       */
+/* ================================================================== */
+
+/* A bounded history of opaque route indices with focus save/restore. The host
+ * owns the route table and the meaning of each index; ui stores only indices
+ * in [0, route_count) and never parses a string. Depth is bounded by
+ * OPTICS_UI_NAV_MAX_DEPTH; pushing past it drops the oldest entry. A push
+ * after back() truncates the forward tail (browser semantics).
+ *
+ * The stack lives in the nav scope's retained node state, so it survives
+ * frames without a host-side struct. `route` is the single source of truth:
+ * navigation functions write it, and an external write between frames is
+ * adopted as a replace() on the current entry (deep links). */
+#define OPTICS_UI_NAV_MAX_DEPTH 16
+
+typedef struct optics_ui_nav_opts {
+    const char *id;               /* identity seed; nullptr = "nav" */
+    uint32_t route_count;         /* required, > 0: size of the host's route table */
+    uint32_t *route;              /* required, in-out: current route index */
+    optics_ui_layout_opts layout; /* page container geometry/style */
+    bool *out_back;               /* optional: history available behind */
+    bool *out_forward;            /* optional: history available ahead */
+    bool *out_changed;            /* optional: edge-triggered for one frame */
+} optics_ui_nav_opts;
+
+/* Open the navigation scope for this frame (a column container holding the
+ * current route's page). Returns false without opening when `ui`/`opts`/
+ * `route` is null or `route_count == 0`; call optics_ui_nav_end only when it
+ * returned true. */
+OPTICS_UI_NODISCARD OPTICS_UI_API bool optics_ui_nav_begin(optics_ui *ui,
+                                                           const optics_ui_nav_opts *opts);
+OPTICS_UI_API void optics_ui_nav_end(optics_ui *ui);
+
+/* Navigation commands. Legal only inside an open nav scope. Return false (and
+ * change nothing) for an out-of-range route or no open scope. */
+OPTICS_UI_API bool optics_ui_nav_push(optics_ui *ui, uint32_t route);
+OPTICS_UI_API bool optics_ui_nav_replace(optics_ui *ui, uint32_t route);
+OPTICS_UI_API bool optics_ui_nav_back(optics_ui *ui);
+OPTICS_UI_API bool optics_ui_nav_forward(optics_ui *ui);
 
 #ifdef __cplusplus
 }

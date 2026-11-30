@@ -7,8 +7,8 @@
 
 use crate::types::{clamp_curvature, raw_corner_radii};
 use crate::{
-    Align, BorderEdges, ButtonVariant, Color, CornerRadii, CursorHint, Frame, Response, Style,
-    TextBuf, TextOverflow, cstr,
+    Align, BorderEdges, ButtonVariant, Color, CornerRadii, CursorHint, CursorPolicy, Frame,
+    Response, Style, TextBuf, TextOverflow, cstr,
 };
 use optics_ui_sys as sys;
 use std::ffi::CString;
@@ -320,7 +320,7 @@ pub struct SelectableBuilder<'a, 'frame> {
     selected: bool,
     icon: sys::optics_ui_icon_id,
     icon_size: f32,
-    pointer_cursor: bool,
+    cursor: CursorPolicy,
     overflow: TextOverflow,
 }
 
@@ -335,7 +335,7 @@ impl<'a, 'frame> SelectableBuilder<'a, 'frame> {
             selected: false,
             icon: sys::optics_ui_icon_id::OPTICS_UI_ICON_NONE,
             icon_size: 0.0,
-            pointer_cursor: false,
+            cursor: CursorPolicy::Auto,
             overflow: TextOverflow::Clip,
         }
     }
@@ -384,9 +384,25 @@ impl<'a, 'frame> SelectableBuilder<'a, 'frame> {
         self
     }
 
+    /// Force the hand cursor (the default: `CursorPolicy::Auto` already asks
+    /// for it while the row is hovered).
     #[inline]
     pub fn pointer(mut self) -> Self {
-        self.pointer_cursor = true;
+        self.cursor = CursorPolicy::Pointer;
+        self
+    }
+
+    /// Keep the standard desktop arrow: a row that selects data rather than
+    /// navigating.
+    #[inline]
+    pub fn arrow(mut self) -> Self {
+        self.cursor = CursorPolicy::Arrow;
+        self
+    }
+
+    #[inline]
+    pub fn cursor(mut self, cursor: CursorPolicy) -> Self {
+        self.cursor = cursor;
         self
     }
 
@@ -418,7 +434,7 @@ impl<'a, 'frame> SelectableBuilder<'a, 'frame> {
             selected: self.selected,
             icon: self.icon,
             icon_size: self.icon_size,
-            pointer_cursor: self.pointer_cursor,
+            cursor: self.cursor.raw(),
             overflow: self.overflow.raw(),
         };
         Response::from_raw(unsafe { sys::optics_ui_selectable(self.frame.as_raw(), &opts) })
@@ -440,6 +456,7 @@ pub struct TextEditBuilder<'a, 'frame> {
     readonly: bool,
     accept_tab: bool,
     submit_on_enter: bool,
+    rest_at_end: bool,
 }
 
 impl<'a, 'frame> TextEditBuilder<'a, 'frame> {
@@ -458,6 +475,7 @@ impl<'a, 'frame> TextEditBuilder<'a, 'frame> {
             readonly: false,
             accept_tab: false,
             submit_on_enter: false,
+            rest_at_end: false,
         }
     }
 
@@ -509,6 +527,13 @@ impl<'a, 'frame> TextEditBuilder<'a, 'frame> {
         self
     }
 
+    /// Single-line, unfocused: show the end of an overflowing value.
+    #[inline]
+    pub fn rest_at_end(mut self, enabled: bool) -> Self {
+        self.rest_at_end = enabled;
+        self
+    }
+
     #[inline]
     pub fn size(mut self, w: f32, h: f32) -> Self {
         self.box_.width = finite_pos(w);
@@ -557,6 +582,7 @@ impl<'a, 'frame> TextEditBuilder<'a, 'frame> {
             readonly: self.readonly,
             accept_tab: self.accept_tab,
             submit_on_enter: self.submit_on_enter,
+            rest_at_end: self.rest_at_end,
         };
         Response::from_raw(unsafe { sys::optics_ui_textedit(self.frame.as_raw(), &opts) })
     }

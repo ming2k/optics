@@ -23,6 +23,10 @@ typedef enum wg_page : uint32_t {
     WG_PAGE_COUNT = 5,
 } wg_page;
 
+/* Widest the page column is allowed to get. Past this the cards stop being
+ * panels and become empty bands with text pinned to one corner. */
+enum : int32_t { WG_CONTENT_MAX_WIDTH = 820 };
+
 typedef struct wg_app {
     /* Shell state */
     wg_page page;

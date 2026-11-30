@@ -33,7 +33,7 @@ void wg_page_overlays_dnd(optics_ui *ui, const ds_palette *p, wg_app *app) {
     optics_ui_label(ui,
                     &(optics_ui_label_opts){
                         .text = action_msg,
-                        .size = 12.5f,
+                        .size = (float)DS_TYPE_CAPTION,
                         .box = {.style = {.fields = OPTICS_UI_STYLE_FG, .fg = p->text_secondary}},
                     });
     ds_card_end(ui);
@@ -77,18 +77,21 @@ void wg_page_overlays_dnd(optics_ui *ui, const ds_palette *p, wg_app *app) {
                 })) {
         optics_ui_label(ui, &(optics_ui_label_opts){
                                 .text = "Confirm Workspace Reset",
-                                .size = 16.0f,
+                                .size = (float)DS_TYPE_CARD_TITLE,
                                 .weight = 650.0f,
                             });
         optics_ui_label(
             ui, &(optics_ui_label_opts){
                     .text = "Modals render in OPTICS_UI_BAND_MODAL and dismiss cleanly on Escape "
                             "or outside click.",
-                    .size = 13.0f,
+                    .size = (float)DS_TYPE_BODY,
                     .box = {.style = {.fields = OPTICS_UI_STYLE_FG, .fg = p->text_secondary}},
                 });
-        optics_ui_row_begin(ui, &(optics_ui_layout_opts){.gap = DS_SPACE_SM});
-        optics_ui_flex(ui, 1.0f);
+        /* Trailing button group: the row's main-axis alignment pushes the
+         * pair to the dialog edge. A flex modifier here would expand the
+         * Cancel button itself instead of inserting a spacer. */
+        optics_ui_row_begin(ui,
+                            &(optics_ui_layout_opts){.gap = DS_SPACE_SM, .align = OPTICS_UI_END});
         if (optics_ui_button(
                 ui, &(optics_ui_button_opts){.label = "Cancel", .variant = OPTICS_UI_BUTTON_SUBTLE})
                 .clicked) {
@@ -140,7 +143,7 @@ void wg_page_overlays_dnd(optics_ui *ui, const ds_palette *p, wg_app *app) {
     optics_ui_label(ui,
                     &(optics_ui_label_opts){
                         .text = drop_msg,
-                        .size = 13.0f,
+                        .size = (float)DS_TYPE_BODY,
                         .box = {.style = {.fields = OPTICS_UI_STYLE_FG, .fg = p->text_secondary}},
                     });
     optics_ui_pressable_end(ui);

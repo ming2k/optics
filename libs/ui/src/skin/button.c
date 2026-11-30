@@ -4,6 +4,15 @@
 #include "../internal.h"
 #include <math.h>
 
+/* Disabled chrome strengths. A disabled control keeps its silhouette: the
+ * fill is the control's own resting colour tinted toward color_disabled
+ * (painting color_disabled outright makes a disabled slab as bright as an
+ * enabled control on a dark theme), and the label keeps a fraction of the
+ * foreground's contrast instead of dissolving into the fill — `fill ==
+ * label` is an invisible label, not a disabled one. */
+#define OPTICS_UI_BUTTON_DISABLED_FILL 0.35f
+#define OPTICS_UI_BUTTON_DISABLED_TEXT 0.55f
+
 static float optics_ui__channel_luminance(float c) {
     return c <= 0.04045f ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f);
 }
@@ -32,8 +41,9 @@ void optics_ui__skin_button(optics_ui *ui, optics_ui_node *n, const optics_ui_wi
     if (rec->content.variant == OPTICS_UI_BUTTON_LINK) {
         float tm_h = rec->content.text.height;
         float text_y = fmaxf((h - tm_h) * 0.5f - 1.0f, 0.0f);
-        optics_gfx_color fg =
-            disabled ? rs->disabled : (rec->hover_t > 0.001f ? rs->accent : rs->fg);
+        optics_gfx_color fg = disabled ? optics_ui__lerp_color(rs->fg, ui->theme.color_bg,
+                                                               OPTICS_UI_BUTTON_DISABLED_TEXT)
+                                       : (rec->hover_t > 0.001f ? rs->accent : rs->fg);
 
         if (rec->content.label && rec->content.label[0]) {
             optics_ui__drawlist_push(ui, n,
@@ -63,11 +73,20 @@ void optics_ui__skin_button(optics_ui *ui, optics_ui_node *n, const optics_ui_wi
     /* Variant: SUBTLE, PRIMARY, DEFAULT background resolution */
     optics_gfx_color bg;
     if (disabled) {
-        bg = rs->disabled;
+        /* Quiet, not absent: the disabled surface is the control's own
+         * resting colour tinted toward color_disabled. Filling it with
+         * color_disabled outright paints a slab as bright as an enabled
+         * control on a dark theme. */
+        bg = (rs->bg & 0xFF000000u) != 0
+                 ? optics_ui__lerp_color(rs->bg, rs->disabled, OPTICS_UI_BUTTON_DISABLED_FILL)
+                 : 0;
     } else if (rec->content.variant == OPTICS_UI_BUTTON_PRIMARY) {
-        bg = active ? rs->bg_pressed
+        /* Primary states ride the ACCENT, never the ambient background: a
+         * focused/accent control that turns grey when pressed (or when a
+         * caller sets a resting surface for its card) loses its meaning. */
+        bg = active ? optics_ui__lerp_color(rs->accent, rs->fg, OPTICS_UI_STYLE_PRESSED_DEPTH)
                     : (rec->hover_t > 0.001f
-                           ? optics_ui__lerp_color(rs->accent, rs->bg_hover, rec->hover_t)
+                           ? optics_ui__lerp_color(rs->accent, rs->fg, OPTICS_UI_STYLE_HOVER_LIFT)
                            : rs->accent);
     } else if (rec->content.variant == OPTICS_UI_BUTTON_SUBTLE) {
         bg = active ? rs->bg_pressed : optics_ui__lerp_color(0, rs->bg_hover, rec->hover_t);
@@ -115,7 +134,10 @@ void optics_ui__skin_button(optics_ui *ui, optics_ui_node *n, const optics_ui_wi
 
     optics_gfx_color text_col;
     if (disabled) {
-        text_col = rs->disabled;
+        /* Dim, not erase: keep a readable fraction of the foreground's
+         * contrast against whatever the control actually rests on. */
+        optics_gfx_color under = (bg & 0xFF000000u) != 0 ? bg : ui->theme.color_bg;
+        text_col = optics_ui__lerp_color(rs->fg, under, OPTICS_UI_BUTTON_DISABLED_TEXT);
     } else if (rec->content.variant == OPTICS_UI_BUTTON_PRIMARY) {
         float lum = optics_ui__color_luminance(bg);
         text_col = lum > 0.5f ? optics_gfx_color_rgba_premul(0, 0, 0, 255)

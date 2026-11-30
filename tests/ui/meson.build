@@ -16,7 +16,7 @@ tests = ['test_id', 'test_store', 'test_layout', 'test_input',
          'test_skin', 'test_audit_fixes', 'test_a11y_activate',
          'test_store_spike', 'test_abi_guards', 'test_skin_userdata', 'test_user_widget_kind',
          'test_icon_info', 'test_dnd', 'test_tab_strip',
-         'test_datagrid', 'test_tree_view', 'test_menu',
+         'test_datagrid', 'test_tree_view', 'test_menu', 'test_nav', 'test_inspector',
          # ADR-0180/0181 command stream: post-layout ellipsis, shadows,
          # selective borders, viewport display-list retention.
          'test_compositional_cmds',
@@ -24,6 +24,10 @@ tests = ['test_id', 'test_store', 'test_layout', 'test_input',
          # additive visual painted with no offscreen pass, and nothing else in
          # the tree asserts it reaches a pixel.
          'test_shadow_render',
+         # ADR-0185: text never paints outside its box — measured runs are cut
+         # at their extent, text edits scroll inside a clipped viewport, tab
+         # titles ellipsize before the close slot. Pixels, on the CPU canvas.
+         'test_text_containment',
          # The zero-allocation frame walk, enforced by allocator interposition.
          'test_zero_alloc']
 

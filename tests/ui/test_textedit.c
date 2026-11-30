@@ -5,7 +5,9 @@
 #include "../../libs/ui/src/internal.h"
 #include "optics_test.h"
 #include "ui_test.h"
+#include <math.h>
 #include <optics/ui.h>
+#include <stdio.h>
 #include <string.h>
 
 static const optics_ui_input IN0 = {.display_size = {400, 200}, .dt_seconds = 0.016f};
@@ -618,6 +620,302 @@ static void test_textedit_undo_redo(void) {
     optics_ui_release(ui);
 }
 
+/* ---- viewport scroll and containment (ADR-0185) ------------------------- */
+
+#define VW 120.0f
+#define VH 32.0f
+static const char LONG_TEXT[] = "abcdefghijklmnopqrstuvwxyz0123456789-abcdefghijklmnop";
+
+static optics_ui_response vp_frame(optics_ui *ui, const optics_ui_input *in, char *buf, size_t cap,
+                                   bool multiline) {
+    optics_ui_begin(ui, in);
+    optics_ui_response r = optics_ui_textedit(
+        ui, &(optics_ui_textedit_opts){
+                .box = {.id = "vp", .width = VW, .height = multiline ? 3.0f * VH : VH},
+                .buf = buf,
+                .cap = cap,
+                .multiline = multiline});
+    optics_ui_test_end(ui);
+    return r;
+}
+
+static optics_ui_node *vp_node(optics_ui *ui) {
+    return optics_ui_find(ui, optics_ui_current_id(ui, "vp"));
+}
+
+/* The first command of `kind` on the node, or nullptr. */
+static const optics_ui_draw_cmd *vp_cmd(const optics_ui_node *n, optics_ui_draw_kind kind) {
+    for (uint32_t i = 0; n && i < n->cmd_count; i++)
+        if (n->cmds[i].kind == kind)
+            return &n->cmds[i];
+    return nullptr;
+}
+
+static void vp_focus_at(optics_ui *ui, char *buf, size_t cap, bool multiline, uint32_t caret) {
+    vp_frame(ui, &IN0, buf, cap, multiline);
+    optics_ui_set_focus(ui, optics_ui_current_id(ui, "vp"));
+    optics_ui_textedit_set_caret(
+        ui, &(optics_ui_textedit_set_caret_opts){.label = "vp", .caret = caret});
+    vp_frame(ui, &IN0, buf, cap, multiline);
+}
+
+/* A caret at the end of an over-long line scrolls the content so the caret
+ * stays inside the viewport, and the skin clips everything it scrolls to that
+ * viewport — the text no longer runs past the field. */
+static void test_viewport_follows_caret_to_end(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    char buf[128];
+    snprintf(buf, sizeof buf, "%s", LONG_TEXT);
+    vp_focus_at(ui, buf, sizeof buf, false, (uint32_t)strlen(buf));
+
+    optics_ui_node *n = vp_node(ui);
+    OT_REQUIRE(n != nullptr);
+    const optics_gfx_rect box = optics_ui_node_bounds(n);
+    const optics_ui_draw_cmd *clip = vp_cmd(n, OPTICS_UI_DRAW_CLIP_PUSH);
+    const optics_ui_draw_cmd *text = vp_cmd(n, OPTICS_UI_DRAW_TEXT);
+    OT_REQUIRE(clip != nullptr && text != nullptr);
+    const float inset = clip->rel.x;
+    OT_EXPECT(inset > 0.0f);
+    OT_EXPECT(text->rel.x < inset); /* scrolled: the run starts left of the viewport */
+
+    const optics_gfx_rect caret = optics_ui_caret_rect(ui);
+    OT_EXPECT(caret.x >= box.x + inset - 0.01f);
+    OT_EXPECT(caret.x + 1.5f <= box.x + box.w - inset + 0.01f);
+
+    /* Clamped at the content end: the caret sits on the viewport's right edge. */
+    OT_EXPECT(fabsf((caret.x + 1.5f) - (box.x + box.w - inset)) < 0.5f);
+
+    optics_ui_release(ui);
+}
+
+/* Moving back to the start scrolls the minimum distance back to the origin,
+ * and an unfocused field always rests at the origin. */
+static void test_viewport_returns_to_origin(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    char buf[128];
+    snprintf(buf, sizeof buf, "%s", LONG_TEXT);
+    vp_focus_at(ui, buf, sizeof buf, false, (uint32_t)strlen(buf));
+
+    optics_ui_textedit_set_caret(ui,
+                                 &(optics_ui_textedit_set_caret_opts){.label = "vp", .caret = 0});
+    vp_frame(ui, &IN0, buf, sizeof buf, false);
+    optics_ui_node *n = vp_node(ui);
+    const optics_ui_draw_cmd *clip = vp_cmd(n, OPTICS_UI_DRAW_CLIP_PUSH);
+    const optics_ui_draw_cmd *text = vp_cmd(n, OPTICS_UI_DRAW_TEXT);
+    OT_REQUIRE(clip != nullptr && text != nullptr);
+    OT_EXPECT(fabsf(text->rel.x - clip->rel.x) < 0.01f);
+
+    /* Scroll back to the end, then drop focus: the field rests at its origin. */
+    optics_ui_textedit_set_caret(
+        ui, &(optics_ui_textedit_set_caret_opts){.label = "vp", .caret = (uint32_t)strlen(buf)});
+    vp_frame(ui, &IN0, buf, sizeof buf, false);
+    optics_ui_set_focus(ui, 0);
+    vp_frame(ui, &IN0, buf, sizeof buf, false);
+    n = vp_node(ui);
+    clip = vp_cmd(n, OPTICS_UI_DRAW_CLIP_PUSH);
+    text = vp_cmd(n, OPTICS_UI_DRAW_TEXT);
+    OT_REQUIRE(clip != nullptr && text != nullptr);
+    OT_EXPECT(fabsf(text->rel.x - clip->rel.x) < 0.01f);
+
+    optics_ui_release(ui);
+}
+
+/* A click hit-tests against the scrolled content it was painted with: a click
+ * on the viewport's right edge of a field scrolled to its end lands at the end. */
+static void test_viewport_hit_test_is_scroll_aware(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    char buf[128];
+    snprintf(buf, sizeof buf, "%s", LONG_TEXT);
+    const uint32_t end = (uint32_t)strlen(buf);
+    vp_focus_at(ui, buf, sizeof buf, false, end);
+
+    const optics_gfx_rect box = optics_ui_node_bounds(vp_node(ui));
+    optics_ui_input in = IN0;
+    in.cursor = (optics_gfx_point){box.x + box.w - 2.0f, box.y + box.h * 0.5f};
+    in.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = true;
+    in.mouse_down[OPTICS_UI_MOUSE_LEFT] = true;
+    vp_frame(ui, &in, buf, sizeof buf, false);
+    in.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = false;
+    in.mouse_down[OPTICS_UI_MOUSE_LEFT] = false;
+    vp_frame(ui, &in, buf, sizeof buf, false);
+
+    uint32_t caret = 0;
+    OT_EXPECT(optics_ui_textedit_get_caret(
+        ui, &(optics_ui_textedit_get_caret_opts){.label = "vp", .out_caret = &caret}));
+    OT_EXPECT(caret == end);
+
+    optics_ui_release(ui);
+}
+
+/* Multiline: every line is laid out however many there are (the line table
+ * is sized from the text, not a fixed capacity), and a caret on the last line
+ * scrolls the viewport down so the caret line is fully visible. */
+static void test_viewport_multiline_follows_caret_down(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    char buf[256] = "";
+    for (int i = 0; i < 20; i++) {
+        char line[16];
+        snprintf(line, sizeof line, i ? "\nline%02d" : "line%02d", i);
+        strncat(buf, line, sizeof buf - strlen(buf) - 1);
+    }
+    vp_focus_at(ui, buf, sizeof buf, true, (uint32_t)strlen(buf));
+
+    optics_ui_node *n = vp_node(ui);
+    OT_REQUIRE(n != nullptr);
+    uint32_t lines = 0;
+    for (uint32_t i = 0; i < n->cmd_count; i++)
+        lines += n->cmds[i].kind == OPTICS_UI_DRAW_TEXT;
+    OT_EXPECT(lines == 20u);
+
+    const optics_gfx_rect box = optics_ui_node_bounds(n);
+    const optics_ui_draw_cmd *clip = vp_cmd(n, OPTICS_UI_DRAW_CLIP_PUSH);
+    OT_REQUIRE(clip != nullptr);
+    const optics_gfx_rect caret = optics_ui_caret_rect(ui);
+    OT_EXPECT(caret.y >= box.y + clip->rel.y - 0.01f);
+    OT_EXPECT(caret.y + caret.h <= box.y + box.h - clip->rel.y + 0.01f);
+
+    optics_ui_release(ui);
+}
+
+/* The scroll is resolved against last frame's solved width. A focused field
+ * whose solved width differs from that basis asks for one follow-up frame, so
+ * the scroll converges even on a host that only renders on input. */
+static optics_ui_response vp_flex_frame(optics_ui *ui, float display_w, char *buf, size_t cap) {
+    optics_ui_input in = IN0;
+    in.display_size = (optics_gfx_point){display_w, 200.0f};
+    optics_ui_begin(ui, &in);
+    optics_ui_row_begin(ui, &(optics_ui_layout_opts){.box = {.id = "row", .flex = 1.0f}});
+    optics_ui_response r = optics_ui_textedit(
+        ui, &(optics_ui_textedit_opts){.box = {.id = "vp", .flex = 1.0f}, .buf = buf, .cap = cap});
+    optics_ui_row_end(ui);
+    optics_ui_test_end(ui);
+    return r;
+}
+
+static void test_viewport_width_change_requests_convergence(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    char buf[128];
+    snprintf(buf, sizeof buf, "%s", LONG_TEXT);
+
+    const optics_ui_id id = vp_flex_frame(ui, 400.0f, buf, sizeof buf).id;
+    optics_ui_set_focus(ui, id);
+    vp_flex_frame(ui, 400.0f, buf, sizeof buf);
+    vp_flex_frame(ui, 400.0f, buf, sizeof buf);
+    OT_EXPECT(optics_ui_focused(ui, id));
+    OT_EXPECT(!ui->anim_pending); /* steady width: the basis is the solved width */
+
+    /* The flexed field narrows: its solved width differs from the basis the
+     * scroll was resolved against, so one follow-up frame is requested ... */
+    vp_flex_frame(ui, 300.0f, buf, sizeof buf);
+    OT_EXPECT(ui->anim_pending);
+    /* ... and that frame converges. */
+    vp_flex_frame(ui, 300.0f, buf, sizeof buf);
+    OT_EXPECT(!ui->anim_pending);
+
+    optics_ui_release(ui);
+}
+
+/* rest_at_end: an unfocused single-line field whose value overflows rests
+ * scrolled to its end, so the tail (a path's leaf) is what shows; a value
+ * that fits stays at the origin. */
+static float vp_rest_text_x(optics_ui *ui, const char *text, float *inset) {
+    char buf[128];
+    snprintf(buf, sizeof buf, "%s", text);
+    for (int i = 0; i < 2; i++) { /* frame 2 resolves against the solved width */
+        optics_ui_begin(ui, &IN0);
+        optics_ui_textedit(
+            ui, &(optics_ui_textedit_opts){.box = {.id = "vp", .width = VW, .height = VH},
+                                           .buf = buf,
+                                           .cap = sizeof buf,
+                                           .rest_at_end = true});
+        optics_ui_test_end(ui);
+    }
+    const optics_ui_node *n = vp_node(ui);
+    const optics_ui_draw_cmd *clip = vp_cmd(n, OPTICS_UI_DRAW_CLIP_PUSH);
+    const optics_ui_draw_cmd *run = vp_cmd(n, OPTICS_UI_DRAW_TEXT);
+    *inset = clip ? clip->rel.x : -1.0f;
+    return run ? run->rel.x : -1.0f;
+}
+
+static void test_viewport_rest_at_end(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+
+    /* Reference: a focused field with the caret at the end scrolls the
+     * content end (plus the caret width) onto the viewport's right edge. */
+    char buf[128];
+    snprintf(buf, sizeof buf, "%s", LONG_TEXT);
+    vp_focus_at(ui, buf, sizeof buf, false, (uint32_t)strlen(buf));
+    const float focused_x = vp_cmd(vp_node(ui), OPTICS_UI_DRAW_TEXT)->rel.x;
+    optics_ui_set_focus(ui, 0);
+
+    float inset = 0.0f;
+    const float rest_x = vp_rest_text_x(ui, LONG_TEXT, &inset);
+    OT_EXPECT(inset > 0.0f);
+    OT_EXPECT(rest_x < inset);                            /* scrolled */
+    OT_EXPECT(fabsf(rest_x - (focused_x + 1.5f)) < 0.5f); /* end on the right edge */
+
+    const float short_x = vp_rest_text_x(ui, "abc", &inset);
+    OT_EXPECT(fabsf(short_x - inset) < 0.01f);
+
+    optics_ui_release(ui);
+}
+
+/* Losing focus drops the selection, so a select-all-on-focus field does not
+ * keep painting its highlight after the user clicks elsewhere. Only the blur
+ * transition clears: a selection set on a field before it is focused (a
+ * rename seeding its stem) survives until that field is focused. */
+static optics_ui_response blur_frame(optics_ui *ui, char *buf, size_t cap) {
+    optics_ui_begin(ui, &IN0);
+    optics_ui_response r = optics_ui_textedit(
+        ui, &(optics_ui_textedit_opts){.box = {.id = "blur", .width = 160.0f, .height = 32.0f},
+                                       .buf = buf,
+                                       .cap = cap,
+                                       .select_all_on_focus = true});
+    optics_ui_test_end(ui);
+    return r;
+}
+
+static bool blur_selection(optics_ui *ui, uint32_t *lo, uint32_t *hi) {
+    return optics_ui_textedit_get_selection(
+        ui, &(optics_ui_textedit_get_selection_opts){
+                .label = "blur", .out_sel_start = lo, .out_sel_end = hi});
+}
+
+static void test_blur_clears_selection(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    char buf[64] = "/home/ming/videos";
+    uint32_t lo = 0, hi = 0;
+
+    /* Programmatic selection on a never-focused field is kept. */
+    blur_frame(ui, buf, sizeof buf);
+    optics_ui_textedit_set_selection(ui, &(optics_ui_textedit_set_selection_opts){
+                                             .label = "blur", .sel_start = 0, .sel_end = 5});
+    blur_frame(ui, buf, sizeof buf);
+    OT_EXPECT(blur_selection(ui, &lo, &hi) && lo == 0 && hi == 5);
+
+    /* Focus selects all; blur clears it. */
+    optics_ui_set_focus(ui, optics_ui_current_id(ui, "blur"));
+    blur_frame(ui, buf, sizeof buf);
+    OT_EXPECT(blur_selection(ui, &lo, &hi) && lo == 0 && hi == (uint32_t)strlen(buf));
+    optics_ui_set_focus(ui, 0);
+    blur_frame(ui, buf, sizeof buf);
+    OT_EXPECT(!blur_selection(ui, &lo, &hi));
+
+    /* Refocusing selects all again. */
+    optics_ui_set_focus(ui, optics_ui_current_id(ui, "blur"));
+    blur_frame(ui, buf, sizeof buf);
+    OT_EXPECT(blur_selection(ui, &lo, &hi) && hi - lo == (uint32_t)strlen(buf));
+
+    optics_ui_release(ui);
+}
+
 int main(void) {
     test_insert_ascii();
     test_backspace_and_delete();
@@ -631,5 +929,12 @@ int main(void) {
     test_double_click_selects_word();
     test_ctrl_arrow_word_navigation();
     test_textedit_undo_redo();
+    test_viewport_follows_caret_to_end();
+    test_viewport_returns_to_origin();
+    test_viewport_hit_test_is_scroll_aware();
+    test_viewport_multiline_follows_caret_down();
+    test_viewport_width_change_requests_convergence();
+    test_viewport_rest_at_end();
+    test_blur_clears_selection();
     return OT_REPORT();
 }

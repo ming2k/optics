@@ -39,6 +39,9 @@
 
 #ifdef OPTICS_WINDOW_HAVE_ATSPI
 
+/* The capability answer is this symbol, not a table literal (ADR-0191). */
+const bool optics_window_a11y_bridge_present = true;
+
 /* _GNU_SOURCE is provided by the build system (add_project_arguments). */
 #include "a11y_util.h"
 #include <optics/window/a11y.h>

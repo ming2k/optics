@@ -38,6 +38,12 @@ int main(void) {
     OT_EXPECT(optics_window_supports(OPTICS_WINDOW_CAP_DROP_TARGET) == has_backend);
     OT_EXPECT(optics_window_supports(OPTICS_WINDOW_CAP_DRAG_SOURCE) == has_backend);
 
+    /* ADR-0191: the a11y capability is the bridge's answer, never a literal.
+     * The test target is compiled with the same define the library uses. */
+#ifndef OPTICS_WINDOW_HAVE_ATSPI
+    OT_EXPECT(optics_window_supports(OPTICS_WINDOW_CAP_A11Y) == 0);
+#endif
+
     /* Forward compatibility: values a newer liboptics_window might define must not
      * index past the table. Exercise well beyond the current range. */
     for (int v = 100; v < 200; v++)

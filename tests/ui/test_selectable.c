@@ -179,10 +179,51 @@ static void test_selectable_hover_blends_from_transparent(void) {
     optics_ui_release(ui);
 }
 
+/* A hovered row is a clickable row: the default policy follows the interaction
+ * seam and asks for the hand pointer. A row that selects DATA rather than
+ * navigating opts into the desktop arrow; the row must not steal the cursor
+ * from its container either way. */
+static void test_selectable_hover_cursor_policy(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+
+    /* Frame 1: establish prev_rect. */
+    optics_ui_begin(ui, &IN0);
+    optics_ui_selectable(ui, &(optics_ui_selectable_opts){.box = {.id = "auto"}, .label = "Auto"});
+    optics_ui_test_end(ui);
+
+    /* Hovered, AUTO (default): hand. */
+    optics_ui_input in = IN0;
+    in.cursor = (optics_gfx_point){20, 12};
+    optics_ui_begin(ui, &in);
+    optics_ui_selectable(ui, &(optics_ui_selectable_opts){.box = {.id = "auto"}, .label = "Auto"});
+    OT_EXPECT(optics_ui_get_cursor_hint(ui) == OPTICS_UI_CURSOR_POINTER);
+    optics_ui_test_end(ui);
+
+    /* Hovered, ARROW: standard arrow. */
+    optics_ui_begin(ui, &in);
+    optics_ui_selectable(ui, &(optics_ui_selectable_opts){.box = {.id = "auto"},
+                                                          .label = "Auto",
+                                                          .cursor = OPTICS_UI_CURSOR_POLICY_ARROW});
+    OT_EXPECT(optics_ui_get_cursor_hint(ui) == OPTICS_UI_CURSOR_DEFAULT);
+    optics_ui_test_end(ui);
+
+    /* Pointer away: nothing claims the hand. */
+    optics_ui_input away = IN0;
+    away.cursor = (optics_gfx_point){300, 150};
+    optics_ui_begin(ui, &away);
+    optics_ui_selectable(ui, &(optics_ui_selectable_opts){.box = {.id = "auto"}, .label = "Auto"});
+    OT_EXPECT(optics_ui_get_cursor_hint(ui) == OPTICS_UI_CURSOR_DEFAULT);
+    optics_ui_test_end(ui);
+
+    optics_ui_release(ui);
+}
+
 int main(void) {
     test_selectable_click();
     test_selectable_selected_and_disabled();
     test_selected_surface_uses_theme();
     test_selectable_hover_blends_from_transparent();
+    test_selectable_hover_cursor_policy();
     return OT_REPORT();
 }

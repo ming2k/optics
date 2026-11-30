@@ -1174,6 +1174,7 @@ void optics_ui_end(optics_ui *ui) {
     /* Ellipsis is resolved against solved geometry for the same reason, and
      * before damage tracking so the fitted run is what the frame reports. */
     optics_ui__text_fit_resolve(ui);
+    optics_ui__text_scroll_resolve(ui);
 
     optics_ui__mark_dirty(ui);      /* compute subtree_changed for culling */
     optics_ui__ghost_capture(ui);   /* freeze leaving subtrees (ADR-0078) */
@@ -1245,4 +1246,50 @@ uint64_t optics_ui_generation(const optics_ui *ui) {
 
 uint64_t optics_ui_last_presented_generation(const optics_ui *ui) {
     return ui ? ui->last_presented_generation : 0;
+}
+
+/* ---- introspection (ADR-0189) ------------------------------------- */
+
+bool optics_ui_get_stats(const optics_ui *ui, optics_ui_stats *out) {
+    if (!ui || !out)
+        return false;
+    *out = (optics_ui_stats){
+        .struct_size = (uint32_t)sizeof(optics_ui_stats),
+        .live_nodes = ui->store.count,
+        .node_capacity = ui->store.cap,
+        .damage_rects = 0,
+        .arena_used = ui->arena.used,
+        .arena_capacity = ui->arena.capacity,
+        .style_depth = ui->style_top,
+        .open_overlays = ui->open_transient_count,
+        .overflowed = ui->overflow,
+        .duplicate_ids = ui->duplicate_ids,
+        .generation = ui->generation,
+        .presented_generation = ui->last_presented_generation,
+    };
+    /* The damage list is only defined between end and the next begin; a
+     * mid-build query must not report a half-built answer. */
+    if (!ui->building)
+        out->damage_rects = optics_ui_damage_rects(ui, &(optics_ui_damage_opts){});
+    return true;
+}
+
+uint32_t optics_ui_node_child_count(const optics_ui_node *n) {
+    return n ? n->child_count : 0;
+}
+
+optics_ui_band optics_ui_node_band(const optics_ui_node *n) {
+    return n ? n->band : OPTICS_UI_BAND_BASE;
+}
+
+optics_gfx_rect optics_ui_node_paint_rect(const optics_ui_node *n) {
+    return n ? optics_ui__node_paint_bounds(n) : (optics_gfx_rect){0, 0, 0, 0};
+}
+
+bool optics_ui_node_semantics(const optics_ui_node *n, optics_ui_semantics *out) {
+    if (!n || n->semantics.role == OPTICS_UI_ROLE_NONE)
+        return false;
+    if (out)
+        *out = n->semantics;
+    return true;
 }

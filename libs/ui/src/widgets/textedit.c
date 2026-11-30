@@ -5,7 +5,7 @@
 #include <string.h>
 
 #define OPTICS_UI_TEXTEDIT_LINE_HEIGHT 1.4f
-#define OPTICS_UI_TEXTEDIT_SCROLL_SPEED 40.0f
+#define OPTICS_UI_TEXTEDIT_CARET_W 1.5f
 
 /* ------------------------------------------------------------------ */
 /*  UTF-8 and word boundary helpers                                   */
@@ -206,9 +206,15 @@ typedef struct optics_ui_undo_stack {
 typedef struct optics_ui_textedit_state {
     uint32_t cursor;
     uint32_t sel_anchor;
+    /* Viewport scroll in content space (ADR-0185): the content offset that
+     * keeps the caret inside the clipped viewport. Zero while unfocused. */
+    float scroll_x;
     float scroll_y;
     bool dragging;
     bool select_all_seeded;
+    /* Focus last frame: losing focus drops the selection (blur transition
+     * only, so a selection set programmatically before focusing survives). */
+    bool was_focused;
 
     uint64_t last_click_ms;
     float last_click_x;
@@ -431,6 +437,18 @@ static float prefix_width(optics_ui *ui, const char *str, size_t len, float font
         .width;
 }
 
+/* One axis of the caret-follow scroll: the smallest move of `scroll` that
+ * brings [lo, hi) inside a `view`-long window, clamped so the window never
+ * runs past either end of a content `extent` long. */
+static float scroll_follow(float scroll, float lo, float hi, float view, float extent) {
+    if (hi > scroll + view)
+        scroll = hi - view;
+    if (lo < scroll)
+        scroll = lo;
+    const float max = extent > view ? extent - view : 0.0f;
+    return scroll < 0.0f ? 0.0f : (scroll > max ? max : scroll);
+}
+
 static size_t hit_test_line(optics_ui *ui, const char *line, size_t line_len, float font_size,
                             float click_x) {
     if (!line || line_len == 0 || click_x <= 0.0f)
@@ -556,7 +574,7 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
                 ts->word_select_mode = false;
                 ts->line_select_mode = false;
             } else {
-                float local_x = ui->input.cursor.x - (n->prev_rect.x + pad_x);
+                float local_x = ui->input.cursor.x - (n->prev_rect.x + pad_x) + ts->scroll_x;
                 uint32_t target_cursor = 0;
                 if (multiline) {
                     float local_y = ui->input.cursor.y - (n->prev_rect.y + padding - ts->scroll_y);
@@ -625,7 +643,7 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
             }
         } else if (ts->dragging) {
             if (mouse_down) {
-                float local_x = ui->input.cursor.x - (n->prev_rect.x + pad_x);
+                float local_x = ui->input.cursor.x - (n->prev_rect.x + pad_x) + ts->scroll_x;
                 uint32_t target_cursor = 0;
                 if (multiline) {
                     float local_y = ui->input.cursor.y - (n->prev_rect.y + padding - ts->scroll_y);
@@ -700,12 +718,17 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
         ts->select_all_seeded = true;
     }
     if (!r.focused) {
+        /* Blur by clicking elsewhere; a press on this field itself is not
+         * one (its own click logic owns the selection). */
+        if (ts->was_focused && !r.pressed)
+            sel_clear(ts);
         ts->select_all_seeded = false;
         ts->dragging = false;
         ts->click_count = 0;
         ts->word_select_mode = false;
         ts->line_select_mode = false;
     }
+    ts->was_focused = r.focused;
 
     bool changed = false;
     bool submitted = false;
@@ -934,20 +957,35 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
         }
     }
 
-    /* Measure and layout display text */
+    /* Measure and lay out the display text in CONTENT space: x from the text
+     * origin, y from the top of the first line. The viewport scroll that keeps
+     * the caret visible is resolved from these extents, then every piece of
+     * geometry is shifted into node space by the same offset (ADR-0185). */
     bool has_preedit = r.focused && buf && buf_cap > 1 && ui->input.preedit_utf8[0] != '\0';
     bool show_placeholder = (!has_preedit && len == 0 && placeholder && placeholder[0]);
     const char *display_text = show_placeholder ? placeholder : (buf ? buf : "");
     float cap_height = fm.baseline > 0.0f ? (fm.baseline * 0.72f) : (font_size * 0.72f);
     float optical_baseline = roundf(h * 0.5f + cap_height * 0.5f);
-    float text_y = multiline ? padding - ts->scroll_y : (optical_baseline - fm.baseline);
     float font_asc = fm.baseline > 0.0f ? fm.baseline : (font_size * 0.95f);
     float font_desc = (fm.height > fm.baseline && fm.baseline > 0.0f) ? (fm.height - fm.baseline)
                                                                       : (font_size * 0.25f);
-    float caret_h = font_asc + font_desc;
-    float base_caret_x = prefix_width(ui, buf, ts->cursor, font_size);
+
+    /* Caret line: the whole buffer for single-line, the cursor's line otherwise. */
+    size_t caret_ls = 0;
+    int caret_li = 0;
+    if (multiline && buf)
+        find_line(buf, ts->cursor, &caret_ls, &caret_li);
+    float line_top = multiline ? (float)caret_li * line_height : 0.0f;
+    float base_caret_x =
+        buf ? prefix_width(ui, buf + caret_ls, ts->cursor - caret_ls, font_size) : 0.0f;
     float caret_x = base_caret_x;
-    float caret_y = optical_baseline - font_asc;
+    /* Node-space y of the caret line (vertical scroll applies on top for multiline). */
+    float text_y = multiline ? padding : (optical_baseline - fm.baseline);
+    float caret_y = multiline ? padding + line_top : (optical_baseline - font_asc);
+    float caret_h = multiline ? line_h : (font_asc + font_desc);
+    float underline_y =
+        multiline ? padding + line_top + fm.baseline + 1.0f : optical_baseline + 1.0f;
+
     optics_gfx_rect preedit_underline = {};
     optics_gfx_rect preedit_clause = {};
     if (has_preedit) {
@@ -966,65 +1004,113 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
             display_text = display;
         }
         float pe_width = prefix_width(ui, pe, pe_len, font_size);
-        preedit_underline =
-            (optics_gfx_rect){pad_x + base_caret_x, optical_baseline + 1.0f, pe_width, 1.5f};
+        preedit_underline = (optics_gfx_rect){base_caret_x, underline_y, pe_width, 1.5f};
         uint32_t clause_lo = ui->input.preedit_sel_lo;
         uint32_t clause_hi = ui->input.preedit_sel_hi;
         if (clause_hi > clause_lo && clause_hi <= pe_len) {
             float clause_x = prefix_width(ui, pe, clause_lo, font_size);
             float clause_w = prefix_width(ui, pe, clause_hi, font_size) - clause_x;
-            preedit_clause = (optics_gfx_rect){pad_x + base_caret_x + clause_x,
-                                               optical_baseline + 1.0f, clause_w, 2.5f};
+            preedit_clause =
+                (optics_gfx_rect){base_caret_x + clause_x, underline_y, clause_w, 2.5f};
         }
         caret_x = base_caret_x + prefix_width(ui, pe, ui->input.preedit_cursor, font_size);
-    } else if (r.focused && !show_placeholder && buf) {
-        if (multiline) {
-            size_t ls;
-            int li;
-            find_line(buf, ts->cursor, &ls, &li);
-            caret_x = prefix_width(ui, buf + ls, ts->cursor - ls, font_size);
-            caret_y = padding - ts->scroll_y + (float)li * line_height;
-            caret_h = line_h;
-        } else {
-            caret_x = base_caret_x;
-        }
-    }
-    optics_gfx_rect caret_rect = {pad_x + caret_x, caret_y, 1.5f, caret_h};
-    /* Build text lines for multiline or single-line */
-    optics_ui_text_line *lines = nullptr;
-    int line_count = 0;
-    if (multiline) {
-        int line_cap = 8;
-        lines = optics_gfx_arena_alloc(&ui->arena, (size_t)line_cap * sizeof *lines);
-        size_t start = 0;
-        int row_idx = 0;
-        while (start <= len && lines) {
-            size_t llen = line_length(display_text, len, start);
-            char *line_str = optics_gfx_arena_alloc(&ui->arena, llen + 1);
-            if (line_str) {
-                memcpy(line_str, display_text + start, llen);
-                line_str[llen] = '\0';
-                lines[line_count++] = (optics_ui_text_line){
-                    .text = line_str,
-                    .x = pad_x,
-                    .y = padding + (float)row_idx * line_height,
-                };
-            }
-            row_idx++;
-            start += llen + 1;
-            if (start > len && llen == 0 && row_idx > 1)
-                break;
-        }
     }
 
-    /* Caret & selection geometry for skin */
+    /* Lines (multiline): one per '\n'-separated run of the display text, sized
+     * exactly, with the widest run as the horizontal content extent. */
+    size_t display_len = strlen(display_text);
+    optics_ui_text_line *lines = nullptr;
+    int line_count = 0;
+    float content_w = 0.0f;
+    if (multiline) {
+        int line_total = 1;
+        for (size_t i = 0; i < display_len; i++)
+            line_total += display_text[i] == '\n';
+        lines = optics_gfx_arena_alloc(&ui->arena, (size_t)line_total * sizeof *lines);
+        for (size_t start = 0; lines && line_count < line_total;) {
+            size_t llen = line_length(display_text, display_len, start);
+            char *line_str = optics_gfx_arena_alloc(&ui->arena, llen + 1);
+            if (!line_str)
+                break;
+            memcpy(line_str, display_text + start, llen);
+            line_str[llen] = '\0';
+            content_w = fmaxf(content_w, prefix_width(ui, line_str, llen, font_size));
+            lines[line_count] = (optics_ui_text_line){
+                .text = line_str,
+                .x = 0.0f,
+                .y = padding + (float)line_count * line_height,
+            };
+            line_count++;
+            start += llen + 1;
+        }
+    } else {
+        content_w = prefix_width(ui, display_text, display_len, font_size);
+    }
+
+    /* Viewport scroll. The viewport is the solved box inset by the text
+     * padding; the width it is resolved against is last frame's solved width
+     * (the box is not solved yet), so a mismatch is checked after layout and
+     * converges on a follow-up frame (optics_ui__text_scroll_resolve). An
+     * unfocused field rests at the origin, or at the end with rest_at_end. */
+    float pad_y = multiline ? padding : 0.0f;
+    float basis_w = n->fixed_w > 0 ? n->fixed_w : (n->prev_rect.w > 0.0f ? n->prev_rect.w : w);
+    float basis_h = n->fixed_h > 0 ? n->fixed_h : (n->prev_rect.h > 0.0f ? n->prev_rect.h : h);
+    if (r.focused && !disabled) {
+        float view_w = fmaxf(basis_w - 2.0f * pad_x, 0.0f);
+        ts->scroll_x = scroll_follow(ts->scroll_x, caret_x, caret_x + OPTICS_UI_TEXTEDIT_CARET_W,
+                                     view_w, content_w + OPTICS_UI_TEXTEDIT_CARET_W);
+        if (multiline) {
+            float view_h = fmaxf(basis_h - 2.0f * pad_y, 0.0f);
+            float content_h = (float)(line_count > 0 ? line_count - 1 : 0) * line_height + line_h;
+            ts->scroll_y =
+                scroll_follow(ts->scroll_y, line_top, line_top + line_h, view_h, content_h);
+        } else {
+            ts->scroll_y = 0.0f;
+        }
+        ui->text_scroll.node = n;
+        ui->text_scroll.w = basis_w;
+        ui->text_scroll.h = basis_h;
+    } else if (opts->rest_at_end && !multiline) {
+        /* The tail of an overflowing value is what matters (a path's leaf),
+         * so the field rests scrolled to the end. Same width basis and
+         * convergence as the focused case; the slot is taken only when no
+         * focused field holds it this frame. */
+        float view_w = fmaxf(basis_w - 2.0f * pad_x, 0.0f);
+        ts->scroll_x = fmaxf(content_w - view_w, 0.0f);
+        ts->scroll_y = 0.0f;
+        if (!ui->text_scroll.node) {
+            ui->text_scroll.node = n;
+            ui->text_scroll.w = basis_w;
+            ui->text_scroll.h = basis_h;
+        }
+    } else {
+        ts->scroll_x = 0.0f;
+        ts->scroll_y = 0.0f;
+    }
+
+    /* Content space -> node space. */
+    const float dx = pad_x - ts->scroll_x;
+    const float dy = -ts->scroll_y;
+    for (int i = 0; i < line_count; i++) {
+        lines[i].x += dx;
+        lines[i].y += dy;
+    }
+    if (has_preedit) {
+        preedit_underline.x += dx;
+        preedit_underline.y += dy;
+        preedit_clause.x += dx;
+        preedit_clause.y += dy;
+    }
+    optics_gfx_rect caret_rect = {dx + caret_x, caret_y + dy, OPTICS_UI_TEXTEDIT_CARET_W, caret_h};
+
+    /* Selection (single-line) */
     optics_gfx_rect sel_rect = {};
     int sel_rect_count = 0;
     if (sel_active(ts) && !multiline) {
         uint32_t lo = sel_lo(ts), hi = sel_hi(ts);
         float x1 = prefix_width(ui, buf, lo, font_size);
         float x2 = prefix_width(ui, buf, hi, font_size);
-        sel_rect = (optics_gfx_rect){pad_x + x1, text_y, x2 - x1, line_h};
+        sel_rect = (optics_gfx_rect){dx + x1, text_y, x2 - x1, line_h};
         sel_rect_count = 1;
     }
 
@@ -1041,8 +1127,9 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
                                  {
                                      .multiline = multiline,
                                      .edit_text = multiline ? nullptr : display_text,
-                                     .edit_text_x = pad_x,
+                                     .edit_text_x = dx,
                                      .edit_text_y = text_y,
+                                     .edit_inset = {pad_x, pad_y},
                                      .show_placeholder = show_placeholder,
                                      .lines = lines,
                                      .line_count = line_count,
@@ -1079,6 +1166,14 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
     r.tabbed = tabbed;
     ui->last_response = r;
     return r;
+}
+
+void optics_ui__text_scroll_resolve(optics_ui *ui) {
+    if (!ui || !ui->text_scroll.node)
+        return;
+    const optics_gfx_rect solved = ui->text_scroll.node->final_rect;
+    if (fabsf(solved.w - ui->text_scroll.w) > 0.5f || fabsf(solved.h - ui->text_scroll.h) > 0.5f)
+        ui->anim_pending = true;
 }
 
 void optics_ui_textedit_set_caret(optics_ui *ui, const optics_ui_textedit_set_caret_opts *opts) {

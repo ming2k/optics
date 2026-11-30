@@ -2,6 +2,12 @@
 
 #include "../internal.h"
 
+/* Breathing room between a scroll container's content and its scrollbar
+ * chrome. The chrome hugs the trailing edge, so without this gap the thumb
+ * sits flush against the content's last pixel and the column reads as
+ * cramped; reserving one small step keeps the bar visually separate. */
+#define OPTICS_UI_SCROLL_CHROME_GAP 4.0f
+
 /* Axis projections: "main" follows the container axis, "cross" is perpendicular */
 static inline float pt_main(optics_gfx_point p, optics_ui_axis a) {
     return a == OPTICS_UI_ROW ? p.x : p.y;
@@ -300,8 +306,24 @@ optics_gfx_point optics_ui__flex_measure(optics_ui_node *n) {
         main += n->gap * (float)(n_children - 1);
     float ph = optics_ui__insets_h(n->pad);
     float pv = optics_ui__insets_v(n->pad);
-    return (n->axis == OPTICS_UI_ROW) ? (optics_gfx_point){main + ph, cross + pv}
-                                      : (optics_gfx_point){cross + ph, main + pv};
+    optics_gfx_point m = (n->axis == OPTICS_UI_ROW) ? (optics_gfx_point){main + ph, cross + pv}
+                                                    : (optics_gfx_point){cross + ph, main + pv};
+    /* The chrome lives INSIDE the viewport: a scroll area whose content will
+     * overflow reserves its gutter here as well as in arrange, so children
+     * sized from intrinsic content are measured against the width they will
+     * actually be given. Reserving it only at arrange time clips the last
+     * few pixels of every intrinsically sized row (a trailing badge, a right
+     * aligned value) under the thumb. */
+    if (n->is_scroll) {
+        float view = (n->axis == OPTICS_UI_COLUMN) ? n->fixed_h : n->fixed_w;
+        if (view > 0.0f && main + pv > view) {
+            if (n->axis == OPTICS_UI_COLUMN)
+                m.x += n->ui->theme.scrollbar_width + OPTICS_UI_SCROLL_CHROME_GAP;
+            else
+                m.y += n->ui->theme.scrollbar_width + OPTICS_UI_SCROLL_CHROME_GAP;
+        }
+    }
+    return m;
 }
 
 void optics_ui__flex_arrange(optics_ui_node *n, optics_gfx_rect inner) {
@@ -330,9 +352,10 @@ void optics_ui__flex_arrange(optics_ui_node *n, optics_gfx_rect inner) {
     float grow_level = flex_level(n, ax, grow_space, true);
     float shrink_level = flex_level(n, ax, shrink_space, false);
 
-    /* Reserve scrollbar width so content doesn't render underneath it */
+    /* Reserve scrollbar width (plus a small gap) so content doesn't render
+     * underneath the chrome nor touch it */
     if (n->is_scroll && ax == OPTICS_UI_COLUMN && base > inner_main) {
-        n->scroll_gutter = n->ui->theme.scrollbar_width;
+        n->scroll_gutter = n->ui->theme.scrollbar_width + OPTICS_UI_SCROLL_CHROME_GAP;
         inner.w -= n->scroll_gutter;
         if (inner.w < 0.0f)
             inner.w = 0.0f;

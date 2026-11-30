@@ -1436,9 +1436,8 @@ static void vk_submit(const optics_gfx_canvas_backend *self, optics_gfx_canvas *
 }
 
 static optics_gfx_result vk_save_layer(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c,
-                                       const optics_gfx_rect *bounds, float opacity) {
+                                       const optics_gfx_recti *bounds, float opacity) {
     (void)self;
-    (void)bounds;
     optics_gfx_vk_canvas *v = vkc(c);
     if (!v || !c->frame || !v->active_attachments)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
@@ -1447,12 +1446,15 @@ static optics_gfx_result vk_save_layer(const optics_gfx_canvas_backend *self, op
 
     batch_flush(c);
 
-    /* ADR-0149: a layer inside a damage-scoped pass owns only the damaged part
-     * of its clip. */
-    optics_gfx_recti area;
-    if (!vk_draw_scissor(c, c->states[c->state_top].scissor, &area)) {
-        area = (optics_gfx_recti){0, 0, 0, 0};
+    /* ADR-0190: `bounds` (physical pixels, already transformed by the front
+     * end) is authoritative; intersect it with the draw's damage-scoped clip
+     * (ADR-0149). nullptr means "the whole clip". */
+    optics_gfx_recti area = bounds ? *bounds : c->states[c->state_top].scissor;
+    optics_gfx_recti selected;
+    if (area.w == 0 || area.h == 0 || !canvas_damage_select(&v->active_config, area, &selected)) {
+        selected = (optics_gfx_recti){0, 0, 0, 0};
     }
+    area = selected;
     uint32_t w = c->fb_width;
     uint32_t h = c->fb_height;
     if (area.x < 0) {

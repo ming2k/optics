@@ -18,6 +18,46 @@
 /*  Lifecycle                                                         */
 /* ------------------------------------------------------------------ */
 
+/* ADR-0190: a layer's `bounds` is logical, like every other canvas
+ * rectangle. Transform it to physical pixels (floor/ceil outward, the same
+ * convention clip uses) and intersect with the active scissor, so the
+ * backend receives one device-pixel area that it may not exceed.
+ * bounds == nullptr keeps the pre-0190 meaning: the active clip. */
+static optics_gfx_recti canvas_bounds_to_device(const optics_gfx_canvas_state *state,
+                                                const optics_gfx_rect *bounds) {
+    optics_gfx_recti area = state->scissor;
+    if (!bounds)
+        return area;
+
+    const optics_gfx_rect t = optics_gfx_mat3x2_transform_rect(state->transform, *bounds);
+    if (!(isfinite(t.x) && isfinite(t.y) && isfinite(t.w) && isfinite(t.h)) || t.w <= 0.0f ||
+        t.h <= 0.0f)
+        return (optics_gfx_recti){0, 0, 0, 0};
+
+    const int64_t cl = area.x;
+    const int64_t ct = area.y;
+    const int64_t cr = cl + (int64_t)area.w;
+    const int64_t cb = ct + (int64_t)area.h;
+
+    int64_t l = (int64_t)floor((double)t.x);
+    int64_t tp = (int64_t)floor((double)t.y);
+    int64_t r = (int64_t)ceil((double)t.x + (double)t.w);
+    int64_t b = (int64_t)ceil((double)t.y + (double)t.h);
+    if (l < cl)
+        l = cl;
+    if (tp < ct)
+        tp = ct;
+    if (r > cr)
+        r = cr;
+    if (b > cb)
+        b = cb;
+    if (r <= l || b <= tp)
+        return (optics_gfx_recti){0, 0, 0, 0};
+
+    return (optics_gfx_recti){
+        .x = (int32_t)l, .y = (int32_t)tp, .w = (uint32_t)(r - l), .h = (uint32_t)(b - tp)};
+}
+
 /* Allocation shims: a GPU canvas uses the device's tracked allocator; a
  * headless CPU canvas (device == NULL) falls back to the C allocator. Both
  * return zeroed memory. Shared by the GPU and CPU constructors. */
@@ -678,7 +718,8 @@ void optics_gfx_canvas_save_layer(optics_gfx_canvas *c,
         c->pass_error = OPTICS_GFX_ERROR_OUT_OF_RANGE;
         return;
     }
-    optics_gfx_result result = c->backend->save_layer(c->backend, c, bounds, opacity);
+    const optics_gfx_recti area = canvas_bounds_to_device(&c->states[c->state_top], bounds);
+    optics_gfx_result result = c->backend->save_layer(c->backend, c, &area, opacity);
     if (result != OPTICS_GFX_OK) {
         c->pass_error = result;
         return;

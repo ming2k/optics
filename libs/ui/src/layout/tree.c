@@ -115,6 +115,32 @@ static void emit_container_surface(optics_ui *ui, optics_ui_node *n, optics_gfx_
     }
 }
 
+/* A container's own surface. `optics_ui_layout_opts.bg` / `.border` /
+ * `.border_width` / `.corner_radii` are the direct parameters and win when
+ * set; the per-call style atoms in `box.style` are the fallback layer. That
+ * makes the documented contract on `optics_ui_layout_opts.box` ("sole source
+ * of geometry, constraints, identity, style") true: a container built with
+ * only `box.style.bg` / `.border` / `.corner_radius` paints that surface
+ * instead of silently rendering nothing.
+ *
+ * Style atoms on a container are NOT a scope for its children — that is what
+ * optics_ui_push_style is for. Only the container's own surface reads them. */
+static void container_surface_atoms(const optics_ui_box *box, optics_gfx_color *bg,
+                                    optics_gfx_color *border, float *border_width,
+                                    optics_gfx_corner_radii *corner_radii) {
+    uint32_t f = box->style.fields;
+    if ((*bg >> 24) == 0 && (f & OPTICS_UI_STYLE_BG))
+        *bg = box->style.bg;
+    if ((*border >> 24) == 0 && (f & OPTICS_UI_STYLE_BORDER))
+        *border = box->style.border;
+    if (*border_width <= 0.0f && (f & OPTICS_UI_STYLE_BORDER_WIDTH))
+        *border_width = box->style.border_width;
+    bool no_radii = corner_radii->tl <= 0.0f && corner_radii->tr <= 0.0f &&
+                    corner_radii->br <= 0.0f && corner_radii->bl <= 0.0f;
+    if (no_radii && (f & OPTICS_UI_STYLE_CORNER_RADIUS) && box->style.corner_radius > 0.0f)
+        *corner_radii = optics_gfx_corner_radii_uniform(box->style.corner_radius);
+}
+
 static optics_ui_node *open_flex(optics_ui *ui, optics_ui_axis axis, optics_ui_layout_opts opts) {
     /* Explicit box.id gives the container a stable, label-independent
      * identity; otherwise fall back to the sibling-sequence id. */
@@ -135,8 +161,13 @@ static optics_ui_node *open_flex(optics_ui *ui, optics_ui_axis axis, optics_ui_l
     n->wrap = opts.wrap;
     n->row_gap = opts.row_gap > 0.0f ? opts.row_gap : opts.gap;
 
-    emit_container_surface(ui, n, opts.bg, opts.corner_radii, opts.corner_curvature, opts.border,
-                           opts.border_width, opts.border_edges, opts.shadow);
+    optics_gfx_color bg = opts.bg;
+    optics_gfx_color border = opts.border;
+    float border_width = opts.border_width;
+    optics_gfx_corner_radii radii = opts.corner_radii;
+    container_surface_atoms(&opts.box, &bg, &border, &border_width, &radii);
+    emit_container_surface(ui, n, bg, radii, opts.corner_curvature, border, border_width,
+                           opts.border_edges, opts.shadow);
 
     optics_ui__open_container_push(ui, n);
     return n;
@@ -184,8 +215,13 @@ static optics_ui_node *open_stack(optics_ui *ui, optics_ui_layout_opts opts) {
     n->cross = opts.cross;
     n->pad = optics_ui__insets_sanitize(opts.padding);
 
-    emit_container_surface(ui, n, opts.bg, opts.corner_radii, opts.corner_curvature, opts.border,
-                           opts.border_width, opts.border_edges, opts.shadow);
+    optics_gfx_color bg = opts.bg;
+    optics_gfx_color border = opts.border;
+    float border_width = opts.border_width;
+    optics_gfx_corner_radii radii = opts.corner_radii;
+    container_surface_atoms(&opts.box, &bg, &border, &border_width, &radii);
+    emit_container_surface(ui, n, bg, radii, opts.corner_curvature, border, border_width,
+                           opts.border_edges, opts.shadow);
 
     optics_ui__open_container_push(ui, n);
     return n;
@@ -217,8 +253,13 @@ static optics_ui_node *open_grid(optics_ui *ui, optics_ui_grid_opts opts) {
     n->align = opts.align;
     n->cross = opts.cross != 0 ? opts.cross : OPTICS_UI_STRETCH;
 
-    emit_container_surface(ui, n, opts.bg, opts.corner_radii, opts.corner_curvature, opts.border,
-                           opts.border_width, opts.border_edges, opts.shadow);
+    optics_gfx_color bg = opts.bg;
+    optics_gfx_color border = opts.border;
+    float border_width = opts.border_width;
+    optics_gfx_corner_radii radii = opts.corner_radii;
+    container_surface_atoms(&opts.box, &bg, &border, &border_width, &radii);
+    emit_container_surface(ui, n, bg, radii, opts.corner_curvature, border, border_width,
+                           opts.border_edges, opts.shadow);
 
     optics_ui__open_container_push(ui, n);
     return n;
@@ -270,10 +311,25 @@ optics_ui_response optics_ui_pressable_begin(optics_ui *ui, const optics_ui_pres
     optics_ui__node_semantics(ui, n, OPTICS_UI_ROLE_BUTTON, opts->label ? opts->label : "", nullptr,
                               sem_flags);
 
+    /* Wash and ring colours honour explicitly set style atoms (scope stack,
+     * then the per-call box style) so a caller can suppress them; unset
+     * atoms keep the theme tokens. The box style is read, not drained. */
+    optics_ui_style scope = optics_ui__style_scope_merged(ui);
+    optics_ui_style eff = optics_ui__style_merge(&scope, &lopts.box.style);
+    optics_gfx_color hover_col =
+        (eff.fields & OPTICS_UI_STYLE_BG_HOVER) ? eff.bg_hover : ui->theme.color_hover;
+    optics_gfx_color pressed_col =
+        (eff.fields & OPTICS_UI_STYLE_BG_PRESSED) ? eff.bg_pressed : ui->theme.color_active;
+    optics_gfx_color ring_col =
+        (eff.fields & OPTICS_UI_STYLE_ACCENT) ? eff.accent : ui->theme.color_accent;
+    /* Pointer focus (a click) leaves no wash or ring behind; only keyboard
+     * traversal marks the focused pressable (ADR-0058). */
+    bool focus_visible = (r.state & OPTICS_UI_STATE_FOCUS_VISIBLE) != 0;
+
     if (!disabled) {
         float dt = ui->input.dt_seconds;
-        n->hover_t =
-            optics_ui__approach(ui, n->hover_t, (r.hovered || r.focused) ? 1.0f : 0.0f, dt, 14.0f);
+        n->hover_t = optics_ui__approach(ui, n->hover_t, (r.hovered || focus_visible) ? 1.0f : 0.0f,
+                                         dt, 14.0f);
         n->active_t =
             optics_ui__approach(ui, n->active_t, (ui->active_id == n->id) ? 1.0f : 0.0f, dt, 18.0f);
     }
@@ -281,8 +337,7 @@ optics_ui_response optics_ui_pressable_begin(optics_ui *ui, const optics_ui_pres
     float emphasis = fmaxf(n->hover_t * 0.72f, n->active_t);
     if (emphasis > 0.001f) {
         optics_gfx_color transparent = optics_gfx_color_rgba(0, 0, 0, 0);
-        optics_gfx_color target =
-            n->active_t > n->hover_t * 0.72f ? ui->theme.color_active : ui->theme.color_hover;
+        optics_gfx_color target = n->active_t > n->hover_t * 0.72f ? pressed_col : hover_col;
         optics_ui__drawlist_push(
             ui, n,
             (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_RECT,
@@ -291,12 +346,12 @@ optics_ui_response optics_ui_pressable_begin(optics_ui *ui, const optics_ui_pres
                                  .corner_radii = lopts.corner_radii,
                                  .corner_curvature = lopts.corner_curvature});
     }
-    if (r.focused) {
+    if (focus_visible && (ring_col >> 24) != 0) {
         float bw = ui->theme.border_width > 0.0f ? ui->theme.border_width : 1.5f;
         optics_ui__drawlist_push(ui, n,
                                  (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_BORDER,
                                                       .rel = {0, 0, 0, 0},
-                                                      .color = ui->theme.color_accent,
+                                                      .color = ring_col,
                                                       .corner_radii = lopts.corner_radii,
                                                       .corner_curvature = lopts.corner_curvature,
                                                       .width = bw});
