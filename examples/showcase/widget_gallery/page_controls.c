@@ -189,6 +189,11 @@ void wg_page_controls(optics_ui *ui, const ds_palette *p, wg_app *app) {
                                            });
         optics_app_request_frame();
     }
+    (void)optics_ui_badge(ui, &(optics_ui_badge_opts){
+                                  .text = "Beta",
+                                  .tone = p->accent,
+                                  .quiet = true,
+                              });
     optics_ui_label(ui, &(optics_ui_label_opts){
                             .size = (float)DS_TYPE_CAPTION,
                             .text = "queued toast, dismissed after 3 s",

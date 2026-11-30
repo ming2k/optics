@@ -126,6 +126,9 @@ OPTICS_UI_API bool optics_ui_take_announcement(optics_ui *ui,
   are public, `optics_app_opts.announce` is the host sink drained once per
   frame, and `optics_ui_nav_opts.route_titles` announces a route change
   politely (`tests/ui/test_nav.c`). Queueing and draining allocate nothing.
+- **Not landed (deliberate):** the Rust `Config` sink. The C seam exists and is
+  tested; the Rust closure lands with the platform transport so its signature
+  is designed against a real consumer once, not twice.
 - **Not landed:** the platform transport. No AT-SPI event is emitted yet,
   because the exact `Announcement` signal shape could not be verified against
   an at-spi2-core build in this tree (no protocol XML, no running a11y bus).
