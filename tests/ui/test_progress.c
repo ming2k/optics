@@ -108,6 +108,45 @@ int main(void) {
     OT_EXPECT(zero_rects == 1);
     OT_EXPECT(zero_w > 199.0f && zero_w < 201.0f);
 
+    /* Indeterminate: the segment advances with dt, the frame is marked
+     * animating, and the announced value is not a percentage. */
+    {
+        optics_ui_begin(ui, &IN0);
+        (void)optics_ui_progress(ui, &(optics_ui_progress_opts){
+                                         .box = {.id = "busy", .width = 200.0f},
+                                         .indeterminate = true,
+                                     });
+        optics_ui_test_end(ui);
+        OT_EXPECT(optics_ui_anim_pending(ui));
+        scan = (a11y_scan){};
+        optics_ui_accessibility_walk(ui, visit, &scan);
+        OT_REQUIRE(scan.progress != nullptr);
+        OT_EXPECT(strcmp(scan.progress->value, "in progress") == 0);
+
+        optics_ui_node *busy = optics_ui_find(ui, optics_ui_current_id(ui, "busy"));
+        OT_REQUIRE(busy != nullptr);
+        float x0 = -1.0f;
+        for (uint32_t i = 0; i < busy->cmd_count; i++)
+            if (busy->cmds[i].kind == OPTICS_UI_DRAW_RECT && busy->cmds[i].rel.w < 199.0f)
+                x0 = busy->cmds[i].rel.x;
+        OT_EXPECT(x0 >= 0.0f);
+
+        optics_ui_input in = IN0;
+        in.dt_seconds = 0.5f;
+        optics_ui_begin(ui, &in);
+        (void)optics_ui_progress(ui, &(optics_ui_progress_opts){
+                                         .box = {.id = "busy", .width = 200.0f},
+                                         .indeterminate = true,
+                                     });
+        optics_ui_test_end(ui);
+        busy = optics_ui_find(ui, optics_ui_current_id(ui, "busy"));
+        float x1 = -1.0f;
+        for (uint32_t i = 0; busy && i < busy->cmd_count; i++)
+            if (busy->cmds[i].kind == OPTICS_UI_DRAW_RECT && busy->cmds[i].rel.w < 199.0f)
+                x1 = busy->cmds[i].rel.x;
+        OT_EXPECT(x1 > x0);
+    }
+
     /* Null context is inert. */
     (void)optics_ui_progress(nullptr, nullptr);
 

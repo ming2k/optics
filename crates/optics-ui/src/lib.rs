@@ -1187,6 +1187,19 @@ impl<'frame> Frame<'frame> {
         unsafe { sys::optics_ui_announce(self.ui, &opts) };
     }
 
+    /// Status pill (ADR-0188 components): a styled label, still ROLE_LABEL.
+    pub fn badge(&mut self, text: &str, tone: u32, quiet: bool) {
+        let c = cstr(text);
+        let opts = sys::optics_ui_badge_opts {
+            box_: sys::optics_ui_box::default(),
+            text: c.as_ptr(),
+            tone,
+            size: 0.0,
+            quiet,
+        };
+        unsafe { sys::optics_ui_badge(self.ui, &opts) };
+    }
+
     /// Determinate progress bar (ADR-0188 components). `value` is clamped to
     /// [0, 1]; the node is announced as ROLE_PROGRESS with its percentage.
     pub fn progress(&mut self, value: f32, width: f32, height: f32) {
@@ -1200,6 +1213,7 @@ impl<'frame> Frame<'frame> {
             label: std::ptr::null(),
             value_text: std::ptr::null(),
             thickness: 0.0,
+            indeterminate: false,
         };
         unsafe { sys::optics_ui_progress(self.ui, &opts) };
     }

@@ -775,6 +775,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_toast_push` | Enqueue one toast. |
 | `optics_ui_toast` | Age the queue by this frame's dt, then render the surviving toasts as one BAND_NOTIFY stack docked bottom-right. |
 | `optics_ui_progress` |  |
+| `optics_ui_badge` |  |
 | `optics_ui_combobox` |  |
 | `optics_ui_nav_begin` | Open the navigation scope for this frame (a column container holding the current route's page). |
 | `optics_ui_nav_end` |  |

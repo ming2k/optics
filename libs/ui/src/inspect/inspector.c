@@ -94,9 +94,11 @@ static void panel_tree(optics_ui *ui, optics_ui_id inspector_root, optics_ui_id 
         if (is_inside(n, inspector_root))
             continue;
 
-        char label[96];
-        snprintf(label, sizeof(label), "%08x  %-6s %s", (unsigned)optics_ui_node_id(n),
-                 phase_name(optics_ui_node_phase_of(n)), band_name(optics_ui_node_band(n)));
+        char label[128];
+        const optics_gfx_rect nb = optics_ui_node_bounds(n);
+        snprintf(label, sizeof(label), "%08x  %-6s %-8s %.0fx%.0f", (unsigned)optics_ui_node_id(n),
+                 phase_name(optics_ui_node_phase_of(n)), band_name(optics_ui_node_band(n)), nb.w,
+                 nb.h);
 
         char id_seed[48];
         snprintf(id_seed, sizeof(id_seed), "row_%08x", (unsigned)optics_ui_node_id(n));

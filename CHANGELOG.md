@@ -89,12 +89,17 @@ silently reading a different descriptor layout.
   widget actually resolved (bg/fg/border/spacing/corner atoms, text size and
   weight). Resolved style is captured for one node per frame, and only while a
   host asks (the inspector does), so widgets pay nothing otherwise. The
-  inspector's Layout panel shows it. Covered by `tests/ui/test_inspector.c`.
+  inspector's Layout panel shows it, and the Tree panel rows now carry the
+  node's size. Covered by `tests/ui/test_inspector.c`.
 - **`liboptics_ui`: `optics_ui_progress`** adds the determinate progress bar:
-  one node carries the track and the value rect, clamped to [0, 1], and the
-  semantic record is `OPTICS_UI_ROLE_PROGRESS` with the percentage (or a
-  caller's `value_text`) as its value - never a slider. Rust:
+  one node carries the track and the value rect, clamped to [0, 1], with an
+  indeterminate mode that advances a fixed-width segment and marks the frame
+  animating; the semantic record is `OPTICS_UI_ROLE_PROGRESS` with the
+  percentage (or "in progress") as its value - never a slider. Rust:
   `Frame::progress`. Covered by `tests/ui/test_progress.c`.
+- **`liboptics_ui`: `optics_ui_badge`** adds the filled/outlined status pill
+  (a styled label, so semantics stay ROLE_LABEL). Rust: `Frame::badge`.
+  Covered by `tests/ui/test_badge.c`.
 - **`liboptics_ui` (inspection): `optics_ui_node_style`** returns the style a
   widget actually resolved (bg/fg/border/spacing/corner atoms, text size and
   weight). Resolved style is captured for one node per frame, and only while a

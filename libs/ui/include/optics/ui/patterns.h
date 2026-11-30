@@ -372,12 +372,33 @@ typedef struct optics_ui_progress_opts {
     optics_ui_box box;
     float value;            /* clamped to [0, 1] */
     const char *label;      /* a11y name; nullptr = "Progress" */
-    const char *value_text; /* a11y value; nullptr = "NN%" */
+    const char *value_text; /* a11y value; nullptr = "NN%" (or "in progress") */
     float thickness;        /* 0 = 8 logical px; box.height wins when set */
+    /* An indeterminate bar advances a fixed-width segment across the track and
+     * marks the frame as animating; the host's pacer decides the cadence. */
+    bool indeterminate;
 } optics_ui_progress_opts;
 
 OPTICS_UI_API optics_ui_response optics_ui_progress(optics_ui *ui,
                                                     const optics_ui_progress_opts *opts);
+
+/* ================================================================== */
+/*  Badge (ADR-0188 components)                                       */
+/* ================================================================== */
+
+/* A short status pill: filled with tone (default theme accent) with the
+ * theme's on-accent text, or outlined in quiet mode. It is a label with a
+ * style, not a new widget model: semantics stay OPTICS_UI_ROLE_LABEL and the
+ * text is read exactly as written. */
+typedef struct optics_ui_badge_opts {
+    optics_ui_box box;
+    const char *text;      /* required */
+    optics_gfx_color tone; /* 0 = theme accent */
+    float size;            /* 0 = theme font size * 0.8 */
+    bool quiet;            /* outlined instead of filled */
+} optics_ui_badge_opts;
+
+OPTICS_UI_API optics_ui_response optics_ui_badge(optics_ui *ui, const optics_ui_badge_opts *opts);
 
 /* ================================================================== */
 /*  Combobox (ADR-0188)                                               */

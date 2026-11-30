@@ -87,6 +87,7 @@ fn headless_frame_drives_widgets() {
             });
             f.slider("Zoom", &mut zoom, 0.5, 4.0);
             f.progress(0.4, 160.0, 8.0);
+            f.badge("Beta", 0, true);
             f.radio("Option A", &mut choice, 0);
             f.radio("Option B", &mut choice, 1);
             f.textfield("Name", &mut name);
