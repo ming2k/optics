@@ -78,9 +78,10 @@ silently reading a different descriptor layout.
 - **`liboptics_ui` / `liboptics_app`: a live-region announcement channel.**
   `optics_ui_announce` queues up to four fixed-size messages (oldest dropped
   when full); `optics_ui_take_announcement` drains them FIFO with priority.
-  `optics_app_opts.announce` receives each message once per frame, and
-  `optics_ui_nav_opts.route_titles` announces a route change politely — so a
-  host with a verified platform transport can speak navigation. The library
+  `optics_app_opts.announce` receives each message once per frame,
+  `optics_ui_nav_opts.route_titles` announces a route change politely, and the
+  Rust surface exposes `Frame::announce` / `AnnouncementPriority` — so a host
+  with a verified platform transport can speak navigation. The library
   deliberately emits no AT-SPI/UIA/Cocoa event itself until that signature is
   verified. Covered by `tests/ui/test_announce.c` and `test_nav.c`.
 - **`liboptics_ui`: `optics_ui_palette`** adds the command palette: a modal

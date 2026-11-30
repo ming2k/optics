@@ -72,6 +72,10 @@ typedef struct state {
 
 /* ADR-0189: the inspector is part of the measured scene. Its widgets must be
  * as allocation-free in steady state as the application's. */
+static char g_note[256] =
+    "A note long enough that a narrow field must wrap it across several visual "
+    "lines, which exercises the paragraph cache on every measured frame.";
+
 static bool g_inspector_open = true;
 static bool g_inspector_picking;
 static optics_ui_id g_inspector_selected;
@@ -120,6 +124,20 @@ static void build(optics_ui *ui, state *st) {
                                        .list = st->canvas,
                                        .revision = 1});
     optics_ui_row_end(ui);
+    /* ADR-0186 steady state: a justified, wrapped label and a soft-wrapped
+     * multiline edit both hit the paragraph cache; neither may allocate. */
+    (void)optics_ui_label(ui, &(optics_ui_label_opts){
+                                  .box = {.id = "justified", .max_width = 180},
+                                  .text = "alpha beta gamma delta epsilon zeta eta theta iota",
+                                  .wrap = true,
+                                  .justify = true,
+                              });
+    (void)optics_ui_textedit(ui, &(optics_ui_textedit_opts){
+                                     .box = {.id = "note", .width = 180, .height = 88},
+                                     .buf = g_note,
+                                     .cap = sizeof g_note,
+                                     .multiline = true,
+                                 });
     for (int i = 0; i < 24; i++) {
         optics_ui_push_id_int(ui, i);
         (void)optics_ui_label(ui,

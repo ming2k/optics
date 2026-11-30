@@ -2,7 +2,7 @@
 //! bindings, the linker resolved liboptics_ui + liboptics_gfx, and a real headless
 //! frame drives the widget set through the safe wrapper. No GPU required.
 
-use optics_ui::{Input, TextBuf, Ui};
+use optics_ui::{AnnouncementPriority, Input, TextBuf, Ui};
 
 #[test]
 fn register_vector_icon_accepts_valid_and_rejects_empty() {
@@ -98,6 +98,7 @@ fn headless_frame_drives_widgets() {
     for _ in 0..3 {
         ui.frame(&input, |f| {
             f.button("Save");
+            f.announce("Saved", AnnouncementPriority::Polite);
         });
     }
 }

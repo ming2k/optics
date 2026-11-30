@@ -8,6 +8,7 @@
 #include "optics_test.h"
 #include <math.h>
 #include <optics/text.h>
+#include <stdio.h>
 #include <string.h>
 
 static bool near(float a, float b) {
@@ -275,6 +276,71 @@ int main(void) {
         o = opts_for("", 10.0f, lines, 16);
         OT_EXPECT(optics_text_paragraph_layout(t, &o, &para) == OPTICS_GFX_OK);
         OT_EXPECT(para.line_count == 0);
+    }
+
+    /* 11b. The cache evicts cleanly: more distinct paragraphs than its
+     * capacity must still lay out correctly, and the evicted one recomputes. */
+    {
+        optics_text_line l[4] = {};
+        for (int i = 0; i < 200; i++) {
+            char text[16];
+            snprintf(text, sizeof text, "%0*d", 1 + (i % 7), i);
+            optics_text_paragraph_layout_opts o = opts_for(text, 0.0f, l, 4);
+            optics_text_paragraph parsed = {};
+            OT_EXPECT(optics_text_paragraph_layout(t, &o, &parsed) == OPTICS_GFX_OK);
+            OT_EXPECT(parsed.total_lines == 1);
+        }
+        optics_text_paragraph_layout_opts o = opts_for("42", 0.0f, l, 4);
+        optics_text_paragraph again = {};
+        OT_EXPECT(optics_text_paragraph_layout(t, &o, &again) == OPTICS_GFX_OK);
+        OT_EXPECT(again.total_lines == 1);
+    }
+
+    /* 11c. Invariants over pseudo-random input: line ranges progress, boxes
+     * advance by exactly one line pitch, runs stay inside their line and end
+     * where the line does. */
+    {
+        uint32_t seed = 0x1234567u;
+        char buf[96];
+        optics_text_line l[128];
+        optics_text_line_run runs[256];
+        for (int iter = 0; iter < 300; iter++) {
+            seed = seed * 1664525u + 1013904223u;
+            const size_t len = (seed >> 8) % 60;
+            for (size_t i = 0; i < len; i++) {
+                seed = seed * 1664525u + 1013904223u;
+                const uint32_t pick = (seed >> 16) % 10;
+                buf[i] = pick == 0 ? '\n' : (pick < 3 ? ' ' : (char)('a' + (pick % 26)));
+            }
+            buf[len] = '\0';
+            const float width = ((seed >> 5) % 4) == 0 ? 0.0f : 20.0f + (float)((seed >> 3) % 180);
+            optics_text_paragraph_layout_opts o = opts_for(buf, width, l, 128);
+            o.runs = runs;
+            o.run_capacity = 256;
+            optics_text_paragraph p = {};
+            OT_EXPECT(optics_text_paragraph_layout(t, &o, &p) == OPTICS_GFX_OK);
+            size_t prev_end = 0;
+            for (uint32_t i = 0; i < p.line_count; i++) {
+                OT_EXPECT(l[i].byte_start >= prev_end);
+                OT_EXPECT(l[i].byte_start <= l[i].byte_end);
+                OT_EXPECT(l[i].byte_end <= len);
+                prev_end = l[i].byte_end;
+                OT_EXPECT(near(l[i].y, (float)i * 14.0f));
+                OT_EXPECT(l[i].height > 0.0f);
+                float prev_x = -1.0f;
+                for (uint32_t r = 0; r < l[i].run_count; r++) {
+                    const optics_text_line_run *R = &p.runs[l[i].first_run + r];
+                    OT_EXPECT(R->byte_start >= l[i].byte_start && R->byte_end <= l[i].byte_end);
+                    OT_EXPECT(R->x >= prev_x);
+                    prev_x = R->x;
+                }
+                if (l[i].run_count > 0) {
+                    const optics_text_line_run *last = &p.runs[l[i].first_run + l[i].run_count - 1];
+                    OT_EXPECT(last->byte_end == l[i].byte_end);
+                }
+            }
+            OT_EXPECT(near(p.height, (float)p.line_count * 14.0f));
+        }
     }
 
     /* 12. Compaction releases paragraph scratch; the next call still works. */
