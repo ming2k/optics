@@ -62,7 +62,7 @@ not assembled, so each application re-derives the same bug-prone loop.
 ### 1. The patterns layer is ADR-0188, and its citations resolve
 
 `<optics/ui/patterns.h>` is the sanctioned home for compound interaction
-models. Its header citations become a single reference to this ADR; the seven
+models. Its header citations become a single reference to this ADR; the eight
 patterns it defines are:
 
 | Pattern | API | Contract |
@@ -74,8 +74,9 @@ patterns it defines are:
 | Data grid | `optics_ui_datagrid` | sortable columns, virtualization |
 | Tree view | `optics_ui_tree_view` | expand/collapse, keyboard traversal |
 | Menu / menubar | `optics_ui_popup_menu`, `optics_ui_menubar` | overlay band placement |
+| Combobox | `optics_ui_combobox` | trigger + transient popup list; Up/Down skips disabled rows, Enter commits, engine dismissal closes |
 
-All seven obey the same shape (identity seed first, caller-owned in-out state
+All eight obey the same shape (identity seed first, caller-owned in-out state
 pointers, `0` = theme default), which is what lets the Rust `patterns` module
 mirror them one-to-one.
 
