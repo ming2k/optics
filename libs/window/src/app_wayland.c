@@ -2917,6 +2917,7 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
                 .now_ns = now,
                 .refresh_ns = pl.refresh_ns,
                 .have_pulse_source = true,
+                .time_source = OPTICS_WINDOW_TIME_COMPOSITOR,
                 .has_host_content = has_host_content,
                 .pulse_pending = pl.frame_cb_pending,
             };
@@ -3037,6 +3038,7 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
             .pulse_fired = pulse_fired,
             .pulse_pending = pl.frame_cb_pending,
             .have_pulse_source = true,
+            .time_source = OPTICS_WINDOW_TIME_COMPOSITOR,
             .input_active = input_active,
             .host_animating = host_animating,
             .host_skip_render = pl.frame_skip_render,

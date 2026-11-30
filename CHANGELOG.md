@@ -65,6 +65,17 @@ silently reading a different descriptor layout.
   defect; `tests/gfx/unit/test_display_list.c`'s `layer_bounds_are_hints` case
   becomes `layer_bounds_are_bounds`, and `test_canvas_layer_bounds` is new
   (ADR-0190).
+- **`liboptics_gfx`: presentation timing is explicit (ADR-0187 stage 1).**
+  `optics_gfx_surface_info.present_mode` reports the mode the swapchain was
+  created with (`NONE`/`FIFO`/`MAILBOX`/`IMMEDIATE`), so `vsync = false` no
+  longer implies MAILBOX without evidence. `optics_gfx_frame_present_ex`,
+  `optics_gfx_surface_wait_present` and `optics_gfx_surface_present_timing`
+  degrade by contract without the present-timing bundle: present_ex is present,
+  wait_present returns `UNSUPPORTED` without blocking, timing is all-unknown.
+  The pacer names the clock it used (`WALL`/`COMPOSITOR`/`PRESENT`) through new
+  inputs and the decision. Covered by
+  `tests/gfx/integration/test_offscreen.c` and
+  `tests/window/test_display_pacer.c`.
 - **`liboptics_window`: `optics_window_supports(OPTICS_WINDOW_CAP_A11Y)`
   reports the linked bridge.** A Wayland build without libsystemd previously
   answered `1` from a table literal while `a11y_init` returned `-1`; the answer

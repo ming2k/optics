@@ -190,6 +190,9 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_frame_submit` | Frames follow a strict single-use state machine: begin_frame -> submit -> present (or abandon). |
 | `optics_gfx_frame_present` |  |
 | `optics_gfx_frame_abandon` |  |
+| `optics_gfx_frame_present_ex` | Present with a present id / deadline. |
+| `optics_gfx_surface_wait_present` | Block until `present_id` has been presented. |
+| `optics_gfx_surface_present_timing` | Sample the surface's presentation timing. |
 | `optics_gfx_frame_alloc_transient` |  |
 | `optics_gfx_frame_materialize_image` | Materialize a deferred effect output (ADR-0147). |
 | `optics_gfx_frame_plan_stats` | Read the frame's plan counters. |

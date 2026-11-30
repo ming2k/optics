@@ -64,6 +64,11 @@ optics_window_pace_decision optics_window_pacer_tick(optics_window_pacer *p,
     /* Animation clock (INV-PACE-04): the compositor's pulse time when one was
      * delivered, else the wall clock. Never a previous *render* timestamp. */
     int64_t sim = in->pulse_fired ? in->pulse_time_ns : now;
+    optics_window_time_source source = OPTICS_WINDOW_TIME_WALL;
+    if (in->pulse_fired && in->time_source == OPTICS_WINDOW_TIME_PRESENT)
+        source = OPTICS_WINDOW_TIME_PRESENT;
+    else if (in->pulse_fired)
+        source = OPTICS_WINDOW_TIME_COMPOSITOR;
     if (sim <= 0)
         sim = now;
 
@@ -101,6 +106,7 @@ optics_window_pace_decision optics_window_pacer_tick(optics_window_pacer *p,
             .action = OPTICS_WINDOW_PACE_QUIESCE,
             .request_pulse = false,
             .sim_time_ns = sim,
+            .time_source = source,
             .wait_timeout_ns = 0, /* caller blocks with its own cap */
         };
     }
@@ -129,6 +135,7 @@ optics_window_pace_decision optics_window_pacer_tick(optics_window_pacer *p,
             .action = draw ? OPTICS_WINDOW_PACE_PAINT : OPTICS_WINDOW_PACE_SKIP,
             .request_pulse = true,
             .sim_time_ns = sim,
+            .time_source = source,
             .wait_timeout_ns = p->poll_cap_ns,
         };
     }
@@ -156,6 +163,7 @@ optics_window_pace_decision optics_window_pacer_tick(optics_window_pacer *p,
         .action = draw ? OPTICS_WINDOW_PACE_PAINT : OPTICS_WINDOW_PACE_SKIP,
         .request_pulse = false,
         .sim_time_ns = sim,
+        .time_source = source,
         .wait_timeout_ns = wait,
     };
 }

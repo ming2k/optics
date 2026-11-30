@@ -78,6 +78,16 @@ typedef enum optics_window_pace_action : uint32_t {
     OPTICS_WINDOW_PACE_QUIESCE = 2,
 } optics_window_pace_action;
 
+/* Which clock a presentation iteration is actually using (ADR-0187). The pacer
+ * never claims a projected present time it does not have: PRESENT requires a
+ * real presented timestamp, COMPOSITOR a compositor pulse, WALL the monotonic
+ * clock. */
+typedef enum optics_window_time_source : uint32_t {
+    OPTICS_WINDOW_TIME_WALL = 0,
+    OPTICS_WINDOW_TIME_COMPOSITOR = 1,
+    OPTICS_WINDOW_TIME_PRESENT = 2,
+} optics_window_time_source;
+
 /* One iteration's worth of platform/application observations. */
 typedef struct optics_window_pace_inputs {
     /* Monotonic clock (CLOCK_MONOTONIC on POSIX). Always required. */
@@ -91,6 +101,17 @@ typedef struct optics_window_pace_inputs {
     /* Display refresh period. Zero or out of range keeps the last known value
      * (a backend that has not learned the refresh rate yet). */
     int64_t refresh_ns;
+
+    /* Source of `pulse_time_ns` when a pulse fired. A backend with no pulse
+     * source reports WALL; the pacer only consults it while `pulse_fired`. */
+    optics_window_time_source time_source;
+
+    /* Last completed present (CLOCK_MONOTONIC), 0 = unknown. Recorded for the
+     * inspector and future deadline maths; it does not steer the cadence in
+     * stage 1 (ADR-0187). */
+    int64_t presented_time_ns;
+    /* The backend observed a dropped/duplicated frame since the last tick. */
+    bool present_dropped;
 
     /* A compositor pulse was consumed this iteration. */
     bool pulse_fired;
@@ -162,6 +183,9 @@ typedef struct optics_window_pace_decision {
 
     /* Animation clock for this iteration, in the monotonic clock domain. */
     int64_t sim_time_ns;
+    /* Which clock `sim_time_ns` came from: COMPOSITOR/PRESENT when a pulse
+     * fired, WALL otherwise (INV-PACE-04 restated truthfully). */
+    optics_window_time_source time_source;
 
     /* Poll budget in nanoseconds. Guaranteed `>= 1` unless the action is
      * OPTICS_WINDOW_PACE_QUIESCE, in which case it is 0 and the caller blocks with its

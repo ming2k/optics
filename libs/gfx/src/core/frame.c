@@ -1606,6 +1606,37 @@ optics_gfx_frame_alloc_transient(optics_gfx_frame *f,
     return OPTICS_GFX_OK;
 }
 
+optics_gfx_result optics_gfx_frame_present_ex(optics_gfx_frame *f,
+                                              const optics_gfx_present_opts *opts) {
+    /* ADR-0187: without the present-timing bundle there is no present id to
+     * observe and no deadline anyone could honour, so the call is exactly
+     * present. A null descriptor is the same degradation. */
+    if (!f)
+        return OPTICS_GFX_ERROR_INVALID_STATE;
+    if (opts && (opts->type != OPTICS_GFX_TYPE_PRESENT_OPTS || opts->next != nullptr))
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    return optics_gfx_frame_present(f);
+}
+
+optics_gfx_result
+optics_gfx_surface_wait_present(optics_gfx_surface *s,
+                                const optics_gfx_surface_wait_present_opts *opts) {
+    if (!s || !opts)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    /* Stage 1 (ADR-0187): the feature is not enabled on any device yet. The
+     * refusal is named, not a silent immediate return that a caller could
+     * mistake for "already presented". */
+    return OPTICS_GFX_ERROR_UNSUPPORTED;
+}
+
+void optics_gfx_surface_present_timing(const optics_gfx_surface *s,
+                                       optics_gfx_present_timing *out) {
+    if (!out)
+        return;
+    *out = (optics_gfx_present_timing){.struct_size = (uint32_t)sizeof(*out)};
+    (void)s; /* stage 1: every field is unknown by construction */
+}
+
 optics_gfx_result optics_gfx_frame_materialize_image(optics_gfx_frame *f, optics_gfx_image *image) {
     if (!f || !image)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;

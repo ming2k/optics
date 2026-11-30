@@ -1956,6 +1956,7 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
                         .now_ns = now,
                         .refresh_ns = pl->refresh_ns,
                         .have_pulse_source = false,
+                        .time_source = OPTICS_WINDOW_TIME_WALL,
                         .has_host_content = has_host_content,
                     };
                     optics_window_pace_decision idle_d = optics_window_pacer_tick(&pacer, &idle_in);
@@ -2024,6 +2025,7 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
                     .now_ns = now,
                     .refresh_ns = pl->refresh_ns,
                     .have_pulse_source = false,
+                    .time_source = OPTICS_WINDOW_TIME_WALL,
                     .input_active = input_active,
                     .host_animating = host_animating,
                     .host_skip_render = pl->frame_skip_render,

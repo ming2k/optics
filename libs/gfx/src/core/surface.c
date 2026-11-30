@@ -350,6 +350,19 @@ static VkCompositeAlphaFlagBitsKHR pick_composite_alpha(VkCompositeAlphaFlagsKHR
     return VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
 }
 
+static optics_gfx_present_mode present_mode_public(VkPresentModeKHR m) {
+    switch (m) {
+    case VK_PRESENT_MODE_FIFO_KHR:
+        return OPTICS_GFX_PRESENT_MODE_FIFO;
+    case VK_PRESENT_MODE_MAILBOX_KHR:
+        return OPTICS_GFX_PRESENT_MODE_MAILBOX;
+    case VK_PRESENT_MODE_IMMEDIATE_KHR:
+        return OPTICS_GFX_PRESENT_MODE_IMMEDIATE;
+    default:
+        return OPTICS_GFX_PRESENT_MODE_NONE;
+    }
+}
+
 static VkPresentModeKHR pick_present_mode(VkPhysicalDevice pd, VkSurfaceKHR srf, bool vsync) {
     if (vsync)
         return VK_PRESENT_MODE_FIFO_KHR; /* guaranteed to be supported */
@@ -499,6 +512,8 @@ optics_gfx_result optics_gfx_surface_create_swapchain(optics_gfx_surface *s, uin
         OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkCreateSwapchainKHR failed", vr);
         return OPTICS_GFX_ERROR_BACKEND_FAILURE;
     }
+    /* ADR-0187: report what the swapchain actually uses, not what was asked. */
+    s->present_mode = present_mode_public(pmode);
 
     uint32_t got = 0;
     vr = vkGetSwapchainImagesKHR(s->device->device, new_swapchain, &got, nullptr);
@@ -1434,6 +1449,7 @@ optics_gfx_result optics_gfx_surface_create(optics_gfx_device *device,
     s->device = optics_gfx_device_retain(device);
     s->vk_surface = (VkSurfaceKHR)desc->vk_surface_khr;
     s->offscreen = (desc->vk_surface_khr == nullptr); /* ADR-0013 */
+    s->present_mode = OPTICS_GFX_PRESENT_MODE_NONE;
     s->readback_supported = s->offscreen;
     s->offscreen_require_readback = false;
     s->vsync = desc->vsync;
@@ -1779,6 +1795,7 @@ void optics_gfx_surface_get_info(const optics_gfx_surface *s, optics_gfx_surface
     out->color_space = s->output_color_space;
     out->content_space = s->content_space;
     out->format = optics_gfx_format_from_vk(s->format);
+    out->present_mode = s->present_mode;
 }
 
 /* ------------------------------------------------------------------ */

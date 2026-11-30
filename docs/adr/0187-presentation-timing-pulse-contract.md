@@ -177,19 +177,34 @@ The inspector's Frame panel renders unknown as "n/a" (ADR-0189).
 
 ### 5. Implementation status (checkable)
 
-- **Not landed by this ADR:** `optics_gfx_frame_present_ex`,
-  `optics_gfx_surface_wait_present`, `optics_gfx_present_timing`,
-  `OPTICS_GFX_DEVICE_FEATURE_PRESENT_TIMING`, the Wayland feedback capture,
-  and the Win32 wait path. No header declares them yet. Any status document
-  that lists them must first cite the tests below.
-- **Landed by this ADR:** the corrected contract text, the pacer's
-  `time_source`/`presented_time_ns`/`present_dropped` inputs, and the
-  Wayland/Cocoa/Win32 statements above replacing ADR-0122's false ones.
-- **Gates:** `tests/window/test_display_pacer.c` gains cases for each
-  `time_source`, a presented timestamp older than `now`, and a dropped-frame
-  counter; a present-timing integration test must create a real surface (the
-  suite currently has none — `tests/gfx/integration` never supplies
-  `vk_surface_khr`), so it lands with the first windowed test lane.
+**Stage 1 landed** (2026-11-30):
+
+- `optics_gfx_surface_info.present_mode` reports the mode the swapchain was
+  actually created with (`NONE` for offscreen), so `vsync = false` no longer
+  implies "MAILBOX" without evidence.
+- `optics_gfx_frame_present_ex`, `optics_gfx_surface_wait_present` and
+  `optics_gfx_surface_present_timing` exist and degrade **explicitly** without
+  the feature: present_ex *is* present, wait_present returns
+  `OPTICS_GFX_ERROR_UNSUPPORTED` without blocking, timing reports zeros.
+  Verified by `tests/gfx/integration/test_offscreen.c` on an offscreen surface.
+- The pacer's `time_source` / `presented_time_ns` / `present_dropped` inputs
+  and the decision's echoed `time_source` name the clock actually used
+  (COMPOSITOR/PRESENT only with a real pulse, WALL otherwise). Verified by
+  `tests/window/test_display_pacer.c`.
+
+**Stage 2 pending:**
+
+- `OPTICS_GFX_DEVICE_FEATURE_PRESENT_TIMING` (VK_KHR_present_id +
+  VK_KHR_present_wait, + VK_GOOGLE_display_timing when advertised), a present
+  id counter per surface, and a real `wait_present`.
+- Wayland `wp_presentation_feedback.presented` timestamps captured instead of
+  discarded (`app_wayland.c:2138-2149`), feeding `presented_time_ns` with
+  `time_source = PRESENT`.
+- Win32/Cocoa present-wait pacing; until then their tables keep
+  `have_pulse_source = false` and the timer path.
+
+No status document may claim stage 2 before those tests exist; the suite has
+no windowed surface lane yet (no test supplies `vk_surface_khr`).
 
 ---
 

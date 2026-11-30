@@ -1109,6 +1109,10 @@ struct optics_gfx_surface {
     bool hdr_preferred;
     bool offscreen; /* ADR-0013: no swapchain, surface-owned images */
     bool readback_supported;
+    /* The present mode the swapchain actually uses (ADR-0187). Never a guess:
+     * NONE for offscreen surfaces, otherwise the VkPresentModeKHR that was
+     * created. */
+    optics_gfx_present_mode present_mode;
 
     VkSwapchainKHR swapchain;
     VkFormat format;

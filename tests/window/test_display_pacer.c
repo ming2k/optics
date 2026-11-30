@@ -564,7 +564,58 @@ static void test_host_wake_deadline(void) {
     OT_EXPECT(!optics_window_wake_take_due(nullptr, 0));
 }
 
+/* ADR-0187: the pacer names the clock it used. A compositor pulse is
+ * COMPOSITOR (or PRESENT when the backend supplied a real presented time); no
+ * pulse is WALL. A backend can never make the pacer claim a clock it does not
+ * have. */
+static void test_time_source_is_named(void) {
+    optics_window_pacer p;
+    optics_window_pacer_init(&p);
+    optics_window_pacer_set_refresh(&p, HZ120_NS);
+
+    optics_window_pace_inputs in = base_inputs(1000000);
+    in.refresh_ns = HZ120_NS;
+    in.host_animating = true;
+    in.have_pulse_source = true;
+    in.pulse_fired = true;
+    in.pulse_pending = false;
+    in.pulse_time_ns = 500000;
+    in.time_source = OPTICS_WINDOW_TIME_COMPOSITOR;
+    optics_window_pace_decision d = optics_window_pacer_tick(&p, &in);
+    OT_EXPECT(d.time_source == OPTICS_WINDOW_TIME_COMPOSITOR);
+    OT_EXPECT(d.sim_time_ns == 500000);
+
+    /* A real presented timestamp wins over the pulse instant. */
+    p = (optics_window_pacer){};
+    optics_window_pacer_init(&p);
+    optics_window_pacer_set_refresh(&p, HZ120_NS);
+    in = base_inputs(1000000);
+    in.refresh_ns = HZ120_NS;
+    in.host_animating = true;
+    in.have_pulse_source = true;
+    in.pulse_fired = true;
+    in.pulse_time_ns = 500000;
+    in.presented_time_ns = 480000;
+    in.time_source = OPTICS_WINDOW_TIME_PRESENT;
+    d = optics_window_pacer_tick(&p, &in);
+    OT_EXPECT(d.time_source == OPTICS_WINDOW_TIME_PRESENT);
+
+    /* No pulse: wall clock, and the pacer says so. */
+    p = (optics_window_pacer){};
+    optics_window_pacer_init(&p);
+    optics_window_pacer_set_refresh(&p, HZ120_NS);
+    in = base_inputs(2000000);
+    in.refresh_ns = HZ120_NS;
+    in.host_animating = true;
+    in.have_pulse_source = false;
+    in.time_source = OPTICS_WINDOW_TIME_PRESENT; /* ignored without a pulse */
+    d = optics_window_pacer_tick(&p, &in);
+    OT_EXPECT(d.time_source == OPTICS_WINDOW_TIME_WALL);
+    OT_EXPECT(d.sim_time_ns == 2000000);
+}
+
 int main(void) {
+    test_time_source_is_named();
     test_host_wake_deadline();
     test_refresh_configuration();
     test_pulse_lockstep();
