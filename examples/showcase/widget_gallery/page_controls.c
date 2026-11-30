@@ -143,4 +143,57 @@ void wg_page_controls(optics_ui *ui, const ds_palette *p, wg_app *app) {
                             .box = {.style = {.fields = OPTICS_UI_STYLE_FG, .fg = p->text_muted}},
                         });
     ds_card_end(ui);
+
+    /* Feedback & Choice: the determinate progress bar, the combobox and the
+     * toast queue (ADR-0188 components, all driven by real state). */
+    ds_card_begin(ui, p, "Feedback & Choice",
+                  "Progress is read-only and announced; the combobox is a descriptor; a "
+                  "notification is a queued toast.");
+    optics_ui_row_begin(ui,
+                        &(optics_ui_layout_opts){.gap = DS_SPACE_MD, .cross = OPTICS_UI_CENTER});
+    optics_ui_label(ui, &(optics_ui_label_opts){.text = "Exposure", .box = {.width = 96.0f}});
+    optics_ui_flex(ui, 1.0f);
+    (void)optics_ui_progress(ui, &(optics_ui_progress_opts){
+                                     .box = {.id = "wg_progress"},
+                                     .value = (app->exposure + 2.0f) * 0.25f,
+                                     .label = "Exposure",
+                                 });
+    optics_ui_close(ui);
+
+    optics_ui_row_begin(ui,
+                        &(optics_ui_layout_opts){.gap = DS_SPACE_MD, .cross = OPTICS_UI_CENTER});
+    optics_ui_label(ui, &(optics_ui_label_opts){.text = "Density", .box = {.width = 96.0f}});
+    optics_ui_flex(ui, 1.0f);
+    static const optics_ui_combobox_item combo_density_items[3] = {
+        {.label = "Compact"},
+        {.label = "Comfortable"},
+        {.label = "Spacious"},
+    };
+    (void)optics_ui_combobox(ui, &(optics_ui_combobox_opts){
+                                     .id = "wg_density_combo",
+                                     .items = combo_density_items,
+                                     .item_count = 3,
+                                     .selected = &app->combo_choice,
+                                     .placeholder = "Choose a density",
+                                     .box = {.width = 180.0f},
+                                 });
+    optics_ui_close(ui);
+
+    optics_ui_row_begin(ui,
+                        &(optics_ui_layout_opts){.gap = DS_SPACE_MD, .cross = OPTICS_UI_CENTER});
+    if (optics_ui_button(ui, &(optics_ui_button_opts){.label = "Notify me"}).clicked) {
+        optics_ui_toast_push(&app->toasts, &(optics_ui_toast_desc){
+                                               .text = "Settings saved",
+                                               .level = OPTICS_UI_TOAST_SUCCESS,
+                                               .duration_s = 3.0f,
+                                           });
+        optics_app_request_frame();
+    }
+    optics_ui_label(ui, &(optics_ui_label_opts){
+                            .size = (float)DS_TYPE_CAPTION,
+                            .text = "queued toast, dismissed after 3 s",
+                            .box = {.style = {.fields = OPTICS_UI_STYLE_FG, .fg = p->text_muted}},
+                        });
+    optics_ui_close(ui);
+    ds_card_end(ui);
 }

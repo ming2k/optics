@@ -28,6 +28,8 @@ static void wg_init(wg_app *app) {
         .exposure = 0.65f,
         .contrast = 1.10f,
         .density_idx = 1,
+        .combo_choice = 1,
+        .palette_open = false,
         .active_tab = 0,
         .tab_count = 3,
         .selected_row = 0,
@@ -76,8 +78,17 @@ static void on_build(optics_ui *ui, const optics_ui_input *in, void *user) {
             continue;
         int key = in->keys[k].key;
         if (key == OPTICS_UI_KEY_ESCAPE) {
+            if (app->palette_open) {
+                app->palette_open = false;
+                continue;
+            }
             optics_app_quit();
             return;
+        }
+        if (key == 'k' && (in->mods & OPTICS_UI_MOD_CTRL)) {
+            app->palette_open = !app->palette_open;
+            app->palette_query[0] = '\0';
+            continue;
         }
         if (key >= '1' && key <= '5')
             app->pending_route = key - '1';
@@ -316,6 +327,30 @@ static void on_build(optics_ui *ui, const optics_ui_input *in, void *user) {
         optics_ui_close(ui); /* centring row */
         optics_ui_scroll_end(ui);
     }
+
+    /* Command palette (ADR-0188): Ctrl+K, filtering the five pages. It lives
+     * outside the nav scope, so an activation lands on the next frame. */
+    if (app->palette_open) {
+        static const optics_ui_palette_command palette_cmds[WG_PAGE_COUNT] = {
+            {.label = "Typography", .hint = "1"},    {.label = "Controls", .hint = "2"},
+            {.label = "Layout & Data", .hint = "3"}, {.label = "Overlays & DnD", .hint = "4"},
+            {.label = "Motion", .hint = "5"},
+        };
+        const optics_ui_palette_result pr =
+            optics_ui_palette(ui, &(optics_ui_palette_opts){.id = "wg_palette",
+                                                            .open = &app->palette_open,
+                                                            .query = app->palette_query,
+                                                            .query_cap = sizeof app->palette_query,
+                                                            .commands = palette_cmds,
+                                                            .command_count = WG_PAGE_COUNT});
+        if (pr.activated >= 0) {
+            app->pending_route = pr.activated;
+            optics_app_request_frame();
+        }
+    }
+
+    /* Toast stack (ADR-0188): one queue for the whole shell. */
+    (void)optics_ui_toast(ui, &(optics_ui_toast_opts){.queue = &app->toasts});
 
     optics_ui_close(ui); /* root row */
 }

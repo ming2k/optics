@@ -47,8 +47,12 @@ typedef struct wg_app {
     float exposure;
     float contrast;
     uint32_t density_idx;
+    int32_t combo_choice; /* combobox selection: 0..2 */
     char note_buf[256];
     size_t note_len;
+    optics_ui_toast_queue toasts; /* ADR-0188 toast queue, rendered by the shell */
+    bool palette_open;            /* Ctrl+K command palette */
+    char palette_query[64];
 
     /* Layout & Data page */
     uint32_t active_tab;

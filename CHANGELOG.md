@@ -39,6 +39,11 @@ silently reading a different descriptor layout.
   (`optics_ui_stats`), `optics_ui_node_at` (topmost node in presented paint
   order, respecting band order and scroll clipping), `optics_ui_node_child_count`,
   `_band`, `_paint_rect`, `_semantics`. Additive ABI (ADR-0189).
+- **`examples/showcase/widget_gallery`: the new components have real callers.**
+  The Controls page drives `optics_ui_progress` from the exposure slider, a
+  `optics_ui_combobox` for density and a "Notify me" button that pushes a
+  `optics_ui_toast`; Ctrl+K opens the `optics_ui_palette` over the five pages,
+  and an activation navigates through the nav stack.
 - **`examples/showcase/widget_gallery`: navigation and the inspector are real
   callers.** The page switch is an `optics_ui_nav_*` stack (sidebar click /
   `1`–`5` push, Backspace or Alt+Left/Right walk history, focus restored per
