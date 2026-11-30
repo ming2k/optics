@@ -27,6 +27,7 @@ program; it is updated in the same commit as the code it describes.
 | Introspection | `optics_ui_get_stats`, `optics_ui_node_at`, `_child_count`, `_band`, `_paint_rect`, `_semantics` (ADR-0189) | `tests/ui/test_inspector.c` |
 | DevInspector | `<optics/ui/inspector.h>`, `optics_ui_inspector`, five panels, F12 + element picker; `optics_app_opts.inspector` binds it (ADR-0189) | `tests/ui/test_inspector.c`; static panels join `tests/ui/test_zero_alloc.c` |
 | Layer bounds | `save_layer` bounds are authoritative in both backends; CPU layer storage pooled, area-bounded blend (ADR-0190) | `tests/gfx/unit/test_canvas_layer_bounds.c`, `test_display_list.c` |
+| Present timing (stage 1) | `surface_info.present_mode`; explicit-degradation `present_ex` / `wait_present` / `present_timing`; pacer names its clock (ADR-0187) | `tests/gfx/integration/test_offscreen.c`, `tests/window/test_display_pacer.c` |
 | Capability truth | `OPTICS_WINDOW_CAP_A11Y` is the linked bridge's answer, not a table literal (ADR-0191) | `tests/window/test_capability.c` |
 
 **Specified, not landed (no header symbol exists yet; a status claim requires
@@ -37,11 +38,11 @@ its gate):**
   label consumer (ASCII-space wrapper deleted). **Stage 2 pending**: textedit
   soft wrap, `seam.c` ellipsize removal, and the `optics_ui_text_line`
   `height`/`baseline` fields.
-- **Presentation timing** (ADR-0187): `optics_gfx_frame_present_ex`,
-  `optics_gfx_surface_wait_present`, `optics_gfx_surface_present_timing`,
-  `OPTICS_GFX_DEVICE_FEATURE_PRESENT_TIMING`, and real pulse capture on
-  Win32/Cocoa. Wayland keeps `wp_presentation` refresh discovery; the
-  presented timestamps are still discarded.
+- **Presentation timing** (ADR-0187, stage 2): the
+  `OPTICS_GFX_DEVICE_FEATURE_PRESENT_TIMING` bundle (present id/wait),
+  captured `wp_presentation` presented timestamps, and real Win32/Cocoa pulse
+  capture. Stage 1 (mode reporting, explicit degradation, named clock) is
+  landed and tested.
 - **Native transient surfaces** (ADR-0190 §4): no `wl_subsurface`, no layered
   window, no child `NSWindow`. Every overlay stays an in-surface layer.
 - **UIA / NSAccessibility** (ADR-0191 §4): both backends still link
