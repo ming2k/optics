@@ -21,7 +21,8 @@ int32_t optics_ui_popup_menu(optics_ui *ui, const optics_ui_menu_opts *opts) {
         return -1;
 
     float menu_w = (opts && opts->width > 0.0f) ? opts->width : 180.0f;
-    float item_h = (opts && opts->item_height > 0.0f) ? opts->item_height : 28.0f;
+    float item_h = (opts && opts->item_height > 0.0f) ? opts->item_height
+                                                      : optics_ui__control_height(ui, 28.0f);
 
     optics_ui_place_opts place_opts = {
         .box =

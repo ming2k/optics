@@ -22,7 +22,9 @@ static void wg_init(wg_app *app) {
         .dark = true,
         .applied_dark = true,
         .text_scale_idx = 1,
+        .applied_text_scale_idx = 1,
         .reduced_motion = false,
+        .applied_reduced_motion = false,
         .opt_autosave = true,
         .opt_vsync = true,
         .exposure = 0.65f,
@@ -99,11 +101,21 @@ static void on_build(optics_ui *ui, const optics_ui_input *in, void *user) {
             app->pending_nav = 2;
     }
 
-    /* Apply theme polarity before reading palette tokens or emitting any
-     * widgets so a switch transitions atomically without a 1-frame mismatch. */
+    /* Apply theme polarity, text scale, and reduced-motion before reading
+     * palette tokens or emitting any widgets so a switch transitions
+     * atomically across both the sidebar and main area without a 1-frame
+     * split (ADR-0193). */
     if (app->dark != app->applied_dark) {
         ds_apply_showcase_theme(ui, app->dark);
         app->applied_dark = app->dark;
+    }
+    if (app->text_scale_idx != app->applied_text_scale_idx) {
+        optics_ui_set_text_scale(ui, TEXT_SCALES[app->text_scale_idx]);
+        app->applied_text_scale_idx = app->text_scale_idx;
+    }
+    if (app->reduced_motion != app->applied_reduced_motion) {
+        optics_ui_set_reduced_motion(ui, app->reduced_motion);
+        app->applied_reduced_motion = app->reduced_motion;
     }
 
     const ds_palette p = ds_palette_for(app->dark);
@@ -225,7 +237,7 @@ static void on_build(optics_ui *ui, const optics_ui_input *in, void *user) {
                                             .selected_index = &app->text_scale_idx,
                                             .compact = true,
                                         })) {
-        optics_ui_set_text_scale(ui, TEXT_SCALES[app->text_scale_idx]);
+        optics_app_request_frame();
     }
 
     if (optics_ui_checkbox(ui,
@@ -234,7 +246,7 @@ static void on_build(optics_ui *ui, const optics_ui_input *in, void *user) {
                                .value = &app->reduced_motion,
                            })
             .changed) {
-        optics_ui_set_reduced_motion(ui, app->reduced_motion);
+        optics_app_request_frame();
     }
     optics_ui_close(ui); /* appearance group */
 
@@ -360,6 +372,10 @@ static bool on_start(optics_ui *ui, optics_gfx_device *device, void *user) {
     wg_app *app = user;
     ds_apply_showcase_theme(ui, app->dark);
     app->applied_dark = app->dark;
+    optics_ui_set_text_scale(ui, TEXT_SCALES[app->text_scale_idx]);
+    app->applied_text_scale_idx = app->text_scale_idx;
+    optics_ui_set_reduced_motion(ui, app->reduced_motion);
+    app->applied_reduced_motion = app->reduced_motion;
     return true;
 }
 

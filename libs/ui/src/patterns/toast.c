@@ -66,9 +66,10 @@ OPTICS_UI_API uint32_t optics_ui_toast(optics_ui *ui, const optics_ui_toast_opts
     if (q->count == 0)
         return 0;
 
+    const float card_h = optics_ui__control_height(ui, TOAST_CARD_H);
     const float width = opts->width > 0.0f ? opts->width : 320.0f;
     const float margin = opts->margin > 0.0f ? opts->margin : 16.0f;
-    const float stack_h = (float)q->count * TOAST_CARD_H + (float)(q->count - 1u) * TOAST_GAP;
+    const float stack_h = (float)q->count * card_h + (float)(q->count - 1u) * TOAST_GAP;
 
     const optics_gfx_point display = ui->input.display_size;
     const optics_gfx_rect dock = {
@@ -101,7 +102,7 @@ OPTICS_UI_API uint32_t optics_ui_toast(optics_ui *ui, const optics_ui_toast_opts
         optics_ui_push_id(ui, card_id);
         optics_ui_row_begin(
             ui, &(optics_ui_layout_opts){
-                    .box = {.id = "card", .flex = 1.0f, .height = TOAST_CARD_H},
+                    .box = {.id = "card", .flex = 1.0f, .height = card_h},
                     .gap = 8.0f,
                     .cross = OPTICS_UI_CENTER,
                     .padding = optics_ui_insets_xy(12.0f, 8.0f),

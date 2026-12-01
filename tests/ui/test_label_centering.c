@@ -41,6 +41,12 @@ int main(void) {
 
     const optics_ui_draw_cmd *cmd = first_text_cmd(label);
     OT_EXPECT(cmd != nullptr);
+    if (cmd) {
+        optics_gfx_rect run =
+            optics_ui__text_bounds(optics_ui__cmd_rel_rect(r, cmd), cmd->text_advance,
+                                   cmd->text_height, cmd->rel.w < 0.0f, cmd->rel.h < 0.0f);
+        OT_EXPECT_NEAR((run.y - r.y) + (run.y + run.h - (r.y + r.h)), 0.0f, 0.5f);
+    }
 
     /* Unconstrained, the label keeps its intrinsic padded height. */
     optics_ui_begin(ui, &IN0);

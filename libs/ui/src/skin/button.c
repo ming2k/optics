@@ -34,13 +34,13 @@ void optics_ui__skin_button(optics_ui *ui, optics_ui_node *n, const optics_ui_wi
     const optics_ui_style_resolved *rs = &rec->style;
     bool disabled = (rec->state & OPTICS_UI_STATE_DISABLED) != 0;
     bool active = (rec->state & OPTICS_UI_STATE_ACTIVE) != 0;
+    bool pressed = (rec->state & OPTICS_UI_STATE_PRESSED) != 0;
     float w = rec->bounds.w;
     float h = rec->bounds.h;
 
     /* Variant: LINK */
     if (rec->content.variant == OPTICS_UI_BUTTON_LINK) {
         float tm_h = rec->content.text.height;
-        float text_y = fmaxf((h - tm_h) * 0.5f - 1.0f, 0.0f);
         optics_gfx_color fg = disabled ? optics_ui__lerp_color(rs->fg, ui->theme.color_bg,
                                                                OPTICS_UI_BUTTON_DISABLED_TEXT)
                                        : (rec->hover_t > 0.001f ? rs->accent : rs->fg);
@@ -49,10 +49,11 @@ void optics_ui__skin_button(optics_ui *ui, optics_ui_node *n, const optics_ui_wi
             optics_ui__drawlist_push(ui, n,
                                      (optics_ui_draw_cmd){
                                          .kind = OPTICS_UI_DRAW_TEXT,
-                                         .rel = {rs->padding, text_y, 0, 0},
+                                         .rel = {rs->padding, 0, 0, -1.0f},
                                          .color = fg,
                                          .text = rec->content.label,
                                          .text_advance = rec->content.text.width,
+                                         .text_height = tm_h,
                                          .text_size = rs->font_size,
                                      });
             if (rec->hover_t > 0.001f && !disabled) {
@@ -61,7 +62,8 @@ void optics_ui__skin_button(optics_ui *ui, optics_ui_node *n, const optics_ui_wi
                     ui, n,
                     (optics_ui_draw_cmd){
                         .kind = OPTICS_UI_DRAW_RECT,
-                        .rel = {rs->padding, text_y + tm_h + 1.0f, rec->content.text.width, 1.0f},
+                        .rel = {rs->padding, tm_h * 0.5f + 1.0f, rec->content.text.width, 1.0f},
+                        .center_y = true,
                         .color = line_col,
                         .corner_radii = optics_gfx_corner_radii_uniform(0.0f),
                     });
@@ -83,11 +85,14 @@ void optics_ui__skin_button(optics_ui *ui, optics_ui_node *n, const optics_ui_wi
     } else if (rec->content.variant == OPTICS_UI_BUTTON_PRIMARY) {
         /* Primary states ride the ACCENT, never the ambient background: a
          * focused/accent control that turns grey when pressed (or when a
-         * caller sets a resting surface for its card) loses its meaning. */
-        bg = active ? optics_ui__lerp_color(rs->accent, rs->fg, OPTICS_UI_STYLE_PRESSED_DEPTH)
-                    : (rec->hover_t > 0.001f
-                           ? optics_ui__lerp_color(rs->accent, rs->fg, OPTICS_UI_STYLE_HOVER_LIFT)
-                           : rs->accent);
+         * caller sets a resting surface for its card) loses its meaning.
+         * The on-state (`active`, e.g. a selected segment) is the resting
+         * accent: the primary fill already says "chosen", and wearing the
+         * press tint permanently washes the accent out toward color_fg. */
+        bg = pressed ? optics_ui__lerp_color(rs->accent, rs->fg, OPTICS_UI_STYLE_PRESSED_DEPTH)
+                     : (rec->hover_t > 0.001f
+                            ? optics_ui__lerp_color(rs->accent, rs->fg, OPTICS_UI_STYLE_HOVER_LIFT)
+                            : rs->accent);
     } else if (rec->content.variant == OPTICS_UI_BUTTON_SUBTLE) {
         bg = active ? rs->bg_pressed : optics_ui__lerp_color(0, rs->bg_hover, rec->hover_t);
     } else {
@@ -105,10 +110,13 @@ void optics_ui__skin_button(optics_ui *ui, optics_ui_node *n, const optics_ui_wi
     }
 
     if ((bg & 0xFF000000u) != 0) {
+        /* Fill the arranged node box (`rel.w == rel.h == 0`), not the build-time
+         * intrinsic measurement, so stretched buttons and equal-track segments
+         * fit flush against their container at every scale. */
         optics_ui__drawlist_push(ui, n,
                                  (optics_ui_draw_cmd){
                                      .kind = OPTICS_UI_DRAW_RECT,
-                                     .rel = {0, 0, w, h},
+                                     .rel = {0, 0, 0, 0},
                                      .color = bg,
                                      .corner_radii = optics_gfx_corner_radii_uniform(btn_radius),
                                  });
@@ -119,7 +127,7 @@ void optics_ui__skin_button(optics_ui *ui, optics_ui_node *n, const optics_ui_wi
         optics_ui__drawlist_push(ui, n,
                                  (optics_ui_draw_cmd){
                                      .kind = OPTICS_UI_DRAW_BORDER,
-                                     .rel = {0, 0, w, h},
+                                     .rel = {0, 0, 0, 0},
                                      .color = rs->border,
                                      .width = rs->border_width,
                                      .corner_radii = optics_gfx_corner_radii_uniform(btn_radius),
@@ -139,62 +147,77 @@ void optics_ui__skin_button(optics_ui *ui, optics_ui_node *n, const optics_ui_wi
         optics_gfx_color under = (bg & 0xFF000000u) != 0 ? bg : ui->theme.color_bg;
         text_col = optics_ui__lerp_color(rs->fg, under, OPTICS_UI_BUTTON_DISABLED_TEXT);
     } else if (rec->content.variant == OPTICS_UI_BUTTON_PRIMARY) {
-        float lum = optics_ui__color_luminance(bg);
-        text_col = lum > 0.5f ? optics_gfx_color_rgba_premul(0, 0, 0, 255)
-                              : optics_gfx_color_rgba_premul(255, 255, 255, 255);
+        /* Pick whichever of black / white has the higher WCAG contrast
+         * against the RESTING accent (the crossover sits near L = 0.18, not
+         * 0.5). Keying off the resting fill keeps the label from flipping
+         * colour mid-hover as the state tint crosses the crossover. */
+        float lum = optics_ui__color_luminance(rs->accent);
+        float on_white = 1.05f / (lum + 0.05f);
+        float on_black = (lum + 0.05f) / 0.05f;
+        text_col = on_black > on_white ? optics_gfx_color_rgba_premul(0, 0, 0, 255)
+                                       : optics_gfx_color_rgba_premul(255, 255, 255, 255);
     } else {
         text_col = rs->fg;
     }
 
     if (has_image) {
         float is = fminf(glyph_s, fminf(w, h) - 2.0f * rs->padding);
-        float ix = (w - is) * 0.5f;
-        float iy = (h - is) * 0.5f;
         optics_ui__drawlist_push(ui, n,
                                  (optics_ui_draw_cmd){
                                      .kind = OPTICS_UI_DRAW_IMAGE,
-                                     .rel = {ix, iy, is, is},
+                                     .rel = {0, 0, is, is},
+                                     .center_x = true,
+                                     .center_y = true,
                                      .color = optics_gfx_color_rgba_premul(255, 255, 255, 255),
                                      .image = rec->content.image,
                                  });
     } else if (has_icon && !has_label) {
-        float ix = (w - glyph_s) * 0.5f;
-        float iy = (h - glyph_s) * 0.5f;
         optics_ui__drawlist_push(ui, n,
                                  (optics_ui_draw_cmd){
                                      .kind = OPTICS_UI_DRAW_ICON,
-                                     .rel = {ix, iy, glyph_s, glyph_s},
+                                     .rel = {0, 0, glyph_s, glyph_s},
+                                     .center_x = true,
+                                     .center_y = true,
                                      .color = text_col,
                                      .width = 2.0f * (glyph_s / 24.0f),
                                      .icon_id = rec->content.icon,
                                  });
     } else if (has_label) {
-        float text_y = fmaxf((h - rec->content.text.height) * 0.5f - 1.0f, 0.0f);
-        float text_x = rs->padding;
         if (has_icon) {
-            float ix = rs->padding;
-            float iy = (h - glyph_s) * 0.5f;
             optics_ui__drawlist_push(ui, n,
                                      (optics_ui_draw_cmd){
                                          .kind = OPTICS_UI_DRAW_ICON,
-                                         .rel = {ix, iy, glyph_s, glyph_s},
+                                         .rel = {rs->padding, 0, glyph_s, glyph_s},
+                                         .center_y = true,
                                          .color = text_col,
                                          .width = 2.0f * (glyph_s / 24.0f),
                                          .icon_id = rec->content.icon,
                                      });
-            text_x += glyph_s + 6.0f;
+            float text_x = rs->padding + glyph_s + 6.0f;
+            optics_ui__drawlist_push(ui, n,
+                                     (optics_ui_draw_cmd){
+                                         .kind = OPTICS_UI_DRAW_TEXT,
+                                         .rel = {text_x, 0, 0, -1.0f},
+                                         .color = text_col,
+                                         .text = rec->content.label,
+                                         .text_advance = rec->content.text.width,
+                                         .text_height = rec->content.text.height,
+                                         .text_size = rs->font_size,
+                                     });
         } else {
-            text_x = fmaxf((w - rec->content.text.width) * 0.5f, rs->padding);
+            /* Centre horizontally and vertically inside the arranged box so
+             * stretched buttons and segmented-control cells stay centred at
+             * every width and text scale. */
+            optics_ui__drawlist_push(ui, n,
+                                     (optics_ui_draw_cmd){
+                                         .kind = OPTICS_UI_DRAW_TEXT,
+                                         .rel = {rs->padding, 0, -1.0f, -1.0f},
+                                         .color = text_col,
+                                         .text = rec->content.label,
+                                         .text_advance = rec->content.text.width,
+                                         .text_height = rec->content.text.height,
+                                         .text_size = rs->font_size,
+                                     });
         }
-
-        optics_ui__drawlist_push(ui, n,
-                                 (optics_ui_draw_cmd){
-                                     .kind = OPTICS_UI_DRAW_TEXT,
-                                     .rel = {text_x, text_y, 0, 0},
-                                     .color = text_col,
-                                     .text = rec->content.label,
-                                     .text_advance = rec->content.text.width,
-                                     .text_size = rs->font_size,
-                                 });
     }
 }

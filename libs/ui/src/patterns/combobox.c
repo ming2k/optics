@@ -46,7 +46,8 @@ OPTICS_UI_API optics_ui_combobox_result optics_ui_combobox(optics_ui *ui,
         sel = -1;
     *opts->selected = sel;
 
-    const float item_h = opts->item_height > 0.0f ? opts->item_height : 28.0f;
+    const float item_h =
+        opts->item_height > 0.0f ? opts->item_height : optics_ui__control_height(ui, 28.0f);
     const float trigger_w = opts->box.width > 0.0f ? opts->box.width : 200.0f;
     const float popup_w = opts->popup_width > 0.0f ? opts->popup_width : trigger_w;
     const char *shown = sel >= 0 && opts->items[sel].label
@@ -58,7 +59,7 @@ OPTICS_UI_API optics_ui_combobox_result optics_ui_combobox(optics_ui *ui,
     if (trig_box.width <= 0.0f)
         trig_box.width = trigger_w;
     if (trig_box.height <= 0.0f)
-        trig_box.height = 32.0f;
+        trig_box.height = optics_ui__control_height(ui, 32.0f);
 
     optics_ui_response trigger = optics_ui_pressable_begin(
         ui,

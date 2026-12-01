@@ -293,6 +293,8 @@ struct optics_text_ctx {
      * frame to re-rasterise every visible glyph. Exposed via
      * glyph_get_stats for long-session diagnostics. */
     uint64_t atlas_clears;
+    uint64_t atlas_uploads;     /* GPU region uploads issued (ADR-0193) */
+    uint32_t atlas_batch_depth; /* >0: defer per-run encoder flushes until end_batch */
 
     /* Multi-frame epoch ring tracking (ADR-0092) */
     uint64_t current_atlas_epoch;

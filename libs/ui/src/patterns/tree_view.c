@@ -94,7 +94,8 @@ optics_ui_tree_action optics_ui_tree_view(optics_ui *ui, const optics_ui_tree_op
         }
     }
 
-    float row_h = (opts && opts->row_height > 0.0f) ? opts->row_height : 26.0f;
+    float row_h =
+        (opts && opts->row_height > 0.0f) ? opts->row_height : optics_ui__control_height(ui, 26.0f);
     float indent_w = (opts && opts->indent_per_level > 0.0f) ? opts->indent_per_level : 16.0f;
 
     bool scrollable = (opts && opts->height > 0.0f);

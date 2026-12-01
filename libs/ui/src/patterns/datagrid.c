@@ -36,8 +36,10 @@ optics_ui_datagrid_action optics_ui_datagrid(optics_ui *ui, const optics_ui_data
 
     optics_ui_push_id(ui, id_str ? id_str : "datagrid");
 
-    float header_h = (opts && opts->header_height > 0.0f) ? opts->header_height : 32.0f;
-    float row_h = (opts && opts->row_height > 0.0f) ? opts->row_height : 28.0f;
+    float header_h = (opts && opts->header_height > 0.0f) ? opts->header_height
+                                                          : optics_ui__control_height(ui, 32.0f);
+    float row_h =
+        (opts && opts->row_height > 0.0f) ? opts->row_height : optics_ui__control_height(ui, 28.0f);
     bool striped = opts ? opts->striped : false;
 
     /* Normalize column widths */

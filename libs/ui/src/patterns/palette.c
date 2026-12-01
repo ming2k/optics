@@ -166,20 +166,24 @@ OPTICS_UI_API optics_ui_palette_result optics_ui_palette(optics_ui *ui,
                                    ui->theme.corner_radius > 0.0f ? ui->theme.corner_radius : 8.0f),
                                .shadow = ui->theme.shadow_overlay},
                 })) {
-        optics_ui_textedit(ui, &(optics_ui_textedit_opts){
-                                   .box = {.id = "query", .width = width - 20.0f, .height = 34.0f},
-                                   .buf = opts->query,
-                                   .cap = opts->query_cap,
-                                   .placeholder = "Type a command…",
-                                   .select_all_on_focus = false,
-                               });
+        const float query_h = optics_ui__control_height(ui, 34.0f);
+        const float row_h = optics_ui__control_height(ui, PALETTE_ROW_H);
+        optics_ui_textedit(ui,
+                           &(optics_ui_textedit_opts){
+                               .box = {.id = "query", .width = width - 20.0f, .height = query_h},
+                               .buf = opts->query,
+                               .cap = opts->query_cap,
+                               .placeholder = "Type a command…",
+                               .select_all_on_focus = false,
+                           });
         const optics_ui_id qid = optics_ui_current_id(ui, "query");
         if (!optics_ui_focused(ui, qid))
             optics_ui_set_focus(ui, qid);
 
         optics_ui_separator(ui, nullptr);
 
-        const float list_h = max_h - 96.0f;
+        const float raw_list_h = max_h - (query_h + 62.0f);
+        const float list_h = raw_list_h > row_h ? raw_list_h : row_h;
         if (optics_ui_scroll_begin(
                 ui, &(optics_ui_scroll_opts){.box = {.id = "list", .height = list_h}})) {
             if (visible_count == 0) {
@@ -196,8 +200,8 @@ OPTICS_UI_API optics_ui_palette_result optics_ui_palette(optics_ui *ui,
                     if (visible[i] == st->highlight)
                         row = (int32_t)i;
                 if (row >= 0) {
-                    const float view_h = list_h > PALETTE_ROW_H ? list_h : PALETTE_ROW_H;
-                    float y = (float)row * PALETTE_ROW_H - (view_h - PALETTE_ROW_H) * 0.5f;
+                    const float view_h = list_h > row_h ? list_h : row_h;
+                    float y = (float)row * row_h - (view_h - row_h) * 0.5f;
                     if (y < 0.0f)
                         y = 0.0f;
                     optics_ui_scroll_to(ui, &(optics_ui_scroll_to_opts){.id = "list", .y = y});
@@ -215,7 +219,7 @@ OPTICS_UI_API optics_ui_palette_result optics_ui_palette(optics_ui *ui,
                     ui, &(optics_ui_pressable_opts){
                             .box = {.id = row_id,
                                     .width = width - 24.0f,
-                                    .height = PALETTE_ROW_H,
+                                    .height = row_h,
                                     .disabled = cmd->disabled},
                             .label = cmd->label ? cmd->label : row_id,
                             .layout = {.gap = 8.0f,

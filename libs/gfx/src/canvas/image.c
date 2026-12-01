@@ -256,13 +256,13 @@ optics_gfx_result optics_gfx_image_create(optics_gfx_device *d, const optics_gfx
                         "desc->type != OPTICS_GFX_TYPE_IMAGE_DESC");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
-    if (desc->usage != OPTICS_GFX_IMAGE_USAGE_SAMPLED) {
+    if (desc->usage != OPTICS_GFX_IMAGE_USAGE_SAMPLED &&
+        desc->usage != OPTICS_GFX_IMAGE_USAGE_APPEND_ONLY) {
         /* Attachment and storage images start with undefined contents: pixel
          * data and a colour-space tag describe uploads, which they never take. */
         if (desc->initial_data || desc->next) {
-            OPTICS_GFX_FAIL(
-                OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                "initial_data / extensions apply to OPTICS_GFX_IMAGE_USAGE_SAMPLED only");
+            OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                            "initial_data / extensions apply to sampled images only");
             return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
         }
         if (desc->usage == OPTICS_GFX_IMAGE_USAGE_COMPUTE_WRITE)
@@ -290,6 +290,7 @@ optics_gfx_result optics_gfx_image_create(optics_gfx_device *d, const optics_gfx
     atomic_init(&im->ref_count, 1u);
     im->shared = nullptr;
     im->mutable = true;
+    im->append_only = (desc->usage == OPTICS_GFX_IMAGE_USAGE_APPEND_ONLY);
     im->imported = false;
     im->snapshot_allowed = true;
     im->color = nullptr;
@@ -595,6 +596,11 @@ static optics_gfx_result image_copy_owned(optics_gfx_image *im, VkImage *out_ima
 static optics_gfx_result image_cow(optics_gfx_image *im) {
     if (!im->mutable)
         return OPTICS_GFX_ERROR_INVALID_STATE;
+    /* Monotonic append-only images (ADR-0193) guarantee disjoint sub-region
+     * writes that never overwrite already-published texels, so existing
+     * snapshots stay coherent without whole-image copy-on-write. */
+    if (im->append_only)
+        return OPTICS_GFX_OK;
     if (!im->shared || atomic_load_explicit(&im->shared->refs, memory_order_acquire) <= 1)
         return OPTICS_GFX_OK;
     VkImage image = VK_NULL_HANDLE;
@@ -893,6 +899,7 @@ bool optics_gfx_device_supports_image_usage(const optics_gfx_device *d, optics_g
 
     switch (usage) {
     case OPTICS_GFX_IMAGE_USAGE_SAMPLED:
+    case OPTICS_GFX_IMAGE_USAGE_APPEND_ONLY:
         return (props.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) != 0;
     case OPTICS_GFX_IMAGE_USAGE_COMPUTE_WRITE:
         /* Mirrors the COMPUTE_WRITE creation policy exactly: storage access,

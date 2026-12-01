@@ -447,6 +447,8 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_text_has_pending_uploads` | Atlas synchronization contract. |
 | `optics_text_flush_atlas` |  |
 | `optics_text_get_atlas_epoch` |  |
+| `optics_text_begin_batch` | Scoped atlas upload batching (ADR-0193). |
+| `optics_text_end_batch` |  |
 | `optics_text_set_scale` | Scale contract. |
 | `optics_text_scale` |  |
 | `optics_text_default_family` |  |
