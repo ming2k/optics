@@ -115,6 +115,13 @@ optics_text_flush_atlas(optics_text_ctx *t, const optics_text_flush_atlas_opts *
 OPTICS_GFX_NODISCARD OPTICS_TEXT_API uint64_t
 optics_text_get_atlas_epoch(const optics_text_ctx *t, const optics_gfx_frame *f);
 
+/* Scoped atlas upload batching (ADR-0193). Bracketing a frame's sequence of
+ * optics_text_record calls defers per-run GPU atlas uploads into a single
+ * per-page region upload when the outermost batch ends. Page rollovers and
+ * atlas clears still flush the outgoing page immediately (ADR-0179). */
+OPTICS_TEXT_API void optics_text_begin_batch(optics_text_ctx *t);
+OPTICS_GFX_NODISCARD OPTICS_TEXT_API optics_gfx_result optics_text_end_batch(optics_text_ctx *t);
+
 /* Scale contract. */
 OPTICS_TEXT_API void optics_text_set_scale(optics_text_ctx *t, float scale);
 OPTICS_TEXT_API float optics_text_scale(const optics_text_ctx *t);
@@ -139,6 +146,7 @@ typedef struct optics_text_stats {
     uint64_t glyph_grows;
     uint64_t atlas_clears;
     uint32_t atlas_pages;
+    uint64_t atlas_uploads; /* GPU region uploads issued via optics_gfx_image_update_region */
 } optics_text_stats;
 
 OPTICS_TEXT_API void optics_text_get_stats(const optics_text_ctx *t, optics_text_stats *out);

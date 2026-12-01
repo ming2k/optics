@@ -28,24 +28,18 @@ void optics_ui__skin_label(optics_ui *ui, optics_ui_node *n, const optics_ui_wid
         return;
     }
 
-    const bool ellipsis = rec->content.overflow == OPTICS_UI_TEXT_OVERFLOW_ELLIPSIS;
     float x = rs->padding;
     float rel_w = 0.0f;
     bool anchor_end = false;
     if (rec->content.align == OPTICS_UI_CENTER) {
         rel_w = -1.0f;
         x = 0.0f;
-    } else if (rec->content.align == OPTICS_UI_END && ellipsis) {
-        /* Anchor to the trailing edge of the SOLVED box: an ellipsized run
-         * always fits after the post-layout fit, so it can follow the final
-         * rect instead of the build-time one. */
+    } else if (rec->content.align == OPTICS_UI_END) {
+        /* Anchor to the trailing edge of the SOLVED box so end-aligned labels
+         * follow `final_rect.w` whether stretched, shrunk, or ellipsized. */
         anchor_end = true;
         x = rs->padding;
         rel_w = rec->content.text.width;
-    } else if (rec->content.align == OPTICS_UI_END) {
-        x = rec->bounds.w - rec->content.text.width - rs->padding;
-        if (x < rs->padding)
-            x = rs->padding;
     }
 
     /* Single-line label: negative rel.h centres vertically in the RESOLVED
@@ -58,6 +52,7 @@ void optics_ui__skin_label(optics_ui *ui, optics_ui_node *n, const optics_ui_wid
                                                   .outline_width = rs->outline_width,
                                                   .text = rec->content.label,
                                                   .text_advance = rec->content.text.width,
+                                                  .text_height = rec->content.text.height,
                                                   .text_size = size,
                                                   .text_weight = rec->content.text_weight,
                                                   .text_overflow = rec->content.overflow,

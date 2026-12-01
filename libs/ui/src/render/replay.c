@@ -527,7 +527,7 @@ optics_gfx_result optics_ui__compile_commands(optics_ui *ui, optics_gfx_encoder 
                      * and the damage walk must agree on these pixels without
                      * either of them re-shaping. */
                     const optics_gfx_rect run = optics_ui__text_bounds(
-                        r, c->text_advance, c->rel.w < 0.0f, c->rel.h < 0.0f);
+                        r, c->text_advance, c->text_height, c->rel.w < 0.0f, c->rel.h < 0.0f);
                     /* A run never paints past the horizontal extent the damage
                      * walk reports for it (ADR-0185): an advance wider than that
                      * extent is cut at its edge. A run that fits takes no clip. */
@@ -684,6 +684,11 @@ static optics_gfx_result compile_visuals(optics_ui *ui, optics_gfx_display_list 
         optics_gfx_encoder_scale(
             enc, &(optics_gfx_encoder_scale_opts){.sx = ui->scale, .sy = ui->scale});
     }
+    /* Batch every text run's newly rasterised glyphs into a single per-page
+     * GPU atlas upload when compilation finishes (ADR-0193). */
+    const bool text_batched = ui->text != nullptr;
+    if (text_batched)
+        optics_text_begin_batch(ui->text);
     optics_gfx_rect no_clip = {-1e6f, -1e6f, 2e6f, 2e6f};
 
     for (uint32_t i = 0; i < ui->band_counts[OPTICS_UI_BAND_BACKDROP]; ++i) {
@@ -758,8 +763,19 @@ static optics_gfx_result compile_visuals(optics_ui *ui, optics_gfx_display_list 
     if (scaled)
         optics_gfx_encoder_restore(enc);
 
-    r = optics_gfx_encoder_finish(enc, out_list);
+    if (text_batched) {
+        optics_gfx_result br = optics_text_end_batch(ui->text);
+        if (r == OPTICS_GFX_OK)
+            r = br;
+    }
+
+    if (r == OPTICS_GFX_OK)
+        r = optics_gfx_encoder_finish(enc, out_list);
+    goto finish;
 done:
+    if (text_batched)
+        (void)optics_text_end_batch(ui->text);
+finish:
     ui->arena.used = arena_mark;
     optics_gfx_encoder_destroy(enc);
     if (r != OPTICS_GFX_OK)

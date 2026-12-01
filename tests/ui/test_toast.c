@@ -72,11 +72,30 @@ int main(void) {
     OT_EXPECT(strcmp(q.items[3].text, "m4") == 0);
 
     /* The close affordance dismisses its card. Render once so the row has a
-     * rect, then click the trailing edge of the first card. */
+     * rect, then click the trailing edge of the first card. The geometry is
+     * read from the live tree (ADR-0194): a duplicated 46 px card height in
+     * this test would silently track a stale design token. */
     OT_EXPECT(frame(ui, &q, 0.016f) == OPTICS_UI_TOAST_CAPACITY);
+    optics_ui_push_id(ui, "toasts");
+    optics_ui_push_id(ui, "stack");
+    char card_key[48];
+    snprintf(card_key, sizeof card_key, "card_%u", q.items[0].serial);
+    optics_ui_push_id(ui, card_key);
+    const optics_ui_id card_id = optics_ui_current_id(ui, "card");
+    optics_ui_pop_id(ui);
+    optics_ui_pop_id(ui);
+    optics_ui_pop_id(ui);
+    const optics_ui_node *card = optics_ui_find(ui, card_id);
+    OT_EXPECT(card != nullptr);
+    if (!card) {
+        optics_ui_release(ui);
+        return OT_REPORT();
+    }
+    const optics_gfx_rect card_rect = optics_ui_node_bounds(card);
+    OT_EXPECT(card_rect.w > 0.0f && card_rect.h > 0.0f);
+    const optics_gfx_point close = {card_rect.x + card_rect.w - 16.0f,
+                                    card_rect.y + card_rect.h * 0.5f};
     optics_ui_input in = {.display_size = {400, 300}, .dt_seconds = 0.016f};
-    const float stack_h = 4.0f * 46.0f + 3.0f * 8.0f;
-    const optics_gfx_point close = {368.0f, 300.0f - 16.0f - stack_h + 23.0f};
     in.cursor = close;
     in.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = true;
     in.mouse_down[OPTICS_UI_MOUSE_LEFT] = true;

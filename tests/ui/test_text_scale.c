@@ -17,8 +17,10 @@
 #include "ui_test.h"
 
 #include <optics/ui.h>
+#include <optics/ui/patterns.h>
 
 #include <math.h>
+#include <stdio.h>
 
 static const optics_ui_input IN0 = {.display_size = {400, 300}, .dt_seconds = 0.016f};
 
@@ -200,6 +202,229 @@ static void test_text_scale_switch_invalidates(void) {
     optics_ui_release(ui);
 }
 
+/* ---- ADR-0194: pattern metrics and track fitting --------------------- */
+
+/* Control heights derive from the active font metric; the authored baseline
+ * (14 px, 1.0x) reproduces the historical pixel sizes exactly, so adding the
+ * derivation is not a visual change at rest. */
+static void test_control_height_scales(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    optics_ui_theme t = optics_ui_theme_dark();
+    optics_ui_set_theme(ui, t);
+
+    optics_ui_set_text_scale(ui, 1.0f);
+    OT_EXPECT_NEAR(optics_ui__control_height(ui, 26.0f), 26.0f, 0.01f);
+    OT_EXPECT_NEAR(optics_ui__control_height(ui, 28.0f), 28.0f, 0.01f);
+    OT_EXPECT_NEAR(optics_ui__control_height(ui, 30.0f), 30.0f, 0.01f);
+    OT_EXPECT_NEAR(optics_ui__control_height(ui, 32.0f), 32.0f, 0.01f);
+    OT_EXPECT_NEAR(optics_ui__control_height(ui, 34.0f), 34.0f, 0.01f);
+    OT_EXPECT_NEAR(optics_ui__control_height(ui, 36.0f), 36.0f, 0.01f);
+
+    const float h100 = optics_ui__control_height(ui, 30.0f);
+    optics_ui_set_text_scale(ui, 0.9f);
+    const float h090 = optics_ui__control_height(ui, 30.0f);
+    optics_ui_set_text_scale(ui, 1.15f);
+    const float h115 = optics_ui__control_height(ui, 30.0f);
+    optics_ui_set_text_scale(ui, 2.0f);
+    const float h200 = optics_ui__control_height(ui, 30.0f);
+    OT_EXPECT(h090 < h100);
+    OT_EXPECT(h100 < h115);
+    OT_EXPECT(h115 < h200);
+
+    /* Floor: the control never gets shorter than the scaled glyph box plus
+     * vertical breathing room, so a large font can never clip its label. */
+    optics_ui_set_text_scale(ui, 2.0f);
+    const float font_px = optics_ui__font_px(ui, t.font_size);
+    OT_EXPECT(h200 >= font_px + 8.0f);
+
+    /* A caller-supplied theme font size feeds the derivation too. */
+    optics_ui_theme big = t;
+    big.font_size = 20.0f;
+    optics_ui_set_theme(ui, big);
+    optics_ui_set_text_scale(ui, 1.0f);
+    OT_EXPECT(optics_ui__control_height(ui, 26.0f) >= 28.0f);
+
+    /* NULL context degrades to the 14 px baseline rather than dividing by 0. */
+    OT_EXPECT_NEAR(optics_ui__control_height(nullptr, 28.0f), 28.0f, 0.01f);
+
+    optics_ui_release(ui);
+}
+
+/* Patterns must route default heights through the metric, never a literal:
+ * a hard-coded 28/30/32 is exactly the regression ADR-0194 retires. */
+static void test_pattern_heights_route_through_metrics(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    optics_ui_set_theme(ui, optics_ui_theme_dark());
+
+    static const optics_ui_combobox_item items[2] = {{.label = "One"}, {.label = "Two"}};
+    int32_t selected = 0;
+
+    for (int step = 0; step < 2; step++) {
+        const float scale = step == 0 ? 1.0f : 1.6f;
+        optics_ui_set_text_scale(ui, scale);
+        const float expected = optics_ui__control_height(ui, 32.0f);
+
+        optics_ui_input in = {.display_size = {480, 320}, .dt_seconds = 0.016f};
+        optics_ui_begin(ui, &in);
+        (void)optics_ui_combobox(ui, &(optics_ui_combobox_opts){
+                                         .id = "cb",
+                                         .box = {.width = 200.0f},
+                                         .items = items,
+                                         .item_count = 2,
+                                         .selected = &selected,
+                                     });
+        optics_ui_push_id(ui, "cb");
+        const optics_ui_id trigger_id = optics_ui_current_id(ui, "trigger");
+        optics_ui_pop_id(ui);
+        optics_ui_test_end(ui);
+
+        optics_ui_node *trigger = optics_ui_find(ui, trigger_id);
+        OT_EXPECT(trigger != nullptr);
+        if (trigger)
+            OT_EXPECT_NEAR(optics_ui_node_bounds(trigger).h, expected, 0.01f);
+    }
+
+    optics_ui_release(ui);
+}
+
+/* A segmented control is a single-row equal-track grid: every segment fills
+ * its cell, the first and last are flush with the track's padding box, and
+ * the track grows with the text scale instead of staying a fixed pixel box.
+ * `stretched` covers the sidebar case (parent column stretches the track);
+ * !stretched covers a track that hugs its intrinsic width inside a row. */
+static void test_segmented_track_is_flush_and_equal(bool stretched) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    optics_ui_set_theme(ui, optics_ui_theme_dark());
+
+    static const optics_ui_segmented_item items[3] = {
+        {.label = "90%"}, {.label = "100%"}, {.label = "115%"}};
+    static const float SCALES[4] = {0.90f, 1.00f, 1.15f, 2.00f};
+    static const float TRACK_W = 232.0f;
+    static const float TRACK_PAD = 2.0f;
+    static const float TRACK_GAP = 2.0f;
+
+    float height_at[4] = {};
+    for (int s = 0; s < 4; s++) {
+        optics_ui_set_text_scale(ui, SCALES[s]);
+        /* Exercise both leading (0) and trailing (2) active pills across scales. */
+        uint32_t selected = (s % 2 == 0) ? 0u : 2u;
+
+        optics_ui_input in = {.display_size = {480, 320}, .dt_seconds = 0.016f};
+        optics_ui_begin(ui, &in);
+        if (stretched) {
+            optics_ui_column_begin(ui, &(optics_ui_layout_opts){
+                                           .cross = OPTICS_UI_STRETCH,
+                                           .box = {.width = TRACK_W},
+                                       });
+        } else {
+            optics_ui_row_begin(ui, nullptr);
+        }
+        (void)optics_ui_segmented_control(ui, &(optics_ui_segmented_opts){
+                                                  .id = "track",
+                                                  .items = items,
+                                                  .item_count = 3,
+                                                  .selected_index = &selected,
+                                                  .compact = true,
+                                              });
+        optics_ui_id seg_id[3];
+        optics_ui_push_id(ui, "track");
+        optics_ui_push_id(ui, "track_body");
+        for (int i = 0; i < 3; i++) {
+            char key[16];
+            snprintf(key, sizeof key, "seg_%d", i);
+            seg_id[i] = optics_ui_current_id(ui, key);
+        }
+        optics_ui_pop_id(ui);
+        optics_ui_pop_id(ui);
+        optics_ui_close(ui);
+        optics_ui_test_end(ui);
+
+        optics_ui_node *first = optics_ui_find(ui, seg_id[0]);
+        OT_EXPECT(first != nullptr);
+        if (!first)
+            break;
+        optics_ui_node *track_node = optics_ui_node_parent(first);
+        OT_EXPECT(track_node != nullptr);
+        if (!track_node)
+            break;
+        const optics_gfx_rect track = optics_ui_node_bounds(track_node);
+        optics_ui_node *seg_node[3];
+        optics_gfx_rect seg[3];
+        for (int i = 0; i < 3; i++) {
+            seg_node[i] = optics_ui_find(ui, seg_id[i]);
+            OT_EXPECT(seg_node[i] != nullptr);
+            seg[i] = seg_node[i] ? optics_ui_node_bounds(seg_node[i]) : (optics_gfx_rect){};
+        }
+
+        /* Equal segments: no label-width bias between "90%" and "100%". */
+        OT_EXPECT_NEAR(seg[1].w, seg[0].w, 0.51f);
+        OT_EXPECT_NEAR(seg[2].w, seg[0].w, 0.51f);
+
+        /* Flush fitting: padding on both edges, gap between, no dead tail. */
+        OT_EXPECT_NEAR(seg[0].x - track.x, TRACK_PAD, 0.01f);
+        OT_EXPECT_NEAR(track.x + track.w - (seg[2].x + seg[2].w), TRACK_PAD, 0.01f);
+        OT_EXPECT_NEAR(seg[1].x - (seg[0].x + seg[0].w), TRACK_GAP, 0.01f);
+        OT_EXPECT_NEAR(seg[2].x - (seg[1].x + seg[1].w), TRACK_GAP, 0.01f);
+
+        /* Vertically flush too: the segment inset matches the track padding. */
+        OT_EXPECT_NEAR(seg[0].y - track.y, TRACK_PAD, 0.01f);
+        OT_EXPECT_NEAR(track.y + track.h - (seg[0].y + seg[0].h), TRACK_PAD, 0.01f);
+
+        /* Painted fill and label geometry must match the arranged cell, not the
+         * build-time intrinsic measurement: otherwise the active pill shrinks
+         * away from the trailing edge and leaves dead track space. */
+        bool saw_active_fill = false;
+        for (uint32_t i = 0; i < 3; i++) {
+            if (!seg_node[i])
+                continue;
+            for (uint32_t k = 0; k < seg_node[i]->cmd_count; k++) {
+                const optics_ui_draw_cmd *c = &seg_node[i]->cmds[k];
+                if (c->kind == OPTICS_UI_DRAW_RECT) {
+                    optics_gfx_rect fill = optics_ui__cmd_rel_rect(seg[i], c);
+                    OT_EXPECT_NEAR(fill.x, seg[i].x, 0.01f);
+                    OT_EXPECT_NEAR(fill.y, seg[i].y, 0.01f);
+                    OT_EXPECT_NEAR(fill.w, seg[i].w, 0.01f);
+                    OT_EXPECT_NEAR(fill.h, seg[i].h, 0.01f);
+                    if (i == selected)
+                        saw_active_fill = true;
+                } else if (c->kind == OPTICS_UI_DRAW_TEXT) {
+                    optics_gfx_rect run =
+                        optics_ui__text_bounds(optics_ui__cmd_rel_rect(seg[i], c), c->text_advance,
+                                               c->text_height, c->rel.w < 0.0f, c->rel.h < 0.0f);
+                    float left_margin = run.x - seg[i].x;
+                    float right_margin = (seg[i].x + seg[i].w) - (run.x + run.w);
+                    OT_EXPECT_NEAR(left_margin, right_margin, 0.51f);
+                    float top_margin = run.y - seg[i].y;
+                    float bot_margin = (seg[i].y + seg[i].h) - (run.y + run.h);
+                    OT_EXPECT_NEAR(top_margin, bot_margin, 0.51f);
+                }
+            }
+        }
+        OT_EXPECT(saw_active_fill);
+
+        /* A stretched track fills its parent; a hugging track is exactly the
+         * sum of its cells, so neither leaves an empty band. */
+        if (stretched)
+            OT_EXPECT_NEAR(track.w, TRACK_W, 0.01f);
+        else
+            OT_EXPECT_NEAR(track.w, 3.0f * seg[0].w + 2.0f * TRACK_GAP + 2.0f * TRACK_PAD, 0.51f);
+
+        height_at[s] = track.h;
+    }
+
+    /* The track is a text-scaled control, not a fixed 30px box. */
+    OT_EXPECT(height_at[0] < height_at[1]);
+    OT_EXPECT(height_at[1] < height_at[2]);
+    OT_EXPECT(height_at[2] < height_at[3]);
+
+    optics_ui_release(ui);
+}
+
+/* ---- ADR-0194: pattern metrics and track fitting --------------------- */
+
 int main(void) {
     test_getter_setter_and_clamp();
     test_resolver_scales_font_only();
@@ -208,5 +433,9 @@ int main(void) {
     test_explicit_label_size_scales();
     test_heading_size_scales();
     test_text_scale_switch_invalidates();
+    test_control_height_scales();
+    test_pattern_heights_route_through_metrics();
+    test_segmented_track_is_flush_and_equal(true);
+    test_segmented_track_is_flush_and_equal(false);
     return OT_REPORT();
 }

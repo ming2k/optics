@@ -235,3 +235,5 @@ them; the current names are:
 | 0190 | [Layer composition — one surface, bounded layers, transient surfaces](0190-layer-composition-bounded-layers-and-transient-surfaces.md) | Accepted (supersedes [0123](0123-layered-compositing-subsurfaces-and-damage-tracking.md), [0146](0146-composed-layers-advance-in-lockstep.md)) |
 | 0191 | [Capability answers are compile-time truth; a11y reaches platform parity](0191-capability-truth-and-accessibility-parity.md) | Accepted |
 | 0192 | [One widget paradigm: declarative belongs to the bindings, not the C core](0192-one-widget-paradigm-declarative-boundary.md) | Accepted |
+| 0193 | [Append-Only Atlas Images, Batched Text Recording Flushes, and Atomic Scale Updates](0193-append-only-atlas-images-and-batched-text-flushes.md) | Accepted |
+| 0194 | [Text-Scaled Control Metrics and Single-Row Stretched Grid Tracks](0194-text-scaled-control-metrics-and-single-row-grid-tracks.md) | Accepted |

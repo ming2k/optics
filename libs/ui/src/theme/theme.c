@@ -8,7 +8,7 @@ optics_ui_theme optics_ui_theme_dark(void) {
     /* Sleek dark mode (solid colours) */
     t.color_bg = optics_gfx_color_rgba(0x0e, 0x0e, 0x11, 0xff);     /* deep almost-black */
     t.color_fg = optics_gfx_color_rgba(0xed, 0xed, 0xf0, 0xff);     /* soft off-white */
-    t.color_accent = optics_gfx_color_rgba(0x3b, 0x82, 0xf6, 0xff); /* vibrant modern blue */
+    t.color_accent = optics_gfx_color_rgba(0x25, 0x63, 0xeb, 0xff); /* blue 600, white text 5.2:1 */
 
     t.color_border = optics_gfx_color_rgba(0x2a, 0x2a, 0x30, 0xff); /* solid medium dark grey */
     t.color_hover = optics_gfx_color_rgba(0x1a, 0x1a, 0x20, 0xff);  /* solid dark grey */

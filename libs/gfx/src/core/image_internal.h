@@ -44,6 +44,7 @@ struct optics_gfx_image {
     bool device_weak;                /* true for effect-pool transients owned by device state */
     optics_gfx_image_shared *shared; /* non-NULL once a snapshot exists */
     bool mutable;                    /* false for immutable snapshot handles */
+    bool append_only;                /* ADR-0193: disjoint region updates skip whole-image COW */
     bool imported;                   /* external dma-buf memory, never written */
     bool snapshot_allowed;           /* false for borrowed imports */
     uint32_t width;

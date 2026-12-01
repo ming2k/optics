@@ -37,7 +37,7 @@ optics_ui_tab_action optics_ui_tab_strip(optics_ui *ui, const optics_ui_tab_stri
 
     optics_ui_push_id(ui, id_str ? id_str : "tab_strip");
 
-    float h = (opts && opts->height > 0.0f) ? opts->height : 36.0f;
+    float h = (opts && opts->height > 0.0f) ? opts->height : optics_ui__control_height(ui, 36.0f);
     float tab_h = h - 6.0f;
     float min_w = (opts && opts->min_tab_width > 0.0f) ? opts->min_tab_width : 80.0f;
     float max_w = (opts && opts->max_tab_width > 0.0f) ? opts->max_tab_width : 200.0f;
@@ -49,7 +49,7 @@ optics_ui_tab_action optics_ui_tab_strip(optics_ui *ui, const optics_ui_tab_stri
             },
         .gap = 4.0f,
         .padding = optics_ui_insets_all(3.0f),
-        .cross = OPTICS_UI_CENTER,
+        .cross = OPTICS_UI_STRETCH,
         .bg = (optics_gfx_color){},
     };
 
@@ -82,7 +82,6 @@ optics_ui_tab_action optics_ui_tab_strip(optics_ui *ui, const optics_ui_tab_stri
             .box =
                 {
                     .id = tab_id,
-                    .height = tab_h,
                     .min_width = min_w,
                     .max_width = max_w,
                 },
@@ -295,7 +294,6 @@ optics_ui_tab_action optics_ui_tab_strip(optics_ui *ui, const optics_ui_tab_stri
                 {
                     .id = "btn_new_tab",
                     .width = tab_h,
-                    .height = tab_h,
                 },
             .icon = opts->new_icon,
             .label = (opts->new_icon != OPTICS_UI_ICON_NONE) ? nullptr : "+",

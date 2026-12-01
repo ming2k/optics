@@ -318,6 +318,13 @@ void optics_ui__grid_arrange(optics_ui_node *n, optics_gfx_rect inner) {
 
     float *row_h = (float *)optics_gfx_arena_alloc(&n->ui->arena, total_rows * sizeof(float));
     grid_compute_row_heights(n, total_rows, row_h);
+    /* A single-row stretched grid fills its container's inner height so
+     * track-style controls (e.g. segmented control, ADR-0194) flush-fit their
+     * cells without hard-coded child height subtraction. */
+    if (total_rows == 1 && n->grid_row_height <= 0.0f && n->cross == OPTICS_UI_STRETCH &&
+        inner.h > 0.0f) {
+        row_h[0] = inner.h;
+    }
 
     float *row_y = (float *)optics_gfx_arena_alloc(&n->ui->arena, (total_rows + 1) * sizeof(float));
     float cur_y = inner.y;

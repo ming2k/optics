@@ -529,7 +529,7 @@ Feature discovery is by query, not by failure.
 | Query | Answers |
 |-------|---------|
 | `optics_gfx_device_get_limits` | Image/framebuffer maxima, alignment requirements, timestamp period and validity, the applied frames-in-flight cap. |
-| `optics_gfx_device_supports_image_usage` | Whether a format supports sampled / compute-write use — mirrors `optics_gfx_image_create (OPTICS_GFX_IMAGE_USAGE_COMPUTE_WRITE)`'s acceptance policy exactly (pinned by an integration test asserting query/create agreement). |
+| `optics_gfx_device_supports_image_usage` | Whether a format supports sampled / append-only (`OPTICS_GFX_IMAGE_USAGE_APPEND_ONLY`, ADR-0193) / compute-write use — mirrors `optics_gfx_image_create (OPTICS_GFX_IMAGE_USAGE_COMPUTE_WRITE)`'s acceptance policy exactly (pinned by an integration test asserting query/create agreement). |
 | `optics_gfx_device_enabled_features` | Semantic features enabled on the logical device. |
 | `optics_gfx_dmabuf_supported` / `optics_gfx_dmabuf_sync_supported` | dma-buf import capability. |
 

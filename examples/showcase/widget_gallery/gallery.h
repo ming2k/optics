@@ -37,7 +37,9 @@ typedef struct wg_app {
     bool dark;
     bool applied_dark;
     uint32_t text_scale_idx; /* 0 = 90%, 1 = 100%, 2 = 115% */
+    uint32_t applied_text_scale_idx;
     bool reduced_motion;
+    bool applied_reduced_motion;
 
     /* Controls page */
     int primary_clicks;

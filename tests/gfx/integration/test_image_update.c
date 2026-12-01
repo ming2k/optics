@@ -138,6 +138,80 @@ int main(void) {
                       .x = 0, .y = 0, .width = 1, .height = 1, .data = nullptr, .bytes = 4}) ==
               OPTICS_GFX_ERROR_INVALID_ARGUMENT);
 
+    /* --- ADR-0193: SAMPLED triggers COW after snapshot; APPEND_ONLY skips COW --- */
+    {
+        uint32_t patch = 0xFF112233u;
+
+        /* Control: standard SAMPLED image COWs into a distinct VkImage once a snapshot exists. */
+        optics_gfx_image *sampled_snap = nullptr;
+        OT_REQUIRE(optics_gfx_image_snapshot(img, &sampled_snap) == OPTICS_GFX_OK);
+        VkImage sampled_before = optics_gfx_image_vk_image(img);
+        OT_EXPECT(optics_gfx_image_vk_image(sampled_snap) == sampled_before);
+        OT_EXPECT(optics_gfx_image_update_region(
+                      img, &(optics_gfx_image_update_region_opts){.x = 0,
+                                                                  .y = 0,
+                                                                  .width = 1,
+                                                                  .height = 1,
+                                                                  .data = &patch,
+                                                                  .bytes = sizeof(patch)}) ==
+                  OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_image_vk_image(img) != sampled_before);
+        OT_EXPECT(optics_gfx_image_vk_image(sampled_snap) == sampled_before);
+        optics_gfx_image_release(sampled_snap);
+
+        /* APPEND_ONLY: snapshot shares the live VkImage, subsequent disjoint updates keep the
+         * same VkImage (zero whole-image COW), and the snapshot handle itself remains immutable. */
+        OT_EXPECT(optics_gfx_device_supports_image_usage(d, OPTICS_GFX_FORMAT_R8_UNORM,
+                                                         OPTICS_GFX_IMAGE_USAGE_APPEND_ONLY));
+        optics_gfx_image_desc ao_desc = OPTICS_GFX_IMAGE_DESC_INIT;
+        ao_desc.width = IMG_W;
+        ao_desc.height = IMG_H;
+        ao_desc.format = OPTICS_GFX_FORMAT_R8_UNORM;
+        ao_desc.usage = OPTICS_GFX_IMAGE_USAGE_APPEND_ONLY;
+        optics_gfx_image *ao = nullptr;
+        OT_REQUIRE(optics_gfx_image_create(d, &ao_desc, &ao) == OPTICS_GFX_OK);
+
+        uint8_t cell_a[4] = {0xAA, 0xBB, 0xCC, 0xDD};
+        uint8_t cell_b[4] = {0x11, 0x22, 0x33, 0x44};
+        OT_EXPECT(optics_gfx_image_update_region(
+                      ao, &(optics_gfx_image_update_region_opts){.x = 0,
+                                                                 .y = 0,
+                                                                 .width = 2,
+                                                                 .height = 2,
+                                                                 .data = cell_a,
+                                                                 .bytes = sizeof(cell_a)}) ==
+                  OPTICS_GFX_OK);
+        optics_gfx_image *ao_snap = nullptr;
+        OT_REQUIRE(optics_gfx_image_snapshot(ao, &ao_snap) == OPTICS_GFX_OK);
+        VkImage ao_vk = optics_gfx_image_vk_image(ao);
+        OT_EXPECT(optics_gfx_image_vk_image(ao_snap) == ao_vk);
+
+        /* Immutable snapshot handle still rejects mutations. */
+        OT_EXPECT(optics_gfx_image_update_region(
+                      ao_snap, &(optics_gfx_image_update_region_opts){.x = 4,
+                                                                      .y = 0,
+                                                                      .width = 2,
+                                                                      .height = 2,
+                                                                      .data = cell_b,
+                                                                      .bytes = sizeof(cell_b)}) ==
+                  OPTICS_GFX_ERROR_INVALID_STATE);
+
+        /* Disjoint update on the live APPEND_ONLY image must NOT trigger COW. */
+        OT_EXPECT(optics_gfx_image_update_region(
+                      ao, &(optics_gfx_image_update_region_opts){.x = 4,
+                                                                 .y = 0,
+                                                                 .width = 2,
+                                                                 .height = 2,
+                                                                 .data = cell_b,
+                                                                 .bytes = sizeof(cell_b)}) ==
+                  OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_image_vk_image(ao) == ao_vk);
+        OT_EXPECT(optics_gfx_image_vk_image(ao_snap) == ao_vk);
+
+        optics_gfx_image_release(ao_snap);
+        optics_gfx_image_release(ao);
+    }
+
     optics_gfx_image_release(img);
     optics_gfx_device_release(d);
     return OT_REPORT();

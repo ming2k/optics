@@ -13,6 +13,43 @@ pre-1.0 release may break source or binary compatibility, so the SONAME
 carries the full version and a mismatched binary fails to load instead of
 silently reading a different descriptor layout.
 
+## [Unreleased]
+
+### Added
+
+- **`liboptics_gfx`: `OPTICS_GFX_IMAGE_USAGE_APPEND_ONLY`** — first-class usage
+  for monotonic sampled images whose `optics_gfx_image_update_region` calls only
+  write previously unused, disjoint texels. Snapshots remain immutable and keep
+  retired backing images alive, while in-place region updates skip whole-image
+  copy-on-write stalls (ADR-0193). Covered by
+  `tests/gfx/integration/test_image_update.c`.
+- **`liboptics_text`: scoped atlas upload batching** — `optics_text_begin_batch`
+  / `optics_text_end_batch` coalesce per-run glyph rasterisations into a single
+  per-page GPU region upload when the outermost batch ends (preserving
+  page-rollover and clear flushes), and `optics_text_stats.atlas_uploads`
+  exposes the upload counter (ADR-0193). Covered by
+  `tests/text/integration/test_text_render_pipeline.c`.
+
+### Changed
+
+- **`liboptics_ui`: single-flush text compilation** — `compile_visuals` brackets
+  scene traversal in `optics_text_begin_batch` / `optics_text_end_batch`,
+  eliminating per-node atlas COW and upload stalls on scale/DPI transitions
+  (ADR-0193).
+- **`liboptics_ui`: text-scaled control metrics & single-row stretched grids** —
+  all pattern defaults (`segmented`, `tab_strip`, `combobox`, `datagrid`,
+  `menu`, `tree_view`, `palette`, `toast`) now derive their height from the
+  scaled font metric (`optics_ui__control_height`), single-row stretched grids
+  fill their container's inner height, and `segmented` uses an equal-track grid
+  so segments flush-fit without a trailing dead band (ADR-0194). Covered by
+  `tests/ui/test_text_scale.c`.
+- **`liboptics_ui`: resolved-box centering & dark accent contrast** — button,
+  label, image, and selectable skins centre icons and text against the solved
+  box (`center_x` / `center_y` / `text_height`), and `optics_ui_theme_dark()`
+  deepens `color_accent` to `#2563eb` for 5.2:1 contrast with white text.
+- **`examples/showcase/widget_gallery`**: text scale and reduced-motion toggles
+  apply atomically at the top of `on_build` alongside theme polarity (ADR-0193).
+
 ## [0.0.94] - 2026-12-01
 
 ### Added — Capability closure program (ADR-0186 … ADR-0192)

@@ -12,7 +12,6 @@ void optics_ui__skin_selectable(optics_ui *ui, optics_ui_node *n,
     const optics_ui_style_resolved *rs = &rec->style;
     bool disabled = (rec->state & OPTICS_UI_STATE_DISABLED) != 0;
     bool selected = (rec->state & OPTICS_UI_STATE_SELECTED) != 0;
-    float h = rec->bounds.h;
 
     bool has_icon = optics_ui__icon_valid(ui, rec->content.icon);
     float icon_size =
@@ -37,20 +36,16 @@ void optics_ui__skin_selectable(optics_ui *ui, optics_ui_node *n,
         }
     }
 
-    float text_y = floorf((h - rec->content.text.height) * 0.5f);
-    if (text_y < 0.0f)
-        text_y = 0.0f;
-
     /* The row's inset, not the container padding: see optics_ui_selectable
      * (a list row is inset by the gap token on every side). */
     float row_inset = rs->gap > 0.0f ? rs->gap : 8.0f;
     float x = floorf(row_inset);
     optics_gfx_color fg = disabled ? rs->disabled : rs->fg;
     if (has_icon) {
-        float icon_y = floorf((h - icon_size) * 0.5f);
         optics_ui__drawlist_push(ui, n,
                                  (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_ICON,
-                                                      .rel = {x, icon_y, icon_size, icon_size},
+                                                      .rel = {x, 0, icon_size, icon_size},
+                                                      .center_y = true,
                                                       .color = fg,
                                                       .width = 2.0f * (icon_size / 24.0f),
                                                       .icon_id = rec->content.icon});
@@ -60,10 +55,11 @@ void optics_ui__skin_selectable(optics_ui *ui, optics_ui_node *n,
     optics_ui__drawlist_push(
         ui, n,
         (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_TEXT,
-                             .rel = {x, text_y, 0, 0}, /* left-aligned (rel.w 0) */
+                             .rel = {x, 0, 0, -1.0f}, /* left-aligned, vertically centred */
                              .color = fg,
                              .text = rec->content.label,
                              .text_advance = rec->content.text.width,
+                             .text_height = rec->content.text.height,
                              .text_size = rs->font_size,
                              .text_overflow = rec->content.overflow,
                              /* leading inset + icon column, trailing inset */

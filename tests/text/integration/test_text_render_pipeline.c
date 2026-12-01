@@ -239,6 +239,79 @@ int main(void) {
                                                            .style = &STYLE}) <= strlen(BIDI));
     }
 
+    /* 6. ADR-0193: scoped batching collapses a multi-run, multi-size recording
+     *    burst (such as a text_scale switch) into a single GPU atlas upload. */
+    {
+        OT_EXPECT(optics_text_end_batch(text) == OPTICS_GFX_ERROR_INVALID_STATE);
+        OT_EXPECT(optics_text_end_batch(nullptr) == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+
+        optics_text_stats before = {};
+        optics_text_get_stats(text, &before);
+
+        optics_gfx_encoder *benc = nullptr;
+        OT_REQUIRE(optics_gfx_encoder_create(nullptr, &benc) == OPTICS_GFX_OK);
+
+        optics_text_begin_batch(text);
+        /* Nested scope: inner end_batch must not flush prematurely. */
+        optics_text_begin_batch(text);
+        static const float SIZES[6] = {11.0f, 13.0f, 15.0f, 17.0f, 21.0f, 27.0f};
+        static const char *const LINES[6] = {
+            "Batching scale 90% -> 115%: Display heading",
+            "Heading 1 — 22px Semibold typography sample",
+            "Body — 14px Regular. 0123456789 !@#$%^&*()",
+            "Caption — secondary metadata & helper hints",
+            "Monospace: optics_text_begin_batch(ui->text);",
+            "Quick brown fox jumps over the lazy dog XYZ",
+        };
+        for (int i = 0; i < 6; ++i) {
+            optics_text_style st = STYLE;
+            st.size_px = SIZES[i];
+            OT_EXPECT(optics_text_record(text, &(optics_text_record_opts){
+                                                   .encoder = benc,
+                                                   .x = 8.0f,
+                                                   .y = 8.0f + (float)i * 18.0f,
+                                                   .utf8 = LINES[i],
+                                                   .len = strlen(LINES[i]),
+                                                   .style = st,
+                                               }) == OPTICS_GFX_OK);
+        }
+        OT_EXPECT(optics_text_end_batch(text) == OPTICS_GFX_OK);
+
+        optics_text_stats mid = {};
+        optics_text_get_stats(text, &mid);
+        OT_EXPECT(mid.atlas_uploads == before.atlas_uploads);
+        OT_EXPECT(optics_text_has_pending_uploads(text));
+
+        OT_EXPECT(optics_text_end_batch(text) == OPTICS_GFX_OK);
+
+        optics_text_stats after = {};
+        optics_text_get_stats(text, &after);
+        OT_EXPECT(!optics_text_has_pending_uploads(text));
+        OT_EXPECT(after.atlas_uploads == before.atlas_uploads + 1u);
+
+        optics_gfx_display_list *blist = nullptr;
+        OT_REQUIRE(optics_gfx_encoder_finish(benc, &blist) == OPTICS_GFX_OK);
+        optics_gfx_encoder_destroy(benc);
+
+        optics_gfx_frame *frame = nullptr;
+        OT_REQUIRE(optics_gfx_surface_begin_frame(surface, nullptr, &frame) == OPTICS_GFX_OK);
+        optics_gfx_color black = optics_gfx_color_rgba_premul(0, 0, 0, 255);
+        OT_REQUIRE(optics_gfx_canvas_begin(canvas, &(optics_gfx_canvas_pass_desc){
+                                                       .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
+                                                       .frame = frame,
+                                                       .clear_color = &black}) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_canvas_submit_display_list(
+                      canvas, &(optics_gfx_canvas_submit_display_list_opts){.list = blist}) ==
+                  OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_canvas_end(canvas) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_frame_submit(frame) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_frame_present(frame) == OPTICS_GFX_OK);
+        memset(px_record, 0, BYTES);
+        OT_REQUIRE(optics_gfx_surface_read_pixels(surface, px_record, BYTES) == OPTICS_GFX_OK);
+        OT_EXPECT(count_lit_pixels(px_record, W, H) > 300);
+        optics_gfx_display_list_release(blist);
+    }
+
     optics_gfx_device_wait_idle(device);
     free(px_fill);
     free(px_outline);

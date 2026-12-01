@@ -44,6 +44,10 @@ static bool atlas_page_create(optics_text_ctx *t, uint8_t page) {
         .height = ATLAS_H,
         .format = OPTICS_GFX_FORMAT_R8_UNORM,
         .initial_data = (page == 0) ? t->atlas_pixels : nullptr,
+        /* Monotonic shelf-packed atlas pages never overwrite already-published
+         * glyph cells; atlas_clear retires old pages and allocates a fresh one
+         * (ADR-0193). */
+        .usage = OPTICS_GFX_IMAGE_USAGE_APPEND_ONLY,
     };
     optics_gfx_image *img = nullptr;
     if (optics_gfx_image_create(t->dev, &d, &img) != OPTICS_GFX_OK || !img) {
@@ -162,15 +166,17 @@ static void atlas_upload_rect(optics_text_ctx *t, uint8_t page, uint32_t x, uint
     size_t upload_bytes = row_bytes * h;
 
     if (row_bytes == (size_t)ATLAS_W && x == 0) {
-        (void)optics_gfx_image_update_region(img,
-                                             &(optics_gfx_image_update_region_opts){
-                                                 .x = x,
-                                                 .y = y,
-                                                 .width = w,
-                                                 .height = h,
-                                                 .data = t->atlas_pixels + (size_t)y * ATLAS_W + x,
-                                                 .bytes = upload_bytes,
-                                             });
+        if (optics_gfx_image_update_region(img,
+                                           &(optics_gfx_image_update_region_opts){
+                                               .x = x,
+                                               .y = y,
+                                               .width = w,
+                                               .height = h,
+                                               .data = t->atlas_pixels + (size_t)y * ATLAS_W + x,
+                                               .bytes = upload_bytes,
+                                           }) == OPTICS_GFX_OK) {
+            t->atlas_uploads++;
+        }
     } else {
         /* Tight-row staging. This sits on the hottest text path (every
          * atlas flush whose dirty box is narrower than the full texture),
@@ -190,14 +196,16 @@ static void atlas_upload_rect(optics_text_ctx *t, uint8_t page, uint32_t x, uint
             memcpy(tmp + row * row_bytes, t->atlas_pixels + (size_t)(y + row) * ATLAS_W + x,
                    row_bytes);
         }
-        (void)optics_gfx_image_update_region(img, &(optics_gfx_image_update_region_opts){
-                                                      .x = x,
-                                                      .y = y,
-                                                      .width = w,
-                                                      .height = h,
-                                                      .data = tmp,
-                                                      .bytes = upload_bytes,
-                                                  });
+        if (optics_gfx_image_update_region(img, &(optics_gfx_image_update_region_opts){
+                                                    .x = x,
+                                                    .y = y,
+                                                    .width = w,
+                                                    .height = h,
+                                                    .data = tmp,
+                                                    .bytes = upload_bytes,
+                                                }) == OPTICS_GFX_OK) {
+            t->atlas_uploads++;
+        }
     }
 }
 
@@ -306,6 +314,7 @@ static void atlas_clear(optics_text_ctx *t) {
             .width = ATLAS_W,
             .height = ATLAS_H,
             .format = OPTICS_GFX_FORMAT_R8_UNORM,
+            .usage = OPTICS_GFX_IMAGE_USAGE_APPEND_ONLY,
         };
         if (optics_gfx_image_create(t->dev, &d, &t->atlas_pages[0]) != OPTICS_GFX_OK) {
             /* Allocation failure: keep no atlas image and accept the
@@ -409,6 +418,23 @@ uint64_t optics_text_get_atlas_epoch(const optics_text_ctx *t, const optics_gfx_
             return t->frame_atlas_epoch[slot];
     }
     return t->current_atlas_epoch;
+}
+
+void optics_text_begin_batch(optics_text_ctx *t) {
+    if (!t)
+        return;
+    t->atlas_batch_depth++;
+}
+
+optics_gfx_result optics_text_end_batch(optics_text_ctx *t) {
+    if (!t)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    if (t->atlas_batch_depth == 0)
+        return OPTICS_GFX_ERROR_INVALID_STATE;
+    t->atlas_batch_depth--;
+    if (t->atlas_batch_depth == 0)
+        txt_atlas_flush(t);
+    return OPTICS_GFX_OK;
 }
 
 /* ------------------------------------------------------------------ */

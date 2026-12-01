@@ -76,6 +76,7 @@ static uint32_t hash_cmd(const optics_ui_draw_cmd *c) {
     h = h * 31 + c->shadow.color;
     h = h * 31 + hash_f32(c->outline_width);
     h = h * 31 + hash_f32(c->text_size);
+    h = h * 31 + hash_f32(c->text_height);
     h = h * 31 + hash_f32(c->text_weight);
     h = h * 31 + (uint32_t)c->text_family;
     if (c->text) {
@@ -90,6 +91,7 @@ static uint32_t hash_cmd(const optics_ui_draw_cmd *c) {
     h = h * 31 + (uint32_t)c->text_overflow;
     h = h * 31 + hash_f32(c->text_fit_inset);
     h = h * 31 + (uint32_t)c->text_anchor_end;
+    h = h * 31 + ((uint32_t)c->center_x | ((uint32_t)c->center_y << 1));
     /* DisplayList viewport: prefer caller-owned monotonic revision so identical
      * revisions never spuriously dirty the node; fall back to pointer identity
      * when revision is 0. Pointer identity is sound because the frame ledger

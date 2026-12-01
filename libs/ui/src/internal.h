@@ -88,6 +88,10 @@ typedef struct optics_ui_draw_cmd {
      * glyph cache for the next frame. Zero means "not measured", and both
      * consumers fall back to `rel`. */
     float text_advance;
+    /* Optional measured line height for `OPTICS_UI_DRAW_TEXT`: when positive
+     * and `rel.h < 0.0f`, `optics_ui__text_bounds` centres the run vertically
+     * inside the resolved `rel_rect.h` (shared by replay and damage). */
+    float text_height;
     optics_gfx_color color;
     optics_gfx_color outline_color; /* opt-in foreground contour */
     optics_gfx_corner_radii corner_radii;
@@ -110,6 +114,11 @@ typedef struct optics_ui_draw_cmd {
      * edge (end-aligned text). Explicit, because a zero inset cannot be told
      * apart from the leading edge by sign alone (-0.0f < 0 is false). */
     bool text_anchor_end;
+    /* For non-text commands with explicit positive extent (icons, images,
+     * indicators): centre along X and/or Y inside the resolved `final_rect`,
+     * using `rel.x` / `rel.y` as an optional offset from centre. */
+    bool center_x;
+    bool center_y;
     optics_ui_icon_id icon_id; /* OPTICS_UI_DRAW_ICON: built-in or context-registered id */
     /* OPTICS_UI_DRAW_IMAGE / OPTICS_UI_DRAW_DISPLAY_LIST: host objects. Each is
      * retained in the frame reference ledger when its command is pushed, so the
@@ -857,6 +866,18 @@ static inline float optics_ui__font_px(const optics_ui *ui, float token_px) {
     return token_px * (ui && ui->text_scale > 0.0f ? ui->text_scale : 1.0f);
 }
 
+/* Scale a baseline control height (authored at 14px / 1.0x text_scale) with
+ * the active theme font size and accessibility text scale, while guaranteeing
+ * minimum vertical breathing room around glyphs (ADR-0194). Explicit caller
+ * heights bypass this helper; pattern defaults must route through it. */
+static inline float optics_ui__control_height(const optics_ui *ui, float base_px) {
+    const float theme_font = (ui && ui->theme.font_size > 0.0f) ? ui->theme.font_size : 14.0f;
+    const float font_px = optics_ui__font_px(ui, theme_font);
+    const float scaled = roundf(base_px * (font_px / 14.0f));
+    const float floor_px = ceilf(font_px + 8.0f);
+    return scaled > floor_px ? scaled : floor_px;
+}
+
 /* ================================================================== */
 /*  Internal API                                                      */
 /* ================================================================== */
@@ -1159,8 +1180,14 @@ static inline optics_gfx_rect optics_ui__cmd_rel_rect(optics_gfx_rect box,
                                                       const optics_ui_draw_cmd *c) {
     if (!c)
         return box;
-    if (c->kind != OPTICS_UI_DRAW_TEXT)
-        return optics_ui__offset_rel(box, c->rel);
+    if (c->kind != OPTICS_UI_DRAW_TEXT) {
+        optics_gfx_rect r = optics_ui__offset_rel(box, c->rel);
+        if (c->center_x)
+            r.x = box.x + (box.w - r.w) * 0.5f + c->rel.x;
+        if (c->center_y)
+            r.y = box.y + (box.h - r.h) * 0.5f + c->rel.y;
+        return r;
+    }
     const optics_gfx_rect rel = c->rel;
     float w = rel.w > 0.0f
                   ? rel.w
@@ -1191,8 +1218,8 @@ static inline optics_gfx_rect optics_ui__cmd_rel_rect(optics_gfx_rect box,
  * `glyph_measure` outside a frame mutates cache state the next submit depends on.
  * Falls back to the command rectangle when no advance was recorded. */
 static inline optics_gfx_rect optics_ui__text_bounds(optics_gfx_rect rel_rect, float advance,
-                                                     bool centre_w, bool centre_h) {
-    (void)centre_h;
+                                                     float text_height, bool centre_w,
+                                                     bool centre_h) {
     if (!(advance > 0.0f) || rel_rect.w <= 0.0f || rel_rect.h <= 0.0f)
         return rel_rect;
     float x = rel_rect.x;
@@ -1208,7 +1235,13 @@ static inline optics_gfx_rect optics_ui__text_bounds(optics_gfx_rect rel_rect, f
         w = rel_rect.x + rel_rect.w - x;
     if (!(w > 0.0f))
         return rel_rect;
-    return (optics_gfx_rect){x, rel_rect.y, w, rel_rect.h};
+    float y = rel_rect.y;
+    float h = rel_rect.h;
+    if (centre_h && text_height > 0.0f) {
+        y = rel_rect.y + fmaxf((rel_rect.h - text_height) * 0.5f, 0.0f);
+        h = text_height < rel_rect.h ? text_height : rel_rect.h;
+    }
+    return (optics_gfx_rect){x, y, w, h};
 }
 
 /* The clip a node imposes on its own children, resolved from layout state alone.
@@ -1305,8 +1338,8 @@ static inline optics_gfx_rect optics_ui__cmd_paint_extent(optics_gfx_rect box,
     case OPTICS_UI_DRAW_TEXT: {
         /* Positioned from the advance its widget recorded, exactly as replay
          * positions it. Neither consumer shapes here. */
-        optics_gfx_rect tb =
-            optics_ui__text_bounds(rel_rect, c->text_advance, c->rel.w < 0.0f, c->rel.h < 0.0f);
+        optics_gfx_rect tb = optics_ui__text_bounds(rel_rect, c->text_advance, c->text_height,
+                                                    c->rel.w < 0.0f, c->rel.h < 0.0f);
         if (tb.w > 0.0f && tb.h > 0.0f && c->outline_width > 0.0f &&
             (c->outline_color >> 24) != 0) {
             const float e = c->outline_width;

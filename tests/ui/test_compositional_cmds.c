@@ -110,8 +110,9 @@ static void test_ellipsis_trailing_alignment_follows_final_rect(void) {
     OT_EXPECT_NEAR(t->rel.w, t->text_advance, 0.01f);
 
     const optics_gfx_rect box = label->final_rect;
-    const optics_gfx_rect run = optics_ui__text_bounds(
-        optics_ui__cmd_rel_rect(box, t), t->text_advance, t->rel.w < 0.0f, t->rel.h < 0.0f);
+    const optics_gfx_rect run =
+        optics_ui__text_bounds(optics_ui__cmd_rel_rect(box, t), t->text_advance, t->text_height,
+                               t->rel.w < 0.0f, t->rel.h < 0.0f);
     const float trailing_pad = t->text_fit_inset * 0.5f;
     OT_EXPECT_NEAR(run.x + run.w, box.x + box.w - trailing_pad, 0.5f);
     OT_EXPECT(run.x >= box.x - 0.01f);

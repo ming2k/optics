@@ -780,6 +780,8 @@ static optics_gfx_result draw_layout_pass(optics_text_ctx *t, optics_gfx_canvas 
         if (e->w <= 0 || e->h <= 0)
             continue;
 
+        const bool defer_flush = (!canvas && t->atlas_batch_depth > 0);
+
         /* Multi-page atlas: a batch's quads must all reference one page's
          * image, so a page change mid-run flushes the pending batch first
          * and retargets the run at the entry's page. Cache hits keep the
@@ -787,7 +789,8 @@ static optics_gfx_result draw_layout_pass(optics_text_ctx *t, optics_gfx_canvas 
          * packer rolled over. The batch retain swaps with the page. */
         if (t->atlas_pages[t->atlas_page] && e->atlas_page != run_page) {
             if (n > 0) {
-                txt_atlas_flush(t);
+                if (!defer_flush)
+                    txt_atlas_flush(t);
                 run.quad_count = n;
                 if (canvas)
                     optics_gfx_canvas_draw_glyph_run(canvas, &run);
@@ -824,7 +827,8 @@ static optics_gfx_result draw_layout_pass(optics_text_ctx *t, optics_gfx_canvas 
             .color = color,
         };
         if (n == TEXT_RUN_BATCH) {
-            txt_atlas_flush(t);
+            if (!defer_flush)
+                txt_atlas_flush(t);
             run.quad_count = n;
             if (canvas)
                 optics_gfx_canvas_draw_glyph_run(canvas, &run);
@@ -834,7 +838,8 @@ static optics_gfx_result draw_layout_pass(optics_text_ctx *t, optics_gfx_canvas 
         }
     }
     if (n > 0) {
-        txt_atlas_flush(t);
+        if (canvas || t->atlas_batch_depth == 0)
+            txt_atlas_flush(t);
         run.quad_count = n;
         if (canvas)
             optics_gfx_canvas_draw_glyph_run(canvas, &run);

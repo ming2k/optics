@@ -542,4 +542,5 @@ void optics_text_get_stats(const optics_text_ctx *t, optics_text_stats *out) {
     }
     out->atlas_clears = t->atlas_clears;
     out->atlas_pages = t->atlas_page_count;
+    out->atlas_uploads = t->atlas_uploads;
 }

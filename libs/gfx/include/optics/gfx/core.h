@@ -493,6 +493,13 @@ typedef enum optics_gfx_image_usage : uint32_t {
      * before optics_gfx_frame_begin_pass and finish it after optics_gfx_frame_end_pass;
      * outside that interval it is sampleable. */
     OPTICS_GFX_IMAGE_USAGE_RENDER_TARGET = 2,
+    /* Sampled content whose region updates only write to previously unused,
+     * disjoint texels (e.g. monotonic shelf-packed glyph atlases, ADR-0193).
+     * Snapshots remain immutable (they reject update_region) and share the live
+     * backing image without triggering whole-image copy-on-write on subsequent
+     * region updates. To rearrange or clear texels, release this image and
+     * create a fresh one. */
+    OPTICS_GFX_IMAGE_USAGE_APPEND_ONLY = 3,
 } optics_gfx_image_usage;
 
 /* Images are core GPU resources shared by canvas, scene, and effect
