@@ -95,8 +95,7 @@ void optics_ui_paste(optics_ui *ui, const optics_ui_paste_opts *opts) {
         ui->paste_len = 0;
         return;
     }
-    if (len > OPTICS_UI_PASTE_MAX - 1)
-        len = OPTICS_UI_PASTE_MAX - 1;
+    len = optics_ui__utf8_prefix(utf8, len, OPTICS_UI_PASTE_MAX - 1);
     memcpy(ui->paste_buf, utf8, len);
     ui->paste_buf[len] = '\0';
     ui->paste_len = (uint32_t)len;
@@ -133,8 +132,7 @@ uint32_t optics_ui_take_paste(optics_ui *ui, const optics_ui_take_paste_opts *op
     src = optics_ui__take_paste(ui, &len);
     if (!src)
         return 0;
-    if (len > opts->cap - 1)
-        len = opts->cap - 1;
+    len = (uint32_t)optics_ui__utf8_prefix(src, len, opts->cap - 1);
     memcpy(opts->dst, src, len);
     opts->dst[len] = '\0';
     return len;

@@ -45,12 +45,7 @@ int32_t optics_ui_popup_menu(optics_ui *ui, const optics_ui_menu_opts *opts) {
                 .border_width = ui->theme.border_width,
                 .corner_radii = optics_gfx_corner_radii_uniform(
                     ui->theme.corner_radius > 0.0f ? ui->theme.corner_radius : 6.0f),
-                .shadow =
-                    {
-                        .offset_y = 6.0f,
-                        .blur = 14.0f,
-                        .color = optics_gfx_color_rgba(0, 0, 0, 0x36),
-                    },
+                .shadow = ui->theme.shadow_overlay,
                 .padding = optics_ui_insets_all(4.0f),
                 .gap = 2.0f,
             },

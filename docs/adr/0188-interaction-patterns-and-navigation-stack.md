@@ -118,8 +118,8 @@ Rules:
   push after `back` truncates the forward tail (browser semantics).
 - **Focus is per entry.** On a route change the departing entry stores
   `ui->focused_id`; the arriving entry restores it when that id is still a
-  live, non-leaving node, and otherwise moves focus to the navigation
-  container itself so keyboard users are never stranded on a dead id.
+  live node, and otherwise clears focus, so keyboard users are never
+  stranded on a dead id (the next Tab starts from the top of the page).
 - **Scroll is not serialized.** Scroll offsets live in each scroll node's
   retained state; a route revisited inside the 8-frame leave grace keeps them,
   a route evicted beyond it does not. Hosts that need durable scroll restore
@@ -128,6 +128,10 @@ Rules:
 - **`out_changed` is edge-triggered** for exactly one frame, so a host can
   start its own transition animation or issue a one-shot accessibility
   announcement.
+- **`replace` carries no focus.** The replaced entry is gone, so the new
+  page starts unfocused rather than inheriting the old page's focus id.
+- **Scopes nest.** `nav_begin` remembers the enclosing scope and `nav_end`
+  restores it, so commands after an inner scope closes act on the outer one.
 
 ### 3. Damage and identity
 
@@ -137,13 +141,27 @@ child sequence changed, and ADR-0143's rules report **the page rect only**;
 leaving children report themselves through the leaving-node scan. No new
 damage channel, no full-viewport fallback.
 
+### 3a. One convention for every pattern (amended 2026-12-01)
+
+Every pattern scopes its parts under its `id` on the id stack
+(`optics_ui_push_id`), never by string concatenation, and keeps retained
+state in a dedicated state node (`optics_ui__store_touch` on a child id), never
+on a widget node whose single `optics_ui_node_state` slot another subsystem may
+own. Floating surfaces (menu, combobox popup, toast, palette) cast
+`theme.shadow_overlay`; status colours come from `theme.color_success` /
+`color_warning` / `color_error`. A pattern that paints a surface is a
+container (only containers paint `box.style` surface atoms), and the caller's
+own style atoms override the pattern's defaults.
+
 ### 4. Tests are the contract
 
 `tests/ui/test_nav.c` (registered in `tests/ui/meson.build`) asserts:
 push/replace/back/forward transitions and return values; the depth cap and
 forward-tail truncation; focus save/restore across a swap including the
-dead-id fallback; `out_changed` edge behaviour; and that a route swap with a
-fixed layout reports damage bounded by the page rect (never the viewport).
+dead-id fallback; that `replace` clears focus; that nested scopes hand
+commands back to the outer scope; `out_changed` edge behaviour; and that a
+route swap with a fixed layout reports damage bounded by the page rect (never
+the viewport).
 
 ---
 

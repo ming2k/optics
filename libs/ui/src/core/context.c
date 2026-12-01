@@ -288,6 +288,11 @@ static void optics_ui__theme_normalize(optics_ui_theme *t) {
     if (!t->color_surface_elevated)
         t->color_surface_elevated = t->color_active ? t->color_active : t->color_bg;
 
+    if (!t->color_success)
+        t->color_success = t->color_accent;
+    if (!t->color_warning)
+        t->color_warning = t->color_accent;
+
     if (!t->color_slider_track)
         t->color_slider_track = t->color_surface_sunken;
     if (!t->color_slider_fill)

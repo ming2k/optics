@@ -59,6 +59,43 @@ silently reading a different descriptor layout.
 - **`liboptics_ui`: `optics_ui/inspector.h` is installed** with the other ui
   headers.
 
+### Fixed — Release inspection (0.0.94)
+
+- **`liboptics_ui`: `optics_ui_badge` paints its pill.** A label never paints
+  its box's surface atoms, so the badge drew bare text (and a filled badge's
+  `color_bg` text was invisible on the light theme). It is now a fit row
+  container holding the label; caller style atoms override the badge look.
+- **`liboptics_text`: caret queries honour justification.**
+  `optics_text_paragraph_x_for_byte` / `_byte_at` measure inside the run that
+  owns the position, so carets on a justified line match the drawn glyphs.
+  **ABI:** their per-call `style` field is removed; they always use the style
+  the paragraph was laid out in.
+- **`liboptics_ui`: fixed-capacity text copies never split UTF-8** —
+  announcements, toasts, clipboard paste staging and drain, and drag-and-drop
+  payloads cut on a code point boundary (D-Bus rejects split sequences). An
+  unknown announcement priority is delivered as polite.
+- **`liboptics_ui`: navigation.** `optics_ui_nav_replace` no longer carries the
+  replaced page's focus onto the new page, and nested nav scopes restore the
+  outer scope on `nav_end` (ADR-0188).
+- **`liboptics_ui`: palette and combobox.** The palette's stale-highlight
+  fallback skips disabled commands, and `highlight` is documented as the
+  out-only pointer it always was. The combobox scopes its parts on the id
+  stack and keeps state in a dedicated state node (ADR-0188 §3a).
+- **`liboptics_ui` (ABI): theme tokens `color_success`, `color_warning` and
+  `shadow_overlay`**, appended to `optics_ui_theme`. Toasts use the status
+  tones; menu, combobox popup, toast and palette cast the one overlay shadow
+  instead of four hardcoded ones. Rust: `Theme::with_success`,
+  `with_warning`, `with_overlay_shadow`, `success()`, `warning()`.
+- **`liboptics_ui` (ABI): `optics_ui_inspector_metrics.struct_size` removed** —
+  nothing read it, and a struct embedded by value cannot version on its own.
+  The inspector panel uses the theme border token.
+- **`liboptics_gfx`: one layer-area rule.** Both canvas backends narrow a
+  layer through one shared `canvas_layer_area` (damage scope + framebuffer
+  clamp) instead of two copies.
+- **`liboptics_window`: the pacer's unused `presented_time_ns` /
+  `present_dropped` inputs are removed**; they return in ADR-0187 stage 2 with
+  the capture that fills them.
+
 ### Changed — Behaviour and platform truth (clean break, pre-1.0)
 
 - **`liboptics_gfx` (behaviour): `save_layer` `bounds` is a bound, not a hint.**

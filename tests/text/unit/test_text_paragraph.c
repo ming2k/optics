@@ -237,6 +237,27 @@ int main(void) {
         /* A justified line fills the measure. */
         OT_EXPECT(near(lines[0].width, max_w));
 
+        /* Caret queries follow the runs: the second word's first byte sits
+         * after the widened gap, and a point there maps back to it. */
+        const char *jt = o.paragraph.utf8;
+        const size_t jl = o.paragraph.len;
+        OT_EXPECT(near(optics_text_paragraph_x_for_byte(
+                           t,
+                           &(optics_text_paragraph_x_for_byte_opts){
+                               .utf8 = jt, .len = jl, .paragraph = &p, .line = 0, .byte = 3}),
+                       runs[1].x));
+        OT_EXPECT(near(optics_text_paragraph_x_for_byte(
+                           t,
+                           &(optics_text_paragraph_x_for_byte_opts){
+                               .utf8 = jt, .len = jl, .paragraph = &p, .line = 0, .byte = 1}),
+                       measure(t, "a")));
+        OT_EXPECT(optics_text_paragraph_byte_at(
+                      t, &(optics_text_paragraph_byte_at_opts){.utf8 = jt,
+                                                               .len = jl,
+                                                               .paragraph = &p,
+                                                               .line = 0,
+                                                               .local_x = runs[1].x + 0.1f}) == 3);
+
         /* Run-count query without a buffer. */
         optics_text_line_run none[1] = {};
         o.runs = none;

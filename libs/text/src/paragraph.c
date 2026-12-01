@@ -649,56 +649,86 @@ optics_gfx_result optics_text_paragraph_layout(optics_text_ctx *t,
     return OPTICS_GFX_OK;
 }
 
+/* The stretch of `L` a caret query measures inside: the whole line, or on a
+ * justified line the run that owns the position, so caret geometry matches
+ * the per-run placement the renderer draws. Runs are contiguous in bytes;
+ * the widened gap sits between one run's end and the next run's x. */
+typedef struct para_span {
+    size_t byte_start;
+    size_t byte_end;
+    float x;
+} para_span;
+
+static bool para_line_runs(const optics_text_paragraph *p, const optics_text_line *L) {
+    return L->run_count > 0 && p->runs && (uint64_t)L->first_run + L->run_count <= p->run_count;
+}
+
+static para_span para_span_for_byte(const optics_text_paragraph *p, const optics_text_line *L,
+                                    size_t byte) {
+    para_span sp = {.byte_start = L->byte_start, .byte_end = L->byte_end, .x = L->x};
+    if (!para_line_runs(p, L))
+        return sp;
+    const optics_text_line_run *r = &p->runs[L->first_run];
+    uint32_t k = 0;
+    while (k + 1 < L->run_count && r[k + 1].byte_start <= byte)
+        ++k;
+    return (para_span){.byte_start = r[k].byte_start, .byte_end = r[k].byte_end, .x = r[k].x};
+}
+
+static para_span para_span_for_x(const optics_text_paragraph *p, const optics_text_line *L,
+                                 float local_x) {
+    para_span sp = {.byte_start = L->byte_start, .byte_end = L->byte_end, .x = L->x};
+    if (!para_line_runs(p, L))
+        return sp;
+    const optics_text_line_run *r = &p->runs[L->first_run];
+    uint32_t k = 0;
+    while (k + 1 < L->run_count && r[k + 1].x <= local_x)
+        ++k;
+    return (para_span){.byte_start = r[k].byte_start, .byte_end = r[k].byte_end, .x = r[k].x};
+}
+
 float optics_text_paragraph_x_for_byte(optics_text_ctx *t,
                                        const optics_text_paragraph_x_for_byte_opts *opts) {
-    if (!t || !opts || !opts->paragraph || opts->paragraph->line_count == 0 ||
-        !opts->paragraph->lines || !opts->utf8)
+    const optics_text_paragraph *p = opts ? opts->paragraph : nullptr;
+    if (!t || !p || p->line_count == 0 || !p->lines || !opts->utf8)
         return 0.0f;
 
-    uint32_t li = opts->line;
-    if (li >= opts->paragraph->line_count)
-        li = opts->paragraph->line_count - 1;
-    const optics_text_line *L = &opts->paragraph->lines[li];
+    const optics_text_line *L =
+        &p->lines[opts->line < p->line_count ? opts->line : p->line_count - 1];
     if (L->byte_end > opts->len || L->byte_start > L->byte_end)
         return L->x;
 
+    const para_span sp = para_span_for_byte(p, L, opts->byte);
     size_t rel = 0;
-    if (opts->byte <= L->byte_start)
-        rel = 0;
-    else if (opts->byte >= L->byte_end)
-        rel = L->byte_end - L->byte_start;
-    else
-        rel = opts->byte - L->byte_start;
+    if (opts->byte >= sp.byte_end)
+        rel = sp.byte_end - sp.byte_start;
+    else if (opts->byte > sp.byte_start)
+        rel = opts->byte - sp.byte_start;
 
-    const optics_text_style *style = opts->style ? opts->style : &opts->paragraph->style;
-    const float dx = optics_text_x_for_byte(t, &(optics_text_x_for_byte_opts){
-                                                   .utf8 = opts->utf8 + L->byte_start,
-                                                   .len = L->byte_end - L->byte_start,
-                                                   .byte = rel,
-                                                   .style = style,
-                                               });
-    return L->x + dx;
+    return sp.x + optics_text_x_for_byte(t, &(optics_text_x_for_byte_opts){
+                                                .utf8 = opts->utf8 + sp.byte_start,
+                                                .len = sp.byte_end - sp.byte_start,
+                                                .byte = rel,
+                                                .style = &p->style,
+                                            });
 }
 
 size_t optics_text_paragraph_byte_at(optics_text_ctx *t,
                                      const optics_text_paragraph_byte_at_opts *opts) {
-    if (!t || !opts || !opts->paragraph || opts->paragraph->line_count == 0 ||
-        !opts->paragraph->lines || !opts->utf8)
+    const optics_text_paragraph *p = opts ? opts->paragraph : nullptr;
+    if (!t || !p || p->line_count == 0 || !p->lines || !opts->utf8)
         return 0;
 
-    uint32_t li = opts->line;
-    if (li >= opts->paragraph->line_count)
-        li = opts->paragraph->line_count - 1;
-    const optics_text_line *L = &opts->paragraph->lines[li];
+    const optics_text_line *L =
+        &p->lines[opts->line < p->line_count ? opts->line : p->line_count - 1];
     if (L->byte_end > opts->len || L->byte_start > L->byte_end)
         return L->byte_start;
 
-    const optics_text_style *style = opts->style ? opts->style : &opts->paragraph->style;
-    const size_t rel = optics_text_byte_for_x(t, &(optics_text_byte_for_x_opts){
-                                                     .utf8 = opts->utf8 + L->byte_start,
-                                                     .len = L->byte_end - L->byte_start,
-                                                     .local_x = opts->local_x - L->x,
-                                                     .style = style,
-                                                 });
-    return L->byte_start + rel;
+    const para_span sp = para_span_for_x(p, L, opts->local_x);
+    return sp.byte_start + optics_text_byte_for_x(t, &(optics_text_byte_for_x_opts){
+                                                         .utf8 = opts->utf8 + sp.byte_start,
+                                                         .len = sp.byte_end - sp.byte_start,
+                                                         .local_x = opts->local_x - sp.x,
+                                                         .style = &p->style,
+                                                     });
 }

@@ -236,8 +236,7 @@ static void ap_frame(void *user, const optics_window_input *in, optics_window_ui
                 .selected = &app->inspector_selected,
                 .picking = &app->inspector_picking,
                 .panel = &app->inspector_panel,
-                .metrics = {.struct_size = sizeof(optics_ui_inspector_metrics),
-                            .damage = app->inspector_damage_known ? app->inspector_damage : nullptr,
+                .metrics = {.damage = app->inspector_damage_known ? app->inspector_damage : nullptr,
                             .damage_count = app->inspector_damage_count,
                             .cpu_frame_ms = app->inspector_cpu_frame_ms},
             });

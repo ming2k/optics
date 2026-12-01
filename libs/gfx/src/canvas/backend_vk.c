@@ -1446,36 +1446,11 @@ static optics_gfx_result vk_save_layer(const optics_gfx_canvas_backend *self, op
 
     batch_flush(c);
 
-    /* ADR-0190: `bounds` (physical pixels, already transformed by the front
-     * end) is authoritative; intersect it with the draw's damage-scoped clip
-     * (ADR-0149). nullptr means "the whole clip". */
-    optics_gfx_recti area = bounds ? *bounds : c->states[c->state_top].scissor;
-    optics_gfx_recti selected;
-    if (area.w == 0 || area.h == 0 || !canvas_damage_select(&v->active_config, area, &selected)) {
-        selected = (optics_gfx_recti){0, 0, 0, 0};
-    }
-    area = selected;
-    uint32_t w = c->fb_width;
-    uint32_t h = c->fb_height;
-    if (area.x < 0) {
-        area.w = area.w > (uint32_t)(-area.x) ? area.w - (uint32_t)(-area.x) : 0;
-        area.x = 0;
-    }
-    if (area.y < 0) {
-        area.h = area.h > (uint32_t)(-area.y) ? area.h - (uint32_t)(-area.y) : 0;
-        area.y = 0;
-    }
-    if ((uint32_t)area.x >= w || (uint32_t)area.y >= h) {
-        area.x = 0;
-        area.y = 0;
-        area.w = 0;
-        area.h = 0;
-    } else {
-        if ((uint32_t)area.x + area.w > w)
-            area.w = w - (uint32_t)area.x;
-        if ((uint32_t)area.y + area.h > h)
-            area.h = h - (uint32_t)area.y;
-    }
+    if (!bounds)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    const uint32_t w = c->fb_width;
+    const uint32_t h = c->fb_height;
+    const optics_gfx_recti area = canvas_layer_area(&v->active_config, *bounds, w, h);
 
     uint32_t layer_idx = v->layer_top;
     canvas_vk_layer *layer = &v->layers[layer_idx];

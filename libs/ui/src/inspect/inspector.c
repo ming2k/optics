@@ -412,7 +412,7 @@ OPTICS_UI_API bool optics_ui_inspector(optics_ui *ui, const optics_ui_inspector_
                                                   .padding = optics_ui_insets_all(8.0f),
                                                   .bg = ui->theme.color_surface,
                                                   .border = ui->theme.color_border,
-                                                  .border_width = 1.0f},
+                                                  .border_width = ui->theme.border_width},
                                    })) {
         optics_ui_pop_id(ui);
         return false;

@@ -139,6 +139,14 @@ int main(void) {
     optics_ui_close(ui);
     optics_ui_test_end(ui);
 
+    /* A drop delivered by the host and drained into a short buffer is cut on
+     * a code point boundary: "aé" (3 bytes) into cap 3 (2 + NUL) is "a". */
+    optics_ui_deliver_drop(
+        ui, &(optics_ui_deliver_drop_opts){.payload = "a\xc3\xa9", .len = 3, .pos = {0, 0}});
+    char tiny[3] = {};
+    OT_EXPECT(optics_ui_take_drop(ui, &(optics_ui_take_drop_opts){.dst = tiny, .cap = 3}) == 1);
+    OT_EXPECT(strcmp(tiny, "a") == 0);
+
     optics_ui_release(ui);
     return OT_REPORT();
 }

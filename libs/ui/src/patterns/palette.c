@@ -11,8 +11,8 @@
 
 typedef struct palette_state {
     int32_t highlight;
+    int32_t last_highlight; /* the row last scrolled into view */
     uint32_t query_hash;
-    uint32_t last_highlight;
     bool seeded;
 } palette_state;
 
@@ -48,6 +48,15 @@ static bool palette_matches(const char *label, const char *query) {
     return false;
 }
 
+/* First visible command that can be activated, or -1. */
+static int32_t palette_first_enabled(const optics_ui_palette_opts *opts, const int32_t *visible,
+                                     uint32_t visible_count) {
+    for (uint32_t i = 0; i < visible_count; i++)
+        if (!opts->commands[visible[i]].disabled)
+            return visible[i];
+    return -1;
+}
+
 OPTICS_UI_API optics_ui_palette_result optics_ui_palette(optics_ui *ui,
                                                          const optics_ui_palette_opts *opts) {
     optics_ui_palette_result out = {.activated = -1};
@@ -71,33 +80,22 @@ OPTICS_UI_API optics_ui_palette_result optics_ui_palette(optics_ui *ui,
             visible[visible_count++] = (int32_t)i;
     }
 
-    int32_t *highlight = opts->highlight;
-    int32_t local_highlight = st ? st->highlight : -1;
-    if (!highlight)
-        highlight = &local_highlight;
-
     if (st) {
         const uint32_t qh = palette_hash(opts->query);
         if (!st->seeded || qh != st->query_hash) {
             /* A new query starts at the first selectable match. */
             st->query_hash = qh;
             st->seeded = true;
-            st->highlight = -1;
-            for (uint32_t i = 0; i < visible_count; i++) {
-                if (!opts->commands[visible[i]].disabled) {
-                    st->highlight = visible[i];
-                    break;
-                }
-            }
+            st->last_highlight = -1;
+            st->highlight = palette_first_enabled(opts, visible, visible_count);
         }
         if (st->highlight >= 0) {
             bool still_visible = false;
             for (uint32_t i = 0; i < visible_count; i++)
                 still_visible |= visible[i] == st->highlight;
             if (!still_visible)
-                st->highlight = visible_count > 0 ? visible[0] : -1;
+                st->highlight = palette_first_enabled(opts, visible, visible_count);
         }
-        *highlight = st->highlight;
     }
 
     const float width = opts->width > 0.0f ? opts->width : 520.0f;
@@ -149,7 +147,6 @@ OPTICS_UI_API optics_ui_palette_result optics_ui_palette(optics_ui *ui,
                 optics_ui_consume_key(ui, OPTICS_UI_KEY_ESCAPE);
             }
         }
-        *highlight = st->highlight;
     }
 
     if (optics_ui_place_begin(
@@ -167,9 +164,7 @@ OPTICS_UI_API optics_ui_palette_result optics_ui_palette(optics_ui *ui,
                                .border_width = ui->theme.border_width,
                                .corner_radii = optics_gfx_corner_radii_uniform(
                                    ui->theme.corner_radius > 0.0f ? ui->theme.corner_radius : 8.0f),
-                               .shadow = {.offset_y = 10.0f,
-                                          .blur = 24.0f,
-                                          .color = optics_gfx_color_rgba(0, 0, 0, 0x44)}},
+                               .shadow = ui->theme.shadow_overlay},
                 })) {
         optics_ui_textedit(ui, &(optics_ui_textedit_opts){
                                    .box = {.id = "query", .width = width - 20.0f, .height = 34.0f},
@@ -195,7 +190,7 @@ OPTICS_UI_API optics_ui_palette_result optics_ui_palette(optics_ui *ui,
                                     });
             }
             /* Keep the highlighted row inside the viewport when it moves. */
-            if (st && st->highlight != (int32_t)st->last_highlight) {
+            if (st && st->highlight != st->last_highlight) {
                 int32_t row = -1;
                 for (uint32_t i = 0; i < visible_count; i++)
                     if (visible[i] == st->highlight)
@@ -207,7 +202,7 @@ OPTICS_UI_API optics_ui_palette_result optics_ui_palette(optics_ui *ui,
                         y = 0.0f;
                     optics_ui_scroll_to(ui, &(optics_ui_scroll_to_opts){.id = "list", .y = y});
                 }
-                st->last_highlight = (uint32_t)st->highlight;
+                st->last_highlight = st->highlight;
             }
 
             for (uint32_t i = 0; i < visible_count; i++) {
@@ -215,7 +210,7 @@ OPTICS_UI_API optics_ui_palette_result optics_ui_palette(optics_ui *ui,
                 const optics_ui_palette_command *cmd = &opts->commands[ci];
                 char row_id[32];
                 snprintf(row_id, sizeof row_id, "cmd_%d", ci);
-                const bool hot = highlight && *highlight == ci;
+                const bool hot = st && st->highlight == ci;
                 optics_ui_response r = optics_ui_pressable_begin(
                     ui, &(optics_ui_pressable_opts){
                             .box = {.id = row_id,
@@ -257,8 +252,8 @@ OPTICS_UI_API optics_ui_palette_result optics_ui_palette(optics_ui *ui,
         optics_ui_place_end(ui);
     }
 
-    if (st)
-        *highlight = st->highlight;
+    if (opts->highlight)
+        *opts->highlight = st ? st->highlight : -1;
     optics_ui_pop_id(ui);
 
     out.open = *opts->open;

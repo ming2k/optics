@@ -13,9 +13,9 @@
 static optics_gfx_color toast_accent(const optics_ui *ui, optics_ui_toast_level level) {
     switch (level) {
     case OPTICS_UI_TOAST_SUCCESS:
-        return optics_gfx_color_rgba(0x3f, 0xb9, 0x50, 0xff); /* signal green */
+        return ui->theme.color_success;
     case OPTICS_UI_TOAST_WARNING:
-        return optics_gfx_color_rgba(0xd2, 0x99, 0x22, 0xff); /* signal amber */
+        return ui->theme.color_warning;
     case OPTICS_UI_TOAST_ERROR:
         return ui->theme.color_error;
     case OPTICS_UI_TOAST_INFO:
@@ -39,8 +39,8 @@ OPTICS_UI_API void optics_ui_toast_push(optics_ui_toast_queue *queue,
 
     optics_ui_toast_item *t = &queue->items[queue->count++];
     memset(t, 0, sizeof *t);
-    const size_t n = strlen(desc->text);
-    const size_t keep = n < OPTICS_UI_TOAST_TEXT_MAX - 1u ? n : OPTICS_UI_TOAST_TEXT_MAX - 1u;
+    const size_t keep =
+        optics_ui__utf8_prefix(desc->text, strlen(desc->text), OPTICS_UI_TOAST_TEXT_MAX - 1u);
     memcpy(t->text, desc->text, keep);
     t->text[keep] = '\0';
     t->level = desc->level;
@@ -112,9 +112,7 @@ OPTICS_UI_API uint32_t optics_ui_toast(optics_ui *ui, const optics_ui_toast_opts
                     .border_width = 3.0f,
                     .border_edges = OPTICS_UI_EDGE_LEFT,
                     .corner_radii = optics_gfx_corner_radii_uniform(ui->theme.corner_radius),
-                    .shadow = {.offset_y = 4.0f,
-                               .blur = 12.0f,
-                               .color = optics_gfx_color_rgba(0, 0, 0, 0x2e)},
+                    .shadow = ui->theme.shadow_overlay,
                 });
         optics_ui_label(ui, &(optics_ui_label_opts){
                                 .box = {.flex = 1.0f},

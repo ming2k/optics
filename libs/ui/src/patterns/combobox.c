@@ -28,11 +28,11 @@ OPTICS_UI_API optics_ui_combobox_result optics_ui_combobox(optics_ui *ui,
     if (!ui || !opts || !opts->items || opts->item_count == 0 || !opts->selected)
         return out;
 
-    const char *id = opts->id ? opts->id : "combobox";
-    char trig_id[128];
-    char popup_id[128];
-    snprintf(trig_id, sizeof trig_id, "%s__trigger", id);
-    snprintf(popup_id, sizeof popup_id, "%s__popup", id);
+    /* Every part is scoped under the caller's id on the id stack, like the
+     * other patterns: no string concatenation, no length limit. */
+    optics_ui_push_id(ui, opts->id ? opts->id : "combobox");
+    const char *trig_id = "trigger";
+    const char *popup_id = "popup";
 
     /* The popup's open state is the engine's transient set, not a second
      * host-side flag: Escape and click-outside dismissal therefore close it
@@ -80,9 +80,11 @@ OPTICS_UI_API optics_ui_combobox_result optics_ui_combobox(optics_ui *ui,
                        });
     optics_ui_pressable_end(ui);
 
-    optics_ui_node *tn = optics_ui_find(ui, trigger.id);
+    /* A dedicated state node: node state is one slot per node, so it never
+     * shares the trigger's (ADR-0188 patterns convention). */
+    optics_ui_node *sn = optics_ui__store_touch(ui, optics_ui_current_id(ui, "state"));
     combobox_state *st =
-        tn ? (combobox_state *)optics_ui_node_state(tn, sizeof(combobox_state)) : nullptr;
+        sn ? (combobox_state *)optics_ui_node_state(sn, sizeof(combobox_state)) : nullptr;
     if (st && (!st->init || st->highlight < -1 || st->highlight >= (int32_t)opts->item_count)) {
         st->highlight = sel;
         st->init = true;
@@ -116,10 +118,15 @@ OPTICS_UI_API optics_ui_combobox_result optics_ui_combobox(optics_ui *ui,
     }
 
     if (trigger.clicked) {
-        if (open)
+        if (open) {
             optics_ui_place_close(ui, popup_id);
-        else
+        } else {
             optics_ui_place_open(ui, popup_id);
+            /* Opening starts the keyboard at the current choice, not at
+             * wherever the pointer last hovered. */
+            if (st)
+                st->highlight = sel;
+        }
         open = !open;
     }
 
@@ -151,9 +158,7 @@ OPTICS_UI_API optics_ui_combobox_result optics_ui_combobox(optics_ui *ui,
                                .border_width = ui->theme.border_width,
                                .corner_radii = optics_gfx_corner_radii_uniform(
                                    ui->theme.corner_radius > 0.0f ? ui->theme.corner_radius : 6.0f),
-                               .shadow = {.offset_y = 6.0f,
-                                          .blur = 14.0f,
-                                          .color = optics_gfx_color_rgba(0, 0, 0, 0x36)},
+                               .shadow = ui->theme.shadow_overlay,
                                .padding = optics_ui_insets_all(4.0f),
                                .gap = 2.0f},
                 })) {
@@ -207,5 +212,6 @@ OPTICS_UI_API optics_ui_combobox_result optics_ui_combobox(optics_ui *ui,
     out.trigger = trigger.rect;
     out.open = optics_ui_place_is_open(ui, popup_id);
     out.changed = changed;
+    optics_ui_pop_id(ui);
     return out;
 }

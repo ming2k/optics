@@ -510,31 +510,9 @@ static optics_gfx_result cpu_save_layer(const optics_gfx_canvas_backend *self, o
     if (v->layer_top >= OPTICS_GFX_CPU_MAX_LAYERS)
         return OPTICS_GFX_ERROR_OUT_OF_RANGE;
 
-    /* ADR-0190: `bounds` (physical pixels) is authoritative; intersect it with
-     * the pass's damage scope and clamp to the framebuffer. nullptr means
-     * "the whole clip". */
-    optics_gfx_recti area = bounds ? *bounds : c->states[c->state_top].scissor;
-    optics_gfx_recti selected;
-    if (area.w == 0 || area.h == 0 || !canvas_damage_select(&c->pass_damage, area, &selected))
-        selected = (optics_gfx_recti){0, 0, 0, 0};
-    area = selected;
-
-    if (area.x < 0) {
-        area.w = area.w > (uint32_t)(-area.x) ? area.w - (uint32_t)(-area.x) : 0;
-        area.x = 0;
-    }
-    if (area.y < 0) {
-        area.h = area.h > (uint32_t)(-area.y) ? area.h - (uint32_t)(-area.y) : 0;
-        area.y = 0;
-    }
-    if ((uint32_t)area.x >= v->width || (uint32_t)area.y >= v->height) {
-        area = (optics_gfx_recti){0, 0, 0, 0};
-    } else {
-        if ((uint32_t)area.x + area.w > v->width)
-            area.w = v->width - (uint32_t)area.x;
-        if ((uint32_t)area.y + area.h > v->height)
-            area.h = v->height - (uint32_t)area.y;
-    }
+    if (!bounds)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    const optics_gfx_recti area = canvas_layer_area(&c->pass_damage, *bounds, v->width, v->height);
 
     optics_gfx_cpu_layer *layer = &v->layers[v->layer_top];
     if (!layer->fb) {

@@ -103,6 +103,45 @@ int main(void) {
     OT_EXPECT(r.activated < 0);
     OT_EXPECT(r.open);
 
+    /* The table shrinks under a highlighted row (same query): the highlight
+     * falls back to the first ENABLED match, never a disabled one, and the
+     * optional out pointer reports it. */
+    {
+        const optics_ui_palette_command shrink[] = {
+            {.label = "Alpha", .disabled = true},
+            {.label = "Beta"},
+            {.label = "Gamma"},
+        };
+        bool sopen = true;
+        char sq[64] = "";
+        int32_t hl = -7;
+        optics_ui_input in = IN0;
+        for (int step = 0; step < 3; ++step) {
+            /* open, then Down (Beta -> Gamma), then the table loses Gamma */
+            in = IN0;
+            if (step == 1) {
+                in.key_count = 1;
+                in.keys[0] = (optics_ui_key_event){.key = OPTICS_UI_KEY_DOWN, .pressed = true};
+            }
+            optics_ui_begin(ui, &in);
+            (void)optics_ui_palette(ui, &(optics_ui_palette_opts){
+                                            .id = "shrink",
+                                            .open = &sopen,
+                                            .query = sq,
+                                            .query_cap = sizeof sq,
+                                            .commands = shrink,
+                                            .command_count = step == 2 ? 2u : 3u,
+                                            .highlight = &hl,
+                                        });
+            optics_ui_test_end(ui);
+            if (step == 0)
+                OT_EXPECT(hl == 1);
+            if (step == 1)
+                OT_EXPECT(hl == 2);
+        }
+        OT_EXPECT(hl == 1);
+    }
+
     /* Contract: null arguments and an empty table are inert. */
     OT_EXPECT(optics_ui_palette(nullptr, nullptr).activated < 0);
     OT_EXPECT(

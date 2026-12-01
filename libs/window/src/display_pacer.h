@@ -106,13 +106,6 @@ typedef struct optics_window_pace_inputs {
      * source reports WALL; the pacer only consults it while `pulse_fired`. */
     optics_window_time_source time_source;
 
-    /* Last completed present (CLOCK_MONOTONIC), 0 = unknown. Recorded for the
-     * inspector and future deadline maths; it does not steer the cadence in
-     * stage 1 (ADR-0187). */
-    int64_t presented_time_ns;
-    /* The backend observed a dropped/duplicated frame since the last tick. */
-    bool present_dropped;
-
     /* A compositor pulse was consumed this iteration. */
     bool pulse_fired;
 

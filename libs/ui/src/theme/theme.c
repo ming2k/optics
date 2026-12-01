@@ -17,6 +17,10 @@ optics_ui_theme optics_ui_theme_dark(void) {
 
     t.color_disabled = optics_gfx_color_rgba(0x52, 0x52, 0x5b, 0xff); /* zinc 600 */
     t.color_error = optics_gfx_color_rgba(0xef, 0x44, 0x44, 0xff);    /* modern red */
+    t.color_success = optics_gfx_color_rgba(0x3f, 0xb9, 0x50, 0xff);
+    t.color_warning = optics_gfx_color_rgba(0xd2, 0x99, 0x22, 0xff);
+    t.shadow_overlay = (optics_ui_shadow){
+        .offset_y = 6.0f, .blur = 14.0f, .color = optics_gfx_color_rgba(0, 0, 0, 0x36)};
 
     t.color_surface = optics_gfx_color_rgba(0x15, 0x15, 0x1a, 0xff);
     /* A borderless design language draws control boundaries with surface
@@ -75,6 +79,10 @@ optics_ui_theme optics_ui_theme_default(void) {
 
     t.color_disabled = optics_gfx_color_rgba(0x94, 0xa3, 0xb8, 0xff);
     t.color_error = optics_gfx_color_rgba(0xdc, 0x26, 0x26, 0xff);
+    t.color_success = optics_gfx_color_rgba(0x16, 0xa3, 0x4a, 0xff);
+    t.color_warning = optics_gfx_color_rgba(0xb4, 0x53, 0x09, 0xff);
+    t.shadow_overlay = (optics_ui_shadow){
+        .offset_y = 6.0f, .blur = 14.0f, .color = optics_gfx_color_rgba(0, 0, 0, 0x36)};
 
     t.color_surface = optics_gfx_color_rgba(0xff, 0xff, 0xff, 0xff);
     /* See the dark theme note: the well must read against the surface. */

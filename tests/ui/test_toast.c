@@ -93,6 +93,17 @@ int main(void) {
     OT_EXPECT(q.count == OPTICS_UI_TOAST_CAPACITY - 1);
     OT_EXPECT(strcmp(q.items[0].text, "m2") == 0);
 
+    /* Truncation keeps UTF-8 whole: a 3-byte "€" straddling the cap is
+     * dropped entirely rather than split. */
+    {
+        optics_ui_toast_queue u = {};
+        char text[OPTICS_UI_TOAST_TEXT_MAX + 4];
+        memset(text, 'x', OPTICS_UI_TOAST_TEXT_MAX - 2u);
+        memcpy(text + OPTICS_UI_TOAST_TEXT_MAX - 2u, "\xe2\x82\xac", 4); /* € + NUL */
+        optics_ui_toast_push(&u, &(optics_ui_toast_desc){.text = text});
+        OT_EXPECT(strlen(u.items[0].text) == OPTICS_UI_TOAST_TEXT_MAX - 2u);
+    }
+
     /* Contract: null queue/text is inert. */
     optics_ui_toast_push(nullptr, &(optics_ui_toast_desc){.text = "x"});
     optics_ui_toast_push(&q, nullptr);

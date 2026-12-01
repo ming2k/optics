@@ -586,6 +586,29 @@ static inline bool canvas_damage_select(const canvas_pass_config *config, optics
     return true;
 }
 
+/* The device-pixel area a save_layer owns (ADR-0190): the front end's
+ * transformed, clip-intersected `bounds`, narrowed to the pass's damage scope
+ * (ADR-0149) and clamped to the framebuffer. Empty when nothing remains. One
+ * definition for both backends, so they cannot disagree on a layer's extent. */
+static inline optics_gfx_recti canvas_layer_area(const canvas_pass_config *damage,
+                                                 optics_gfx_recti bounds, uint32_t fb_w,
+                                                 uint32_t fb_h) {
+    optics_gfx_recti a;
+    if (!canvas_damage_select(damage, bounds, &a))
+        return (optics_gfx_recti){0, 0, 0, 0};
+    int64_t l = a.x < 0 ? 0 : a.x;
+    int64_t t = a.y < 0 ? 0 : a.y;
+    int64_t r = (int64_t)a.x + a.w;
+    int64_t b = (int64_t)a.y + a.h;
+    if (r > (int64_t)fb_w)
+        r = fb_w;
+    if (b > (int64_t)fb_h)
+        b = fb_h;
+    if (r <= l || b <= t)
+        return (optics_gfx_recti){0, 0, 0, 0};
+    return (optics_gfx_recti){(int32_t)l, (int32_t)t, (uint32_t)(r - l), (uint32_t)(b - t)};
+}
+
 /* Vertex layout matches std430 buffer_reference in
  * src/canvas/shaders/canvas_solid.vert. The forward declaration above
  * uses this same name; the struct body is defined here. */
