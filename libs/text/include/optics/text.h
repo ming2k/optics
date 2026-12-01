@@ -264,7 +264,6 @@ typedef struct optics_text_paragraph_opts {
     optics_text_overflow overflow;
 } optics_text_paragraph_opts;
 
-/* One resolved visual line box in paragraph-local logical pixels. */
 /* One stretch of a justified line: consecutive runs are separated by the gap
  * the distribution widened. Non-justified lines carry no runs (run_count == 0)
  * and are drawn as one stretch at the line's `x`. */
@@ -274,6 +273,7 @@ typedef struct optics_text_line_run {
     float x;           /* paragraph-local visual x of this run */
 } optics_text_line_run;
 
+/* One resolved visual line box in paragraph-local logical pixels. */
 typedef struct optics_text_line {
     size_t byte_start; /* inclusive logical byte offset in utf8 */
     size_t byte_end;   /* exclusive logical byte offset (trailing break/spaces trimmed) */
@@ -326,14 +326,15 @@ OPTICS_GFX_NODISCARD OPTICS_TEXT_API optics_gfx_result optics_text_paragraph_lay
     optics_text_ctx *t, const optics_text_paragraph_layout_opts *opts, optics_text_paragraph *out);
 
 /* Line-aware caret mapping (paragraph-local logical x). `line` clamps to the
- * last line in `paragraph`. */
+ * last line in `paragraph`. Both queries measure with the style the paragraph
+ * was laid out in, and on a justified line they honour its runs, so caret
+ * geometry always matches what was drawn. */
 typedef struct optics_text_paragraph_x_for_byte_opts {
     const char *utf8;
     size_t len;
     const optics_text_paragraph *paragraph;
     uint32_t line;
     size_t byte;
-    const optics_text_style *style; /* nullable: engine defaults */
 } optics_text_paragraph_x_for_byte_opts;
 
 OPTICS_TEXT_API float
@@ -346,7 +347,6 @@ typedef struct optics_text_paragraph_byte_at_opts {
     const optics_text_paragraph *paragraph;
     uint32_t line;
     float local_x;
-    const optics_text_style *style; /* nullable: engine defaults */
 } optics_text_paragraph_byte_at_opts;
 
 OPTICS_TEXT_API size_t

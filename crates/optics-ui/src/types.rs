@@ -420,6 +420,23 @@ impl Theme {
         self
     }
 
+    pub fn with_success(mut self, color: Color) -> Theme {
+        self.0.color_success = color.raw();
+        self
+    }
+
+    pub fn with_warning(mut self, color: Color) -> Theme {
+        self.0.color_warning = color.raw();
+        self
+    }
+
+    /// The elevation every floating surface casts (menus, popups, toasts,
+    /// the command palette). `Shadow::NONE` disables it.
+    pub fn with_overlay_shadow(mut self, shadow: Shadow) -> Theme {
+        self.0.shadow_overlay = shadow.to_raw();
+        self
+    }
+
     pub fn with_slider_track_color(mut self, color: Color) -> Theme {
         self.0.color_slider_track = color.raw();
         self
@@ -570,6 +587,14 @@ impl Theme {
 
     pub fn error(&self) -> Color {
         Color::from_raw(self.0.color_error)
+    }
+
+    pub fn success(&self) -> Color {
+        Color::from_raw(self.0.color_success)
+    }
+
+    pub fn warning(&self) -> Color {
+        Color::from_raw(self.0.color_warning)
     }
 
     pub fn surface(&self) -> Color {

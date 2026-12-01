@@ -132,13 +132,30 @@ optics_text_paragraph_layout(optics_text_ctx *t,
                              const optics_text_paragraph_layout_opts *opts,
                              optics_text_paragraph *out);
 
-/* Line-aware caret/selection. `line` clamps to the last line. */
+/* Line-aware caret/selection. `line` clamps to the last line. Both measure
+ * with `paragraph->style` and honour a justified line's runs; there is no
+ * per-call style, so caret geometry cannot disagree with the layout. */
+typedef struct optics_text_paragraph_x_for_byte_opts {
+    const char *utf8;
+    size_t len;
+    const optics_text_paragraph *paragraph;
+    uint32_t line;
+    size_t byte;
+} optics_text_paragraph_x_for_byte_opts;
+
 OPTICS_TEXT_API float optics_text_paragraph_x_for_byte(
-    optics_text_ctx *t, const optics_text_paragraph *p, uint32_t line, size_t byte,
-    const optics_text_style *style);
+    optics_text_ctx *t, const optics_text_paragraph_x_for_byte_opts *opts);
+
+typedef struct optics_text_paragraph_byte_at_opts {
+    const char *utf8;
+    size_t len;
+    const optics_text_paragraph *paragraph;
+    uint32_t line;
+    float local_x;
+} optics_text_paragraph_byte_at_opts;
+
 OPTICS_TEXT_API size_t optics_text_paragraph_byte_at(
-    optics_text_ctx *t, const optics_text_paragraph *p, uint32_t line, float x,
-    const optics_text_style *style);
+    optics_text_ctx *t, const optics_text_paragraph_byte_at_opts *opts);
 ```
 
 Caller buffers keep the call allocation-free and let the caller size once.

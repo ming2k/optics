@@ -31,7 +31,21 @@
 #define OPTICS_UI_TRANSIENT_MAX 8u          /* max simultaneously-open transients (ADR-0060) */
 #define OPTICS_UI_STYLE_STACK_MAX 16u       /* style scope stack depth (ADR-0061) */
 #define OPTICS_UI_CLIP_STACK_MAX 8u         /* nested optics_ui_clip_begin depth */
-#define OPTICS_UI_MODAL_STACK_MAX 4u        /* nested modal focus traps (ADR-0039) */
+#define OPTICS_UI_ANNOUNCE_SLOTS 4u         /* live-region ring (ADR-0191) */
+
+/* Largest prefix of `s` (length `n`) no longer than `max` bytes that ends on
+ * a UTF-8 code point boundary. Every fixed-capacity text copy uses it: a split
+ * sequence renders as garbage and is rejected by platform transports (D-Bus
+ * strings must be valid UTF-8). */
+static inline size_t optics_ui__utf8_prefix(const char *s, size_t n, size_t max) {
+    if (n <= max)
+        return n;
+    size_t k = max;
+    while (k > 0 && ((unsigned char)s[k] & 0xC0u) == 0x80u)
+        --k;
+    return k;
+}
+#define OPTICS_UI_MODAL_STACK_MAX 4u /* nested modal focus traps (ADR-0039) */
 /* Caret blink period: one full on/off cycle, so a 530 ms half-cycle — the
  * cadence X11 blink, Win32, AppKit and GTK converged on (ADR-0151). A host
  * may override it per context with `optics_ui_set_caret_blink`. */
@@ -550,8 +564,8 @@ struct optics_ui {
      * of a half-built answer or a placeholder zero. */
     uint32_t last_damage_rects;
     uint8_t announce_head;
-    char announce_text[4][256];
-    uint8_t announce_priority[4];
+    char announce_text[OPTICS_UI_ANNOUNCE_SLOTS][OPTICS_UI_ANNOUNCEMENT_TEXT_MAX];
+    uint8_t announce_priority[OPTICS_UI_ANNOUNCE_SLOTS];
     bool focus_visible;          /* keyboard modality (ADR-0058): true when the last
                                   * focus move came from Tab traversal; cleared by a
                                   * pointer press or programmatic optics_ui_set_focus.

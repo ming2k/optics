@@ -80,8 +80,8 @@ typedef enum optics_window_time_source : uint32_t {
 
 /* in optics_window_pace_inputs */
 optics_window_time_source time_source;
-int64_t presented_time_ns; /* 0 = unknown; the last completed present */
-bool present_dropped;      /* the backend observed a dropped/duplicated frame */
+/* Stage 2 adds the presented timestamp and a dropped-frame signal here,
+ * together with the Wayland feedback capture that fills them (§5). */
 ```
 
 INV-PACE-04 is restated truthfully: **animations integrate against the best
@@ -163,8 +163,8 @@ The inspector's Frame panel renders unknown as "n/a" (ADR-0189).
   actually created with (`NONE` for offscreen), so `vsync = false` no longer
   implies "MAILBOX" without evidence. Verified by
   `tests/gfx/integration/test_offscreen.c`.
-- The pacer's `time_source` / `presented_time_ns` / `present_dropped` inputs
-  and the decision's echoed `time_source` name the clock actually used
+- The pacer's `time_source` input and the decision's echoed `time_source`
+  name the clock actually used
   (COMPOSITOR/PRESENT only with a real pulse, WALL otherwise). Verified by
   `tests/window/test_display_pacer.c`.
 - One monotonic clock, `optics_window_now_ns` (`libs/window/src/time.c`),

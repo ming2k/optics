@@ -167,6 +167,35 @@ int main(void) {
     OT_EXPECT(route == 3);
     OT_EXPECT(f.changed);
 
+    /* Replace leaves nothing behind: the replaced page's focus is not carried
+     * onto the new page. */
+    f = nav_frame(ui, &route, nullptr, 0);
+    optics_ui_set_focus(ui, f.focusable_id);
+    f = nav_frame(ui, &route, "replace", 2);
+    OT_EXPECT(f.replaced);
+    OT_EXPECT(!optics_ui_focused(ui, f.focusable_id));
+
+    /* Nested scopes: closing the inner scope hands commands back to the
+     * outer one instead of disabling navigation for the rest of the build. */
+    {
+        uint32_t outer_route = 0;
+        uint32_t inner_route = 0;
+        optics_ui_begin(ui, &IN0);
+        OT_EXPECT(optics_ui_nav_begin(
+            ui, &(optics_ui_nav_opts){.id = "outer", .route_count = 4, .route = &outer_route}));
+        OT_EXPECT(optics_ui_nav_begin(
+            ui, &(optics_ui_nav_opts){.id = "inner", .route_count = 2, .route = &inner_route}));
+        OT_EXPECT(optics_ui_nav_push(ui, 1));
+        optics_ui_nav_end(ui);
+        OT_EXPECT(optics_ui_nav_push(ui, 3));
+        optics_ui_nav_end(ui);
+        optics_ui_test_end(ui);
+        OT_EXPECT(inner_route == 1);
+        OT_EXPECT(outer_route == 3);
+        /* Outside every scope the commands refuse. */
+        OT_EXPECT(!optics_ui_nav_push(ui, 0));
+    }
+
     /* Damage is the page rect, never the viewport: a route swap in a fixed
      * layout must not report the whole 400x300 surface. */
     route = 1;

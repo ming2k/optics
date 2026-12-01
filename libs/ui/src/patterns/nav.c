@@ -31,6 +31,7 @@ typedef struct optics_ui_nav_state {
     bool *out_forward;
     bool *out_changed;
     const char *const *route_titles; /* frame-scoped; set by nav_begin */
+    void *outer;                     /* enclosing scope's state, restored by nav_end (nesting) */
     bool changed;
 } optics_ui_nav_state;
 
@@ -52,9 +53,12 @@ static void nav_publish(optics_ui_nav_state *st) {
 }
 
 /* Save the focus of the entry being left, move the cursor to `index`, then
- * restore that entry's focus: a live, non-leaving node, else no focus. */
+ * restore that entry's focus: a live, non-leaving node, else no focus. A
+ * replace arrives at the cursor itself; nothing is left, so nothing is saved
+ * and the fresh entry's empty focus clears the old page's. */
 static void nav_arrive(optics_ui *ui, optics_ui_nav_state *st, uint32_t index) {
-    st->entries[st->cursor].focus = ui->focused_id;
+    if (index != st->cursor)
+        st->entries[st->cursor].focus = ui->focused_id;
     st->cursor = index;
 
     const optics_ui_id saved = st->entries[st->cursor].focus;
@@ -125,6 +129,7 @@ OPTICS_UI_API bool optics_ui_nav_begin(optics_ui *ui, const optics_ui_nav_opts *
         st->changed = true;
     }
 
+    st->outer = ui->nav_active;
     ui->nav_active = st;
     nav_publish(st);
 
@@ -146,7 +151,8 @@ OPTICS_UI_API void optics_ui_nav_end(optics_ui *ui) {
     st->out_forward = nullptr;
     st->out_changed = nullptr;
     st->route_titles = nullptr;
-    ui->nav_active = nullptr;
+    ui->nav_active = st->outer;
+    st->outer = nullptr;
     optics_ui_pop_id(ui);
 }
 

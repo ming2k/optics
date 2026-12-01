@@ -292,7 +292,7 @@ typedef struct optics_ui_palette_opts {
     size_t query_cap;
     const optics_ui_palette_command *commands; /* required */
     uint32_t command_count;
-    int32_t *highlight; /* optional in-out: highlighted command index, -1 = none */
+    int32_t *highlight; /* optional out: highlighted command index, -1 = none */
     float width;        /* 0 = 520 logical px */
     float max_height;   /* 0 = 360 logical px (list scrolls inside) */
 } optics_ui_palette_opts;
@@ -387,9 +387,11 @@ OPTICS_UI_API optics_ui_response optics_ui_progress(optics_ui *ui,
 /* ================================================================== */
 
 /* A short status pill: filled with tone (default theme accent) with the
- * theme's on-accent text, or outlined in quiet mode. It is a label with a
- * style, not a new widget model: semantics stay OPTICS_UI_ROLE_LABEL and the
- * text is read exactly as written. */
+ * theme's on-accent text, or outlined in quiet mode. A row container (box.id,
+ * geometry and surface style atoms) holds a label, so semantics stay
+ * OPTICS_UI_ROLE_LABEL and the text is read exactly as written. Style atoms
+ * the caller sets on box.style (BG, FG, BORDER, BORDER_WIDTH, CORNER_RADIUS)
+ * override the badge look. The response is the label's. */
 typedef struct optics_ui_badge_opts {
     optics_ui_box box;
     const char *text;      /* required */

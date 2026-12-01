@@ -488,6 +488,13 @@ typedef struct optics_ui_theme {
     optics_gfx_color color_slider_track;
     optics_gfx_color color_slider_fill;
     optics_gfx_color color_slider_knob;
+
+    /* Status tones for notifications; 0 = color_accent. */
+    optics_gfx_color color_success;
+    optics_gfx_color color_warning;
+    /* The one elevation every floating surface (menu, combobox popup, toast,
+     * command palette) casts. Disabled when blur <= 0 or alpha == 0. */
+    optics_ui_shadow shadow_overlay;
 } optics_ui_theme;
 
 OPTICS_UI_API optics_ui_theme optics_ui_theme_default(void);
@@ -1849,9 +1856,10 @@ typedef struct optics_ui_stats {
     uint32_t pending_announcements; /* live-region ring depth (ADR-0191) */
 } optics_ui_stats;
 
-/* Fill `out`. Returns false on null `ui`/`out`. Zero-init `out`; the callee
- * writes every field it knows, so an older header's trailing fields are
- * simply not written by a newer library. */
+/* Fill `out`. Returns false on null `ui`/`out`. The library writes the whole
+ * struct as it knows it and reports that size in `struct_size` (the
+ * optics_gfx_device_limits convention): link against matching headers, per
+ * the pre-1.0 rebuild rule the full-version SONAME enforces. */
 OPTICS_UI_NODISCARD OPTICS_UI_API bool optics_ui_get_stats(const optics_ui *ui,
                                                            optics_ui_stats *out);
 

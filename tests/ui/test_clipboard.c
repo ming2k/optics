@@ -63,6 +63,17 @@ static void test_copy_without_clipboard_is_noop(void) {
     optics_ui_release(ui);
 }
 
+/* A paste drained into a short buffer ends on a code point boundary. */
+static void test_take_paste_keeps_utf8_whole(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    optics_ui_paste(ui, &(optics_ui_paste_opts){.utf8 = "a\xc3\xa9", .len = 3});
+    char tiny[3] = {};
+    OT_EXPECT(optics_ui_take_paste(ui, &(optics_ui_take_paste_opts){.dst = tiny, .cap = 3}) == 1);
+    OT_EXPECT(strcmp(tiny, "a") == 0);
+    optics_ui_release(ui);
+}
+
 static void test_caret_rect_default_zero(void) {
     optics_ui *ui = nullptr;
     OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
@@ -264,6 +275,7 @@ static void test_host_set_text_context_arena_exhaustion(void) {
 }
 
 int main(void) {
+    test_take_paste_keeps_utf8_whole();
     test_copy_and_request();
     test_copy_without_clipboard_is_noop();
     test_caret_rect_default_zero();

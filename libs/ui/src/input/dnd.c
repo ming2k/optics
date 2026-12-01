@@ -88,9 +88,8 @@ void optics_ui_deliver_drop(optics_ui *ui, const optics_ui_deliver_drop_opts *op
     if (!ui || !opts || !opts->payload || !opts->len)
         return;
 
-    size_t cp = opts->len < (sizeof(ui->dnd_drop.drop_buf) - 1)
-                    ? opts->len
-                    : (sizeof(ui->dnd_drop.drop_buf) - 1);
+    const size_t cp =
+        optics_ui__utf8_prefix(opts->payload, opts->len, sizeof(ui->dnd_drop.drop_buf) - 1);
     memcpy(ui->dnd_drop.drop_buf, opts->payload, cp);
     ui->dnd_drop.drop_buf[cp] = '\0';
     ui->dnd_drop.drop_len = (uint32_t)cp;
@@ -103,7 +102,8 @@ uint32_t optics_ui_take_drop(optics_ui *ui, const optics_ui_take_drop_opts *opts
     if (!ui || !opts || !opts->dst || opts->cap == 0 || !ui->dnd_drop.drop_len)
         return 0;
 
-    uint32_t n = ui->dnd_drop.drop_len < (opts->cap - 1) ? ui->dnd_drop.drop_len : (opts->cap - 1);
+    const uint32_t n = (uint32_t)optics_ui__utf8_prefix(ui->dnd_drop.drop_buf,
+                                                        ui->dnd_drop.drop_len, opts->cap - 1);
     memcpy(opts->dst, ui->dnd_drop.drop_buf, n);
     opts->dst[n] = '\0';
     ui->dnd_drop.drop_len = 0;

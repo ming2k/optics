@@ -252,6 +252,24 @@ static void test_minimalist_theme_defaults_and_borders(void) {
     OT_EXPECT(dark.color_surface_sunken != 0);
     OT_EXPECT(dark.color_surface_elevated != 0);
 
+    /* Status tones and the one overlay elevation are preset tokens; a theme
+     * that leaves a tone at 0 inherits the accent. */
+    OT_EXPECT(def.color_success != 0 && def.color_warning != 0);
+    OT_EXPECT(dark.color_success != 0 && dark.color_warning != 0);
+    OT_EXPECT(def.shadow_overlay.blur > 0.0f && dark.shadow_overlay.blur > 0.0f);
+    {
+        optics_ui *tui = nullptr;
+        OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &tui) == OPTICS_GFX_OK);
+        optics_ui_theme bare = def;
+        bare.color_success = 0;
+        bare.color_warning = 0;
+        optics_ui_set_theme(tui, bare);
+        const optics_ui_theme got = optics_ui_get_theme(tui);
+        OT_EXPECT(got.color_success == def.color_accent);
+        OT_EXPECT(got.color_warning == def.color_accent);
+        optics_ui_release(tui);
+    }
+
     optics_ui *ui = nullptr;
     OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
 

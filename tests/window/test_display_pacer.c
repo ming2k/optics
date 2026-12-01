@@ -595,7 +595,6 @@ static void test_time_source_is_named(void) {
     in.have_pulse_source = true;
     in.pulse_fired = true;
     in.pulse_time_ns = 500000;
-    in.presented_time_ns = 480000;
     in.time_source = OPTICS_WINDOW_TIME_PRESENT;
     d = optics_window_pacer_tick(&p, &in);
     OT_EXPECT(d.time_source == OPTICS_WINDOW_TIME_PRESENT);

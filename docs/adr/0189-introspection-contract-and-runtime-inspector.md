@@ -117,7 +117,6 @@ Contract notes:
 
 ```c
 typedef struct optics_ui_inspector_metrics {
-    uint32_t struct_size;
     float cpu_frame_ms;      /* previous build + layout, host-measured */
     float gpu_frame_ms;      /* host-measured GPU time, 0 = unknown */
     uint32_t draw_commands;  /* last presented frame, 0 = unknown */
@@ -238,8 +237,11 @@ allocation claim.
 
 ### Negative & Trade-offs
 
-- `optics_ui_stats` and `optics_ui_inspector_metrics` are versioned by a leading
-  `struct_size`; adding a field is an ABI append, and old callers must zero-init.
+- `optics_ui_stats` reports the size the library wrote in a leading
+  `struct_size` (the `optics_gfx_device_limits` convention); adding a field is
+  an ABI append that the full-version SONAME gates. `optics_ui_inspector_metrics`
+  is embedded by value in the inspector opts and carries no size field: it
+  cannot version apart from the struct that holds it.
 - The inspector is a real widget tree: it raises live-node count and per-frame
   work while open. It is off by default and has no cost when `*open == false`
   beyond the F12 key check.
