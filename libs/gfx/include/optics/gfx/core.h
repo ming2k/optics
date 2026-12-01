@@ -327,7 +327,7 @@ typedef enum optics_gfx_struct_type : uint32_t {
     OPTICS_GFX_TYPE_DISPLAY_LIST_SERIALIZE_OPTS = 53,
     OPTICS_GFX_TYPE_DISPLAY_LIST_DESERIALIZE_OPTS = 54,
     OPTICS_GFX_TYPE_BINDLESS_STORAGE_BUFFER_DESC = 55,
-    OPTICS_GFX_TYPE_PRESENT_OPTS = 56,
+    /* 56 was the present-timing stub descriptor tag (ADR-0187) — retired. Never reuse. */
     /* Append only. Never repurpose. */
 } optics_gfx_struct_type;
 
@@ -354,8 +354,6 @@ static_assert(OPTICS_GFX_TYPE_DEFERRED_PASS_DESC == 52,
 static_assert(OPTICS_GFX_TYPE_DISPLAY_LIST_SERIALIZE_OPTS == 53,
               "optics_gfx_struct_type: append only — never renumber");
 static_assert(OPTICS_GFX_TYPE_DISPLAY_LIST_DESERIALIZE_OPTS == 54,
-              "optics_gfx_struct_type: append only — never renumber");
-static_assert(OPTICS_GFX_TYPE_PRESENT_OPTS == 56,
               "optics_gfx_struct_type: append only — never renumber");
 
 /* ================================================================== */
@@ -389,7 +387,6 @@ static_assert(OPTICS_GFX_TYPE_PRESENT_OPTS == 56,
 #define OPTICS_GFX_TYPE_device_free_opts OPTICS_GFX_TYPE_DEVICE_FREE_OPTS
 #define OPTICS_GFX_TYPE_display_list_serialize_opts OPTICS_GFX_TYPE_DISPLAY_LIST_SERIALIZE_OPTS
 #define OPTICS_GFX_TYPE_display_list_deserialize_opts OPTICS_GFX_TYPE_DISPLAY_LIST_DESERIALIZE_OPTS
-#define OPTICS_GFX_TYPE_present_opts OPTICS_GFX_TYPE_PRESENT_OPTS
 
 /* ================================================================== */
 /*  Allocation scope (ADR-0129; declared here because core.h owns the
@@ -1500,55 +1497,6 @@ OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_frame_request_r
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_frame_submit(optics_gfx_frame *f);
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_frame_present(optics_gfx_frame *f);
 OPTICS_GFX_API void optics_gfx_frame_abandon(optics_gfx_frame *f);
-
-/* ------------------------------------------------------------------ */
-/*  Presentation timing (ADR-0187)                                    */
-/*                                                                    */
-/*  Without OPTICS_GFX_DEVICE_FEATURE_PRESENT_TIMING every entry point */
-/*  here degrades explicitly: present_ex is present, wait_present is   */
-/*  UNSUPPORTED, timing is zeros. No deadline is ever guessed.         */
-/* ------------------------------------------------------------------ */
-
-typedef struct optics_gfx_present_opts {
-    optics_gfx_struct_type type; /* OPTICS_GFX_TYPE_PRESENT_OPTS */
-    const void *next;            /* must be nullptr */
-    uint64_t present_id;         /* 0 = library assigns; ignored without the feature */
-    uint64_t target_time_ns;     /* 0 = no deadline; CLOCK_MONOTONIC */
-} optics_gfx_present_opts;
-
-#define OPTICS_GFX_PRESENT_OPTS_INIT {.type = OPTICS_GFX_TYPE_PRESENT_OPTS}
-
-/* Present with a present id / deadline. With the feature disabled this is
- * exactly optics_gfx_frame_present and both fields are ignored; with it
- * enabled the id becomes observable through optics_gfx_surface_wait_present. */
-OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result
-optics_gfx_frame_present_ex(optics_gfx_frame *f, const optics_gfx_present_opts *opts);
-
-typedef struct optics_gfx_surface_wait_present_opts {
-    uint64_t present_id; /* a value previously submitted through present_ex */
-    uint64_t timeout_ns; /* 0 = OPTICS_GFX_DEFAULT_FRAME_TIMEOUT_NS */
-} optics_gfx_surface_wait_present_opts;
-
-/* Block until `present_id` has been presented. Returns
- * OPTICS_GFX_ERROR_UNSUPPORTED when the device has no present-timing bundle;
- * never blocks in that case. */
-OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_surface_wait_present(
-    optics_gfx_surface *s, const optics_gfx_surface_wait_present_opts *opts);
-
-typedef struct optics_gfx_present_timing {
-    uint32_t struct_size;       /* zero-init; filled by the callee */
-    uint64_t refresh_ns;        /* learned display period; 0 = unknown */
-    uint64_t last_presented_ns; /* CLOCK_MONOTONIC; 0 = unknown */
-    uint64_t next_expected_ns;  /* projected; 0 = unknown */
-    uint64_t presented_count;
-    uint64_t dropped_count;
-} optics_gfx_present_timing;
-
-/* Sample the surface's presentation timing. Always safe; all-unknown (zeros)
- * when the feature is absent, and the chosen mode is reported through
- * optics_gfx_surface_info.present_mode either way. */
-OPTICS_GFX_API void optics_gfx_surface_present_timing(const optics_gfx_surface *s,
-                                                      optics_gfx_present_timing *out);
 
 /* Per-frame transient memory — GPU-visible, mapped, recycled after
  * OPTICS_GFX_MAX_FRAMES_IN_FLIGHT frames. Returns aligned pointer + offset

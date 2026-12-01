@@ -21,8 +21,8 @@ typedef struct ap_app {
     bool app_started;   /* opts->start ran (or was absent) successfully */
 
     /* Runtime developer inspector (ADR-0189). Host-owned state, fed by the
-     * damage query the window already asks for and rendered after the
-     * application's build. */
+     * damage query the window already asks for and the shell's own build
+     * timing, and rendered after the application's build. */
     bool inspector_open;
     bool inspector_picking;
     optics_ui_id inspector_selected;
@@ -30,6 +30,9 @@ typedef struct ap_app {
     optics_gfx_rect inspector_damage[OPTICS_UI_DAMAGE_RECTS_CAPACITY];
     uint32_t inspector_damage_count;
     bool inspector_damage_known;
+    /* Wall time of the previous ui build (begin through end), measured on
+     * optics_window_now_ns; 0 until one frame has run. */
+    float inspector_cpu_frame_ms;
 } ap_app;
 
 /* Initialise `app` for `opts` and return the host table bound to it. Both

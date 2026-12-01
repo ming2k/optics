@@ -521,7 +521,8 @@ void optics_window_schedule_wake_ms_wayland(uint32_t delay_ms) {
     wp_platform *pl = g_active_pl;
     if (!pl)
         return;
-    pl->wake_deadline_ns = optics_window_wake_merge(pl->wake_deadline_ns, now_ns(), delay_ms);
+    pl->wake_deadline_ns =
+        optics_window_wake_merge(pl->wake_deadline_ns, optics_window_now_ns(), delay_ms);
 }
 
 void optics_window_record_mark_static_wayland(void) {
@@ -2896,14 +2897,14 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
         }
         if (pl.wake_deadline_ns > 0)
             timeout_ms = (int)optics_window_wake_ns_to_ms_ceil(optics_window_wake_clamp(
-                pl.wake_deadline_ns, now_ns(), (int64_t)timeout_ms * 1000000LL));
+                pl.wake_deadline_ns, optics_window_now_ns(), (int64_t)timeout_ms * 1000000LL));
         bool woke_on_event = pump_events(&pl, timeout_ms);
         /* --- 2. Classify what woke us ---------------------------------- */
         bool pulse_fired = pl.frame_cb_fired;
         long long pulse_time = pl.frame_cb_time_ns;
         pl.frame_cb_fired = false;
 
-        long long now = now_ns();
+        long long now = optics_window_now_ns();
         const bool host_wake_due = optics_window_wake_take_due(&pl.wake_deadline_ns, now);
         bool input_active = acc_has_user_input(&pl, &prev_cx, &prev_cy);
 

@@ -2,7 +2,8 @@
  *
  * Covers: F12 press-edge toggle, panel layout in BAND_NOTIFY, element picking
  * through the new node_at accessor, picker exclusion of the inspector's own
- * subtree, every panel building within the arena, and the stats accessor.
+ * subtree, every panel building within the arena, and the stats accessor
+ * (including the previous frame's damage count during a build).
  */
 
 #include "optics_test.h"
@@ -166,6 +167,23 @@ int main(void) {
         frame(ui, &h, &IN0);
     OT_EXPECT(optics_ui_get_stats(ui, &st));
     OT_EXPECT(st.live_nodes <= nodes_closed + 2);
+
+    /* Mid-build stats report the last completed frame's damage count, the
+     * same number the host saw between end and begin (not a placeholder 0). */
+    {
+        optics_ui_input moved = IN0;
+        moved.cursor = (optics_gfx_point){50, 15}; /* hover the target: damage */
+        frame(ui, &h, &moved);
+        const uint32_t after_end = optics_ui_damage_rects(ui, nullptr);
+        OT_EXPECT(after_end > 0);
+        OT_EXPECT(optics_ui_get_stats(ui, &st));
+        OT_EXPECT(st.damage_rects == after_end);
+
+        optics_ui_begin(ui, &IN0);
+        OT_EXPECT(optics_ui_get_stats(ui, &st));
+        OT_EXPECT(st.damage_rects == after_end);
+        optics_ui_test_end(ui);
+    }
 
     optics_ui_release(ui);
     return OT_REPORT();

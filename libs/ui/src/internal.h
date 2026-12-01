@@ -545,6 +545,10 @@ struct optics_ui {
     /* Live-region announcement ring (ADR-0191). Fixed capacity so the channel
      * never allocates; `announce_head` is the oldest entry. */
     uint8_t announce_count;
+    /* optics_ui_damage_rects as resolved by the last optics_ui_end, so a
+     * mid-build optics_ui_get_stats reports the previous frame's count instead
+     * of a half-built answer or a placeholder zero. */
+    uint32_t last_damage_rects;
     uint8_t announce_head;
     char announce_text[4][256];
     uint8_t announce_priority[4];

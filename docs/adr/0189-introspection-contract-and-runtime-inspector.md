@@ -72,7 +72,7 @@ typedef struct optics_ui_stats {
     uint32_t struct_size;
     uint32_t live_nodes;        /* occupied store entries */
     uint32_t node_capacity;     /* store table capacity (power of two) */
-    uint32_t damage_rects;      /* this frame's damage count */
+    uint32_t damage_rects;      /* last completed build's damage count */
     size_t arena_used;          /* per-frame arena high-water this frame */
     size_t arena_capacity;
     uint32_t style_depth;       /* push_style depth */
@@ -118,7 +118,7 @@ Contract notes:
 ```c
 typedef struct optics_ui_inspector_metrics {
     uint32_t struct_size;
-    float cpu_frame_ms;      /* host-measured build+layout+record time */
+    float cpu_frame_ms;      /* previous build + layout, host-measured */
     float gpu_frame_ms;      /* host-measured GPU time, 0 = unknown */
     uint32_t draw_commands;  /* last presented frame, 0 = unknown */
     uint32_t passes;         /* last presented frame, 0 = unknown */
@@ -192,21 +192,27 @@ run. `libs/app/src/app.c`:
 - calls `optics_ui_inspector` **after** the application build callback, before
   `optics_ui_end`, so the panel is part of the same frame and the same damage
   set;
-- fills `metrics.damage` from the damage query the window already asks for and
-  leaves every measurement it does not own at `0` ("n/a"). A host that streams
+- fills `metrics.damage` from the damage query the window already asks for,
+  fills `metrics.cpu_frame_ms` with the previous build's duration (begin
+  through end, on `optics_window_now_ns`), and leaves every measurement it
+  does not own at `0` ("n/a"). A host that streams
   frame timing can call `optics_ui_inspector` itself with the full
   `optics_ui_inspector_metrics`; `app` does not invent a number it never
   measured.
 
-`window` gains nothing and still never includes a UI header.
+`window` gains only its clock (`optics_window_now_ns`) and still never
+includes a UI header.
 
 ### 4. Tests are the contract
 
 `tests/ui/test_inspector.c` asserts: F12 toggles on the press edge only; the
 panel builds and lays out in `BAND_NOTIFY`; `optics_ui_node_at` returns the
 topmost node in band order and respects scroll clipping; the picker selects an
-application node and never an inspector node; and the tree/layout/damage/frame
-panels render the selected node.
+application node and never an inspector node; the tree/layout/damage/frame
+panels render the selected node; and `optics_ui_get_stats` called during a
+build reports the previous end's damage count (cached once per
+`optics_ui_end`). `tests/app/test_host_binding.c` asserts that the app shell
+feeds a measured, non-zero `cpu_frame_ms`.
 
 The **static** panels (Tree, Layout, Damage, A11y with a fixed selection) join
 `tests/ui/test_zero_alloc.c`'s measured scene and are allocation-free in steady

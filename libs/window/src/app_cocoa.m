@@ -219,13 +219,12 @@ void optics_window_request_animation_frame_cocoa(void) {
         pl->animation_frame_requested = true;
 }
 
-static long long now_ns(void); /* monotonic clock, defined with the frame loop */
 
 void optics_window_schedule_wake_ms_cocoa(uint32_t delay_ms) {
     OpticsWindowPlatform *pl = g_active_pl;
     if (!pl)
         return;
-    pl->wake_deadline_ns = optics_window_wake_merge(pl->wake_deadline_ns, now_ns(), delay_ms);
+    pl->wake_deadline_ns = optics_window_wake_merge(pl->wake_deadline_ns, optics_window_now_ns(), delay_ms);
 }
 
 void optics_window_record_mark_static_cocoa(void) {
@@ -1392,13 +1391,6 @@ static void log_raw(const optics_window_input *in) {
                 in->keys[k].pressed ? "down" : "up  ", in->keys[k].repeat ? " (repeat)" : "");
 }
 
-/* Monotonic nanoseconds, for frame pacing. */
-static long long now_ns(void) {
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return (long long)t.tv_sec * 1000000000LL + (long long)t.tv_nsec;
-}
-
 /* Query display refresh rate via Cocoa / CoreGraphics / ProMotion (ADR-0122). */
 static int64_t cocoa_query_refresh_ns(NSWindow *window) {
     NSScreen *screen = window ? [window screen] : [NSScreen mainScreen];
@@ -1906,7 +1898,7 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
                 /* -1 = wait indefinitely (quiesced), 0 = overdue, else ns. */
                 const int64_t base_wait_ns = quiesced ? -1 : (wait_ns <= 0 ? 0 : wait_ns);
                 const int64_t until_ns =
-                    optics_window_wake_clamp(pl->wake_deadline_ns, now_ns(), base_wait_ns);
+                    optics_window_wake_clamp(pl->wake_deadline_ns, optics_window_now_ns(), base_wait_ns);
                 NSDate *until;
                 if (until_ns < 0)
                     until = [NSDate distantFuture];
@@ -1943,7 +1935,7 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
                 }
                 [NSApp updateWindows];
 
-                long long now = now_ns();
+                long long now = optics_window_now_ns();
                 const bool host_wake_due =
                     optics_window_wake_take_due(&pl->wake_deadline_ns, now);
                 bool input_active = acc_has_user_input(pl, &prev_cx, &prev_cy);

@@ -354,13 +354,6 @@ typedef struct wp_platform {
     wp_accum acc;
 } wp_platform;
 
-/* Monotonic nanoseconds: frame pacing and read deadlines. */
-static inline long long now_ns(void) {
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return (long long)t.tv_sec * 1000000000LL + (long long)t.tv_nsec;
-}
-
 /* The platform published for the context-free public APIs (window/window.h,
  * window/cursor.h, window/dnd.h); null outside optics_window_run. Defined in
  * app_wayland.c. */

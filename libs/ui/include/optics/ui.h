@@ -1837,7 +1837,7 @@ typedef struct optics_ui_stats {
     uint32_t struct_size;   /* set by the callee to sizeof(optics_ui_stats) */
     uint32_t live_nodes;    /* occupied store entries */
     uint32_t node_capacity; /* store table capacity (power of two) */
-    uint32_t damage_rects;  /* named regions the last build reported; 0 mid-build */
+    uint32_t damage_rects;  /* regions the last completed build reported */
     size_t arena_used;      /* per-frame arena high-water this frame */
     size_t arena_capacity;
     uint32_t style_depth;           /* optics_ui_push_style depth */

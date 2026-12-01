@@ -100,52 +100,32 @@ OPTICS_GFX_DEVICE_FEATURE_PRESENT_TIMING
           (+ VK_GOOGLE_display_timing when advertised)
 ```
 
-Public surface (`<optics/gfx/core.h>` + `<optics/gfx/vulkan.h>`):
+No public present-id, present-wait or timing entry point exists until the
+feature does (amended 2026-12-01). Stage 1 shipped three such functions that
+could only degrade — `optics_gfx_frame_present_ex` (which also broke the
+descriptor rule's ban on `_ex` variants), `optics_gfx_surface_wait_present`
+and `optics_gfx_surface_present_timing` — and they were deleted with
+descriptor tag 56 retired. A function whose only behaviour is "unsupported"
+is the no-op field this ADR rejects (Rejected Alternatives 1 and 5).
 
-```c
-typedef struct optics_gfx_present_opts {
-    optics_gfx_struct_type type; /* OPTICS_GFX_TYPE_PRESENT_OPTS */
-    const void *next;
-    uint64_t present_id;         /* 0 = library assigns a monotonic id */
-    uint64_t target_time_ns;     /* 0 = no deadline; else CLOCK_MONOTONIC */
-} optics_gfx_present_opts;
+The stage-2 surface is designed and landed together with the device feature
+and its windowed test, under these rules:
 
-OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result
-optics_gfx_frame_present_ex(optics_gfx_frame *f, const optics_gfx_present_opts *opts);
+- Presenting with an id or a deadline is a **field of a descriptor taken by
+  `optics_gfx_frame_present`** itself, never a suffixed variant
+  (`docs/dev/standards/api-design.md`).
+- Waiting for a present id and sampling timing are gfx calls on the surface;
+  a device without the feature refuses them by name
+  (`OPTICS_GFX_ERROR_UNSUPPORTED`), never by a silent immediate return.
+- `present_id` is monotonic per surface and never reused; waiting on an id
+  that has not been submitted is `OPTICS_GFX_ERROR_OUT_OF_RANGE`.
+- Timestamps are on the `CLOCK_MONOTONIC` timebase that
+  `optics_window_now_ns` reads, so pacer inputs and present feedback compare
+  directly.
 
-/* Block until `present_id` has been presented (or the timeout expires). */
-typedef struct optics_gfx_surface_wait_present_opts {
-    uint64_t present_id;
-    uint64_t timeout_ns; /* 0 = OPTICS_GFX_DEFAULT_FRAME_TIMEOUT_NS */
-} optics_gfx_surface_wait_present_opts;
-
-OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_surface_wait_present(
-    optics_gfx_surface *s, const optics_gfx_surface_wait_present_opts *opts);
-
-typedef struct optics_gfx_present_timing {
-    uint32_t struct_size;
-    uint64_t refresh_ns;        /* learned display period; 0 = unknown */
-    uint64_t last_presented_ns; /* CLOCK_MONOTONIC; 0 = unknown */
-    uint64_t next_expected_ns;  /* projected; 0 = unknown */
-    uint64_t presented_count;
-    uint64_t dropped_count;
-} optics_gfx_present_timing;
-
-OPTICS_GFX_API void optics_gfx_surface_present_timing(const optics_gfx_surface *s,
-                                                      optics_gfx_present_timing *out);
-```
-
-Rules:
-
-- Without the feature, `present_ex` is exactly `optics_gfx_frame_present`
-  (present id/target ignored, `OK`), `wait_present` returns
-  `OPTICS_GFX_ERROR_UNSUPPORTED`, and `present_timing` reports zeros. No
-  silent emulation, no guessed deadline.
-- The chosen present mode is added to `optics_gfx_surface_info`
-  (`present_mode`) so a host can see that `vsync = false` produced MAILBOX and
-  therefore that "FIFO blocking" is not the pacing source.
-- `present_id` is monotonic per surface and never reused; `wait_present` on an
-  id that has not been submitted returns `OPTICS_GFX_ERROR_OUT_OF_RANGE`.
+What stage 1 keeps: the chosen present mode is in `optics_gfx_surface_info`
+(`present_mode`) so a host can see that `vsync = false` produced MAILBOX and
+therefore that "FIFO blocking" is not the pacing source.
 
 ### 3. Window backends: real source or declared fallback
 
@@ -158,8 +138,8 @@ Rules:
 - **Win32.** `have_pulse_source = false` stays until either `present_wait`
   (when the device advertises it) or a VBlank wait exists. `DwmFlush` is
   documented as a post-present CPU block, not a pulse. When
-  `PRESENT_TIMING` is enabled, the presenter thread waits on
-  `optics_gfx_surface_wait_present` for the frame it just submitted and feeds
+  `PRESENT_TIMING` is enabled, the presenter thread waits on the stage-2
+  present-id wait (§2) for the frame it just submitted and feeds
   the resulting timestamp back as `presented_time_ns`.
 - **Cocoa.** Same rule via MoltenVK: `have_pulse_source = false` until
   `present_wait` is available; no `CVDisplayLink` claim until a display-link
@@ -177,34 +157,36 @@ The inspector's Frame panel renders unknown as "n/a" (ADR-0189).
 
 ### 5. Implementation status (checkable)
 
-**Stage 1 landed** (2026-11-30):
+**Stage 1 landed** (2026-11-30, amended 2026-12-01):
 
 - `optics_gfx_surface_info.present_mode` reports the mode the swapchain was
   actually created with (`NONE` for offscreen), so `vsync = false` no longer
-  implies "MAILBOX" without evidence.
-- `optics_gfx_frame_present_ex`, `optics_gfx_surface_wait_present` and
-  `optics_gfx_surface_present_timing` exist and degrade **explicitly** without
-  the feature: present_ex *is* present, wait_present returns
-  `OPTICS_GFX_ERROR_UNSUPPORTED` without blocking, timing reports zeros.
-  Verified by `tests/gfx/integration/test_offscreen.c` on an offscreen surface.
+  implies "MAILBOX" without evidence. Verified by
+  `tests/gfx/integration/test_offscreen.c`.
 - The pacer's `time_source` / `presented_time_ns` / `present_dropped` inputs
   and the decision's echoed `time_source` name the clock actually used
   (COMPOSITOR/PRESENT only with a real pulse, WALL otherwise). Verified by
   `tests/window/test_display_pacer.c`.
+- One monotonic clock, `optics_window_now_ns` (`libs/window/src/time.c`),
+  replaces the three per-backend copies; every pacing deadline and the app
+  shell's build timing read it. Verified by `tests/window/test_clock.c`.
+- The degraded-only present entry points from the first stage-1 landing are
+  deleted (§2).
 
 **Stage 2 pending:**
 
 - `OPTICS_GFX_DEVICE_FEATURE_PRESENT_TIMING` (VK_KHR_present_id +
   VK_KHR_present_wait, + VK_GOOGLE_display_timing when advertised), a present
-  id counter per surface, and a real `wait_present`.
+  id counter per surface, a real wait, and the public surface of §2.
 - Wayland `wp_presentation_feedback.presented` timestamps captured instead of
-  discarded (`app_wayland.c:2138-2149`), feeding `presented_time_ns` with
+  discarded (`app_wayland.c`), feeding `presented_time_ns` with
   `time_source = PRESENT`.
 - Win32/Cocoa present-wait pacing; until then their tables keep
   `have_pulse_source = false` and the timer path.
 
-No status document may claim stage 2 before those tests exist; the suite has
-no windowed surface lane yet (no test supplies `vk_surface_khr`).
+The gating lane is headless weston (`weston --backend=headless`) supplying a
+real `vk_surface_khr`: reproducible in CI with no display hardware. No status
+document may claim stage 2 before that lane and its tests exist.
 
 ---
 
@@ -215,9 +197,10 @@ no windowed surface lane yet (no test supplies `vk_surface_khr`).
 - The pacing document stops asserting hardware lockstep the code does not have,
   and every backend states which clock it actually uses.
 - Present completion and projected timing become a first-class gfx capability
-  with a degradation contract, instead of a window-layer guess.
-- Deadlines (`target_time_ns`) become expressible, which is the prerequisite for
-  media cadence and low-latency pen input.
+  (stage 2) instead of a window-layer guess, and until then the public header
+  promises nothing the code cannot do.
+- Stage 2 makes deadlines expressible, which is the prerequisite for media
+  cadence and low-latency pen input.
 
 ### Negative & Trade-offs
 
@@ -258,6 +241,17 @@ no windowed surface lane yet (no test supplies `vk_surface_khr`).
 - **Why considered**: ADR-0122 already claims it.
 - **Why rejected**: that is precisely the defect being retired. A claim without
   a symbol is negative knowledge, not a plan.
+
+### 5. Ship the present-timing entry points before the feature
+
+- **Why considered**: callers could be written against the final shape early,
+  and the degradation contract would be tested from day one.
+- **Why rejected** (tried in the first stage-1 landing, then deleted): no
+  device enabled the feature, so every call was a pass-through or a refusal.
+  The functions froze an ABI that no implementation had validated, and the
+  pass-through needed an `_ex` variant the descriptor rule forbids. The
+  degradation contract is only meaningful next to the path that does not
+  degrade.
 
 ---
 

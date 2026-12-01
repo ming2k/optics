@@ -153,6 +153,12 @@ typedef struct optics_window_opts {
     void *user;                       /* opaque pointer passed to callbacks */
 } optics_window_opts;
 
+/* Monotonic time in nanoseconds: the clock every pacing deadline and wake
+ * timer in this library uses (CLOCK_MONOTONIC on POSIX, QueryPerformanceCounter
+ * on Windows). Only differences are meaningful; the epoch is unspecified.
+ * Callable from any thread, with or without an active app. */
+[[nodiscard]] OPTICS_WINDOW_API int64_t optics_window_now_ns(void);
+
 /* Request one more frame at the backend's active animation cadence.
  *
  * Call this from a UI-frame or record callback while time-based host content is
