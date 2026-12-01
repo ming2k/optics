@@ -223,6 +223,7 @@ static void ap_frame(void *user, const optics_window_input *in, optics_window_ui
     optics_ui_input li;
     ap_fold_input(in, &li);
 
+    const int64_t build_start_ns = optics_window_now_ns();
     optics_ui_begin(app->ui, &li);
     if (app->opts->build)
         app->opts->build(app->ui, &li, app->opts->user);
@@ -237,10 +238,14 @@ static void ap_frame(void *user, const optics_window_input *in, optics_window_ui
                 .panel = &app->inspector_panel,
                 .metrics = {.struct_size = sizeof(optics_ui_inspector_metrics),
                             .damage = app->inspector_damage_known ? app->inspector_damage : nullptr,
-                            .damage_count = app->inspector_damage_count},
+                            .damage_count = app->inspector_damage_count,
+                            .cpu_frame_ms = app->inspector_cpu_frame_ms},
             });
     }
     optics_ui_end(app->ui);
+    /* The panel shows the previous build: this one is still running while the
+     * panel is built. */
+    app->inspector_cpu_frame_ms = (float)(optics_window_now_ns() - build_start_ns) / 1.0e6f;
 
     /* Drain the live-region ring (ADR-0191): every announcement queued during
      * this build reaches the host once, in order. Draining happens even

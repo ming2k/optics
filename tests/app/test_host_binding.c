@@ -371,6 +371,32 @@ static void test_empty_callbacks_config(void) {
     OT_EXPECT(app.ui == nullptr);
 }
 
+/* With the inspector bound, the shell times each build on the window clock
+ * and hands the previous build's duration to the Frame panel (ADR-0189). */
+static void test_inspector_cpu_frame_metric(void) {
+    fixture fx = {};
+    ap_app app;
+    const optics_app_opts opts = {.build = on_build, .user = &fx, .inspector = true};
+    const optics_window_ui_host host = optics_app__bind(&app, &opts);
+    OT_REQUIRE(host.start(host.user, &(optics_window_ui_start_info){.scale = 1.0f}));
+    OT_EXPECT(app.inspector_cpu_frame_ms == 0.0f);
+
+    optics_window_input in = input_at(-100, -100);
+    (void)run_frame(&host, &in);
+    OT_EXPECT(app.inspector_cpu_frame_ms > 0.0f);
+    OT_EXPECT(app.inspector_cpu_frame_ms < 1000.0f);
+
+    /* Open the inspector (F12 press edge): the measured build includes it. */
+    in.keys[0] = (optics_window_key_event){.key = OPTICS_WINDOW_KEY_F12, .pressed = true};
+    in.key_count = 1;
+    (void)run_frame(&host, &in);
+    OT_EXPECT(app.inspector_open);
+    OT_EXPECT(app.inspector_cpu_frame_ms > 0.0f);
+
+    host.stop(host.user);
+    host.destroy(host.user);
+}
+
 int main(void) {
     OT_EXPECT(optics_app_run(nullptr) != 0);
     test_runtime_controls_outside_active_loop();
@@ -380,5 +406,6 @@ int main(void) {
     test_failed_start_never_calls_stop();
     test_scale_paste_quiesce_and_cpu_submit();
     test_empty_callbacks_config();
+    test_inspector_cpu_frame_metric();
     return OT_REPORT();
 }

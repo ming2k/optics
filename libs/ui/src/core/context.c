@@ -1196,6 +1196,9 @@ void optics_ui_end(optics_ui *ui) {
     /* Advance immutable scene snapshot generation (ADR-0094) */
     ui->generation++;
     ui->building = false;
+    /* Resolved once here, after damage tracking, so stats queried during the
+     * next build see this frame's count (ADR-0189). Bounded, no allocation. */
+    ui->last_damage_rects = optics_ui_damage_rects(ui, nullptr);
     OPTICS_GFX_PROFILE_ZONE_END(z_end);
     OPTICS_GFX_PROFILE_FRAME_END("ui.frame");
 }
@@ -1258,7 +1261,7 @@ bool optics_ui_get_stats(const optics_ui *ui, optics_ui_stats *out) {
         .struct_size = (uint32_t)sizeof(optics_ui_stats),
         .live_nodes = ui->store.count,
         .node_capacity = ui->store.cap,
-        .damage_rects = 0,
+        .damage_rects = ui->last_damage_rects,
         .arena_used = ui->arena.used,
         .arena_capacity = ui->arena.capacity,
         .style_depth = ui->style_top,
@@ -1269,10 +1272,11 @@ bool optics_ui_get_stats(const optics_ui *ui, optics_ui_stats *out) {
         .presented_generation = ui->last_presented_generation,
         .pending_announcements = ui->announce_count,
     };
-    /* The damage list is only defined between end and the next begin; a
-     * mid-build query must not report a half-built answer. */
+    /* Between end and the next begin the live answer is exact (a theme change
+     * after end can still widen it); during a build the cached count from the
+     * last end is the only defined one. */
     if (!ui->building)
-        out->damage_rects = optics_ui_damage_rects(ui, &(optics_ui_damage_opts){});
+        out->damage_rects = optics_ui_damage_rects(ui, nullptr);
     return true;
 }
 

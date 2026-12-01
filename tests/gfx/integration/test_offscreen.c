@@ -214,40 +214,6 @@ int main(void) {
         OT_EXPECT(optics_gfx_frame_present(frame) == OPTICS_GFX_ERROR_INVALID_STATE);
     }
 
-    /* --- ADR-0187 stage 1: presentation timing degrades explicitly --- */
-    {
-        optics_gfx_present_timing timing;
-        memset(&timing, 0xCD, sizeof timing);
-        optics_gfx_surface_present_timing(s, &timing);
-        OT_EXPECT(timing.struct_size == sizeof timing);
-        OT_EXPECT(timing.refresh_ns == 0 && timing.last_presented_ns == 0 &&
-                  timing.next_expected_ns == 0 && timing.presented_count == 0 &&
-                  timing.dropped_count == 0);
-        optics_gfx_surface_present_timing(nullptr, &timing);
-        OT_EXPECT(timing.struct_size == sizeof timing);
-
-        OT_EXPECT(optics_gfx_surface_wait_present(s, nullptr) == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
-        OT_EXPECT(optics_gfx_surface_wait_present(
-                      s, &(optics_gfx_surface_wait_present_opts){.present_id = 7,
-                                                                 .timeout_ns = 1000000}) ==
-                  OPTICS_GFX_ERROR_UNSUPPORTED);
-
-        optics_gfx_frame *frame = nullptr;
-        OT_EXPECT(optics_gfx_surface_begin_frame(s, nullptr, &frame) == OPTICS_GFX_OK);
-        /* A malformed descriptor is refused before present; the frame keeps
-         * recording so the caller can retry. */
-        OT_EXPECT(optics_gfx_frame_present_ex(
-                      frame, &(optics_gfx_present_opts){.type = OPTICS_GFX_TYPE_UNKNOWN}) ==
-                  OPTICS_GFX_ERROR_INVALID_ARGUMENT);
-        OT_EXPECT(optics_gfx_frame_submit(frame) == OPTICS_GFX_OK);
-        /* With no present-timing bundle, present_ex is exactly present. */
-        OT_EXPECT(optics_gfx_frame_present_ex(frame, &(optics_gfx_present_opts){
-                                                         .type = OPTICS_GFX_TYPE_PRESENT_OPTS,
-                                                         .present_id = 7,
-                                                         .target_time_ns = 12345,
-                                                     }) == OPTICS_GFX_OK);
-    }
-
     /* --- frame state machine: abandon releases the slot without ring
      * advance (ADR-0110) --- */
     {

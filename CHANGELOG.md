@@ -158,14 +158,23 @@ silently reading a different descriptor layout.
 - **`liboptics_gfx`: presentation timing is explicit (ADR-0187 stage 1).**
   `optics_gfx_surface_info.present_mode` reports the mode the swapchain was
   created with (`NONE`/`FIFO`/`MAILBOX`/`IMMEDIATE`), so `vsync = false` no
-  longer implies MAILBOX without evidence. `optics_gfx_frame_present_ex`,
+  longer implies MAILBOX without evidence. No present-id, present-wait or
+  timing entry point is public until the present-timing bundle lands (stage 2);
+  the degraded-only `optics_gfx_frame_present_ex`,
   `optics_gfx_surface_wait_present` and `optics_gfx_surface_present_timing`
-  degrade by contract without the present-timing bundle: present_ex is present,
-  wait_present returns `UNSUPPORTED` without blocking, timing is all-unknown.
-  The pacer names the clock it used (`WALL`/`COMPOSITOR`/`PRESENT`) through new
+  are deleted and descriptor tag 56 is retired. The pacer names the clock it used (`WALL`/`COMPOSITOR`/`PRESENT`) through new
   inputs and the decision. Covered by
   `tests/gfx/integration/test_offscreen.c` and
   `tests/window/test_display_pacer.c`.
+- **`liboptics_window`: `optics_window_now_ns`**, one monotonic clock
+  (`CLOCK_MONOTONIC` / `QueryPerformanceCounter`) replacing the Wayland, Win32
+  and Cocoa backends' private copies. `liboptics_app` times each ui build on it
+  and feeds the inspector's `cpu_frame_ms` (previous build), so the Frame panel
+  shows a measured number instead of "n/a". Covered by
+  `tests/window/test_clock.c` and `tests/app/test_host_binding.c`.
+- **`liboptics_ui`: `optics_ui_stats.damage_rects` is defined during a build**
+  — it reports the count the last `optics_ui_end` resolved instead of `0`.
+  Covered by `tests/ui/test_inspector.c` (ADR-0189).
 - **`liboptics_window`: `optics_window_supports(OPTICS_WINDOW_CAP_A11Y)`
   reports the linked bridge.** A Wayland build without libsystemd previously
   answered `1` from a table literal while `a11y_init` returned `-1`; the answer

@@ -228,13 +228,12 @@ void optics_window_request_animation_frame_win32(void) {
         pl->animation_frame_requested = true;
 }
 
-static long long now_ns(void); /* monotonic clock, defined with the frame loop */
-
 void optics_window_schedule_wake_ms_win32(uint32_t delay_ms) {
     w32_platform *pl = g_active_pl;
     if (!pl)
         return;
-    pl->wake_deadline_ns = optics_window_wake_merge(pl->wake_deadline_ns, now_ns(), delay_ms);
+    pl->wake_deadline_ns =
+        optics_window_wake_merge(pl->wake_deadline_ns, optics_window_now_ns(), delay_ms);
 }
 
 void optics_window_record_mark_static_win32(void) {
@@ -1757,20 +1756,6 @@ static bool pump_events(w32_platform *pl, DWORD timeout_ms) {
     return any;
 }
 
-/* Monotonic nanoseconds, for frame pacing (QueryPerformanceCounter). */
-static long long now_ns(void) {
-    static long long freq = 0;
-    if (!freq) {
-        LARGE_INTEGER f;
-        QueryPerformanceFrequency(&f);
-        freq = f.QuadPart;
-    }
-    LARGE_INTEGER c;
-    QueryPerformanceCounter(&c);
-    return (long long)(c.QuadPart / freq) * 1000000000LL +
-           (long long)((c.QuadPart % freq) * 1000000000LL / freq);
-}
-
 /* Query display refresh rate via DWM composition timing and Win32 Monitor APIs (ADR-0122). */
 static int64_t w32_query_refresh_ns(HWND hwnd) {
     if (hwnd) {
@@ -2269,12 +2254,12 @@ int optics_window_run_win32(const optics_window_opts *cfg) {
         if (pl.wake_deadline_ns > 0) {
             const int64_t wait_ns = timeout_ms == INFINITE ? -1 : (int64_t)timeout_ms * 1000000LL;
             const int64_t clamped_ms = optics_window_wake_ns_to_ms_ceil(
-                optics_window_wake_clamp(pl.wake_deadline_ns, now_ns(), wait_ns));
+                optics_window_wake_clamp(pl.wake_deadline_ns, optics_window_now_ns(), wait_ns));
             timeout_ms = clamped_ms < 0 ? INFINITE : (DWORD)clamped_ms;
         }
         bool woke_on_event = pump_events(&pl, timeout_ms);
 
-        long long now = now_ns();
+        long long now = optics_window_now_ns();
         const bool host_wake_due = optics_window_wake_take_due(&pl.wake_deadline_ns, now);
         bool input_active = acc_has_user_input(&pl, &prev_cx, &prev_cy);
 

@@ -23,7 +23,7 @@ extern "C" {
  * inspector renders it as "n/a". It never invents a number. */
 typedef struct optics_ui_inspector_metrics {
     uint32_t struct_size;   /* zero-init; the callee reads this size only */
-    float cpu_frame_ms;     /* build + layout + record, host-measured */
+    float cpu_frame_ms;     /* previous build + layout, host-measured; 0 = unknown */
     float gpu_frame_ms;     /* last completed frame, 0 = unknown */
     uint32_t draw_commands; /* last presented frame, 0 = unknown */
     uint32_t passes;        /* last presented frame, 0 = unknown */

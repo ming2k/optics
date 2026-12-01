@@ -190,9 +190,6 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_frame_submit` | Frames follow a strict single-use state machine: begin_frame -> submit -> present (or abandon). |
 | `optics_gfx_frame_present` |  |
 | `optics_gfx_frame_abandon` |  |
-| `optics_gfx_frame_present_ex` | Present with a present id / deadline. |
-| `optics_gfx_surface_wait_present` | Block until `present_id` has been presented. |
-| `optics_gfx_surface_present_timing` | Sample the surface's presentation timing. |
 | `optics_gfx_frame_alloc_transient` |  |
 | `optics_gfx_frame_materialize_image` | Materialize a deferred effect output (ADR-0147). |
 | `optics_gfx_frame_plan_stats` | Read the frame's plan counters. |
@@ -525,6 +522,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_window_version_number` |  |
 | `optics_window_version_check` | True when the linked library can stand in for the one compiled against: same major, and its (minor, patch) is >= the requested one. |
 | `optics_window_version_string` |  |
+| `optics_window_now_ns` | Monotonic time in nanoseconds: the clock every pacing deadline and wake timer in this library uses (CLOCK_MONOTONIC on POSIX, QueryPerformanceCounter on Windows). |
 | `optics_window_request_animation_frame` | Request one more frame at the backend's active animation cadence. |
 | `optics_window_schedule_wake_ms` | Schedule a one-shot wake of the main event loop after at most `delay_ms` milliseconds (ADR-0178). |
 | `optics_window_record_mark_static` | Declare the current frame's recorded host canvas content static. |

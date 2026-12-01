@@ -5,6 +5,7 @@
 #   - test_app_api       optics_window_run / optics_window_pick_file argument validation
 #   - test_theme         colour-scheme query (GTK_THEME branch; gsettings shadowed)
 #   - test_uri           file:// URI → path decoding for dialog results
+#   - test_clock         optics_window_now_ns monotonicity and scale
 #   - test_a11y_util     AT-SPI role/state maps, value parser, tree diff
 #   - test_platform_text UTF-8 boundary-aware truncation helpers
 #   - test_platform_input pointer button mapping + scroll-channel policy
@@ -15,7 +16,7 @@
 
 src_inc = include_directories('../../libs/window/src')
 
-tests = ['test_version', 'test_app_api', 'test_uri']
+tests = ['test_version', 'test_app_api', 'test_uri', 'test_clock']
 
 foreach t : tests
   exe = executable(t, t + '.c',

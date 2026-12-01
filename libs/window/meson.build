@@ -19,6 +19,7 @@ window_inc = include_directories('include')
 # Cross-platform sources (compiled on every platform).
 window_sources = files(
   'src/version.c',
+  'src/time.c',
   'src/app.c',
   'src/event.c',
   'src/capability.c',

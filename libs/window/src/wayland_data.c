@@ -107,9 +107,9 @@ static char *read_offer_fd(int fd, int timeout_ms, size_t *out_len) {
     *out_len = 0;
     char *out = nullptr;
     size_t total = 0;
-    long long deadline = now_ns() + (long long)timeout_ms * 1000000LL;
+    long long deadline = optics_window_now_ns() + (long long)timeout_ms * 1000000LL;
     for (;;) {
-        long long remain_ms = (deadline - now_ns()) / 1000000LL;
+        long long remain_ms = (deadline - optics_window_now_ns()) / 1000000LL;
         if (remain_ms <= 0)
             break; /* deadline: a hostile or stuck source cannot hang the UI */
         struct pollfd pfd = {.fd = fd, .events = POLLIN};
