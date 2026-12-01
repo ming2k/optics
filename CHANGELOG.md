@@ -13,7 +13,7 @@ pre-1.0 release may break source or binary compatibility, so the SONAME
 carries the full version and a mismatched binary fails to load instead of
 silently reading a different descriptor layout.
 
-## [Unreleased]
+## [0.0.94] - 2026-12-01
 
 ### Added — Capability closure program (ADR-0186 … ADR-0192)
 
@@ -59,7 +59,7 @@ silently reading a different descriptor layout.
 - **`liboptics_ui`: `optics_ui/inspector.h` is installed** with the other ui
   headers.
 
-### Fixed — Release inspection (0.0.94)
+### Fixed — Release inspection
 
 - **`liboptics_ui`: `optics_ui_badge` paints its pill.** A label never paints
   its box's surface atoms, so the badge drew bare text (and a filled badge's
