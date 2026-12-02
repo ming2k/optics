@@ -70,13 +70,13 @@ patterns it defines are:
 | Segmented control | `optics_ui_segmented_control` | exclusive choice, unified frame |
 | Virtual grid math | `optics_ui_virtual_grid_calc` | column/row/padding plan, no drawing |
 | Tab strip | `optics_ui_tab_strip` | select/close/new/move actions |
-| Split pane | `optics_ui_split_handle_v` | clamped interactive divider |
-| Data grid | `optics_ui_datagrid` | sortable columns, virtualization |
-| Tree view | `optics_ui_tree_view` | expand/collapse, keyboard traversal |
-| Menu / menubar | `optics_ui_popup_menu`, `optics_ui_menubar` | overlay band placement |
-| Combobox | `optics_ui_combobox` | trigger + transient popup list; Up/Down skips disabled rows, Enter commits, engine dismissal closes |
+| Split pane | `optics_ui_split_handle` | clamped interactive divider |
+| Data grid | `optics_ui_datagrid` | sortable columns, virtualization; ROLE_TABLE of content-named ROLE_ROWs |
+| Tree view | `optics_ui_tree_view` | expand/collapse, keyboard traversal, stable per-item ids; ROLE_TREE of ROLE_TREEITEMs |
+| Menu / menubar | `optics_ui_popup_menu`, `optics_ui_menubar` | overlay band placement; ROLE_MENU of ROLE_MENUITEMs, items outside the tab sequence |
+| Combobox | `optics_ui_combobox` | trigger + transient popup list; Up/Down skips disabled rows, Enter commits, engine dismissal closes; ROLE_DISCLOSURE trigger with EXPANDED |
 | Toast queue | `optics_ui_toast_push`, `optics_ui_toast` | bounded host-owned queue, dt-aged, bottom-right BAND_NOTIFY stack with per-card dismissal |
-| Command palette | `optics_ui_palette` | modal substring-filtered list, query field, Up/Down/Enter/Escape, scroll-follow |
+| Command palette | `optics_ui_palette` | modal substring-filtered list, query field, Up/Down/Enter/Escape, scroll-follow; ROLE_DIALOG with a caller-set accessible name |
 | Progress | `optics_ui_progress` | determinate and indeterminate bar; ROLE_PROGRESS with the percentage (or "in progress") as its value, never a slider |
 | Badge | `optics_ui_badge` | filled/outlined status pill as a styled label; ROLE_LABEL |
 

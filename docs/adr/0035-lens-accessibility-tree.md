@@ -15,7 +15,10 @@ negative_knowledge: true
   pre-order walk visits them in structural position with no special case;
   amended 2026-08-10: role set widened — LENS_ROLE_PROGRESS/TABLE/ROW/
   MENUITEM/LINK plus the LENS_A11Y_SELECTED flag; tables map their visible
-  rows to ROLE_ROW child nodes, the selected row carries SELECTED)
+  rows to ROLE_ROW child nodes, the selected row carries SELECTED;
+  amended 2026-12: `OPTICS_UI_ROLE_TREE`/`OPTICS_UI_ROLE_TREEITEM` added for
+  hierarchical outlines — a tree is a TREE container owning TREEITEM rows (not a
+  table of ROWs), mapped to AT-SPI `TREE` (65) and `TREE_ITEM` (91))
 - Date: 2026-07-21
 - Scope: lens (L2 toolkit). Defines the accessibility data model and
   export.

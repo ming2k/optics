@@ -6,6 +6,10 @@ use std::ffi::CString;
 /// Item configuration for TreeView.
 #[derive(Clone, Debug)]
 pub struct TreeItem {
+    /// Stable identity, unique within the list. Rows are keyed on it, so focus,
+    /// hover and the keyboard cursor stay on the item when a sibling collapses
+    /// or the list reorders. 0 leaves the item keyed by position.
+    pub id: u64,
     pub label: String,
     pub icon: optics_ui_sys::optics_ui_icon_id,
     pub depth: u32,
@@ -18,6 +22,7 @@ pub struct TreeItem {
 impl TreeItem {
     pub fn new(label: impl Into<String>) -> Self {
         Self {
+            id: 0,
             label: label.into(),
             icon: optics_ui_sys::optics_ui_icon_id(0),
             depth: 0,
@@ -26,6 +31,12 @@ impl TreeItem {
             selected: false,
             badge: None,
         }
+    }
+
+    /// Give the item a stable identity (see [`TreeItem::id`]).
+    pub fn id(mut self, id: u64) -> Self {
+        self.id = id;
+        self
     }
 
     pub fn depth(mut self, depth: u32) -> Self {
@@ -72,19 +83,29 @@ pub enum TreeAction {
 #[derive(Clone, Debug)]
 pub struct TreeView {
     id: String,
+    label: Option<String>,
     height: f32,
     row_height: f32,
     indent_per_level: f32,
+    focus_selected: bool,
 }
 
 impl TreeView {
     pub fn new(id: impl Into<String>) -> Self {
         Self {
             id: id.into(),
+            label: None,
             height: 0.0,
             row_height: 26.0,
             indent_per_level: 16.0,
+            focus_selected: false,
         }
+    }
+
+    /// Accessible name of the tree, announced by assistive technology.
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
     }
 
     pub fn height(mut self, h: f32) -> Self {
@@ -102,8 +123,19 @@ impl TreeView {
         self
     }
 
+    /// Move keyboard focus to the selected row this frame (e.g. after the
+    /// selection changed outside the tree), so arrow keys act on it at once.
+    pub fn focus_selected(mut self, focus: bool) -> Self {
+        self.focus_selected = focus;
+        self
+    }
+
     pub fn show(&self, frame: &mut Frame, items: &mut [TreeItem]) -> TreeAction {
         let id_c = CString::new(self.id.as_str()).unwrap_or_default();
+        let label_c = self
+            .label
+            .as_deref()
+            .and_then(|l| CString::new(l).ok());
         let label_cstrings: Vec<CString> = items
             .iter()
             .map(|it| CString::new(it.label.as_str()).unwrap_or_default())
@@ -118,6 +150,7 @@ impl TreeView {
             .iter()
             .enumerate()
             .map(|(i, it)| optics_ui_sys::optics_ui_tree_item {
+                id: it.id,
                 label: label_cstrings[i].as_ptr(),
                 icon: it.icon,
                 depth: it.depth,
@@ -133,11 +166,13 @@ impl TreeView {
 
         let raw_opts = optics_ui_sys::optics_ui_tree_opts {
             id: id_c.as_ptr(),
+            label: label_c.as_ref().map(|cs| cs.as_ptr()).unwrap_or(std::ptr::null()),
             items: raw_items.as_mut_ptr(),
             item_count: raw_items.len() as u32,
             height: self.height,
             row_height: self.row_height,
             indent_per_level: self.indent_per_level,
+            focus_selected: self.focus_selected,
         };
 
         let act = unsafe { optics_ui_sys::optics_ui_tree_view(frame.as_raw(), &raw_opts) };

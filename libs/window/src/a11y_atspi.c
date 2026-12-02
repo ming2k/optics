@@ -208,10 +208,16 @@ static int m_get_role_name(sd_bus_message *m, void *u, sd_bus_error *e) {
 }
 
 static int m_get_description(sd_bus_message *m, void *u, sd_bus_error *e) {
-    /* Description isn't exposed by ui semantics yet; return empty. */
     (void)u;
     (void)e;
-    return sd_bus_reply_method_return(m, "s", "");
+    /* Semantics carry a description for what a control *is* rather than what it
+     * is called (a column's sort direction, for instance). It is read by
+     * clients that announce it after the name; without one there is nothing to
+     * say, which is not an error. */
+    const char *path = sd_bus_message_get_path(m);
+    optics_window_node_id id = 0;
+    optics_window_a11y__node *n = (parse_path(path, &id) == 0 && id != 0) ? find_node(id) : nullptr;
+    return sd_bus_reply_method_return(m, "s", n ? n->description : "");
 }
 
 static int m_get_parent(sd_bus_message *m, void *u, sd_bus_error *e) {

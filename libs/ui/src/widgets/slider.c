@@ -105,7 +105,7 @@ optics_ui_response optics_ui_slider(optics_ui *ui, const optics_ui_slider_opts *
     }
     n->measured = (optics_gfx_point){w, h};
 
-    optics_ui_response r = optics_ui__interact(ui, n, true, disabled);
+    optics_ui_response r = optics_ui__interact(ui, n, true, true, disabled);
 
     float dt = ui->input.dt_seconds;
     bool reveal_knob = !disabled && (r.hovered || r.focused || r.pressed);

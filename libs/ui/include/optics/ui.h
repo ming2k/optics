@@ -342,16 +342,19 @@ typedef enum optics_ui_role : uint32_t {
     OPTICS_UI_ROLE_SLIDER,
     OPTICS_UI_ROLE_DISCLOSURE, /* collapsing header                         */
     OPTICS_UI_ROLE_SCROLLAREA,
-    OPTICS_UI_ROLE_TEXTFIELD, /* reserved: text input                      */
+    OPTICS_UI_ROLE_TEXTFIELD, /* single-line text input                    */
     OPTICS_UI_ROLE_TEXTAREA,  /* multi-line text input                   */
     OPTICS_UI_ROLE_MENU,      /* popup menu (ADR-0040)                     */
     OPTICS_UI_ROLE_RADIO,
-    OPTICS_UI_ROLE_DIALOG,   /* modal dialog window (ADR-0039)            */
-    OPTICS_UI_ROLE_PROGRESS, /* progress indicator; read-only value, NOT a slider */
-    OPTICS_UI_ROLE_TABLE,    /* grid container; rows/cells nest beneath   */
-    OPTICS_UI_ROLE_ROW,      /* a row inside a TABLE                      */
-    OPTICS_UI_ROLE_MENUITEM, /* item inside a MENU (distinct from BUTTON) */
-    OPTICS_UI_ROLE_LINK,     /* inline navigation action (distinct from BUTTON) */
+    OPTICS_UI_ROLE_DIALOG,        /* modal dialog window (ADR-0039)            */
+    OPTICS_UI_ROLE_PROGRESS,      /* progress indicator; read-only value, NOT a slider */
+    OPTICS_UI_ROLE_TABLE,         /* grid container; rows/cells nest beneath   */
+    OPTICS_UI_ROLE_ROW,           /* a row inside a TABLE                      */
+    OPTICS_UI_ROLE_MENUITEM,      /* item inside a MENU (distinct from BUTTON) */
+    OPTICS_UI_ROLE_LINK,          /* inline navigation action (distinct from BUTTON) */
+    OPTICS_UI_ROLE_COLUMN_HEADER, /* sortable column of a TABLE             */
+    OPTICS_UI_ROLE_TREE,          /* hierarchical container; TREEITEMs nest beneath */
+    OPTICS_UI_ROLE_TREEITEM,      /* a row of a TREE (distinct from a TABLE ROW)   */
 } optics_ui_role;
 
 /* State bits for optics_ui_semantics.flags. */
@@ -369,16 +372,22 @@ typedef struct optics_ui_semantics {
     const char *name;  /* accessible name; arena-owned for the frame */
     const char *value; /* slider readout, field contents, ...        */
     uint32_t flags;
+    /* Secondary text assistive technology reads after the name: what a control
+     * *is* rather than what it is called (a column's sort direction, a hint).
+     * AT-SPI exposes it as Accessible.Description (ADR-0035). Appended, never
+     * inserted: api.md freezes the existing offsets of a public value struct. */
+    const char *description;
 } optics_ui_semantics;
 
 /* Override or enrich the semantics of the most recently built widget —
  * for icon-only controls whose visible label is not the accessible name.
  * Zeroed fields are left at the widget's default; `flags` are OR'd on. */
 typedef struct optics_ui_a11y_desc {
-    optics_ui_role role; /* OPTICS_UI_ROLE_NONE = keep the widget default */
-    const char *name;    /* NULL = keep                            */
-    const char *value;   /* NULL = keep                            */
-    uint32_t flags;      /* added to the existing state bits        */
+    optics_ui_role role;     /* OPTICS_UI_ROLE_NONE = keep the widget default */
+    const char *name;        /* NULL = keep                            */
+    const char *value;       /* NULL = keep                            */
+    uint32_t flags;          /* added to the existing state bits        */
+    const char *description; /* NULL = keep; appended (see api.md)  */
 } optics_ui_a11y_desc;
 
 OPTICS_UI_API void optics_ui_a11y(optics_ui *ui, const optics_ui_a11y_desc *desc);
@@ -1288,6 +1297,12 @@ typedef struct optics_ui_pressable_opts {
     const char *label;
     int mouse_button;
     optics_ui_layout_opts layout;
+    /* Focusable by pointer and optics_ui_set_focus, but not a Tab stop: the
+     * roving-focus building block for composite widgets (a tree or list keeps
+     * one Tab stop and moves focus between items with arrow keys). The item is
+     * left out of the frame's tab order entirely rather than appended and
+     * removed, so the order is exactly the stops a user can reach. */
+    bool skip_tab;
 } optics_ui_pressable_opts;
 
 OPTICS_UI_API optics_ui_response optics_ui_pressable_begin(optics_ui *ui,
@@ -1410,6 +1425,10 @@ typedef struct optics_ui_button_opts {
     optics_ui_button_variant variant;
     bool active;
     int mouse_button;
+    /* Focusable by pointer and optics_ui_set_focus but not a Tab stop, for a
+     * roving focus item inside a composite widget (see
+     * optics_ui_pressable_opts.skip_tab). */
+    bool skip_tab;
 } optics_ui_button_opts;
 
 OPTICS_UI_API optics_ui_response optics_ui_button(optics_ui *ui, const optics_ui_button_opts *opts);
@@ -1833,11 +1852,11 @@ OPTICS_UI_API bool optics_ui_take_announcement(optics_ui *ui,
                                                const optics_ui_take_announcement_opts *opts);
 
 /* ================================================================== */
-/*  Introspection (ADR-0189)                                          */
+/*  Introspection (ADR-0189, ADR-0195)                                */
 /*                                                                    */
-/*  Read-only queries for diagnostics, automation and the runtime      */
-/*  inspector. None of them mutate the frame. Node handles are the     */
-/*  same one-frame borrows as above.                                   */
+/*  Read-only queries for diagnostics, automation, accessibility and  */
+/*  runtime DevTools. Always compiled into every build; none of them  */
+/*  mutate the frame. Node handles are the same one-frame borrows.    */
 /* ================================================================== */
 
 typedef struct optics_ui_stats {
@@ -1854,6 +1873,11 @@ typedef struct optics_ui_stats {
     uint64_t generation;            /* built-frame generation */
     uint64_t presented_generation;  /* generation of the activated snapshot */
     uint32_t pending_announcements; /* live-region ring depth (ADR-0191) */
+    optics_ui_id focused_id;        /* currently focused node id (0 = none) */
+    optics_ui_id active_id;         /* currently active/captured node id (0 = none) */
+    uint32_t text_glyphs;           /* live glyph count in ui->text atlas */
+    uint32_t text_atlas_pages;      /* active glyph atlas pages */
+    uint64_t text_atlas_uploads;    /* cumulative GPU atlas region uploads */
 } optics_ui_stats;
 
 /* Fill `out`. Returns false on null `ui`/`out`. The library writes the whole
@@ -1881,11 +1905,11 @@ OPTICS_UI_API optics_gfx_rect optics_ui_node_paint_rect(const optics_ui_node *n)
  * (OPTICS_UI_ROLE_NONE). The strings are borrowed until the next begin. */
 OPTICS_UI_API bool optics_ui_node_semantics(const optics_ui_node *n, optics_ui_semantics *out);
 
-/* The style a widget actually resolved this frame (ADR-0189). Resolved style is
- * not retained per node by default: it is captured only while a host asks for
- * it (the inspector sets the probe for its selected node), so widgets pay
- * nothing when nobody is inspecting. `id` is the captured node; a query for
- * any other node returns false. */
+/* The style a widget actually resolved this frame (ADR-0189, ADR-0195).
+ * Resolved style is not retained per node by default: it is captured only while
+ * a host asks for it (DevTools sets the probe for its selected node), so
+ * widgets pay nothing when nobody is inspecting. `id` is the captured node; a
+ * query for any other node returns false. */
 typedef struct optics_ui_node_style_info {
     optics_ui_id id;
     optics_ui_style_resolved style;
@@ -1894,6 +1918,8 @@ typedef struct optics_ui_node_style_info {
     float text_weight;
 } optics_ui_node_style_info;
 
+/* Copy the resolved style captured for `n` by the single-node style probe.
+ * Returns false when `n` was not the probed node or no probe ran yet. */
 OPTICS_UI_API bool optics_ui_node_style(const optics_ui_node *n, optics_ui_node_style_info *out);
 
 #ifdef __cplusplus

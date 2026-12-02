@@ -55,6 +55,9 @@ typedef enum optics_window_role : uint32_t {
     OPTICS_WINDOW_ROLE_ROW,
     OPTICS_WINDOW_ROLE_MENUITEM,
     OPTICS_WINDOW_ROLE_LINK,
+    OPTICS_WINDOW_ROLE_COLUMN_HEADER, /* sortable column of a TABLE   */
+    OPTICS_WINDOW_ROLE_TREE,          /* hierarchical container            */
+    OPTICS_WINDOW_ROLE_TREEITEM,      /* a row of a TREE (not a TABLE ROW) */
 } optics_window_role;
 
 /* State bits for optics_window_semantics.flags. */
@@ -72,6 +75,9 @@ typedef struct optics_window_semantics {
     const char *name;  /* accessible name; valid for the duration of the visit */
     const char *value; /* slider readout, field contents, ...                  */
     uint32_t flags;
+    /* Secondary text (AT-SPI Accessible.Description, UIA HelpText, AXHelp).
+     * Appended so the existing field offsets stay put (api.md policy). */
+    const char *description;
 } optics_window_semantics;
 
 /* Visitor for one semantic node, in pre-order, with its solved bounds

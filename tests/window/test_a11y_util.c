@@ -36,7 +36,9 @@ int main(void) {
 
     /* --- Action names --- */
     OT_EXPECT_STR_EQ(optics_window_a11y__action_name(OPTICS_WINDOW_ROLE_BUTTON), "click");
-    OT_EXPECT_STR_EQ(optics_window_a11y__action_name(OPTICS_WINDOW_ROLE_MENU), "click");
+    /* A menu is a container reached through its items; it has no verb of its own. */
+    OT_EXPECT(!optics_window_a11y__supports_action(OPTICS_WINDOW_ROLE_MENU));
+    OT_EXPECT(optics_window_a11y__action_name(OPTICS_WINDOW_ROLE_MENU) == nullptr);
     OT_EXPECT_STR_EQ(optics_window_a11y__action_name(OPTICS_WINDOW_ROLE_CHECKBOX), "click");
     OT_EXPECT_STR_EQ(optics_window_a11y__action_name(OPTICS_WINDOW_ROLE_RADIO), "click");
     OT_EXPECT_STR_EQ(optics_window_a11y__action_name(OPTICS_WINDOW_ROLE_DISCLOSURE), "click");
@@ -63,13 +65,54 @@ int main(void) {
     /* --- New roles (ADR-0035 extension) land in the interface map --- */
     OT_EXPECT(optics_window_a11y__supports_action(OPTICS_WINDOW_ROLE_MENUITEM));
     OT_EXPECT(optics_window_a11y__supports_action(OPTICS_WINDOW_ROLE_LINK));
+    OT_EXPECT(optics_window_a11y__supports_action(OPTICS_WINDOW_ROLE_TREEITEM));
+    /* a sortable column header sorts when activated */
+    OT_EXPECT(optics_window_a11y__supports_action(OPTICS_WINDOW_ROLE_COLUMN_HEADER));
     OT_EXPECT(!optics_window_a11y__supports_action(OPTICS_WINDOW_ROLE_PROGRESS));
     OT_EXPECT(!optics_window_a11y__supports_action(OPTICS_WINDOW_ROLE_TABLE));
     OT_EXPECT(!optics_window_a11y__supports_action(OPTICS_WINDOW_ROLE_ROW));
+    OT_EXPECT(!optics_window_a11y__supports_action(OPTICS_WINDOW_ROLE_TREE));
     OT_EXPECT(optics_window_a11y__supports_value(OPTICS_WINDOW_ROLE_PROGRESS));
     OT_EXPECT(!optics_window_a11y__supports_value(OPTICS_WINDOW_ROLE_ROW));
     OT_EXPECT_STR_EQ(optics_window_a11y__action_name(OPTICS_WINDOW_ROLE_MENUITEM), "click");
     OT_EXPECT_STR_EQ(optics_window_a11y__action_name(OPTICS_WINDOW_ROLE_LINK), "click");
+
+    /* --- Affordances: one vocabulary every transport derives from --- */
+    OT_EXPECT((optics_window_a11y__affordances(OPTICS_WINDOW_ROLE_BUTTON) &
+               OPTICS_WINDOW_A11Y__INVOKE) != 0);
+    OT_EXPECT((optics_window_a11y__affordances(OPTICS_WINDOW_ROLE_TREEITEM) &
+               (OPTICS_WINDOW_A11Y__EXPAND_COLLAPSE | OPTICS_WINDOW_A11Y__SELECT_ITEM)) ==
+              (OPTICS_WINDOW_A11Y__EXPAND_COLLAPSE | OPTICS_WINDOW_A11Y__SELECT_ITEM));
+    OT_EXPECT(optics_window_a11y__affordances(OPTICS_WINDOW_ROLE_LABEL) == 0);
+    /* supports_* are exactly the affordance bits, not a second list. */
+    for (uint32_t r = OPTICS_WINDOW_ROLE_NONE; r <= OPTICS_WINDOW_ROLE_TREEITEM; r++) {
+        const optics_window_role role = (optics_window_role)r;
+        const uint32_t a = optics_window_a11y__affordances(role);
+        OT_EXPECT(optics_window_a11y__supports_action(role) ==
+                  ((a & (OPTICS_WINDOW_A11Y__INVOKE | OPTICS_WINDOW_A11Y__TOGGLE |
+                         OPTICS_WINDOW_A11Y__EXPAND_COLLAPSE)) != 0));
+        OT_EXPECT(optics_window_a11y__supports_text(role) == ((a & OPTICS_WINDOW_A11Y__TEXT) != 0));
+        OT_EXPECT(optics_window_a11y__supports_value(role) ==
+                  ((a & OPTICS_WINDOW_A11Y__VALUE) != 0));
+    }
+
+    /* --- Platform maps: exact wire values, pinned like the AT-SPI ones --- */
+    OT_EXPECT(optics_window_a11y__uia_control_type(OPTICS_WINDOW_ROLE_BUTTON) == 50000);
+    OT_EXPECT(optics_window_a11y__uia_control_type(OPTICS_WINDOW_ROLE_CHECKBOX) == 50002);
+    OT_EXPECT(optics_window_a11y__uia_control_type(OPTICS_WINDOW_ROLE_TEXTFIELD) == 50004);
+    OT_EXPECT(optics_window_a11y__uia_control_type(OPTICS_WINDOW_ROLE_PROGRESS) == 50012);
+    OT_EXPECT(optics_window_a11y__uia_control_type(OPTICS_WINDOW_ROLE_TREE) == 50023);
+    OT_EXPECT(optics_window_a11y__uia_control_type(OPTICS_WINDOW_ROLE_TREEITEM) == 50024);
+    OT_EXPECT(optics_window_a11y__uia_control_type(OPTICS_WINDOW_ROLE_TABLE) == 50028);
+    OT_EXPECT(optics_window_a11y__uia_control_type(OPTICS_WINDOW_ROLE_COLUMN_HEADER) == 50035);
+    OT_EXPECT_STR_EQ(optics_window_a11y__cocoa_role(OPTICS_WINDOW_ROLE_BUTTON), "AXButton");
+    OT_EXPECT_STR_EQ(optics_window_a11y__cocoa_role(OPTICS_WINDOW_ROLE_TEXTFIELD), "AXTextField");
+    OT_EXPECT_STR_EQ(optics_window_a11y__cocoa_role(OPTICS_WINDOW_ROLE_TREE), "AXOutline");
+    /* every role maps to something a platform can name */
+    for (uint32_t r = OPTICS_WINDOW_ROLE_NONE; r <= OPTICS_WINDOW_ROLE_TREEITEM; r++) {
+        OT_EXPECT(optics_window_a11y__cocoa_role((optics_window_role)r)[0] != '\0');
+        OT_EXPECT(optics_window_a11y__uia_control_type((optics_window_role)r) != 0);
+    }
 
     /* --- Role mapping: exact AT-SPI wire values (atspi-constants.h).
      * Regression cover for the audit finding that these numbers drifted
@@ -92,11 +135,20 @@ int main(void) {
     OT_EXPECT(optics_window_a11y__map_role(OPTICS_WINDOW_ROLE_ROW) == 90);      /* TABLE_ROW     */
     OT_EXPECT(optics_window_a11y__map_role(OPTICS_WINDOW_ROLE_MENUITEM) == 35); /* MENU_ITEM     */
     OT_EXPECT(optics_window_a11y__map_role(OPTICS_WINDOW_ROLE_LINK) == 88);     /* LINK          */
+    OT_EXPECT(optics_window_a11y__map_role(OPTICS_WINDOW_ROLE_COLUMN_HEADER) ==
+              10);                                                              /* COLUMN_HEADER */
+    OT_EXPECT(optics_window_a11y__map_role(OPTICS_WINDOW_ROLE_TREE) == 65);     /* TREE          */
+    OT_EXPECT(optics_window_a11y__map_role(OPTICS_WINDOW_ROLE_TREEITEM) == 91); /* TREE_ITEM     */
     OT_EXPECT(optics_window_a11y__map_role(OPTICS_WINDOW_ROLE_NONE) == 67);     /* UNKNOWN       */
     OT_EXPECT_STR_EQ(optics_window_a11y__role_name(OPTICS_WINDOW_ATSPI_ROLE_PROGRESS_BAR),
                      "progress bar");
     OT_EXPECT_STR_EQ(optics_window_a11y__role_name(OPTICS_WINDOW_ATSPI_ROLE_TABLE_ROW),
                      "table row");
+    OT_EXPECT_STR_EQ(optics_window_a11y__role_name(OPTICS_WINDOW_ATSPI_ROLE_COLUMN_HEADER),
+                     "column header");
+    OT_EXPECT_STR_EQ(optics_window_a11y__role_name(OPTICS_WINDOW_ATSPI_ROLE_TREE), "tree");
+    OT_EXPECT_STR_EQ(optics_window_a11y__role_name(OPTICS_WINDOW_ATSPI_ROLE_TREE_ITEM),
+                     "tree item");
 
     /* --- State bits: exact AtspiStateType positions --- */
     uint32_t lo = 0, hi = 0;
@@ -133,6 +185,22 @@ int main(void) {
     /* a different parent restarts the index */
     optics_window_a11y__node_fill(&cur[2], &sem, 102, 100, cur, 2);
     OT_EXPECT(cur[2].index == 0);
+
+    /* The description is deep-copied too, and truncation stays on a code-point
+     * boundary like name/value (AT-SPI reads it as Accessible.Description). */
+    optics_window_semantics desc_sem = {.role = OPTICS_WINDOW_ROLE_COLUMN_HEADER,
+                                        .name = "ID",
+                                        .description = "sorted descending",
+                                        .flags = 0};
+    optics_window_a11y__node_fill(&cur[3], &desc_sem, 103, 0, cur, 3);
+    OT_EXPECT_STR_EQ(cur[3].description, "sorted descending");
+    OT_EXPECT(cur[3].description != desc_sem.description);
+    OT_EXPECT(cur[3].name[0] == 'I');
+    /* an absent description is empty, never a stale copy */
+    optics_window_semantics no_desc = {
+        .role = OPTICS_WINDOW_ROLE_LABEL, .name = "plain", .flags = 0};
+    optics_window_a11y__node_fill(&cur[4], &no_desc, 104, 0, cur, 4);
+    OT_EXPECT(cur[4].description[0] == '\0');
 
     /* --- diff: additions, removals, property and state changes --- */
     optics_window_a11y__event evs[32];

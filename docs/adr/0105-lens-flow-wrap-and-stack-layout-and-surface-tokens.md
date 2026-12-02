@@ -70,6 +70,15 @@ Theme normalization (`lensi_theme_normalize`) fills zeroed tokens from existing 
    - **Measure Pass**: Calculates intrinsic widths and heights of all flow children.
    - **Arrange Pass**: Traverses children sequentially, accumulating line width. When `current_x + child.w > available_w` (and the current line is non-empty), a line break occurs: `current_y += line_height + row_gap`, `current_x = pad`.
    - Dynamic height expansion: Container resolves to the total height of all wrapped lines.
+   - **Width-dependent height (amended):** a wrap row is the one box whose height depends on its
+     width, and a bottom-up measure pass has no width to break at. `wrap_line_at` in `flex.c` is the
+     single line-breaking authority; measure and arrange both read it, so the two passes cannot drift.
+     The break width is `fixed_w`, else `max_w`, else the width the row was last arranged at, and
+     `solve.c` re-runs measure+arrange until no wrap row needs more height than it was given (bounded
+     by `OPTICS_UI_LAYOUT_PASSES`). The wrapped height therefore settles *inside* the frame that
+     changed the width, instead of the row growing in arrange after its parent already placed the
+     siblings behind it — which used to overlap them, and each sibling's own auto height with them,
+     for one frame.
 
 ### 3. Stack Layout Subsystem (`lens_stack_begin` / `lens_stack_end`)
 

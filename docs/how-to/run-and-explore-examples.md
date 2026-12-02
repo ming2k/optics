@@ -27,7 +27,7 @@ Binaries are placed under `./build/examples/getting_started/` and `./build/examp
 
 ### `widget_gallery` — Multi-Page Desktop UI Showcase
 
-Demonstrates `optics_ui`, `optics_app`, `optics_window`, and `optics_text` in a cohesive desktop shell with a resizable sidebar (`optics_ui_split_handle_v`), dark/light theme polarity toggle, text-scale selector, and reduced-motion toggle:
+Demonstrates `optics_ui`, `optics_app`, `optics_window`, and `optics_text` in a cohesive desktop shell with a resizable sidebar (`optics_ui_split_handle`), dark/light theme polarity toggle, text-scale selector, and reduced-motion toggle:
 
 1. **Typography** — optical type scale, Sans/Serif/Mono switching, CJK + Latin + BiDi shaping.
 2. **Controls** — button variants, checkboxes, segmented controls, sliders, IME-aware text editing.
@@ -38,6 +38,8 @@ Demonstrates `optics_ui`, `optics_app`, `optics_window`, and `optics_text` in a 
 ```bash
 ./build/examples/showcase/widget_gallery
 ```
+
+Press **`Ctrl+Shift+I`** (or **`Cmd+Option+I`** on macOS) at any time in debug builds to toggle the built-in runtime DevTools (Elements, Rendering with zero-damage overlays, Frame, and Input & A11y panels, plus element picking). See [Inspect and Debug a UI](inspect-ui.md) for usage, compile-time gating, and host integration details.
 
 ---
 

@@ -437,7 +437,7 @@ static int pick_uri(const optics_window_file_dialog_opts *opts, pick_mode mode,
  * never widens into a multi-select because the caller happened to leave
  * multiple_selection set — the option belongs to optics_window_pick_files. */
 static optics_window_file_dialog_opts
-irisi_single_opts(const optics_window_file_dialog_opts *opts) {
+single_selection_opts(const optics_window_file_dialog_opts *opts) {
     optics_window_file_dialog_opts o = opts ? *opts : (optics_window_file_dialog_opts){};
     o.multiple_selection = false;
     return o;
@@ -446,21 +446,21 @@ irisi_single_opts(const optics_window_file_dialog_opts *opts) {
 OPTICS_WINDOW_API int optics_window_pick_file(const optics_window_file_dialog_opts *opts) {
     if (!opts)
         return OPTICS_WINDOW_PICK_UNAVAILABLE;
-    optics_window_file_dialog_opts o = irisi_single_opts(opts);
+    optics_window_file_dialog_opts o = single_selection_opts(opts);
     return pick_uri(&o, PICK_OPEN, nullptr, opts->out_path, opts->out_cap, nullptr, nullptr);
 }
 
 OPTICS_WINDOW_API int optics_window_pick_folder(const optics_window_file_dialog_opts *opts) {
     if (!opts)
         return OPTICS_WINDOW_PICK_UNAVAILABLE;
-    optics_window_file_dialog_opts o = irisi_single_opts(opts);
+    optics_window_file_dialog_opts o = single_selection_opts(opts);
     return pick_uri(&o, PICK_FOLDER, nullptr, opts->out_path, opts->out_cap, nullptr, nullptr);
 }
 
 OPTICS_WINDOW_API int optics_window_pick_save_path(const optics_window_file_dialog_opts *opts) {
     if (!opts)
         return OPTICS_WINDOW_PICK_UNAVAILABLE;
-    optics_window_file_dialog_opts o = irisi_single_opts(opts);
+    optics_window_file_dialog_opts o = single_selection_opts(opts);
     return pick_uri(&o, PICK_SAVE, opts->default_name, opts->out_path, opts->out_cap, nullptr,
                     nullptr);
 }

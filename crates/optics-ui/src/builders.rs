@@ -314,6 +314,7 @@ impl<'a, 'frame> ButtonBuilder<'a, 'frame> {
             variant: self.variant.raw(),
             active: self.active,
             mouse_button: 0,
+            skip_tab: false,
         };
         Response::from_raw(unsafe { sys::optics_ui_button(self.frame.as_raw(), &opts) })
     }

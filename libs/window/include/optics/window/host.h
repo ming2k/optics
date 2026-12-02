@@ -183,9 +183,12 @@ struct optics_window_ui_host {
     void (*snapshot_release)(optics_window_ui_snapshot *snapshot);
 
     /* Accessibility: enumerate the semantic tree of the activated snapshot,
-     * and activate a node on behalf of an assistive client. */
+     * then act on one node on behalf of an assistive client. Focus and activation
+     * are separate verbs on purpose: a screen reader moves focus constantly, and
+     * moving it must never press the control it lands on. */
     void (*a11y_walk)(void *user, optics_window_a11y_visit_fn visit, void *visit_user);
     void (*a11y_activate)(void *user, optics_window_node_id id);
+    void (*a11y_focus)(void *user, optics_window_node_id id); /* optional */
 };
 
 #ifdef __cplusplus

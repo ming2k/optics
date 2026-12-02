@@ -74,6 +74,10 @@ OPTICS_UI_API optics_ui_combobox_result optics_ui_combobox(optics_ui *ui,
                        .border_width = ui->theme.border_width,
                        .corner_radii = optics_gfx_corner_radii_uniform(ui->theme.corner_radius)},
         });
+    /* The trigger is a disclosure: it expands and collapses the list below it,
+     * and says which way it currently is (ADR-0035). */
+    optics_ui__node_retag(ui, optics_ui__open_container(ui), OPTICS_UI_ROLE_DISCLOSURE, shown,
+                          open ? OPTICS_UI_A11Y_EXPANDED : 0u);
     optics_ui_label(ui, &(optics_ui_label_opts){.box = {.flex = 1.0f}, .text = shown});
     optics_ui_icon(ui, &(optics_ui_icon_opts){
                            .id = open ? OPTICS_UI_ICON_CHEVRON_UP : OPTICS_UI_ICON_CHEVRON_DOWN,
@@ -163,6 +167,8 @@ OPTICS_UI_API optics_ui_combobox_result optics_ui_combobox(optics_ui *ui,
                                .padding = optics_ui_insets_all(4.0f),
                                .gap = 2.0f},
                 })) {
+            optics_ui__node_semantics(ui, optics_ui__open_container(ui), OPTICS_UI_ROLE_MENU,
+                                      popup_id, nullptr, 0);
             int32_t picked = -1;
             for (uint32_t i = 0; i < opts->item_count; i++) {
                 const optics_ui_combobox_item *it = &opts->items[i];
@@ -176,6 +182,8 @@ OPTICS_UI_API optics_ui_combobox_result optics_ui_combobox(optics_ui *ui,
                                     .height = item_h,
                                     .disabled = it->disabled},
                             .label = it->label ? it->label : item_id,
+                            /* Arrow keys walk the list; Tab does not enter it. */
+                            .skip_tab = true,
                             .layout = {.gap = 6.0f,
                                        .padding = optics_ui_insets_xy(8.0f, 4.0f),
                                        .bg = (hot && !it->disabled) ? ui->theme.color_hover
@@ -184,6 +192,9 @@ OPTICS_UI_API optics_ui_combobox_result optics_ui_combobox(optics_ui *ui,
                                            optics_gfx_corner_radii_uniform(ui->theme.corner_radius),
                                        .cross = OPTICS_UI_CENTER},
                         });
+                /* A combobox row is both a menu item and the current choice. */
+                optics_ui__node_retag(ui, optics_ui__open_container(ui), OPTICS_UI_ROLE_MENUITEM,
+                                      it->label, sel == (int32_t)i ? OPTICS_UI_A11Y_SELECTED : 0u);
                 if (r.hovered && st && !it->disabled)
                     st->highlight = (int32_t)i;
                 if (it->icon != OPTICS_UI_ICON_NONE)

@@ -55,6 +55,12 @@ int32_t optics_ui_popup_menu(optics_ui *ui, const optics_ui_menu_opts *opts) {
     if (!optics_ui_place_begin(ui, &place_opts))
         return -1;
 
+    /* A popup menu is a MENU owning MENUITEMs (ADR-0035): the roles exist for
+     * exactly this widget, and until now nothing produced them, so a screen
+     * reader saw a loose stack of anonymous buttons. */
+    optics_ui__node_semantics(ui, optics_ui__open_container(ui), OPTICS_UI_ROLE_MENU, menu_id,
+                              nullptr, 0);
+
     optics_ui_id state_id = optics_ui_current_id(ui, "menu_kb_state");
     optics_ui_node *state_node = optics_ui__store_touch(ui, state_id);
     popup_menu_state *state =
@@ -139,6 +145,9 @@ int32_t optics_ui_popup_menu(optics_ui *ui, const optics_ui_menu_opts *opts) {
                         .disabled = it->disabled,
                     },
                 .label = it->label ? it->label : item_id,
+                /* Menu items are reached with the arrow keys, never with Tab:
+                 * WAI-ARIA keeps the whole menu out of the tab sequence. */
+                .skip_tab = true,
                 .layout =
                     {
                         .gap = 6.0f,
@@ -148,6 +157,8 @@ int32_t optics_ui_popup_menu(optics_ui *ui, const optics_ui_menu_opts *opts) {
                         .cross = OPTICS_UI_CENTER,
                     },
             });
+        optics_ui__node_retag(ui, optics_ui__open_container(ui), OPTICS_UI_ROLE_MENUITEM, it->label,
+                              0);
 
         if (r.hovered && state && !it->disabled) {
             state->focused_index = (int32_t)i;

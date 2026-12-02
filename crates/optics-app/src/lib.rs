@@ -130,6 +130,18 @@ impl std::fmt::Display for RunError {
 
 impl std::error::Error for RunError {}
 
+/// Runtime DevTools activation policy (ADR-0195).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DevtoolsMode {
+    /// Disabled (default).
+    #[default]
+    Off,
+    /// Enabled when `OPTICS_DEVTOOLS=1` or `OPTICS_DEVTOOLS=open`.
+    Env,
+    /// Platform shortcut (`Ctrl+Shift+I` on Linux/Windows, `Cmd+Option+I` on macOS) active immediately.
+    On,
+}
+
 /// Application configuration handed to [`Application::run`].
 pub struct Config {
     title: CString,
@@ -138,7 +150,7 @@ pub struct Config {
     height: i32,
     dark: bool,
     log_raw: bool,
-    inspector: bool,
+    devtools: DevtoolsMode,
 }
 
 impl Config {
@@ -153,7 +165,7 @@ impl Config {
             height: 640,
             dark: false,
             log_raw: false,
-            inspector: false,
+            devtools: DevtoolsMode::Off,
         })
     }
 
@@ -183,10 +195,10 @@ impl Config {
         self
     }
 
-    /// Enable the runtime developer inspector (ADR-0189). F12 toggles a
-    /// diagnostics panel docked to the window's right edge.
-    pub fn inspector(mut self) -> Self {
-        self.inspector = true;
+    /// Configure runtime in-process DevTools (ADR-0195). Off by default;
+    /// release builds compile DevTools out completely.
+    pub fn devtools(mut self, mode: DevtoolsMode) -> Self {
+        self.devtools = mode;
         self
     }
 }
@@ -488,7 +500,11 @@ impl Application {
             record: record_fn,
             prepare: None,
             user: user_ptr,
-            inspector: config.inspector,
+            devtools: match config.devtools {
+                DevtoolsMode::Off => sys::optics_app_devtools_mode::OPTICS_APP_DEVTOOLS_OFF,
+                DevtoolsMode::Env => sys::optics_app_devtools_mode::OPTICS_APP_DEVTOOLS_ENV,
+                DevtoolsMode::On => sys::optics_app_devtools_mode::OPTICS_APP_DEVTOOLS_ON,
+            },
             announce: None,
         };
 
@@ -497,6 +513,12 @@ impl Application {
             return Err(RunError::Platform(rc));
         }
         Ok(())
+    }
+
+    /// Toggle runtime DevTools on the active application (ADR-0195).
+    /// No-op when DevTools are compiled out or disabled for the run.
+    pub fn toggle_devtools() {
+        unsafe { sys::optics_app_toggle_devtools() };
     }
 }
 
@@ -569,6 +591,7 @@ mod tests {
         assert_eq!((cfg.width, cfg.height), (960, 640));
         assert!(!cfg.dark);
         assert!(!cfg.log_raw);
+        assert_eq!(cfg.devtools, DevtoolsMode::Off);
     }
 
     #[test]
@@ -579,11 +602,13 @@ mod tests {
             .unwrap()
             .size(720, 480)
             .force_dark()
-            .log_raw();
+            .log_raw()
+            .devtools(DevtoolsMode::Env);
         assert_eq!((cfg.width, cfg.height), (720, 480));
         assert_eq!(cfg.app_id.to_str().unwrap(), "io.example.Demo");
         assert!(cfg.dark);
         assert!(cfg.log_raw);
+        assert_eq!(cfg.devtools, DevtoolsMode::Env);
     }
 
     #[test]

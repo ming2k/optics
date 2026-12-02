@@ -17,17 +17,17 @@
 /* ------------------------------------------------------------------ */
 
 #if defined(OPTICS_WINDOW_BACKEND_WAYLAND)
-#define IRISI_BACKEND_NAME "wayland"
+#define OPTICS_WINDOW_BACKEND_NAME "wayland"
 #elif defined(OPTICS_WINDOW_BACKEND_WIN32)
-#define IRISI_BACKEND_NAME "win32"
+#define OPTICS_WINDOW_BACKEND_NAME "win32"
 #elif defined(OPTICS_WINDOW_BACKEND_COCOA)
-#define IRISI_BACKEND_NAME "cocoa"
+#define OPTICS_WINDOW_BACKEND_NAME "cocoa"
 #else
-#define IRISI_BACKEND_NAME "none"
+#define OPTICS_WINDOW_BACKEND_NAME "none"
 #endif
 
 const char *optics_window_backend_name(void) {
-    return IRISI_BACKEND_NAME;
+    return OPTICS_WINDOW_BACKEND_NAME;
 }
 
 /* ------------------------------------------------------------------ */
@@ -40,7 +40,7 @@ const char *optics_window_backend_name(void) {
  * factor today; Wayland quantizes to the nearest integer buffer scale
  * and Cocoa reports integer backingScaleFactor (ADR-0067). */
 
-static const int irisi_caps_wayland[] = {
+static const int capability_caps_wayland[] = {
     1, /* OPTICS_WINDOW_CAP_WINDOW_CONTROL  */
     1, /* OPTICS_WINDOW_CAP_THEME_WATCH     */
     /* OPTICS_WINDOW_CAP_A11Y is answered by the bridge itself, below:
@@ -61,10 +61,10 @@ static const int irisi_caps_wayland[] = {
 };
 
 #if defined(OPTICS_WINDOW_BACKEND_WIN32)
-static const int irisi_caps_win32[] = {
+static const int capability_caps_win32[] = {
     1, /* WINDOW_CONTROL  */
     1, /* THEME_WATCH     */
-    0, /* A11Y — stub (ADR-0056 D5) */
+    0, /* A11Y — answered by the linked bridge, not this table (ADR-0191) */
     1, /* FILE_DIALOG     */
     1, /* CLIPBOARD       */
     0, /* PRIMARY_SELECTION — platform has none */
@@ -78,10 +78,10 @@ static const int irisi_caps_win32[] = {
 #endif
 
 #if defined(OPTICS_WINDOW_BACKEND_COCOA)
-static const int irisi_caps_cocoa[] = {
+static const int capability_caps_cocoa[] = {
     1, /* WINDOW_CONTROL  */
     1, /* THEME_WATCH     */
-    0, /* A11Y — stub (ADR-0056 D5) */
+    0, /* A11Y — answered by the linked bridge, not this table (ADR-0191) */
     1, /* FILE_DIALOG     */
     1, /* CLIPBOARD       */
     0, /* PRIMARY_SELECTION */
@@ -94,21 +94,24 @@ static const int irisi_caps_cocoa[] = {
 };
 #endif
 
-#define IRISI_CAP_COUNT ((int)(sizeof(irisi_caps_wayland) / sizeof(irisi_caps_wayland[0])))
+#define OPTICS_WINDOW_CAP_COUNT                                                                    \
+    ((int)(sizeof(capability_caps_wayland) / sizeof(capability_caps_wayland[0])))
 
 /* Compile-time guard: every table must answer every capability. A new
  * enum value that is not wired into all three tables fails the build
  * here rather than reading out of bounds at runtime. (The no-backend
  * fallback answers 0 inline in optics_window_supports below.) */
 #if defined(OPTICS_WINDOW_BACKEND_WIN32)
-_Static_assert(sizeof(irisi_caps_win32) == sizeof(irisi_caps_wayland), "capability table drift");
+_Static_assert(sizeof(capability_caps_win32) == sizeof(capability_caps_wayland),
+               "capability table drift");
 #endif
 #if defined(OPTICS_WINDOW_BACKEND_COCOA)
-_Static_assert(sizeof(irisi_caps_cocoa) == sizeof(irisi_caps_wayland), "capability table drift");
+_Static_assert(sizeof(capability_caps_cocoa) == sizeof(capability_caps_wayland),
+               "capability table drift");
 #endif
 
 int optics_window_supports(optics_window_capability cap) {
-    if ((int)cap < 0 || (int)cap >= IRISI_CAP_COUNT)
+    if ((int)cap < 0 || (int)cap >= OPTICS_WINDOW_CAP_COUNT)
         return 0; /* forward-compat: unknown newer values */
     /* A11Y is answered by the linked bridge, not by a table literal: a Wayland
      * build without libsystemd compiles a11y_stub.c and must answer 0
@@ -116,11 +119,11 @@ int optics_window_supports(optics_window_capability cap) {
     if (cap == OPTICS_WINDOW_CAP_A11Y)
         return optics_window_a11y_bridge_present ? 1 : 0;
 #if defined(OPTICS_WINDOW_BACKEND_WAYLAND)
-    return irisi_caps_wayland[(int)cap];
+    return capability_caps_wayland[(int)cap];
 #elif defined(OPTICS_WINDOW_BACKEND_WIN32)
-    return irisi_caps_win32[(int)cap];
+    return capability_caps_win32[(int)cap];
 #elif defined(OPTICS_WINDOW_BACKEND_COCOA)
-    return irisi_caps_cocoa[(int)cap];
+    return capability_caps_cocoa[(int)cap];
 #else
     return 0; /* no backend compiled in: every capability unsupported */
 #endif

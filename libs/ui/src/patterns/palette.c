@@ -166,6 +166,11 @@ OPTICS_UI_API optics_ui_palette_result optics_ui_palette(optics_ui *ui,
                                    ui->theme.corner_radius > 0.0f ? ui->theme.corner_radius : 8.0f),
                                .shadow = ui->theme.shadow_overlay},
                 })) {
+        /* A modal search surface is a dialog (ADR-0035): focus is trapped in it
+         * (modal_tab_lo/hi above) and assistive technology should announce it as
+         * one, not as an anonymous panel. */
+        optics_ui__node_semantics(ui, optics_ui__open_container(ui), OPTICS_UI_ROLE_DIALOG,
+                                  opts->label ? opts->label : "Command palette", nullptr, 0);
         const float query_h = optics_ui__control_height(ui, 34.0f);
         const float row_h = optics_ui__control_height(ui, PALETTE_ROW_H);
         optics_ui_textedit(ui,
@@ -222,6 +227,8 @@ OPTICS_UI_API optics_ui_palette_result optics_ui_palette(optics_ui *ui,
                                     .height = row_h,
                                     .disabled = cmd->disabled},
                             .label = cmd->label ? cmd->label : row_id,
+                            /* The list is arrow-key driven; Tab stays on the query. */
+                            .skip_tab = true,
                             .layout = {.gap = 8.0f,
                                        .padding = optics_ui_insets_xy(10.0f, 4.0f),
                                        .bg = (hot && !cmd->disabled) ? ui->theme.color_hover

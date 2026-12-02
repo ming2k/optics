@@ -24,8 +24,8 @@ program; it is updated in the same commit as the code it describes.
 |---|---|---|
 | Navigation | `optics_ui_nav_begin/end/push/replace/back/forward` with focus save/restore, bounded history, edge-triggered change (ADR-0188) | `tests/ui/test_nav.c` |
 | Paragraph layout (stages 1–3) | `uax14.c` + `optics_text_paragraph_layout` + line-aware caret queries; label and textedit are consumers (ASCII wrapper and textedit line helpers deleted); soft-wrapped editing, ellipsis truncation, justification with per-gap runs and `optics_ui_text_line.height/baseline` come from the engine (ADR-0186) | `tests/text/unit/test_uax14.c`, `test_text_paragraph.c`; `tests/ui/test_textedit.c`, `test_text_containment`, `test_zero_alloc` |
-| Introspection | `optics_ui_get_stats` (mid-build damage count is the last end's), `optics_ui_node_at`, `_child_count`, `_band`, `_paint_rect`, `_semantics`, `_style` (opt-in probe) (ADR-0189) | `tests/ui/test_inspector.c` |
-| DevInspector | `<optics/ui/inspector.h>`, `optics_ui_inspector`, five panels, F12 + element picker; `optics_app_opts.inspector` binds it and feeds measured `cpu_frame_ms` (ADR-0189) | `tests/ui/test_inspector.c`, `tests/app/test_host_binding.c`; static panels join `tests/ui/test_zero_alloc.c` |
+| Introspection | `optics_ui_get_stats` (mid-build damage count is the last end's; includes `focused_id`, `active_id`, text atlas stats), `optics_ui_node_at`, `_child_count`, `_band`, `_paint_rect`, `_semantics`, `_style` (opt-in probe) (ADR-0189/0195) | `tests/ui/test_devtools.c` |
+| DevTools | `<optics/ui/devtools.h>`, `optics_ui_devtools`, `optics_ui_devtools_paint_overlay`, four panels (Elements, Rendering, Frame, Input & A11y), zero-damage visual overlays, Meson `-Ddevtools` compile-time gate, `optics_app_opts.devtools` (`OFF`/`ENV`/`ON`) + `Ctrl+Shift+I` / `Cmd+Option+I` (ADR-0195) | `tests/ui/test_devtools.c`, `tests/app/test_host_binding.c`; static Elements panel joins `tests/ui/test_zero_alloc.c` |
 | Layer bounds | `save_layer` bounds are authoritative in both backends; CPU layer storage pooled, area-bounded blend (ADR-0190) | `tests/gfx/unit/test_canvas_layer_bounds.c`, `test_display_list.c` |
 | Announcement channel | `optics_ui_announce` / `take`, app sink, nav route titles (ADR-0191) | `tests/ui/test_announce.c`, `test_nav.c` |
 | Present timing (stage 1) | `surface_info.present_mode`; pacer names its clock; one monotonic clock `optics_window_now_ns` for every backend and the app shell (ADR-0187) | `tests/gfx/integration/test_offscreen.c`, `tests/window/test_display_pacer.c`, `tests/window/test_clock.c` |
@@ -48,11 +48,26 @@ its gate):**
   present-id/wait/timing symbol exists in the headers.
 - **Native transient surfaces** (ADR-0190 §4): no `wl_subsurface`, no layered
   window, no child `NSWindow`. Every overlay stays an in-surface layer.
-- **UIA / NSAccessibility** (ADR-0191 §4): both backends still link
-  `a11y_stub.c`. The live-region **channel** is landed and tested; its
-  **platform transport** (AT-SPI `Announcement`, UIA notification, Cocoa
-  announcement) is gated on verifying the signal shape against a real
-  a11y bus.
+- **UIA / NSAccessibility** (ADR-0191 §4): both transports are **implemented**
+  — `src/a11y_win32.c` (UIA fragment root answered from `WM_GETOBJECT`, with
+  Invoke/Toggle/ExpandCollapse/SelectionItem/Value patterns and
+  `SetFocus` → `host.a11y_focus`) and `src/a11y_cocoa.m` (an
+  `NSAccessibilityElement` graph rebuilt from the walk, `AXPress` →
+  `host.a11y_activate`). **Neither is behaviourally validated yet**, which is
+  the remaining gate, and both are marked so in their file headers:
+  - Windows: compile-checked for x86_64-windows-gnu by
+    `tools/ci/zig-win32-check.sh` (the same bar `app_win32.c` meets). Needs
+    Narrator/NVDA on hardware.
+  - macOS: compiled by the `macos` CI lane only. Needs VoiceOver.
+  Both consume the same platform-neutral mapping (`a11y_util.c`: affordances,
+  UIA control types, AX roles), which *is* unit-tested on every platform, so the
+  transports contain no role logic that could drift from AT-SPI.
+- **Live-region platform transport** (ADR-0191 §4, still open): the **channel**
+  is landed and tested; AT-SPI `Announcement`, UIA `NotificationEvent` and Cocoa
+  `NSAccessibilityAnnouncementRequested` are gated on verifying the signal shape
+  against a real a11y bus. The ui role vocabulary is complete — every
+  `optics_ui_role` and every `OPTICS_UI_A11Y_*` state bit has a producer and an
+  AT-SPI number — so those transports map it 1:1 with no vocabulary work left.
 
 ---
 

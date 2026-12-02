@@ -17,7 +17,7 @@
 
 #include "optics_test.h"
 #include <optics/ui.h>
-#include <optics/ui/inspector.h>
+#include <optics/ui/devtools.h>
 #include <optics/ui/patterns.h>
 
 #include <stdatomic.h>
@@ -71,16 +71,16 @@ typedef struct state {
     optics_gfx_display_list *canvas; /* host-recorded viewport content (ADR-0181) */
 } state;
 
-/* ADR-0189: the inspector is part of the measured scene. Its widgets must be
- * as allocation-free in steady state as the application's. */
+/* ADR-0195: DevTools (static Elements panel) is part of the measured scene.
+ * Its widgets must be as allocation-free in steady state as the application's. */
 static char g_note[256] =
     "A note long enough that a narrow field must wrap it across several visual "
     "lines, which exercises the paragraph cache on every measured frame.";
 
-static bool g_inspector_open = true;
-static bool g_inspector_picking;
-static optics_ui_id g_inspector_selected;
-static optics_ui_inspector_panel g_inspector_panel = OPTICS_UI_INSPECTOR_TREE;
+static optics_ui_devtools_state g_devtools = {
+    .open = true,
+    .panel = OPTICS_UI_DEVTOOLS_ELEMENTS,
+};
 
 static void build(optics_ui *ui, state *st) {
     optics_ui_column_begin(ui, &(optics_ui_layout_opts){.box = {.id = "root"},
@@ -170,12 +170,9 @@ static void build(optics_ui *ui, state *st) {
     }
     optics_ui_column_end(ui);
 
-    (void)optics_ui_inspector(ui, &(optics_ui_inspector_opts){
-                                      .open = &g_inspector_open,
-                                      .picking = &g_inspector_picking,
-                                      .selected = &g_inspector_selected,
-                                      .panel = &g_inspector_panel,
-                                  });
+    (void)optics_ui_devtools(ui, &(optics_ui_devtools_opts){
+                                     .state = &g_devtools,
+                                 });
 }
 
 static optics_ui_input input_for(int frame, const state *st) {

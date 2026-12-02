@@ -760,6 +760,13 @@ static optics_gfx_result compile_visuals(optics_ui *ui, optics_gfx_display_list 
         }
     }
 
+#if OPTICS_DEVTOOLS_ENABLED
+    /* Zero-damage visual overlays (ADR-0195): encoded into the snapshot's
+     * immutable display list after optics_ui_end has resolved damage. */
+    if (ui->devtools_overlay_state)
+        optics_ui__devtools_encode_overlay(ui, ui->devtools_overlay_state, enc);
+#endif
+
     if (scaled)
         optics_gfx_encoder_restore(enc);
 
@@ -869,8 +876,9 @@ void optics_ui_snapshot_release(optics_ui_scene_snapshot *snapshot) {
     if (snapshot->display_list)
         optics_gfx_display_list_release(snapshot->display_list);
     for (size_t i = 0; i < snapshot->node_count; i++) {
-        free((void *)snapshot->nodes[i].semantics.name);  // RAW_ALLOC_OK(paired-platform)
-        free((void *)snapshot->nodes[i].semantics.value); // RAW_ALLOC_OK(paired-platform)
+        free((void *)snapshot->nodes[i].semantics.name);        // RAW_ALLOC_OK(paired-platform)
+        free((void *)snapshot->nodes[i].semantics.value);       // RAW_ALLOC_OK(paired-platform)
+        free((void *)snapshot->nodes[i].semantics.description); // RAW_ALLOC_OK(paired-platform)
     }
     /* Order matters and is easy to get wrong: `snapshot` itself is about to be
      * freed, so its `device` field must be read into a local BEFORE the free,
@@ -958,6 +966,15 @@ static optics_gfx_result capture_node(optics_ui *ui, optics_ui_scene_snapshot *s
     if (n->semantics.value) {
         entry->semantics.value = strdup(n->semantics.value); // RAW_ALLOC_OK(paired-platform)
         if (!entry->semantics.value)
+            return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
+    }
+    /* Every string the snapshot publishes is owned by the snapshot: the arena ui
+     * built it from is reset at the next optics_ui_begin, and the accessibility walk
+     * runs against this snapshot long after that. */
+    if (n->semantics.description) {
+        entry->semantics.description =
+            strdup(n->semantics.description); // RAW_ALLOC_OK(paired-platform)
+        if (!entry->semantics.description)
             return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
     }
     if (n->semantics.role != OPTICS_UI_ROLE_NONE)

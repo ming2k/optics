@@ -55,6 +55,7 @@ int optics_window_a11y__char_count_utf8(const char *s);
  * numerically, so a wrong value announces the wrong control type. */
 typedef enum optics_window_atspi_role : uint32_t {
     OPTICS_WINDOW_ATSPI_ROLE_CHECK_BOX = 7,
+    OPTICS_WINDOW_ATSPI_ROLE_COLUMN_HEADER = 10,
     OPTICS_WINDOW_ATSPI_ROLE_DIALOG = 16,
     OPTICS_WINDOW_ATSPI_ROLE_FRAME = 23, /* the application root         */
     OPTICS_WINDOW_ATSPI_ROLE_LABEL = 29,
@@ -69,10 +70,12 @@ typedef enum optics_window_atspi_role : uint32_t {
     OPTICS_WINDOW_ATSPI_ROLE_TABLE = 55,
     OPTICS_WINDOW_ATSPI_ROLE_TEXT = 61,
     OPTICS_WINDOW_ATSPI_ROLE_TOGGLE_BUTTON = 62,
+    OPTICS_WINDOW_ATSPI_ROLE_TREE = 65,
     OPTICS_WINDOW_ATSPI_ROLE_UNKNOWN = 67,
     OPTICS_WINDOW_ATSPI_ROLE_ENTRY = 79,
     OPTICS_WINDOW_ATSPI_ROLE_LINK = 88,
     OPTICS_WINDOW_ATSPI_ROLE_TABLE_ROW = 90,
+    OPTICS_WINDOW_ATSPI_ROLE_TREE_ITEM = 91,
 } optics_window_atspi_role;
 
 /* AT-SPI State enum bit positions (AtspiStateType). State is two uint32
@@ -87,6 +90,55 @@ typedef enum optics_window_atspi_state : uint32_t {
     OPTICS_WINDOW_ATSPI_STATE_SENSITIVE = 24,
     OPTICS_WINDOW_ATSPI_STATE_SHOWING = 25,
 } optics_window_atspi_state;
+
+/* ------------------------------------------------------------------ */
+/*  Platform-neutral affordances and mapping                          */
+/*  (shared by the AT-SPI, UI Automation and NSAccessibility bridges)  */
+/* ------------------------------------------------------------------ */
+
+/* How a role can be acted on. One vocabulary, three transports: AT-SPI derives
+ * its Action/Text/Value interfaces from it, UI Automation its patterns, and
+ * NSAccessibility its attributes, so a role gains a behaviour in one place. */
+typedef enum optics_window_a11y__affordance : uint32_t {
+    OPTICS_WINDOW_A11Y__INVOKE = 1u << 0,
+    OPTICS_WINDOW_A11Y__TOGGLE = 1u << 1,
+    OPTICS_WINDOW_A11Y__EXPAND_COLLAPSE = 1u << 2,
+    OPTICS_WINDOW_A11Y__SELECT_ITEM = 1u << 3,
+    OPTICS_WINDOW_A11Y__VALUE = 1u << 4,
+    OPTICS_WINDOW_A11Y__TEXT = 1u << 5,
+} optics_window_a11y__affordance;
+
+uint32_t optics_window_a11y__affordances(optics_window_role r);
+
+/* UI Automation control types (UIA_*ControlTypeId, uiautomationclient.h). The
+ * numbers are the wire contract: clients compare them, so the test pins them. */
+typedef enum optics_window_uia_control_type : uint32_t {
+    OPTICS_WINDOW_UIA_BUTTON = 50000,
+    OPTICS_WINDOW_UIA_CHECKBOX = 50002,
+    OPTICS_WINDOW_UIA_EDIT = 50004,
+    OPTICS_WINDOW_UIA_HYPERLINK = 50005,
+    OPTICS_WINDOW_UIA_MENU = 50009,
+    OPTICS_WINDOW_UIA_MENUITEM = 50011,
+    OPTICS_WINDOW_UIA_PROGRESSBAR = 50012,
+    OPTICS_WINDOW_UIA_RADIOBUTTON = 50013,
+    OPTICS_WINDOW_UIA_SLIDER = 50015,
+    OPTICS_WINDOW_UIA_TEXT = 50020,
+    OPTICS_WINDOW_UIA_TREE = 50023,
+    OPTICS_WINDOW_UIA_TREEITEM = 50024,
+    OPTICS_WINDOW_UIA_CUSTOM = 50025,
+    OPTICS_WINDOW_UIA_GROUP = 50026,
+    OPTICS_WINDOW_UIA_DATAGRID = 50028,
+    OPTICS_WINDOW_UIA_DATAITEM = 50029,
+    OPTICS_WINDOW_UIA_WINDOW = 50032,
+    OPTICS_WINDOW_UIA_PANE = 50033,
+    OPTICS_WINDOW_UIA_HEADERITEM = 50035,
+} optics_window_uia_control_type;
+
+optics_window_uia_control_type optics_window_a11y__uia_control_type(optics_window_role r);
+
+/* NSAccessibility role (AppKit NSAccessibilityRole strings, e.g. "AXButton").
+ * Never null: an unmapped role is "AXGroup". */
+const char *optics_window_a11y__cocoa_role(optics_window_role r);
 
 /* Map ui role → AT-SPI role (OPTICS_WINDOW_ATSPI_ROLE_UNKNOWN when unmapped). */
 optics_window_atspi_role optics_window_a11y__map_role(optics_window_role r);
@@ -106,6 +158,7 @@ void optics_window_a11y__state_bits(uint32_t flags, uint32_t *out_lo, uint32_t *
  * frame), truncated on a UTF-8 code-point boundary when overlong. */
 #define OPTICS_WINDOW_A11Y__NODE_NAME_MAX 128
 #define OPTICS_WINDOW_A11Y__NODE_VALUE_MAX 256
+#define OPTICS_WINDOW_A11Y__NODE_DESC_MAX 256
 
 typedef struct optics_window_a11y__node {
     optics_window_node_id id;
@@ -113,6 +166,7 @@ typedef struct optics_window_a11y__node {
     optics_window_role role;
     char name[OPTICS_WINDOW_A11Y__NODE_NAME_MAX];
     char value[OPTICS_WINDOW_A11Y__NODE_VALUE_MAX];
+    char description[OPTICS_WINDOW_A11Y__NODE_DESC_MAX];
     uint32_t flags;         /* OPTICS_WINDOW_A11Y_*                        */
     int32_t index;          /* index among same-parent siblings    */
     optics_gfx_rect bounds; /* solved bounds this frame (Component / BoundsChanged) */

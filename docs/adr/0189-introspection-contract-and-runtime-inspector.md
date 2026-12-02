@@ -1,16 +1,16 @@
 ---
 id: ADR-0189
 title: "A public introspection contract and a runtime developer inspector"
-status: accepted
+status: superseded
 date: 2026-11-30
 scope: [ui, app, gfx]
-superseded_by: null
+superseded_by: ADR-0195
 negative_knowledge: true
 ---
 
 # ADR-0189: A public introspection contract and a runtime developer inspector
 
-- Status: Accepted
+- Status: Superseded by [ADR-0195](0195-runtime-devtools-architecture-and-gating.md)
 - Date: 2026-11-30
 - Deciders: Optics Architecture Working Group
 - Consulted: ui store/render/interaction, app shell, gfx profiling
@@ -81,6 +81,7 @@ typedef struct optics_ui_stats {
     bool duplicate_ids;         /* id collision reported this frame */
     uint64_t generation;        /* built-frame generation */
     uint64_t presented_generation;
+    uint32_t pending_announcements; /* live-region ring depth (ADR-0191) */
 } optics_ui_stats;
 
 OPTICS_UI_API bool optics_ui_get_stats(const optics_ui *ui, optics_ui_stats *out);
@@ -123,6 +124,8 @@ typedef struct optics_ui_inspector_metrics {
     uint32_t passes;         /* last presented frame, 0 = unknown */
     size_t bytes_resident;   /* host allocator attribution, 0 = unknown */
     uint32_t text_glyphs;    /* atlas glyph count, 0 = unknown */
+    const optics_gfx_rect *damage; /* host damage rects from previous end */
+    uint32_t damage_count;
 } optics_ui_inspector_metrics;
 
 typedef enum optics_ui_inspector_panel : uint32_t {
@@ -134,7 +137,7 @@ typedef enum optics_ui_inspector_panel : uint32_t {
     OPTICS_UI_INSPECTOR_PANEL_COUNT,
 } optics_ui_inspector_panel;
 
-#define OPTICS_UI_INSPECTOR_MAX_ROWS 64
+#define OPTICS_UI_INSPECTOR_MAX_ROWS 48
 
 typedef struct optics_ui_inspector_opts {
     const char *id;            /* identity seed; nullptr = "inspector" */
@@ -167,12 +170,13 @@ Behavioural contract:
   - *Layout*: selected node's rect, paint rect, band, parent id, child count,
     and current scroll offsets when it is a scroll container.
   - *Damage*: the damage set the host named for the frame (`metrics.damage`
-    from `optics_ui_damage_rects`), listed numerically with the selected
-    node's box vs painted extent. It does not paint outlines over the UI: an
-    overlay that draws into the application's bands would itself become a
-    second painter of those pixels and perturb the damage it is reporting.
-  - *A11y*: the first `OPTICS_UI_INSPECTOR_MAX_ROWS` entries of
-    `optics_ui_accessibility_walk` (role, name, bounds).
+    from `optics_ui_damage_rects`, up to 12 regions), listed numerically with
+    the selected node's box vs painted extent. It does not paint outlines over
+    the UI: an overlay that draws into the application's bands would itself
+    become a second painter of those pixels and perturb the damage it is
+    reporting.
+  - *A11y*: the first 12 entries of `optics_ui_accessibility_walk` (name and
+    bounds).
   - *Frame*: `optics_ui_stats` plus the host-supplied metrics, with `0`
     rendered as "n/a" — the inspector never invents a number.
 - **Picker.** While `*picking`, the next primary press selects

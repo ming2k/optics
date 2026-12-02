@@ -2,7 +2,7 @@
  *
  * One node carries both rects: the track fills its box, the value fills a
  * fraction of it. A single node keeps the a11y record (ROLE_PROGRESS) and the
- * paint extent on the same identity, so damage and the inspector see one
+ * paint extent on the same identity, so damage and DevTools see one
  * widget rather than a container plus an anonymous child.
  */
 

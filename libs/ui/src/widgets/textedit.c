@@ -566,7 +566,7 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
     float w = (n->fixed_w > 0) ? n->fixed_w : 200.0f;
     n->measured = (optics_gfx_point){w, h};
 
-    optics_ui_response r = optics_ui__interact(ui, n, true, disabled);
+    optics_ui_response r = optics_ui__interact(ui, n, true, true, disabled);
 
     /* Text cursor hint on hover or drag */
     if (!disabled && (r.hovered || ts->dragging))

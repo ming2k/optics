@@ -23,8 +23,9 @@ lookup surfaces for this checkout.
 | `<optics/gfx/shaders/optics_gfx_sdf.slang>` | Yes (Slang source, installed) | The single analytic distance-field definition (rounded rect, ring, squircle) and its derivative, shared with `<optics/gfx/sdf.h>`. |
 | `<optics/gfx/shaders/optics_gfx_vector_eval.slang>` | Yes (Slang source, installed) | The shared analytic curve-evaluation kernel. |
 | `<optics/text.h>`     | Iff `-Dtext=true`   | Sibling library: shaping, glyph atlas, text measure/draw.          |
-| `<optics/ui.h>` | Iff `OPTICS_HAVE_UI` | Immediate-mode UI, layout, widget and snapshot surface. |
+| `<optics/ui.h>` | Iff `OPTICS_HAVE_UI` | Immediate-mode UI, layout, widget, introspection, and snapshot surface. |
 | `<optics/ui/motion.h>` | Iff `OPTICS_HAVE_UI` | Header-only closed-form spring, easing, and hysteresis vocabulary (included by `<optics/ui.h>`; standalone-includable). |
+| `<optics/ui/devtools.h>` | Iff `OPTICS_HAVE_UI` | Compile-time-gated runtime DevTools drawer (Elements, Rendering, Frame, Input & A11y), zero-damage visual overlays, and versioned host metrics contract (ADR-0195). See [Inspect and Debug a UI](../how-to/inspect-ui.md). |
 | `<optics/window.h>` | Yes | Native window shell, event pump and desktop integration. |
 | `<optics/app.h>` | Iff `OPTICS_HAVE_APP` | Application shell joining `window` and `ui`. |
 
@@ -256,6 +257,42 @@ replacing external graph planning with a single dependency-driven execution path
   also its damage extent. A non-zero `revision` identifies the content (equal
   revisions on consecutive frames promise identical pixels); 0 identifies it by
   list identity.
+- **Wrap rows** (ADR-0105): a wrap row's height is its line count, so it needs a
+  break width. That is `box.width`, else `box.max_width`, else the width the row
+  is stretched to by its parent. Because a bottom-up measure pass has no width
+  yet, the solver re-runs measure+arrange within the frame until no wrap row
+  needs more height than it was given: the height settles before anything paints,
+  and the row's siblings are placed below all of its lines, never on top of them.
+  A wrap row whose width nothing bounds is one line, like a shrink-to-fit box.
+- **Tree rows** (ADR-0035): `optics_ui_tree_view` rows are keyed on
+  `optics_ui_tree_item.id` when it is non-zero, so hover, focus and the keyboard
+  cursor stay on the same item when a subtree collapses or the caller rebuilds
+  its pre-order array. An item with `id == 0` falls back to its array position.
+  Assistive technology sees a `TREE` container (named by
+  `optics_ui_tree_opts.label`) owning `TREEITEM` rows with `SELECTED`/`EXPANDED`.
+- **Accessibility roles** (ADR-0035): every non-decorative `optics_ui_role`
+  has a producer, so a role in the header always means some widget publishes it:
+  `optics_ui_datagrid` is a `TABLE` of content-named `ROW`s under
+  `COLUMN_HEADER`s, `optics_ui_popup_menu` and the combobox list are `MENU`s of
+  `MENUITEM`s, the combobox trigger is a `DISCLOSURE` carrying `EXPANDED`,
+  `optics_ui_palette` is a `DIALOG`, and `optics_ui_tree_view` is a `TREE` of
+  `TREEITEM`s. Composite widgets are one Tab stop: items that arrow keys reach
+  (tree rows, grid rows and headers, menu items, list rows) set
+  `skip_tab` (`optics_ui_pressable_opts` / `optics_ui_button_opts`), which leaves
+  them out of the frame's tab order rather than appending and removing them.
+- **Accessible descriptions** (ADR-0035): semantics carry a `description` next to
+  the name — what a control *is* rather than what it is called. A sortable
+  column header puts its sort order there ("sorted ascending"), because the arrow
+  it draws is pixels. It reaches AT-SPI as `Accessible.Description`, UI Automation
+  as `HelpText`, and AppKit as `AXHelp`.
+- **Accessibility transports** (ADR-0191): one bridge per platform over one
+  vocabulary — AT-SPI on Linux, UI Automation on Windows (`WM_GETOBJECT` →
+  `UiaReturnRawElementProvider`), NSAccessibility on macOS. Role → affordance,
+  role → UIA control type and role → AX role all live in one table
+  (`libs/window/src/a11y_util.c`) that is unit-tested on every platform, so a new
+  role fails the test suite, not one backend. `optics_window_ui_host.a11y_focus`
+  moves focus and `a11y_activate` activates; a transport must never use the second
+  for the first.
 - **Overlay query**: `optics_ui_has_open_overlay` is true while any transient
   placement (menu, dropdown, modal) is open, so a host can route keys such as
   Escape before its own editing surface sees them.

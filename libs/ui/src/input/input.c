@@ -35,7 +35,7 @@ bool optics_ui__point_clipped_by_scroll(const optics_ui_node *n, optics_gfx_poin
  * bits only it knows (SELECTED/ACTIVE/DRAGGED) before publishing the
  * response. */
 optics_ui_response optics_ui__interact(optics_ui *ui, optics_ui_node *n, bool focusable,
-                                       bool disabled) {
+                                       bool tab_stop, bool disabled) {
     optics_ui_response r = {};
     r.id = n->id;
     r.rect = n->prev_rect;
@@ -45,7 +45,9 @@ optics_ui_response optics_ui__interact(optics_ui *ui, optics_ui_node *n, bool fo
         return r;
     }
 
-    if (focusable)
+    /* A roving item in a composite widget is focusable but is not a Tab stop:
+     * the composite owns one stop and moves focus between its items itself. */
+    if (focusable && tab_stop)
         tab_push(ui, n->id);
 
     /* Assistive-technology activation (ADR-0062): the host's AT bridge

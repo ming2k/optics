@@ -8,6 +8,12 @@ option('observe_attribution', type : 'boolean', value : false,
 option('tracy', type : 'boolean', value : false,
        description : 'Compile Tracy profiler instrumentation into the libraries (ADR-0138)')
 
+# Runtime in-process DevTools (ADR-0195). Auto = enabled in debug builds,
+# compiled out in release builds so production binaries carry zero DevTools
+# UI code or shortcut bindings.
+option('devtools', type : 'feature', value : 'auto',
+       description : 'Compile in-process runtime DevTools (auto = debug builds only)')
+
 option('text', type : 'boolean', value : true, description : 'Build the text shaping library (ADR-0106)')
 
 option('examples', type : 'boolean', value : false, description : 'Build all C examples across all modules')

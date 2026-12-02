@@ -109,89 +109,153 @@ static float flex_adjustment(const optics_ui_node *n, optics_ui_axis axis, float
 /*  Wrap (Flow) and Stack Layout Strategies (ADR-0105)                */
 /* ================================================================== */
 
-static void optics_ui__wrap_arrange(optics_ui_node *n, optics_gfx_rect inner) {
-    float avail_w = inner.w;
-    float row_gap = n->row_gap > 0.0f ? n->row_gap : n->gap;
+/* The first child that takes flow space; ABS children are skipped (ADR-0060). */
+static optics_ui_node *first_flow_child(const optics_ui_node *n) {
+    optics_ui_node *c = n->first_child;
+    while (c && c->place == OPTICS_UI_PLACE_ABS)
+        c = c->next_sibling;
+    return c;
+}
 
-    uint32_t total_items = 0;
-    for (optics_ui_node *c = n->first_child; c; c = c->next_sibling) {
-        if (c->place != OPTICS_UI_PLACE_ABS)
-            total_items++;
-    }
-    if (total_items == 0)
-        return;
+/* The width a wrap row breaks its lines at.
+ *
+ * A wrap row is the one box whose *height* depends on its *width*, but the
+ * bottom-up measure pass runs before any width exists: the parent hands it out
+ * later, in arrange. `fixed_w` and `max_w` are authored bounds; otherwise the
+ * row breaks at the width it was last arranged at — this frame's previous solve
+ * pass, else the previous frame — and solve.c re-solves until that is the width
+ * the row actually gets, so the answer settles inside the frame. 0 means no
+ * bound is known yet: the row is one unbounded line. */
+static float wrap_avail_width(const optics_ui_node *n) {
+    float avail = n->fixed_w;
+    if (avail <= 0.0f)
+        avail = n->final_rect.w > 0.0f ? n->final_rect.w : n->prev_rect.w;
+    if (avail <= 0.0f)
+        return 0.0f;
+    return optics_ui__constrain_extent(avail, n->min_w, n->max_w);
+}
 
-    float cur_y = inner.y;
-    optics_ui_node *line_start = n->first_child;
+/* The extent a child occupies in a wrap line: its authored size when there is
+ * one, else what the measure pass resolved, clamped by its own bounds. */
+static void wrap_child_extent(const optics_ui_node *c, float *out_w, float *out_h) {
+    float w = (c->fixed_w > 0.0f) ? c->fixed_w : c->measured.x;
+    float h = (c->fixed_h > 0.0f) ? c->fixed_h : c->measured.y;
+    *out_w = optics_ui__constrain_extent(w, c->min_w, c->max_w);
+    *out_h = optics_ui__constrain_extent(h, c->min_h, c->max_h);
+}
 
-    while (line_start) {
-        while (line_start && line_start->place == OPTICS_UI_PLACE_ABS)
-            line_start = line_start->next_sibling;
-        if (!line_start)
+/* One line of a wrap row: its first and last FLOW child (`end` inclusive), the
+ * first child of the next line (`next`, nullptr on the last line), and the
+ * line's extent. */
+typedef struct wrap_line {
+    optics_ui_node *start, *end, *next;
+    float width, height;
+    uint32_t count;
+} wrap_line;
+
+/* Break one line off the row at `start` for `avail_w` (<= 0 = unbounded).
+ * A child that does not fit on a non-empty line starts the next one; a child
+ * wider than `avail_w` keeps a line to itself rather than overflowing into its
+ * neighbours' rows. The one place lines are decided: measure and arrange both
+ * read the row's geometry from here, so they cannot drift apart. */
+static wrap_line wrap_line_at(const optics_ui_node *n, optics_ui_node *start, float avail_w) {
+    wrap_line line = {.start = start, .end = start};
+    for (optics_ui_node *c = line.start; c; c = c->next_sibling) {
+        if (c->place == OPTICS_UI_PLACE_ABS)
+            continue;
+        float cw, ch;
+        wrap_child_extent(c, &cw, &ch);
+        const float run_w = line.count > 0 ? line.width + n->gap + cw : cw;
+        if (line.count > 0 && avail_w > 0.0f && run_w > avail_w) {
+            line.next = c;
             break;
-
-        float line_w = 0.0f;
-        float line_h = 0.0f;
-        uint32_t line_count = 0;
-        optics_ui_node *line_end = line_start;
-        optics_ui_node *next_line_start = nullptr;
-
-        for (optics_ui_node *c = line_start; c; c = c->next_sibling) {
-            if (c->place == OPTICS_UI_PLACE_ABS)
-                continue;
-            float cw = (c->fixed_w > 0.0f) ? c->fixed_w : c->measured.x;
-            cw = optics_ui__constrain_extent(cw, c->min_w, c->max_w);
-            float ch = (c->fixed_h > 0.0f) ? c->fixed_h : c->measured.y;
-            ch = optics_ui__constrain_extent(ch, c->min_h, c->max_h);
-
-            float next_w = (line_count > 0) ? (line_w + n->gap + cw) : cw;
-            if (line_count > 0 && avail_w > 0.0f && next_w > avail_w) {
-                next_line_start = c;
-                break;
-            }
-
-            line_w = next_w;
-            if (ch > line_h)
-                line_h = ch;
-            line_end = c;
-            line_count++;
         }
+        line.width = run_w;
+        if (ch > line.height)
+            line.height = ch;
+        line.end = c;
+        line.count++;
+    }
+    return line;
+}
 
-        float free_x = fmaxf(0.0f, avail_w - line_w);
+/* Wrapped extent of the row's content (padding excluded) at `avail_w`. */
+typedef struct wrap_extent {
+    float width;  /* widest line */
+    float height; /* every line plus the gaps between them */
+} wrap_extent;
+
+static wrap_extent wrap_content_extent(const optics_ui_node *n, float avail_w) {
+    const float row_gap = n->row_gap > 0.0f ? n->row_gap : n->gap;
+    wrap_extent e = {};
+    /* Accumulated in the same order wrap_arrange walks the lines, so the two
+     * produce the same float, not merely formulas that agree. */
+    for (optics_ui_node *start = first_flow_child(n); start;) {
+        const wrap_line line = wrap_line_at(n, start, avail_w);
+        e.height += line.height;
+        if (line.next)
+            e.height += row_gap;
+        if (line.width > e.width)
+            e.width = line.width;
+        start = line.next;
+    }
+    return e;
+}
+
+static void optics_ui__wrap_arrange(optics_ui_node *n, optics_gfx_rect inner) {
+    const float row_gap = n->row_gap > 0.0f ? n->row_gap : n->gap;
+    const float pv = optics_ui__insets_v(n->pad);
+
+    /* Accumulated exactly as wrap_content_extent does, so the height this row
+     * settles on and the height the measure pass predicted are the same number
+     * and cannot disagree by a rounding step. */
+    float content_h = 0.0f;
+    bool any_line = false;
+    for (optics_ui_node *start = first_flow_child(n); start;) {
+        const wrap_line line = wrap_line_at(n, start, inner.w);
+        const float line_y = inner.y + content_h;
+        any_line = true;
+
+        const float free_x = fmaxf(0.0f, inner.w - line.width);
         float line_x = inner.x + optics_ui__align_offset(n->align, free_x);
 
-        for (optics_ui_node *c = line_start;; c = c->next_sibling) {
+        for (optics_ui_node *c = line.start;; c = c->next_sibling) {
             if (c->place != OPTICS_UI_PLACE_ABS) {
-                float cw = (c->fixed_w > 0.0f) ? c->fixed_w : c->measured.x;
-                cw = optics_ui__constrain_extent(cw, c->min_w, c->max_w);
-                float ch = (c->fixed_h > 0.0f) ? c->fixed_h : c->measured.y;
-                ch = optics_ui__constrain_extent(ch, c->min_h, c->max_h);
-
-                float cy = cur_y;
+                float cw, ch;
+                wrap_child_extent(c, &cw, &ch);
+                float cy = line_y;
                 if (n->cross == OPTICS_UI_CENTER) {
-                    cy = cur_y + (line_h - ch) * 0.5f;
+                    cy = line_y + (line.height - ch) * 0.5f;
                 } else if (n->cross == OPTICS_UI_END) {
-                    cy = cur_y + line_h - ch;
+                    cy = line_y + line.height - ch;
                 } else if (n->cross == OPTICS_UI_STRETCH && c->fixed_h <= 0.0f) {
-                    ch = line_h;
+                    ch = line.height;
                 }
-
                 optics_ui__arrange_node(c, (optics_gfx_rect){line_x, cy, cw, ch});
                 line_x += cw + n->gap;
             }
-
-            if (c == line_end)
+            if (c == line.end)
                 break;
         }
 
-        cur_y += line_h + row_gap;
-        line_start = next_line_start;
+        content_h += line.height;
+        start = line.next;
+        if (start)
+            content_h += row_gap; /* the gap above the next line */
     }
 
-    if (n->fixed_h <= 0.0f) {
-        float pv = optics_ui__insets_v(n->pad);
-        float total_h = (cur_y > inner.y) ? (cur_y - inner.y - row_gap + pv) : pv;
-        n->final_rect.h = fmaxf(n->final_rect.h, total_h);
+    if (n->fixed_h <= 0.0f && any_line) {
+        const float need = content_h + pv;
+        if (need > n->final_rect.h)
+            n->final_rect.h = need;
+        /* The measure pass sized this row from a width it did not have yet and
+         * called it one line, so every sibling the parent placed after it sits
+         * too high. solve.c re-solves the frame before anything paints instead
+         * of leaving them overlapped for a frame. A parent that deliberately
+         * gives the row less height than its content needs is not a measure
+         * error: the re-solve cannot help, so it is not requested. */
+        if (need > n->measured.y)
+            n->ui->layout_retry = true;
     }
 
     for (optics_ui_node *c = n->first_child; c; c = c->next_sibling) {
@@ -252,42 +316,17 @@ void optics_ui__stack_arrange(optics_ui_node *n, optics_gfx_rect inner) {
 /* ================================================================== */
 
 optics_gfx_point optics_ui__flex_measure(optics_ui_node *n) {
-    if (n->wrap && n->axis == OPTICS_UI_ROW && n->fixed_w > 0.0f) {
-        float ph = optics_ui__insets_h(n->pad);
-        float pv = optics_ui__insets_v(n->pad);
-        float avail = n->fixed_w - ph;
-        float row_gap = n->row_gap > 0.0f ? n->row_gap : n->gap;
-        float line_w = 0.0f, line_h = 0.0f, total_h = 0.0f, max_line_w = 0.0f;
-        uint32_t cnt = 0;
-        for (optics_ui_node *c = n->first_child; c; c = c->next_sibling) {
-            if (c->place == OPTICS_UI_PLACE_ABS)
-                continue;
-            float cw = (c->fixed_w > 0.0f) ? c->fixed_w : c->measured.x;
-            cw = optics_ui__constrain_extent(cw, c->min_w, c->max_w);
-            float ch = (c->fixed_h > 0.0f) ? c->fixed_h : c->measured.y;
-            ch = optics_ui__constrain_extent(ch, c->min_h, c->max_h);
-
-            float next_w = (cnt > 0) ? (line_w + n->gap + cw) : cw;
-            if (cnt > 0 && avail > 0.0f && next_w > avail) {
-                total_h += line_h + row_gap;
-                if (line_w > max_line_w)
-                    max_line_w = line_w;
-                line_w = cw;
-                line_h = ch;
-                cnt = 1;
-            } else {
-                line_w = next_w;
-                if (ch > line_h)
-                    line_h = ch;
-                cnt++;
-            }
+    /* A wrap row's height is its line count, which only exists once a width
+     * does. Break at the width this row resolves to; with none known yet it is
+     * one line, and solve.c re-solves after arrange has handed the width out. */
+    if (n->wrap && n->axis == OPTICS_UI_ROW) {
+        const float avail = wrap_avail_width(n);
+        if (avail > 0.0f) {
+            const float ph = optics_ui__insets_h(n->pad);
+            const float pv = optics_ui__insets_v(n->pad);
+            const wrap_extent e = wrap_content_extent(n, avail - ph);
+            return (optics_gfx_point){e.width + ph, e.height + pv};
         }
-        if (cnt > 0) {
-            total_h += line_h;
-            if (line_w > max_line_w)
-                max_line_w = line_w;
-        }
-        return (optics_gfx_point){max_line_w + ph, total_h + pv};
     }
 
     float main = 0, cross = 0;
