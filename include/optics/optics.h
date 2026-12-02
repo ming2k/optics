@@ -22,7 +22,7 @@
 
 #define OPTICS_VERSION_MAJOR 0
 #define OPTICS_VERSION_MINOR 0
-#define OPTICS_VERSION_PATCH 95
+#define OPTICS_VERSION_PATCH 96
 
 #define OPTICS_VERSION_NUMBER                                                                      \
     (((uint32_t)OPTICS_VERSION_MAJOR << 16) | ((uint32_t)OPTICS_VERSION_MINOR << 8) |              \
