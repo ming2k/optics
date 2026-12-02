@@ -18,7 +18,7 @@ pub use menu::{MenuItem, MenubarItem, menubar, popup_menu};
 pub use nav::{Nav, NavResult, nav_back, nav_forward, nav_push, nav_replace};
 pub use palette::{Palette, PaletteCommand, PaletteResult};
 pub use segmented::{SegmentedControl, SegmentedItem};
-pub use split::{SplitOpts, split_handle_v};
+pub use split::{SplitOpts, split_handle};
 pub use tabs::{TabAction, TabItem, TabStrip};
 pub use toast::{ToastLevel, ToastQueue};
 pub use tree::{TreeAction, TreeItem, TreeView};

@@ -38,7 +38,7 @@ optics_ui_response optics_ui_viewport(optics_ui *ui, const optics_ui_viewport_op
     float h = n->fixed_h > 0.0f ? n->fixed_h : (n->min_h > 0.0f ? n->min_h : 0.0f);
     n->measured = (optics_gfx_point){w, h};
 
-    optics_ui_response r = optics_ui__interact(ui, n, opts->focusable, disabled);
+    optics_ui_response r = optics_ui__interact(ui, n, opts->focusable, opts->focusable, disabled);
     if (!disabled && r.hovered && opts->cursor != OPTICS_UI_CURSOR_DEFAULT) {
         ui->cursor_hint = opts->cursor;
     }

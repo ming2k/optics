@@ -1017,6 +1017,10 @@ void optics_ui_begin(optics_ui *ui, const optics_ui_input *input) {
     ui->duplicate_ids = false;
     ui->anim_pending = false;     /* set true by any eased value still in transit */
     ui->inspect_captured = false; /* the probe captures at most one node per frame */
+#if OPTICS_DEVTOOLS_ENABLED
+    ui->devtools_overlay_state = nullptr;
+    ui->root_inset = (optics_ui_insets){};
+#endif
     ui->focus_at_begin = ui->focused_id;
     ui->focus_visible_at_begin = ui->focus_visible;
     /* The previous frame's commands die with the arena; so do the references
@@ -1040,6 +1044,25 @@ void optics_ui_begin(optics_ui *ui, const optics_ui_input *input) {
         if (ui->input.key_count > OPTICS_UI_INPUT_MAX_KEYS)
             ui->input.key_count = OPTICS_UI_INPUT_MAX_KEYS;
     }
+#if OPTICS_DEVTOOLS_ENABLED
+    {
+        const bool armed = ui->devtools_pick_armed;
+        ui->devtools_pick_armed = false;
+        ui->devtools_pick_pending = false;
+        if (armed && ui->input.mouse_pressed[OPTICS_UI_MOUSE_LEFT]) {
+            bool on_devtools = false;
+            for (const optics_ui_node *n = optics_ui_node_at(ui, ui->input.cursor); n;
+                 n = n->parent)
+                on_devtools = on_devtools || n->id == ui->devtools_root_id;
+            if (!on_devtools) {
+                ui->devtools_pick_pending = true;
+                ui->devtools_pick_point = ui->input.cursor;
+                ui->input.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = false;
+                ui->input.mouse_down[OPTICS_UI_MOUSE_LEFT] = false;
+            }
+        }
+    }
+#endif
     memset(ui->key_consumed, 0, sizeof ui->key_consumed);
     ui->menu_nav = 0;
     ui->caret_rect = (optics_gfx_rect){0, 0, 0, 0}; /* refreshed by text widget */
@@ -1262,6 +1285,9 @@ uint64_t optics_ui_last_presented_generation(const optics_ui *ui) {
 bool optics_ui_get_stats(const optics_ui *ui, optics_ui_stats *out) {
     if (!ui || !out)
         return false;
+    optics_text_stats tstats = {};
+    if (ui->text)
+        optics_text_get_stats(ui->text, &tstats);
     *out = (optics_ui_stats){
         .struct_size = (uint32_t)sizeof(optics_ui_stats),
         .live_nodes = ui->store.count,
@@ -1276,6 +1302,11 @@ bool optics_ui_get_stats(const optics_ui *ui, optics_ui_stats *out) {
         .generation = ui->generation,
         .presented_generation = ui->last_presented_generation,
         .pending_announcements = ui->announce_count,
+        .focused_id = ui->focused_id,
+        .active_id = ui->active_id,
+        .text_glyphs = tstats.glyph_count,
+        .text_atlas_pages = tstats.atlas_pages,
+        .text_atlas_uploads = tstats.atlas_uploads,
     };
     /* Between end and the next begin the live answer is exact (a theme change
      * after end can still widen it); during a build the cached count from the

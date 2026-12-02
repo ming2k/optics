@@ -231,9 +231,10 @@ them; the current names are:
 | 0186 | [Paragraph layout: one line-breaking authority inside text](0186-paragraph-layout-single-line-breaking-authority.md) | Accepted (stages 1–3: label, soft-wrapped textedit, per-gap justification, pair-table conformance) |
 | 0187 | [Presentation timing: one pulse contract, real sources, and an honest degradation](0187-presentation-timing-pulse-contract.md) | Accepted (supersedes [0122](0122-compositor-driven-presentation-pacing.md); stage 1 landed, present-timing bundle pending) |
 | 0188 | [The interaction-patterns layer and a navigation stack with focus restoration](0188-interaction-patterns-and-navigation-stack.md) | Accepted |
-| 0189 | [A public introspection contract and a runtime developer inspector](0189-introspection-contract-and-runtime-inspector.md) | Accepted |
+| 0189 | [A public introspection contract and a runtime developer inspector](0189-introspection-contract-and-runtime-inspector.md) | Superseded by [ADR-0195](0195-runtime-devtools-architecture-and-gating.md) |
 | 0190 | [Layer composition — one surface, bounded layers, transient surfaces](0190-layer-composition-bounded-layers-and-transient-surfaces.md) | Accepted (supersedes [0123](0123-layered-compositing-subsurfaces-and-damage-tracking.md), [0146](0146-composed-layers-advance-in-lockstep.md)) |
 | 0191 | [Capability answers are compile-time truth; a11y reaches platform parity](0191-capability-truth-and-accessibility-parity.md) | Accepted |
 | 0192 | [One widget paradigm: declarative belongs to the bindings, not the C core](0192-one-widget-paradigm-declarative-boundary.md) | Accepted |
 | 0193 | [Append-Only Atlas Images, Batched Text Recording Flushes, and Atomic Scale Updates](0193-append-only-atlas-images-and-batched-text-flushes.md) | Accepted |
 | 0194 | [Text-Scaled Control Metrics and Single-Row Stretched Grid Tracks](0194-text-scaled-control-metrics-and-single-row-grid-tracks.md) | Accepted |
+| 0195 | [Runtime DevTools architecture, compile-time gating, platform-idiomatic activation, and zero-damage visual overlays](0195-runtime-devtools-architecture-and-gating.md) | Accepted (supersedes [0189](0189-introspection-contract-and-runtime-inspector.md)) |

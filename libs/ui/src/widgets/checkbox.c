@@ -45,7 +45,7 @@ optics_ui_response optics_ui_checkbox(optics_ui *ui, const optics_ui_checkbox_op
                                : (2.0f * padding + box_w + (tm.width > 0 ? 8.0f + tm.width : 0.0f));
     n->measured = (optics_gfx_point){w, h};
 
-    optics_ui_response r = optics_ui__interact(ui, n, true, disabled);
+    optics_ui_response r = optics_ui__interact(ui, n, true, true, disabled);
     bool *value = opts->value;
     if (r.clicked && value) {
         if (opts->appearance == OPTICS_UI_CHECKBOX_RADIO) {

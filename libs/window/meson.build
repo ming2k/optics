@@ -128,13 +128,13 @@ if host_system == 'linux'
 elif host_system == 'windows'
   # ---- Windows: Win32 backend -------------------------------------------
   # The contract these files implement is src/platform_internal.h (plus the
-  # Win32 notes in src/platform_wakeup.h). a11y uses the stub until a UI
-  # Automation bridge exists.
+  # Win32 notes in src/platform_wakeup.h). a11y is a UI Automation provider
+  # (src/a11y_win32.c); its entry point is WM_GETOBJECT, answered by the WndProc.
   window_sources += files(
     'src/app_win32.c',
     'src/theme_win32.c',
     'src/file_dialog_win32.c',
-    'src/a11y_stub.c',
+    'src/a11y_win32.c',
     'src/a11y_prefs_win32.c',
     'src/platform_wakeup.c',
   )
@@ -142,20 +142,22 @@ elif host_system == 'windows'
   # System libraries: windowing (user32/gdi32), IME (imm32), COM file
   # dialogs (ole32/shell32/uuid), registry theme query (advapi32).
   cc = meson.get_compiler('c')
-  foreach winlib : ['user32', 'gdi32', 'imm32', 'ole32', 'shell32', 'uuid', 'advapi32', 'dwmapi']
+  foreach winlib : ['user32', 'gdi32', 'imm32', 'ole32', 'shell32', 'uuid', 'advapi32', 'dwmapi',
+                    'uiautomationcore']
+
     window_extra_deps += cc.find_library(winlib, required : true)
   endforeach
 
 elif host_system == 'darwin'
   # ---- macOS: Cocoa backend ----------------------------------------------
   # The Vulkan surface is a CAMetalLayer driven through MoltenVK (ADR-0056).
-  # The AT-SPI bridge has no macOS counterpart yet, so a11y uses the stub.
+  # a11y is an NSAccessibility element graph (src/a11y_cocoa.m).
   add_languages('objc', required : true)
   window_sources += files(
     'src/app_cocoa.m',
     'src/theme_cocoa.m',
     'src/file_dialog_cocoa.m',
-    'src/a11y_stub.c',
+    'src/a11y_cocoa.m',
     'src/a11y_prefs_cocoa.m',
     'src/platform_wakeup.c',
   )

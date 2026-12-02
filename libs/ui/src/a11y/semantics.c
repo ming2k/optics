@@ -19,6 +19,21 @@ void optics_ui__node_semantics(optics_ui *ui, optics_ui_node *n, optics_ui_role 
     n->semantics.flags = flags;
 }
 
+void optics_ui__node_retag(optics_ui *ui, optics_ui_node *n, optics_ui_role role, const char *name,
+                           uint32_t extra_flags) {
+    if (!n)
+        return;
+    optics_ui__node_semantics(ui, n, role, name, n->semantics.value,
+                              n->semantics.flags | extra_flags);
+}
+
+void optics_ui__node_describe(optics_ui *ui, optics_ui_node *n, const char *description) {
+    if (!n)
+        return;
+    n->semantics.description =
+        description ? optics_ui__arena_strndup(ui, description, strlen(description)) : nullptr;
+}
+
 void optics_ui_a11y(optics_ui *ui, const optics_ui_a11y_desc *desc) {
     if (!ui || !desc || !ui->last_node)
         return;
@@ -29,6 +44,8 @@ void optics_ui_a11y(optics_ui *ui, const optics_ui_a11y_desc *desc) {
         n->semantics.name = optics_ui__arena_strndup(ui, desc->name, strlen(desc->name));
     if (desc->value)
         n->semantics.value = optics_ui__arena_strndup(ui, desc->value, strlen(desc->value));
+    if (desc->description)
+        optics_ui__node_describe(ui, n, desc->description);
     n->semantics.flags |= desc->flags;
 }
 

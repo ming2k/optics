@@ -11,11 +11,13 @@
 
 #include <optics/gfx/canvas_cpu.h>
 
+#include <stdlib.h>
 #include <string.h>
 
 typedef struct fixture {
     int started, stopped, builds;
     int clicks;
+    uint32_t last_key_count;
     optics_ui_response button;
     char clipboard[64];
     int paste_requests;
@@ -39,8 +41,8 @@ static void on_stop(optics_ui *ui, optics_gfx_device *device, void *user) {
 
 static void on_build(optics_ui *ui, const optics_ui_input *in, void *user) {
     fixture *fx = user;
-    (void)in;
     fx->builds++;
+    fx->last_key_count = in ? in->key_count : 0;
     fx->button = optics_ui_button(
         ui, &(optics_ui_button_opts){.label = "Save",
                                      .box = {.id = "save", .width = 120, .height = 40}});
@@ -371,34 +373,115 @@ static void test_empty_callbacks_config(void) {
     OT_EXPECT(app.ui == nullptr);
 }
 
-/* With the inspector bound, the shell times each build on the window clock
- * and hands the previous build's duration to the Frame panel (ADR-0189). */
-static void test_inspector_cpu_frame_metric(void) {
-    fixture fx = {};
-    ap_app app;
-    const optics_app_opts opts = {.build = on_build, .user = &fx, .inspector = true};
-    const optics_window_ui_host host = optics_app__bind(&app, &opts);
-    OT_REQUIRE(host.start(host.user, &(optics_window_ui_start_info){.scale = 1.0f}));
-    OT_EXPECT(app.inspector_cpu_frame_ms == 0.0f);
+/* Runtime DevTools binding in liboptics_app (ADR-0195):
+ * - OPTICS_APP_DEVTOOLS_OFF ignores shortcuts.
+ * - OPTICS_APP_DEVTOOLS_ON toggles on Ctrl+Shift+I (Cmd+Option+I on macOS),
+ *   ignores F12, strips the toggle key before opts->build, and measures
+ *   cpu_frame_ms.
+ * - OPTICS_APP_DEVTOOLS_ENV honors OPTICS_DEVTOOLS=1 and OPTICS_DEVTOOLS=open. */
+static void test_devtools_binding(void) {
+#if defined(__APPLE__)
+    const uint32_t dt_mods = OPTICS_WINDOW_MOD_SUPER | OPTICS_WINDOW_MOD_ALT;
+#else
+    const uint32_t dt_mods = OPTICS_WINDOW_MOD_CTRL | OPTICS_WINDOW_MOD_SHIFT;
+#endif
 
-    optics_window_input in = input_at(-100, -100);
-    (void)run_frame(&host, &in);
-    OT_EXPECT(app.inspector_cpu_frame_ms > 0.0f);
-    OT_EXPECT(app.inspector_cpu_frame_ms < 1000.0f);
+    /* 1. OFF mode ignores shortcut completely. */
+    {
+        fixture fx = {};
+        ap_app app;
+        const optics_app_opts opts = {.build = on_build, .user = &fx};
+        const optics_window_ui_host host = optics_app__bind(&app, &opts);
+        OT_REQUIRE(host.start(host.user, &(optics_window_ui_start_info){.scale = 1.0f}));
+        optics_window_input in = input_at(-100, -100);
+        in.mods = dt_mods;
+        in.keys[0] = (optics_window_key_event){.key = 'i', .pressed = true};
+        in.key_count = 1;
+        (void)run_frame(&host, &in);
+#if OPTICS_DEVTOOLS_ENABLED
+        OT_EXPECT(!app.devtools_active);
+        OT_EXPECT(!app.devtools.open);
+#endif
+        host.stop(host.user);
+        host.destroy(host.user);
+    }
 
-    /* Open the inspector (F12 press edge): the measured build includes it. */
-    in.keys[0] = (optics_window_key_event){.key = OPTICS_WINDOW_KEY_F12, .pressed = true};
-    in.key_count = 1;
-    (void)run_frame(&host, &in);
-    OT_EXPECT(app.inspector_open);
-    OT_EXPECT(app.inspector_cpu_frame_ms > 0.0f);
+#if OPTICS_DEVTOOLS_ENABLED
+    /* 2. ON mode: measures cpu_frame_ms, ignores F12, toggles on platform shortcut. */
+    {
+        fixture fx = {};
+        ap_app app;
+        const optics_app_opts opts = {
+            .build = on_build, .user = &fx, .devtools = OPTICS_APP_DEVTOOLS_ON};
+        const optics_window_ui_host host = optics_app__bind(&app, &opts);
+        OT_REQUIRE(host.start(host.user, &(optics_window_ui_start_info){.scale = 1.0f}));
+        OT_EXPECT(app.devtools_active);
+        OT_EXPECT(!app.devtools.open);
+        OT_EXPECT(app.devtools_cpu_frame_ms == 0.0f);
 
-    host.stop(host.user);
-    host.destroy(host.user);
+        optics_window_input in = input_at(-100, -100);
+        (void)run_frame(&host, &in);
+        OT_EXPECT(app.devtools_cpu_frame_ms > 0.0f);
+        OT_EXPECT(app.devtools_cpu_frame_ms < 1000.0f);
+
+        /* F12 must NOT toggle DevTools (ADR-0195), and reaches opts->build untouched. */
+        in = input_at(-100, -100);
+        in.keys[0] = (optics_window_key_event){.key = OPTICS_WINDOW_KEY_F12, .pressed = true};
+        in.key_count = 1;
+        (void)run_frame(&host, &in);
+        OT_EXPECT(!app.devtools.open);
+        OT_EXPECT(fx.last_key_count == 1);
+
+        /* Platform shortcut opens DevTools on press edge and strips the key
+         * before opts->build runs. */
+        in = input_at(-100, -100);
+        in.mods = dt_mods;
+        in.keys[0] = (optics_window_key_event){.key = 'i', .pressed = true};
+        in.key_count = 1;
+        (void)run_frame(&host, &in);
+        OT_EXPECT(app.devtools.open);
+        OT_EXPECT(fx.last_key_count == 0);
+        OT_EXPECT(app.devtools_cpu_frame_ms > 0.0f);
+
+        /* Repeat press must not flap it back closed. */
+        in = input_at(-100, -100);
+        in.mods = dt_mods;
+        in.keys[0] = (optics_window_key_event){.key = 'i', .pressed = true, .repeat = true};
+        in.key_count = 1;
+        (void)run_frame(&host, &in);
+        OT_EXPECT(app.devtools.open);
+
+        /* Second fresh press closes DevTools. */
+        in = input_at(-100, -100);
+        in.mods = dt_mods;
+        in.keys[0] = (optics_window_key_event){.key = 'i', .pressed = true};
+        in.key_count = 1;
+        (void)run_frame(&host, &in);
+        OT_EXPECT(!app.devtools.open);
+
+        host.stop(host.user);
+        host.destroy(host.user);
+    }
+
+    /* 3. ENV mode: OPTICS_DEVTOOLS=open activates and opens immediately. */
+    {
+        fixture fx = {};
+        ap_app app;
+        const optics_app_opts opts = {
+            .build = on_build, .user = &fx, .devtools = OPTICS_APP_DEVTOOLS_ENV};
+        setenv("OPTICS_DEVTOOLS", "open", 1);
+        const optics_window_ui_host host = optics_app__bind(&app, &opts);
+        unsetenv("OPTICS_DEVTOOLS");
+        OT_EXPECT(app.devtools_active);
+        OT_EXPECT(app.devtools.open);
+        (void)host;
+    }
+#endif
 }
 
 int main(void) {
     OT_EXPECT(optics_app_run(nullptr) != 0);
+    optics_app_toggle_devtools(); /* safe no-op outside active loop */
     test_runtime_controls_outside_active_loop();
     test_lifecycle_input_and_presentation();
     test_theme_policy();
@@ -406,6 +489,6 @@ int main(void) {
     test_failed_start_never_calls_stop();
     test_scale_paste_quiesce_and_cpu_submit();
     test_empty_callbacks_config();
-    test_inspector_cpu_frame_metric();
+    test_devtools_binding();
     return OT_REPORT();
 }

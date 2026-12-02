@@ -24,7 +24,7 @@
  *
  * Adding a capability: append to the enum (never insert — the values are
  * part of the ABI), document its degradation contract inline, and wire
- * irisi_supports() in capability.c per backend.
+ * optics_window_supports() in capability.c per backend.
  */
 #ifndef OPTICS_WINDOW_CAPABILITY_H
 #define OPTICS_WINDOW_CAPABILITY_H

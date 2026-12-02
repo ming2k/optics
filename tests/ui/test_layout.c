@@ -573,6 +573,168 @@ static void test_flow_wrap_layout(void) {
     optics_ui_release(ui);
 }
 
+static void test_wrap_row_measures_all_its_lines(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    optics_ui_input in = {.display_size = {300, 300}, .dt_seconds = 0.016f};
+
+    /* The reported bug: a wrap row with NO fixed width takes the width the
+     * column stretches it to, which only exists after measure. It used to be
+     * measured as one line, so the row grew in arrange while its siblings kept
+     * the one-line offset and overlapped it. Four 120x30 children in a 300px
+     * column wrap into two lines of two. */
+    optics_ui_begin(ui, &in);
+    optics_ui_column_begin(ui, &(optics_ui_layout_opts){
+                                   .box = {.id = "col"},
+                                   .gap = 8.0f,
+                                   .cross = OPTICS_UI_STRETCH,
+                               });
+    optics_ui_row_begin(ui, &(optics_ui_layout_opts){
+                                .box = {.id = "wrap_row"},
+                                .gap = 6.0f,
+                                .row_gap = 4.0f,
+                                .wrap = true,
+                            });
+    for (uint32_t i = 0; i < 4; i++) {
+        char id[8] = {'c', (char)('0' + i), 0};
+        optics_ui_button(ui, &(optics_ui_button_opts){
+                                 .box = {.id = id, .width = 120.0f, .height = 30.0f},
+                                 .label = "x",
+                             });
+    }
+    optics_ui_row_end(ui);
+    optics_ui_row_begin(ui, &(optics_ui_layout_opts){.box = {.id = "after", .height = 20.0f}});
+    optics_ui_row_end(ui);
+    optics_ui_column_end(ui);
+    optics_ui_test_end(ui);
+
+    optics_ui_node *col = optics_ui_node_first_child(optics_ui_root(ui));
+    optics_ui_node *wrap = optics_ui_node_first_child(col);
+    optics_ui_node *after = wrap ? optics_ui_node_next_sibling(wrap) : nullptr;
+    OT_REQUIRE(col && wrap && after);
+
+    const optics_gfx_rect wr = optics_ui_node_bounds(wrap);
+    const optics_gfx_rect ar = optics_ui_node_bounds(after);
+    /* Two lines of 30 plus one 4px row gap. Settled in the same frame: the
+     * solve re-passes before anything paints, so there is no one-frame lag. */
+    OT_EXPECT_NEAR(wr.h, 64.0f, 0.5f);
+    OT_EXPECT_NEAR(ar.y, 72.0f, 0.5f);     /* 64 + column gap 8 */
+    OT_EXPECT(ar.y >= wr.y + wr.h - 0.5f); /* the actual overlap assertion */
+    /* The column's own auto height includes both lines. */
+    OT_EXPECT_NEAR(optics_ui_node_bounds(col).h, 92.0f, 0.5f); /* 64 + 8 + 20 */
+
+    /* Line 2 starts back at the row's left edge, under line 1. */
+    optics_ui_node *child[4] = {};
+    optics_ui_node *c = optics_ui_node_first_child(wrap);
+    for (uint32_t i = 0; i < 4 && c; i++) {
+        child[i] = c;
+        c = optics_ui_node_next_sibling(c);
+    }
+    OT_REQUIRE(child[3] != nullptr);
+    OT_EXPECT_NEAR(optics_ui_node_bounds(child[1]).x, 126.0f, 0.5f); /* 120 + gap 6 */
+    OT_EXPECT_NEAR(optics_ui_node_bounds(child[2]).x, wr.x, 0.5f);
+    OT_EXPECT_NEAR(optics_ui_node_bounds(child[2]).y, 34.0f, 0.5f); /* 30 + row gap 4 */
+
+    optics_ui_release(ui);
+}
+
+static void test_wrap_row_that_fits_stays_one_line(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    optics_ui_input in = {.display_size = {300, 300}, .dt_seconds = 0.016f};
+
+    /* Same shape, but the content fits: the row must stay one line high and the
+     * sibling must not be pushed down (the re-solve is a no-op here). */
+    optics_ui_begin(ui, &in);
+    optics_ui_column_begin(ui, &(optics_ui_layout_opts){
+                                   .box = {.id = "col2"},
+                                   .gap = 8.0f,
+                                   .cross = OPTICS_UI_STRETCH,
+                               });
+    optics_ui_row_begin(ui, &(optics_ui_layout_opts){
+                                .box = {.id = "fit_row"},
+                                .gap = 6.0f,
+                                .wrap = true,
+                            });
+    optics_ui_button(ui, &(optics_ui_button_opts){
+                             .box = {.id = "f0", .width = 60.0f, .height = 30.0f}, .label = "a"});
+    optics_ui_button(ui, &(optics_ui_button_opts){
+                             .box = {.id = "f1", .width = 60.0f, .height = 30.0f}, .label = "b"});
+    optics_ui_row_end(ui);
+    optics_ui_row_begin(ui, &(optics_ui_layout_opts){.box = {.id = "after2", .height = 20.0f}});
+    optics_ui_row_end(ui);
+    optics_ui_column_end(ui);
+    optics_ui_test_end(ui);
+
+    optics_ui_node *col = optics_ui_node_first_child(optics_ui_root(ui));
+    optics_ui_node *wrap = optics_ui_node_first_child(col);
+    optics_ui_node *after = wrap ? optics_ui_node_next_sibling(wrap) : nullptr;
+    OT_REQUIRE(wrap && after);
+    OT_EXPECT_NEAR(optics_ui_node_bounds(wrap).h, 30.0f, 0.5f);
+    OT_EXPECT_NEAR(optics_ui_node_bounds(after).y, 38.0f, 0.5f);
+
+    optics_ui_release(ui);
+}
+
+static void test_wrap_row_contains_its_lines_in_scroll(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    optics_ui_input in = {.display_size = {400, 300}, .dt_seconds = 0.016f};
+
+    /* The hardest case for the re-solve: the wrap row lives in a scroll area
+     * whose gutter appears *because* the row got taller, which narrows the row
+     * and can change the wrap again. It must settle inside the frame, and the
+     * row it settles on must contain every line it laid out. */
+    optics_ui_begin(ui, &in);
+    optics_ui_column_begin(ui, &(optics_ui_layout_opts){
+                                   .box = {.id = "sc", .width = 200.0f, .height = 80.0f},
+                                   .cross = OPTICS_UI_STRETCH,
+                               });
+    optics_ui_scroll_begin(ui, &(optics_ui_scroll_opts){.box = {.id = "scroll"}});
+    optics_ui_wrap_begin(ui, &(optics_ui_layout_opts){.gap = 6.0f, .row_gap = 4.0f});
+    for (uint32_t i = 0; i < 9; i++) {
+        char id[8] = {'c', (char)('0' + i), 0};
+        optics_ui_button(ui, &(optics_ui_button_opts){
+                                 .box = {.id = id, .width = 70.0f, .height = 20.0f},
+                                 .label = "x",
+                             });
+    }
+    optics_ui_wrap_end(ui);
+    optics_ui_test_end(ui);
+
+    optics_ui_node *column = optics_ui_node_first_child(optics_ui_root(ui));
+    optics_ui_node *scroll = column ? optics_ui_node_first_child(column) : nullptr;
+    optics_ui_node *wrap = scroll ? optics_ui_node_first_child(scroll) : nullptr;
+    OT_REQUIRE(wrap != nullptr);
+
+    const optics_gfx_rect wr = optics_ui_node_bounds(wrap);
+    const optics_gfx_rect sr = optics_ui_node_bounds(scroll);
+    OT_EXPECT(wr.h > sr.h); /* the content really overflows the viewport */
+
+    int lines = 0;
+    float previous_y = -1.0f;
+    float last_bottom = wr.y;
+    for (optics_ui_node *c = optics_ui_node_first_child(wrap); c;
+         c = optics_ui_node_next_sibling(c)) {
+        const optics_gfx_rect cr = optics_ui_node_bounds(c);
+        OT_EXPECT(cr.y >= wr.y - 0.5f);
+        OT_EXPECT(cr.y + cr.h <= wr.y + wr.h + 0.5f); /* inside the row, vertically */
+        OT_EXPECT(cr.x >= wr.x - 0.5f);
+        OT_EXPECT(cr.x + cr.w <= wr.x + wr.w + 0.5f); /* inside the gutter-reserved width */
+        if (cr.y != previous_y) {
+            previous_y = cr.y;
+            lines++;
+        }
+        if (cr.y + cr.h > last_bottom)
+            last_bottom = cr.y + cr.h;
+    }
+    OT_EXPECT(lines == 5); /* 2 per line over 9 items, at the width the row ended up with */
+    /* The row is exactly its content: nothing under-measured, nothing wasted. */
+    OT_EXPECT_NEAR(last_bottom, wr.y + wr.h, 0.5f);
+
+    optics_ui_release(ui);
+}
+
 static void test_stack_layering_layout(void) {
     optics_ui *ui = nullptr;
     OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
@@ -791,6 +953,9 @@ int main(void) {
     test_nested_2d_grid_inside_1d_column();
     test_grid_positional_hints();
     test_flow_wrap_layout();
+    test_wrap_row_measures_all_its_lines();
+    test_wrap_row_that_fits_stays_one_line();
+    test_wrap_row_contains_its_lines_in_scroll();
     test_stack_layering_layout();
     test_asymmetric_insets_and_edges();
     test_text_overflow_ellipsis();

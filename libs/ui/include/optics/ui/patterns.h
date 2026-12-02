@@ -123,17 +123,25 @@ OPTICS_UI_API optics_ui_tab_action optics_ui_tab_strip(optics_ui *ui,
 /* ================================================================== */
 
 typedef struct optics_ui_split_opts {
-    float min_size;     /* Minimum pane size (e.g. 160.0) */
-    float max_size;     /* Maximum pane size (e.g. 400.0) */
-    float handle_width; /* Visual thickness, e.g. 1.0 or 2.0 */
-    float hit_expand;   /* Invisible hit-test margin on both sides (e.g. 4.0) */
+    /* Axis the two panes are laid out along. OPTICS_UI_ROW (default): side by
+     * side, a vertical bar dragged in x. OPTICS_UI_COLUMN: stacked, a
+     * horizontal bar dragged in y. Match the enclosing container's axis. */
+    optics_ui_axis axis;
+    float min_size;     /* Minimum pane size; <= 0 = 120 */
+    float max_size;     /* Maximum pane size; <= min_size = 600 */
+    float handle_width; /* Visible line thickness; <= 0 = 1 */
+    float hit_expand;   /* Grab margin on each side of the line; <= 0 = 3 */
 } optics_ui_split_opts;
 
-/* Render an interactive vertical split divider between two panes.
- * `split_offset` is in-out position (e.g. sidebar width in pixels).
- * Returns true if the position changed due to dragging. */
-OPTICS_UI_API bool optics_ui_split_handle_v(optics_ui *ui, const char *id_str, float *split_offset,
-                                            const optics_ui_split_opts *opts);
+/* Render an interactive divider between the pane before it and the pane after
+ * it. `size` is the in-out extent of the pane BEFORE the handle (its width for
+ * ROW, its height for COLUMN): dragging the handle by d pixels changes it by d,
+ * clamped to [min_size, max_size]. The handle occupies handle_width +
+ * 2 * hit_expand along the axis. It is a Tab stop; while focused, the arrow
+ * keys along its axis move it 8px and Home/End jump to the limits. Returns
+ * true when `size` changed. */
+OPTICS_UI_API bool optics_ui_split_handle(optics_ui *ui, const char *id, float *size,
+                                          const optics_ui_split_opts *opts);
 
 /* ================================================================== */
 /*  DataGrid Pattern (ADR-0188)                                */
@@ -200,6 +208,15 @@ typedef struct optics_ui_tree_item {
     bool expanded;          /* In-out: subtree expanded */
     bool selected;          /* True if row is selected */
     const char *badge;      /* Optional trailing metadata string (NULL if none) */
+    /* Stable identity of this item, unique within the array; 0 = unnamed.
+     *
+     * Rows are keyed on it, so focus, hover and the keyboard cursor follow the
+     * item when a sibling collapses, the list reorders, or an ancestor's subtree
+     * disappears — keyed by position they would silently jump to whatever item
+     * ends up at that index. An unnamed item falls back to its position and
+     * therefore has neither property. Appended, so the fields above keep their
+     * offsets (api.md descriptor policy). */
+    optics_ui_id id;
 } optics_ui_tree_item;
 
 typedef enum optics_ui_tree_action_kind : uint32_t {
@@ -221,8 +238,27 @@ typedef struct optics_ui_tree_opts {
     float height;           /* Container height (0.0 = auto/fill) */
     float row_height;       /* Row height (0.0 = default 26.0f) */
     float indent_per_level; /* Indent in pixels per depth (0.0 = default 16.0f) */
+    /* Move keyboard focus to the selected row this frame (e.g. after the
+     * selection changed outside the tree), so arrow keys act on it at once. */
+    bool focus_selected;
+    /* Accessible name of the tree; nullptr = unnamed. Appended (api.md). */
+    const char *label;
 } optics_ui_tree_opts;
 
+/* Render a tree of `items` (pre-order, each with its depth). Rows under a
+ * collapsed item are hidden; a click on a row's chevron toggles it (TOGGLE,
+ * with `expanded` already written), a click elsewhere selects it (SELECT). The
+ * caller owns selection: mark `selected` on the chosen item, and a change it
+ * makes is adopted and scrolled into view. Between such changes the keyboard
+ * cursor is the tree's own, so arrow keys are not undone by a selection left
+ * behind; a selection inside a collapsed subtree can never be the cursor (it has
+ * no row) and the cursor falls back to the collapsed ancestor. The tree is one
+ * Tab stop; while focus is inside it, Up/Down/Home/End move the selection,
+ * Left collapses or steps to the parent, Right expands or steps to the first
+ * child, and Return activates (ACTIVATE). The selected row is scrolled into
+ * view whenever it changes. Assistive technology sees a TREE container of
+ * TREEITEM rows carrying SELECTED/EXPANDED, as the WAI-ARIA tree pattern
+ * expects. Returns the frame's action (kind NONE if none). */
 OPTICS_UI_API optics_ui_tree_action optics_ui_tree_view(optics_ui *ui,
                                                         const optics_ui_tree_opts *opts);
 
@@ -295,6 +331,8 @@ typedef struct optics_ui_palette_opts {
     int32_t *highlight; /* optional out: highlighted command index, -1 = none */
     float width;        /* 0 = 520 logical px */
     float max_height;   /* 0 = 360 logical px (list scrolls inside) */
+    /* Accessible name of the dialog; nullptr = "Command palette". Appended. */
+    const char *label;
 } optics_ui_palette_opts;
 
 typedef struct optics_ui_palette_result {

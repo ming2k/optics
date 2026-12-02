@@ -9,6 +9,12 @@
 # compiled to an object in a scratch dir (full codegen, since zig's clang
 # wrapper mishandles -fsyntax-only). Exits non-zero if any file fails.
 #
+# Warnings are errors here. This gate is the *only* compiler these Windows-only
+# translation units see before they reach a Windows runner, and the bugs that
+# matter in them (COM signatures, pointer arithmetic between interface vtable
+# layouts) show up as warnings first: an incompatible-pointer-argument warning is
+# undefined behaviour that a green run would otherwise bless.
+#
 # Vulkan headers come from the host's /usr/include/vulkan (+ vk_video), which
 # are platform-neutral; they are symlinked into an isolated include dir so the
 # host's glibc headers never leak into the Windows target compile (mixing them
@@ -44,7 +50,8 @@ status=0
 for f in "${FILES[@]}"; do
     abs="$(realpath "$f")"
     obj="$WORK/$(basename "$f").o"
-    if (cd "$WORK" && zig cc -target x86_64-windows-gnu -std=c23 -I"$INC" "${FLAGS[@]}" -c "$abs" -o "$obj") 2>"$WORK/err"; then
+    if (cd "$WORK" && zig cc -target x86_64-windows-gnu -std=c23 -Wall -Wextra -Werror \
+            -I"$INC" "${FLAGS[@]}" -c "$abs" -o "$obj") 2>"$WORK/err"; then
         echo "OK   $f"
     else
         echo "FAIL $f"

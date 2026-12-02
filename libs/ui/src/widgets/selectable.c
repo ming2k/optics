@@ -40,7 +40,7 @@ optics_ui_response optics_ui_selectable(optics_ui *ui, const optics_ui_selectabl
     float row_inset = (eff.fields & OPTICS_UI_STYLE_GAP) ? eff.gap : t->gap;
     optics_ui_text_metrics tm = optics_ui__text_measure_label(ui, label, font_size, 0.0f);
 
-    optics_ui_response r = optics_ui__interact(ui, n, true, disabled);
+    optics_ui_response r = optics_ui__interact(ui, n, true, true, disabled);
     if (opts->selected)
         r.state |= OPTICS_UI_STATE_SELECTED;
 

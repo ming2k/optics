@@ -62,6 +62,21 @@ else
   tracy_dep = declare_dependency()
 endif
 
+# Runtime DevTools compile-time gate (ADR-0195).
+# auto = enabled when debug is true, compiled out in release builds.
+devtools_opt = get_option('devtools')
+if devtools_opt.enabled()
+  opt_devtools = true
+elif devtools_opt.disabled()
+  opt_devtools = false
+else
+  opt_devtools = get_option('debug')
+endif
+add_project_arguments(
+  '-DOPTICS_DEVTOOLS_ENABLED=' + (opt_devtools ? '1' : '0'),
+  language : 'c',
+)
+
 opt_text = get_option('text')
 # ui consumes text. The feature graph is explicit here so a
 # disabled dependency cannot turn into a late undefined reference.

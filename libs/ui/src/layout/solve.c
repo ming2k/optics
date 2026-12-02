@@ -239,17 +239,41 @@ void optics_ui__scroll_clamp(optics_ui *ui) {
 /*  Public Solver Entry Point                                         */
 /* ================================================================== */
 
+/* A wrap row breaks its lines at a width only arrange knows, and its height is
+ * what its parent's main axis is distributed by — a width-dependent height in a
+ * bottom-up measure pass. Rather than guess across frames (siblings would sit
+ * one frame too high), solve re-runs measure+arrange until no wrap row needs
+ * more room than it was given. One extra pass settles it; the cap only bounds
+ * pathological feedback (a wrap row inside a scroll area whose gutter appears
+ * because the row got taller, then changes the wrap width again). */
+#define OPTICS_UI_LAYOUT_PASSES 4
+
 void optics_ui__layout_solve(optics_ui *ui) {
     if (!ui->root)
         return;
     OPTICS_GFX_PROFILE_ZONE(z, "ui.layout_solve");
-    (void)measure(ui->root);
-    optics_gfx_rect display = {0, 0, ui->input.display_size.x, ui->input.display_size.y};
-    if (display.w <= 0)
-        display.w = ui->root->measured.x;
-    if (display.h <= 0)
-        display.h = ui->root->measured.y;
-    optics_ui__arrange_node(ui->root, display);
+    for (uint32_t pass = 0; pass < OPTICS_UI_LAYOUT_PASSES; pass++) {
+        ui->layout_retry = false;
+        (void)measure(ui->root);
+        optics_gfx_rect display = {0, 0, ui->input.display_size.x, ui->input.display_size.y};
+        if (display.w <= 0)
+            display.w = ui->root->measured.x;
+        if (display.h <= 0)
+            display.h = ui->root->measured.y;
+#if OPTICS_DEVTOOLS_ENABLED
+        const float inset_x = ui->root_inset.left + ui->root_inset.right;
+        const float inset_y = ui->root_inset.top + ui->root_inset.bottom;
+        if (inset_x > 0.0f || inset_y > 0.0f) {
+            display.x += ui->root_inset.left;
+            display.y += ui->root_inset.top;
+            display.w = display.w > inset_x ? display.w - inset_x : 0.0f;
+            display.h = display.h > inset_y ? display.h - inset_y : 0.0f;
+        }
+#endif
+        optics_ui__arrange_node(ui->root, display);
+        if (!ui->layout_retry)
+            break;
+    }
     optics_ui__scroll_clamp(ui);
     OPTICS_GFX_PROFILE_ZONE_END(z);
 }

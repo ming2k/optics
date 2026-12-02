@@ -65,6 +65,15 @@ typedef void (*optics_app_stop_fn)(optics_ui *ui, optics_gfx_device *device, voi
 typedef void (*optics_app_announce_fn)(const char *text, optics_ui_announcement_priority priority,
                                        void *user);
 
+/* Runtime DevTools activation policy (ADR-0195). Only takes effect when the
+ * library is built with DevTools enabled (-Ddevtools=enabled, or auto in debug
+ * builds). Release builds compile DevTools out completely. */
+typedef enum optics_app_devtools_mode : uint32_t {
+    OPTICS_APP_DEVTOOLS_OFF = 0, /* default: disabled */
+    OPTICS_APP_DEVTOOLS_ENV = 1, /* enabled when OPTICS_DEVTOOLS=1 or =open */
+    OPTICS_APP_DEVTOOLS_ON = 2,  /* platform shortcut active immediately */
+} optics_app_devtools_mode;
+
 typedef struct optics_app_opts {
     const char *title;                /* window title (UTF-8, optional)        */
     const char *app_id;               /* desktop application id (optional)     */
@@ -80,10 +89,9 @@ typedef struct optics_app_opts {
     optics_window_record_fn record;   /* host canvas content under the UI (optional) */
     optics_window_prepare_fn prepare; /* pre-canvas GPU pass (optional)        */
     void *user;                       /* passed to every callback              */
-    /* Runtime developer inspector (ADR-0189): F12 toggles a diagnostics panel
-     * docked to the window's right edge. Off by default; no cost when off
-     * beyond one key check per frame. */
-    bool inspector;
+    /* Runtime in-process DevTools (ADR-0195). Off by default; platform
+     * shortcut is Ctrl+Shift+I (Linux/Windows) or Cmd+Option+I (macOS). */
+    optics_app_devtools_mode devtools;
     /* Live-region sink (ADR-0191). The app drains ui's bounded announcement
      * ring once per frame and hands each message to this callback; the host
      * decides which platform transport (if any) turns it into speech. Null =
@@ -116,6 +124,10 @@ OPTICS_APP_API int optics_app_post(optics_app_main_fn fn, void *user);
 /* Query the active application window's logical size. Returns false outside
  * an active run. */
 OPTICS_APP_API bool optics_app_get_geometry(int32_t *out_width, int32_t *out_height);
+
+/* Toggle runtime DevTools on the active application (ADR-0195). No-op when
+ * DevTools are compiled out or disabled for the run. */
+OPTICS_APP_API void optics_app_toggle_devtools(void);
 
 #ifdef __cplusplus
 }

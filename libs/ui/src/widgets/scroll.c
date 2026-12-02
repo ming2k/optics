@@ -144,3 +144,31 @@ void optics_ui_scroll_to(optics_ui *ui, const optics_ui_scroll_to_opts *opts) {
         n->scroll_y = opts->y;
     }
 }
+
+bool optics_ui__scroll_reveal(optics_ui *ui, const optics_ui_node *n) {
+    if (!ui || !n || !n->has_render_rect)
+        return false;
+    optics_ui_node *s = n->parent;
+    while (s && !s->is_scroll)
+        s = s->parent;
+    if (!s)
+        return true; /* nothing scrolls it out of view */
+    optics_ui_scroll_geometry presented = {};
+    if (!s->has_render_rect || !optics_ui__snapshot_scroll_geometry(s, &presented))
+        return false;
+    optics_ui_scroll_state *ss = optics_ui_node_state(s, sizeof(optics_ui_scroll_state));
+    if (!ss)
+        return false;
+    /* Both rects come from the same presented frame, laid out at its offset. */
+    const float top = n->render_rect.y - s->render_rect.y + presented.offset_y;
+    const float bottom = top + n->render_rect.h;
+    const float view = s->render_rect.h;
+    float off = ss->offset_y;
+    if (top < off)
+        off = top;
+    else if (bottom > off + view)
+        off = bottom - view;
+    ss->offset_y = off; /* the post-arrange clamp bounds it to the content */
+    s->scroll_y = off;
+    return true;
+}

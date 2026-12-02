@@ -45,6 +45,7 @@
 #define OPTICS_WINDOW_BUILDING 1
 #endif
 
+#include "a11y_internal.h"
 #include "a11y_prefs_internal.h"
 #include "display_pacer.h"
 #include "frame_mailbox.h"
@@ -1445,6 +1446,16 @@ static LRESULT CALLBACK w32_wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
     }
     case WM_ERASEBKGND:
         return 1; /* everything is repainted by gfx */
+
+    case WM_GETOBJECT: {
+        /* The accessibility transport's entry point: UIA asks the window for its
+         * provider here. Returns true only when this is the accessibility
+         * request, so every other object query still reaches DefWindowProcW. */
+        LRESULT a11y_rc = 0;
+        if (optics_window_a11y__win32_getobject(hwnd, wParam, lParam, &a11y_rc))
+            return a11y_rc;
+        break;
+    }
 
     case WM_SIZE: {
         if (!pl)

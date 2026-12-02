@@ -505,13 +505,19 @@ struct optics_ui {
     optics_ui_input input; /* copy for the frame */
     bool overflow;         /* arena overflowed this frame */
     bool duplicate_ids;    /* a parent received the same child id twice */
-    bool anim_pending;     /* an eased value is still in transit this
-                            * frame; the host should schedule another
-                            * frame so the animation can settle even
-                            * without further input (see optics_ui_anim_pending) */
-    bool reduced_motion;   /* accessibility: when set, every eased value
-                            * resolves to its target in one frame (see
-                            * optics_ui_set_reduced_motion) */
+    /* A wrap row needed more height than the measure pass gave it, so the frame
+     * was solved from a stale height. flex.c sets it during arrange and solve.c
+     * drains it by re-running measure+arrange before anything paints (see
+     * OPTICS_UI_LAYOUT_PASSES). Read and written only inside
+     * optics_ui__layout_solve. */
+    bool layout_retry;
+    bool anim_pending;   /* an eased value is still in transit this
+                          * frame; the host should schedule another
+                          * frame so the animation can settle even
+                          * without further input (see optics_ui_anim_pending) */
+    bool reduced_motion; /* accessibility: when set, every eased value
+                          * resolves to its target in one frame (see
+                          * optics_ui_set_reduced_motion) */
 
     /* id stack (ADR-0026) */
     optics_ui_id id_stack[OPTICS_UI_ID_STACK_MAX];
@@ -557,13 +563,33 @@ struct optics_ui {
      * pattern's state struct stays private to patterns/nav.c. */
     void *nav_active;
 
-    /* Style probe for the inspector (ADR-0189): the skin captures the resolved
+    /* Style probe for DevTools (ADR-0189/0195): the skin captures the resolved
      * style of exactly one node per frame, the one the host asked about. O(1)
      * memory, no per-node field, nothing when nobody is inspecting. */
     bool inspect_style;
     optics_ui_id inspect_selected;
     bool inspect_captured;
     optics_ui_node_style_info inspect_capture;
+#if OPTICS_DEVTOOLS_ENABLED
+    /* Borrowed pointer to caller's optics_ui_devtools_state while visual
+     * overlays are enabled for this frame; cleared on optics_ui_begin and read
+     * inside compile_visuals (after damage calculation) so overlays perturb
+     * zero UI damage (ADR-0195). */
+    const void *devtools_overlay_state;
+    /* Frame-scoped viewport reservation for docked DevTools (ADR-0195):
+     * shrinks only the application root layout area while ABS bands and
+     * damage clipping continue to use the full display_size. */
+    optics_ui_insets root_inset;
+    /* Element picker (ADR-0195). DevTools re-arms `devtools_pick_armed` every
+     * frame it builds while picking; optics_ui_begin consumes the flag, and a
+     * primary press then landing outside DevTools' subtree is taken from the
+     * application input (so the picked widget never presses or activates) and
+     * handed to DevTools as `devtools_pick_point`. */
+    bool devtools_pick_armed;
+    bool devtools_pick_pending;
+    optics_gfx_point devtools_pick_point;
+    optics_ui_id devtools_root_id;
+#endif
 
     /* Live-region announcement ring (ADR-0191). Fixed capacity so the channel
      * never allocates; `announce_head` is the oldest entry. */
@@ -938,9 +964,24 @@ void optics_ui__node_reset_frame(optics_ui_node *n);
  * so they survive the post-end walk. */
 void optics_ui__node_semantics(optics_ui *ui, optics_ui_node *n, optics_ui_role role,
                                const char *name, const char *value, uint32_t flags);
+/* Secondary accessible text (AT-SPI Accessible.Description): what a control *is*
+ * rather than what it is called — a column's sort direction, for instance. */
+void optics_ui__node_describe(optics_ui *ui, optics_ui_node *n, const char *description);
+
+/* Re-publish a node's role and name while KEEPING the state bits the widget has
+ * already published. A pattern that wraps a pressable/button (a grid row, a menu
+ * item) knows a more specific role, but FOCUSED and DISABLED come from interaction
+ * and must survive the retag; replacing them wholesale left a focused row
+ * announcing itself as unfocused. */
+void optics_ui__node_retag(optics_ui *ui, optics_ui_node *n, optics_ui_role role, const char *name,
+                           uint32_t extra_flags);
 
 /* tree (tree.c) */
-optics_ui_node *optics_ui__open_container(optics_ui *ui);     /* current open container */
+optics_ui_node *optics_ui__open_container(optics_ui *ui); /* current open container */
+/* Scroll the nearest scrolling ancestor of `n` (as linked this frame) the
+ * least distance that shows `n`'s presented box whole. Returns false when `n`
+ * or that ancestor has not been presented yet, so the caller retries next frame. */
+bool optics_ui__scroll_reveal(optics_ui *ui, const optics_ui_node *n);
 void optics_ui__link_child(optics_ui *ui, optics_ui_node *n); /* link into open container */
 void optics_ui__open_container_push(optics_ui *ui, optics_ui_node *n);
 void optics_ui__open_container_pop(optics_ui *ui);
@@ -988,7 +1029,7 @@ void optics_ui__stack_arrange(optics_ui_node *n, optics_gfx_rect inner);
 
 /* input / interaction (input.c, focus.c) */
 optics_ui_response optics_ui__interact(optics_ui *ui, optics_ui_node *n, bool focusable,
-                                       bool disabled);
+                                       bool tab_stop, bool disabled);
 void optics_ui__focus_tab(optics_ui *ui);
 
 /* style resolution + cascade (style/style.c, ADR-0058/0061) — see the file
@@ -1502,5 +1543,10 @@ static inline optics_gfx_color optics_ui__opacity_color(optics_gfx_color c, floa
     uint32_t b = (uint32_t)((float)(c & 0xFFu) * o + 0.5f);
     return (a << 24) | (r << 16) | (g << 8) | b;
 }
+
+#if OPTICS_DEVTOOLS_ENABLED
+void optics_ui__devtools_encode_overlay(const optics_ui *ui, const void *state_ptr,
+                                        optics_gfx_encoder *enc);
+#endif
 
 #endif /* OPTICS_UI_INTERNAL_H */

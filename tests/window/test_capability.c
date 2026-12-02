@@ -38,9 +38,14 @@ int main(void) {
     OT_EXPECT(optics_window_supports(OPTICS_WINDOW_CAP_DROP_TARGET) == has_backend);
     OT_EXPECT(optics_window_supports(OPTICS_WINDOW_CAP_DRAG_SOURCE) == has_backend);
 
-    /* ADR-0191: the a11y capability is the bridge's answer, never a literal.
-     * The test target is compiled with the same define the library uses. */
-#ifndef OPTICS_WINDOW_HAVE_ATSPI
+    /* ADR-0191: the a11y capability is the linked bridge's answer, never a table
+     * literal — a build that compiles a11y_stub.c says 0, and one that links
+     * AT-SPI (Linux + libsystemd), UI Automation (Windows) or NSAccessibility
+     * (macOS) says 1. Each platform predicate below is the same one meson uses to
+     * pick the bridge file. */
+#if defined(OPTICS_WINDOW_HAVE_ATSPI) || defined(_WIN32) || defined(__APPLE__)
+    OT_EXPECT(optics_window_supports(OPTICS_WINDOW_CAP_A11Y) == 1);
+#else
     OT_EXPECT(optics_window_supports(OPTICS_WINDOW_CAP_A11Y) == 0);
 #endif
 

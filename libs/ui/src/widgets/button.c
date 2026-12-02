@@ -65,7 +65,7 @@ optics_ui_response optics_ui_button(optics_ui *ui, const optics_ui_button_opts *
     }
     n->measured = (optics_gfx_point){w, h};
 
-    optics_ui_response r = optics_ui__interact(ui, n, true, disabled);
+    optics_ui_response r = optics_ui__interact(ui, n, true, !opts->skip_tab, disabled);
     if (opts->mouse_button == OPTICS_UI_MOUSE_RIGHT) {
         r.clicked = r.right_clicked;
     } else if (opts->mouse_button == OPTICS_UI_MOUSE_MIDDLE) {

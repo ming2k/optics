@@ -720,7 +720,15 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_node_band` | The band the node is composited into (ADR-0060). |
 | `optics_ui_node_paint_rect` | Union of what the node itself painted this frame, in UI logical pixels. |
 | `optics_ui_node_semantics` | Copy the node's semantic record. |
-| `optics_ui_node_style` |  |
+| `optics_ui_node_style` | Copy the resolved style captured for `n` by the single-node style probe. |
+
+### `<optics/ui/devtools.h>`
+
+| Symbol | Description |
+|--------|-------------|
+| `optics_ui_devtools` | Build the DevTools drawer for this frame. |
+| `optics_ui_devtools_paint_overlay` | Paint enabled visual overlays (selection box vs paint rect, layout bounds, damage rects) directly onto `canvas`, outside the UI node tree and without perturbing UI damage. |
+| `optics_ui_devtools_record_announcement` | Record a drained live-region announcement into `state`'s bounded history ring so the Input & A11y panel can display recent announcements even after the host drains optics_ui_take_announcement. |
 
 ### `<optics/ui/icon.h>`
 
@@ -729,12 +737,6 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_icon_register` | Register a vector icon on `ui`. |
 | `optics_ui_icon_unregister` | Unregister a runtime icon previously returned by `optics_ui_icon_register`, reclaiming its storage and invalidating cached coverage masks. |
 | `optics_ui_icon_info` | Resolve an icon id (built-in or registered on `ui`) to its descriptor, or nullptr if unknown. |
-
-### `<optics/ui/inspector.h>`
-
-| Symbol | Description |
-|--------|-------------|
-| `optics_ui_inspector` | Build the inspector for this frame. |
 
 ### `<optics/ui/motion.h>`
 
@@ -766,9 +768,9 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_segmented_control` | Render a segmented control. |
 | `optics_ui_virtual_grid_calc` | Compute exact virtual grid metrics for a given available width & scroll offset. |
 | `optics_ui_tab_strip` |  |
-| `optics_ui_split_handle_v` | Render an interactive vertical split divider between two panes. |
+| `optics_ui_split_handle` | Render an interactive divider between the pane before it and the pane after it. |
 | `optics_ui_datagrid` | Render an interactive data grid with virtualized rows, column resizing, and header sorting. |
-| `optics_ui_tree_view` |  |
+| `optics_ui_tree_view` | Render a tree of `items` (pre-order, each with its depth). |
 | `optics_ui_popup_menu` | Render an anchored popup menu in OPTICS_UI_BAND_POPUP with auto-flip and transient dismissal. |
 | `optics_ui_menubar` | Render a horizontal menu bar. |
 | `optics_ui_palette` |  |
@@ -795,3 +797,4 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_app_request_frame` | Request one more frame at the display's active animation cadence. |
 | `optics_app_post` | Thread-safe: post `fn(user)` to run on the application main thread. |
 | `optics_app_get_geometry` | Query the active application window's logical size. |
+| `optics_app_toggle_devtools` | Toggle runtime DevTools on the active application (ADR-0195). |

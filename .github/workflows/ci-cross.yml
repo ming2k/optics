@@ -144,5 +144,5 @@ jobs:
           # only, and this gate fails if a Windows TU reaches for the UI layer.
           echo "$files" | xargs tools/ci/zig-win32-check.sh \
             -Ilibs/gfx/include -Ilibs/text/include -Ilibs/text/src \
-            -Ilibs/window/include -Ilibs/window/src \
+            -Ilibs/window/include -Ilibs/window/src -DOPTICS_WINDOW_BUILDING=1 \
             -I/usr/include/freetype2

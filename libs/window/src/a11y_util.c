@@ -7,38 +7,154 @@
 #include <stdlib.h>
 #include <string.h>
 
-bool optics_window_a11y__supports_action(optics_window_role r) {
+/* The single source of truth for what a role can be acted on with. The three
+ * transports derive their interface/pattern/attribute sets from this, so a role
+ * cannot gain a behaviour in one and not the others. The switch is exhaustive on
+ * purpose: a new role fails to compile until it is classified. */
+uint32_t optics_window_a11y__affordances(optics_window_role r) {
     switch (r) {
     case OPTICS_WINDOW_ROLE_BUTTON:
+    case OPTICS_WINDOW_ROLE_LINK:
+    case OPTICS_WINDOW_ROLE_COLUMN_HEADER:
+        return OPTICS_WINDOW_A11Y__INVOKE;
+    case OPTICS_WINDOW_ROLE_MENU:
+    case OPTICS_WINDOW_ROLE_TREE:
+    case OPTICS_WINDOW_ROLE_TABLE:
+        return 0; /* containers: reached through their children */
+    case OPTICS_WINDOW_ROLE_MENUITEM:
+        return OPTICS_WINDOW_A11Y__INVOKE | OPTICS_WINDOW_A11Y__SELECT_ITEM;
+    case OPTICS_WINDOW_ROLE_TREEITEM:
+        return OPTICS_WINDOW_A11Y__INVOKE | OPTICS_WINDOW_A11Y__SELECT_ITEM |
+               OPTICS_WINDOW_A11Y__EXPAND_COLLAPSE;
+    case OPTICS_WINDOW_ROLE_ROW:
+        return OPTICS_WINDOW_A11Y__SELECT_ITEM;
     case OPTICS_WINDOW_ROLE_CHECKBOX:
     case OPTICS_WINDOW_ROLE_RADIO:
+        return OPTICS_WINDOW_A11Y__TOGGLE | OPTICS_WINDOW_A11Y__INVOKE;
     case OPTICS_WINDOW_ROLE_DISCLOSURE:
-    case OPTICS_WINDOW_ROLE_MENU:
-    case OPTICS_WINDOW_ROLE_MENUITEM:
-    case OPTICS_WINDOW_ROLE_LINK:
-        return true;
-    case OPTICS_WINDOW_ROLE_LABEL:
-    case OPTICS_WINDOW_ROLE_GROUP:
-    case OPTICS_WINDOW_ROLE_SCROLLAREA:
+        return OPTICS_WINDOW_A11Y__EXPAND_COLLAPSE | OPTICS_WINDOW_A11Y__INVOKE;
+    case OPTICS_WINDOW_ROLE_SLIDER:
+        return OPTICS_WINDOW_A11Y__VALUE;
+    case OPTICS_WINDOW_ROLE_PROGRESS:
+        return OPTICS_WINDOW_A11Y__VALUE;
     case OPTICS_WINDOW_ROLE_TEXTFIELD:
     case OPTICS_WINDOW_ROLE_TEXTAREA:
-    case OPTICS_WINDOW_ROLE_SLIDER:
-    case OPTICS_WINDOW_ROLE_DIALOG:
-    case OPTICS_WINDOW_ROLE_PROGRESS:
-    case OPTICS_WINDOW_ROLE_TABLE:
-    case OPTICS_WINDOW_ROLE_ROW:
+        return OPTICS_WINDOW_A11Y__TEXT;
     case OPTICS_WINDOW_ROLE_NONE:
-    default:
-        return false;
+    case OPTICS_WINDOW_ROLE_GROUP:
+    case OPTICS_WINDOW_ROLE_LABEL:
+    case OPTICS_WINDOW_ROLE_SCROLLAREA:
+    case OPTICS_WINDOW_ROLE_DIALOG:
+        return 0;
     }
+    return 0;
+}
+
+/* AT-SPI exposes one activation verb ("click", ADR-0062) for every role its
+ * Action interface is advertised on. */
+bool optics_window_a11y__supports_action(optics_window_role r) {
+    return (optics_window_a11y__affordances(r) &
+            (OPTICS_WINDOW_A11Y__INVOKE | OPTICS_WINDOW_A11Y__TOGGLE |
+             OPTICS_WINDOW_A11Y__EXPAND_COLLAPSE)) != 0;
 }
 
 bool optics_window_a11y__supports_text(optics_window_role r) {
-    return r == OPTICS_WINDOW_ROLE_TEXTFIELD || r == OPTICS_WINDOW_ROLE_TEXTAREA;
+    return (optics_window_a11y__affordances(r) & OPTICS_WINDOW_A11Y__TEXT) != 0;
 }
 
 bool optics_window_a11y__supports_value(optics_window_role r) {
-    return r == OPTICS_WINDOW_ROLE_SLIDER || r == OPTICS_WINDOW_ROLE_PROGRESS;
+    return (optics_window_a11y__affordances(r) & OPTICS_WINDOW_A11Y__VALUE) != 0;
+}
+
+optics_window_uia_control_type optics_window_a11y__uia_control_type(optics_window_role r) {
+    switch (r) {
+    case OPTICS_WINDOW_ROLE_BUTTON:
+    case OPTICS_WINDOW_ROLE_DISCLOSURE:
+        return OPTICS_WINDOW_UIA_BUTTON;
+    case OPTICS_WINDOW_ROLE_CHECKBOX:
+        return OPTICS_WINDOW_UIA_CHECKBOX;
+    case OPTICS_WINDOW_ROLE_SLIDER:
+        return OPTICS_WINDOW_UIA_SLIDER;
+    case OPTICS_WINDOW_ROLE_SCROLLAREA:
+        return OPTICS_WINDOW_UIA_PANE;
+    case OPTICS_WINDOW_ROLE_TEXTFIELD:
+    case OPTICS_WINDOW_ROLE_TEXTAREA:
+        return OPTICS_WINDOW_UIA_EDIT;
+    case OPTICS_WINDOW_ROLE_MENU:
+        return OPTICS_WINDOW_UIA_MENU;
+    case OPTICS_WINDOW_ROLE_RADIO:
+        return OPTICS_WINDOW_UIA_RADIOBUTTON;
+    case OPTICS_WINDOW_ROLE_DIALOG:
+        return OPTICS_WINDOW_UIA_WINDOW;
+    case OPTICS_WINDOW_ROLE_PROGRESS:
+        return OPTICS_WINDOW_UIA_PROGRESSBAR;
+    case OPTICS_WINDOW_ROLE_TABLE:
+        return OPTICS_WINDOW_UIA_DATAGRID;
+    case OPTICS_WINDOW_ROLE_ROW:
+        return OPTICS_WINDOW_UIA_DATAITEM;
+    case OPTICS_WINDOW_ROLE_MENUITEM:
+        return OPTICS_WINDOW_UIA_MENUITEM;
+    case OPTICS_WINDOW_ROLE_LINK:
+        return OPTICS_WINDOW_UIA_HYPERLINK;
+    case OPTICS_WINDOW_ROLE_COLUMN_HEADER:
+        return OPTICS_WINDOW_UIA_HEADERITEM;
+    case OPTICS_WINDOW_ROLE_TREE:
+        return OPTICS_WINDOW_UIA_TREE;
+    case OPTICS_WINDOW_ROLE_TREEITEM:
+        return OPTICS_WINDOW_UIA_TREEITEM;
+    case OPTICS_WINDOW_ROLE_GROUP:
+        return OPTICS_WINDOW_UIA_GROUP;
+    case OPTICS_WINDOW_ROLE_LABEL:
+        return OPTICS_WINDOW_UIA_TEXT;
+    case OPTICS_WINDOW_ROLE_NONE:
+        return OPTICS_WINDOW_UIA_CUSTOM;
+    }
+    return OPTICS_WINDOW_UIA_CUSTOM;
+}
+
+const char *optics_window_a11y__cocoa_role(optics_window_role r) {
+    switch (r) {
+    case OPTICS_WINDOW_ROLE_BUTTON:
+    case OPTICS_WINDOW_ROLE_DISCLOSURE:
+    case OPTICS_WINDOW_ROLE_COLUMN_HEADER:
+        return "AXButton";
+    case OPTICS_WINDOW_ROLE_CHECKBOX:
+        return "AXCheckBox";
+    case OPTICS_WINDOW_ROLE_SLIDER:
+        return "AXSlider";
+    case OPTICS_WINDOW_ROLE_SCROLLAREA:
+        return "AXScrollArea";
+    case OPTICS_WINDOW_ROLE_TEXTFIELD:
+        return "AXTextField";
+    case OPTICS_WINDOW_ROLE_TEXTAREA:
+        return "AXTextArea";
+    case OPTICS_WINDOW_ROLE_MENU:
+        return "AXMenu";
+    case OPTICS_WINDOW_ROLE_RADIO:
+        return "AXRadioButton";
+    case OPTICS_WINDOW_ROLE_DIALOG:
+        return "AXWindow";
+    case OPTICS_WINDOW_ROLE_PROGRESS:
+        return "AXProgressIndicator";
+    case OPTICS_WINDOW_ROLE_TABLE:
+        return "AXTable";
+    case OPTICS_WINDOW_ROLE_ROW:
+        return "AXRow";
+    case OPTICS_WINDOW_ROLE_MENUITEM:
+        return "AXMenuItem";
+    case OPTICS_WINDOW_ROLE_LINK:
+        return "AXLink";
+    case OPTICS_WINDOW_ROLE_TREE:
+        return "AXOutline";
+    case OPTICS_WINDOW_ROLE_TREEITEM:
+        return "AXRow";
+    case OPTICS_WINDOW_ROLE_LABEL:
+        return "AXStaticText";
+    case OPTICS_WINDOW_ROLE_GROUP:
+    case OPTICS_WINDOW_ROLE_NONE:
+        return "AXGroup";
+    }
+    return "AXGroup";
 }
 
 /* The single advertised action is "click" (ADR-0062): one activation verb
@@ -113,6 +229,12 @@ optics_window_atspi_role optics_window_a11y__map_role(optics_window_role r) {
         return OPTICS_WINDOW_ATSPI_ROLE_MENU_ITEM;
     case OPTICS_WINDOW_ROLE_LINK:
         return OPTICS_WINDOW_ATSPI_ROLE_LINK;
+    case OPTICS_WINDOW_ROLE_COLUMN_HEADER:
+        return OPTICS_WINDOW_ATSPI_ROLE_COLUMN_HEADER;
+    case OPTICS_WINDOW_ROLE_TREE:
+        return OPTICS_WINDOW_ATSPI_ROLE_TREE;
+    case OPTICS_WINDOW_ROLE_TREEITEM:
+        return OPTICS_WINDOW_ATSPI_ROLE_TREE_ITEM;
     case OPTICS_WINDOW_ROLE_NONE:
     default:
         return OPTICS_WINDOW_ATSPI_ROLE_UNKNOWN;
@@ -155,6 +277,12 @@ const char *optics_window_a11y__role_name(optics_window_atspi_role r) {
         return "table";
     case OPTICS_WINDOW_ATSPI_ROLE_TABLE_ROW:
         return "table row";
+    case OPTICS_WINDOW_ATSPI_ROLE_COLUMN_HEADER:
+        return "column header";
+    case OPTICS_WINDOW_ATSPI_ROLE_TREE:
+        return "tree";
+    case OPTICS_WINDOW_ATSPI_ROLE_TREE_ITEM:
+        return "tree item";
     case OPTICS_WINDOW_ATSPI_ROLE_FRAME:
         return "frame";
     default:
@@ -204,6 +332,7 @@ void optics_window_a11y__node_fill(optics_window_a11y__node *dst, const optics_w
     dst->role = s->role;
     optics_window_utf8_copy(dst->name, sizeof dst->name, s->name);
     optics_window_utf8_copy(dst->value, sizeof dst->value, s->value);
+    optics_window_utf8_copy(dst->description, sizeof dst->description, s->description);
     dst->flags = s->flags;
     /* Sibling index: count of already-walked nodes with the same parent.
      * The walk is pre-order, so the index is stable for the whole frame. */

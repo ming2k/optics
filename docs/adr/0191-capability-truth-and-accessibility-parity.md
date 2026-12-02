@@ -171,6 +171,21 @@ Until a gate passes, the backend's table entry stays `0` and the documented
 degradation applies. **No status document may say "a11y parity landed" before
 the gate run exists.**
 
+**Landed 2026-12 as specified above**, with two deliberate deviations, both
+recorded rather than silently taken:
+
+1. `SetFocus` maps to a new `optics_window_ui_host.a11y_focus` (→
+   `optics_ui_set_focus`) instead of reusing `a11y_activate`: activating on focus
+   would press every control a screen reader arrows over.
+2. The role logic both transports need lives in `a11y_util.c` (affordances, UIA
+   control types, AX roles) and is unit-tested on every platform, so the adapters
+   hold no mapping that could drift from AT-SPI. That is the "maximal sharing" of
+   alternative 4, applied to the vocabulary.
+
+The behavioural gates (Narrator/NVDA, VoiceOver) are still open; the build and
+capability halves are not (`optics_window_supports(CAP_A11Y)` reports 1 wherever a
+transport is linked).
+
 ### 5. What "parity" means
 
 Parity is the four verbs, not the wire protocol: **walk** (the semantic tree),

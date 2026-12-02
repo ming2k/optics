@@ -46,16 +46,28 @@ MinGW-w64 headers using `zig cc -target x86_64-windows-gnu` (C23, including
 headers never leak into the check:
 
 ```bash
-tools/ci/zig-win32-check.sh -Ilibs/gfx/include -Ilibs/ui/include \
-    -Ilibs/window/include libs/window/src/app_win32.c
+tools/ci/zig-win32-check.sh -Ilibs/gfx/include -Ilibs/text/include \
+    -Ilibs/window/include -Ilibs/window/src -DOPTICS_WINDOW_BUILDING=1 \
+    libs/window/src/app_win32.c
 ```
+
+Compile with the same flags CI uses, or you are verifying something else:
+`-Werror` is on (a warning is the first sign of the COM-signature and
+interface-pointer-arithmetic bugs this code is prone to — an incompatible
+pointer argument there is undefined behaviour, not a style nit), and
+`-DOPTICS_WINDOW_BUILDING=1` is set so the export macro spells `dllexport`
+instead of `dllimport` for the definitions being compiled. The script also
+deliberately omits `-Ilibs/ui/include`: `window` depends on `gfx` only, and the
+gate fails if a Windows translation unit reaches for the UI layer.
 
 Every `*_win32.c` / `*_directwrite.c` file is checked this way in CI
 (`.github/workflows/ci-cross.yml`, job `windows-zig-compile-check`); the
-file list is discovered, so new platform files join the gate automatically.
+file list is discovered with `git ls-files`, so new platform files join the gate
+automatically once they are tracked.
 
 macOS Objective-C sources cannot be compile-checked on Linux (no Apple
-SDK); they are gated by the native `macos-14` CI job instead.
+SDK); they are gated by the native `macos` CI job instead, which means an ObjC
+mistake in `a11y_cocoa.m` is caught there and not locally.
 
 ## Consistency invariants
 

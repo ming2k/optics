@@ -52,6 +52,7 @@ pub struct PaletteResult {
 #[derive(Clone, Debug)]
 pub struct Palette {
     id: String,
+    label: Option<String>,
     width: f32,
     max_height: f32,
 }
@@ -60,9 +61,16 @@ impl Palette {
     pub fn new(id: impl Into<String>) -> Self {
         Self {
             id: id.into(),
+            label: None,
             width: 0.0,
             max_height: 0.0,
         }
+    }
+
+    /// Accessible name of the dialog announced by assistive technology.
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
     }
 
     pub fn width(mut self, width: f32) -> Self {
@@ -86,6 +94,7 @@ impl Palette {
         query: &mut TextBuf,
     ) -> PaletteResult {
         let id_c = CString::new(self.id.as_str()).unwrap_or_default();
+        let label_c = self.label.as_deref().and_then(|l| CString::new(l).ok());
         let labels: Vec<CString> = commands
             .iter()
             .map(|c| CString::new(c.label.as_str()).unwrap_or_default())
@@ -112,6 +121,10 @@ impl Palette {
         let (qptr, qcap) = query.raw_parts_mut();
         let opts = sys::optics_ui_palette_opts {
             id: id_c.as_ptr(),
+            label: label_c
+                .as_ref()
+                .map(|c| c.as_ptr())
+                .unwrap_or(std::ptr::null()),
             open: open as *mut bool,
             query: qptr,
             query_cap: qcap,

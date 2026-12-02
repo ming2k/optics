@@ -85,7 +85,7 @@ void optics_ui_set_skin_userdata(optics_ui *ui, optics_ui_widget_kind kind,
 }
 
 void optics_ui__skin_emit(optics_ui *ui, optics_ui_node *n, const optics_ui_widget_record *rec) {
-    /* Inspector style probe (ADR-0189): capture the one node the host asked
+    /* Single-node style probe (ADR-0189/0195): capture the one node the host asked
      * about before dispatching, so the panel reads the style the widget really
      * resolved — not a re-derivation. */
     if (ui->inspect_style && n && n->id == ui->inspect_selected) {

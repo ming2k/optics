@@ -47,20 +47,35 @@ static void wg_init(wg_app *app) {
     snprintf(app->last_menu_action, sizeof app->last_menu_action, "None yet");
     snprintf(app->last_drop_payload, sizeof app->last_drop_payload, "Drop a draggable card here");
 
-    app->tree_items[0] = (optics_ui_tree_item){
-        .label = "optics", .depth = 0, .is_leaf = false, .expanded = true, .badge = "workspace"};
-    app->tree_items[1] = (optics_ui_tree_item){
-        .label = "libs/gfx", .depth = 1, .is_leaf = true, .selected = true, .badge = "Vulkan"};
-    app->tree_items[2] =
-        (optics_ui_tree_item){.label = "libs/ui", .depth = 1, .is_leaf = true, .badge = "headless"};
+    app->tree_items[0] = (optics_ui_tree_item){.id = 1,
+                                               .label = "optics",
+                                               .depth = 0,
+                                               .is_leaf = false,
+                                               .expanded = true,
+                                               .badge = "workspace"};
+    app->tree_items[1] = (optics_ui_tree_item){.id = 2,
+                                               .label = "libs/gfx",
+                                               .depth = 1,
+                                               .is_leaf = true,
+                                               .selected = true,
+                                               .badge = "Vulkan"};
+    app->tree_items[2] = (optics_ui_tree_item){
+        .id = 3, .label = "libs/ui", .depth = 1, .is_leaf = true, .badge = "headless"};
     app->tree_items[3] = (optics_ui_tree_item){
-        .label = "libs/window", .depth = 1, .is_leaf = true, .badge = "Wayland"};
-    app->tree_items[4] =
-        (optics_ui_tree_item){.label = "libs/app", .depth = 1, .is_leaf = true, .badge = "shell"};
-    app->tree_items[5] = (optics_ui_tree_item){
-        .label = "examples", .depth = 0, .is_leaf = false, .expanded = true, .badge = "4 bins"};
-    app->tree_items[6] = (optics_ui_tree_item){
-        .label = "showcase/widget_gallery", .depth = 1, .is_leaf = true, .badge = "active"};
+        .id = 4, .label = "libs/window", .depth = 1, .is_leaf = true, .badge = "Wayland"};
+    app->tree_items[4] = (optics_ui_tree_item){
+        .id = 5, .label = "libs/app", .depth = 1, .is_leaf = true, .badge = "shell"};
+    app->tree_items[5] = (optics_ui_tree_item){.id = 6,
+                                               .label = "examples",
+                                               .depth = 0,
+                                               .is_leaf = false,
+                                               .expanded = true,
+                                               .badge = "4 bins"};
+    app->tree_items[6] = (optics_ui_tree_item){.id = 7,
+                                               .label = "showcase/widget_gallery",
+                                               .depth = 1,
+                                               .is_leaf = true,
+                                               .badge = "active"};
 
     app->grid_cols[0] = (optics_ui_datagrid_col){
         .title = "Module", .width = 140.0f, .sortable = true, .resizable = true};
@@ -260,13 +275,13 @@ static void on_build(optics_ui *ui, const optics_ui_input *in, void *user) {
     seam.fields = OPTICS_UI_STYLE_BORDER;
     seam.border = optics_gfx_color_rgba(0, 0, 0, 0);
     optics_ui_push_style(ui, seam);
-    optics_ui_split_handle_v(ui, "wg_sidebar_split", &app->sidebar_width,
-                             &(optics_ui_split_opts){
-                                 .min_size = 196.0f,
-                                 .max_size = 340.0f,
-                                 .handle_width = 1.0f,
-                                 .hit_expand = 4.0f,
-                             });
+    optics_ui_split_handle(ui, "wg_sidebar_split", &app->sidebar_width,
+                           &(optics_ui_split_opts){
+                               .min_size = 196.0f,
+                               .max_size = 340.0f,
+                               .handle_width = 1.0f,
+                               .hit_expand = 4.0f,
+                           });
     optics_ui_pop_style(ui);
 
     /* Main scrollable canvas. The page column is capped at a comfortable
@@ -391,6 +406,6 @@ int main(void) {
         .start = on_start,
         .build = on_build,
         .user = &app,
-        .inspector = true, /* F12: the runtime inspector (ADR-0189) */
+        .devtools = OPTICS_APP_DEVTOOLS_ON, /* Ctrl+Shift+I / Cmd+Option+I (ADR-0195) */
     });
 }

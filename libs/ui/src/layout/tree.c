@@ -301,7 +301,7 @@ optics_ui_response optics_ui_pressable_begin(optics_ui *ui, const optics_ui_pres
     bool disabled = lopts.box.disabled;
     for (optics_ui_node *parent = n->parent; parent; parent = parent->parent)
         disabled = disabled || parent->box_disabled;
-    optics_ui_response r = optics_ui__interact(ui, n, true, disabled);
+    optics_ui_response r = optics_ui__interact(ui, n, true, !opts->skip_tab, disabled);
     if (opts->mouse_button == OPTICS_UI_MOUSE_RIGHT)
         r.clicked = r.right_clicked;
     else if (opts->mouse_button == OPTICS_UI_MOUSE_MIDDLE)

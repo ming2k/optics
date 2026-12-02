@@ -59,7 +59,6 @@ ui_sources = files(
   'src/patterns/palette.c',
   'src/patterns/progress.c',
   'src/patterns/badge.c',
-  'src/inspect/inspector.c',
   'src/icon_runtime.c',
   'src/a11y/semantics.c',
   'src/a11y/announce.c',
@@ -67,6 +66,10 @@ ui_sources = files(
   'src/theme/theme.c',
   'src/text/seam.c',
 )
+
+if opt_devtools
+  ui_sources += files('src/devtools/devtools.c')
+endif
 
 ui_lib = library('optics_ui',
   ui_sources,
@@ -90,22 +93,26 @@ install_headers(
   'include/optics/ui/icon.h',
   'include/optics/ui/motion.h',
   'include/optics/ui/export.h',
-  'include/optics/ui/inspector.h',
+  'include/optics/ui/devtools.h',
   subdir : 'optics/ui',
 )
+
+ui_devtools_cflag = '-DOPTICS_DEVTOOLS_ENABLED=' + (opt_devtools ? '1' : '0')
 
 ui_dep = declare_dependency(
   link_with           : ui_lib,
   include_directories : ui_inc,
   dependencies        : [gfx_dep, text_dep, m_dep],
+  compile_args        : [ui_devtools_cflag],
 )
 
 pkg.generate(
-  libraries   : [ui_lib, m_dep],
-  name        : 'optics-ui',
-  filebase    : 'optics-ui',
-  description : 'Immediate-mode UI over a retained core, built on gfx',
-  version     : meson.project_version(),
-  requires    : ['optics-gfx >= ' + meson.project_version(), 'optics-text >= ' + meson.project_version()],
+  libraries    : [ui_lib, m_dep],
+  name         : 'optics-ui',
+  filebase     : 'optics-ui',
+  description  : 'Immediate-mode UI over a retained core, built on gfx',
+  version      : meson.project_version(),
+  requires     : ['optics-gfx >= ' + meson.project_version(), 'optics-text >= ' + meson.project_version()],
+  extra_cflags : [ui_devtools_cflag],
 )
 

@@ -323,11 +323,15 @@ fn patterns_datagrid_tree_and_menu() {
     let mut selected_row = 0;
 
     let mut tree_items = vec![
-        optics_ui::patterns::TreeItem::new("Root").expanded(true),
+        optics_ui::patterns::TreeItem::new("Root")
+            .id(1)
+            .expanded(true),
         optics_ui::patterns::TreeItem::new("Child 1")
+            .id(2)
             .depth(1)
             .leaf(true),
         optics_ui::patterns::TreeItem::new("Child 2")
+            .id(3)
             .depth(1)
             .leaf(true),
     ];

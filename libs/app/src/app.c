@@ -6,7 +6,8 @@
 
 #include "host_binding.h"
 
-#include <optics/ui/inspector.h>
+#include <optics/ui/devtools.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* ------------------------------------------------------------------ */
@@ -71,6 +72,9 @@ AP_SAME(OPTICS_WINDOW_ROLE_TABLE, OPTICS_UI_ROLE_TABLE);
 AP_SAME(OPTICS_WINDOW_ROLE_ROW, OPTICS_UI_ROLE_ROW);
 AP_SAME(OPTICS_WINDOW_ROLE_MENUITEM, OPTICS_UI_ROLE_MENUITEM);
 AP_SAME(OPTICS_WINDOW_ROLE_LINK, OPTICS_UI_ROLE_LINK);
+AP_SAME(OPTICS_WINDOW_ROLE_COLUMN_HEADER, OPTICS_UI_ROLE_COLUMN_HEADER);
+AP_SAME(OPTICS_WINDOW_ROLE_TREE, OPTICS_UI_ROLE_TREE);
+AP_SAME(OPTICS_WINDOW_ROLE_TREEITEM, OPTICS_UI_ROLE_TREEITEM);
 
 AP_SAME(OPTICS_WINDOW_A11Y_FOCUSED, OPTICS_UI_A11Y_FOCUSED);
 AP_SAME(OPTICS_WINDOW_A11Y_DISABLED, OPTICS_UI_A11Y_DISABLED);
@@ -86,6 +90,33 @@ static_assert(sizeof(optics_window_node_id) == sizeof(optics_ui_id),
 /* ------------------------------------------------------------------ */
 
 /* ap_app is declared in host_binding.h. */
+
+static ap_app *g_active_app = nullptr;
+
+#if OPTICS_DEVTOOLS_ENABLED
+static bool ap_devtools_consume_shortcut(optics_ui_input *li) {
+#if defined(__APPLE__)
+    const uint32_t want = OPTICS_UI_MOD_SUPER | OPTICS_UI_MOD_ALT;
+    const uint32_t forbid = OPTICS_UI_MOD_CTRL | OPTICS_UI_MOD_SHIFT;
+#else
+    const uint32_t want = OPTICS_UI_MOD_CTRL | OPTICS_UI_MOD_SHIFT;
+    const uint32_t forbid = OPTICS_UI_MOD_ALT | OPTICS_UI_MOD_SUPER;
+#endif
+    if ((li->mods & want) != want || (li->mods & forbid) != 0)
+        return false;
+    for (uint32_t i = 0; i < li->key_count; ++i) {
+        const optics_ui_key_event *ev = &li->keys[i];
+        if (ev->pressed && !ev->repeat && (ev->key == 'i' || ev->key == 'I')) {
+            /* Strip the toggle key so opts->build never sees it. */
+            for (uint32_t j = i + 1; j < li->key_count; ++j)
+                li->keys[j - 1] = li->keys[j];
+            li->key_count--;
+            return true;
+        }
+    }
+    return false;
+}
+#endif
 
 /* ------------------------------------------------------------------ */
 /*  Theme policy                                                       */
@@ -223,28 +254,48 @@ static void ap_frame(void *user, const optics_window_input *in, optics_window_ui
     optics_ui_input li;
     ap_fold_input(in, &li);
 
+#if OPTICS_DEVTOOLS_ENABLED
+    if (app->devtools_active && ap_devtools_consume_shortcut(&li)) {
+        app->devtools.open = !app->devtools.open;
+        if (!app->devtools.open)
+            app->devtools.picking = false;
+    }
     const int64_t build_start_ns = optics_window_now_ns();
+#endif
     optics_ui_begin(app->ui, &li);
     if (app->opts->build)
         app->opts->build(app->ui, &li, app->opts->user);
-    if (app->opts->inspector) {
-        (void)optics_ui_inspector(
-            app->ui,
-            &(optics_ui_inspector_opts){
-                .id = "app_inspector",
-                .open = &app->inspector_open,
-                .selected = &app->inspector_selected,
-                .picking = &app->inspector_picking,
-                .panel = &app->inspector_panel,
-                .metrics = {.damage = app->inspector_damage_known ? app->inspector_damage : nullptr,
-                            .damage_count = app->inspector_damage_count,
-                            .cpu_frame_ms = app->inspector_cpu_frame_ms},
-            });
+#if OPTICS_DEVTOOLS_ENABLED
+    if (app->devtools_active) {
+        size_t bytes_resident = 0;
+        /* Only sample GPU allocator stats while the Frame panel is visible
+         * (optics_gfx_device_memory_stats settles in-flight upload fences). */
+        if (app->devtools.open && app->devtools.panel == OPTICS_UI_DEVTOOLS_FRAME && app->device) {
+            optics_gfx_memory_stats ms = {};
+            optics_gfx_device_memory_stats(app->device, &ms);
+            bytes_resident = (size_t)ms.bytes_in_use;
+        }
+        const optics_ui_devtools_metrics metrics = {
+            .struct_size = (uint32_t)sizeof(optics_ui_devtools_metrics),
+            .cpu_frame_ms = app->devtools_cpu_frame_ms,
+            .bytes_resident = bytes_resident,
+            .damage = app->devtools_damage_known ? app->devtools_damage : nullptr,
+            .damage_count = app->devtools_damage_count,
+        };
+        (void)optics_ui_devtools(app->ui, &(optics_ui_devtools_opts){
+                                              .id = "app_devtools",
+                                              .state = &app->devtools,
+                                              .metrics = &metrics,
+                                          });
     }
+#endif
     optics_ui_end(app->ui);
+#if OPTICS_DEVTOOLS_ENABLED
     /* The panel shows the previous build: this one is still running while the
      * panel is built. */
-    app->inspector_cpu_frame_ms = (float)(optics_window_now_ns() - build_start_ns) / 1.0e6f;
+    if (app->devtools_active)
+        app->devtools_cpu_frame_ms = (float)(optics_window_now_ns() - build_start_ns) / 1.0e6f;
+#endif
 
     /* Drain the live-region ring (ADR-0191): every announcement queued during
      * this build reaches the host once, in order. Draining happens even
@@ -257,6 +308,10 @@ static void ap_frame(void *user, const optics_window_input *in, optics_window_ui
             app->ui, &(optics_ui_take_announcement_opts){.out = announce_text,
                                                          .capacity = sizeof announce_text,
                                                          .out_priority = &prio})) {
+#if OPTICS_DEVTOOLS_ENABLED
+            if (app->devtools_active)
+                optics_ui_devtools_record_announcement(&app->devtools, announce_text, prio);
+#endif
             if (app->opts->announce)
                 app->opts->announce(announce_text, prio, app->opts->user);
         }
@@ -326,17 +381,18 @@ static uint32_t ap_damage_rects(void *user, optics_gfx_rect *rects, uint32_t cap
     ap_app *app = user;
     const uint32_t n = optics_ui_damage_rects(
         app->ui, &(optics_ui_damage_opts){.rects = rects, .capacity = capacity});
-    /* The inspector presents the damage the host named for this frame
-     * (ADR-0189); copy it now because the list is only valid until the next
-     * begin. */
-    if (rects && app->opts->inspector) {
+#if OPTICS_DEVTOOLS_ENABLED
+    /* DevTools presents the damage the host named for this frame (ADR-0195);
+     * copy it now because the list is only valid until the next begin. */
+    if (rects && app->devtools_active) {
         uint32_t keep = n < OPTICS_UI_DAMAGE_RECTS_CAPACITY ? n : OPTICS_UI_DAMAGE_RECTS_CAPACITY;
         if (keep > capacity)
             keep = capacity;
-        memcpy(app->inspector_damage, rects, (size_t)keep * sizeof(rects[0]));
-        app->inspector_damage_count = keep;
-        app->inspector_damage_known = true;
+        memcpy(app->devtools_damage, rects, (size_t)keep * sizeof(rects[0]));
+        app->devtools_damage_count = keep;
+        app->devtools_damage_known = true;
     }
+#endif
     return n;
 }
 
@@ -376,8 +432,11 @@ typedef struct ap_walk {
 static void ap_a11y_visit(const optics_ui_semantics *s, optics_gfx_rect bounds, optics_ui_id id,
                           optics_ui_id parent, void *user) {
     const ap_walk *walk = user;
-    const optics_window_semantics sem = {
-        .role = (optics_window_role)s->role, .name = s->name, .value = s->value, .flags = s->flags};
+    const optics_window_semantics sem = {.role = (optics_window_role)s->role,
+                                         .name = s->name,
+                                         .value = s->value,
+                                         .description = s->description,
+                                         .flags = s->flags};
     walk->visit(&sem, bounds, id, parent, walk->user);
 }
 
@@ -392,12 +451,42 @@ static void ap_a11y_activate(void *user, optics_window_node_id id) {
     optics_ui_a11y_activate(app->ui, id);
 }
 
+/* Focus without activation: what a client means by "move to this element". */
+static void ap_a11y_focus(void *user, optics_window_node_id id) {
+    ap_app *app = user;
+    optics_ui_set_focus(app->ui, id);
+}
+
 /* ------------------------------------------------------------------ */
 /*  Entry point                                                        */
 /* ------------------------------------------------------------------ */
 
 optics_window_ui_host optics_app__bind(ap_app *app, const optics_app_opts *opts) {
     *app = (ap_app){.opts = opts};
+#if OPTICS_DEVTOOLS_ENABLED
+    if (opts) {
+        switch (opts->devtools) {
+        case OPTICS_APP_DEVTOOLS_ON:
+            app->devtools_active = true;
+            break;
+        case OPTICS_APP_DEVTOOLS_ENV: {
+            const char *env = getenv("OPTICS_DEVTOOLS");
+            if (env && (strcmp(env, "1") == 0 || strcmp(env, "true") == 0)) {
+                app->devtools_active = true;
+            } else if (env && strcmp(env, "open") == 0) {
+                app->devtools_active = true;
+                app->devtools.open = true;
+            }
+            break;
+        }
+        case OPTICS_APP_DEVTOOLS_OFF:
+        default:
+            break;
+        }
+        if (app->devtools_active)
+            app->devtools.overlays = OPTICS_UI_DEVTOOLS_OVERLAY_SELECTION;
+    }
+#endif
     return (optics_window_ui_host){
         .user = app,
         .start = ap_start,
@@ -418,6 +507,7 @@ optics_window_ui_host optics_app__bind(ap_app *app, const optics_app_opts *opts)
         .snapshot_release = ap_snapshot_release,
         .a11y_walk = ap_a11y_walk,
         .a11y_activate = ap_a11y_activate,
+        .a11y_focus = ap_a11y_focus,
     };
 }
 
@@ -427,7 +517,8 @@ OPTICS_APP_API int optics_app_run(const optics_app_opts *opts) {
 
     ap_app app;
     const optics_window_ui_host host = optics_app__bind(&app, opts);
-    return optics_window_run(&(optics_window_opts){
+    g_active_app = &app;
+    const int rc = optics_window_run(&(optics_window_opts){
         .title = opts->title,
         .app_id = opts->app_id,
         .width = opts->width,
@@ -441,6 +532,8 @@ OPTICS_APP_API int optics_app_run(const optics_app_opts *opts) {
         .prepare = opts->prepare,
         .user = opts->user,
     });
+    g_active_app = nullptr;
+    return rc;
 }
 
 OPTICS_APP_API void optics_app_quit(void) {
@@ -457,4 +550,15 @@ OPTICS_APP_API int optics_app_post(optics_app_main_fn fn, void *user) {
 
 OPTICS_APP_API bool optics_app_get_geometry(int32_t *out_width, int32_t *out_height) {
     return optics_window_get_geometry(out_width, out_height);
+}
+
+OPTICS_APP_API void optics_app_toggle_devtools(void) {
+#if OPTICS_DEVTOOLS_ENABLED
+    if (g_active_app && g_active_app->devtools_active) {
+        g_active_app->devtools.open = !g_active_app->devtools.open;
+        if (!g_active_app->devtools.open)
+            g_active_app->devtools.picking = false;
+        optics_window_request_animation_frame();
+    }
+#endif
 }

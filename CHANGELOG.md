@@ -13,6 +13,157 @@ pre-1.0 release may break source or binary compatibility, so the SONAME
 carries the full version and a mismatched binary fails to load instead of
 silently reading a different descriptor layout.
 
+## [Unreleased]
+
+### Changed
+
+- **`liboptics_ui`, `liboptics_app`: the runtime developer inspector is replaced by
+  in-process DevTools (ADR-0195, breaking).** `<optics/ui/inspector.h>` and
+  `optics_ui_inspector` are superseded by `<optics/ui/devtools.h>` and
+  `optics_ui_devtools`: a dockable **Elements / Rendering / Frame / Input & A11y**
+  drawer built from ordinary widgets, an element picker that reads the presented
+  frame, and zero-damage visual overlays (layout bounds, clip, damage, focus,
+  live regions). On the application shell, `optics_app_opts.inspector` (a `bool`)
+  becomes `optics_app_opts.devtools`, an `optics_app_devtools_mode`: `OFF`
+  (default), `ENV` (enabled when `OPTICS_DEVTOOLS=1` or `open`), or `ON`
+  (active immediately); `optics_app_toggle_devtools()` toggles the active run. The
+  platform shortcut moves from F12 to Ctrl+Shift+I (Cmd+Option+I on macOS).
+  Rust: `Config::inspector()` becomes `Config::devtools(DevtoolsMode)` plus
+  `optics_app::toggle_devtools()`. DevTools are behind a compile-time gate —
+  Meson `-Ddevtools=enabled|disabled|auto` (`auto` = debug builds only) — so a
+  release build contains none of their UI code, overlays, or key bindings; the
+  introspection accessors in `<optics/ui.h>` stay in every build. See
+  [Inspect and Debug a UI](docs/how-to/inspect-ui.md) and
+  `tests/ui/test_devtools.c`.
+- **`liboptics_ui`: `optics_ui_split_handle_v` is now `optics_ui_split_handle`**
+  (breaking) with an `axis` field on `optics_ui_split_opts` for stacked panes.
+  The old handle was built on `optics_ui_separator`, which never reports a
+  press, so it could not be dragged; the new one is a pressable strip
+  `handle_width + 2 * hit_expand` thick that drags relative to the press (it no
+  longer assumes the pane starts at the window origin) and resizes from the
+  keyboard (arrows along its axis, Home/End). Rust: `split_handle` with
+  `SplitOpts::stacked`. Covered by `tests/ui/test_split_handle.c`.
+- **`liboptics_ui`: `optics_ui_tree_view` follows the WAI-ARIA tree pattern.**
+  Rows under a collapsed item are hidden (collapsing previously only changed
+  the chevron); the tree is a single Tab stop and takes arrow keys only while
+  focus is inside it (it previously consumed them globally, stealing Left/Right
+  from text fields built after it); Up/Down/Home/End move focus with the
+  selection and scroll it into view; a chevron click toggles without
+  selecting; selection tints the whole row; indent guides mark each level;
+  rows expose `OPTICS_UI_ROLE_TREEITEM` under an `OPTICS_UI_ROLE_TREE`
+  container with `SELECTED`/`EXPANDED`. New
+  `optics_ui_tree_opts.focus_selected`. Covered by `tests/ui/test_tree_view.c`.
+
+### Added
+
+- **`liboptics_window`: UI Automation (Windows) and NSAccessibility (macOS)
+  transports.** The accessibility bridge is no longer Linux-only: `a11y_win32.c`
+  answers `WM_GETOBJECT` with a UIA fragment root over the same semantic snapshot
+  the AT-SPI bridge serves (Invoke / Toggle / ExpandCollapse / SelectionItem /
+  Value patterns), and `a11y_cocoa.m` publishes an `NSAccessibilityElement` graph
+  from it (`AXPress` and focus requests route back through the host seam). Both
+  are driven by one platform-neutral mapping in `a11y_util.c` — role →
+  affordances, UIA control type, AX role — which is unit-tested on every platform
+  (`tests/window/test_a11y_util.c`), so the three transports cannot disagree about
+  what a role is. New host seam `optics_window_ui_host.a11y_focus` keeps moving
+  focus distinct from activating a node (a screen reader moves focus constantly;
+  it must never press what it passes). `optics_window_supports(CAP_A11Y)` now
+  reports 1 on Windows and macOS, where those transports are linked.
+  **Validation status:** both transports are compile-verified only (zig
+  `x86_64-windows-gnu` gate; the macOS CI lane) and need Narrator/NVDA and
+  VoiceOver runs on hardware — recorded in
+  [Implementation Status](docs/dev/architecture-implementation-status.md).
+- **`liboptics_ui`: `optics_ui_pressable_opts.skip_tab`** — focusable by pointer
+  and `optics_ui_set_focus` but not a Tab stop, for roving focus in composite
+  widgets. `optics_ui_button_opts.skip_tab` is the same option for buttons.
+- **`liboptics_ui`: `optics_ui_datagrid` is a keyboard-navigable grid.** One Tab
+  stop for the whole grid; Up/Down walk the body rows with the selection and the
+  stop following focus, Up from the first row reaches the header row, Left/Right
+  pick the column there, Return sorts it, Home/End jump to the ends. Previously
+  every visible row and every column header was its own Tab stop (14 stops for a
+  4-column, 10-row grid with no arrow keys at all), so keyboard users could only
+  sort by tabbing through the entire body.
+- **`liboptics_ui`: `optics_ui_datagrid` headers are `COLUMN_HEADER`s** whose sort
+  order is announced through the new accessible description
+  (`optics_ui_semantics.description` → AT-SPI `Accessible.Description`), and rows
+  are named by their cell content instead of `row_7`. Sort state was previously
+  expressed only as a chevron glyph, which assistive technology cannot read.
+- **`liboptics_window`, `liboptics_ui`: accessible descriptions.** Semantics carry
+  `description` (`optics_ui_a11y_desc.description`, internal
+  `optics_ui__node_describe`) next to the name, and the AT-SPI bridge answers
+  `Accessible.GetDescription` from it instead of always returning empty. The
+  presented snapshot owns a copy, like `name` and `value` — the arena ui built the
+  string from is reset at the next `optics_ui_begin`, long before the accessibility
+  walk reads it.
+- **`liboptics_ui`: stable row identity for `optics_ui_tree_view`** —
+  `optics_ui_tree_item.id` names an item, and rows are keyed on it. Rust:
+  `TreeItem::id()`. `optics_ui_tree_opts.label` names the tree for assistive
+  technology (`TreeView::label()` in Rust).
+- **`liboptics_ui`, `liboptics_window`: the `COLUMN_HEADER`, `TREE` and
+  `TREEITEM` accessibility roles** — `OPTICS_UI_ROLE_TREE`,
+  `OPTICS_UI_ROLE_TREEITEM`, `OPTICS_WINDOW_ROLE_TREE`,
+  `OPTICS_WINDOW_ROLE_TREEITEM` mapped to AT-SPI `TREE` (65) and `TREE_ITEM`
+  (91), and `OPTICS_UI_ROLE_COLUMN_HEADER` / `OPTICS_WINDOW_ROLE_COLUMN_HEADER`
+  mapped to `COLUMN_HEADER` (10) — so a tree is announced as a tree of items
+  instead of a run of table rows.
+- **`liboptics_ui`: every declared accessibility role now has a producer.** Six
+  roles were in the public vocabulary, mapped to AT-SPI, and emitted by nothing,
+  so assistive technology saw anonymous buttons: `TABLE`/`ROW` now come from
+  `optics_ui_datagrid` (rows named by their cell content, `SELECTED` on the
+  active row), `MENU`/`MENUITEM` from `optics_ui_popup_menu` and the combobox
+  list, `DISCLOSURE` from the combobox trigger (with `EXPANDED`), and `DIALOG`
+  from `optics_ui_palette`, whose accessible name comes from the new
+  `optics_ui_palette_opts.label` (Rust `Palette::label()`; default
+  "Command palette"). Menu, combobox-list and palette rows are no longer Tab
+  stops (WAI-ARIA keeps lists out of the tab sequence), which also keeps Tab
+  traversal off an open popup's items.
+
+### Fixed
+
+- **`liboptics_ui`: a wrapped row is no longer laid out as a single line.** A wrap
+  row with no explicit width takes the width its parent stretches it to, which
+  does not exist during the bottom-up measure pass, so it was measured one line
+  high; arrange then grew the row to its real line count while the siblings
+  behind it kept the one-line offset and overlapped it (and the row's own
+  auto-height parent under-reported its height). A wrap row's height now
+  settles inside the frame: `flex.c` breaks lines in one place that measure and
+  arrange both read, and the solver re-passes until no wrap row needs more
+  height than it was given (ADR-0105). Covered by
+  `tests/ui/test_layout.c` (`test_wrap_row_measures_all_its_lines`).
+- **`liboptics_ui`: tree rows keep their identity across a collapse.** Rows were
+  keyed by array position, so when a subtree collapsed, the row that moved into
+  a vacated index inherited that index's persisted animation state and the
+  keyboard cursor pointed at the wrong item: a hover highlight carried over to a
+  different node, and focus could follow it. Rows are now keyed on
+  `optics_ui_tree_item.id` and the cursor is re-found by id, so hover, focus and
+  the cursor stay on the item (ADR-0035). Unnamed items fall back to their
+  position. Covered by `tests/ui/test_tree_view.c`
+  (`stable_identity_cases`).
+- **`liboptics_ui`: a tree whose selection is hidden keeps its cursor, focus and
+  Tab stop.** When the caller left `selected` on a row inside a collapsed
+  subtree, no row was the Tab stop (Tab escaped the tree), arrows still moved
+  from the invisible row, and the caller's stale selection overrode the cursor
+  on every frame so keyboard navigation could not move it. The cursor now clamps
+  to the collapsed ancestor, a caller's selection only seeds the cursor when it
+  *changes*, and focus left on a vanished row moves to the Tab stop row
+  (WAI-ARIA roving focus). Covered by `tests/ui/test_tree_view.c`
+  (`hidden_selection_cases`).
+- **`liboptics_ui` DevTools (ADR-0195): Elements panel.** Geometry is read from
+  the presented frame (every rect and the box model previously read `0x0`,
+  because DevTools builds before the frame is laid out); translucent palette
+  colours are premultiplied (they rendered over-bright); the node tree is a
+  collapsible `optics_ui_tree_view` with a draggable divider to the details
+  pane; the selection is always revealed and collapsing over it moves it to
+  the collapsed node. The element picker now takes its press from the
+  application, so picking a widget no longer presses or activates it, and Esc
+  cancels it. Covered by `tests/ui/test_devtools.c`.
+
+### Removed
+
+- **`liboptics_ui`: `<optics/ui/inspector.h>`, `optics_ui_inspector`, and
+  `tests/ui/test_inspector.c`** — replaced by `<optics/ui/devtools.h>` (ADR-0195,
+  see Changed above).
+
 ## [0.0.95] - 2026-12-01
 
 ### Added
