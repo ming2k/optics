@@ -13,7 +13,7 @@ pre-1.0 release may break source or binary compatibility, so the SONAME
 carries the full version and a mismatched binary fails to load instead of
 silently reading a different descriptor layout.
 
-## [Unreleased]
+## [0.0.97] - 2026-12-03
 
 ### Added
 
@@ -33,6 +33,18 @@ silently reading a different descriptor layout.
   `<path>` as a PPM, replaced atomically and throttled by
   `OPTICS_WINDOW_CAPTURE_INTERVAL_MS` (default 250, floor 1), for verifying
   rendered output on compositors that refuse screen-capture protocols.
+
+### Changed
+
+- **`liboptics_gfx`: SDF shapes batch into one draw.** Per-shape parameters
+  (inverse transform, corner radii, box, stroke, curvature, coverage) move out
+  of push constants into a per-frame instance ring read through buffer device
+  address, and a new `canvas_sdf.vert.slang` carries the instance index in the
+  vertex stream's spare lane as a flat integer. Consecutive rounded rects,
+  circles, rings, and shadows therefore coalesce into one `vkCmdDraw` instead of
+  one draw per shape. Canvas pipelines are also memoized per (kind, blend), so a
+  frame that alternates SDF, glyph, solid, and image work no longer takes the
+  device-wide pipeline-cache mutex on every switch.
 
 ### Fixed
 
