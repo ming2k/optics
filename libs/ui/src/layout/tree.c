@@ -294,7 +294,8 @@ optics_ui_response optics_ui_pressable_begin(optics_ui *ui, const optics_ui_pres
     optics_ui_layout_opts lopts = opts->layout;
     lopts.box = optics_ui__merge_box(lopts.box, opts->box);
 
-    optics_ui_node *n = open_flex(ui, OPTICS_UI_ROW, lopts);
+    optics_ui_node *n =
+        open_flex(ui, opts->axis == OPTICS_UI_COLUMN ? OPTICS_UI_COLUMN : OPTICS_UI_ROW, lopts);
     if (!n)
         return empty;
 

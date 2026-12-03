@@ -2051,6 +2051,25 @@ static void test_mid_frame_theme_change_requests_settle_frame(void) {
     optics_ui_release(ui);
 }
 
+/* Scoped theme overrides that restore the opening theme before optics_ui_end
+ * leave the frame converged and must not request an infinite follow-up loop. */
+static void test_scoped_theme_override_does_not_force_anim_pending(void) {
+    optics_ui *ui = nullptr;
+    optics_ui_theme dark = optics_ui_theme_dark();
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.theme = dark}, &ui) == OPTICS_GFX_OK);
+    optics_ui_set_reduced_motion(ui, true);
+
+    optics_ui_begin(ui, &IN0);
+    optics_ui_label(ui, &(optics_ui_label_opts){.text = "Header"});
+    optics_ui_set_theme(ui, optics_ui_theme_default());
+    optics_ui_label(ui, &(optics_ui_label_opts){.text = "Scoped"});
+    optics_ui_set_theme(ui, dark);
+    optics_ui_end(ui);
+    OT_EXPECT(!optics_ui_anim_pending(ui));
+
+    optics_ui_release(ui);
+}
+
 int main(void) {
     test_null_safety();
     test_first_frames_repaint_then_settle();
@@ -2085,5 +2104,6 @@ int main(void) {
     test_wrapped_label_bottom_lines_reported_in_damage();
     test_theme_bg_change_damages_full_viewport();
     test_mid_frame_theme_change_requests_settle_frame();
+    test_scoped_theme_override_does_not_force_anim_pending();
     return OT_REPORT();
 }

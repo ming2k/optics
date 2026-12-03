@@ -9,6 +9,8 @@
 
 #include "wayland_internal.h"
 
+#include "frame_capture.h"
+
 /* Theme watcher callback: invoked on the window main thread (delivered
  * through the wakeup seam) when the portal emits a SettingChanged for
  * org.freedesktop.appearance.color-scheme. */
@@ -2461,6 +2463,9 @@ static void *wp_presenter_thread_main(void *arg) {
                     (void)optics_gfx_canvas_end(target_canvas);
                 }
 
+                optics_window__capture_job capture_job = {};
+                if (drew)
+                    optics_window__capture_arm(target_surface, frame, &capture_job);
                 if (drew && optics_gfx_frame_submit(frame) == OPTICS_GFX_OK) {
                     /* Buffer, its surface geometry, damage and the frame
                      * callback the UI thread armed land in one commit. */
@@ -2468,6 +2473,7 @@ static void *wp_presenter_thread_main(void *arg) {
                         wp_present_frame(pl, target_surface, frame, want, &dmg);
                     if (pr == OPTICS_GFX_OK) {
                         presented = true;
+                        optics_window__capture_write(target_surface, &capture_job);
                     } else if (pr == OPTICS_GFX_ERROR_SURFACE_LOST && target_w > 0 &&
                                target_h > 0) {
                         (void)optics_gfx_surface_resize(target_surface, target_w, target_h);
@@ -3032,6 +3038,13 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
          * never models a blink. */
         const bool caret_ticking = pl.ui_frame.caret_ticking;
 
+        /* Include any request_animation_frame() raised inside build() so the
+         * pacer never quiesces on the very frame the host asked to stay active. */
+        if (pl.animation_frame_requested) {
+            host_animating = true;
+            pl.animation_frame_requested = false;
+        }
+
         optics_window_pace_inputs pace_in = {
             .now_ns = now,
             .pulse_time_ns = pulse_time,
@@ -3225,6 +3238,8 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
                 optics_window__ui_snapshot_release(ui, snapshot);
                 goto fail;
             }
+            optics_window__capture_job capture_job = {};
+            optics_window__capture_arm(surface, frame, &capture_job);
             if (optics_gfx_frame_submit(frame) != OPTICS_GFX_OK) {
                 optics_window__ui_snapshot_release(ui, snapshot);
                 goto fail;
@@ -3240,6 +3255,8 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
              * wrote (or the whole buffer) land in one commit. */
             const optics_window_surface_geometry frame_geometry = wp_current_geometry(&pl);
             r = wp_present_frame(&pl, surface, frame, frame_geometry, &dmg);
+            if (r == OPTICS_GFX_OK)
+                optics_window__capture_write(surface, &capture_job);
             if (r == OPTICS_GFX_ERROR_SURFACE_LOST) {
                 /* No commit reached the compositor, so the grant armed above
                  * will never be answered: drop it or the loop would wait for

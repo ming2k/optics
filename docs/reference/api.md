@@ -296,6 +296,26 @@ replacing external graph planning with a single dependency-driven execution path
 - **Overlay query**: `optics_ui_has_open_overlay` is true while any transient
   placement (menu, dropdown, modal) is open, so a host can route keys such as
   Escape before its own editing surface sees them.
+- **Rounded images**: `optics_ui_image` clips to the rectangle of the call's
+  `box` unless the caller set `OPTICS_UI_STYLE_CORNER_RADIUS` explicitly, in
+  which case it draws the same rounded rectangle (and `corner_curvature`) as a
+  rounded fill. The style atom is the whole opt-in: the theme's control radius
+  never starts rounding existing textures. A radius of `min(w, h) / 2` draws a
+  circle or a pill. Rust: `Frame::image_rounded`.
+- **Column pressables**: `optics_ui_pressable_opts.axis` is the container's
+  main axis. Zero (`OPTICS_UI_ROW`) keeps the historical row;
+  `OPTICS_UI_COLUMN` stacks children vertically so an interactive card does not
+  have to nest a column inside a row. `optics_ui_pressable_end` closes either.
+
+## Application appearance
+
+`optics_app_prefers_dark()` reports the colour scheme the running application
+actually resolves to: true when `optics_app_opts.dark` forced dark, otherwise
+the live desktop preference (a host that reports no preference reads as dark).
+It is a field read — safe to poll every frame — and reports the system default
+when no application loop is active. A host that paints its own palette reads it
+instead of running a second colour-scheme watcher; `optics_app_opts.dark` still
+decides the scheme the UI theme is built from.
 
 ## Host wake scheduling
 

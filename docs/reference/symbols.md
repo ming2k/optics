@@ -798,3 +798,4 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_app_post` | Thread-safe: post `fn(user)` to run on the application main thread. |
 | `optics_app_get_geometry` | Query the active application window's logical size. |
 | `optics_app_toggle_devtools` | Toggle runtime DevTools on the active application (ADR-0195). |
+| `optics_app_prefers_dark` | Whether the active application currently resolves to the dark scheme: true when forced dark, otherwise the live system preference (no preference reads as dark). |

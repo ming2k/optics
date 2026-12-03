@@ -129,6 +129,13 @@ OPTICS_APP_API bool optics_app_get_geometry(int32_t *out_width, int32_t *out_hei
  * DevTools are compiled out or disabled for the run. */
 OPTICS_APP_API void optics_app_toggle_devtools(void);
 
+/* Whether the active application currently resolves to the dark scheme: true
+ * when forced dark, otherwise the live system preference (no preference reads
+ * as dark). Hosts that paint their own palette poll this each frame to follow
+ * desktop light/dark switches without a second watcher; it is a field read.
+ * Returns the system default when no application loop is active. */
+OPTICS_APP_API bool optics_app_prefers_dark(void);
+
 #ifdef __cplusplus
 }
 #endif

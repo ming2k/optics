@@ -190,6 +190,21 @@ static void draw_point_field(optics_gfx_canvas *canvas, void *user) {
     }
 }
 
+static void draw_batchable_sdf_rrects(optics_gfx_canvas *canvas, void *user) {
+    (void)user;
+    for (int y = 0; y < 4; ++y) {
+        for (int x = 0; x < 4; ++x) {
+            int idx = y * 4 + x;
+            optics_gfx_color col = (idx == 0)    ? optics_gfx_color_rgba(20, 60, 240, 255)
+                                   : (idx == 15) ? optics_gfx_color_rgba(240, 40, 40, 255)
+                                                 : optics_gfx_color_rgba(40, 200, 90, 255);
+            optics_gfx_canvas_fill_rrect(
+                canvas, (optics_gfx_rect){(float)(x * 32 + 2), (float)(y * 32 + 2), 28.0f, 28.0f},
+                optics_gfx_corner_radii_uniform((float)(2 + (idx % 6))), 0.0f, col);
+        }
+    }
+}
+
 typedef struct image_transform_case {
     optics_gfx_image *image;
     optics_gfx_sampler *sampler;
@@ -386,6 +401,22 @@ int main(void) {
         OT_EXPECT(px_at(px, 4, 4)[1] > 150);     /* i=0 green: centre (4,4)  */
         OT_EXPECT(px_at(px, 12, 4)[0] > 150);    /* i=1 red: centre (12,4)   */
         OT_EXPECT(px_at(px, 4, H - 4)[1] > 150); /* i=240 green: centre(4,124)*/
+    }
+
+    /* --- batched SDF rrects: 16 distinct rounded rects with differing boxes,
+     * corner radii, and colours must coalesce into a single vkCmdDraw via the
+     * per-pass SDF instance buffer (+1 for the ADR-0069 output blit). --- */
+    {
+        uint64_t submits = optics_gfx_canvas_submit_calls(canvas);
+        uint64_t draws = optics_gfx_canvas_recorded_draws(canvas);
+        OT_EXPECT(render_frame(s, canvas, draw_batchable_sdf_rrects, nullptr) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_canvas_submit_calls(canvas) - submits == 16);
+        OT_EXPECT(optics_gfx_canvas_recorded_draws(canvas) - draws == 2);
+
+        memset(px, 0xCD, BYTES);
+        OT_EXPECT(optics_gfx_surface_read_pixels(s, px, BYTES) == OPTICS_GFX_OK);
+        OT_EXPECT(px_at(px, 16, 16)[2] > 180);   /* first blue rrect */
+        OT_EXPECT(px_at(px, 112, 112)[0] > 180); /* last red rrect */
     }
 
     /* --- unknown pNext pass extension is ignored cleanly, and even-odd path

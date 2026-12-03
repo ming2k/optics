@@ -28,6 +28,9 @@ alignas(uint32_t) static const unsigned char canvas_gradient_frag_spv[] = {
 alignas(uint32_t) static const unsigned char canvas_image_frag_spv[] = {
 #embed "canvas_image.frag.spv"
 };
+alignas(uint32_t) static const unsigned char canvas_sdf_vert_spv[] = {
+#embed "canvas_sdf.vert.spv"
+};
 alignas(uint32_t) static const unsigned char canvas_sdf_frag_spv[] = {
 #embed "canvas_sdf.frag.spv"
 };
@@ -320,6 +323,8 @@ static optics_gfx_result build_canvas_pipeline(optics_gfx_device *device, VkForm
         frag_spv_size = sizeof(canvas_glyph_frag_spv);
         break;
     case CANVAS_PIPE_SDF:
+        vert_spv = canvas_sdf_vert_spv;
+        vert_spv_size = sizeof(canvas_sdf_vert_spv);
         frag_spv = canvas_sdf_frag_spv;
         frag_spv_size = sizeof(canvas_sdf_frag_spv);
         break;
