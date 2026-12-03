@@ -193,6 +193,22 @@ than an animating one (ADR-0127). Measure CPU alongside either probe with
 
 ---
 
+### Capturing frames
+
+Some compositors refuse screen-capture protocols. The Wayland backend can
+write what it presents instead:
+
+```bash
+OPTICS_WINDOW_CAPTURE=/tmp/frame.ppm OPTICS_WINDOW_CAPTURE_INTERVAL_MS=250 ./your-app
+```
+
+Each capture replaces the file atomically (binary PPM, device pixels), at most
+once per interval — default 250 ms, floored at 1 ms because every capture waits
+for the GPU copy. Unset, the hook is a single cached branch. A frame is dropped
+rather than written when the surface resized between arming it and collecting
+it, so a capture file never disagrees with its own header. Convert with any
+image tool, for example `magick /tmp/frame.ppm frame.png`.
+
 ## 5. Hot Reload and the Edit Loop
 
 Optics has no in-process hot reload. Nothing swaps a widget tree, a shader

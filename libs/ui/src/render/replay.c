@@ -336,7 +336,11 @@ optics_gfx_result optics_ui__compile_commands(optics_ui *ui, optics_gfx_encoder 
         }
         case OPTICS_UI_DRAW_IMAGE: {
             if (c->image) {
-                optics_gfx_geometry g = optics_gfx_geom_rect(r);
+                const bool rounded = c->corner_radii.tl > 0.0f || c->corner_radii.tr > 0.0f ||
+                                     c->corner_radii.br > 0.0f || c->corner_radii.bl > 0.0f;
+                optics_gfx_geometry g =
+                    rounded ? optics_gfx_geom_rrect(r, c->corner_radii, c->corner_curvature)
+                            : optics_gfx_geom_rect(r);
                 optics_gfx_brush b = (optics_gfx_brush){
                     .kind = OPTICS_GFX_BRUSH_IMAGE_PATTERN,
                     .image = {.image = c->image, .tint = c->color},

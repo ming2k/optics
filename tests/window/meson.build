@@ -1,6 +1,6 @@
-# Headless C tests for liboptics_window.
+# Tests for liboptics_window.
 #
-# Every test here runs without a Wayland compositor or GPU surface:
+# The unit part of this file runs without a Wayland compositor or GPU surface:
 #   - test_version       optics_window_version_string / version macros
 #   - test_app_api       optics_window_run / optics_window_pick_file argument validation
 #   - test_theme         colour-scheme query (GTK_THEME branch; gsettings shadowed)
@@ -13,6 +13,9 @@
 # The windowed path (optics_window_run) is exercised by the examples, not here — it
 # owns an event loop and needs a live session. Nothing in this directory links
 # ui: window depends on gfx only, and these tests are what keep it that way.
+#
+# The integration layer lives in integration/: it may take a real Vulkan device
+# and skip when the host has none.
 
 src_inc = include_directories('../../libs/window/src')
 
@@ -156,3 +159,5 @@ exe_pipeline_seam = executable('test_frame_pipeline_seam',
   dependencies        : [gfx_dep, m_dep, optics_test_dep],
 )
 test('test_frame_pipeline_seam', exe_pipeline_seam, suite : 'unit')
+
+subdir('integration')

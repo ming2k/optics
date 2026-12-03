@@ -35,6 +35,9 @@ window_sources = files(
   # The lockless triple-buffered snapshot exchange mailbox (ADR-0124).
   # Decouples the UI thread from the compositor presentation thread.
   'src/frame_mailbox.c',
+  # Developer frame capture (OPTICS_WINDOW_CAPTURE): presented-frame
+  # readback to a PPM for compositors without a screen-capture protocol.
+  'src/frame_capture.c',
 )
 
 window_c_args = ['-DOPTICS_WINDOW_BUILDING=1']

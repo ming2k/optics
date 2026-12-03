@@ -1109,6 +1109,7 @@ void optics_ui_begin(optics_ui *ui, const optics_ui_input *input) {
                    ? (optics_gfx_rect){0, 0, ui->input.display_size.x, ui->input.display_size.y}
                    : (optics_gfx_rect){-1e6f, -1e6f, 2e6f, 2e6f};
     ui->click_hit_focusable = false;
+    ui->theme_at_begin = ui->theme;
     ui->theme_changed_this_frame = false;
     ui->scroll_hot_id = 0;
     ui->cursor_hint = OPTICS_UI_CURSOR_DEFAULT;
@@ -1188,11 +1189,15 @@ void optics_ui_end(optics_ui *ui) {
         ui->anim_pending = true;
     }
 
-    /* If the caller switched themes mid-frame (for example inside a button's
-     * click handler), widgets built earlier in this pass still carry the old
-     * theme's tokens. Request one follow-up frame so the whole tree converges
-     * immediately even under reduced motion or without further pointer input. */
-    if (ui->theme_changed_this_frame) {
+    /* If the caller switched the active theme mid-frame (for example inside a
+     * button's click handler) and did NOT restore it before frame end, widgets
+     * built earlier in this pass still carry the old theme's tokens. Request
+     * one follow-up frame so the whole tree converges immediately even under
+     * reduced motion or without further pointer input. Scoped overrides that
+     * restore the opening theme before optics_ui_end leave the frame converged
+     * and must not force an infinite redraw loop. */
+    if (ui->theme_changed_this_frame &&
+        memcmp(&ui->theme, &ui->theme_at_begin, sizeof ui->theme) != 0) {
         ui->anim_pending = true;
     }
 

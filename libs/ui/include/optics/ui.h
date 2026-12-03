@@ -1303,6 +1303,10 @@ typedef struct optics_ui_pressable_opts {
      * left out of the frame's tab order entirely rather than appended and
      * removed, so the order is exactly the stops a user can reach. */
     bool skip_tab;
+    /* Main axis of the pressable container. Zero (OPTICS_UI_ROW) keeps the
+     * historical row; OPTICS_UI_COLUMN stacks the children vertically, so an
+     * interactive card does not have to nest a column inside a row. */
+    optics_ui_axis axis;
 } optics_ui_pressable_opts;
 
 OPTICS_UI_API optics_ui_response optics_ui_pressable_begin(optics_ui *ui,

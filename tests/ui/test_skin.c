@@ -356,7 +356,33 @@ static void test_textedit_selection_color_is_premultiplied(void) {
     optics_ui_release(ui);
 }
 
+/* The image skin rounds its draw only when the caller set an explicit corner
+ * radius; the theme's control radius must not start rounding every texture. */
+static void test_image_corner_radius_is_opt_in(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    for (int rounded = 0; rounded < 2; rounded++) {
+        optics_ui_image_opts opts = {.box = {.id = "img"}, .width = 32.0f, .height = 32.0f};
+        if (rounded) {
+            opts.box.style.corner_radius = 9.0f;
+            opts.box.style.fields |= OPTICS_UI_STYLE_CORNER_RADIUS;
+        }
+        optics_ui_begin(ui, &IN0);
+        optics_ui_image(ui, &opts);
+        optics_ui_test_end(ui);
+        const optics_ui_node *n = optics_ui_find(ui, optics_ui_current_id(ui, "img"));
+        OT_EXPECT(n != nullptr);
+        float radius = -1.0f;
+        for (uint32_t i = 0; n && i < n->cmd_count; i++)
+            if (n->cmds[i].kind == OPTICS_UI_DRAW_IMAGE)
+                radius = n->cmds[i].corner_radii.tl;
+        OT_EXPECT(radius == (rounded ? 9.0f : 0.0f));
+    }
+    optics_ui_release(ui);
+}
+
 int main(void) {
+    test_image_corner_radius_is_opt_in();
     test_null_override_equality();
     test_custom_skin_record_and_output();
     test_context_skin_override();

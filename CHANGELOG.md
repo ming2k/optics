@@ -13,6 +13,43 @@ pre-1.0 release may break source or binary compatibility, so the SONAME
 carries the full version and a mismatched binary fails to load instead of
 silently reading a different descriptor layout.
 
+## [Unreleased]
+
+### Added
+
+- **`liboptics_ui`: rounded images.** `optics_ui_image` clips to a rounded
+  rectangle when the call carries an explicit `OPTICS_UI_STYLE_CORNER_RADIUS`
+  style atom (opt-in, so the theme radius never starts rounding existing
+  textures). Rust: `Frame::image_rounded`.
+- **`liboptics_ui`: column pressables.** `optics_ui_pressable_opts.axis`
+  (zero = `OPTICS_UI_ROW`, the previous behaviour) lets an interactive container
+  stack its children vertically.
+- **`liboptics_app`: `optics_app_prefers_dark()`** reports the running
+  application's resolved scheme (forced dark, or the live desktop preference),
+  so hosts that paint their own palette can follow light/dark switches without
+  a second watcher. Rust: `Application::prefers_dark`.
+- **`liboptics_window`: developer frame capture.** With
+  `OPTICS_WINDOW_CAPTURE=<path>` the Wayland backend writes presented frames to
+  `<path>` as a PPM, replaced atomically and throttled by
+  `OPTICS_WINDOW_CAPTURE_INTERVAL_MS` (default 250, floor 1), for verifying
+  rendered output on compositors that refuse screen-capture protocols.
+
+### Fixed
+
+- **`optics-ui` (Rust): `column().id(..)` laid out as a row.** The builder's
+  interactive path ignored the column axis; it now passes
+  `OPTICS_UI_COLUMN` to the pressable.
+- **`liboptics_ui`: a scoped theme override no longer forces a follow-up
+  frame.** `optics_ui_set_theme` called mid-frame and restored before
+  `optics_ui_end` left the tree converged, but the frame still requested an
+  animation frame. A component that scopes a theme per frame therefore
+  repainted forever and never quiesced, including under reduced motion.
+- **`liboptics_window`: an animation frame requested inside `build()` is
+  honoured.** All three backends now feed a `request_animation_frame` raised
+  during the build into the display pacer's stay-active input; before, the very
+  frame that asked for an immediate follow-up could still fall back to the
+  pacer's idle tick.
+
 ## [0.0.96] - 2026-12-02
 
 ### Changed

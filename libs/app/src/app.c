@@ -552,6 +552,12 @@ OPTICS_APP_API bool optics_app_get_geometry(int32_t *out_width, int32_t *out_hei
     return optics_window_get_geometry(out_width, out_height);
 }
 
+OPTICS_APP_API bool optics_app_prefers_dark(void) {
+    if (g_active_app)
+        return g_active_app->dark;
+    return optics_window_system_prefers_dark();
+}
+
 OPTICS_APP_API void optics_app_toggle_devtools(void) {
 #if OPTICS_DEVTOOLS_ENABLED
     if (g_active_app && g_active_app->devtools_active) {

@@ -444,7 +444,8 @@ typedef struct optics_ui__icon_mask_pool {
 struct optics_ui {
     optics_gfx_device *device; /* may be NULL (headless) */
     optics_ui_theme theme;
-    optics_gfx_color presented_bg; /* theme.color_bg of the last presented snapshot */
+    optics_ui_theme theme_at_begin; /* theme snapshot at optics_ui_begin */
+    optics_gfx_color presented_bg;  /* theme.color_bg of the last presented snapshot */
     bool has_presented_bg;
     bool theme_changed_this_frame; /* optics_ui_set_theme mutated theme mid-frame */
     float scale;                   /* device-pixel scale (HiDPI); 1.0 by default */

@@ -520,6 +520,14 @@ impl Application {
     pub fn toggle_devtools() {
         unsafe { sys::optics_app_toggle_devtools() };
     }
+
+    /// Whether the running application resolves to the dark scheme: forced
+    /// dark, or the live desktop preference. A field read, safe to poll per
+    /// frame from a host that paints its own palette.
+    #[must_use]
+    pub fn prefers_dark() -> bool {
+        unsafe { sys::optics_app_prefers_dark() }
+    }
 }
 
 /// Holds the closures through the C trampolines. Generic over `B`, `P`, `S`

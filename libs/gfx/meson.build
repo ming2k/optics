@@ -114,6 +114,7 @@ optics_gfx_shaders = [
   ['canvas', 'canvas_gradient',    'frag', 'canvas_gradient',        []],
   ['canvas', 'canvas_image',       'frag', 'canvas_image',           []],
   ['canvas', 'canvas_glyph',       'frag', 'canvas_glyph',           []],
+  ['canvas', 'canvas_sdf',         'vert', 'canvas_sdf',             []],
   ['canvas', 'canvas_sdf',         'frag', 'canvas_sdf',             []],
   ['canvas', 'canvas_output',      'vert', 'canvas_output',          []],
   ['canvas', 'canvas_output',      'frag', 'canvas_output',          []],

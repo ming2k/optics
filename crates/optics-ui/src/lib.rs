@@ -1004,6 +1004,14 @@ impl<'frame> Frame<'frame> {
                 },
                 label: label.as_ptr(),
                 layout: opts.to_raw(),
+                // An interactive column must stay a column: the pressable
+                // used to be row-only, which silently re-laid out every
+                // `column().id(..)` horizontally.
+                axis: if is_col {
+                    sys::optics_ui_axis::OPTICS_UI_COLUMN
+                } else {
+                    sys::optics_ui_axis::OPTICS_UI_ROW
+                },
                 ..Default::default()
             };
             let response =
@@ -1116,6 +1124,34 @@ impl<'frame> Frame<'frame> {
             tint: tint.raw(),
             ..Default::default()
         };
+        unsafe {
+            sys::optics_ui_image(self.ui, &opts);
+        }
+    }
+
+    /// Draw a borrowed image clipped to a rounded rectangle of `radius`
+    /// logical px (artwork, avatars). A radius of `w.min(h) / 2` draws a
+    /// circle or a pill.
+    ///
+    /// # Safety
+    ///
+    /// Same contract as [`Self::image`]: `image` must be a live `optics_gfx_image`
+    /// owned by this `Ui`'s device, alive and unmodified for the whole call.
+    pub unsafe fn image_rounded(
+        &mut self,
+        image: *mut sys::optics_gfx_image,
+        w: f32,
+        h: f32,
+        radius: f32,
+    ) {
+        let mut opts = sys::optics_ui_image_opts {
+            image,
+            width: w,
+            height: h,
+            ..Default::default()
+        };
+        opts.box_.style.corner_radius = radius.max(0.0);
+        opts.box_.style.fields |= sys::optics_ui_style_field::OPTICS_UI_STYLE_CORNER_RADIUS as u32;
         unsafe {
             sys::optics_ui_image(self.ui, &opts);
         }

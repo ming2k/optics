@@ -2369,6 +2369,13 @@ int optics_window_run_win32(const optics_window_opts *cfg) {
         bool chrome_damaged = pl.ui_frame.damaged;
         bool surface_forced = resized_this_frame || surface_needs_paint;
 
+        /* Include any request_animation_frame() raised inside build() so the
+         * pacer never quiesces on the very frame the host asked to stay active. */
+        if (pl.animation_frame_requested) {
+            host_animating = true;
+            pl.animation_frame_requested = false;
+        }
+
         optics_window_pace_inputs pace_in = {
             .now_ns = now,
             .refresh_ns = pl.refresh_ns,

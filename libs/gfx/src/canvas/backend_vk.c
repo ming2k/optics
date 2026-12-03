@@ -78,6 +78,15 @@ typedef struct vk_tile_job {
     uint32_t fill_rule;
 } vk_tile_job;
 
+typedef struct optics_gfx_sdf_instance {
+    float inv[4];
+    float radii[4];
+    float box[4];
+    float param[4]; /* stroke_hw, curvature, aa, _pad */
+} optics_gfx_sdf_instance;
+
+static_assert(sizeof(optics_gfx_sdf_instance) == 64, "optics_gfx_sdf_instance must be 64 bytes");
+
 typedef enum vk_op_kind : uint32_t {
     VK_OP_DRAW = 0,
     VK_OP_SAVE_LAYER = 1,
@@ -93,6 +102,7 @@ typedef struct vk_canvas_op {
             optics_gfx_canvas_push push;
             uint32_t vertex_count;
             uint32_t tile_job_idx; /* UINT32_MAX for non-vector draws */
+            bool is_sdf;
         } draw;
         struct {
             uint32_t depth;
@@ -101,28 +111,17 @@ typedef struct vk_canvas_op {
     };
 } vk_canvas_op;
 
+#define VK_CANVAS_BLEND_CACHE_COUNT 4
+
 typedef struct optics_gfx_vk_canvas {
     VkPipelineLayout layout;   /* borrowed from the device canvas cache */
     VkFormat color_format;     /* active surface/target colour format */
     VkPipeline bound_pipeline; /* active recording pipeline */
 
-    /* Per-pass pipeline lookup memo. vk_bind_program runs for every single
-     * canvas submit; routing each one through get_canvas_pipeline_id takes
-     * the device-wide canvas-state mutex twice (canvas_state_get_or_init)
-     * plus an 8-slot linear probe, even on a cache hit. Point-field style
-     * workloads issue thousands of submits per frame (a 48x32 dot field is
-     * 1536), and that lock traffic was measurable as the top CPU cost of a
-     * frame. The memo caches the last (id, blend) -> (layout, pipeline)
-     * resolution for the current pass; the pass-fixed linear colour format
-     * is captured by resetting the memo in begin_pass, so a hit is exact.
-     * Falls through to the locked slow path on a miss or a first-use build. */
-    struct {
-        canvas_pipe_id id;
-        optics_gfx_blend_mode blend;
-        VkPipelineLayout layout;
-        VkPipeline pipeline;
-        bool valid;
-    } pipeline_memo;
+    /* Direct-indexed per-canvas pipeline table for the pass-fixed linear
+     * working space (ADR-0069). Replaces the 1-entry memo that thrashed the
+     * device-wide mutex on alternating SDF/glyph/solid widgets. */
+    VkPipeline pipeline_cache[CANVAS_PIPE_COUNT][VK_CANVAS_BLEND_CACHE_COUNT];
 
     /* Open draw batch. Consecutive submits whose entire draw-visible
      * state (pipeline, scissor, every push-constant byte except the
@@ -137,6 +136,7 @@ typedef struct optics_gfx_vk_canvas {
         VkDeviceSize end;            /* gpu address one past the run      */
         uint32_t vertex_count;
         uint32_t tile_job_idx;
+        bool is_sdf;
     } batch;
 
     /* Deferred pass recording: between vk_begin_pass and vk_end_pass, draws
@@ -145,6 +145,9 @@ typedef struct optics_gfx_vk_canvas {
     vk_canvas_op *ops;
     uint32_t ops_count;
     uint32_t ops_cap;
+    optics_gfx_sdf_instance *sdf_instances;
+    uint32_t sdf_instance_count;
+    uint32_t sdf_instance_cap;
     vk_tile_job *tile_jobs;
     uint32_t tile_job_count;
     uint32_t tile_job_cap;
@@ -398,6 +401,7 @@ static optics_gfx_result vk_canvas_init(const optics_gfx_canvas_backend *self,
             c->backend_data = nullptr;
             return r;
         }
+        v->pipeline_cache[id][OPTICS_GFX_BLEND_SRC_OVER] = warm;
     }
 
     /* Warm the output transform for this surface's format (1x, blend off).
@@ -448,6 +452,7 @@ static void vk_canvas_destroy(const optics_gfx_canvas_backend *self, optics_gfx_
         attachments_destroy(c, &v->layers[i].attachments);
     }
     optics_gfx_internal_free(c->device, v->ops);
+    optics_gfx_internal_free(c->device, v->sdf_instances);
     optics_gfx_internal_free(c->device, v->tile_jobs);
     /* Pipeline + layout are owned by the device's canvas cache; we just drop
      * the borrowed references. */
@@ -601,7 +606,6 @@ static void record_output_blits(optics_gfx_canvas *c, VkImageView dest_view, VkF
     }
     optics_gfx_frame_end_pass(c->frame);
     v->bound_pipeline = VK_NULL_HANDLE; /* the blit clobbered the canvas binding */
-    v->pipeline_memo.valid = false;
 }
 
 static optics_gfx_result vk_begin_pass(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c,
@@ -842,13 +846,14 @@ static optics_gfx_result vk_begin_pass(const optics_gfx_canvas_backend *self, op
 
     v->layer_top = 0;
     v->ops_count = 0;
+    v->sdf_instance_count = 0;
     v->tile_job_count = 0;
     v->pending_tile_job_idx = UINT32_MAX;
     v->bound_pipeline = VK_NULL_HANDLE;
-    v->pipeline_memo.valid = false;
     v->batch.pipeline = VK_NULL_HANDLE;
     v->batch.vertex_count = 0;
     v->batch.tile_job_idx = UINT32_MAX;
+    v->batch.is_sdf = false;
     return OPTICS_GFX_OK;
 }
 
@@ -886,6 +891,28 @@ static bool vk_push_op(optics_gfx_canvas *c, optics_gfx_vk_canvas *v, const vk_c
         v->ops_cap = new_cap;
     }
     v->ops[v->ops_count++] = *op;
+    return true;
+}
+
+static bool vk_push_sdf_instance(optics_gfx_canvas *c, optics_gfx_vk_canvas *v,
+                                 const optics_gfx_sdf_instance *inst, uint32_t *out_idx) {
+    if (v->sdf_instance_count >= v->sdf_instance_cap) {
+        uint32_t new_cap = v->sdf_instance_cap ? v->sdf_instance_cap * 2u : 128u;
+        optics_gfx_sdf_instance *next =
+            optics_gfx_internal_alloc(c->device, (size_t)new_cap * sizeof(*next));
+        if (!next) {
+            if (c->pass_error == OPTICS_GFX_OK)
+                c->pass_error = OPTICS_GFX_ERROR_OUT_OF_MEMORY;
+            return false;
+        }
+        if (v->sdf_instances && v->sdf_instance_count > 0)
+            memcpy(next, v->sdf_instances, (size_t)v->sdf_instance_count * sizeof(*next));
+        optics_gfx_internal_free(c->device, v->sdf_instances);
+        v->sdf_instances = next;
+        v->sdf_instance_cap = new_cap;
+    }
+    *out_idx = v->sdf_instance_count;
+    v->sdf_instances[v->sdf_instance_count++] = *inst;
     return true;
 }
 
@@ -1110,6 +1137,24 @@ static void vk_end_pass(const optics_gfx_canvas_backend *self, optics_gfx_canvas
 
     bool compute_ok = vk_run_tile_compute(c, v, cmd);
 
+    /* Upload all SDF shape instances for this pass in one contiguous transient
+     * allocation so batched SDF draws index directly into it via BDA. */
+    uint64_t sdf_gpu_address = 0;
+    if (v->sdf_instance_count > 0) {
+        optics_gfx_transient sdf_slice;
+        optics_gfx_result sr = optics_gfx_frame_alloc_transient(
+            c->frame, &(optics_gfx_frame_alloc_transient_opts){
+                          .bytes = (size_t)v->sdf_instance_count * sizeof(optics_gfx_sdf_instance),
+                          .alignment = alignof(optics_gfx_sdf_instance),
+                          .out = &sdf_slice,
+                      });
+        if (sr == OPTICS_GFX_OK) {
+            memcpy(sdf_slice.cpu, v->sdf_instances,
+                   (size_t)v->sdf_instance_count * sizeof(optics_gfx_sdf_instance));
+            sdf_gpu_address = sdf_slice.gpu_address;
+        }
+    }
+
     optics_gfx_pass_desc saved_pass[OPTICS_GFX_VK_MAX_LAYERS];
     optics_gfx_pass_attachment saved_col[OPTICS_GFX_VK_MAX_LAYERS];
 
@@ -1126,6 +1171,14 @@ static void vk_end_pass(const optics_gfx_canvas_backend *self, optics_gfx_canvas
             const vk_canvas_op *op = &v->ops[i];
             switch (op->kind) {
             case VK_OP_DRAW: {
+                optics_gfx_canvas_push push = op->draw.push;
+                if (op->draw.is_sdf) {
+                    if (sdf_gpu_address == 0) {
+                        c->dropped_draws++;
+                        break;
+                    }
+                    memcpy(&push.sdf.inv[0], &sdf_gpu_address, sizeof(sdf_gpu_address));
+                }
                 if (op->draw.pipeline != cur_pipe) {
                     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, op->draw.pipeline);
                     cur_pipe = op->draw.pipeline;
@@ -1135,7 +1188,7 @@ static void vk_end_pass(const optics_gfx_canvas_backend *self, optics_gfx_canvas
                 vkCmdSetScissor(cmd, 0, 1, &sc);
                 vkCmdPushConstants(cmd, v->layout,
                                    VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
-                                   sizeof(op->draw.push), &op->draw.push);
+                                   sizeof(push), &push);
                 vkCmdDraw(cmd, op->draw.vertex_count, 1, 0, 0);
                 c->recorded_draws++;
                 break;
@@ -1206,6 +1259,7 @@ static void vk_end_pass(const optics_gfx_canvas_backend *self, optics_gfx_canvas
     c->pass_active = false;
     c->frame->canvas_pass_active = false;
     v->ops_count = 0;
+    v->sdf_instance_count = 0;
     v->tile_job_count = 0;
     v->layer_top = 0;
 
@@ -1288,26 +1342,24 @@ static void vk_set_scissor(const optics_gfx_canvas_backend *self, optics_gfx_can
 static bool vk_bind_program(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c,
                             canvas_pipe_id id) {
     (void)self;
-    optics_gfx_vk_canvas *v = vkc(c);
-    VkPipelineLayout layout;
-    VkPipeline pipeline;
-    /* ADR-0069: draws always render into the working-space intermediate,
-     * so pipelines are keyed by its format — never the destination's.
-     * The memo answers repeats of the current pass's last resolution
-     * without touching the device-wide pipeline cache lock. */
-    if (v->pipeline_memo.valid && v->pipeline_memo.id == id &&
-        v->pipeline_memo.blend == c->pending_blend) {
-        layout = v->pipeline_memo.layout;
-        pipeline = v->pipeline_memo.pipeline;
-    } else if (get_canvas_pipeline_id(c->device, OPTICS_GFX_CANVAS_LINEAR_FORMAT, id,
-                                      c->pending_blend, &layout, &pipeline) != OPTICS_GFX_OK) {
+    if ((unsigned)id >= (unsigned)CANVAS_PIPE_COUNT)
         return false;
-    } else {
-        v->pipeline_memo.id = id;
-        v->pipeline_memo.blend = c->pending_blend;
-        v->pipeline_memo.layout = layout;
-        v->pipeline_memo.pipeline = pipeline;
-        v->pipeline_memo.valid = true;
+    optics_gfx_vk_canvas *v = vkc(c);
+    unsigned blend_idx =
+        (unsigned)c->pending_blend < VK_CANVAS_BLEND_CACHE_COUNT ? (unsigned)c->pending_blend : 0u;
+    /* ADR-0069: draws always render into the working-space intermediate,
+     * so pipelines are keyed by its fixed format. Direct O(1) lookup hits
+     * without touching the device-wide pipeline cache mutex even when
+     * widgets alternate between SDF, glyph, solid, and image pipelines. */
+    VkPipeline pipeline = v->pipeline_cache[id][blend_idx];
+    if (pipeline == VK_NULL_HANDLE) {
+        VkPipelineLayout layout;
+        if (get_canvas_pipeline_id(c->device, OPTICS_GFX_CANVAS_LINEAR_FORMAT, id, c->pending_blend,
+                                   &layout, &pipeline) != OPTICS_GFX_OK) {
+            return false;
+        }
+        v->layout = layout;
+        v->pipeline_cache[id][blend_idx] = pipeline;
     }
     if (v->bound_pipeline != pipeline) {
         /* A pipeline change ends the open batch: its op must be
@@ -1326,6 +1378,7 @@ static void batch_flush(optics_gfx_canvas *c) {
         v->batch.pipeline = VK_NULL_HANDLE;
         v->batch.vertex_count = 0;
         v->batch.tile_job_idx = UINT32_MAX;
+        v->batch.is_sdf = false;
         return;
     }
     vk_push_op(c, v,
@@ -1338,11 +1391,13 @@ static void batch_flush(optics_gfx_canvas *c) {
                            .push = v->batch.push,
                            .vertex_count = v->batch.vertex_count,
                            .tile_job_idx = v->batch.tile_job_idx,
+                           .is_sdf = v->batch.is_sdf,
                        },
                });
     v->batch.pipeline = VK_NULL_HANDLE;
     v->batch.vertex_count = 0;
     v->batch.tile_job_idx = UINT32_MAX;
+    v->batch.is_sdf = false;
 }
 
 /* Every push-constant byte after verts_address must match for two
@@ -1391,6 +1446,22 @@ static void vk_submit(const optics_gfx_canvas_backend *self, optics_gfx_canvas *
         return;
     }
 
+    const bool is_sdf = (id == CANVAS_PIPE_SDF);
+    uint32_t sdf_idx = 0;
+    if (is_sdf) {
+        optics_gfx_sdf_instance inst = {
+            .inv = {push->sdf.inv[0], push->sdf.inv[1], push->sdf.inv[2], push->sdf.inv[3]},
+            .radii = {push->sdf.radii[0], push->sdf.radii[1], push->sdf.radii[2],
+                      push->sdf.radii[3]},
+            .box = {push->sdf.box[0], push->sdf.box[1], push->sdf.box[2], push->sdf.box[3]},
+            .param = {push->sdf.stroke_hw, push->sdf.curvature, push->sdf.aa, 0.0f},
+        };
+        if (!vk_push_sdf_instance(c, v, &inst, &sdf_idx)) {
+            c->dropped_draws++;
+            return;
+        }
+    }
+
     /* Vertices travel through the frame's transient ring; the shader reads
      * them by buffer-reference address (push.verts_address). */
     optics_gfx_transient slice;
@@ -1404,10 +1475,24 @@ static void vk_submit(const optics_gfx_canvas_backend *self, optics_gfx_canvas *
         c->dropped_draws++;
         return;
     }
-    memcpy(slice.cpu, verts, vertex_count * sizeof(optics_gfx_canvas_vertex));
+    if (is_sdf) {
+        optics_gfx_canvas_vertex *dst = (optics_gfx_canvas_vertex *)slice.cpu;
+        for (uint32_t i = 0; i < vertex_count; ++i) {
+            dst[i] = verts[i];
+            dst[i]._pad = sdf_idx;
+        }
+    } else {
+        memcpy(slice.cpu, verts, vertex_count * sizeof(optics_gfx_canvas_vertex));
+    }
 
     optics_gfx_canvas_push pc = *push;
     pc.verts_address = slice.gpu_address;
+    if (is_sdf) {
+        /* Per-shape SDF parameters live in v->sdf_instances; zeroing pc.sdf
+         * makes consecutive SDF draws share identical push constants and
+         * coalesce into one vkCmdDraw. */
+        memset(&pc.sdf, 0, sizeof(pc.sdf));
+    }
 
     /* Append to the open batch when all draw-visible state matches and
      * the new slice continues the batch's ring run. The ring is a bump
@@ -1415,10 +1500,10 @@ static void vk_submit(const optics_gfx_canvas_backend *self, optics_gfx_canvas *
      * from back-to-back canvas submits are exactly contiguous; any
      * interleaved allocation or a wrap breaks contiguity and flushes. */
     if (tile_job_idx == UINT32_MAX && v->batch.tile_job_idx == UINT32_MAX &&
-        v->batch.pipeline == v->bound_pipeline && v->batch.end == slice.gpu_address &&
-        v->batch.scissor.x == clip.x && v->batch.scissor.y == clip.y &&
-        v->batch.scissor.w == clip.w && v->batch.scissor.h == clip.h &&
-        push_params_equal(&v->batch.push, &pc)) {
+        v->batch.is_sdf == is_sdf && v->batch.pipeline == v->bound_pipeline &&
+        v->batch.end == slice.gpu_address && v->batch.scissor.x == clip.x &&
+        v->batch.scissor.y == clip.y && v->batch.scissor.w == clip.w &&
+        v->batch.scissor.h == clip.h && push_params_equal(&v->batch.push, &pc)) {
         v->batch.vertex_count += vertex_count;
         v->batch.end += vertex_count * sizeof(optics_gfx_canvas_vertex);
         return;
@@ -1433,6 +1518,7 @@ static void vk_submit(const optics_gfx_canvas_backend *self, optics_gfx_canvas *
     v->batch.end = slice.gpu_address + vertex_count * sizeof(optics_gfx_canvas_vertex);
     v->batch.vertex_count = vertex_count;
     v->batch.tile_job_idx = tile_job_idx;
+    v->batch.is_sdf = is_sdf;
 }
 
 static optics_gfx_result vk_save_layer(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c,
@@ -1472,7 +1558,6 @@ static optics_gfx_result vk_save_layer(const optics_gfx_canvas_backend *self, op
                    .layer = {.depth = layer_idx, .area = area},
                });
 
-    v->pipeline_memo.valid = false;
     v->bound_pipeline = VK_NULL_HANDLE;
     v->layer_top++;
     return OPTICS_GFX_OK;
@@ -1498,7 +1583,6 @@ static void vk_restore_layer(const optics_gfx_canvas_backend *self, optics_gfx_c
                });
 
     /* Resume parent pass recording state */
-    v->pipeline_memo.valid = false;
     v->bound_pipeline = VK_NULL_HANDLE;
 
     /* Composite scissor-bounded layer region onto parent with layer->opacity modulation */
