@@ -392,19 +392,16 @@ impl Surface {
             })
             .transpose()?;
         let mut hdr_extension = options.hdr.map(SurfaceHdr::raw);
-        let mut offscreen_format_extension = (!options.offscreen_formats.is_empty())
+        let raw_offscreen_formats: Vec<sys::optics_gfx_format> =
+            options.offscreen_formats.iter().map(|f| f.raw()).collect();
+        let mut offscreen_format_extension = (!raw_offscreen_formats.is_empty())
             .then(|| {
                 Ok(sys::optics_gfx_surface_offscreen_format_desc {
                     type_:
                         sys::optics_gfx_struct_type::OPTICS_GFX_TYPE_SURFACE_OFFSCREEN_FORMAT_DESC,
                     next: std::ptr::null(),
-                    formats: options
-                        .offscreen_formats
-                        .iter()
-                        .map(|f| f.raw())
-                        .collect::<Vec<_>>()
-                        .as_ptr(),
-                    format_count: options.offscreen_formats.len().try_into().map_err(|_| {
+                    formats: raw_offscreen_formats.as_ptr(),
+                    format_count: raw_offscreen_formats.len().try_into().map_err(|_| {
                         Error(sys::optics_gfx_result::OPTICS_GFX_ERROR_OUT_OF_RANGE)
                     })?,
                 })
@@ -457,10 +454,10 @@ impl Surface {
             ..unsafe { std::mem::zeroed() }
         };
         let mut out: *mut sys::optics_gfx_surface = std::ptr::null_mut();
-        // SAFETY: desc is fully initialized; the extension structs and the
-        // raw_spaces Vec outlive this call. `vk_surface_khr` lifetime is
-        // upheld by the caller of the unsafe public entry point, and is
-        // null for offscreen surfaces.
+        // SAFETY: desc is fully initialized; the extension structs, the
+        // raw_spaces Vec and the raw_offscreen_formats Vec all outlive this
+        // call. `vk_surface_khr` lifetime is upheld by the caller of the
+        // unsafe public entry point, and is null for offscreen surfaces.
         Error::check(unsafe { sys::optics_gfx_surface_create(device.raw, &desc, &mut out) })?;
         Ok(Surface { raw: out })
     }

@@ -87,6 +87,103 @@ static VkPipelineColorBlendAttachmentState blend_for(optics_gfx_blend_preset p) 
     return b;
 }
 
+/* The pipeline's vertex binding and the vertex shader's reflected inputs are one
+ * contract seen from two sides. Compare both directions: a missing attribute,
+ * an extra one, a different format and a duplicate location each get a message
+ * that names the location, because "black triangle" is not a diagnosis. */
+static bool vertex_binding_matches(const optics_gfx_vertex_binding *binding,
+                                   const optics_gfx_shader_info *info) {
+    if (info->vertex_input_count == 0) {
+        if (binding) {
+            OPTICS_GFX_FAIL(
+                OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                "vertex_binding is set but the vertex shader declares no vertex inputs");
+            return false;
+        }
+        return true;
+    }
+    if (!binding || !binding->attributes) {
+        OPTICS_GFX_FAILF(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                         "the vertex shader declares %u inputs but no vertex_binding was supplied",
+                         info->vertex_input_count);
+        return false;
+    }
+    if (binding->attribute_count != info->vertex_input_count) {
+        OPTICS_GFX_FAILF(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                         "vertex_binding has %u attributes but the vertex shader declares %u",
+                         binding->attribute_count, info->vertex_input_count);
+        return false;
+    }
+    if (binding->stride == 0) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT, "vertex_binding.stride is zero");
+        return false;
+    }
+
+    for (uint32_t i = 0; i < info->vertex_input_count; ++i) {
+        const optics_gfx_shader_vertex_attribute *input = &info->vertex_attributes[i];
+        const optics_gfx_vertex_attribute *found = nullptr;
+        for (uint32_t k = 0; k < binding->attribute_count; ++k) {
+            if (binding->attributes[k].location != input->location)
+                continue;
+            if (found) {
+                OPTICS_GFX_FAILF(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                                 "vertex_binding declares location %u more than once",
+                                 input->location);
+                return false;
+            }
+            found = &binding->attributes[k];
+        }
+        if (!found) {
+            OPTICS_GFX_FAILF(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                             "the vertex shader reads location %u but vertex_binding does not "
+                             "provide it",
+                             input->location);
+            return false;
+        }
+        uint32_t expected = optics_gfx_shader_vertex_format_components(input->format);
+        uint32_t actual = optics_gfx_shader_vertex_format_components(found->format);
+        if (expected == 0 || actual != expected) {
+            OPTICS_GFX_FAILF(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                             "vertex location %u: the shader declares %u float32 component(s) "
+                             "but vertex_binding format %u supplies %u",
+                             input->location, expected, (uint32_t)found->format, actual);
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Every fragment input must have a vertex output at the same location with the
+ * same scalar class and component count. Extra vertex outputs are legal (a
+ * shader may compute something the fragment does not read). */
+static bool varyings_match(const optics_gfx_shader_info *vertex,
+                           const optics_gfx_shader_info *fragment) {
+    for (uint32_t i = 0; i < fragment->fragment_input_count; ++i) {
+        const optics_gfx_shader_varying *input = &fragment->fragment_inputs[i];
+        const optics_gfx_shader_varying *found = nullptr;
+        for (uint32_t k = 0; k < vertex->vertex_output_count; ++k) {
+            if (vertex->vertex_outputs[k].location == input->location) {
+                found = &vertex->vertex_outputs[k];
+                break;
+            }
+        }
+        if (!found) {
+            OPTICS_GFX_FAILF(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                             "fragment input location %u has no vertex output", input->location);
+            return false;
+        }
+        if (found->components != input->components || found->scalar != input->scalar) {
+            OPTICS_GFX_FAILF(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                             "varying location %u: vertex output is %u component(s) of scalar %u "
+                             "but the fragment input is %u component(s) of scalar %u",
+                             input->location, found->components, (uint32_t)found->scalar,
+                             input->components, (uint32_t)input->scalar);
+            return false;
+        }
+    }
+    return true;
+}
+
 optics_gfx_result optics_gfx_graphics_pipeline_create(optics_gfx_device *d,
                                                       const optics_gfx_graphics_pipeline_desc *desc,
                                                       optics_gfx_graphics_pipeline **out) {
@@ -122,6 +219,17 @@ optics_gfx_result optics_gfx_graphics_pipeline_create(optics_gfx_device *d,
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT, "color_format is required");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
+    if (fragment_info.color_output_count != 1u) {
+        OPTICS_GFX_FAILF(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                         "the fragment shader writes %u colour outputs; a gfx graphics pipeline "
+                         "has exactly one colour attachment",
+                         fragment_info.color_output_count);
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    }
+    if (!vertex_binding_matches(desc->vertex_binding, &vertex_info))
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    if (!varyings_match(&vertex_info, &fragment_info))
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     if (vertex_info.push_constant_bytes > d->props.limits.maxPushConstantsSize) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
                         "shader push-constant extent exceeds device maxPushConstantsSize");

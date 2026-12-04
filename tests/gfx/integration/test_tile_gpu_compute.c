@@ -24,21 +24,6 @@
 #define W 128u
 #define H 128u
 
-typedef struct push_constants {
-    uint64_t seg_buf;
-    uint64_t tile_buf;
-    uint64_t row_bd_buf;
-    uint64_t idx_buf;
-    uint64_t cov_buf;
-    uint32_t tiles_x;
-    uint32_t tiles_y;
-    uint32_t width;
-    uint32_t height;
-    uint32_t fill_rule;
-    float ox;
-    float oy;
-} push_constants;
-
 static int count_distinct_levels(const float *cov, uint32_t w, uint32_t h) {
     bool seen[256];
     memset(seen, 0, sizeof(seen));
@@ -202,12 +187,12 @@ int main(void) {
     };
     vkBeginCommandBuffer(cmd, &cbbi);
 
-    push_constants pc = {
-        .seg_buf = seg_addr,
-        .tile_buf = tile_addr,
-        .row_bd_buf = bd_addr,
-        .idx_buf = idx_addr,
-        .cov_buf = cov_addr,
+    canvas_tile_raster_comp_push pc = {
+        .segs = seg_addr,
+        .tiles = tile_addr,
+        .row_backdrops = bd_addr,
+        .indices = idx_addr,
+        .cov_data = cov_addr,
         .tiles_x = tx,
         .tiles_y = ty,
         .width = W,

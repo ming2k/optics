@@ -122,6 +122,587 @@ static uint32_t round_up(uint32_t value, uint32_t alignment) {
     return alignment ? (value + alignment - 1u) / alignment * alignment : value;
 }
 
+static bool starts_with_ci(const char *text, const char *prefix) {
+    while (*prefix) {
+        char a = *text++;
+        char b = *prefix++;
+        if (a >= 'a' && a <= 'z')
+            a = (char)(a - 'a' + 'A');
+        if (b >= 'a' && b <= 'z')
+            b = (char)(b - 'a' + 'A');
+        if (a != b)
+            return false;
+    }
+    return true;
+}
+
+/* Map one reflected vertex-input type to the only vertex formats gfx exposes
+ * today: float32 scalars and 2/3/4-component float vectors. Anything else is
+ * rejected by name instead of being handed to a pipeline whose VkFormat would
+ * disagree with the shader's type. */
+static bool reflect_vertex_input(optics_sc_artifact *artifact, const optics_sc_json_doc *doc,
+                                 uint32_t field, uint32_t location, const char *name, char *error,
+                                 size_t error_size) {
+    if (artifact->vertex_input_count >= OPTICS_SC_MAX_VERTEX_INPUTS) {
+        set_error(error, error_size,
+                  "vertex shader declares more than %u inputs; gfx supports %u attributes",
+                  (uint32_t)OPTICS_SC_MAX_VERTEX_INPUTS, (uint32_t)OPTICS_SC_MAX_VERTEX_INPUTS);
+        return false;
+    }
+
+    char type_kind[24] = "";
+    if (!optics_sc_json_string_at(doc, field, "type.kind", type_kind, sizeof type_kind)) {
+        set_error(error, error_size, "vertex input '%s' has no reflected type", name);
+        return false;
+    }
+    if (strcmp(type_kind, "scalar") != 0 && strcmp(type_kind, "vector") != 0) {
+        set_error(error, error_size,
+                  "vertex input '%s' is a %s; gfx vertex attributes are float32 scalars or "
+                  "2/3/4-component vectors",
+                  name, type_kind);
+        return false;
+    }
+
+    uint32_t components = 1;
+    const char *scalar_path = "type.scalarType";
+    if (strcmp(type_kind, "vector") == 0) {
+        scalar_path = "type.elementType.scalarType";
+        if (!optics_sc_json_uint_at(doc, field, "type.elementCount", &components)) {
+            set_error(error, error_size, "vertex input '%s' has no vector length", name);
+            return false;
+        }
+    }
+    if (components < 1 || components > 4) {
+        set_error(error, error_size, "vertex input '%s' has %u components; use 1..4", name,
+                  components);
+        return false;
+    }
+
+    char scalar[24] = "";
+    if (!optics_sc_json_string_at(doc, field, scalar_path, scalar, sizeof scalar)) {
+        set_error(error, error_size, "vertex input '%s' has no scalar type", name);
+        return false;
+    }
+    if (strcmp(scalar, "float32") != 0) {
+        set_error(error, error_size,
+                  "vertex input '%s' is %s x%u; gfx vertex attributes are float32 only "
+                  "(R32/RG32/RGB32/RGBA32_SFLOAT)",
+                  name, scalar, components);
+        return false;
+    }
+
+    for (uint32_t i = 0; i < artifact->vertex_input_count; ++i) {
+        if (artifact->vertex_inputs[i].location == location) {
+            set_error(error, error_size,
+                      "vertex inputs '%s' and '%s' both use location %u; locations are unique",
+                      artifact->vertex_inputs[i].name, name, location);
+            return false;
+        }
+    }
+
+    optics_sc_vertex_input *out = &artifact->vertex_inputs[artifact->vertex_input_count++];
+    (void)snprintf(out->name, sizeof out->name, "%s", name);
+    out->location = location;
+    (void)snprintf(out->format_name, sizeof out->format_name, "float32%s%u",
+                   components > 1 ? "x" : "", components);
+    switch (components) {
+    case 1:
+        out->format_enum = "OPTICS_GFX_FORMAT_R32_SFLOAT";
+        break;
+    case 2:
+        out->format_enum = "OPTICS_GFX_FORMAT_RG32_SFLOAT";
+        break;
+    case 3:
+        out->format_enum = "OPTICS_GFX_FORMAT_RGB32_SFLOAT";
+        break;
+    default:
+        out->format_enum = "OPTICS_GFX_FORMAT_RGBA32_SFLOAT";
+        break;
+    }
+    return true;
+}
+
+static bool reflect_vertex_inputs(optics_sc_artifact *artifact, const optics_sc_json_doc *doc,
+                                  uint32_t entry, char *error, size_t error_size) {
+    uint32_t params = optics_sc_json_path(doc, entry, "parameters");
+    if (params == UINT32_MAX)
+        return true;
+
+    uint32_t parameter_count = array_length(doc, params);
+    for (uint32_t i = 0; i < parameter_count; ++i) {
+        uint32_t parameter = optics_sc_json_array_at(doc, params, i);
+        char semantic[64] = "";
+        (void)optics_sc_json_string_at(doc, parameter, "semanticName", semantic, sizeof semantic);
+        if (starts_with_ci(semantic, "SV_VERTEXID") || starts_with_ci(semantic, "SV_INSTANCEID"))
+            continue;
+
+        char type_kind[24] = "";
+        if (!optics_sc_json_string_at(doc, parameter, "type.kind", type_kind, sizeof type_kind))
+            continue;
+
+        if (strcmp(type_kind, "struct") == 0) {
+            uint32_t fields = optics_sc_json_path(doc, parameter, "type.fields");
+            if (fields == UINT32_MAX)
+                continue;
+            uint32_t field_count = array_length(doc, fields);
+            for (uint32_t f = 0; f < field_count; ++f) {
+                uint32_t field = optics_sc_json_array_at(doc, fields, f);
+                char fsemantic[64] = "";
+                (void)optics_sc_json_string_at(doc, field, "semanticName", fsemantic,
+                                               sizeof fsemantic);
+                if (starts_with_ci(fsemantic, "SV_"))
+                    continue;
+                char binding_kind[32] = "";
+                if (!optics_sc_json_string_at(doc, field, "binding.kind", binding_kind,
+                                              sizeof binding_kind) ||
+                    strcmp(binding_kind, "varyingInput") != 0)
+                    continue;
+                uint32_t location = 0;
+                char name[64] = "";
+                if (!optics_sc_json_uint_at(doc, field, "binding.index", &location) ||
+                    !optics_sc_json_string_at(doc, field, "name", name, sizeof name)) {
+                    set_error(error, error_size, "vertex input field %u has no location/name", f);
+                    return false;
+                }
+                if (!reflect_vertex_input(artifact, doc, field, location, name, error, error_size))
+                    return false;
+            }
+            continue;
+        }
+
+        char binding_kind[32] = "";
+        if (!optics_sc_json_string_at(doc, parameter, "binding.kind", binding_kind,
+                                      sizeof binding_kind) ||
+            strcmp(binding_kind, "varyingInput") != 0)
+            continue;
+
+        uint32_t location = 0;
+        char name[64] = "";
+        if (!optics_sc_json_uint_at(doc, parameter, "binding.index", &location) ||
+            !optics_sc_json_string_at(doc, parameter, "name", name, sizeof name)) {
+            set_error(error, error_size, "vertex input %u has no location/name", i);
+            return false;
+        }
+        if (!reflect_vertex_input(artifact, doc, parameter, location, name, error, error_size))
+            return false;
+    }
+
+    /* Deterministic output order: an artifact must not depend on whatever order
+     * Slang happened to emit. */
+    for (uint32_t i = 1; i < artifact->vertex_input_count; ++i) {
+        optics_sc_vertex_input key = artifact->vertex_inputs[i];
+        uint32_t j = i;
+        while (j > 0 && artifact->vertex_inputs[j - 1].location > key.location) {
+            artifact->vertex_inputs[j] = artifact->vertex_inputs[j - 1];
+            --j;
+        }
+        artifact->vertex_inputs[j] = key;
+    }
+    return true;
+}
+
+/* Slang's reflection JSON has been observed to report offset 0 for a pointer
+ * field spelled with [[vk::offset(N)]] even though the emitted SPIR-V carries
+ * offset N. Reflection is the convenient source, but SPIR-V is the authority
+ * the driver reads, so the two are compared here. A disagreement is a build
+ * error that tells the author to spell padding as fields (ADR-0199). */
+static bool spirv_push_layout(const optics_sc_artifact *artifact, uint32_t *offsets,
+                              uint32_t *out_members, char *error, size_t error_size) {
+    enum {
+        SPIRV_OP_TYPE_STRUCT = 30,
+        SPIRV_OP_TYPE_POINTER = 32,
+        SPIRV_OP_VARIABLE = 59,
+        SPIRV_OP_MEMBER_DECORATE = 72,
+        SPIRV_STORAGE_PUSH_CONSTANT = 9,
+        SPIRV_DECORATION_OFFSET = 35,
+    };
+    const uint32_t *words = artifact->spirv;
+    uint32_t count = artifact->spirv_words;
+    if (!words || count < 5)
+        return true; /* no bytecode to inspect */
+
+    uint32_t pointer_id = 0;
+    for (uint32_t i = 5; i < count;) {
+        uint32_t word = words[i];
+        uint32_t opcode = word & 0xffffu;
+        uint32_t length = word >> 16;
+        if (length == 0 || i + length > count)
+            break;
+        if (opcode == SPIRV_OP_VARIABLE && length >= 4 &&
+            words[i + 3] == SPIRV_STORAGE_PUSH_CONSTANT) {
+            if (pointer_id != 0) {
+                set_error(error, error_size,
+                          "SPIR-V declares more than one push-constant variable; one entry point "
+                          "may have one block");
+                return false;
+            }
+            pointer_id = words[i + 1];
+        }
+        i += length;
+    }
+    if (pointer_id == 0) {
+        *out_members = 0;
+        return true; /* the shader uses no push constants */
+    }
+
+    uint32_t struct_id = 0;
+    for (uint32_t i = 5; i < count;) {
+        uint32_t word = words[i];
+        uint32_t opcode = word & 0xffffu;
+        uint32_t length = word >> 16;
+        if (length == 0 || i + length > count)
+            break;
+        if (opcode == SPIRV_OP_TYPE_POINTER && length >= 4 && words[i + 1] == pointer_id) {
+            struct_id = words[i + 3];
+            break;
+        }
+        i += length;
+    }
+    if (struct_id == 0) {
+        set_error(error, error_size,
+                  "the push-constant variable's pointer type is not declared in SPIR-V");
+        return false;
+    }
+
+    uint32_t members = 0;
+    for (uint32_t i = 5; i < count;) {
+        uint32_t word = words[i];
+        uint32_t opcode = word & 0xffffu;
+        uint32_t length = word >> 16;
+        if (length == 0 || i + length > count)
+            break;
+        if (opcode == SPIRV_OP_TYPE_STRUCT && length >= 2 && words[i + 1] == struct_id) {
+            members = length - 2u;
+            break;
+        }
+        i += length;
+    }
+    if (members > OPTICS_SC_MAX_PUSH_FIELDS) {
+        set_error(error, error_size, "SPIR-V push struct has %u members; the tool supports %u",
+                  members, (uint32_t)OPTICS_SC_MAX_PUSH_FIELDS);
+        return false;
+    }
+
+    bool seen[OPTICS_SC_MAX_PUSH_FIELDS] = {};
+    for (uint32_t i = 5; i < count;) {
+        uint32_t word = words[i];
+        uint32_t opcode = word & 0xffffu;
+        uint32_t length = word >> 16;
+        if (length == 0 || i + length > count)
+            break;
+        if (opcode == SPIRV_OP_MEMBER_DECORATE && length >= 5 && words[i + 1] == struct_id &&
+            words[i + 3] == SPIRV_DECORATION_OFFSET) {
+            uint32_t member = words[i + 2];
+            if (member >= members) {
+                set_error(error, error_size,
+                          "SPIR-V decorates member %u of a %u-member push struct", member, members);
+                return false;
+            }
+            offsets[member] = words[i + 4];
+            seen[member] = true;
+        }
+        i += length;
+    }
+    for (uint32_t i = 0; i < members; ++i) {
+        if (!seen[i]) {
+            set_error(error, error_size, "SPIR-V push struct member %u has no Offset decoration",
+                      i);
+            return false;
+        }
+    }
+    *out_members = members;
+    return true;
+}
+
+static bool check_push_layout_against_spirv(const optics_sc_artifact *artifact, char *error,
+                                            size_t error_size) {
+    if (!artifact->has_push)
+        return true;
+    uint32_t spirv_offsets[OPTICS_SC_MAX_PUSH_FIELDS] = {};
+    uint32_t members = 0;
+    if (!spirv_push_layout(artifact, spirv_offsets, &members, error, error_size))
+        return false;
+    if (members == 0) {
+        /* The shader declares a block but never reads it, so Slang removed the
+         * push variable. There is no bytecode offset to disagree with; the
+         * declared extent stays in the artifact for a host that sizes its own
+         * pipeline layout from it. */
+        return true;
+    }
+    if (members != artifact->push_field_count) {
+        set_error(error, error_size,
+                  "reflection lists %u push fields but SPIR-V has %u members; the shader's block "
+                  "and the reflected block disagree",
+                  artifact->push_field_count, members);
+        return false;
+    }
+    for (uint32_t i = 0; i < members; ++i) {
+        const optics_sc_push_field *field = &artifact->push_fields[i];
+        if (field->offset != spirv_offsets[i]) {
+            set_error(error, error_size,
+                      "push field '%s': reflection reports offset %u but SPIR-V places it at %u; "
+                      "spell padding as explicit fields instead of [[vk::offset]]",
+                      field->name, field->offset, spirv_offsets[i]);
+            return false;
+        }
+    }
+    return true;
+}
+
+static const char *scalar_enum_for(const char *scalar) {
+    if (strcmp(scalar, "float32") == 0)
+        return "OPTICS_GFX_SHADER_SCALAR_FLOAT32";
+    if (strcmp(scalar, "int32") == 0)
+        return "OPTICS_GFX_SHADER_SCALAR_SINT32";
+    if (strcmp(scalar, "uint32") == 0)
+        return "OPTICS_GFX_SHADER_SCALAR_UINT32";
+    return nullptr;
+}
+
+static bool add_varying(optics_sc_varying *list, uint32_t *count, const optics_sc_json_doc *doc,
+                        uint32_t field, uint32_t location, const char *name, char *error,
+                        size_t error_size) {
+    if (*count >= OPTICS_SC_MAX_VERTEX_INPUTS) {
+        set_error(error, error_size, "more than %u varyings; gfx supports %u",
+                  (uint32_t)OPTICS_SC_MAX_VERTEX_INPUTS, (uint32_t)OPTICS_SC_MAX_VERTEX_INPUTS);
+        return false;
+    }
+    for (uint32_t i = 0; i < *count; ++i) {
+        if (list[i].location == location) {
+            set_error(error, error_size,
+                      "varyings '%s' and '%s' both use location %u; locations are unique",
+                      list[i].name, name, location);
+            return false;
+        }
+    }
+
+    char type_kind[24] = "";
+    if (!optics_sc_json_string_at(doc, field, "type.kind", type_kind, sizeof type_kind)) {
+        set_error(error, error_size, "varying '%s' has no reflected type", name);
+        return false;
+    }
+    if (strcmp(type_kind, "scalar") != 0 && strcmp(type_kind, "vector") != 0) {
+        set_error(error, error_size,
+                  "varying '%s' is a %s; use a scalar or a 1..4-component vector", name, type_kind);
+        return false;
+    }
+
+    uint32_t components = 1;
+    const char *scalar_path = "type.scalarType";
+    if (strcmp(type_kind, "vector") == 0) {
+        scalar_path = "type.elementType.scalarType";
+        if (!optics_sc_json_uint_at(doc, field, "type.elementCount", &components)) {
+            set_error(error, error_size, "varying '%s' has no vector length", name);
+            return false;
+        }
+    }
+    if (components < 1 || components > 4) {
+        set_error(error, error_size, "varying '%s' has %u components; use 1..4", name, components);
+        return false;
+    }
+
+    char scalar[16] = "";
+    if (!optics_sc_json_string_at(doc, field, scalar_path, scalar, sizeof scalar)) {
+        set_error(error, error_size, "varying '%s' has no scalar type", name);
+        return false;
+    }
+    const char *scalar_enum = scalar_enum_for(scalar);
+    if (!scalar_enum) {
+        set_error(error, error_size,
+                  "varying '%s' is %s; gfx supports float32/int32/uint32 varyings", name, scalar);
+        return false;
+    }
+
+    optics_sc_varying *out = &list[(*count)++];
+    (void)snprintf(out->name, sizeof out->name, "%s", name);
+    out->location = location;
+    out->components = components;
+    (void)snprintf(out->scalar_name, sizeof out->scalar_name, "%s", scalar);
+    out->scalar_enum = scalar_enum;
+    return true;
+}
+
+static void sort_varyings(optics_sc_varying *list, uint32_t count) {
+    for (uint32_t i = 1; i < count; ++i) {
+        optics_sc_varying key = list[i];
+        uint32_t j = i;
+        while (j > 0 && list[j - 1].location > key.location) {
+            list[j] = list[j - 1];
+            --j;
+        }
+        list[j] = key;
+    }
+}
+
+static bool reflect_vertex_outputs(optics_sc_artifact *artifact, const optics_sc_json_doc *doc,
+                                   uint32_t entry, char *error, size_t error_size) {
+    uint32_t result = optics_sc_json_path(doc, entry, "result");
+    if (result == UINT32_MAX)
+        return true;
+
+    char result_kind[24] = "";
+    if (!optics_sc_json_string_at(doc, result, "type.kind", result_kind, sizeof result_kind))
+        return true;
+
+    if (strcmp(result_kind, "struct") == 0) {
+        uint32_t fields = optics_sc_json_path(doc, result, "type.fields");
+        uint32_t field_count = fields == UINT32_MAX ? 0 : array_length(doc, fields);
+        for (uint32_t f = 0; f < field_count; ++f) {
+            uint32_t field = optics_sc_json_array_at(doc, fields, f);
+            char semantic[64] = "";
+            char binding_kind[32] = "";
+            (void)optics_sc_json_string_at(doc, field, "semanticName", semantic, sizeof semantic);
+            (void)optics_sc_json_string_at(doc, field, "binding.kind", binding_kind,
+                                           sizeof binding_kind);
+            if (starts_with_ci(semantic, "SV_"))
+                continue;
+            if (strcmp(binding_kind, "varyingOutput") != 0)
+                continue;
+            uint32_t location = 0;
+            char name[64] = "";
+            if (!optics_sc_json_uint_at(doc, field, "binding.index", &location) ||
+                !optics_sc_json_string_at(doc, field, "name", name, sizeof name)) {
+                set_error(error, error_size, "vertex output field %u has no location/name", f);
+                return false;
+            }
+            if (!add_varying(artifact->vertex_outputs, &artifact->vertex_output_count, doc, field,
+                             location, name, error, error_size))
+                return false;
+        }
+    } else if (strcmp(result_kind, "vector") == 0 || strcmp(result_kind, "scalar") == 0) {
+        char semantic[64] = "";
+        char binding_kind[32] = "";
+        (void)optics_sc_json_string_at(doc, result, "semanticName", semantic, sizeof semantic);
+        (void)optics_sc_json_string_at(doc, result, "binding.kind", binding_kind,
+                                       sizeof binding_kind);
+        if (!starts_with_ci(semantic, "SV_") && strcmp(binding_kind, "varyingOutput") == 0) {
+            uint32_t location = 0;
+            char name[64] = "result";
+            (void)optics_sc_json_uint_at(doc, result, "binding.index", &location);
+            (void)optics_sc_json_string_at(doc, result, "name", name, sizeof name);
+            if (!add_varying(artifact->vertex_outputs, &artifact->vertex_output_count, doc, result,
+                             location, name, error, error_size))
+                return false;
+        }
+    }
+
+    sort_varyings(artifact->vertex_outputs, artifact->vertex_output_count);
+    return true;
+}
+
+static bool reflect_fragment_inputs(optics_sc_artifact *artifact, const optics_sc_json_doc *doc,
+                                    uint32_t entry, char *error, size_t error_size) {
+    uint32_t params = optics_sc_json_path(doc, entry, "parameters");
+    if (params == UINT32_MAX)
+        return true;
+
+    uint32_t parameter_count = array_length(doc, params);
+    for (uint32_t i = 0; i < parameter_count; ++i) {
+        uint32_t parameter = optics_sc_json_array_at(doc, params, i);
+        char semantic[64] = "";
+        (void)optics_sc_json_string_at(doc, parameter, "semanticName", semantic, sizeof semantic);
+        if (starts_with_ci(semantic, "SV_"))
+            continue;
+
+        char type_kind[24] = "";
+        if (!optics_sc_json_string_at(doc, parameter, "type.kind", type_kind, sizeof type_kind))
+            continue;
+
+        if (strcmp(type_kind, "struct") == 0) {
+            uint32_t fields = optics_sc_json_path(doc, parameter, "type.fields");
+            uint32_t field_count = fields == UINT32_MAX ? 0 : array_length(doc, fields);
+            for (uint32_t f = 0; f < field_count; ++f) {
+                uint32_t field = optics_sc_json_array_at(doc, fields, f);
+                char fsemantic[64] = "";
+                char binding_kind[32] = "";
+                (void)optics_sc_json_string_at(doc, field, "semanticName", fsemantic,
+                                               sizeof fsemantic);
+                (void)optics_sc_json_string_at(doc, field, "binding.kind", binding_kind,
+                                               sizeof binding_kind);
+                if (starts_with_ci(fsemantic, "SV_"))
+                    continue;
+                if (strcmp(binding_kind, "varyingInput") != 0)
+                    continue;
+                uint32_t location = 0;
+                char name[64] = "";
+                if (!optics_sc_json_uint_at(doc, field, "binding.index", &location) ||
+                    !optics_sc_json_string_at(doc, field, "name", name, sizeof name)) {
+                    set_error(error, error_size, "fragment input field %u has no location/name", f);
+                    return false;
+                }
+                if (!add_varying(artifact->fragment_inputs, &artifact->fragment_input_count, doc,
+                                 field, location, name, error, error_size))
+                    return false;
+            }
+            continue;
+        }
+
+        char binding_kind[32] = "";
+        if (!optics_sc_json_string_at(doc, parameter, "binding.kind", binding_kind,
+                                      sizeof binding_kind) ||
+            strcmp(binding_kind, "varyingInput") != 0)
+            continue;
+        uint32_t location = 0;
+        char name[64] = "";
+        if (!optics_sc_json_uint_at(doc, parameter, "binding.index", &location) ||
+            !optics_sc_json_string_at(doc, parameter, "name", name, sizeof name)) {
+            set_error(error, error_size, "fragment input %u has no location/name", i);
+            return false;
+        }
+        if (!add_varying(artifact->fragment_inputs, &artifact->fragment_input_count, doc, parameter,
+                         location, name, error, error_size))
+            return false;
+    }
+
+    sort_varyings(artifact->fragment_inputs, artifact->fragment_input_count);
+    return true;
+}
+
+static bool reflect_fragment_outputs(optics_sc_artifact *artifact, const optics_sc_json_doc *doc,
+                                     uint32_t entry, char *error, size_t error_size) {
+    uint32_t result = optics_sc_json_path(doc, entry, "result");
+    if (result == UINT32_MAX) {
+        artifact->color_output_count = 0;
+        return true;
+    }
+
+    char result_kind[24] = "";
+    if (!optics_sc_json_string_at(doc, result, "type.kind", result_kind, sizeof result_kind)) {
+        set_error(error, error_size, "fragment entry point result has no reflected type");
+        return false;
+    }
+
+    uint32_t outputs = 0;
+    if (strcmp(result_kind, "struct") == 0) {
+        uint32_t fields = optics_sc_json_path(doc, result, "type.fields");
+        uint32_t field_count = fields == UINT32_MAX ? 0 : array_length(doc, fields);
+        for (uint32_t f = 0; f < field_count; ++f) {
+            uint32_t field = optics_sc_json_array_at(doc, fields, f);
+            char semantic[64] = "";
+            char binding_kind[32] = "";
+            (void)optics_sc_json_string_at(doc, field, "semanticName", semantic, sizeof semantic);
+            (void)optics_sc_json_string_at(doc, field, "binding.kind", binding_kind,
+                                           sizeof binding_kind);
+            if (starts_with_ci(semantic, "SV_DEPTH"))
+                continue;
+            if (starts_with_ci(semantic, "SV_TARGET") || strcmp(binding_kind, "varyingOutput") == 0)
+                outputs++;
+        }
+    } else if (strcmp(result_kind, "vector") == 0 || strcmp(result_kind, "scalar") == 0) {
+        outputs = 1;
+    }
+
+    if (outputs != 1) {
+        set_error(error, error_size,
+                  "fragment entry point '%s' writes %u colour outputs; gfx graphics pipelines "
+                  "expose exactly one colour attachment (return one SV_Target value)",
+                  artifact->entry_point, outputs);
+        return false;
+    }
+    artifact->color_output_count = outputs;
+    return true;
+}
+
 bool optics_sc_reflect(optics_sc_artifact *artifact, const optics_sc_json_doc *doc,
                        const optics_sc_contract *contract, optics_sc_stage expected, char *error,
                        size_t error_size) {
@@ -171,6 +752,16 @@ bool optics_sc_reflect(optics_sc_artifact *artifact, const optics_sc_json_doc *d
         return false;
     }
     artifact->stage = stage;
+
+    if (stage == OPTICS_SC_STAGE_VERTEX) {
+        if (!reflect_vertex_inputs(artifact, doc, entry, error, error_size) ||
+            !reflect_vertex_outputs(artifact, doc, entry, error, error_size))
+            return false;
+    } else if (stage == OPTICS_SC_STAGE_FRAGMENT) {
+        if (!reflect_fragment_inputs(artifact, doc, entry, error, error_size) ||
+            !reflect_fragment_outputs(artifact, doc, entry, error, error_size))
+            return false;
+    }
 
     if (stage == OPTICS_SC_STAGE_COMPUTE) {
         uint32_t group = optics_sc_json_path(doc, entry, "threadGroupSize");
@@ -282,7 +873,6 @@ bool optics_sc_reflect(optics_sc_artifact *artifact, const optics_sc_json_doc *d
                       field_count, (uint32_t)OPTICS_SC_MAX_PUSH_FIELDS);
             return false;
         }
-
         /* The byte extent is reflection arithmetic and needs no C type mapping:
          * every field reports its own offset, size and alignment, so the block
          * ends at round_up(furthest offset + size, block alignment) — the same
@@ -315,6 +905,23 @@ bool optics_sc_reflect(optics_sc_artifact *artifact, const optics_sc_json_doc *d
                 block_align = alignment;
             if (offset + size > reflected_end)
                 reflected_end = offset + size;
+
+            if (!artifact->want_push_struct) {
+                /* The host owns this layout (the canvas union), so no C struct
+                 * is generated — but the reflected field offsets are still
+                 * emitted, and the host static_asserts its own members against
+                 * them (ADR-0199). */
+                optics_sc_push_field *out = &artifact->push_fields[artifact->push_field_count];
+                if (!optics_sc_json_string_at(doc, field, "name", out->name, sizeof out->name)) {
+                    set_error(error, error_size, "push field %u has no name", f);
+                    return false;
+                }
+                out->c_type[0] = '\0';
+                out->vector_length = 0;
+                out->offset = offset;
+                out->size = size;
+                artifact->push_field_count++;
+            }
         }
         uint32_t reflected_bytes = round_up(reflected_end, block_align);
         artifact->has_push = true;
@@ -328,8 +935,10 @@ bool optics_sc_reflect(optics_sc_artifact *artifact, const optics_sc_json_doc *d
             return false;
         }
         if (!artifact->want_push_struct) {
-            /* The caller keeps a shared layout (canvas). The extent above is the
-             * whole contract this header states. */
+            /* The caller keeps a shared layout (canvas). The extent and the
+             * reflected offsets are the whole contract this header states. */
+            if (!check_push_layout_against_spirv(artifact, error, error_size))
+                return false;
             break;
         }
 
@@ -484,6 +1093,8 @@ bool optics_sc_reflect(optics_sc_artifact *artifact, const optics_sc_json_doc *d
             return false;
         }
         artifact->push_bytes = c_size;
+        if (!check_push_layout_against_spirv(artifact, error, error_size))
+            return false;
         break;
     }
 

@@ -54,6 +54,62 @@ static bool stage_supported(optics_gfx_shader_stage stage) {
            stage == OPTICS_GFX_SHADER_STAGE_COMPUTE;
 }
 
+uint32_t optics_gfx_shader_vertex_format_components(optics_gfx_format format) {
+    switch (format) {
+    case OPTICS_GFX_FORMAT_R8_UNORM:
+    case OPTICS_GFX_FORMAT_R32_SFLOAT:
+        return 1;
+    case OPTICS_GFX_FORMAT_RG32_SFLOAT:
+        return 2;
+    case OPTICS_GFX_FORMAT_RGB32_SFLOAT:
+        return 3;
+    case OPTICS_GFX_FORMAT_RGBA8_UNORM:
+    case OPTICS_GFX_FORMAT_BGRA8_UNORM:
+    case OPTICS_GFX_FORMAT_RGBA8_SRGB:
+    case OPTICS_GFX_FORMAT_BGRA8_SRGB:
+    case OPTICS_GFX_FORMAT_RGB10A2_UNORM:
+    case OPTICS_GFX_FORMAT_RGBA16_SFLOAT:
+    case OPTICS_GFX_FORMAT_RGBA32_SFLOAT:
+        return 4;
+    default:
+        return 0;
+    }
+}
+
+static bool varying_list_supported(const optics_gfx_shader_varying *list, uint32_t count) {
+    if (count > OPTICS_GFX_SHADER_MAX_VARYINGS)
+        return false;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (list[i].components < 1u || list[i].components > 4u)
+            return false;
+        if (list[i].scalar != OPTICS_GFX_SHADER_SCALAR_FLOAT32 &&
+            list[i].scalar != OPTICS_GFX_SHADER_SCALAR_SINT32 &&
+            list[i].scalar != OPTICS_GFX_SHADER_SCALAR_UINT32)
+            return false;
+        for (uint32_t j = i + 1; j < count; ++j) {
+            if (list[i].location == list[j].location)
+                return false;
+        }
+    }
+    return true;
+}
+
+static bool vertex_info_supported(const optics_gfx_shader_info *info) {
+    if (info->vertex_input_count > OPTICS_GFX_SHADER_MAX_VERTEX_ATTRIBUTES)
+        return false;
+    if (!varying_list_supported(info->vertex_outputs, info->vertex_output_count))
+        return false;
+    for (uint32_t i = 0; i < info->vertex_input_count; ++i) {
+        if (optics_gfx_shader_vertex_format_components(info->vertex_attributes[i].format) == 0)
+            return false;
+        for (uint32_t j = i + 1; j < info->vertex_input_count; ++j) {
+            if (info->vertex_attributes[i].location == info->vertex_attributes[j].location)
+                return false;
+        }
+    }
+    return true;
+}
+
 static optics_gfx_result module_create(const optics_gfx_shader_module_desc *desc,
                                        optics_gfx_shader_module **out, bool take_ownership) {
     if (!out)
@@ -76,6 +132,11 @@ static optics_gfx_result module_create(const optics_gfx_shader_module_desc *desc
                         "spirv is not 4-byte aligned; pass uint32 words, not a byte array");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
+    if (desc->spirv_word_count < 5u || desc->spirv[0] != 0x07230203u) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                        "spirv is not a SPIR-V module (missing magic/header)");
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    }
     if (!stage_supported(desc->stage)) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
                         "shader module stage is not vertex, fragment or compute");
@@ -89,6 +150,42 @@ static optics_gfx_result module_create(const optics_gfx_shader_module_desc *desc
     if (!storage_format_supported(desc->info.storage_format)) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
                         "shader module declares a storage-image format gfx cannot bind");
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    }
+    if (!vertex_info_supported(&desc->info)) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                        "shader module declares an invalid vertex input list");
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    }
+    if (desc->stage != OPTICS_GFX_SHADER_STAGE_VERTEX && desc->info.vertex_input_count != 0) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                        "only a vertex module may declare vertex inputs");
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    }
+    if (desc->info.color_output_count > 1u) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                        "shader module declares more than one colour output; gfx exposes one");
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    }
+    if (desc->stage != OPTICS_GFX_SHADER_STAGE_FRAGMENT && desc->info.color_output_count != 0) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                        "only a fragment module may declare a colour output");
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    }
+    if (desc->stage != OPTICS_GFX_SHADER_STAGE_VERTEX && desc->info.vertex_output_count != 0) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                        "only a vertex module may declare vertex outputs");
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    }
+    if (desc->stage != OPTICS_GFX_SHADER_STAGE_FRAGMENT && desc->info.fragment_input_count != 0) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                        "only a fragment module may declare fragment inputs");
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    }
+    if (desc->stage == OPTICS_GFX_SHADER_STAGE_FRAGMENT &&
+        !varying_list_supported(desc->info.fragment_inputs, desc->info.fragment_input_count)) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                        "shader module declares an invalid fragment input list");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
     if (desc->info.contract_abi != OPTICS_GFX_SHADER_ABI) {

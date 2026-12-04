@@ -134,8 +134,13 @@ custom_target('my_effect',
 ```
 
 `optics-sc meson-fragment` prints exactly this fragment, with the flags taken
-from the tool's own table, so a copy cannot drift. CMake, `cargo build.rs` or a
-hand-written build call the same executable; there is no second rule to learn.
+from the tool's own table, so a copy cannot drift. CMake or a hand-written build
+calls the same executable; there is no second rule to learn.
+
+A Cargo build script uses [`optics-build::compile_shader`](../how-to/use-optics-from-rust.md#6-compile-shaders-from-buildrs),
+which discovers `optics-sc` and the contract through
+`pkg-config optics-gfx-shaders` and passes `--out-rs` when you want the
+generated `#[repr(C)]` push struct and `[u32; N]` bytecode on the Rust side.
 
 Add `--debug` for a developable artifact: the tool then passes `-g -O0`, so a
 captured frame shows shader source lines instead of SPIR-V assembly. Ship
@@ -180,8 +185,11 @@ optics_gfx_compute_pipeline_create(d, &(optics_gfx_compute_pipeline_desc){
 The header also defines, for anything that wants the facts on their own:
 `MY_EFFECT_COMP_PUSH_BYTES`, `_SPV_WORDS`, `_WORKGROUP_X/Y/Z` (size your dispatch
 from them, not from a literal), `_STORAGE_FORMAT` (the image format the shader
-writes), `_CONTENT_HASH` and `_CONTRACT_ABI` (asserted against the installed
-contract at C compile time). `my_effect_comp_push` is the shader's own
+writes), `_VERTEX_INPUT_COUNT` / `_COLOR_OUTPUT_COUNT`, `_CONTENT_HASH` and
+`_CONTRACT_ABI` (asserted against the installed contract at C compile time).
+For a vertex shader, each input also gets
+`_VERTEX_INPUT_<NAME>_LOCATION` and `_VERTEX_INPUT_<NAME>_FORMAT`.
+`my_effect_comp_push` is the shader's own
 `PushConstants` block with `static_assert`s on its size and every field offset.
 
 `optics_gfx_shader_module_create` is the last line of defence and it is all
@@ -192,6 +200,30 @@ bind, or an artifact built against another contract version
 
 Pipelines bind the device bindless set at slot 0 for you, and the pipeline cache
 is shared, so a second pipeline with the same shader is nearly free.
+
+### If you write a graphics pipeline instead
+
+A graphics shader pair is supported through the same modules, with one extra
+compile-time rule: the vertex shader's inputs are part of the artifact.
+`optics-sc` reflects each input's location and float32 format into
+`TRIANGLE_ATTR_VERT_VERTEX_INPUT_*` macros and
+`optics_gfx_shader_info.vertex_attributes`. Your
+`optics_gfx_vertex_binding` must provide exactly those locations and formats;
+stride and byte offsets remain yours. A missing attribute, an extra one, a
+different format or a duplicate location is an
+`OPTICS_GFX_ERROR_INVALID_ARGUMENT` at pipeline creation, not a frame that reads
+the wrong bytes.
+
+The fragment shader must write exactly one `SV_Target`; gfx exposes one colour
+attachment. The vertex→fragment varyings are checked too: every fragment input
+must have a vertex output at the same location with the same component count and
+scalar class (`float32` / `sint32` / `uint32`). Extra vertex outputs are legal;
+an extra fragment input is not. The manifest and the runnable
+graphics-pipeline test live in
+`tests/gfx/integration/test_graphics_pipeline.c`; the contract is
+[ADR-0199](../adr/0199-shader-contract-completion-vertex-output-and-layout-ties.md).
+
+---
 
 ## 6. Join the frame plan
 

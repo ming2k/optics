@@ -58,8 +58,10 @@ and mirrors the one-way dependency graph of `libs/`:
 - `optics-build`: Internal build-script library shared by all `optics-*-sys`
   and wrapper crates (Meson probing, shared linking by default or static linking
   with the `static` feature, `OPTICS_STATIC` / `OPTICS_DYNAMIC` overrides, rpath
-  relay, Windows DLL staging, and `bindgen` defaults). See
-  [Choose a Static or Shared Link](../how-to/choose-a-static-or-shared-link.md).
+  relay, Windows DLL staging, `bindgen` defaults, and `compile_shader` for
+  `optics-sc` artifacts). See
+  [Choose a Static or Shared Link](../how-to/choose-a-static-or-shared-link.md)
+  and [Use Optics from Rust](../how-to/use-optics-from-rust.md#6-compile-shaders-from-buildrs).
 - `optics-gfx-sys` / `optics-gfx`: Vulkan 1.3 RHI, 2D vector canvas, CPU fallback.
 - `optics-text-sys` / `optics-text`: HarfBuzz text layout and glyph atlas.
 - `optics-ui-sys` / `optics-ui`: Declarative immediate-mode UI, Flex/Grid layout, retained state machine, and pure Safe Rust closed-form motion (`optics_ui::motion`, [ADR-0177](../adr/0177-absorb-motion-into-ui.md)).
@@ -68,7 +70,7 @@ and mirrors the one-way dependency graph of `libs/`:
 
 ## Version Lockstep
 
-All crates share the workspace version (`0.0.98`) declared in the root
+All crates share the workspace version (`0.0.99`) declared in the root
 `Cargo.toml` and inherit internal versions through `[workspace.dependencies]`.
 `tools/check_versions.py` compares that version with `meson.build`, the umbrella
 header, and every library header; version drift or nested workspace layouts are

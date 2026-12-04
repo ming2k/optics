@@ -14,6 +14,7 @@
 #include <stdint.h>
 
 #define OPTICS_SC_MAX_PUSH_FIELDS 32
+#define OPTICS_SC_MAX_VERTEX_INPUTS 16
 #define OPTICS_SC_NAME_MAX 96
 #define OPTICS_SC_SYMBOL_MAX 128
 #define OPTICS_SC_SOURCE_MAX 512
@@ -28,11 +29,32 @@ const char *optics_sc_stage_name(optics_sc_stage stage);
 
 typedef struct optics_sc_push_field {
     char name[64];
-    char c_type[32];        /* "uint32_t", "float", ... */
+    char c_type[32];        /* "uint32_t", "float", ...; empty for extent-only rows */
     uint32_t vector_length; /* 0 or 1 = scalar; 2/4 = the alignas-ed array form */
     uint32_t offset;
     uint32_t size;
 } optics_sc_push_field;
+
+/* One vertex input as the vertex shader declares it. The host still owns the
+ * stride and the byte offsets; location and format are the shader's half of the
+ * contract, and `optics_gfx_graphics_pipeline_create` compares them with
+ * `optics_gfx_vertex_binding` (ADR-0199). */
+typedef struct optics_sc_vertex_input {
+    char name[64];
+    uint32_t location;
+    char format_name[24];        /* reflection spelling, e.g. "float32x2" */
+    const char *format_enum;     /* OPTICS_GFX_FORMAT_* or nullptr */
+} optics_sc_vertex_input;
+
+/* One vertex output or fragment input. The two sides are compared by location,
+ * component count and scalar class (ADR-0199). */
+typedef struct optics_sc_varying {
+    char name[64];
+    uint32_t location;
+    uint32_t components;
+    char scalar_name[16];       /* reflection spelling, e.g. "float32" */
+    const char *scalar_enum;    /* OPTICS_GFX_SHADER_SCALAR_* or nullptr */
+} optics_sc_varying;
 
 typedef struct optics_sc_artifact {
     /* Identity */
@@ -59,6 +81,19 @@ typedef struct optics_sc_artifact {
     char storage_format[24];         /* "+rgba8" style reflection spelling, "" if none */
     const char *storage_format_enum; /* OPTICS_GFX_FORMAT_* or nullptr */
     char storage_format_enum_name[48];
+
+    /* Vertex inputs (vertex stage only), sorted by location. */
+    optics_sc_vertex_input vertex_inputs[OPTICS_SC_MAX_VERTEX_INPUTS];
+    uint32_t vertex_input_count;
+
+    /* Vertex outputs / fragment inputs, sorted by location. */
+    optics_sc_varying vertex_outputs[OPTICS_SC_MAX_VERTEX_INPUTS];
+    uint32_t vertex_output_count;
+    optics_sc_varying fragment_inputs[OPTICS_SC_MAX_VERTEX_INPUTS];
+    uint32_t fragment_input_count;
+
+    /* Fragment colour attachments the entry point writes. gfx exposes one. */
+    uint32_t color_output_count;
 
     /* Bytecode */
     uint32_t *spirv; /* owned */

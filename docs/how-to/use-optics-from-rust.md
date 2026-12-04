@@ -28,13 +28,13 @@ C one, plus:
 
 Build the C stack at the **same version** as the crates you depend on.
 `optics-build` probes with `pkg-config --exact-version`, and the SONAMEs carry
-the full version, so a `0.0.98` install cannot serve `0.0.98` crates.
+the full version, so a `0.0.99` install cannot serve `0.0.99` crates.
 
 Either keep an uninstalled build tree:
 
 ```bash
 git clone https://github.com/ming2k/optics && cd optics
-git checkout v0.0.98
+git checkout v0.0.99
 meson setup build -Dtests=false
 meson compile -C build
 ```
@@ -60,14 +60,14 @@ the `optics-*` crate for the layer you need:
 ```toml
 [dependencies]
 # Full desktop application: window + UI + app shell (re-exports gfx, ui, window).
-optics-app = { git = "https://github.com/ming2k/optics", tag = "v0.0.98" }
+optics-app = { git = "https://github.com/ming2k/optics", tag = "v0.0.99" }
 ```
 
 For narrower layers, depend directly on the lower crate:
 
 ```toml
 # Headless rendering only: no window system, no UI toolkit.
-optics-gfx = { git = "https://github.com/ming2k/optics", tag = "v0.0.98" }
+optics-gfx = { git = "https://github.com/ming2k/optics", tag = "v0.0.99" }
 ```
 
 The [crate table](../explanation/rust-bindings.md#crate--subsystem-mapping)
@@ -105,7 +105,7 @@ Then choose the link mode. The default links the shared objects; the `static`
 feature embeds the Optics archives instead:
 
 ```toml
-optics-app = { git = "https://github.com/ming2k/optics", tag = "v0.0.98", features = ["static"] }
+optics-app = { git = "https://github.com/ming2k/optics", tag = "v0.0.99", features = ["static"] }
 ```
 
 [Choose a Static or Shared Link](choose-a-static-or-shared-link.md) explains
@@ -124,7 +124,7 @@ directory the loader already searches, the binary builds and then fails to
 start:
 
 ```text
-error while loading shared libraries: liboptics_gfx.so.0.0.98: cannot open shared object file
+error while loading shared libraries: liboptics_gfx.so.0.0.99: cannot open shared object file
 ```
 
 Use one of:
@@ -181,7 +181,78 @@ setup. A deployed binary needs the DLLs next to it or on `PATH`.
 
 ---
 
-## 6. Build and run
+## 6. Compile shaders from `build.rs`
+
+A custom effect is a shader plus a pipeline. Do not hand-write a `slangc`
+command and do not `include_bytes!` the `.spv`: `optics-build` runs the same
+`optics-sc` rule Meson uses and passes `--out-rs` for you.
+
+Add `optics-build` to the crate that owns the shader:
+
+```toml
+[build-dependencies]
+optics-build = { git = "https://github.com/ming2k/optics", tag = "v0.0.99" }
+```
+
+Then in `build.rs`:
+
+```rust
+use optics_build::{ShaderCompile, ShaderStage, compile_shader};
+
+fn main() {
+    let out = std::env::var("OUT_DIR").unwrap();
+    let includes = [std::path::PathBuf::from("shaders")];
+    let outputs = compile_shader(&ShaderCompile {
+        source: std::path::Path::new("shaders/my_effect.comp.slang"),
+        stage: ShaderStage::Compute,
+        name: "my_effect.comp",
+        out_dir: std::path::Path::new(&out),
+        includes: &includes,
+        emit_rust: true,
+        ..ShaderCompile::default()
+    })
+    .expect("shader compilation failed");
+
+    println!("cargo:rustc-env=MY_EFFECT_RS={}", outputs.rust.unwrap().display());
+}
+```
+
+Then include the generated module and use its reflected facts:
+
+```rust
+#[allow(dead_code)] // the shader artifact names facts this file does not read
+mod my_effect {
+    include!(env!("MY_EFFECT_RS"));
+}
+use my_effect::*;
+
+let desc = optics_gfx_sys::optics_gfx_shader_module_desc {
+    type_: optics_gfx_sys::OPTICS_GFX_TYPE_SHADER_MODULE_DESC,
+    spirv: SPIRV.as_ptr(),
+    spirv_word_count: SPIRV.len(),
+    entry_point: ENTRY_POINT.as_ptr().cast(),
+    stage: optics_gfx_sys::OPTICS_GFX_SHADER_STAGE_COMPUTE,
+    info: optics_gfx_sys::optics_gfx_shader_info {
+        contract_abi: CONTRACT_ABI,
+        push_constant_bytes: PUSH_BYTES as u16,
+        workgroup: [WORKGROUP[0] as u16, WORKGROUP[1] as u16, WORKGROUP[2] as u16],
+        content_hash: CONTENT_HASH,
+        ..Default::default()
+    },
+    ..Default::default()
+};
+```
+
+`compile_shader` discovers `optics-sc`, `slangc`, `spirv-val` and the contract
+the same way the C build does, emits `cargo:rerun-if-changed` for the source and
+contract, and returns the tool's diagnostics verbatim. `OPTICS_SC`,
+`OPTICS_SHADER_DIR`, `OPTICS_SLANGC` and `OPTICS_SPIRV_VAL` override discovery
+for a pinned toolchain. The generated Rust file is a plain module: `SPIRV` is a
+`[u32; N]`, so its alignment is correct by construction.
+
+---
+
+## 7. Build and run
 
 ```bash
 cargo run

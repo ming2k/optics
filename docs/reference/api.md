@@ -17,7 +17,7 @@ lookup surfaces for this checkout.
 | `<optics/gfx/canvas.h>`     | Yes              | 2D drawing: path, paint, image drawing, canvas.                    |
 | `<optics/gfx/canvas_cpu.h>` | Yes              | Headless software (CPU) canvas: `optics_gfx_canvas_create (CPU backend)`, pixel readback. No Vulkan. |
 | `<optics/gfx/dmabuf.h>`     | Yes (Linux-only behaviour) | Linux dma-buf import into sampled `optics_gfx_image` objects.            |
-| `<optics/gfx/shader.h>`     | Yes              | Validated shader modules: bytecode plus the facts `optics-sc` reflected from it (entry point, stage, push extent, workgroup, storage format, contract ABI). Every pipeline factory takes one. See [write a custom effect](../how-to/write-a-custom-effect.md) and [ADR-0197](../adr/0197-shader-support-three-layer-contract-and-offline-compiler.md). |
+| `<optics/gfx/shader.h>`     | Yes              | Validated shader modules: bytecode plus the facts `optics-sc` reflected from it (entry point, stage, push extent, workgroup, storage format, contract ABI, vertex inputs, colour outputs and the vertex→fragment varyings). Every pipeline factory takes one; a graphics pipeline requires the vertex binding to match the shader's inputs and the two varying lists to agree by location, component count and scalar class. See [write a custom effect](../how-to/write-a-custom-effect.md), [ADR-0197](../adr/0197-shader-support-three-layer-contract-and-offline-compiler.md) and [ADR-0199](../adr/0199-shader-contract-completion-vertex-output-and-layout-ties.md). |
 | `<optics/gfx/compute.h>`    | Yes              | Compute pipeline + dispatch.                                       |
 | `<optics/gfx/effect.h>`     | Yes              | Image-domain effects (blur, shadow). See [effect reference](effect.md). |
 | `<optics/gfx/shaders/optics_gfx_abi.h>` | Yes (preprocessor-only, C and Slang) | The machine-readable shader contract: `OPTICS_GFX_SHADER_ABI`, the four shader-visible binding numbers, the handle mask and the push budget. The C enums and the Slang constants are asserted equal to it, and `optics-sc` reads it at build time (ADR-0197). |
@@ -386,9 +386,9 @@ differently:
 
 Pre-1.0, fields can be appended directly to a base desc when it makes
 sense. The pre-1.0 SONAME is the **full version string**
-(`liboptics_gfx.so.0.0.98`), not `major.minor`: releases in this line have
+(`liboptics_gfx.so.0.0.99`), not `major.minor`: releases in this line have
 appended descriptor fields and changed pass behavior on patch bumps, so
-`0.0.97` and `0.0.98` do not share a binary contract. A binary built against
+`0.0.97` and `0.0.99` do not share a binary contract. A binary built against
 one release fails to load the other instead of silently reading a smaller
 struct. Recompile against the matching headers when you upgrade.
 

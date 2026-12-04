@@ -25,6 +25,7 @@ fn main() {
             "gfx/canvas_cpu.h",
             "gfx/compute.h",
             "gfx/effect.h",
+            "gfx/shader.h",
         ],
     });
 
