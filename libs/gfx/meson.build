@@ -115,11 +115,13 @@ optics_gfx_stage = {'vert' : 'vertex', 'frag' : 'fragment', 'comp' : 'compute'}
 
 # [directory, source stem, stage, output stem, compile-time defines, per-shader push struct]
 #
-# `push_struct` is false for every canvas pipeline: all ten canvas shaders read
-# one shared push union (`optics_gfx_canvas_push` in src/canvas/internal.h),
-# which is the authority for that layout and pins every offset it uses. A
-# per-shader struct would be a second, disagreeing description of one block.
-# The effect shaders each own their block, so they get a reflected struct.
+# `push_struct` is false for the draw pipelines that read the shared canvas push
+# union (`optics_gfx_canvas_push` in src/canvas/internal.h): a per-shader struct
+# would be a second, disagreeing description of one block. Their generated
+# headers still state every reflected field offset, and renderer.c asserts the
+# union's members against them (ADR-0199). The tile compute shaders and the
+# effects each own their block, so they get a reflected struct that the host
+# includes instead of transcribing.
 optics_gfx_shaders = [
   ['canvas', 'canvas_solid',       'vert', 'canvas_solid',            [],                    false],
   ['canvas', 'canvas_solid',       'frag', 'canvas_solid',            [],                    false],
@@ -130,11 +132,11 @@ optics_gfx_shaders = [
   ['canvas', 'canvas_sdf',         'frag', 'canvas_sdf',              [],                    false],
   ['canvas', 'canvas_output',      'vert', 'canvas_output',           [],                    false],
   ['canvas', 'canvas_output',      'frag', 'canvas_output',           [],                    false],
-  ['canvas', 'canvas_tile_raster', 'comp', 'canvas_tile_raster',      [],                    false],
-  ['canvas', 'canvas_tile_bin',    'comp', 'canvas_tile_bin_count',   [],                    false],
-  ['canvas', 'canvas_tile_bin',    'comp', 'canvas_tile_bin_scatter', ['FOR_SCATTER=1'],     false],
-  ['canvas', 'canvas_tile_scan',   'comp', 'canvas_tile_scan_offsets', [],                   false],
-  ['canvas', 'canvas_tile_scan',   'comp', 'canvas_tile_scan_backdrop', ['FOR_BACKDROP=1'], false],
+  ['canvas', 'canvas_tile_raster', 'comp', 'canvas_tile_raster',      [],                    true],
+  ['canvas', 'canvas_tile_bin',    'comp', 'canvas_tile_bin_count',   [],                    true],
+  ['canvas', 'canvas_tile_bin',    'comp', 'canvas_tile_bin_scatter', ['FOR_SCATTER=1'],     true],
+  ['canvas', 'canvas_tile_scan',   'comp', 'canvas_tile_scan_offsets', [],                   true],
+  ['canvas', 'canvas_tile_scan',   'comp', 'canvas_tile_scan_backdrop', ['FOR_BACKDROP=1'], true],
   ['canvas', 'canvas_vector',      'frag', 'canvas_vector',           [],                    false],
   ['effect', 'effect_blur',        'comp', 'effect_blur',             [],                    true],
   ['effect', 'effect_backdrop',    'comp', 'effect_backdrop',         [],                    true],

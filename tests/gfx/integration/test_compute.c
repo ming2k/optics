@@ -16,15 +16,16 @@
 #include <optics/gfx/compute.h>
 #include <optics/gfx/shader.h>
 
-/* Four words: enough for the API to accept, never a real module (the happy path
- * with real bytecode lives in examples/getting_started/custom_effect and in the
- * effect tests, which build from generated artifacts). */
-static const uint32_t fake_spirv[4] = {0x07230203u, 0x00010000u, 0u, 0u};
+/* Five words: the SPIR-V header, enough for the API to accept and never a real
+ * module (the happy path with real bytecode lives in
+ * examples/getting_started/custom_effect and in the effect tests, which build
+ * from generated artifacts). */
+static const uint32_t fake_spirv[5] = {0x07230203u, 0x00010000u, 0u, 0u, 0u};
 
 static optics_gfx_shader_module_desc module_desc(optics_gfx_shader_stage stage) {
     optics_gfx_shader_module_desc desc = OPTICS_GFX_SHADER_MODULE_DESC_INIT;
     desc.spirv = fake_spirv;
-    desc.spirv_word_count = 4;
+    desc.spirv_word_count = 5;
     desc.stage = stage;
     desc.info = (optics_gfx_shader_info){.contract_abi = OPTICS_GFX_SHADER_ABI};
     return desc;
@@ -63,6 +64,17 @@ int main(void) {
 
         desc = module_desc(OPTICS_GFX_SHADER_STAGE_COMPUTE);
         desc.spirv_word_count = 0;
+        OT_EXPECT(optics_gfx_shader_module_create(&desc, &m) == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+
+        /* A word array without the SPIR-V magic is not bytecode. */
+        static const uint32_t not_spirv[5] = {0u, 0u, 0u, 0u, 0u};
+        desc = module_desc(OPTICS_GFX_SHADER_STAGE_COMPUTE);
+        desc.spirv = not_spirv;
+        OT_EXPECT(optics_gfx_shader_module_create(&desc, &m) == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+        OT_EXPECT(m == nullptr);
+
+        desc = module_desc(OPTICS_GFX_SHADER_STAGE_COMPUTE);
+        desc.spirv_word_count = 4;
         OT_EXPECT(optics_gfx_shader_module_create(&desc, &m) == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
 
         /* An unaligned buffer is the `include_bytes!` failure mode: the address
@@ -124,7 +136,7 @@ int main(void) {
 
         size_t words = 0;
         OT_EXPECT(optics_gfx_shader_module_spirv(m, &words) == fake_spirv);
-        OT_EXPECT(words == 4);
+        OT_EXPECT(words == 5);
         /* An unset entry point is "main", never null. */
         OT_EXPECT(strcmp(optics_gfx_shader_module_entry_point(m), "main") == 0);
 

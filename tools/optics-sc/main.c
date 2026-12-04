@@ -50,10 +50,9 @@ static void usage(FILE *out) {
             "                  --contract FILE --out-spv FILE --out-c FILE\n"
             "                  [--out-rs FILE] [--out-json FILE] [--entry NAME]\n"
             "                  [--define D]... [--include DIR]... [--debug] [--name STEM]\n"
-            "                  [--no-push-struct]\n"
-            "                  [--spirv-val PATH | --no-spirv-val]\n"
+            "                  [--no-push-struct] [--spirv-val PATH]\n"
             "  optics-sc check --contract FILE --spv FILE [--json FILE]\n"
-            "                  [--spirv-val PATH | --no-spirv-val]\n"
+            "                  [--spirv-val PATH]\n"
             "  optics-sc version\n"
             "  optics-sc meson-fragment\n",
             OPTICS_SC_VERSION);
@@ -149,8 +148,6 @@ static int run_checked(const char *const argv[], const char *what, char *error, 
 }
 
 static bool spirv_val(const char *spirv_val_path, const char *spv, char *error, size_t error_size) {
-    if (!spirv_val_path)
-        return true;
     char *argv[] = {(char *)spirv_val_path, "--target-env", "vulkan1.3", (char *)spv, nullptr};
     char tail[1024];
     char run_error[256];
@@ -237,8 +234,6 @@ static int command_build(int argc, char **argv) {
         } else if (strcmp(arg, "--spirv-val") == 0 && value) {
             spirv_val_path = value;
             i++;
-        } else if (strcmp(arg, "--no-spirv-val") == 0) {
-            spirv_val_path = nullptr;
         } else if (strcmp(arg, "--debug") == 0) {
             debug = true;
         } else if (strcmp(arg, "--no-push-struct") == 0) {
@@ -328,10 +323,7 @@ static int command_build(int argc, char **argv) {
         return status;
 
     /* ---- validate the bytes ----------------------------------------- */
-    if (!spirv_val_path) {
-        fprintf(stderr, "optics-sc: warning: --no-spirv-val skips SPIR-V validation; the build is "
-                        "no longer proving the module is legal Vulkan 1.3\n");
-    } else if (!spirv_val(spirv_val_path, out_spv, error, sizeof error)) {
+    if (!spirv_val(spirv_val_path, out_spv, error, sizeof error)) {
         fprintf(stderr, "optics-sc: error: %s\n", error);
         remove(reflection_path);
         return 1;
@@ -391,6 +383,43 @@ static int command_build(int argc, char **argv) {
     return 0;
 }
 
+static bool sidecar_varyings_valid(const optics_sc_json_doc *doc, const char *key, bool allowed,
+                                   const char *stage_name, char *error, size_t error_size) {
+    uint32_t array = optics_sc_json_path(doc, 0, key);
+    uint32_t count = 0;
+    while (array != UINT32_MAX) {
+        uint32_t item = optics_sc_json_array_at(doc, array, count);
+        if (item == UINT32_MAX)
+            break;
+        if (count >= OPTICS_SC_MAX_VERTEX_INPUTS) {
+            (void)snprintf(error, error_size, "artifact declares more than %u %s",
+                           (uint32_t)OPTICS_SC_MAX_VERTEX_INPUTS, key);
+            return false;
+        }
+        uint32_t components = 0;
+        if (!optics_sc_json_uint_at(doc, item, "components", &components) || components < 1u ||
+            components > 4u) {
+            (void)snprintf(error, error_size, "artifact %s entry %u has %u components", key, count,
+                           components);
+            return false;
+        }
+        char scalar[16] = "";
+        if (!optics_sc_json_string_at(doc, item, "scalar", scalar, sizeof scalar) ||
+            (strcmp(scalar, "float32") != 0 && strcmp(scalar, "int32") != 0 &&
+             strcmp(scalar, "uint32") != 0)) {
+            (void)snprintf(error, error_size, "artifact %s entry %u has scalar '%s'", key, count,
+                           scalar);
+            return false;
+        }
+        count++;
+    }
+    if (!allowed && count != 0) {
+        (void)snprintf(error, error_size, "artifact declares %s on a %s stage", key, stage_name);
+        return false;
+    }
+    return true;
+}
+
 static int command_check(int argc, char **argv) {
     const char *contract_path = nullptr;
     const char *spv = nullptr;
@@ -412,8 +441,6 @@ static int command_check(int argc, char **argv) {
         } else if (strcmp(arg, "--spirv-val") == 0 && value) {
             spirv_val_path = value;
             i++;
-        } else if (strcmp(arg, "--no-spirv-val") == 0) {
-            spirv_val_path = nullptr;
         } else if (strcmp(arg, "--help") == 0 || strcmp(arg, "-h") == 0) {
             usage(stdout);
             return 0;
@@ -440,7 +467,7 @@ static int command_check(int argc, char **argv) {
         fprintf(stderr, "optics-sc: error: %s\n", error);
         return 1;
     }
-    if (spirv_val_path && !spirv_val(spirv_val_path, spv, error, sizeof error)) {
+    if (!spirv_val(spirv_val_path, spv, error, sizeof error)) {
         fprintf(stderr, "optics-sc: error: %s\n", error);
         optics_sc_artifact_release(&artifact);
         return 1;
@@ -488,7 +515,58 @@ static int command_check(int argc, char **argv) {
                                "artifact declares %u push-constant bytes, contract guarantees %u",
                                push, contract.push_constant_bytes);
             } else {
-                ok = true;
+                uint32_t color_outputs = 0;
+                (void)optics_sc_json_uint_at(&doc, 0, "color_output_count", &color_outputs);
+                uint32_t inputs = optics_sc_json_path(&doc, 0, "vertex_inputs");
+                uint32_t input_count = 0;
+                bool valid = color_outputs <= 1u;
+                while (valid && inputs != UINT32_MAX) {
+                    uint32_t input = optics_sc_json_array_at(&doc, inputs, input_count);
+                    if (input == UINT32_MAX)
+                        break;
+                    if (input_count >= OPTICS_SC_MAX_VERTEX_INPUTS) {
+                        (void)snprintf(error, sizeof error,
+                                       "artifact declares more than %u vertex inputs",
+                                       (uint32_t)OPTICS_SC_MAX_VERTEX_INPUTS);
+                        valid = false;
+                        break;
+                    }
+                    char format[40] = "";
+                    if (!optics_sc_json_string_at(&doc, input, "format", format, sizeof format) ||
+                        (strcmp(format, "OPTICS_GFX_FORMAT_R32_SFLOAT") != 0 &&
+                         strcmp(format, "OPTICS_GFX_FORMAT_RG32_SFLOAT") != 0 &&
+                         strcmp(format, "OPTICS_GFX_FORMAT_RGB32_SFLOAT") != 0 &&
+                         strcmp(format, "OPTICS_GFX_FORMAT_RGBA32_SFLOAT") != 0)) {
+                        (void)snprintf(error, sizeof error,
+                                       "artifact vertex input %u has format '%s', which gfx "
+                                       "cannot bind",
+                                       input_count, format);
+                        valid = false;
+                        break;
+                    }
+                    input_count++;
+                }
+                if (valid && stage != OPTICS_SC_STAGE_VERTEX && input_count != 0) {
+                    (void)snprintf(error, sizeof error,
+                                   "artifact declares vertex inputs on a %s stage",
+                                   optics_sc_stage_name(stage));
+                    valid = false;
+                }
+                if (valid &&
+                    !sidecar_varyings_valid(&doc, "vertex_outputs", stage == OPTICS_SC_STAGE_VERTEX,
+                                            optics_sc_stage_name(stage), error, sizeof error))
+                    valid = false;
+                if (valid && !sidecar_varyings_valid(
+                                 &doc, "fragment_inputs", stage == OPTICS_SC_STAGE_FRAGMENT,
+                                 optics_sc_stage_name(stage), error, sizeof error))
+                    valid = false;
+                if (valid && stage != OPTICS_SC_STAGE_FRAGMENT && color_outputs != 0) {
+                    (void)snprintf(error, sizeof error,
+                                   "artifact declares a colour output on a %s stage",
+                                   optics_sc_stage_name(stage));
+                    valid = false;
+                }
+                ok = valid;
             }
         } else {
             ok = optics_sc_reflect(&artifact, &doc, &contract, stage, error, sizeof error);

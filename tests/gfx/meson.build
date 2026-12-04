@@ -32,6 +32,7 @@ test_shaders = [
   ['triangle.vert', 'shaders/triangle.vert', 'vertex'],
   ['triangle.frag', 'shaders/triangle.frag', 'fragment'],
   ['triangle_attr.vert', 'shaders/triangle_attr.vert', 'vertex'],
+  ['triangle_attr4.vert', 'shaders/triangle_attr4.vert', 'vertex'],
   ['fill_pattern.comp', 'shaders/fill_pattern.comp', 'compute'],
 ]
 
@@ -69,7 +70,8 @@ endforeach
 triangle_vert_spv = test_shader_spv[0]
 triangle_frag_spv = test_shader_spv[1]
 triangle_attr_vert_spv = test_shader_spv[2]
-fill_pattern_spv = test_shader_spv[3]
+triangle_attr4_vert_spv = test_shader_spv[3]
+fill_pattern_spv = test_shader_spv[4]
 
 # Every generated artifact header embeds its own .spv, so no --embed-dir is
 # needed anywhere (ADR-0197). What a test needs instead is the *include* path of
@@ -91,7 +93,8 @@ tests_shader_inc = include_directories(
 # without Vulkan.
 optics_gfx_test_support_dep = declare_dependency(
   sources             : [triangle_vert_spv, triangle_frag_spv,
-                         triangle_attr_vert_spv, fill_pattern_spv],
+                         triangle_attr_vert_spv, triangle_attr4_vert_spv,
+                         fill_pattern_spv],
   include_directories : [gfx_test_inc, tests_shader_inc],
   dependencies        : [gfx_test_dep, optics_test_dep],
 )

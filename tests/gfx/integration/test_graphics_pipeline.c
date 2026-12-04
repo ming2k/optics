@@ -14,10 +14,14 @@
  * facts live in this header rather than in a hand-written byte array (ADR-0197). */
 #include "triangle.frag.shader.h"
 #include "triangle.vert.shader.h"
+#include "triangle_attr.vert.shader.h"
+#include "triangle_attr4.vert.shader.h"
 
 /* Modules are device-free, so one pair serves every pipeline in this test. */
 static optics_gfx_shader_module *vertex_module;
 static optics_gfx_shader_module *fragment_module;
+static optics_gfx_shader_module *vertex_attr_module;
+static optics_gfx_shader_module *vertex_attr4_module;
 
 static optics_gfx_graphics_pipeline_desc base_desc(void) {
     optics_gfx_graphics_pipeline_desc desc = OPTICS_GFX_GRAPHICS_PIPELINE_DESC_INIT;
@@ -44,11 +48,64 @@ int main(void) {
         optics_gfx_test_make_module(&(optics_gfx_shader_module_desc)TRIANGLE_VERT_MODULE_DESC);
     fragment_module =
         optics_gfx_test_make_module(&(optics_gfx_shader_module_desc)TRIANGLE_FRAG_MODULE_DESC);
+    vertex_attr_module =
+        optics_gfx_test_make_module(&(optics_gfx_shader_module_desc)TRIANGLE_ATTR_VERT_MODULE_DESC);
+    vertex_attr4_module = optics_gfx_test_make_module(
+        &(optics_gfx_shader_module_desc)TRIANGLE_ATTR4_VERT_MODULE_DESC);
     OT_EXPECT(vertex_module != nullptr);
     OT_EXPECT(fragment_module != nullptr);
-    if (!vertex_module || !fragment_module) {
+    OT_EXPECT(vertex_attr_module != nullptr);
+    OT_EXPECT(vertex_attr4_module != nullptr);
+    if (!vertex_module || !fragment_module || !vertex_attr_module || !vertex_attr4_module) {
         OT_REPORT();
         return 1;
+    }
+
+    /* The generated header carried the shader's half of the vertex contract. */
+    {
+        optics_gfx_shader_info info = optics_gfx_shader_module_info(vertex_attr_module);
+        OT_EXPECT(info.vertex_input_count == 1u);
+        OT_EXPECT(info.vertex_attributes[0].location == 0u);
+        OT_EXPECT(info.vertex_attributes[0].format == OPTICS_GFX_FORMAT_RG32_SFLOAT);
+        info = optics_gfx_shader_module_info(fragment_module);
+        OT_EXPECT(info.color_output_count == 1u);
+        OT_EXPECT(info.fragment_input_count == 1u);
+        OT_EXPECT(info.fragment_inputs[0].location == 0u);
+        OT_EXPECT(info.fragment_inputs[0].components == 3u);
+        OT_EXPECT(info.fragment_inputs[0].scalar == OPTICS_GFX_SHADER_SCALAR_FLOAT32);
+
+        info = optics_gfx_shader_module_info(vertex_module);
+        OT_EXPECT(info.vertex_output_count == 1u);
+        OT_EXPECT(info.vertex_outputs[0].location == 0u);
+        OT_EXPECT(info.vertex_outputs[0].components == 3u);
+        OT_EXPECT(info.vertex_outputs[0].scalar == OPTICS_GFX_SHADER_SCALAR_FLOAT32);
+    }
+
+    /* --- module creation rejects an impossible graphics interface --- */
+    {
+        optics_gfx_shader_module *m = nullptr;
+        optics_gfx_shader_module_desc bad = TRIANGLE_ATTR_VERT_MODULE_DESC;
+
+        bad.info.vertex_input_count = OPTICS_GFX_SHADER_MAX_VERTEX_ATTRIBUTES + 1u;
+        OT_EXPECT(optics_gfx_shader_module_create(&bad, &m) == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+
+        bad = (optics_gfx_shader_module_desc)TRIANGLE_ATTR_VERT_MODULE_DESC;
+        bad.info.vertex_attributes[0].format = OPTICS_GFX_FORMAT_D32_SFLOAT;
+        OT_EXPECT(optics_gfx_shader_module_create(&bad, &m) == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+
+        bad = (optics_gfx_shader_module_desc)TRIANGLE_ATTR_VERT_MODULE_DESC;
+        bad.info.vertex_input_count = 2u;
+        bad.info.vertex_attributes[1] = bad.info.vertex_attributes[0];
+        OT_EXPECT(optics_gfx_shader_module_create(&bad, &m) == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+
+        bad = (optics_gfx_shader_module_desc)TRIANGLE_VERT_MODULE_DESC;
+        bad.info.color_output_count = 1u;
+        OT_EXPECT(optics_gfx_shader_module_create(&bad, &m) == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+
+        bad = (optics_gfx_shader_module_desc)TRIANGLE_FRAG_MODULE_DESC;
+        bad.info.color_output_count = 2u;
+        OT_EXPECT(optics_gfx_shader_module_create(&bad, &m) == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+        OT_EXPECT(m == nullptr);
     }
 
     optics_gfx_device *d = optics_gfx_test_make_headless_device();
@@ -56,6 +113,8 @@ int main(void) {
         fprintf(stderr, "test_graphics_pipeline: no Vulkan device; skipping\n");
         optics_gfx_shader_module_release(vertex_module);
         optics_gfx_shader_module_release(fragment_module);
+        optics_gfx_shader_module_release(vertex_attr_module);
+        optics_gfx_shader_module_release(vertex_attr4_module);
         OT_SKIP("no Vulkan device");
     }
 
@@ -95,22 +154,95 @@ int main(void) {
         optics_gfx_graphics_pipeline_release(p);
     }
 
-    /* --- vertex binding with attributes --- */
+    /* --- vertex binding exactly matches the shader's reflected inputs --- */
     {
-        optics_gfx_vertex_attribute attrs[2] = {
-            {.location = 0, .format = OPTICS_GFX_FORMAT_RGB32_SFLOAT, .offset = 0},
-            {.location = 1, .format = OPTICS_GFX_FORMAT_RG32_SFLOAT, .offset = 12},
+        optics_gfx_vertex_attribute attr = {
+            .location = 0,
+            .format = OPTICS_GFX_FORMAT_RG32_SFLOAT,
+            .offset = 0,
         };
         optics_gfx_vertex_binding binding = {
-            .stride = 20,
-            .attribute_count = 2,
-            .attributes = attrs,
+            .stride = 2 * sizeof(float),
+            .attribute_count = 1,
+            .attributes = &attr,
         };
         optics_gfx_graphics_pipeline_desc desc = base_desc();
+        desc.vertex_module = vertex_attr_module;
         desc.vertex_binding = &binding;
         optics_gfx_graphics_pipeline *p = nullptr;
         OT_EXPECT(optics_gfx_graphics_pipeline_create(d, &desc, &p) == OPTICS_GFX_OK);
         optics_gfx_graphics_pipeline_release(p);
+    }
+
+    /* --- a packed four-component format matches a float4 input --- */
+    {
+        optics_gfx_vertex_attribute attr = {
+            .location = 0,
+            .format = OPTICS_GFX_FORMAT_RGBA8_UNORM,
+            .offset = 0,
+        };
+        optics_gfx_vertex_binding binding = {
+            .stride = 4,
+            .attribute_count = 1,
+            .attributes = &attr,
+        };
+        optics_gfx_graphics_pipeline_desc desc = base_desc();
+        desc.vertex_module = vertex_attr4_module;
+        desc.vertex_binding = &binding;
+        optics_gfx_graphics_pipeline *p = nullptr;
+        OT_EXPECT(optics_gfx_graphics_pipeline_create(d, &desc, &p) == OPTICS_GFX_OK);
+        optics_gfx_graphics_pipeline_release(p);
+    }
+
+    /* --- the shader reads location 0 but the pipeline supplies nothing --- */
+    {
+        optics_gfx_graphics_pipeline_desc desc = base_desc();
+        desc.vertex_module = vertex_attr_module;
+        optics_gfx_graphics_pipeline *p = nullptr;
+        OT_EXPECT(optics_gfx_graphics_pipeline_create(d, &desc, &p) ==
+                  OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+        OT_EXPECT(p == nullptr);
+    }
+
+    /* --- a different format for the same location is rejected --- */
+    {
+        optics_gfx_vertex_attribute attr = {
+            .location = 0,
+            .format = OPTICS_GFX_FORMAT_RGB32_SFLOAT,
+            .offset = 0,
+        };
+        optics_gfx_vertex_binding binding = {
+            .stride = 3 * sizeof(float),
+            .attribute_count = 1,
+            .attributes = &attr,
+        };
+        optics_gfx_graphics_pipeline_desc desc = base_desc();
+        desc.vertex_module = vertex_attr_module;
+        desc.vertex_binding = &binding;
+        optics_gfx_graphics_pipeline *p = nullptr;
+        OT_EXPECT(optics_gfx_graphics_pipeline_create(d, &desc, &p) ==
+                  OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+        OT_EXPECT(p == nullptr);
+    }
+
+    /* --- an extra input on a shader that reads none is rejected --- */
+    {
+        optics_gfx_vertex_attribute attr = {
+            .location = 0,
+            .format = OPTICS_GFX_FORMAT_RG32_SFLOAT,
+            .offset = 0,
+        };
+        optics_gfx_vertex_binding binding = {
+            .stride = 2 * sizeof(float),
+            .attribute_count = 1,
+            .attributes = &attr,
+        };
+        optics_gfx_graphics_pipeline_desc desc = base_desc();
+        desc.vertex_binding = &binding;
+        optics_gfx_graphics_pipeline *p = nullptr;
+        OT_EXPECT(optics_gfx_graphics_pipeline_create(d, &desc, &p) ==
+                  OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+        OT_EXPECT(p == nullptr);
     }
 
     /* --- wrong sType --- */
@@ -174,6 +306,40 @@ int main(void) {
                   OPTICS_GFX_ERROR_INVALID_ARGUMENT);
     }
 
+    /* --- the varying interface must match across the stage boundary --- */
+    for (uint32_t c = 0; c < 3u; ++c) {
+        optics_gfx_shader_module_desc fdesc = TRIANGLE_FRAG_MODULE_DESC;
+        if (c == 0u)
+            fdesc.info.fragment_inputs[0].location = 5u;
+        else if (c == 1u)
+            fdesc.info.fragment_inputs[0].components = 2u;
+        else
+            fdesc.info.fragment_inputs[0].scalar = OPTICS_GFX_SHADER_SCALAR_SINT32;
+
+        optics_gfx_shader_module *bad_fragment = optics_gfx_test_make_module(&fdesc);
+        OT_EXPECT(bad_fragment != nullptr);
+        optics_gfx_graphics_pipeline_desc desc = base_desc();
+        desc.fragment_module = bad_fragment;
+        optics_gfx_graphics_pipeline *p = nullptr;
+        OT_EXPECT(optics_gfx_graphics_pipeline_create(d, &desc, &p) ==
+                  OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+        optics_gfx_shader_module_release(bad_fragment);
+    }
+
+    /* --- a fragment module with no colour output cannot be used --- */
+    {
+        optics_gfx_shader_module_desc fdesc = TRIANGLE_FRAG_MODULE_DESC;
+        fdesc.info.color_output_count = 0u;
+        optics_gfx_shader_module *no_color = optics_gfx_test_make_module(&fdesc);
+        OT_EXPECT(no_color != nullptr);
+        optics_gfx_graphics_pipeline_desc desc = base_desc();
+        desc.fragment_module = no_color;
+        optics_gfx_graphics_pipeline *p = nullptr;
+        OT_EXPECT(optics_gfx_graphics_pipeline_create(d, &desc, &p) ==
+                  OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+        optics_gfx_shader_module_release(no_color);
+    }
+
     /* --- a push extent above the published budget cannot even be described:
      *     the module refuses it, so no pipeline can be asked for one (ADR-0197).
      *     This replaces the old "1 MiB pipeline descriptor" case. --- */
@@ -194,6 +360,8 @@ int main(void) {
 
     optics_gfx_shader_module_release(vertex_module);
     optics_gfx_shader_module_release(fragment_module);
+    optics_gfx_shader_module_release(vertex_attr_module);
+    optics_gfx_shader_module_release(vertex_attr4_module);
     optics_gfx_device_release(d);
     return OT_REPORT();
 }

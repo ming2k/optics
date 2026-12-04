@@ -128,6 +128,46 @@ test(
   timeout : 180,
 )
 
+# The driver's refusal paths are contract too: a vec3 push field, an oversized
+# block, two colour outputs, an integer vertex input, a stale ABI, and the
+# removed validation escape hatch all have to name their reason (ADR-0199).
+test(
+  'shader_tool_rejects',
+  find_program('bash'),
+  args : [
+    files('../../tests/gfx/integration/test_shader_tool_rejects.sh'),
+    find_program('optics-sc', native : true),
+    find_program('slangc', required : true),
+    find_program('spirv-val', required : true),
+    meson.project_source_root() / 'libs/gfx/include/optics/gfx/shaders/optics_gfx_abi.h',
+  ],
+  workdir : meson.project_build_root(),
+  suite : 'tooling',
+  timeout : 120,
+)
+
+# `--out-rs` is a published artifact, not an untested branch: include the
+# generated module the way a build script does and compile it (ADR-0199).
+rustc = find_program('rustc', required : false)
+if rustc.found()
+  test(
+    'shader_rust_artifact',
+    find_program('bash'),
+    args : [
+      files('../../tests/gfx/integration/test_rust_shader_artifact.sh'),
+      rustc,
+      find_program('optics-sc', native : true),
+      find_program('slangc', required : true),
+      find_program('spirv-val', required : true),
+      meson.project_source_root() / 'libs/gfx/include/optics/gfx/shaders/optics_gfx_abi.h',
+      meson.project_source_root() / 'tests/gfx/shaders/triangle.frag.slang',
+    ],
+    workdir : meson.project_build_root(),
+    suite : 'tooling',
+    timeout : 120,
+  )
+endif
+
 # Verify docs/reference/symbols.md stays in sync with public headers.
 test(
   'symbol_reference',

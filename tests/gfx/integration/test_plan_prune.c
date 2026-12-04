@@ -540,10 +540,10 @@ int main(void) {
         optics_gfx_frame *frame = nullptr;
         OT_EXPECT(optics_gfx_surface_begin_frame(s, nullptr, &frame) == OPTICS_GFX_OK);
 
-        static const uint32_t fake_spirv[4] = {0x07230203u, 0x00010000u, 0u, 0u};
+        static const uint32_t fake_spirv[5] = {0x07230203u, 0x00010000u, 0u, 0u, 0u};
         optics_gfx_shader_module_desc mdesc = OPTICS_GFX_SHADER_MODULE_DESC_INIT;
         mdesc.spirv = fake_spirv;
-        mdesc.spirv_word_count = 4;
+        mdesc.spirv_word_count = 5;
         mdesc.stage = OPTICS_GFX_SHADER_STAGE_COMPUTE;
         mdesc.info = (optics_gfx_shader_info){
             .contract_abi = OPTICS_GFX_SHADER_ABI,

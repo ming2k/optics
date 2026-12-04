@@ -12,6 +12,12 @@ use std::path::{Path, PathBuf};
 pub use bindgen;
 pub use pkg_config;
 
+mod shader;
+pub use shader::{
+    ShaderCompile, ShaderOutputs, ShaderStage, compile_shader, shader_contract, shader_dir,
+    shader_tool,
+};
+
 const OPTICS_LIBS: &[&str] = &[
     "optics_app",
     "optics_window",

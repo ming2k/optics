@@ -35,6 +35,82 @@ static_assert(sizeof(optics_gfx_canvas_push) <= OPTICS_GFX_DEVICE_REQUIRED_PUSH_
 #include "canvas_tile_scan_offsets.comp.shader.h"
 #include "canvas_vector.frag.shader.h"
 
+/* The canvas draw pipelines share one 160-byte block, so `optics_gfx_canvas_push`
+ * remains the single host definition. Reflection supplies the shader half: every
+ * generated header states each field's offset, and these assertions fail the C
+ * build when the union and a shader stop agreeing (ADR-0199). The tile compute
+ * shaders own their blocks and get generated structs instead. */
+
+/* Vertex fetchers: the block opens with the vertex address and the window size. */
+static_assert(CANVAS_SOLID_VERT_PUSH_OFFSET_VERTS == 0u, "canvas_solid.vert: verts offset changed");
+static_assert(CANVAS_SOLID_VERT_PUSH_OFFSET_VERTS ==
+                  offsetof(optics_gfx_canvas_push, verts_address),
+              "canvas_solid.vert: verts disagrees with optics_gfx_canvas_push");
+static_assert(CANVAS_SOLID_VERT_PUSH_OFFSET_INV_WINDOW_SIZE ==
+                  offsetof(optics_gfx_canvas_push, inv_window_size),
+              "canvas_solid.vert: inv_window_size disagrees with optics_gfx_canvas_push");
+static_assert(CANVAS_SDF_VERT_PUSH_OFFSET_VERTS == offsetof(optics_gfx_canvas_push, verts_address),
+              "canvas_sdf.vert: verts disagrees with optics_gfx_canvas_push");
+
+/* Gradient payload: the anonymous union's promoted members carry these names. */
+static_assert(CANVAS_GRADIENT_FRAG_PUSH_OFFSET_GRAD_FROM ==
+                  offsetof(optics_gfx_canvas_push, grad_from),
+              "canvas_gradient.frag: grad_from disagrees with optics_gfx_canvas_push");
+static_assert(CANVAS_GRADIENT_FRAG_PUSH_OFFSET_STOPS == offsetof(optics_gfx_canvas_push, stops),
+              "canvas_gradient.frag: stops disagrees with optics_gfx_canvas_push");
+static_assert(CANVAS_GRADIENT_FRAG_PUSH_OFFSET_NUM_STOPS ==
+                  offsetof(optics_gfx_canvas_push, num_stops),
+              "canvas_gradient.frag: num_stops disagrees with optics_gfx_canvas_push");
+
+/* Image / glyph payload. */
+static_assert(CANVAS_IMAGE_FRAG_PUSH_OFFSET_COLOR_PARAMS ==
+                  offsetof(optics_gfx_canvas_push, color_params_address),
+              "canvas_image.frag: color_params disagrees with optics_gfx_canvas_push");
+static_assert(CANVAS_IMAGE_FRAG_PUSH_OFFSET_IMAGE_HANDLE ==
+                  offsetof(optics_gfx_canvas_push, image_handle),
+              "canvas_image.frag: image_handle disagrees with optics_gfx_canvas_push");
+static_assert(CANVAS_IMAGE_FRAG_PUSH_OFFSET_IMAGE_DST ==
+                  offsetof(optics_gfx_canvas_push, image_dst),
+              "canvas_image.frag: image_dst disagrees with optics_gfx_canvas_push");
+static_assert(CANVAS_IMAGE_FRAG_PUSH_OFFSET_IMAGE_SRC ==
+                  offsetof(optics_gfx_canvas_push, image_src),
+              "canvas_image.frag: image_src disagrees with optics_gfx_canvas_push");
+static_assert(CANVAS_GLYPH_FRAG_PUSH_OFFSET_IMAGE_HANDLE ==
+                  offsetof(optics_gfx_canvas_push, image_handle),
+              "canvas_glyph.frag: image_handle disagrees with optics_gfx_canvas_push");
+
+/* SDF payload starts where the union's `sdf` member does. */
+static_assert(CANVAS_SDF_FRAG_PUSH_OFFSET_SDF_INSTANCES == offsetof(optics_gfx_canvas_push, sdf),
+              "canvas_sdf.frag: sdf_instances disagrees with optics_gfx_canvas_push");
+
+/* Vector payload: `vector` names the second interpretation of the same bytes. */
+static_assert(CANVAS_VECTOR_FRAG_PUSH_OFFSET_TILE_DISPATCH ==
+                  offsetof(optics_gfx_canvas_push, vector.tile_dispatch),
+              "canvas_vector.frag: tile_dispatch disagrees with optics_gfx_canvas_push");
+static_assert(CANVAS_VECTOR_FRAG_PUSH_OFFSET_IMAGE_HANDLE ==
+                  offsetof(optics_gfx_canvas_push, vector.image_handle),
+              "canvas_vector.frag: image_handle disagrees with optics_gfx_canvas_push");
+static_assert(CANVAS_VECTOR_FRAG_PUSH_OFFSET_UV_ROW0 ==
+                  offsetof(optics_gfx_canvas_push, vector.uv_row0),
+              "canvas_vector.frag: uv_row0 disagrees with optics_gfx_canvas_push");
+static_assert(CANVAS_VECTOR_FRAG_PUSH_OFFSET_UV_OFF ==
+                  offsetof(optics_gfx_canvas_push, vector.uv_off),
+              "canvas_vector.frag: uv_off disagrees with optics_gfx_canvas_push");
+
+/* The output resolve owns a separate host struct. */
+static_assert(CANVAS_OUTPUT_FRAG_PUSH_OFFSET_PRIMARIES_ROWS ==
+                  offsetof(optics_gfx_output_push, primaries),
+              "canvas_output.frag: primaries_rows disagrees with optics_gfx_output_push");
+static_assert(CANVAS_OUTPUT_FRAG_PUSH_OFFSET_IMAGE_HANDLE ==
+                  offsetof(optics_gfx_output_push, image_handle),
+              "canvas_output.frag: image_handle disagrees with optics_gfx_output_push");
+static_assert(CANVAS_OUTPUT_FRAG_PUSH_OFFSET_UV_SCALE_U ==
+                  offsetof(optics_gfx_output_push, uv_scale[0]),
+              "canvas_output.frag: uv_scale_u disagrees with optics_gfx_output_push");
+static_assert(CANVAS_OUTPUT_FRAG_PUSH_OFFSET_UV_SCALE_V ==
+                  offsetof(optics_gfx_output_push, uv_scale[1]),
+              "canvas_output.frag: uv_scale_v disagrees with optics_gfx_output_push");
+
 /* ------------------------------------------------------------------ */
 /*  Pipeline                                                          */
 /* ------------------------------------------------------------------ */

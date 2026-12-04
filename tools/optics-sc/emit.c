@@ -33,6 +33,22 @@ static bool finish_output(FILE *out, const char *path, char *error, size_t error
     return true;
 }
 
+/* Turn a reflected field name into a stable macro suffix. The names come from a
+ * shader author, not from the C preprocessor, so `foo_bar` and `foo-bar` must
+ * not silently become two spellings of one token. */
+static void macro_suffix(char *out, size_t out_size, const char *name) {
+    size_t n = 0;
+    for (const char *p = name; *p && n + 1 < out_size; ++p) {
+        char c = *p;
+        if (c >= 'a' && c <= 'z')
+            c = (char)(c - 'a' + 'A');
+        else if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')))
+            c = '_';
+        out[n++] = c;
+    }
+    out[n] = '\0';
+}
+
 bool optics_sc_emit_c(const optics_sc_artifact *a, const char *path, char *error,
                       size_t error_size) {
     FILE *out = nullptr;
@@ -79,6 +95,44 @@ bool optics_sc_emit_c(const optics_sc_artifact *a, const char *path, char *error
                 a->upper);
     }
     fprintf(out, "#define %s_CONTENT_HASH 0x%08xu\n", a->upper, a->content_hash);
+    fprintf(out, "#define %s_VERTEX_INPUT_COUNT %uu\n", a->upper, a->vertex_input_count);
+    fprintf(out, "#define %s_COLOR_OUTPUT_COUNT %uu\n", a->upper, a->color_output_count);
+    for (uint32_t i = 0; i < a->vertex_input_count; ++i) {
+        const optics_sc_vertex_input *in = &a->vertex_inputs[i];
+        char suffix[80];
+        macro_suffix(suffix, sizeof suffix, in->name);
+        fprintf(out, "#define %s_VERTEX_INPUT_%s_LOCATION %uu\n", a->upper, suffix, in->location);
+        fprintf(out, "#define %s_VERTEX_INPUT_%s_FORMAT %s\n", a->upper, suffix, in->format_enum);
+        fprintf(out, "#define %s_VERTEX_INPUT_%s_TYPE \"%s\"\n", a->upper, suffix, in->format_name);
+    }
+    fprintf(out, "#define %s_VERTEX_OUTPUT_COUNT %uu\n", a->upper, a->vertex_output_count);
+    fprintf(out, "#define %s_FRAGMENT_INPUT_COUNT %uu\n", a->upper, a->fragment_input_count);
+    for (uint32_t i = 0; i < a->vertex_output_count; ++i) {
+        const optics_sc_varying *v = &a->vertex_outputs[i];
+        char suffix[80];
+        macro_suffix(suffix, sizeof suffix, v->name);
+        fprintf(out, "#define %s_VERTEX_OUTPUT_%s_LOCATION %uu\n", a->upper, suffix, v->location);
+        fprintf(out, "#define %s_VERTEX_OUTPUT_%s_COMPONENTS %uu\n", a->upper, suffix,
+                v->components);
+        fprintf(out, "#define %s_VERTEX_OUTPUT_%s_SCALAR %s\n", a->upper, suffix, v->scalar_enum);
+    }
+    for (uint32_t i = 0; i < a->fragment_input_count; ++i) {
+        const optics_sc_varying *v = &a->fragment_inputs[i];
+        char suffix[80];
+        macro_suffix(suffix, sizeof suffix, v->name);
+        fprintf(out, "#define %s_FRAGMENT_INPUT_%s_LOCATION %uu\n", a->upper, suffix, v->location);
+        fprintf(out, "#define %s_FRAGMENT_INPUT_%s_COMPONENTS %uu\n", a->upper, suffix,
+                v->components);
+        fprintf(out, "#define %s_FRAGMENT_INPUT_%s_SCALAR %s\n", a->upper, suffix, v->scalar_enum);
+    }
+    if (a->has_push) {
+        for (uint32_t i = 0; i < a->push_field_count; ++i) {
+            const optics_sc_push_field *f = &a->push_fields[i];
+            char suffix[80];
+            macro_suffix(suffix, sizeof suffix, f->name);
+            fprintf(out, "#define %s_PUSH_OFFSET_%s %uu\n", a->upper, suffix, f->offset);
+        }
+    }
     fprintf(out, "#define %s_SOURCE \"%s\"\n\n", a->upper, a->source);
 
     fprintf(out,
@@ -120,9 +174,40 @@ bool optics_sc_emit_c(const optics_sc_artifact *a, const char *path, char *error
         /* A non-compute stage has no workgroup; the field stays zeroed. */
         fprintf(out, "              .workgroup = {0u, 0u, 0u}, \\\n");
     }
-    fprintf(out, "              .content_hash = %s_CONTENT_HASH}}\n\n", a->upper);
+    fprintf(out, "              .content_hash = %s_CONTENT_HASH, \\\n", a->upper);
+    fprintf(out, "              .vertex_input_count = %s_VERTEX_INPUT_COUNT, \\\n", a->upper);
+    fprintf(out, "              .color_output_count = %s_COLOR_OUTPUT_COUNT, \\\n", a->upper);
+    fprintf(out, "              .vertex_output_count = %s_VERTEX_OUTPUT_COUNT, \\\n", a->upper);
+    fprintf(out, "              .fragment_input_count = %s_FRAGMENT_INPUT_COUNT", a->upper);
+    if (a->vertex_input_count) {
+        fprintf(out, ", \\\n              .vertex_attributes = {");
+        for (uint32_t i = 0; i < a->vertex_input_count; ++i) {
+            const optics_sc_vertex_input *in = &a->vertex_inputs[i];
+            fprintf(out, "%s{%uu, %s}", i ? ", " : "", in->location, in->format_enum);
+        }
+        fprintf(out, "}");
+    }
+    if (a->vertex_output_count) {
+        fprintf(out, ", \\\n              .vertex_outputs = {");
+        for (uint32_t i = 0; i < a->vertex_output_count; ++i) {
+            const optics_sc_varying *v = &a->vertex_outputs[i];
+            fprintf(out, "%s{%uu, %uu, %s}", i ? ", " : "", v->location, v->components,
+                    v->scalar_enum);
+        }
+        fprintf(out, "}");
+    }
+    if (a->fragment_input_count) {
+        fprintf(out, ", \\\n              .fragment_inputs = {");
+        for (uint32_t i = 0; i < a->fragment_input_count; ++i) {
+            const optics_sc_varying *v = &a->fragment_inputs[i];
+            fprintf(out, "%s{%uu, %uu, %s}", i ? ", " : "", v->location, v->components,
+                    v->scalar_enum);
+        }
+        fprintf(out, "}");
+    }
+    fprintf(out, "}}\n\n");
 
-    if (a->has_push && a->push_field_count > 0) {
+    if (a->has_push && a->push_field_count > 0 && a->want_push_struct) {
         fprintf(out,
                 "/* Mirrors the reflected push block. Field order is the shader's field order;\n"
                 " * offsets are asserted below, so a layout change is a compile error. */\n"
@@ -151,11 +236,10 @@ bool optics_sc_emit_c(const optics_sc_artifact *a, const char *path, char *error
         }
         fprintf(out, "\n");
     } else if (a->has_push) {
-        fprintf(out,
-                "/* This header states the push block's extent only: the host owns the layout\n"
-                " * (a shared union across pipelines, pinned by its own static_asserts), so no\n"
-                " * per-shader struct is emitted. Reflection proved the extent above fits the\n"
-                " * contract budget (ADR-0197). */\n\n");
+        fprintf(out, "/* The host owns this layout (a shared union across pipelines), so no\n"
+                     " * per-shader struct is emitted. The reflected offsets above are the tie:\n"
+                     " * the host static_asserts its members against them (ADR-0199), and the\n"
+                     " * extent was proved to fit the contract budget (ADR-0197). */\n\n");
     }
 
     fprintf(out, "#endif /* OPTICS_SC_%s_SHADER_H */\n", a->upper);
@@ -198,20 +282,43 @@ bool optics_sc_emit_rust(const optics_sc_artifact *a, const char *path, char *er
             "// The bytecode is a `[u32; N]` static, not `include_bytes!`: a byte array has\n"
             "// alignment 1 and handing it to a pipeline factory is undefined behaviour on\n"
             "// every platform that requires 4-byte alignment (ADR-0197).\n"
-            "#![allow(dead_code)]\n\n",
+            "//\n"
+            "// This file is meant for `include!`; it carries no inner attributes, because\n"
+            "// an inner attribute is not permitted in an included module.\n\n",
             a->name, a->source);
 
     fprintf(out, "pub const CONTRACT_ABI: u32 = %u;\n", a->contract_abi);
     fprintf(out, "pub const ENTRY_POINT: &str = \"%s\";\n", a->entry_point);
-    fprintf(out, "pub const PUSH_BYTES: usize = %uu;\n", a->has_push ? a->push_bytes : 0u);
+    fprintf(out, "pub const PUSH_BYTES: usize = %u;\n", a->has_push ? a->push_bytes : 0u);
     if (a->has_workgroup) {
-        fprintf(out, "pub const WORKGROUP: [u32; 3] = [%uu, %uu, %uu];\n", a->workgroup[0],
+        fprintf(out, "pub const WORKGROUP: [u32; 3] = [%u, %u, %u];\n", a->workgroup[0],
                 a->workgroup[1], a->workgroup[2]);
     }
     fprintf(out, "pub const CONTENT_HASH: u32 = 0x%08x;\n", a->content_hash);
     if (a->storage_format_enum) {
         fprintf(out, "pub const STORAGE_FORMAT: &str = \"%s\";\n", a->storage_format);
     }
+    fprintf(out, "pub const COLOR_OUTPUT_COUNT: u32 = %u;\n", a->color_output_count);
+    fprintf(out, "pub const VERTEX_INPUTS: &[(u32, &str)] = &[");
+    for (uint32_t i = 0; i < a->vertex_input_count; ++i) {
+        const optics_sc_vertex_input *in = &a->vertex_inputs[i];
+        fprintf(out, "%s(%u, \"%s\")", i ? ", " : "", in->location, in->format_name);
+    }
+    fprintf(out, "];\n");
+    fprintf(out, "pub const VERTEX_OUTPUTS: &[(u32, u8, &str)] = &[");
+    for (uint32_t i = 0; i < a->vertex_output_count; ++i) {
+        const optics_sc_varying *v = &a->vertex_outputs[i];
+        fprintf(out, "%s(%u, %u, \"%s\")", i ? ", " : "", v->location, v->components,
+                v->scalar_name);
+    }
+    fprintf(out, "];\n");
+    fprintf(out, "pub const FRAGMENT_INPUTS: &[(u32, u8, &str)] = &[");
+    for (uint32_t i = 0; i < a->fragment_input_count; ++i) {
+        const optics_sc_varying *v = &a->fragment_inputs[i];
+        fprintf(out, "%s(%u, %u, \"%s\")", i ? ", " : "", v->location, v->components,
+                v->scalar_name);
+    }
+    fprintf(out, "];\n");
     fprintf(out, "\npub static SPIRV: [u32; %u] = [\n", a->spirv_words);
     for (uint32_t i = 0; i < a->spirv_words; ++i) {
         fprintf(out, "    0x%08x,", a->spirv[i]);
@@ -220,7 +327,7 @@ bool optics_sc_emit_rust(const optics_sc_artifact *a, const char *path, char *er
     }
     fprintf(out, "\n];\n\n");
 
-    if (a->has_push && a->push_field_count > 0) {
+    if (a->has_push && a->push_field_count > 0 && a->want_push_struct) {
         fprintf(out, "#[repr(C)]\n#[derive(Clone, Copy, Debug, Default)]\npub struct Push {\n");
         for (uint32_t i = 0; i < a->push_field_count; ++i) {
             const optics_sc_push_field *f = &a->push_fields[i];
@@ -239,6 +346,13 @@ bool optics_sc_emit_rust(const optics_sc_artifact *a, const char *path, char *er
                     "    \"reflected push-block offset\");\n",
                     f->name, f->offset);
         }
+    } else if (a->has_push && a->push_field_count > 0) {
+        fprintf(out, "pub const PUSH_OFFSETS: &[(&str, u32)] = &[");
+        for (uint32_t i = 0; i < a->push_field_count; ++i) {
+            const optics_sc_push_field *f = &a->push_fields[i];
+            fprintf(out, "%s(\"%s\", %u)", i ? ", " : "", f->name, f->offset);
+        }
+        fprintf(out, "];\n");
     }
 
     return finish_output(out, path, error, error_size);
@@ -262,6 +376,37 @@ bool optics_sc_emit_json(const optics_sc_artifact *a, const char *path, char *er
     fprintf(out, "  \"push_bytes\": %u,\n", a->has_push ? a->push_bytes : 0u);
     fprintf(out, "  \"storage_format\": \"%s\",\n",
             a->storage_format_enum ? a->storage_format : "");
+    fprintf(out, "  \"color_output_count\": %u,\n", a->color_output_count);
+    fprintf(out, "  \"vertex_inputs\": [\n");
+    for (uint32_t i = 0; i < a->vertex_input_count; ++i) {
+        const optics_sc_vertex_input *in = &a->vertex_inputs[i];
+        fprintf(
+            out,
+            "    {\"name\": \"%s\", \"location\": %u, \"type\": \"%s\", \"format\": \"%s\"}%s\n",
+            in->name, in->location, in->format_name, in->format_enum,
+            i + 1u < a->vertex_input_count ? "," : "");
+    }
+    fprintf(out, "  ],\n");
+    fprintf(out, "  \"vertex_outputs\": [\n");
+    for (uint32_t i = 0; i < a->vertex_output_count; ++i) {
+        const optics_sc_varying *v = &a->vertex_outputs[i];
+        fprintf(
+            out,
+            "    {\"name\": \"%s\", \"location\": %u, \"components\": %u, \"scalar\": \"%s\"}%s\n",
+            v->name, v->location, v->components, v->scalar_name,
+            i + 1u < a->vertex_output_count ? "," : "");
+    }
+    fprintf(out, "  ],\n");
+    fprintf(out, "  \"fragment_inputs\": [\n");
+    for (uint32_t i = 0; i < a->fragment_input_count; ++i) {
+        const optics_sc_varying *v = &a->fragment_inputs[i];
+        fprintf(
+            out,
+            "    {\"name\": \"%s\", \"location\": %u, \"components\": %u, \"scalar\": \"%s\"}%s\n",
+            v->name, v->location, v->components, v->scalar_name,
+            i + 1u < a->fragment_input_count ? "," : "");
+    }
+    fprintf(out, "  ],\n");
     fprintf(out, "  \"push_fields\": [\n");
     for (uint32_t i = 0; i < a->push_field_count; ++i) {
         const optics_sc_push_field *f = &a->push_fields[i];

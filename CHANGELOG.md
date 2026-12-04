@@ -13,6 +13,70 @@ pre-1.0 release may break source or binary compatibility, so the SONAME
 carries the full version and a mismatched binary fails to load instead of
 silently reading a different descriptor layout.
 
+## [0.0.99] - 2026-12-04
+
+### Added
+
+- **The shader contract now covers the graphics interface (ADR-0199).**
+  `optics-sc` reflects a vertex shader's input locations and float32 formats
+  into the generated header and `optics_gfx_shader_info`, and counts a fragment
+  shader's `SV_Target` outputs, and reflects the vertex→fragment varyings on
+  both sides. `optics_gfx_graphics_pipeline_create` now requires the pipeline's
+  `vertex_binding` to match the shader's inputs (location and component count,
+  no missing or extra attribute), requires exactly one fragment colour output,
+  and requires every fragment input to have a vertex output at the same
+  location with the same component count and scalar class. A mismatch is
+  `OPTICS_GFX_ERROR_INVALID_ARGUMENT` with the offending location, instead of a
+  frame reading the wrong bytes.
+
+- **`optics-build::compile_shader` for Cargo consumers (ADR-0199).** A build
+  script now calls one function instead of spelling `slangc` flags:
+  `ShaderCompile` / `ShaderStage` / `compile_shader` discover `optics-sc`, the
+  contract and the shared snippets through `pkg-config optics-gfx-shaders`,
+  emit `cargo:rerun-if-changed`, optionally pass `--out-rs`, and return the
+  tool's diagnostics verbatim. `crates/optics-gfx-sys` now binds
+  `<optics/gfx/shader.h>`.
+
+### Changed
+
+- **Canvas and tile push layouts are tied to reflection (ADR-0199).** Every
+  generated canvas header states each reflected field's offset even under
+  `--no-push-struct`; `renderer.c` `static_assert`s the shared
+  `optics_gfx_canvas_push` members against them. The tile compute shaders now
+  emit generated structs, replacing the hand-written push blocks in
+  `backend_vk.c` and `test_tile_gpu_compute.c`.
+- **`optics-sc` compares reflection offsets with SPIR-V.** A pointer field
+  spelled `[[vk::offset(N)]]` made `slangc`'s reflection JSON report offset 0
+  while SPIR-V carried N; `canvas_sdf.frag` was affected and is now spelled with
+  explicit padding. The tool rejects any future disagreement by field name.
+- **`optics-sc --no-spirv-val` is removed.** SPIR-V validation is not optional
+  (ADR-0156 / ADR-0197); a build that cannot run `spirv-val` now fails.
+- **`optics_gfx_shader_module_create` rejects a word array that is not SPIR-V.**
+  The module requires a five-word header starting with the SPIR-V magic number,
+  so a hand-built descriptor cannot hand arbitrary memory to
+  `vkCreateShaderModule` and call it bytecode.
+
+### Fixed
+
+- **`optics-gfx` (Rust): an offscreen surface's explicit format list dangled
+  before `optics_gfx_surface_create` read it.** `create_with_color_options`
+  translated `SurfaceColorOptions::offscreen_formats` into a `Vec` inside the
+  pNext expression and stored that temporary's `as_ptr()`, so the pointer was
+  already freed when the C library copied the array. An SDR-deep-color or HDR
+  caller that pinned a container could therefore read freed memory, pick a
+  garbage format, or fail. The translated values now live in a local that
+  outlives the C call. New
+  `crates/optics-gfx/tests/offscreen_formats.rs` creates an offscreen surface
+  with a two-entry format list; reverting the fix makes the test fail and
+  Valgrind report invalid reads in `optics_gfx_surface_create`.
+
+- **`optics-sc`: `--no-push-struct` emitted a malformed C struct once the push
+  offsets were recorded for the shared canvas union.** Field rows carry only a
+  name and offset on that path, so the C emitter's type column was empty. The
+  C emitter now takes the same `want_push_struct` branch as the Rust emitter:
+  a host-owned layout gets the extent and offset macros, never a half-typed
+  struct.
+
 ## [0.0.98] - 2026-12-04
 
 ### Added

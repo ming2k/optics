@@ -21,6 +21,19 @@
 #include <stdalign.h>
 #include <string.h>
 
+/* The tile compute shaders own their push blocks, so optics-sc generated the
+ * host structs from reflection. Including them here makes a field rename or
+ * reorder a compile error instead of a wrong address at dispatch (ADR-0199). */
+#include "canvas_tile_bin_count.comp.shader.h"
+#include "canvas_tile_bin_scatter.comp.shader.h"
+#include "canvas_tile_scan_backdrop.comp.shader.h"
+#include "canvas_tile_scan_offsets.comp.shader.h"
+
+static_assert(sizeof(canvas_tile_bin_count_comp_push) == sizeof(uint64_t),
+              "tile bin push must be one device address");
+static_assert(sizeof(canvas_tile_scan_offsets_comp_push) == sizeof(uint64_t),
+              "tile scan push must be one device address");
+
 /* ------------------------------------------------------------------ */
 /*  Backend-private per-canvas state                                  */
 /* ------------------------------------------------------------------ */
@@ -1050,12 +1063,13 @@ static bool vk_run_tile_compute(optics_gfx_canvas *c, optics_gfx_vk_canvas *v,
 
     for (uint32_t i = 0; i < v->tile_job_count; ++i) {
         uint64_t addr = disp_slice.gpu_address + (uint64_t)i * sizeof(optics_gfx_gpu_tile_dispatch);
+        canvas_tile_bin_count_comp_push push = {.d = addr};
         uint32_t gx = (v->tile_jobs[i].seg_count + 63u) / 64u;
         optics_gfx_compute_dispatch(&(optics_gfx_compute_dispatch_opts){
             .cmd = cmd,
             .pipeline = v->tile_pipes[CANVAS_TILE_PIPE_BIN_COUNT],
-            .push_constants = &addr,
-            .push_bytes = sizeof(addr),
+            .push_constants = &push,
+            .push_bytes = sizeof push,
             .group_x = gx > 0 ? gx : 1u,
             .group_y = 1u,
             .group_z = 1u,
@@ -1067,21 +1081,23 @@ static bool vk_run_tile_compute(optics_gfx_canvas *c, optics_gfx_vk_canvas *v,
 
     for (uint32_t i = 0; i < v->tile_job_count; ++i) {
         uint64_t addr = disp_slice.gpu_address + (uint64_t)i * sizeof(optics_gfx_gpu_tile_dispatch);
+        canvas_tile_scan_offsets_comp_push push = {.d = addr};
         optics_gfx_compute_dispatch(&(optics_gfx_compute_dispatch_opts){
             .cmd = cmd,
             .pipeline = v->tile_pipes[CANVAS_TILE_PIPE_SCAN_OFFSETS],
-            .push_constants = &addr,
-            .push_bytes = sizeof(addr),
+            .push_constants = &push,
+            .push_bytes = sizeof push,
             .group_x = 1u,
             .group_y = 1u,
             .group_z = 1u,
         });
+        canvas_tile_scan_backdrop_comp_push backdrop_push = {.d = addr};
         uint32_t row_gx = (v->tile_jobs[i].tiles_y * OPTICS_GFX_TILE_SIZE + 63u) / 64u;
         optics_gfx_compute_dispatch(&(optics_gfx_compute_dispatch_opts){
             .cmd = cmd,
             .pipeline = v->tile_pipes[CANVAS_TILE_PIPE_SCAN_BACKDROP],
-            .push_constants = &addr,
-            .push_bytes = sizeof(addr),
+            .push_constants = &backdrop_push,
+            .push_bytes = sizeof backdrop_push,
             .group_x = row_gx > 0 ? row_gx : 1u,
             .group_y = 1u,
             .group_z = 1u,
@@ -1093,12 +1109,13 @@ static bool vk_run_tile_compute(optics_gfx_canvas *c, optics_gfx_vk_canvas *v,
 
     for (uint32_t i = 0; i < v->tile_job_count; ++i) {
         uint64_t addr = disp_slice.gpu_address + (uint64_t)i * sizeof(optics_gfx_gpu_tile_dispatch);
+        canvas_tile_bin_scatter_comp_push scatter_push = {.d = addr};
         uint32_t gx = (v->tile_jobs[i].seg_count + 63u) / 64u;
         optics_gfx_compute_dispatch(&(optics_gfx_compute_dispatch_opts){
             .cmd = cmd,
             .pipeline = v->tile_pipes[CANVAS_TILE_PIPE_BIN_SCATTER],
-            .push_constants = &addr,
-            .push_bytes = sizeof(addr),
+            .push_constants = &scatter_push,
+            .push_bytes = sizeof scatter_push,
             .group_x = gx > 0 ? gx : 1u,
             .group_y = 1u,
             .group_z = 1u,

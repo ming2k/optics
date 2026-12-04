@@ -13,7 +13,16 @@ struct SdfInstance {
 };
 
 struct PushConstants {
-    [[vk::offset(32)]] SdfInstance* sdf_instances;
+    /* The SDF instance table starts at byte 32 of the shared canvas block.
+     * Spell the padding as fields instead of [[vk::offset]]: Slang's reflection
+     * reports explicit offsets as zero for pointer fields, while the SPIR-V
+     * carries the real offset — explicit padding is the one spelling both
+     * reflection and the emitted bytecode agree on (ADR-0199). */
+    uint64_t _pad0;
+    uint64_t _pad1;
+    uint64_t _pad2;
+    uint64_t _pad3;
+    SdfInstance* sdf_instances; /* offset 32 */
 };
 
 [[vk::push_constant]]
