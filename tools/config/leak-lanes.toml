@@ -1,0 +1,57 @@
+# Leak lanes: every public resource kind and the test that exercises its release.
+#
+# ADR-0130. `tools/check_leaks.py` derives the inventory from the headers, so a
+# new public `optics_<mod>_<kind>_create` appears here as a hard failure until
+# someone says where its release is exercised. A kind that cannot own a resource
+# at all belongs in `leak-exempt.toml` with a reason, not here.
+#
+# Shape:
+#
+#   [kind.optics_gfx_image_create]
+#   lane = "tests/gfx/integration/test_resource_leak.c::lane_image"
+#
+# The `::symbol` half is not decoration: the gate resolves it and requires that
+# function to call both the create and its release, so a lane cannot point at a
+# file that merely mentions the kind. The file must also be built by a suite that
+# registers a `test(`, because a test that never runs is not coverage.
+#
+# Prefer a lane in tests/gfx/integration/test_resource_leak.c when the kind moves
+# a ledger row: that file asserts the drain, not just the release.
+
+# --- kinds covered by the drain-asserting ledger lanes -----------------------
+
+[kind.optics_gfx_image_create]
+lane = "tests/gfx/integration/test_resource_leak.c::lane_image"
+
+[kind.optics_gfx_sampler_create]
+lane = "tests/gfx/integration/test_resource_leak.c::lane_sampler"
+
+[kind.optics_gfx_buffer_create]
+lane = "tests/gfx/integration/test_resource_leak.c::lane_buffer"
+
+[kind.optics_gfx_target_create]
+lane = "tests/gfx/integration/test_resource_leak.c::lane_target"
+
+[kind.optics_gfx_icc_profile_create]
+lane = "tests/gfx/integration/test_resource_leak.c::lane_icc_profile"
+
+[kind.optics_gfx_graphics_pipeline_create]
+lane = "tests/gfx/integration/test_resource_leak.c::lane_graphics_pipeline"
+
+[kind.optics_gfx_compute_pipeline_create]
+lane = "tests/gfx/integration/test_resource_leak.c::lane_compute_pipeline"
+
+[kind.optics_gfx_surface_create]
+lane = "tests/gfx/integration/test_resource_leak.c::lane_surface"
+
+[kind.optics_gfx_canvas_create]
+lane = "tests/gfx/integration/test_resource_leak.c::lane_canvas"
+
+[kind.optics_gfx_blur_filter_create]
+lane = "tests/gfx/integration/test_resource_leak.c::lane_effect_filters"
+
+[kind.optics_gfx_shadow_filter_create]
+lane = "tests/gfx/integration/test_resource_leak.c::lane_effect_filters"
+
+# Kinds that could not be laned live in leak-exempt.toml with a reason and a
+# replacement reference; the gate resolves both.

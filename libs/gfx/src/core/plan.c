@@ -2,6 +2,7 @@
 
 #include "image_internal.h"
 #include "internal.h"
+#include "shader_internal.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -506,6 +507,33 @@ optics_gfx_result optics_gfx_frame_register_pass(optics_gfx_frame *f,
     for (uint32_t i = 0; i < desc->output_count; ++i)
         if (!desc->outputs[i])
             return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+
+    /* A declared module lets gfx compare what the shader writes against what the
+     * pass would give it. This is the check that turns "black output with a
+     * valid pipeline" from a troubleshooting row into a message at the caller's
+     * line (ADR-0197). */
+    if (desc->module) {
+        if (optics_gfx_shader_module_stage(desc->module) != OPTICS_GFX_SHADER_STAGE_COMPUTE) {
+            OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                            "a deferred pass dispatches compute; its module is not a compute "
+                            "shader");
+            return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+        }
+        optics_gfx_shader_info info = optics_gfx_shader_module_info(desc->module);
+        if (info.storage_format != OPTICS_GFX_FORMAT_UNDEFINED) {
+            for (uint32_t i = 0; i < desc->output_count; ++i) {
+                if (desc->outputs[i]->format == info.storage_format)
+                    continue;
+                OPTICS_GFX_FAILF(OPTICS_GFX_ERROR_FORMAT_MISMATCH,
+                                 "output %u is format %u but the pass's shader writes storage "
+                                 "format %u; build the variant that matches the image "
+                                 "(ADR-0069, ADR-0197)",
+                                 i, (uint32_t)desc->outputs[i]->format,
+                                 (uint32_t)info.storage_format);
+                return OPTICS_GFX_ERROR_FORMAT_MISMATCH;
+            }
+        }
+    }
     if (!f->surface || f->state != OPTICS_GFX_FRAME_STATE_RECORDING) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_STATE,
                         "registering a pass requires a recording frame");

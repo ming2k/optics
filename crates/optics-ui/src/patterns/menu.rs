@@ -1,21 +1,29 @@
-//! Menu & MenuBar pattern.
+//! Menu patterns: a popup menu and a menubar.
+//!
+//! Binding contract: a steady-state frame must not allocate. A popup menu is
+//! *drawn* on every frame it stays open, so its staging buffers cannot be owned
+//! per call. Labels and shortcuts borrow (`Cow`) — they are almost always
+//! `&'static str` or a borrowed title — and the C staging buffers are reused
+//! per thread. The previous shape allocated a `CString` per label, a
+//! `CString` per shortcut, three `Vec`s and an owned `String` per item, on the
+//! thread that draws the UI, for as long as the user kept the menu open.
 
-use crate::Frame;
-use crate::types::Rect;
-use std::ffi::CString;
+use crate::{CSTR_INLINE, Frame, NulTerminated, Rect, cstr};
+use std::borrow::Cow;
+use std::cell::RefCell;
 
-/// Item in a popup menu.
+/// An item in a popup menu.
 #[derive(Clone, Debug)]
-pub struct MenuItem {
-    pub label: String,
+pub struct MenuItem<'a> {
+    pub label: Cow<'a, str>,
     pub icon: optics_ui_sys::optics_ui_icon_id,
-    pub shortcut: Option<String>,
+    pub shortcut: Option<Cow<'a, str>>,
     pub disabled: bool,
     pub is_separator: bool,
 }
 
-impl MenuItem {
-    pub fn new(label: impl Into<String>) -> Self {
+impl<'a> MenuItem<'a> {
+    pub fn new(label: impl Into<Cow<'a, str>>) -> Self {
         Self {
             label: label.into(),
             icon: optics_ui_sys::optics_ui_icon_id(0),
@@ -27,10 +35,10 @@ impl MenuItem {
 
     pub fn separator() -> Self {
         Self {
-            label: String::new(),
+            label: Cow::Borrowed(""),
             icon: optics_ui_sys::optics_ui_icon_id(0),
             shortcut: None,
-            disabled: false,
+            disabled: true,
             is_separator: true,
         }
     }
@@ -40,8 +48,8 @@ impl MenuItem {
         self
     }
 
-    pub fn shortcut(mut self, sc: impl Into<String>) -> Self {
-        self.shortcut = Some(sc.into());
+    pub fn shortcut(mut self, shortcut: impl Into<Cow<'a, str>>) -> Self {
+        self.shortcut = Some(shortcut.into());
         self
     }
 
@@ -51,15 +59,86 @@ impl MenuItem {
     }
 }
 
-/// Menubar top-level category item.
-#[derive(Clone, Debug)]
-pub struct MenubarItem {
-    pub title: String,
-    pub menu_id: String,
+thread_local! {
+    /// Reused NUL-terminated labels/shortcuts and the C item array.
+    /// `take`/`replace` rather than `borrow_mut`, so a nested menu borrows a
+    /// second set instead of panicking on a re-entrant borrow.
+    static LABELS: RefCell<Vec<NulTerminated<CSTR_INLINE>>> = const { RefCell::new(Vec::new()) };
+    static SHORTCUTS: RefCell<Vec<NulTerminated<CSTR_INLINE>>> = const { RefCell::new(Vec::new()) };
+    static ITEMS: RefCell<Vec<optics_ui_sys::optics_ui_menu_item>> = const { RefCell::new(Vec::new()) };
 }
 
-impl MenubarItem {
-    pub fn new(title: impl Into<String>, menu_id: impl Into<String>) -> Self {
+pub fn popup_menu(
+    frame: &mut Frame,
+    menu_id: &str,
+    anchor: Rect,
+    items: &[MenuItem<'_>],
+) -> Option<usize> {
+    let id_c = cstr(menu_id);
+
+    let mut labels = LABELS.with(RefCell::take);
+    labels.clear();
+    labels.reserve(items.len());
+    for item in items {
+        labels.push(cstr(&item.label));
+    }
+
+    let mut shortcuts = SHORTCUTS.with(RefCell::take);
+    shortcuts.clear();
+    shortcuts.reserve(items.len());
+    for item in items {
+        shortcuts.push(cstr(item.shortcut.as_deref().unwrap_or("")));
+    }
+
+    let mut raw_items = ITEMS.with(RefCell::take);
+    raw_items.clear();
+    raw_items.reserve(items.len());
+    for (index, item) in items.iter().enumerate() {
+        raw_items.push(optics_ui_sys::optics_ui_menu_item {
+            label: labels[index].as_ptr(),
+            icon: item.icon,
+            // A null shortcut is the "no shortcut" spelling the control reads.
+            shortcut: item
+                .shortcut
+                .as_ref()
+                .map_or(std::ptr::null(), |_| shortcuts[index].as_ptr()),
+            disabled: item.disabled,
+            is_separator: item.is_separator,
+        });
+    }
+
+    let raw_opts = optics_ui_sys::optics_ui_menu_opts {
+        id: id_c.as_ptr(),
+        anchor: anchor.to_raw(),
+        items: raw_items.as_ptr(),
+        item_count: u32::try_from(raw_items.len()).unwrap_or(0),
+        width: 180.0,
+        item_height: 28.0,
+    };
+
+    // SAFETY: `frame` is a live frame; every pointer in `raw_opts` outlives the
+    // call, and the control copies what it keeps into the frame arena.
+    let chosen = unsafe { optics_ui_sys::optics_ui_popup_menu(frame.as_raw(), &raw_opts) };
+
+    LABELS.with(|scratch| scratch.replace(labels));
+    SHORTCUTS.with(|scratch| scratch.replace(shortcuts));
+    ITEMS.with(|scratch| scratch.replace(raw_items));
+
+    if chosen < 0 {
+        None
+    } else {
+        usize::try_from(chosen).ok()
+    }
+}
+/// A menubar entry: a title and the id of the popup it opens.
+#[derive(Clone, Debug)]
+pub struct MenubarItem<'a> {
+    pub title: Cow<'a, str>,
+    pub menu_id: Cow<'a, str>,
+}
+
+impl<'a> MenubarItem<'a> {
+    pub fn new(title: impl Into<Cow<'a, str>>, menu_id: impl Into<Cow<'a, str>>) -> Self {
         Self {
             title: title.into(),
             menu_id: menu_id.into(),
@@ -67,78 +146,42 @@ impl MenubarItem {
     }
 }
 
-/// Render a popup menu anchored to a rect. Returns activated index (if any).
-pub fn popup_menu(
-    frame: &mut Frame,
-    menu_id: &str,
-    anchor: Rect,
-    items: &[MenuItem],
-) -> Option<usize> {
-    let id_c = CString::new(menu_id).unwrap_or_default();
-    let label_cstrings: Vec<CString> = items
-        .iter()
-        .map(|it| CString::new(it.label.as_str()).unwrap_or_default())
-        .collect();
-
-    let shortcut_cstrings: Vec<Option<CString>> = items
-        .iter()
-        .map(|it| it.shortcut.as_deref().and_then(|s| CString::new(s).ok()))
-        .collect();
-
-    let raw_items: Vec<optics_ui_sys::optics_ui_menu_item> = items
-        .iter()
-        .enumerate()
-        .map(|(i, it)| optics_ui_sys::optics_ui_menu_item {
-            label: label_cstrings[i].as_ptr(),
-            icon: it.icon,
-            shortcut: shortcut_cstrings[i]
-                .as_ref()
-                .map(|cs| cs.as_ptr())
-                .unwrap_or(std::ptr::null()),
-            disabled: it.disabled,
-            is_separator: it.is_separator,
-        })
-        .collect();
-
-    let raw_opts = optics_ui_sys::optics_ui_menu_opts {
-        id: id_c.as_ptr(),
-        anchor: anchor.to_raw(),
-        items: raw_items.as_ptr(),
-        item_count: raw_items.len() as u32,
-        width: 180.0,
-        item_height: 28.0,
-    };
-
-    let act = unsafe { optics_ui_sys::optics_ui_popup_menu(frame.as_raw(), &raw_opts) };
-
-    if act >= 0 { Some(act as usize) } else { None }
+thread_local! {
+    static BAR_TITLES: RefCell<Vec<NulTerminated<CSTR_INLINE>>> = const { RefCell::new(Vec::new()) };
+    static BAR_IDS: RefCell<Vec<NulTerminated<CSTR_INLINE>>> = const { RefCell::new(Vec::new()) };
+    static BAR_ITEMS: RefCell<Vec<optics_ui_sys::optics_ui_menubar_item>> =
+        const { RefCell::new(Vec::new()) };
 }
 
-/// Render a horizontal menu bar. Returns the active open menu index (if any) and its anchor rect.
+/// Render a horizontal menu bar. Returns the active open menu index (if any)
+/// and its anchor rect.
 pub fn menubar(
     frame: &mut Frame,
     id: &str,
-    items: &[MenubarItem],
+    items: &[MenubarItem<'_>],
 ) -> (Option<usize>, Option<Rect>) {
-    let id_c = CString::new(id).unwrap_or_default();
-    let title_cstrings: Vec<CString> = items
-        .iter()
-        .map(|it| CString::new(it.title.as_str()).unwrap_or_default())
-        .collect();
+    let id_c = cstr(id);
 
-    let menu_id_cstrings: Vec<CString> = items
-        .iter()
-        .map(|it| CString::new(it.menu_id.as_str()).unwrap_or_default())
-        .collect();
+    let mut titles = BAR_TITLES.with(RefCell::take);
+    titles.clear();
+    titles.reserve(items.len());
+    let mut menu_ids = BAR_IDS.with(RefCell::take);
+    menu_ids.clear();
+    menu_ids.reserve(items.len());
+    for item in items {
+        titles.push(cstr(&item.title));
+        menu_ids.push(cstr(&item.menu_id));
+    }
 
-    let raw_items: Vec<optics_ui_sys::optics_ui_menubar_item> = items
-        .iter()
-        .enumerate()
-        .map(|(i, _)| optics_ui_sys::optics_ui_menubar_item {
-            title: title_cstrings[i].as_ptr(),
-            menu_id: menu_id_cstrings[i].as_ptr(),
-        })
-        .collect();
+    let mut raw_items = BAR_ITEMS.with(RefCell::take);
+    raw_items.clear();
+    raw_items.reserve(items.len());
+    for index in 0..items.len() {
+        raw_items.push(optics_ui_sys::optics_ui_menubar_item {
+            title: titles[index].as_ptr(),
+            menu_id: menu_ids[index].as_ptr(),
+        });
+    }
 
     let mut anchor_rect = optics_ui_sys::optics_gfx_rect {
         x: 0.0,
@@ -150,14 +193,21 @@ pub fn menubar(
     let opts = optics_ui_sys::optics_ui_menubar_opts {
         id: id_c.as_ptr(),
         items: raw_items.as_ptr(),
-        item_count: raw_items.len() as u32,
+        item_count: u32::try_from(raw_items.len()).unwrap_or(0),
         out_anchor: &mut anchor_rect,
     };
+    // SAFETY: `frame` is live; every pointer in `opts` outlives the call.
     let open_idx = unsafe { optics_ui_sys::optics_ui_menubar(frame.as_raw(), &opts) };
 
-    if open_idx >= 0 {
-        (Some(open_idx as usize), Some(Rect::from_raw(anchor_rect)))
-    } else {
-        (None, None)
+    BAR_TITLES.with(|scratch| scratch.replace(titles));
+    BAR_IDS.with(|scratch| scratch.replace(menu_ids));
+    BAR_ITEMS.with(|scratch| scratch.replace(raw_items));
+
+    if open_idx < 0 {
+        return (None, None);
     }
+    (
+        usize::try_from(open_idx).ok(),
+        Some(Rect::from_raw(anchor_rect)),
+    )
 }

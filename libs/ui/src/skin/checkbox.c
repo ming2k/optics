@@ -4,6 +4,17 @@
 #include "../internal.h"
 #include <math.h>
 
+/* The surface an unchecked/off box rests on. Same rule as every other
+ * "well"-shaped control (ADR-0196): an explicit BG atom is the caller's
+ * decision and is honoured verbatim, alpha 0 included; without one, the
+ * theme's sunken well is the control's own edge in a borderless language
+ * (ADR-0105). */
+static optics_gfx_color checkbox_off_surface(const optics_ui *ui,
+                                             const optics_ui_widget_record *rec,
+                                             const optics_ui_style_resolved *rs) {
+    return (rec->style_fields & OPTICS_UI_STYLE_BG) != 0 ? rs->bg : ui->theme.color_surface_sunken;
+}
+
 void optics_ui__skin_checkbox(optics_ui *ui, optics_ui_node *n,
                               const optics_ui_widget_record *rec) {
     const optics_ui_style_resolved *rs = &rec->style;
@@ -89,8 +100,7 @@ void optics_ui__skin_checkbox(optics_ui *ui, optics_ui_node *n,
         float text_y = fmaxf((rec->bounds.h - rs->font_size) * 0.5f - 1.0f, 0.0f);
 
         optics_gfx_color ring = disabled ? rs->border : (on ? rs->accent : rs->fg);
-        optics_gfx_color radio_bg =
-            (rs->border_width > 0.0f) ? rs->bg : ui->theme.color_surface_sunken;
+        optics_gfx_color radio_bg = checkbox_off_surface(ui, rec, rs);
         optics_ui__drawlist_push(ui, n,
                                  (optics_ui_draw_cmd){
                                      .kind = OPTICS_UI_DRAW_RECT,
@@ -150,7 +160,7 @@ void optics_ui__skin_checkbox(optics_ui *ui, optics_ui_node *n,
      * not a bubble. */
     float radius = rs->corner_radius > 0.0f ? fminf(rs->corner_radius * 0.4f, 3.0f) : 3.0f;
 
-    optics_gfx_color off_bg = (rs->border_width > 0.0f) ? rs->bg : ui->theme.color_surface_sunken;
+    optics_gfx_color off_bg = checkbox_off_surface(ui, rec, rs);
     optics_gfx_color box_bg = on ? (disabled ? rs->disabled : rs->accent) : off_bg;
 
     optics_ui__drawlist_push(ui, n,

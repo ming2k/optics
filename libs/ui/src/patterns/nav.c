@@ -6,6 +6,8 @@
  *
  * The stack lives in the nav scope's retained node state, so it survives
  * frames without a host-side struct and is reaped with the node (ADR-0038).
+ * What a route owns stays with the host; nav_end reports the routes the
+ * history can still reach, so the host disposes the rest (ADR-0198).
  */
 
 #include "../internal.h"
@@ -31,12 +33,29 @@ typedef struct optics_ui_nav_state {
     bool *out_forward;
     bool *out_changed;
     const char *const *route_titles; /* frame-scoped; set by nav_begin */
-    void *outer;                     /* enclosing scope's state, restored by nav_end (nesting) */
+    optics_ui_nav_reachable *out_reachable;
+    void *outer; /* enclosing scope's state, restored by nav_end (nesting) */
     bool changed;
 } optics_ui_nav_state;
 
 static optics_ui_nav_state *nav_state_of(optics_ui *ui) {
     return ui ? (optics_ui_nav_state *)ui->nav_active : nullptr;
+}
+
+/* The distinct routes of the history, oldest entry first. A level, not an
+ * edge: it is the whole answer every frame, whatever sequence of commands ran,
+ * so a host reconciling against it cannot miss a route. O(depth^2) over at
+ * most 16 entries, no allocation: the steady-state frame stays alloc-free. */
+static void nav_report_reachable(const optics_ui_nav_state *st, optics_ui_nav_reachable *out) {
+    out->count = 0;
+    for (uint32_t i = 0; i < st->depth; i++) {
+        const uint32_t route = st->entries[i].route;
+        bool seen = false;
+        for (uint32_t j = 0; j < out->count && !seen; j++)
+            seen = out->routes[j] == route;
+        if (!seen)
+            out->routes[out->count++] = route;
+    }
 }
 
 static void nav_publish(optics_ui_nav_state *st) {
@@ -91,10 +110,9 @@ OPTICS_UI_API bool optics_ui_nav_begin(optics_ui *ui, const optics_ui_nav_opts *
     optics_ui_push_id(ui, opts->id ? opts->id : "nav");
     const optics_ui_id state_id = optics_ui_current_id(ui, "nav_state");
     optics_ui_node *state_node = optics_ui__store_touch(ui, state_id);
-    optics_ui_nav_state *st =
-        state_node
-            ? (optics_ui_nav_state *)optics_ui_node_state(state_node, sizeof(optics_ui_nav_state))
-            : nullptr;
+    optics_ui_nav_state *st = state_node ? (optics_ui_nav_state *)optics_ui_node_state(
+                                               state_node, sizeof(optics_ui_nav_state), nullptr)
+                                         : nullptr;
     if (!st) {
         optics_ui_pop_id(ui);
         return false;
@@ -114,6 +132,7 @@ OPTICS_UI_API bool optics_ui_nav_begin(optics_ui *ui, const optics_ui_nav_opts *
     st->out_forward = opts->out_forward;
     st->out_changed = opts->out_changed;
     st->route_titles = opts->route_titles;
+    st->out_reachable = opts->out_reachable;
     st->changed = false;
 
     /* An out-of-range host value is clamped, never stored: the history must
@@ -146,11 +165,14 @@ OPTICS_UI_API void optics_ui_nav_end(optics_ui *ui) {
     if (!st)
         return;
     optics_ui_column_end(ui);
+    if (st->out_reachable)
+        nav_report_reachable(st, st->out_reachable);
     st->route_out = nullptr;
     st->out_back = nullptr;
     st->out_forward = nullptr;
     st->out_changed = nullptr;
     st->route_titles = nullptr;
+    st->out_reachable = nullptr;
     ui->nav_active = st->outer;
     st->outer = nullptr;
     optics_ui_pop_id(ui);

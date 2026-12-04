@@ -46,7 +46,7 @@ The following canonical system invariants are mechanically enforced in Optics:
 | `[INV-ARCH-ARENA]` | Zero Heap Alloc Frame Walk | Hot frame traversal, layout passes, and render walks use only per-frame arena memory. | Arena memory tracking & integration tests |
 | `[INV-ARCH-SCOPEDRAIN]` | Scope Drain Point (ADR-0129) | A scope's live count returns to zero at its declared drain point; frame-lifetime kinds are asserted at the frame boundary. | `optics_gfx_observe_frame_drain_check` in `optics_gfx_frame_present`/`abandon` + `tests/gfx/integration/test_resource_leak.c` |
 
-*Note on Retired Pseudo-Invariants:* Bureaucratic tags such as `[INV-ARCH-LEDGER]` (TOML leak-lane ledgers), `[INV-ARCH-VERSION]` (manual lockstep grepping), `[INV-ARCH-SYMBOLS]` (symbols.md generation), and `[INV-DOC-ROOT]` (root file whitelists) have been formally retired. Version lockstep is now a plain lint script (`tools/check_versions.py`), not a tagged invariant. True runtime memory cleanliness is verified via standard ASan/LSan test suites, and architectural modularity is enforced natively by Meson/linker dependency boundaries.
+*Note on Retired Pseudo-Invariants:* Bureaucratic tags such as `[INV-ARCH-LEDGER]` (TOML leak-lane ledgers; the *substance* now ships as the plain lint script `tools/check_leaks.py`, per ADR-0130's amendment), `[INV-ARCH-VERSION]` (manual lockstep grepping), `[INV-ARCH-SYMBOLS]` (symbols.md generation), and `[INV-DOC-ROOT]` (root file whitelists) have been formally retired. Version lockstep is now a plain lint script (`tools/check_versions.py`), not a tagged invariant. True runtime memory cleanliness is verified via standard ASan/LSan test suites, and architectural modularity is enforced natively by Meson/linker dependency boundaries.
 
 ---
 

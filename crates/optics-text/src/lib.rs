@@ -128,6 +128,23 @@ impl Text {
         unsafe { optics_text_sys::optics_text_compact(self.raw) };
     }
 
+    /// Shaping, glyph and layout cache counters.
+    ///
+    /// The load-bearing reading is `paragraph_misses`: a steady-state frame
+    /// must not advance it. A miss means the frame re-shaped (and re-allocated)
+    /// a string it also laid out on the previous frame, which is both the most
+    /// expensive text path in the engine and a violation of the
+    /// zero-allocation frame contract. Call this before and after a repeated
+    /// frame and compare — that is how a host proves its text is cache-stable
+    /// instead of assuming it.
+    #[must_use]
+    pub fn stats(&self) -> optics_text_sys::optics_text_stats {
+        let mut out = optics_text_sys::optics_text_stats::default();
+        // SAFETY: `raw` is a live context owned by `self`.
+        unsafe { optics_text_sys::optics_text_get_stats(self.raw, &mut out) };
+        out
+    }
+
     pub fn measure(&self, text: &str, style: &Style) -> Metrics {
         let s = style.to_sys();
         let opts = optics_text_sys::optics_text_measure_opts {
@@ -289,6 +306,72 @@ mod tests {
         engine.compact();
         let after = engine.measure(text, &st);
         assert_eq!(before, after, "compact must not change measure output");
+    }
+
+    /// Repeating a layout must hit the cache, not re-shape.
+    ///
+    /// This is the property a host's steady-state frame rests on: every label
+    /// re-requests its own (string, style, width) tuple on every frame, so if
+    /// that request missed, the frame would re-shape and re-allocate text it
+    /// already laid out. The paragraph cache is bounded and LRU, so the test
+    /// also states the part that is easy to get wrong: a working set inside the
+    /// bound must be all hits on the second pass.
+    #[test]
+    fn repeating_a_layout_is_a_cache_hit() {
+        let Some(engine) = engine() else { return };
+        let st = style();
+        let mut lines = [optics_text_sys::optics_text_line::default(); 4];
+        let mut layout = |text: &str| {
+            let opts = optics_text_sys::optics_text_paragraph_layout_opts {
+                paragraph: optics_text_sys::optics_text_paragraph_opts {
+                    utf8: text.as_ptr().cast(),
+                    len: text.len(),
+                    style: &raw const st as *const optics_text_sys::optics_text_style,
+                    max_width: 240.0,
+                    line_height: 20.0,
+                    align: optics_text_sys::optics_text_align::OPTICS_TEXT_ALIGN_START,
+                    max_lines: 4,
+                    overflow: optics_text_sys::optics_text_overflow::OPTICS_TEXT_OVERFLOW_CLIP,
+                },
+                lines: lines.as_mut_ptr(),
+                line_capacity: u32::try_from(lines.len()).unwrap_or(0),
+                runs: std::ptr::null_mut(),
+                run_capacity: 0,
+            };
+            let mut out = optics_text_sys::optics_text_paragraph::default();
+            assert_eq!(
+                unsafe {
+                    optics_text_sys::optics_text_paragraph_layout(engine.as_raw(), &opts, &mut out)
+                },
+                optics_text_sys::optics_gfx_result::OPTICS_GFX_OK
+            );
+        };
+
+        // A dense page's worth of distinct strings: a table plus a sidebar.
+        let page: Vec<String> = (0..300)
+            .map(|index| format!("Row {index} — title"))
+            .collect();
+        for text in &page {
+            layout(text);
+        }
+        let before = engine.stats();
+        for text in &page {
+            layout(text);
+        }
+        let after = engine.stats();
+
+        assert_eq!(
+            after.paragraph_misses,
+            before.paragraph_misses,
+            "a repeated working set of {} layouts re-shaped text",
+            page.len()
+        );
+        assert_eq!(after.paragraph_evictions, before.paragraph_evictions);
+        assert!(after.paragraph_hits > before.paragraph_hits);
+        assert!(
+            after.paragraph_cap as usize >= page.len(),
+            "the cache must be able to hold a dense frame's working set"
+        );
     }
 
     #[test]

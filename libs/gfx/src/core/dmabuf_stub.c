@@ -24,7 +24,7 @@ VkSemaphore optics_gfx_dmabuf_acquire_semaphore_take(optics_gfx_device *d) {
 void optics_gfx_dmabuf_acquire_semaphore_recycle(optics_gfx_device *d, VkSemaphore semaphore) {
     /* Nothing pooled on this platform; destroy like the unpooled path. */
     if (d && d->device && semaphore)
-        vkDestroySemaphore(d->device, semaphore, nullptr);
+        optics_gfx_vk_semaphore_object_destroyed(d, semaphore);
 }
 
 void optics_gfx_dmabuf_acquire_semaphore_pool_destroy(optics_gfx_device *d) {

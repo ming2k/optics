@@ -154,3 +154,16 @@ uint32_t optics_gfx_test_find_memory_type(optics_gfx_device *device, uint32_t fi
     }
     return UINT32_MAX;
 }
+
+optics_gfx_shader_module *optics_gfx_test_make_module(const optics_gfx_shader_module_desc *desc) {
+    optics_gfx_shader_module *module = nullptr;
+    optics_gfx_result r = optics_gfx_shader_module_create(desc, &module);
+    if (r != OPTICS_GFX_OK) {
+        optics_gfx_error_info ei;
+        optics_gfx_get_last_error(&ei);
+        fprintf(stderr, "shader_module_create -> %s\n  %s\n", optics_gfx_result_string(r),
+                ei.message ? ei.message : "(no info)");
+        return nullptr;
+    }
+    return module;
+}

@@ -42,6 +42,14 @@ orthogonal lane (`bench`, `fuzz`, `lint`).
 test with a timer; a fuzz harness is not an integration test with random input.
 They are registered under their own suites and run in dedicated jobs.
 
+`tooling` covers a build-time tool's own contracts: the `shader_artifact_*`
+entries run `optics-sc check` over every compiled shader artifact, asserting that
+each one still matches the installed shader contract, and
+`shader_external_consumer` compiles a shader and links a consumer through
+pkg-config alone (ADR-0197). They need `slangc`/`spirv-val` on the build machine
+and no Vulkan device, which is why they are neither `unit` (a library contract)
+nor `integration` (a runtime boundary).
+
 ### Unit
 
 A unit test proves one library's contract without an external boundary. It is
@@ -179,6 +187,7 @@ meson test -C build --suite unit           # CPU-only, no ICD required
 meson test -C build --suite integration    # Vulkan/font/environment seams
 meson test -C build --suite e2e            # public API -> observable output
 meson test -C build --suite lint           # tree-level checks
+meson test -C build --suite tooling        # build-tool contracts (artifacts, external consumer)
 meson test -C build --suite bench -v       # benchmarks only
 ```
 
@@ -281,6 +290,16 @@ Use this decision tree:
 4. **Is it a benchmark or fuzz harness?** Register it under `bench` or `fuzz`;
    do not give it a pyramid layer.
 5. **Is it a tree-level contract scan?** Register it under `lint`/`tooling`.
+   `lint` holds the ones that read the tree and need nothing built
+   (`tools/check_canvas_parity.py` compares the canvas pipeline enum against the
+   parity manifest; `tools/check_gpu_object_ledger.py` enforces that every
+   Vulkan object create is paired with its ledger acquire and that destroys exist
+   only inside the chokepoint; `tools/check_leaks.py` requires every public
+   resource kind to have a leak lane or a reasoned exemption, and reads the build
+   directory for its capability check); `tooling` holds the ones that run a
+   build-time tool (`optics-sc`). A gate whose own rules could silently rot
+   ships a `--self-test` that drives its matchers over synthetic sources —
+   `library_purity_selftest` and `gpu_object_ledger_selftest` do.
 
 Then add a stable, globally unique name in the owning `meson.build`, run the
 layer guardrail, and run the exact layer you touched.

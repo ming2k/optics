@@ -27,103 +27,74 @@
 
 #include <float.h>
 
-/* Shader bytecode embedded via native C23 #embed. */
-alignas(uint32_t) static const unsigned char effect_blur_spv[] = {
-#embed "effect_blur.comp.spv"
+/* Shader artifacts. optics-sc generated each header from its `.slang` source:
+ * it embeds the bytecode and reflects the push block, the workgroup size and the
+ * storage-image format as constants with static_asserts (ADR-0197). Nothing in
+ * this file types a layout the shader already declares. */
+#include "effect_backdrop.comp.shader.h"
+#include "effect_backdrop_16f.comp.shader.h"
+#include "effect_blur.comp.shader.h"
+#include "effect_blur_16f.comp.shader.h"
+#include "effect_shadow.comp.shader.h"
+#include "effect_shadow_16f.comp.shader.h"
+
+/* The push blocks are the shaders' own structs, generated from reflection, so a
+ * renamed or reordered field in a .slang file fails to compile here instead of
+ * writing to the wrong offset at run time. */
+typedef effect_blur_comp_push effect_blur_push;
+typedef effect_backdrop_comp_push effect_backdrop_push;
+typedef effect_shadow_comp_push effect_shadow_push;
+
+/* The 8-bit and 16F artefacts of one shader differ only in the storage-image
+ * format they declare, so their push blocks must stay identical. */
+static_assert(sizeof(effect_blur_comp_push) == sizeof(effect_blur_16f_comp_push),
+              "the two storage variants of one shader must share a push layout");
+static_assert(sizeof(effect_backdrop_comp_push) == sizeof(effect_backdrop_16f_comp_push),
+              "the two storage variants of one shader must share a push layout");
+static_assert(sizeof(effect_shadow_comp_push) == sizeof(effect_shadow_16f_comp_push),
+              "the two storage variants of one shader must share a push layout");
+
+/* One descriptor per storage class, selected by index — never by file name
+ * (ADR-0197). The generated MODULE_DESC macros carry the reflected storage-image
+ * format, so a build that swapped two -D defines is a compile error rather than a
+ * black frame. */
+#define EFFECT_SHADER_VARIANTS 2u
+
+static const optics_gfx_shader_module_desc effect_blur_modules[EFFECT_SHADER_VARIANTS] = {
+    [0] = EFFECT_BLUR_COMP_MODULE_DESC,
+    [1] = EFFECT_BLUR_16F_COMP_MODULE_DESC,
+};
+static const optics_gfx_shader_module_desc effect_backdrop_modules[EFFECT_SHADER_VARIANTS] = {
+    [0] = EFFECT_BACKDROP_COMP_MODULE_DESC,
+    [1] = EFFECT_BACKDROP_16F_COMP_MODULE_DESC,
+};
+static const optics_gfx_shader_module_desc effect_shadow_modules[EFFECT_SHADER_VARIANTS] = {
+    [0] = EFFECT_SHADOW_COMP_MODULE_DESC,
+    [1] = EFFECT_SHADOW_16F_COMP_MODULE_DESC,
 };
 
-alignas(uint32_t) static const unsigned char effect_backdrop_spv[] = {
-#embed "effect_backdrop.comp.spv"
-};
+/* Index 0 is the SDR artifact, index 1 the 16F one (ADR-0069). */
+static_assert(EFFECT_BLUR_COMP_STORAGE_FORMAT == OPTICS_GFX_FORMAT_RGBA8_UNORM &&
+                  EFFECT_BLUR_16F_COMP_STORAGE_FORMAT == OPTICS_GFX_FORMAT_RGBA16_SFLOAT,
+              "effect_blur variants are not (rgba8, rgba16f) — check the -D defines");
+static_assert(EFFECT_BACKDROP_COMP_STORAGE_FORMAT == OPTICS_GFX_FORMAT_RGBA8_UNORM &&
+                  EFFECT_BACKDROP_16F_COMP_STORAGE_FORMAT == OPTICS_GFX_FORMAT_RGBA16_SFLOAT,
+              "effect_backdrop variants are not (rgba8, rgba16f) — check the -D defines");
+static_assert(EFFECT_SHADOW_COMP_STORAGE_FORMAT == OPTICS_GFX_FORMAT_RGBA8_UNORM &&
+                  EFFECT_SHADOW_16F_COMP_STORAGE_FORMAT == OPTICS_GFX_FORMAT_RGBA16_SFLOAT,
+              "effect_shadow variants are not (rgba8, rgba16f) — check the -D defines");
 
-/* ADR-0069: rgba16f storage variants for 16F working-space content. */
-alignas(uint32_t) static const unsigned char effect_blur_16f_spv[] = {
-#embed "effect_blur_16f.comp.spv"
-};
+/* Both storage classes carry the same push block, so one extent describes the
+ * pipeline whatever the input format is. */
+static_assert(EFFECT_BLUR_COMP_PUSH_BYTES == EFFECT_BLUR_16F_COMP_PUSH_BYTES &&
+                  EFFECT_BACKDROP_COMP_PUSH_BYTES == EFFECT_BACKDROP_16F_COMP_PUSH_BYTES &&
+                  EFFECT_SHADOW_COMP_PUSH_BYTES == EFFECT_SHADOW_16F_COMP_PUSH_BYTES,
+              "the two storage variants of one shader must share a push extent");
 
-alignas(uint32_t) static const unsigned char effect_backdrop_16f_spv[] = {
-#embed "effect_backdrop_16f.comp.spv"
-};
-
-/* ADR-0074: drop-shadow operator, same dual-storage compile. */
-alignas(uint32_t) static const unsigned char effect_shadow_spv[] = {
-#embed "effect_shadow.comp.spv"
-};
-
-alignas(uint32_t) static const unsigned char effect_shadow_16f_spv[] = {
-#embed "effect_shadow_16f.comp.spv"
-};
-
-/* Push-constant block — must match the layout in effect_blur.comp. */
-typedef struct effect_blur_push {
-    uint32_t in_handle;
-    uint32_t sampler_handle;
-    uint32_t out_handle;
-    uint32_t width;
-    uint32_t height;
-    int32_t radius;
-    float sigma;
-    uint32_t axis; /* 0 horizontal, 1 vertical */
-} effect_blur_push;
-
-/* Push-constant block — must match the layout in effect_backdrop.comp. */
-typedef struct effect_backdrop_push {
-    uint32_t in_handle;
-    uint32_t sampler_handle;
-    uint32_t out_handle;
-    uint32_t input_width;
-    uint32_t input_height;
-    uint32_t output_width;
-    uint32_t output_height;
-    float offset;
-    uint32_t mode; /* 0 downsample, 1 upsample, 2 copy */
-    uint32_t origin_x;
-    uint32_t origin_y;
-    uint32_t region_width;
-    uint32_t region_height;
-} effect_backdrop_push;
-
-static_assert(sizeof(effect_blur_push) <= OPTICS_GFX_DEVICE_REQUIRED_PUSH_BYTES,
-              "effect_blur_push exceeds device-wide push budget");
 static_assert(sizeof(optics_gfx_effect_blur_desc) == 32,
               "optics_gfx_effect_blur_desc ABI size changed; use its next chain instead");
 static_assert(sizeof(optics_gfx_effect_blur_regions_desc) == 32,
               "optics_gfx_effect_blur_regions_desc ABI layout changed unexpectedly");
-static_assert(sizeof(effect_backdrop_push) <= OPTICS_GFX_DEVICE_REQUIRED_PUSH_BYTES,
-              "effect_backdrop_push exceeds device-wide push budget");
-static_assert(sizeof(effect_backdrop_push) == 52,
-              "effect_backdrop_push no longer matches its shader block");
-static_assert(offsetof(effect_backdrop_push, origin_x) == 36,
-              "effect_backdrop_push origin no longer matches its shader block");
-static_assert(offsetof(effect_backdrop_push, region_height) == 48,
-              "effect_backdrop_push region no longer matches its shader block");
-
-/* Push-constant block — must match the layout in effect_shadow.comp. */
-typedef struct effect_shadow_push {
-    uint32_t in_handle;
-    uint32_t sampler_handle;
-    uint32_t out_handle;
-    uint32_t width;
-    uint32_t height;
-    int32_t radius;
-    float sigma;
-    uint32_t mode; /* 0 horizontal, 1 vertical, 2 combine */
-    float offset_x;
-    float offset_y;
-    float tint_r;
-    float tint_g;
-    float tint_b;
-    float alpha;
-} effect_shadow_push;
-
-static_assert(sizeof(effect_shadow_push) <= OPTICS_GFX_DEVICE_REQUIRED_PUSH_BYTES,
-              "effect_shadow_push exceeds device-wide push budget");
-static_assert(sizeof(effect_shadow_push) == 56,
-              "effect_shadow_push no longer matches its shader block");
-static_assert(offsetof(effect_shadow_push, offset_x) == 32,
-              "effect_shadow_push offset no longer matches its shader block");
-static_assert(offsetof(effect_shadow_push, alpha) == 52,
-              "effect_shadow_push alpha no longer matches its shader block");
 static_assert(sizeof(optics_gfx_effect_shadow_desc) == 56,
               "optics_gfx_effect_shadow_desc ABI size changed; use its next chain instead");
 
@@ -590,16 +561,30 @@ static optics_gfx_result acquire_output(optics_gfx_device *d, effect_state *st, 
 /* ------------------------------------------------------------------ */
 
 static optics_gfx_result ensure_pipeline(optics_gfx_device *d, optics_gfx_compute_pipeline **slot,
-                                         const unsigned char *spv, size_t spv_bytes,
-                                         uint32_t push_bytes) {
+                                         const optics_gfx_shader_module_desc *module_desc,
+                                         optics_gfx_format storage_format) {
     if (*slot)
         return OPTICS_GFX_OK;
+    /* The module description records the storage-image format the shader
+     * declares, and the caller resolved one from its input. A disagreement means
+     * the table picked the wrong variant — named here, before a dispatch, rather
+     * than as a black frame after one (ADR-0197). */
+    if (module_desc->info.storage_format != storage_format) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_FORMAT_MISMATCH,
+                        "effect shader writes a different storage-image format than the "
+                        "pipeline was asked to write (a swapped variant in the table?)");
+        return OPTICS_GFX_ERROR_FORMAT_MISMATCH;
+    }
+    optics_gfx_shader_module *module = nullptr;
+    optics_gfx_result r = optics_gfx_shader_module_create(module_desc, &module);
+    if (r != OPTICS_GFX_OK)
+        return r;
+
     optics_gfx_compute_pipeline_desc pdesc = OPTICS_GFX_COMPUTE_PIPELINE_DESC_INIT;
-    pdesc.spirv = (const uint32_t *)spv;
-    pdesc.spirv_word_count = spv_bytes / sizeof(uint32_t);
-    pdesc.entry_point = "main";
-    pdesc.push_constant_bytes = push_bytes;
-    optics_gfx_result r = optics_gfx_compute_pipeline_create(d, &pdesc, slot);
+    pdesc.module = module;
+    r = optics_gfx_compute_pipeline_create(d, &pdesc, slot);
+    /* The pipeline retains the module; this reference was for the create call. */
+    optics_gfx_shader_module_release(module);
     if (r != OPTICS_GFX_OK)
         return r;
     /* The pipeline lives in per-device module state and is released
@@ -609,26 +594,27 @@ static optics_gfx_result ensure_pipeline(optics_gfx_device *d, optics_gfx_comput
     return OPTICS_GFX_OK;
 }
 
-static optics_gfx_result ensure_blur_pipeline(optics_gfx_device *d, effect_state *st, bool is16f) {
-    return ensure_pipeline(
-        d, &st->blur_pipelines[is16f ? 1 : 0], is16f ? effect_blur_16f_spv : effect_blur_spv,
-        is16f ? sizeof(effect_blur_16f_spv) : sizeof(effect_blur_spv), sizeof(effect_blur_push));
+/* The variant index selects both the cached pipeline slot and the artifact that
+ * builds it, so the two can never disagree. */
+static optics_gfx_result ensure_blur_pipeline(optics_gfx_device *d, effect_state *st, bool is16f,
+                                              optics_gfx_format storage_format) {
+    uint32_t variant = is16f ? 1u : 0u;
+    return ensure_pipeline(d, &st->blur_pipelines[variant], &effect_blur_modules[variant],
+                           storage_format);
 }
 
 static optics_gfx_result ensure_backdrop_pipeline(optics_gfx_device *d, effect_state *st,
-                                                  bool is16f) {
-    return ensure_pipeline(d, &st->backdrop_pipelines[is16f ? 1 : 0],
-                           is16f ? effect_backdrop_16f_spv : effect_backdrop_spv,
-                           is16f ? sizeof(effect_backdrop_16f_spv) : sizeof(effect_backdrop_spv),
-                           sizeof(effect_backdrop_push));
+                                                  bool is16f, optics_gfx_format storage_format) {
+    uint32_t variant = is16f ? 1u : 0u;
+    return ensure_pipeline(d, &st->backdrop_pipelines[variant], &effect_backdrop_modules[variant],
+                           storage_format);
 }
 
-static optics_gfx_result ensure_shadow_pipeline(optics_gfx_device *d, effect_state *st,
-                                                bool is16f) {
-    return ensure_pipeline(d, &st->shadow_pipelines[is16f ? 1 : 0],
-                           is16f ? effect_shadow_16f_spv : effect_shadow_spv,
-                           is16f ? sizeof(effect_shadow_16f_spv) : sizeof(effect_shadow_spv),
-                           sizeof(effect_shadow_push));
+static optics_gfx_result ensure_shadow_pipeline(optics_gfx_device *d, effect_state *st, bool is16f,
+                                                optics_gfx_format storage_format) {
+    uint32_t variant = is16f ? 1u : 0u;
+    return ensure_pipeline(d, &st->shadow_pipelines[variant], &effect_shadow_modules[variant],
+                           storage_format);
 }
 
 /* Storage/intermediate format for an effect input (ADR-0069): 8-bit
@@ -861,7 +847,7 @@ optics_gfx_result optics_gfx_effect_blur(const optics_gfx_effect_blur_opts *opts
 
     optics_gfx_platform_mutex_lock(&st->lock);
 
-    optics_gfx_result r = ensure_blur_pipeline(d, st, is16f);
+    optics_gfx_result r = ensure_blur_pipeline(d, st, is16f, storage_format);
     if (r != OPTICS_GFX_OK) {
         optics_gfx_platform_mutex_unlock(&st->lock);
         return r;
@@ -1046,7 +1032,7 @@ optics_gfx_result optics_gfx_effect_shadow(const optics_gfx_effect_shadow_opts *
 
     optics_gfx_platform_mutex_lock(&st->lock);
 
-    optics_gfx_result r = ensure_shadow_pipeline(d, st, is16f);
+    optics_gfx_result r = ensure_shadow_pipeline(d, st, is16f, storage_format);
     if (r != OPTICS_GFX_OK) {
         optics_gfx_platform_mutex_unlock(&st->lock);
         return r;
@@ -1405,7 +1391,7 @@ optics_gfx_result optics_gfx_blur_filter_apply(optics_gfx_blur_filter *filter,
         return r;
 
     optics_gfx_platform_mutex_lock(&st->lock);
-    r = ensure_backdrop_pipeline(filter->device, st, is16f);
+    r = ensure_backdrop_pipeline(filter->device, st, is16f, storage_format);
     optics_gfx_platform_mutex_unlock(&st->lock);
     if (r != OPTICS_GFX_OK)
         return r;
@@ -1675,7 +1661,7 @@ optics_gfx_result optics_gfx_shadow_filter_apply(optics_gfx_shadow_filter *filte
         return r;
 
     optics_gfx_platform_mutex_lock(&st->lock);
-    r = ensure_shadow_pipeline(filter->device, st, is16f);
+    r = ensure_shadow_pipeline(filter->device, st, is16f, storage_format);
     optics_gfx_platform_mutex_unlock(&st->lock);
     if (r != OPTICS_GFX_OK)
         return r;
@@ -1817,7 +1803,7 @@ static optics_gfx_result promote_copy_submit(optics_gfx_device *d, VkImage src_i
     vr = vkEndCommandBuffer(cmd);
     if (vr == VK_SUCCESS)
         vr = optics_gfx_vk_submit_one_shot_and_wait(d, cmd);
-    vkDestroyCommandPool(d->device, pool, nullptr);
+    optics_gfx_vk_cmd_object_destroyed(d, pool);
 
     if (vr != VK_SUCCESS) {
         optics_gfx_result r = vr == VK_TIMEOUT             ? OPTICS_GFX_ERROR_TIMEOUT

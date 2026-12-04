@@ -651,6 +651,176 @@ static const optics_ui_draw_cmd *vp_cmd(const optics_ui_node *n, optics_ui_draw_
     return nullptr;
 }
 
+/* A field is one widget: the well it rests on, the radius it is drawn with and
+ * the adornment it carries are all its own (ADR-0196). An explicit transparent
+ * BG atom means "no surface" — the app is composing chrome around the field and
+ * the field must not paint a second one over it. */
+static void test_explicit_transparent_bg_paints_no_surface(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    char buf[16] = "";
+
+    optics_ui_input in = IN0;
+    in.cursor = (optics_gfx_point){380.0f, 180.0f}; /* away from the field */
+    optics_ui_begin(ui, &in);
+    optics_ui_textedit(ui, &(optics_ui_textedit_opts){
+                               .box = {.id = "tf",
+                                       .width = 200.0f,
+                                       .height = 40.0f,
+                                       .style = {.fields = OPTICS_UI_STYLE_BG,
+                                                 .bg = optics_gfx_color_rgba(0, 0, 0, 0)}},
+                               .buf = buf,
+                               .cap = sizeof buf,
+                               .placeholder = "Search",
+                           });
+    optics_ui_test_end(ui);
+
+    optics_ui_node *n = optics_ui_find(ui, optics_ui_current_id(ui, "tf"));
+    OT_REQUIRE(n != nullptr);
+    /* No fill rect at all: the first command is the viewport clip. */
+    OT_EXPECT(n->cmd_count > 0 && n->cmds[0].kind == OPTICS_UI_DRAW_CLIP_PUSH);
+
+    optics_ui_release(ui);
+}
+
+/* Without the atom, the field rests on the theme's sunken well: that well IS a
+ * borderless control's edge (ADR-0105), and hovering washes over it instead of
+ * replacing it, so the field never loses its surface to a translucent overlay
+ * token. */
+static void test_default_surface_is_the_well_and_hover_washes_over_it(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    optics_ui_theme theme = optics_ui_theme_dark();
+    /* A wash token: hovering must composite, not substitute. */
+    theme.color_hover = optics_gfx_color_rgba_premul(0xff, 0xff, 0xff, 0x14);
+    optics_ui_set_theme(ui, theme);
+    char buf[16] = "";
+
+    optics_ui_input in = IN0;
+    in.cursor = (optics_gfx_point){10.0f, 10.0f}; /* inside the field */
+    /* Two frames: interaction hit-tests last frame's arranged rect, so the
+     * first frame only establishes it. */
+    for (int frame = 0; frame < 2; frame++) {
+        optics_ui_begin(ui, &in);
+        optics_ui_textedit(ui, &(optics_ui_textedit_opts){
+                                   .box = {.id = "tf", .width = 200.0f, .height = 40.0f},
+                                   .buf = buf,
+                                   .cap = sizeof buf,
+                               });
+        optics_ui_test_end(ui);
+    }
+
+    optics_ui_node *n = optics_ui_find(ui, optics_ui_current_id(ui, "tf"));
+    OT_REQUIRE(n != nullptr && n->cmd_count >= 3);
+    /* [0] the well, [1] the hover wash over it, [2] the text viewport clip. */
+    OT_EXPECT(n->cmds[0].kind == OPTICS_UI_DRAW_RECT);
+    OT_EXPECT(n->cmds[0].color == theme.color_surface_sunken);
+    OT_EXPECT(n->cmds[1].kind == OPTICS_UI_DRAW_RECT);
+    OT_EXPECT(n->cmds[1].color == theme.color_hover);
+    OT_EXPECT(n->cmds[2].kind == OPTICS_UI_DRAW_CLIP_PUSH);
+
+    optics_ui_release(ui);
+}
+
+/* The leading adornment is the field's, not the app's: the glyph is drawn from
+ * the widget's own box, and the text viewport starts after it, so a caret can
+ * never land underneath the magnifier. */
+static void test_leading_adornment_reserves_the_text_viewport(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    char buf[16] = "";
+
+    optics_ui_input in = IN0;
+    in.cursor = (optics_gfx_point){380.0f, 180.0f};
+    optics_ui_begin(ui, &in);
+    optics_ui_textedit(ui, &(optics_ui_textedit_opts){
+                               .box = {.id = "tf", .width = 240.0f, .height = 40.0f},
+                               .buf = buf,
+                               .cap = sizeof buf,
+                               .placeholder = "Search",
+                               .leading_icon = OPTICS_UI_ICON_CHECK,
+                               .leading_icon_size = 16.0f,
+                           });
+    optics_ui_test_end(ui);
+
+    optics_ui_node *n = optics_ui_find(ui, optics_ui_current_id(ui, "tf"));
+    OT_REQUIRE(n != nullptr);
+    const optics_ui_draw_cmd *glyph = vp_cmd(n, OPTICS_UI_DRAW_ICON);
+    const optics_ui_draw_cmd *clip = vp_cmd(n, OPTICS_UI_DRAW_CLIP_PUSH);
+    const optics_ui_draw_cmd *text = vp_cmd(n, OPTICS_UI_DRAW_TEXT);
+    OT_REQUIRE(glyph != nullptr && clip != nullptr && text != nullptr);
+    OT_EXPECT(glyph->icon_id == OPTICS_UI_ICON_CHECK);
+    OT_EXPECT(glyph->rel.w == 16.0f && glyph->rel.h == 16.0f);
+    /* Squarely on the field's cross axis. */
+    OT_EXPECT(glyph->rel.y == 12.0f);
+    /* The text starts after the glyph plus the gap, and the clip agrees. */
+    OT_EXPECT(text->rel.x >= glyph->rel.x + glyph->rel.w);
+    OT_EXPECT(clip->rel.x == text->rel.x);
+    /* The clip is the *viewport*, not a symmetric inset of it: with an
+     * adornment the left edge moves in by glyph + gap while the right edge
+     * stays at the text padding. A symmetric clip would eat glyph + gap off the
+     * right — exactly the strip scroll_follow believes is visible, so the
+     * caret would scroll into a region the clip removes (ADR-0196). */
+    OT_EXPECT(clip->rel.w > 0.0f && clip->rel.h > 0.0f);
+    const float right_inset = 240.0f - clip->rel.x - clip->rel.w;
+    OT_EXPECT(fabsf((clip->rel.x + clip->rel.w) - (240.0f - clip->rel.x)) > glyph->rel.w);
+    /* Left inset = right inset + glyph + gap, i.e. the asymmetry is exactly the
+     * adornment (plus one `gap`), not an arbitrary difference. */
+    const float extra = clip->rel.x - right_inset - glyph->rel.w;
+    OT_EXPECT(extra >= 0.0f && extra <= 24.0f);
+    /* ...and the glyph itself sits inside the field. */
+    OT_EXPECT(glyph->rel.x >= 0.0f && glyph->rel.x + glyph->rel.w < 240.0f);
+    /* Nothing is painted over the glyph: it precedes the text clip. */
+    uint32_t glyph_at = 0, clip_at = 0;
+    for (uint32_t i = 0; i < n->cmd_count; i++) {
+        if (&n->cmds[i] == glyph)
+            glyph_at = i;
+        if (&n->cmds[i] == clip)
+            clip_at = i;
+    }
+    OT_EXPECT(glyph_at < clip_at);
+
+    optics_ui_release(ui);
+}
+
+/* A pill field keeps its text inside the corner arc. The inset is derived from
+ * the arc (r - sqrt(r^2 - (r - pad)^2)); the old "radius * 0.8" estimate pushed
+ * a pill's text most of a screen to the right, where the clip erased it. */
+static void test_pill_radius_keeps_text_inside_the_arc(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    char buf[16] = "";
+
+    optics_ui_input in = IN0;
+    in.cursor = (optics_gfx_point){380.0f, 180.0f};
+    optics_ui_begin(ui, &in);
+    optics_ui_textedit(ui, &(optics_ui_textedit_opts){
+                               .box = {.id = "tf",
+                                       .width = 240.0f,
+                                       .height = 40.0f,
+                                       .style = {.fields = OPTICS_UI_STYLE_CORNER_RADIUS,
+                                                 .corner_radius = 999.0f}},
+                               .buf = buf,
+                               .cap = sizeof buf,
+                               .placeholder = "Search",
+                           });
+    optics_ui_test_end(ui);
+
+    optics_ui_node *n = optics_ui_find(ui, optics_ui_current_id(ui, "tf"));
+    OT_REQUIRE(n != nullptr);
+    const optics_ui_draw_cmd *text = vp_cmd(n, OPTICS_UI_DRAW_TEXT);
+    const optics_ui_draw_cmd *clip = vp_cmd(n, OPTICS_UI_DRAW_CLIP_PUSH);
+    OT_REQUIRE(text != nullptr && clip != nullptr);
+    /* A 40 px pill has a 20 px arc: the text sits at the arc's own inset, which
+     * is a couple of pixels, never a fraction of the 999 the caller asked for. */
+    OT_EXPECT(text->rel.x > 0.0f && text->rel.x < 20.0f);
+    OT_EXPECT(clip->rel.x == text->rel.x);
+    /* The clip still leaves the text a usable viewport. */
+    OT_EXPECT(clip->rel.w != 0.0f || clip->rel.x * 2.0f < 240.0f);
+
+    optics_ui_release(ui);
+}
+
 static void vp_focus_at(optics_ui *ui, char *buf, size_t cap, bool multiline, uint32_t caret) {
     vp_frame(ui, &IN0, buf, cap, multiline);
     optics_ui_set_focus(ui, optics_ui_current_id(ui, "vp"));
@@ -1013,6 +1183,10 @@ static void test_multiline_trailing_newline_line(void) {
 }
 
 int main(void) {
+    test_explicit_transparent_bg_paints_no_surface();
+    test_default_surface_is_the_well_and_hover_washes_over_it();
+    test_leading_adornment_reserves_the_text_viewport();
+    test_pill_radius_keeps_text_inside_the_arc();
     test_multiline_soft_wrap();
     test_multiline_trailing_newline_line();
     test_insert_ascii();

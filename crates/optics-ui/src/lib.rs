@@ -1399,11 +1399,9 @@ impl<'frame> Frame<'frame> {
 
     /// Renders a native segmented control across an array of textual options.
     pub fn segmented(&mut self, id: &str, selected: &mut usize, items: &[&str]) -> bool {
-        let seg_items: Vec<patterns::SegmentedItem> = items
-            .iter()
-            .map(|&s| patterns::SegmentedItem::text(s))
-            .collect();
-        patterns::SegmentedControl::new(id).show(self, &seg_items, selected)
+        // Labels-only control: no item array is built, so this path allocates
+        // nothing at all.
+        patterns::SegmentedControl::new(id).show_labels(self, items, selected)
     }
 
     /// Renders a settings-row pattern containing a label, description, and segmented control.
@@ -1716,6 +1714,10 @@ impl<'frame> Frame<'frame> {
             accept_tab: opts.accept_tab,
             submit_on_enter: opts.submit_on_enter,
             rest_at_end: opts.rest_at_end,
+            leading_icon: opts
+                .leading_icon
+                .unwrap_or(sys::optics_ui_icon_id::OPTICS_UI_ICON_NONE),
+            leading_icon_size: opts.leading_icon_size,
         };
         Response::from_raw(unsafe { sys::optics_ui_textedit(self.ui, &raw) })
     }
@@ -2630,8 +2632,61 @@ impl<'a, 'frame> GridBuilder<'a, 'frame> {
     }
 }
 
-/// Build a `CString`, panicking on an interior NUL (a programming error in the
-/// caller's literal, not a runtime condition).
-fn cstr(s: &str) -> CString {
-    CString::new(s).expect("string passed to a widget contains an interior NUL")
+/// Length of the inline buffer [`NulTerminated`] hands to C.
+///
+/// Widget ids and the labels that ride on them are short; 128 bytes covers
+/// every id in practice and the overwhelming majority of labels. Longer text
+/// (a track title, a paragraph) falls back to the heap.
+pub(crate) const CSTR_INLINE: usize = 128;
+
+/// A NUL-terminated view of a `&str` for the C surface.
+///
+/// `CString::new` allocates, and every widget call passes at least one id — a
+/// page with forty widgets paid ~120 mallocs per frame from this binding alone.
+/// That defeats the zero-allocation steady-state frame the C side guarantees
+/// (ADR-0109): `tests/ui/test_zero_alloc.c` interposes the C allocator and
+/// cannot see allocations the Rust wrapper makes on its way in, so the
+/// invariant held in C and leaked out here.
+///
+/// The buffer is inline for short strings and heap-backed otherwise. Usage is
+/// unchanged (`c.as_ptr()`), and the pointer is valid for as long as the value
+/// lives — which is the enclosing call, exactly like the `CString` it replaces.
+pub(crate) struct NulTerminated<const N: usize> {
+    inline: [u8; N],
+    heap: Option<CString>,
+}
+
+impl<const N: usize> NulTerminated<N> {
+    pub(crate) fn new(value: &str) -> Self {
+        // An interior NUL would silently truncate the C string; that is a
+        // programming error in the caller's id or label, not a runtime
+        // condition, so it is loud.
+        assert!(
+            !value.as_bytes().contains(&0),
+            "string passed to a widget contains an interior NUL"
+        );
+        if value.len() < N {
+            let mut inline = [0_u8; N];
+            inline[..value.len()].copy_from_slice(value.as_bytes());
+            Self { inline, heap: None }
+        } else {
+            Self {
+                inline: [0_u8; N],
+                heap: Some(CString::new(value).expect("interior NUL checked above")),
+            }
+        }
+    }
+
+    pub(crate) fn as_ptr(&self) -> *const std::ffi::c_char {
+        match &self.heap {
+            Some(heap) => heap.as_ptr(),
+            None => self.inline.as_ptr().cast(),
+        }
+    }
+}
+
+/// Build a NUL-terminated view, panicking on an interior NUL (a programming
+/// error in the caller's literal, not a runtime condition).
+pub(crate) fn cstr(s: &str) -> NulTerminated<CSTR_INLINE> {
+    NulTerminated::new(s)
 }

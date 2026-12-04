@@ -10,6 +10,7 @@
  *   <optics/gfx/curve.h>    always available (analytic curve kernel, ADR-0115)
  *   <optics/gfx/sdf.h>      always available (analytic distance fields, ADR-0118)
  *   <optics/gfx/observe.h>  always available (allocation ledger, ADR-0129)
+ *   <optics/gfx/shader.h>   validated shader modules (ADR-0197)
  *   <optics/gfx/vulkan.h>   raw Vulkan handle accessors
  *   <optics/gfx/dmabuf.h>   iff built on Linux (OPTICS_GFX_HAVE_DMABUF)
  *   <optics/gfx/canvas.h>   2D canvas (GPU and CPU backends)
@@ -29,6 +30,7 @@
 #include <optics/gfx/observe.h>
 #include <optics/gfx/profile.h>
 #include <optics/gfx/sdf.h>
+#include <optics/gfx/shader.h>
 
 #if defined(OPTICS_GFX_HAVE_DMABUF)
 #include <optics/gfx/dmabuf.h>

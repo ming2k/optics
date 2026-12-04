@@ -321,7 +321,11 @@ static void test_textedit_selection_color_is_premultiplied(void) {
     optics_ui_set_theme(ui, theme);
 
     char buf[32] = "/home/user";
-    optics_ui_begin(ui, &IN0);
+    /* Park the pointer away from the field: this test is about the selection
+     * tint, and a hovered field paints its hover wash as an extra command. */
+    optics_ui_input in = IN0;
+    in.cursor = (optics_gfx_point){360.0f, 280.0f};
+    optics_ui_begin(ui, &in);
     optics_ui_textedit(
         ui, &(optics_ui_textedit_opts){.box = {.id = "sel_tf", .width = 160.0f, .height = 32.0f},
                                        .buf = buf,
@@ -330,7 +334,7 @@ static void test_textedit_selection_color_is_premultiplied(void) {
                                              .label = "sel_tf", .sel_start = 0, .sel_end = 10});
     optics_ui_test_end(ui);
 
-    optics_ui_begin(ui, &IN0);
+    optics_ui_begin(ui, &in);
     optics_ui_textedit(
         ui, &(optics_ui_textedit_opts){.box = {.id = "sel_tf", .width = 160.0f, .height = 32.0f},
                                        .buf = buf,
@@ -381,7 +385,55 @@ static void test_image_corner_radius_is_opt_in(void) {
     optics_ui_release(ui);
 }
 
+/* A well-shaped control's resting surface is its `bg` atom, verbatim, or the
+ * theme's sunken well — never a guess keyed off the border width, and never a
+ * value the library silently substitutes (ADR-0196). Pinned for checkbox and
+ * field because they share the rule with each other and with radio. */
+static void test_well_controls_take_their_bg_atom_literally(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    const optics_ui_theme theme = optics_ui_theme_dark();
+    optics_ui_set_theme(ui, theme);
+
+    for (int explicit_bg = 0; explicit_bg < 3; explicit_bg++) {
+        /* 0 = no atom (the well), 1 = transparent (no surface), 2 = a colour. */
+        optics_ui_box box = {.id = "chk"};
+        optics_gfx_color want = theme.color_surface_sunken;
+        if (explicit_bg == 1) {
+            box.style.fields = OPTICS_UI_STYLE_BG;
+            box.style.bg = optics_gfx_color_rgba(0, 0, 0, 0);
+            want = 0;
+        } else if (explicit_bg == 2) {
+            box.style.fields = OPTICS_UI_STYLE_BG;
+            box.style.bg = optics_gfx_color_rgba_premul(0x10, 0x20, 0x30, 0xff);
+            want = box.style.bg;
+        }
+        bool value = false;
+        optics_ui_begin(ui, &IN0);
+        optics_ui_checkbox(
+            ui, &(optics_ui_checkbox_opts){.box = box, .label = nullptr, .value = &value});
+        optics_ui_test_end(ui);
+
+        const optics_ui_node *n = optics_ui_find(ui, optics_ui_current_id(ui, "chk"));
+        OT_REQUIRE(n != nullptr);
+        /* The box is the first square rect the skin emits. */
+        optics_gfx_color box_fill = 0;
+        for (uint32_t i = 0; i < n->cmd_count; i++) {
+            if (n->cmds[i].kind != OPTICS_UI_DRAW_RECT)
+                continue;
+            if (n->cmds[i].rel.w <= 0.0f || n->cmds[i].rel.w != n->cmds[i].rel.h)
+                continue;
+            box_fill = n->cmds[i].color;
+            break;
+        }
+        OT_EXPECT(box_fill == want);
+    }
+
+    optics_ui_release(ui);
+}
+
 int main(void) {
+    test_well_controls_take_their_bg_atom_literally();
     test_image_corner_radius_is_opt_in();
     test_null_override_equality();
     test_custom_skin_record_and_output();

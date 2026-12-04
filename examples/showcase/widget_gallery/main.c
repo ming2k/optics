@@ -305,6 +305,7 @@ static void on_build(optics_ui *ui, const optics_ui_input *in, void *user) {
         bool can_back = false;
         bool can_forward = false;
         bool page_changed = false;
+        optics_ui_nav_reachable reachable = {};
         if (optics_ui_nav_begin(ui, &(optics_ui_nav_opts){
                                         .id = "wg_nav",
                                         .route_count = WG_PAGE_COUNT,
@@ -313,6 +314,7 @@ static void on_build(optics_ui *ui, const optics_ui_input *in, void *user) {
                                         .out_back = &can_back,
                                         .out_forward = &can_forward,
                                         .out_changed = &page_changed,
+                                        .out_reachable = &reachable,
                                     })) {
             if (app->pending_nav == 1)
                 (void)optics_ui_nav_back(ui);
@@ -348,6 +350,18 @@ static void on_build(optics_ui *ui, const optics_ui_input *in, void *user) {
             if (page_changed)
                 optics_app_request_frame();
             optics_ui_nav_end(ui);
+
+            /* What a page owns lives while the history can reach the page
+             * (ADR-0198). The controls page owns a runtime icon; once no back or
+             * forward step leads there, it goes now rather than at exit, and the
+             * page registers it again if it returns. */
+            bool controls_reachable = false;
+            for (uint32_t i = 0; i < reachable.count; i++)
+                controls_reachable |= reachable.routes[i] == WG_PAGE_CONTROLS;
+            if (!controls_reachable && app->search_icon != OPTICS_UI_ICON_NONE) {
+                optics_ui_icon_unregister(ui, app->search_icon);
+                app->search_icon = OPTICS_UI_ICON_NONE;
+            }
         }
 
         optics_ui_close(ui); /* page column */

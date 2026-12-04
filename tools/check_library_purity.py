@@ -12,6 +12,11 @@
 4. Every public header declaring `OPTICS_<MOD>_API` or `OPTICS_<MOD>_INLINE`
    symbols must carry an `extern "C"` guard for C++ consumers.
 
+5. No hand-written C23 `#embed` may exist outside a build product. Shader
+   bytecode enters a binary only through a header optics-sc generated, which
+   embeds the `.spv` next to it (ADR-0197). A source file that embeds a `.spv`
+   itself has re-created the boilerplate the tool exists to delete.
+
 Comments and string/character literals are stripped before matching so a
 comment that *describes* the rule cannot fail the rule.
 
@@ -70,6 +75,11 @@ RETIRED_MOTION_RE = re.compile(
     r"|OPTICS_MOTION_"
     r"|#\s*include\s*[<\"]optics/motion(?:\.h|/)"
 )
+
+# A hand-written byte embedding. Matched on the comment- and literal-stripped
+# text, where the operand is already blanked: what remains is a real `#embed`
+# directive, while prose that merely names one is a comment and cannot match.
+HAND_EMBED_RE = re.compile(r'^\s*#\s*embed\b', re.MULTILINE)
 
 PUBLIC_SYMBOL_DECL_RE = re.compile(
     r"\bOPTICS_[A-Z]+_(?:API|INLINE)\b[^;{]*?\boptics_[a-z]+_[a-z0-9_]+\s*\("
@@ -248,6 +258,20 @@ def check_tree() -> list[str]:
                 f"libs/{forbidden_mod}: retired top-level library must not exist in the core stack"
             )
 
+    # Shader bytecode may only enter a translation unit through a header that
+    # optics-sc generated into the build tree (ADR-0197). `libs/`, `tests/` and
+    # `examples/` are the source tree: nothing there may name a `.spv`.
+    for tree in ("libs", "tests", "examples"):
+        for path in sorted((ROOT / tree).glob("**/*")):
+            if path.suffix not in (".c", ".h"):
+                continue
+            errors += check_file(
+                path,
+                HAND_EMBED_RE,
+                "hand-written #embed: compile the shader with optics-sc and include "
+                "the generated <stem>.shader.h (ADR-0197)",
+            )
+
     errors += check_installed_headers()
     errors += check_extern_c_guards()
     return errors
@@ -356,7 +380,8 @@ def main() -> int:
 
     print(
         "library purity ok: no stdout in libs, no branded materials or retired top-level "
-        "libraries, all public headers installed with extern \"C\" guards"
+        "libraries, all public headers installed with extern \"C\" guards, no hand-written "
+        "#embed outside generated shader headers"
     )
     return 0
 

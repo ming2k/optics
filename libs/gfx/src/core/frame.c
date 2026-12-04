@@ -434,7 +434,7 @@ static void foreign_images_clear(optics_gfx_surface *s, optics_gfx_per_frame *pf
             if (entry->acquire_wait_submitted)
                 optics_gfx_dmabuf_acquire_semaphore_recycle(s->device, entry->acquire_semaphore);
             else
-                vkDestroySemaphore(s->device->device, entry->acquire_semaphore, nullptr);
+                optics_gfx_vk_semaphore_object_destroyed(s->device, entry->acquire_semaphore);
         }
         if (entry->release)
             entry->release(entry->resource);
@@ -803,7 +803,7 @@ optics_gfx_result optics_gfx_surface_begin_frame(optics_gfx_surface *s,
      * binary semaphore. */
     if (s->offscreen && pf->submitted_serial > 0 && s->render_finished[slot] != VK_NULL_HANDLE &&
         !s->image_sync_exported[slot]) {
-        vkDestroySemaphore(vkd, s->render_finished[slot], nullptr);
+        optics_gfx_vk_semaphore_object_destroyed(s->device, s->render_finished[slot]);
         s->render_finished[slot] = VK_NULL_HANDLE;
         VkExportSemaphoreCreateInfo export_info = {
             .sType = VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO,
@@ -814,6 +814,8 @@ optics_gfx_result optics_gfx_surface_begin_frame(optics_gfx_surface *s,
             .pNext = &export_info,
         };
         vr = vkCreateSemaphore(vkd, &semaphore_info, nullptr, &s->render_finished[slot]);
+        if (vr == VK_SUCCESS)
+            optics_gfx_vk_semaphore_object_created(s->device, s->render_finished[slot]);
         if (vr != VK_SUCCESS) {
             OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE,
                                "offscreen export semaphore reset failed", vr);
@@ -1211,13 +1213,16 @@ void optics_gfx_frame_set_scissor(optics_gfx_frame *f,
  * will signal it on failure. */
 static bool restore_signalled_fence(optics_gfx_surface *s, optics_gfx_per_frame *pf) {
     if (pf->in_flight)
-        vkDestroyFence(s->device->device, pf->in_flight, nullptr);
+        optics_gfx_vk_fence_object_destroyed(s->device, pf->in_flight);
     pf->in_flight = VK_NULL_HANDLE;
     VkFenceCreateInfo fci = {
         .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
         .flags = VK_FENCE_CREATE_SIGNALED_BIT,
     };
-    return vkCreateFence(s->device->device, &fci, nullptr, &pf->in_flight) == VK_SUCCESS;
+    if (vkCreateFence(s->device->device, &fci, nullptr, &pf->in_flight) != VK_SUCCESS)
+        return false;
+    optics_gfx_vk_fence_object_created(s->device, pf->in_flight);
+    return true;
 }
 
 static optics_gfx_result frame_submit_failure(optics_gfx_frame *f, VkResult vr,

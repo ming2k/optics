@@ -242,6 +242,7 @@ static VkSemaphore create_sync_fd_semaphore(optics_gfx_device *d) {
                            "dma-buf acquire semaphore create failed", vr);
         return VK_NULL_HANDLE;
     }
+    optics_gfx_vk_semaphore_object_created(d, semaphore);
     return semaphore;
 }
 
@@ -263,7 +264,7 @@ void optics_gfx_dmabuf_acquire_semaphore_recycle(optics_gfx_device *d, VkSemapho
     if (!d || !d->device || !semaphore)
         return;
     if (!d->dmabuf_acquire_pool_lock_initialized) {
-        vkDestroySemaphore(d->device, semaphore, nullptr);
+        optics_gfx_vk_semaphore_object_destroyed(d, semaphore);
         return;
     }
 
@@ -291,7 +292,7 @@ void optics_gfx_dmabuf_acquire_semaphore_recycle(optics_gfx_device *d, VkSemapho
     optics_gfx_platform_mutex_unlock(&d->dmabuf_acquire_pool_lock);
 
     if (semaphore)
-        vkDestroySemaphore(d->device, semaphore, nullptr);
+        optics_gfx_vk_semaphore_object_destroyed(d, semaphore);
 }
 
 void optics_gfx_dmabuf_acquire_semaphore_pool_destroy(optics_gfx_device *d) {
@@ -309,7 +310,7 @@ void optics_gfx_dmabuf_acquire_semaphore_pool_destroy(optics_gfx_device *d) {
 
     if (d->device) {
         for (uint32_t i = 0; i < count; ++i)
-            vkDestroySemaphore(d->device, pool[i], nullptr);
+            optics_gfx_vk_semaphore_object_destroyed(d, pool[i]);
     }
     optics_gfx_internal_free(d, pool);
 }
@@ -364,7 +365,7 @@ static optics_gfx_result import_sync_fd_semaphore(optics_gfx_device *d, int acqu
         return OPTICS_GFX_ERROR_BACKEND_FAILURE;
     optics_gfx_result r = import_sync_fd_payload(d, acquire_sync_fd, semaphore);
     if (r != OPTICS_GFX_OK) {
-        vkDestroySemaphore(d->device, semaphore, nullptr);
+        optics_gfx_vk_semaphore_object_destroyed(d, semaphore);
         return r;
     }
     *out = semaphore;
@@ -385,7 +386,7 @@ optics_gfx_result optics_gfx_dmabuf_import_acquire_semaphore(optics_gfx_device *
     if (r != OPTICS_GFX_OK) {
         /* The import did not install a temporary payload, so this handle is
          * safe to destroy immediately. */
-        vkDestroySemaphore(d->device, *out, nullptr);
+        optics_gfx_vk_semaphore_object_destroyed(d, *out);
         *out = VK_NULL_HANDLE;
     }
     return r;
@@ -462,7 +463,7 @@ static optics_gfx_result dmabuf_transition_image_layout(optics_gfx_device *d, Vk
 
 fail:
     if (pool)
-        vkDestroyCommandPool(d->device, pool, nullptr);
+        optics_gfx_vk_cmd_object_destroyed(d, pool);
     optics_gfx_result r = vr == VK_TIMEOUT             ? OPTICS_GFX_ERROR_TIMEOUT
                           : vr == VK_ERROR_DEVICE_LOST ? OPTICS_GFX_ERROR_DEVICE_LOST
                                                        : OPTICS_GFX_ERROR_BACKEND_FAILURE;
@@ -585,7 +586,7 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
             (errno == EBADF) ? OPTICS_GFX_ERROR_INVALID_ARGUMENT : OPTICS_GFX_ERROR_BACKEND_FAILURE;
         OPTICS_GFX_FAIL(dr, "failed to duplicate dma-buf fd for Vulkan import");
         if (acquire_sem)
-            vkDestroySemaphore(d->device, acquire_sem, nullptr);
+            optics_gfx_vk_semaphore_object_destroyed(d, acquire_sem);
         return dr;
     }
     bool import_fd_transferred = false;
@@ -596,7 +597,7 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
     if (!pGetMemoryFdProperties) {
         close(import_fd);
         if (acquire_sem)
-            vkDestroySemaphore(d->device, acquire_sem, nullptr);
+            optics_gfx_vk_semaphore_object_destroyed(d, acquire_sem);
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
                         "VK_KHR_external_memory_fd entry point missing");
         return OPTICS_GFX_ERROR_UNSUPPORTED;
@@ -606,7 +607,7 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
     if (!im) {
         close(import_fd);
         if (acquire_sem)
-            vkDestroySemaphore(d->device, acquire_sem, nullptr);
+            optics_gfx_vk_semaphore_object_destroyed(d, acquire_sem);
         return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
     }
     atomic_init(&im->ref_count, 1u);
@@ -783,12 +784,12 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
     if (desc->has_acquire_sync_fd)
         close(desc->acquire_sync_fd);
     if (acquire_sem)
-        vkDestroySemaphore(d->device, acquire_sem, nullptr);
+        optics_gfx_vk_semaphore_object_destroyed(d, acquire_sem);
     return OPTICS_GFX_OK;
 
 fail:
     if (acquire_sem)
-        vkDestroySemaphore(d->device, acquire_sem, nullptr);
+        optics_gfx_vk_semaphore_object_destroyed(d, acquire_sem);
     if (!import_fd_transferred && import_fd >= 0)
         close(import_fd);
     if (im->bindless != OPTICS_GFX_BINDLESS_INVALID)

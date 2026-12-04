@@ -41,7 +41,7 @@ bool optics_ui_scroll_begin(optics_ui *ui, const optics_ui_scroll_opts *opts) {
     }
 
     optics_ui_scroll_state *ss =
-        (optics_ui_scroll_state *)optics_ui_node_state(n, sizeof(optics_ui_scroll_state));
+        (optics_ui_scroll_state *)optics_ui_node_state(n, sizeof(optics_ui_scroll_state), nullptr);
     if (ss) {
         optics_ui_scroll_geometry presented = {};
         bool have_bar = optics_ui__snapshot_scroll_geometry(n, &presented) && presented.thumb.h > 0;
@@ -93,8 +93,8 @@ bool optics_ui_scroll_begin(optics_ui *ui, const optics_ui_scroll_opts *opts) {
 void optics_ui_scroll_end(optics_ui *ui) {
     optics_ui_node *n = optics_ui__open_container(ui);
     if (n && n->is_scroll && ui->scroll_hot_id == n->id) {
-        optics_ui_scroll_state *ss =
-            (optics_ui_scroll_state *)optics_ui_node_state(n, sizeof(optics_ui_scroll_state));
+        optics_ui_scroll_state *ss = (optics_ui_scroll_state *)optics_ui_node_state(
+            n, sizeof(optics_ui_scroll_state), nullptr);
         if (ss) {
             ss->offset_y -= ui->input.scroll_y * OPTICS_UI_SCROLL_SPEED + ui->input.scroll_pixels_y;
             ss->offset_x -= ui->input.scroll_x * OPTICS_UI_SCROLL_SPEED + ui->input.scroll_pixels_x;
@@ -118,7 +118,7 @@ bool optics_ui_scroll_offset(const optics_ui *ui, const optics_ui_scroll_offset_
     if (!n || !n->is_scroll)
         return false;
     optics_ui_scroll_state *ss =
-        (optics_ui_scroll_state *)optics_ui_node_state(n, sizeof(optics_ui_scroll_state));
+        (optics_ui_scroll_state *)optics_ui_node_state(n, sizeof(optics_ui_scroll_state), nullptr);
     if (!ss)
         return false;
     if (opts->out_x)
@@ -136,7 +136,7 @@ void optics_ui_scroll_to(optics_ui *ui, const optics_ui_scroll_to_opts *opts) {
     if (!n || !n->is_scroll)
         return;
     optics_ui_scroll_state *ss =
-        (optics_ui_scroll_state *)optics_ui_node_state(n, sizeof(optics_ui_scroll_state));
+        (optics_ui_scroll_state *)optics_ui_node_state(n, sizeof(optics_ui_scroll_state), nullptr);
     if (ss) {
         ss->offset_x = opts->x;
         ss->offset_y = opts->y;
@@ -156,7 +156,7 @@ bool optics_ui__scroll_reveal(optics_ui *ui, const optics_ui_node *n) {
     optics_ui_scroll_geometry presented = {};
     if (!s->has_render_rect || !optics_ui__snapshot_scroll_geometry(s, &presented))
         return false;
-    optics_ui_scroll_state *ss = optics_ui_node_state(s, sizeof(optics_ui_scroll_state));
+    optics_ui_scroll_state *ss = optics_ui_node_state(s, sizeof(optics_ui_scroll_state), nullptr);
     if (!ss)
         return false;
     /* Both rects come from the same presented frame, laid out at its offset. */

@@ -88,6 +88,68 @@ The UI host's `frame` receives the already-folded snapshot; `app` converts it to
 itself applies no policy — it reifies, orders, folds, and forwards. See
 [ADR-0107](../adr/0107-iris-pre-lens-event-seam.md).
 
+### A View's State Has Three Owners
+
+When a view is replaced, what it held falls into three tiers, and each tier
+has exactly one owner. See
+[ADR-0198](../adr/0198-retained-state-destructors-and-reachable-routes.md).
+
+| Tier | Examples | Owner | Dies when |
+| --- | --- | --- | --- |
+| Widget state | hover, scroll offset, text-edit buffer, focus | `ui`, per node | the node is unbuilt past the leave grace (8 frames), or the context is released |
+| Screen model | view model, loaded data, in-flight work, per-page images | the host, per route | its route leaves the navigation history |
+| Shared caches | glyph atlas, icon masks, decoded images | budgeted caches | the cache evicts it |
+
+**Widget state** needs no host code. A custom widget whose
+`optics_ui_node_state` owns a buffer, a gfx object or a handle passes a
+release function. `ui` calls it exactly once, before freeing the bytes, on
+both death paths: reap and context release.
+
+**Business logic never lives in `ui`.** A navigation scope gives the host two
+signals, and they answer different questions:
+
+- `out_changed` says a route left the *screen*. Cancel its in-flight work and
+  start a transition, but keep its data: `back()` is one keypress away.
+- `out_reachable` lists every route the history can still reach (the current
+  route and each back/forward entry). A model whose route is not listed can
+  never be shown again without being rebuilt, so dispose it.
+
+The second is a level, not an event: the whole set arrives every frame. The
+host reconciles against it rather than reacting to a "route released" edge, so
+no command sequence can slip a model past it. That includes a page that
+redirects away during the very frame it was first built.
+
+```c
+const uint32_t shown = app->route; /* the route on screen last frame */
+bool changed = false;
+optics_ui_nav_reachable reachable = {};
+if (optics_ui_nav_begin(ui, &(optics_ui_nav_opts){
+                                .route_count = PAGE_COUNT,
+                                .route = &app->route,
+                                .out_changed = &changed,
+                                .out_reachable = &reachable,
+                            })) {
+    build_page(ui, app->route, page_model_get_or_create(app, app->route)); /* lazy */
+    optics_ui_nav_end(ui);
+
+    if (changed && shown != app->route)
+        page_model_cancel_work(app, shown); /* off screen, maybe still in history */
+
+    /* Reconcile only when the scope opened: the report is written by nav_end. */
+    for (uint32_t r = 0; r < PAGE_COUNT; r++) {
+        bool keep = false;
+        for (uint32_t i = 0; i < reachable.count; i++)
+            keep |= reachable.routes[i] == r;
+        if (!keep)
+            page_model_dispose(app, r); /* no-op when route r holds nothing */
+    }
+}
+```
+
+`ui` deliberately does not report the death of a whole navigation scope. A host
+that stops building a scope knows it did, and disposes that scope's models
+itself.
+
 ## Worked Example: Custom Pipeline Content with a 2D HUD
 
 ```c

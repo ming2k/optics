@@ -132,10 +132,7 @@ impl TreeView {
 
     pub fn show(&self, frame: &mut Frame, items: &mut [TreeItem]) -> TreeAction {
         let id_c = CString::new(self.id.as_str()).unwrap_or_default();
-        let label_c = self
-            .label
-            .as_deref()
-            .and_then(|l| CString::new(l).ok());
+        let label_c = self.label.as_deref().and_then(|l| CString::new(l).ok());
         let label_cstrings: Vec<CString> = items
             .iter()
             .map(|it| CString::new(it.label.as_str()).unwrap_or_default())
@@ -166,7 +163,10 @@ impl TreeView {
 
         let raw_opts = optics_ui_sys::optics_ui_tree_opts {
             id: id_c.as_ptr(),
-            label: label_c.as_ref().map(|cs| cs.as_ptr()).unwrap_or(std::ptr::null()),
+            label: label_c
+                .as_ref()
+                .map(|cs| cs.as_ptr())
+                .unwrap_or(std::ptr::null()),
             items: raw_items.as_mut_ptr(),
             item_count: raw_items.len() as u32,
             height: self.height,

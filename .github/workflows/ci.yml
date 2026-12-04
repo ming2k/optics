@@ -206,6 +206,24 @@ jobs:
             "$STAGE/motion_standalone.c" -lm -o "$STAGE/motion_standalone"
           "$STAGE/motion_standalone"
 
+      # The shader seam is a *published* one (ADR-0197): a project that has never
+      # seen this tree must be able to write a shader, compile it with the
+      # installed `optics-sc`, and hand the artifact to liboptics_gfx. The script
+      # writes its own shader and its own C file, and discovers everything
+      # through `pkg-config optics-gfx-shaders`.
+      - name: "Verify installed shader toolchain (out-of-tree consumer)"
+        if: matrix.config == 'release'
+        run: |
+          set -euo pipefail
+          STAGE="$(mktemp -d)"
+          trap 'rm -rf "$STAGE"' EXIT
+          meson install -C build --destdir="$STAGE/root" >/dev/null
+          PCDIR="$(dirname "$(find "$STAGE/root" -name optics-gfx-shaders.pc | head -n 1)")"
+          export PKG_CONFIG_SYSROOT_DIR="$STAGE/root"
+          export PKG_CONFIG_PATH="$PCDIR"
+          bash tests/gfx/integration/test_external_consumer.sh \
+            --prefix "$STAGE/root/usr/local"
+
   feature-matrix:
     name: feature matrix (${{ matrix.name }})
     runs-on: ubuntu-24.04

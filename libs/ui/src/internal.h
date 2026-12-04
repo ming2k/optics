@@ -332,9 +332,11 @@ struct optics_ui_node {
     uint64_t self_revision, presented_self_revision;
     float cached_scale;
 
-    /* persistent per-node user state (optics_ui_node_state) */
+    /* persistent per-node user state (optics_ui_node_state); `state_bytes`
+     * and `state_release` are its fixed type, bound at first allocation */
     void *state;
     size_t state_bytes;
+    optics_ui_node_release_fn state_release;
 
     /* skin scratch (ADR-0061 item 9): four retained floats for caller-owned
      * skins (a spring's position/velocity), exposed via optics_ui_skin_scratch.
@@ -1152,6 +1154,9 @@ void optics_ui__mark_dirty(optics_ui *ui);
 bool optics_ui__mark_subtree_changed(optics_ui *ui, optics_ui_node *n);
 /* Release the immutable child-list cache owned by this node. */
 void optics_ui__node_release_cache(optics_ui *ui, optics_ui_node *n);
+/* Run the state destructor, then free state and node (ADR-0198). The only
+ * path by which a node leaves memory: reap and store teardown both use it. */
+void optics_ui__node_free(optics_ui *ui, optics_ui_node *n);
 
 /* text — ui's thin seam (seam.c) over the shared glyph engine.
  * These take ui (routing to ui->text) and apply ui label

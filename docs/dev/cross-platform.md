@@ -20,18 +20,21 @@ backend still link via `OPTICS_WINDOW_BUILD_NO_BACKEND`.
   descriptor indexing (these are hard requirements, checked at device
   creation).
 - **Windows**: clang-cl ≥ 19, MinGW GCC ≥ 15, or any compiler with C23
-  `#embed` — otherwise meson falls back to generated shader headers
-  automatically (`-Dshader_embed=auto`). MSVC `cl` is *not* supported (no
-  `#embed`, no C23 atomics). The Vulkan SDK provides headers, the loader,
-  and `slangc`.
+  `#embed`. There is no fallback: `#embed` is the only way shader bytecode
+  enters a binary (ADR-0173), and `meson.build` rejects a toolchain without it
+  with a message. MSVC `cl` is *not* supported (no `#embed`, no C23 atomics).
+  The Vulkan SDK provides headers, the loader, `slangc` and `spirv-val`.
 - **macOS**: MoltenVK ≥ 1.3 (older releases only advertise Vulkan 1.2 and
   are rejected at device selection). gfx auto-enables
   `VK_KHR_portability_enumeration` and `VK_KHR_portability_subset` when the
-  driver advertises them. Homebrew LLVM or Xcode 16+ clang; without
-  `#embed` support the generated-header fallback is used. Cocoa backend
+  driver advertises them. Homebrew LLVM or Xcode 16+ clang. Cocoa backend
   requires Objective-C (`add_languages('objc')` is handled inside
   `libs/window/meson.build`).
 - **Linux**: unchanged (gcc ≥ 15 or clang ≥ 19, wayland-client, xkbcommon).
+- **Building from source, all platforms**: a shader toolchain for the *build*
+  machine — `slangc` and `spirv-val`. `optics-sc` (installed to `${bindir}`)
+  invokes both and is the only place their flags live (ADR-0197). Building
+  *against* an installed tree needs neither: the libraries carry baked SPIR-V.
 
 The dma-buf subsystem (`gfx/dmabuf.h`, zero-copy import/export) is
 Linux-only. On Windows/macOS the same entry points exist but return

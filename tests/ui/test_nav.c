@@ -77,7 +77,104 @@ static nav_frame_result nav_frame(optics_ui *ui, uint32_t *route, const char *ve
     return out;
 }
 
+/* ---- reachable-route report (ADR-0198) --------------------------------- */
+
+/* One frame running up to two verbs, returning what nav_end reported. The
+ * report is primed with garbage so a frame that forgot to write it fails. */
+static optics_ui_nav_reachable reach_frame(optics_ui *ui, uint32_t *route, uint32_t route_count,
+                                           const char *verb_a, uint32_t a, const char *verb_b,
+                                           uint32_t b) {
+    optics_ui_nav_reachable reach = {.count = 0xdead};
+    optics_ui_begin(ui, &IN0);
+    OT_REQUIRE(optics_ui_nav_begin(ui, &(optics_ui_nav_opts){
+                                           .id = "reach",
+                                           .route_count = route_count,
+                                           .route = route,
+                                           .out_reachable = &reach,
+                                       }));
+    const char *verbs[2] = {verb_a, verb_b};
+    const uint32_t targets[2] = {a, b};
+    for (int i = 0; i < 2; i++) {
+        if (!verbs[i])
+            continue;
+        if (strcmp(verbs[i], "push") == 0)
+            OT_EXPECT(optics_ui_nav_push(ui, targets[i]));
+        else if (strcmp(verbs[i], "replace") == 0)
+            OT_EXPECT(optics_ui_nav_replace(ui, targets[i]));
+        else if (strcmp(verbs[i], "back") == 0)
+            OT_EXPECT(optics_ui_nav_back(ui));
+    }
+    optics_ui_nav_end(ui);
+    optics_ui_test_end(ui);
+    return reach;
+}
+
+static bool reach_is(optics_ui_nav_reachable r, uint32_t n, const uint32_t *routes) {
+    if (r.count != n)
+        return false;
+    for (uint32_t i = 0; i < n; i++)
+        if (r.routes[i] != routes[i])
+            return false;
+    return true;
+}
+
+static void test_reachable_routes(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(nullptr, &ui) == OPTICS_GFX_OK);
+    uint32_t route = 0;
+
+    /* A fresh history reaches its one route. */
+    OT_EXPECT(reach_is(reach_frame(ui, &route, 4, nullptr, 0, nullptr, 0), 1, (uint32_t[]){0}));
+
+    /* Pushes add routes; back() removes none: forward is still reachable. */
+    OT_EXPECT(reach_is(reach_frame(ui, &route, 4, "push", 1, nullptr, 0), 2, (uint32_t[]){0, 1}));
+    OT_EXPECT(
+        reach_is(reach_frame(ui, &route, 4, "push", 2, nullptr, 0), 3, (uint32_t[]){0, 1, 2}));
+    OT_EXPECT(
+        reach_is(reach_frame(ui, &route, 4, "back", 0, nullptr, 0), 3, (uint32_t[]){0, 1, 2}));
+
+    /* A push after back() truncates the forward tail: 2 becomes unreachable. */
+    OT_EXPECT(
+        reach_is(reach_frame(ui, &route, 4, "push", 3, nullptr, 0), 3, (uint32_t[]){0, 1, 3}));
+
+    /* replace() overwrites the current entry; a duplicate is listed once, at
+     * its oldest position. [0,1,3] -> [0,1,0]. */
+    OT_EXPECT(
+        reach_is(reach_frame(ui, &route, 4, "replace", 0, nullptr, 0), 2, (uint32_t[]){0, 1}));
+
+    /* A host write between frames is a replace. [0,1,0] -> [0,1,2]. */
+    route = 2;
+    OT_EXPECT(
+        reach_is(reach_frame(ui, &route, 4, nullptr, 0, nullptr, 0), 3, (uint32_t[]){0, 1, 2}));
+
+    /* The redirect an edge report would miss: the frame pushes 3 (the host
+     * builds page 3 and may create its model), then page 3 redirects with
+     * replace(1). Page 3 is not reachable, so its model is disposed. */
+    OT_EXPECT(
+        reach_is(reach_frame(ui, &route, 4, "push", 3, "replace", 1), 3, (uint32_t[]){0, 1, 2}));
+    OT_EXPECT(route == 1);
+
+    /* A changed route table restarts the history from the current route. */
+    OT_EXPECT(reach_is(reach_frame(ui, &route, 5, nullptr, 0, nullptr, 0), 1, (uint32_t[]){1}));
+
+    /* The depth cap drops the oldest entry. Restart under a 32-route table
+     * at [1], push 2..16 to fill all 16 entries, then one more push drops 1. */
+    OT_EXPECT(reach_is(reach_frame(ui, &route, 32, nullptr, 0, nullptr, 0), 1, (uint32_t[]){1}));
+    for (uint32_t r = 2; r <= OPTICS_UI_NAV_MAX_DEPTH; r++)
+        (void)reach_frame(ui, &route, 32, "push", r, nullptr, 0);
+    optics_ui_nav_reachable full = reach_frame(ui, &route, 32, nullptr, 0, nullptr, 0);
+    OT_EXPECT(full.count == OPTICS_UI_NAV_MAX_DEPTH);
+    OT_EXPECT(full.routes[0] == 1 && full.routes[OPTICS_UI_NAV_MAX_DEPTH - 1] == 16);
+    optics_ui_nav_reachable capped = reach_frame(ui, &route, 32, "push", 30, nullptr, 0);
+    OT_EXPECT(capped.count == OPTICS_UI_NAV_MAX_DEPTH);
+    OT_EXPECT(capped.routes[0] == 2 && capped.routes[OPTICS_UI_NAV_MAX_DEPTH - 1] == 30);
+
+    optics_ui_release(ui);
+}
+
 int main(void) {
+    test_reachable_routes();
+
     optics_ui *ui = nullptr;
     OT_EXPECT(optics_ui_create(nullptr, &ui) == OPTICS_GFX_OK);
     OT_EXPECT(ui != nullptr);

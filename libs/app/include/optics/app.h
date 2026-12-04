@@ -57,7 +57,10 @@ typedef void (*optics_app_build_fn)(optics_ui *ui, const optics_ui_input *in, vo
 /* Application-resource lifecycle. `start` runs once the device and the ui
  * context exist and before the first frame; returning false aborts the run.
  * `stop` runs after the frame loop while both are still alive, and only when
- * `start` was absent or returned true. */
+ * `start` was absent or returned true. The ui context is released after
+ * `stop`, and that is when per-node state destructors (ADR-0198) run for
+ * nodes still alive: anything a destructor reaches must outlive `stop`, so
+ * keep it in `user` storage that outlives optics_app_run. */
 typedef bool (*optics_app_start_fn)(optics_ui *ui, optics_gfx_device *device, void *user);
 typedef void (*optics_app_stop_fn)(optics_ui *ui, optics_gfx_device *device, void *user);
 

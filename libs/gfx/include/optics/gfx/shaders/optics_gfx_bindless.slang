@@ -42,25 +42,39 @@
 #ifndef OPTICS_GFX_BINDLESS_SLANG
 #define OPTICS_GFX_BINDLESS_SLANG
 
-/* Binding numbers inside set 0. ABI: append only, never renumber. */
-static const uint32_t OPTICS_GFX_BINDLESS_SLOT_SHIFT = 28u;
-static const uint32_t OPTICS_GFX_BINDLESS_SLOT_MASK = 0x0fffffffu;
+#include "optics_gfx_abi.h"
 
-static const uint32_t OPTICS_GFX_BINDLESS_BINDING_SAMPLED_IMAGE = 0u;
-static const uint32_t OPTICS_GFX_BINDLESS_BINDING_STORAGE_IMAGE = 1u;
-static const uint32_t OPTICS_GFX_BINDLESS_BINDING_SAMPLER = 2u;
-static const uint32_t OPTICS_GFX_BINDLESS_BINDING_STORAGE_BUFFER = 3u;
+/* Binding numbers inside set 0. ABI: append only, never renumber.
+ *
+ * The numbers live once, in optics_gfx_abi.h, which the host headers include
+ * and tie to their enums with static_assert (ADR-0197). These are this
+ * translation unit's names for them, kept because shaders read better with a
+ * `OPTICS_GFX_BINDLESS_` prefix and because a mask is a value here, not a
+ * preprocessor token. */
+static const uint32_t OPTICS_GFX_BINDLESS_SLOT_SHIFT = OPTICS_GFX_SHADER_SLOT_SHIFT;
+static const uint32_t OPTICS_GFX_BINDLESS_SLOT_MASK = OPTICS_GFX_SHADER_SLOT_MASK;
 
-[[vk::binding(0, 0)]] Texture2D<float4> optics_gfx_bindless_sampled[];
+static const uint32_t OPTICS_GFX_BINDLESS_BINDING_SAMPLED_IMAGE =
+    OPTICS_GFX_SHADER_BINDING_SAMPLED_IMAGE;
+static const uint32_t OPTICS_GFX_BINDLESS_BINDING_STORAGE_IMAGE =
+    OPTICS_GFX_SHADER_BINDING_STORAGE_IMAGE;
+static const uint32_t OPTICS_GFX_BINDLESS_BINDING_SAMPLER = OPTICS_GFX_SHADER_BINDING_SAMPLER;
+static const uint32_t OPTICS_GFX_BINDLESS_BINDING_STORAGE_BUFFER =
+    OPTICS_GFX_SHADER_BINDING_STORAGE_BUFFER;
+
+[[vk::binding(OPTICS_GFX_SHADER_BINDING_SAMPLED_IMAGE, 0)]] Texture2D<float4>
+    optics_gfx_bindless_sampled[];
 #ifdef OPTICS_GFX_BINDLESS_STORAGE_RGBA16F
-[[vk::binding(1, 0)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4>
-    optics_gfx_bindless_storage[];
+[[vk::binding(OPTICS_GFX_SHADER_BINDING_STORAGE_IMAGE, 0)]] [[vk::image_format("rgba16f")]]
+RWTexture2D<float4> optics_gfx_bindless_storage[];
 #else
-[[vk::binding(1, 0)]] [[vk::image_format("rgba8")]] RWTexture2D<float4>
-    optics_gfx_bindless_storage[];
+[[vk::binding(OPTICS_GFX_SHADER_BINDING_STORAGE_IMAGE, 0)]] [[vk::image_format("rgba8")]]
+RWTexture2D<float4> optics_gfx_bindless_storage[];
 #endif
-[[vk::binding(2, 0)]] SamplerState optics_gfx_bindless_samplers[];
-[[vk::binding(3, 0)]] RWByteAddressBuffer optics_gfx_bindless_storage_buffers[];
+[[vk::binding(OPTICS_GFX_SHADER_BINDING_SAMPLER, 0)]] SamplerState
+    optics_gfx_bindless_samplers[];
+[[vk::binding(OPTICS_GFX_SHADER_BINDING_STORAGE_BUFFER, 0)]] RWByteAddressBuffer
+    optics_gfx_bindless_storage_buffers[];
 
 /* Array index of a packed handle, in the binding that handle names. */
 uint32_t optics_gfx_bindless_slot(uint32_t handle)

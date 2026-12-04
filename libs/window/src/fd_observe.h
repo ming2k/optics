@@ -29,8 +29,10 @@
 #endif
 
 /* Owner string shared by every window-side row, so a report answers "who
- * should have closed this" without a code search. */
-#define OPTICS_WINDOW_OBSERVE_OWNER "window/wayland"
+ * should have released this" without a code search. Not "window/wayland": the
+ * same rows are recorded by the Win32 and Cocoa backends, and a report that
+ * blamed the wrong backend would be worse than none. */
+#define OPTICS_WINDOW_OBSERVE_OWNER "window"
 
 /* --- raw descriptors ------------------------------------------------- */
 
@@ -61,18 +63,18 @@ static inline void optics_window_fd_release_record(const char *kind) {
                                0);
 }
 
-/* --- Wayland protocol objects ---------------------------------------- */
+/* --- process-scope protocol / GPU handles ---------------------------- */
 
-/* Wayland objects are not fds, but they are process-scoped, unbounded, and
- * leak in exactly the same way. Counting them by kind ("wl_surface",
- * "wl_buffer", "xdg_toplevel", …) is what turns "the compositor eventually
- * ran out of buffer slots" into a named row. */
-static inline void optics_window_wl_acquire(const char *kind) {
+/* Wayland objects and the VkSurfaceKHR are not fds, but they are
+ * process-scoped, unbounded, and leak in exactly the same way. Counting them by
+ * kind ("wl_surface", "wl_buffer", "xdg_toplevel", "vk_surface", …) is what
+ * turns "the compositor eventually ran out of buffer slots" into a named row. */
+static inline void optics_window_process_acquire(const char *kind) {
     OPTICS_GFX_OBSERVE_ACQUIRE(nullptr, OPTICS_GFX_SCOPE_PROCESS, OPTICS_GFX_LIFETIME_PROCESS, kind,
                                OPTICS_WINDOW_OBSERVE_OWNER, 0, OPTICS_GFX_SITE_NONE);
 }
 
-static inline void optics_window_wl_release(const char *kind) {
+static inline void optics_window_process_release(const char *kind) {
     OPTICS_GFX_OBSERVE_RELEASE(nullptr, OPTICS_GFX_SCOPE_PROCESS, kind, OPTICS_WINDOW_OBSERVE_OWNER,
                                0);
 }

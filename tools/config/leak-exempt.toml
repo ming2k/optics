@@ -1,0 +1,54 @@
+# Leak exemptions: kinds whose release cannot be asserted by a ledger drain.
+#
+# ADR-0130 §(b). Every row states *why* the kind cannot carry a lane and *what
+# replaces the assertion*, and `tools/check_leaks.py` verifies that the
+# `replaces` reference resolves. An exemption without a reason is a hard failure,
+# and so is one that names nothing.
+#
+# This file is meant to stay short. A kind belongs here only when it structurally
+# cannot own a drained resource — not when writing its lane is inconvenient.
+
+# The device is the ledger's owner. "Did it leak?" would be asking the ledger to
+# account for itself; the answerable question is "was every device reference
+# released?", which is the refcount assertion in test_observe and every teardown
+# path that runs the drain report.
+[kind.optics_gfx_device_create]
+reason = "the ledger's owner; a leaked device is a retained reference held by the caller, and the drain report cannot run after the ledger is gone"
+replaces = "tests/gfx/integration/test_observe.c"
+
+# Free functions, not constructors: the names match `_create` by accident of the
+# verbs `optics_ui_create` / `optics_text_create` follow. Both are context roots
+# whose whole ledger is CONTEXT-scope; releasing the context is what drains it.
+[kind.optics_ui_create]
+reason = "context root: the context owns its CONTEXT-scope ledger, so releasing it is the drain assertion rather than an object row"
+replaces = "tests/ui/test_a11y_activate.c"
+
+[kind.optics_text_create]
+reason = "context root: same shape as optics_ui, and its atlas rows are CONTEXT-scope and asserted where the atlas is exercised"
+replaces = "tests/text/unit/test_text_lifecycle.c"
+
+# Arena-borrowed: a path allocates out of the caller's arena and has nothing to
+# release. `optics_gfx_path_create` hands ownership to the arena, so a "leak" is
+# an arena the caller forgot to reset — asserted in the arena tests.
+[kind.optics_gfx_path_create]
+reason = "borrows from the caller's arena; there is no device or host resource to release, and the arena reset is the assertion"
+replaces = "tests/gfx/unit/test_arena.c"
+no_release_twin = "a path is arena-allocated by design, so it has no release function; the arena reset releases it"
+
+# Host-only refcounted wrapper, not a GPU object: a module allocates its
+# bookkeeping with libc so LSan sees it, and its release semantics (pipeline
+# retention keeps it alive, refcount drops it) are asserted directly.
+[kind.optics_gfx_shader_module_create]
+reason = "host-only refcounted wrapper with no GPU object; LSan covers the allocation and the retention rules are asserted directly"
+replaces = "tests/gfx/integration/test_compute.c"
+
+# Both of the following allocate through the same host funnel as everything else
+# but their release is exercised inside shared test helpers rather than one named
+# lane function, so a lane row would have to name `main`.
+[kind.optics_gfx_encoder_create]
+reason = "device-free list builder with no device-scope row; release is exercised in many tests but no single named function owns the pair"
+replaces = "tests/gfx/integration/test_canvas_render.c"
+
+[kind.optics_ui_snapshot_create]
+reason = "device-free handshake object created and released inside the shared ui test helpers, not by a named lane"
+replaces = "tests/support/ui_test.h"

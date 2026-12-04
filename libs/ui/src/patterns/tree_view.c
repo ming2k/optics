@@ -177,7 +177,7 @@ optics_ui_tree_action optics_ui_tree_view(optics_ui *ui, const optics_ui_tree_op
 
     optics_ui_node *state_node = optics_ui__store_touch(ui, optics_ui_current_id(ui, "tree_state"));
     tree_view_state *state =
-        state_node ? optics_ui_node_state(state_node, sizeof(tree_view_state)) : nullptr;
+        state_node ? optics_ui_node_state(state_node, sizeof(tree_view_state), nullptr) : nullptr;
 
     /* The caller's selection seeds the cursor when it *changes*; between changes
      * the cursor is ours, so arrow-key navigation is not undone by a selection

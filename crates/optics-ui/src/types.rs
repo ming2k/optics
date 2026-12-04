@@ -1188,4 +1188,10 @@ pub struct TextEditOpts<'a> {
     /// Single-line, unfocused: a value wider than the field shows its end
     /// (e.g. a path's leaf) instead of its start.
     pub rest_at_end: bool,
+    /// Leading adornment: a glyph inside the field's own chrome. The field
+    /// reserves its box plus `gap` out of the text viewport, so caret,
+    /// selection, scroll and IME geometry start after it (ADR-0196).
+    pub leading_icon: Option<sys::optics_ui_icon_id>,
+    /// Adornment box size; `<= 0.0` uses the resolved icon-size token.
+    pub leading_icon_size: f32,
 }

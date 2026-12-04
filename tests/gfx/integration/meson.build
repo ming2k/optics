@@ -154,11 +154,16 @@ test('upload_batch', test_upload_batch, suite : 'integration')
 
 # SDF derivative parity (ADR-0148 / INV-SDF-02): dispatch the real
 # optics_gfx_sdf.slang and compare distance + normal against <optics/gfx/sdf.h>.
-sdf_parity_spv = custom_target('test_sdf_parity.comp.spv',
-  input   : 'shaders/sdf_parity.comp.slang',
-  depend_files : gfx_sdf_slang,
-  output  : 'sdf_parity.comp.spv',
-  command : [slangc, gfx_sdf_inc, '-target', 'spirv', '-profile', 'spirv_1_6', '-entry', 'main', '-stage', 'compute', '@INPUT@', '-o', '@OUTPUT@'],
+sdf_parity_spv = custom_target('test_sdf_parity_shader',
+  input        : 'shaders/sdf_parity.comp.slang',
+  depend_files : [gfx_sdf_slang, gfx_contract],
+  output       : ['sdf_parity.comp.spv', 'sdf_parity.comp.shader.h'],
+  command      : [optics_sc, 'build',
+                  '--slangc', slangc, '--spirv-val', spirv_val,
+                  '--source', '@INPUT@', '--stage', 'compute', '--entry', 'main',
+                  '--contract', gfx_contract,
+                  '--out-spv', '@OUTPUT0@', '--out-c', '@OUTPUT1@',
+                  '--include', meson.project_source_root() / 'libs/gfx/include/optics/gfx/shaders'],
 )
 test_sdf_parity = executable('test_sdf_parity',
   'test_sdf_parity.c',
@@ -174,12 +179,16 @@ test('sdf_parity', test_sdf_parity, suite : 'integration')
 gfx_bindless_slang = files(
   meson.project_source_root() / 'libs/gfx/include/optics/gfx/shaders/optics_gfx_bindless.slang',
 )
-bindless_contract_spv = custom_target('test_bindless_contract.comp.spv',
+bindless_contract_spv = custom_target('test_bindless_contract_shader',
   input        : 'shaders/bindless_contract.comp.slang',
-  depend_files : gfx_bindless_slang,
-  output       : 'bindless_contract.comp.spv',
-  command      : [slangc, gfx_sdf_inc, '-target', 'spirv', '-profile', 'spirv_1_6',
-                  '-entry', 'main', '-stage', 'compute', '@INPUT@', '-o', '@OUTPUT@'],
+  depend_files : [gfx_bindless_slang, gfx_contract],
+  output       : ['bindless_contract.comp.spv', 'bindless_contract.comp.shader.h'],
+  command      : [optics_sc, 'build',
+                  '--slangc', slangc, '--spirv-val', spirv_val,
+                  '--source', '@INPUT@', '--stage', 'compute', '--entry', 'main',
+                  '--contract', gfx_contract,
+                  '--out-spv', '@OUTPUT0@', '--out-c', '@OUTPUT1@',
+                  '--include', meson.project_source_root() / 'libs/gfx/include/optics/gfx/shaders'],
 )
 test_bindless_contract = executable('test_bindless_contract',
   'test_bindless_contract.c',
@@ -187,6 +196,30 @@ test_bindless_contract = executable('test_bindless_contract',
   dependencies : [optics_gfx_test_support_dep],
 )
 test('bindless_contract', test_bindless_contract, suite : 'integration')
+
+# Developer-loop shader reload (ADR-0197). Only in a tree configured with
+# -Ddev_shader_reload=true: in an ordinary build the symbol does not exist, and a
+# test that compiled against it would be asserting a capability the shipped
+# library deliberately does not have.
+if get_option('dev_shader_reload')
+  test_dev_shader_reload = executable('test_dev_shader_reload',
+    'test_dev_shader_reload.c',
+    c_args          : ['-DOPTICS_GFX_DEV_RELOAD=1'],
+    include_directories : include_directories('../../../libs/gfx'),
+    dependencies : [optics_gfx_test_support_dep],
+  )
+  test('dev_shader_reload', test_dev_shader_reload, suite : 'integration')
+endif
+
+# Pipeline replacement under frames in flight (ADR-0197): the mechanism a
+# developer-loop hot reload is built on, and the one that would otherwise be
+# assumed rather than tested. The ledger assertion is what separates "retired"
+# from "leaked instead".
+test_pipeline_swap = executable('test_pipeline_swap',
+  'test_pipeline_swap.c',
+  dependencies : [optics_gfx_test_support_dep],
+)
+test('pipeline_swap', test_pipeline_swap, suite : 'integration')
 
 # `optics_gfx_blur_filter_current` had no caller in the tree: the slot-borrow
 # path, its three error branches, and "the query registers no second pass"

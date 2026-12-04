@@ -147,6 +147,20 @@ typedef struct optics_text_stats {
     uint64_t atlas_clears;
     uint32_t atlas_pages;
     uint64_t atlas_uploads; /* GPU region uploads issued via optics_gfx_image_update_region */
+
+    /* Paragraph and string layout caches. A steady-state UI frame must show
+     * `*_misses` unchanged across it: a miss means the frame re-shaped and
+     * re-allocated a string it laid out on the previous frame, which breaks
+     * the zero-allocation frame contract (ADR-0109, tests/ui/test_zero_alloc.c)
+     * and is the most expensive text path there is. Capture the counters
+     * before and after a repeated frame and compare. */
+    uint32_t paragraph_cap;  /* table capacity (power of two), 0 = never used */
+    uint32_t paragraph_live; /* cached layouts                              */
+    uint64_t paragraph_hits;
+    uint64_t paragraph_misses;
+    uint64_t paragraph_evictions;
+    uint32_t layout_cap;  /* string layout cache capacity */
+    uint32_t layout_live; /* entries holding a shaped run */
 } optics_text_stats;
 
 OPTICS_TEXT_API void optics_text_get_stats(const optics_text_ctx *t, optics_text_stats *out);

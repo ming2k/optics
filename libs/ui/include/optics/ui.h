@@ -432,8 +432,10 @@ typedef struct optics_ui_theme {
     optics_gfx_color color_accent;
     optics_gfx_color color_border;
     optics_gfx_color color_hover;
-    optics_gfx_color color_active; /* pressed and selected surface fill */
-    optics_gfx_color color_disabled;
+    optics_gfx_color color_active;   /* pressed and selected surface fill */
+    optics_gfx_color color_disabled; /* also the quiet ink for placeholder text
+                                      * and field adornments: the lowest-emphasis
+                                      * colour that still reads */
     optics_gfx_color color_error;
 
     /* Semantic surface tokens (ADR-0105). A borderless theme (border_width
@@ -487,24 +489,43 @@ typedef struct optics_ui_theme {
     optics_gfx_color color_scrollbar_thumb_active;
 
     /* Slider styling. Non-positive geometry tokens fall back to 6 logical px
-     * for the track and 14 logical px for the knob. Zero-valued colour tokens
-     * inherit color_border / color_accent / color_fg during theme
-     * normalisation. Keeping the knob separate from the fill lets value
-     * controls use a high-contrast handle without losing the application's
-     * accent on the filled range. */
+     * for the track and 14 logical px for the knob. Colour tokens are literal
+     * (ADR-0196) and every preset sets them; keeping the knob separate from
+     * the fill lets value controls use a high-contrast handle without losing
+     * the application's accent on the filled range. */
     float slider_track_thickness;
     float slider_knob_size;
     optics_gfx_color color_slider_track;
     optics_gfx_color color_slider_fill;
     optics_gfx_color color_slider_knob;
 
-    /* Status tones for notifications; 0 = color_accent. */
+    /* Status tones for notifications. Literal, like every other colour. */
     optics_gfx_color color_success;
     optics_gfx_color color_warning;
     /* The one elevation every floating surface (menu, combobox popup, toast,
      * command palette) casts. Disabled when blur <= 0 or alpha == 0. */
     optics_ui_shadow shadow_overlay;
 } optics_ui_theme;
+
+/*  A theme is a RESOLVED PALETTE, not a sparse patch: every byte the caller
+ *  provides is taken literally, including a colour whose alpha is 0. There is
+ *  no "unset colour" to infer — `color_surface_sunken = transparent` means a
+ *  transparent well, and a field asked for one paints nothing.
+ *
+ *  Two consequences follow, and both are the point:
+ *
+ *  1. Start from a preset. `optics_ui_theme_default()` / `_dark()` /
+ *     `_classic()` fill every token; copy one and change what you mean.
+ *     Merging an incomplete theme is not a feature, so nothing guesses.
+ *  2. Tokens the caller's struct is too old to have (a release that grew
+ *     `optics_ui_theme` after the app was built) keep the library default
+ *     instead of becoming zeroes: the size guard covers the struct's tail, so
+ *     forward compatibility lives in the ABI, where it belongs, and not in a
+ *     colour heuristic that cannot tell 0 from "transparent".
+ *
+ *  Geometry tokens keep their documented "0 = engine default" meaning: a
+ *  zero width and a transparent colour are different statements, and only the
+ *  former is what 0 means for a size. */
 
 OPTICS_UI_API optics_ui_theme optics_ui_theme_default(void);
 OPTICS_UI_API optics_ui_theme optics_ui_theme_dark(void);
@@ -764,14 +785,17 @@ typedef struct optics_ui_widget_content {
     /* TEXTEDIT: text-edit payload. All geometry is node-local and already
      * offset by the field's viewport scroll (ADR-0185), so text, selection,
      * preedit marks and caret may lie outside the box. `edit_inset` is the
-     * symmetric (horizontal, vertical) inset of the scroll viewport from the
-     * solved box; a skin clips that content to it (the CLIP_PUSH convention
-     * `rel = {edit_inset.x, edit_inset.y, 0, 0}`). */
+     * viewport: the solved box inset by these four edges, which is exactly the
+     * region the widget's own caret-following and hit-testing assume. A skin
+     * clips to it — `CLIP_PUSH rel = {left, top, box.w - left - right,
+     * box.h - top - bottom}` — so the visible viewport and the geometry can
+     * never disagree. It is not symmetric: a leading adornment (see `icon`)
+     * makes `left` larger than `right`. */
     bool multiline;
     const char *edit_text;
     float edit_text_x;
     float edit_text_y;
-    optics_gfx_point edit_inset;
+    optics_ui_insets edit_inset;
     bool show_placeholder;
     const optics_gfx_rect *sel_rects;
     int sel_rect_count;
@@ -784,6 +808,14 @@ typedef struct optics_ui_widget_content {
     /* LABEL / SELECTABLE: single-line overflow policy the caller asked for
      * (ADR-0180). A skin forwards it on optics_ui_skin_text_opts.overflow. */
     optics_ui_text_overflow overflow;
+
+    /* TEXTEDIT: node-local origin of the leading adornment, whose glyph id
+     * and size are `icon` / `glyph_size` (OPTICS_UI_ICON_NONE = none). The
+     * widget owns this point because only it knows the concentric inset the
+     * corner arc demands; a skin that re-derived it would drift from the text
+     * it is supposed to sit beside. Appended after `overflow` so a skin built
+     * against an older header still reads a valid prefix. */
+    optics_gfx_point icon_origin;
 } optics_ui_widget_content;
 
 /* Everything a skin needs to draw one widget for one frame.
@@ -846,9 +878,9 @@ OPTICS_UI_API optics_ui_skin_fn optics_ui_default_skin(optics_ui_widget_kind kin
  * node (ADR-0038's GC reclaims the node and the scratch goes with it).
  * This is the inline fast path for the common case (one 1-D spring:
  * position/velocity/target/stamp). Need more — an X/Y pair of springs, a
- * scale+opacity+rotation bundle? Graduate to optics_ui_node_state(node, bytes):
- * arbitrary size, same zero-on-first-touch, same GC lifetime, no external
- * hashtable required. This is mechanism, not animation: the library stores
+ * scale+opacity+rotation bundle? Graduate to optics_ui_node_state: arbitrary
+ * size, same zero-on-first-touch, same GC lifetime, an optional destructor,
+ * no external hashtable required. This is mechanism, not animation: the library stores
  * state; it never integrates anything. See <optics/ui/motion.h> (ADR-0177) for the
  * math to run on it. */
 #define OPTICS_UI_SKIN_SCRATCH_FLOATS 4
@@ -1499,7 +1531,14 @@ typedef struct optics_ui_slider_opts {
 
 OPTICS_UI_API optics_ui_response optics_ui_slider(optics_ui *ui, const optics_ui_slider_opts *opts);
 
-/* 8. Textedit — single-line or multi-line text editor */
+/* 8. Textedit — single-line or multi-line text editor.
+
+ * A field is ONE widget: its well, its corner radius, its hover wash, its
+ * focus ring, its text viewport and its leading adornment all belong to it.
+ * An application that wants a search field does not compose a container
+ * around a borderless field — it asks for a field with a leading glyph and
+ * sets the radius atom. Composing chrome by imitation is what produced the
+ * aligned-by-accident double-surface bugs this rule retires. */
 typedef struct optics_ui_textedit_opts {
     optics_ui_box box;
     char *buf;
@@ -1513,6 +1552,15 @@ typedef struct optics_ui_textedit_opts {
     bool accept_tab;      /* intercept Tab: sets r.tabbed, consumes Tab key */
     bool submit_on_enter; /* single-line: Return sets r.submitted, consumes Return key */
     bool rest_at_end;     /* single-line, unfocused: an overflowing value shows its tail */
+    /* Leading adornment: a glyph inside the field's own chrome, before the
+     * text (a search field's magnifier, a name field's plus). The field
+     * reserves the glyph box plus `gap` out of its text viewport, so the
+     * caret, selection, scroll and IME geometry all start after it — the
+     * caller never positions the glyph, pads around it, or splits the field
+     * in two. OPTICS_UI_ICON_NONE (0) = no adornment. `leading_icon_size`
+     * <= 0 falls back to the resolved icon-size token. */
+    optics_ui_icon_id leading_icon;
+    float leading_icon_size;
 } optics_ui_textedit_opts;
 
 typedef struct optics_ui_textedit_set_caret_opts {
@@ -1812,11 +1860,32 @@ OPTICS_UI_API optics_ui_node_phase optics_ui_node_phase_of(const optics_ui_node 
 OPTICS_UI_API optics_ui_node *optics_ui_node_parent(const optics_ui_node *n);
 OPTICS_UI_API optics_ui_node *optics_ui_node_first_child(const optics_ui_node *n);
 OPTICS_UI_API optics_ui_node *optics_ui_node_next_sibling(const optics_ui_node *n);
+/* Destructor for per-node state (ADR-0198). Runs exactly once per allocation,
+ * immediately before ui frees the bytes: when the node is reaped after its
+ * leave grace (ADR-0038), or when optics_ui_release tears the context down.
+ * Re-entering within the grace runs nothing; the state is still alive.
+ *
+ * It releases what the state OWNS (heap buffers, gfx objects, host handles)
+ * and nothing else. It must not call any optics_ui_* function: it runs inside
+ * optics_ui_end's reap or inside optics_ui_release, where the context is
+ * mid-mutation or mid-teardown. It runs on the thread calling those, the
+ * build thread. optics_ui_release destroys nodes before any other subsystem,
+ * so the text context, icons and gfx device are all still alive. Dropping a
+ * gfx object is safe: a display list that recorded it holds its own
+ * reference, and an image the GPU may still sample is retired, not destroyed,
+ * when its last reference goes. */
+typedef void (*optics_ui_node_release_fn)(void *state);
+
 /* Borrow (allocating + zeroing on first touch) persistent per-node state. The
  * same pointer returns every frame the id survives. A node id has one fixed
- * state type: after first allocation, requesting a different byte size returns
- * NULL rather than moving the allocation and invalidating prior borrows. */
-OPTICS_UI_API void *optics_ui_node_state(optics_ui_node *n, size_t bytes);
+ * state type, and `bytes` plus `release` together ARE that type: the first
+ * call binds both; a later call naming a different size or a different
+ * release returns nullptr rather than moving the allocation or silently
+ * swapping its destructor. Plain-data state passes a nullptr release; state
+ * that owns anything must pass one, or ui frees the bytes and leaks what they
+ * pointed at. */
+OPTICS_UI_API void *optics_ui_node_state(optics_ui_node *n, size_t bytes,
+                                         optics_ui_node_release_fn release);
 
 /* ================================================================== */
 /*  Announcements (ADR-0191)                                          */

@@ -408,10 +408,12 @@ static bool reset_frame_semaphores(optics_gfx_surface *s) {
     for (uint32_t i = 0; i < s->frames_in_flight; ++i) {
         optics_gfx_per_frame *f = &s->frames[i];
         if (f->image_acquired)
-            vkDestroySemaphore(vkd, f->image_acquired, nullptr);
+            optics_gfx_vk_semaphore_object_destroyed(s->device, f->image_acquired);
         f->image_acquired = VK_NULL_HANDLE;
 
         VkResult vr = vkCreateSemaphore(vkd, &sem, nullptr, &f->image_acquired);
+        if (vr == VK_SUCCESS)
+            optics_gfx_vk_semaphore_object_created(s->device, f->image_acquired);
         if (vr != VK_SUCCESS) {
             OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE,
                                "vkCreateSemaphore (image_acquired) failed", vr);
@@ -512,13 +514,16 @@ optics_gfx_result optics_gfx_surface_create_swapchain(optics_gfx_surface *s, uin
         OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkCreateSwapchainKHR failed", vr);
         return OPTICS_GFX_ERROR_BACKEND_FAILURE;
     }
+    /* A swapchain is recreated on every reconfigure, which is exactly where a
+     * leaked old one hides (ADR-0130). */
+    optics_gfx_vk_swapchain_object_created(s->device, new_swapchain);
     /* ADR-0187: report what the swapchain actually uses, not what was asked. */
     s->present_mode = present_mode_public(pmode);
 
     uint32_t got = 0;
     vr = vkGetSwapchainImagesKHR(s->device->device, new_swapchain, &got, nullptr);
     if (vr != VK_SUCCESS || got == 0) {
-        vkDestroySwapchainKHR(s->device->device, new_swapchain, nullptr);
+        optics_gfx_vk_swapchain_object_destroyed(s->device, new_swapchain);
         OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkGetSwapchainImagesKHR failed", vr);
         return OPTICS_GFX_ERROR_BACKEND_FAILURE;
     }
@@ -526,7 +531,7 @@ optics_gfx_result optics_gfx_surface_create_swapchain(optics_gfx_surface *s, uin
     uint32_t new_count = 0;
     for (uint32_t attempt = 0; attempt < 3; ++attempt) {
         if (!image_storage_alloc(s->device, got, &storage)) {
-            vkDestroySwapchainKHR(s->device->device, new_swapchain, nullptr);
+            optics_gfx_vk_swapchain_object_destroyed(s->device, new_swapchain);
             OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_OUT_OF_MEMORY,
                             "swapchain image metadata allocation failed");
             return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
@@ -540,7 +545,7 @@ optics_gfx_result optics_gfx_surface_create_swapchain(optics_gfx_surface *s, uin
             vkGetSwapchainImagesKHR(s->device->device, new_swapchain, &got, nullptr) !=
                 VK_SUCCESS ||
             got == 0) {
-            vkDestroySwapchainKHR(s->device->device, new_swapchain, nullptr);
+            optics_gfx_vk_swapchain_object_destroyed(s->device, new_swapchain);
             OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkGetSwapchainImagesKHR failed",
                                vr);
             return OPTICS_GFX_ERROR_BACKEND_FAILURE;
@@ -548,7 +553,7 @@ optics_gfx_result optics_gfx_surface_create_swapchain(optics_gfx_surface *s, uin
     }
     if (vr != VK_SUCCESS || !storage.images) {
         image_storage_free(s->device, &storage);
-        vkDestroySwapchainKHR(s->device->device, new_swapchain, nullptr);
+        optics_gfx_vk_swapchain_object_destroyed(s->device, new_swapchain);
         OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE,
                            "swapchain image count did not stabilise", vr);
         return OPTICS_GFX_ERROR_BACKEND_FAILURE;
@@ -576,6 +581,8 @@ optics_gfx_result optics_gfx_surface_create_swapchain(optics_gfx_surface *s, uin
             goto new_swapchain_fail;
         }
         vr = vkCreateSemaphore(s->device->device, &sem_ci, nullptr, &storage.render_finished[i]);
+        if (vr == VK_SUCCESS)
+            optics_gfx_vk_semaphore_object_created(s->device, storage.render_finished[i]);
         if (vr != VK_SUCCESS) {
             OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE,
                                "vkCreateSemaphore (render_finished) failed", vr);
@@ -642,12 +649,12 @@ new_swapchain_fail:
         if (storage.bindless[i] != OPTICS_GFX_BINDLESS_INVALID)
             optics_gfx_bindless_release(s->device, storage.bindless[i]);
         if (storage.render_finished[i])
-            vkDestroySemaphore(s->device->device, storage.render_finished[i], nullptr);
+            optics_gfx_vk_semaphore_object_destroyed(s->device, storage.render_finished[i]);
         if (storage.views[i])
             vkDestroyImageView(s->device->device, storage.views[i], nullptr);
     }
     image_storage_free(s->device, &storage);
-    vkDestroySwapchainKHR(s->device->device, new_swapchain, nullptr);
+    optics_gfx_vk_swapchain_object_destroyed(s->device, new_swapchain);
     return OPTICS_GFX_ERROR_BACKEND_FAILURE;
 }
 
@@ -791,7 +798,7 @@ static void offscreen_destroy_images(optics_gfx_surface *s) {
         if (s->image_allocs[i].memory)
             optics_gfx_vk_deallocate(s->device, &s->image_allocs[i]);
         if (s->render_finished[i])
-            vkDestroySemaphore(s->device->device, s->render_finished[i], nullptr);
+            optics_gfx_vk_semaphore_object_destroyed(s->device, s->render_finished[i]);
         s->image_views[i] = VK_NULL_HANDLE;
         s->images[i] = VK_NULL_HANDLE;
         s->image_layouts[i] = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -1265,6 +1272,8 @@ static optics_gfx_result offscreen_create_images(optics_gfx_surface *s, uint32_t
                 .pNext = &export_info,
             };
             vr = vkCreateSemaphore(d->device, &semaphore_info, nullptr, &s->render_finished[i]);
+            if (vr == VK_SUCCESS)
+                optics_gfx_vk_semaphore_object_created(d, s->render_finished[i]);
             if (vr != VK_SUCCESS) {
                 OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE,
                                    "offscreen export semaphore creation failed", vr);
@@ -1312,7 +1321,7 @@ void optics_gfx_surface_destroy_swapchain(optics_gfx_surface *s) {
         if (s->image_views[i])
             vkDestroyImageView(s->device->device, s->image_views[i], nullptr);
         if (s->render_finished[i])
-            vkDestroySemaphore(s->device->device, s->render_finished[i], nullptr);
+            optics_gfx_vk_semaphore_object_destroyed(s->device, s->render_finished[i]);
         s->image_views[i] = VK_NULL_HANDLE;
         s->images[i] = VK_NULL_HANDLE;
         s->image_layouts[i] = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -1329,7 +1338,7 @@ void optics_gfx_surface_destroy_swapchain(optics_gfx_surface *s) {
     optics_gfx_damage_history_reset(&s->damage_history);
     s->presented_epoch = OPTICS_GFX_DAMAGE_EPOCH_NONE;
     if (s->swapchain) {
-        vkDestroySwapchainKHR(s->device->device, s->swapchain, nullptr);
+        optics_gfx_vk_swapchain_object_destroyed(s->device, s->swapchain);
         s->swapchain = VK_NULL_HANDLE;
     }
 }
@@ -1354,6 +1363,7 @@ static optics_gfx_result init_per_frame(optics_gfx_surface *s, uint32_t slot) {
         OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkCreateCommandPool failed", vr);
         return OPTICS_GFX_ERROR_BACKEND_FAILURE;
     }
+    optics_gfx_vk_cmd_object_created(s->device, f->pool);
 
     VkCommandBufferAllocateInfo cbai = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
@@ -1376,6 +1386,7 @@ static optics_gfx_result init_per_frame(optics_gfx_surface *s, uint32_t slot) {
         OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkCreateSemaphore failed", vr);
         goto fail;
     }
+    optics_gfx_vk_semaphore_object_created(s->device, f->image_acquired);
     VkFenceCreateInfo fci = {
         .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
         .flags = VK_FENCE_CREATE_SIGNALED_BIT,
@@ -1385,6 +1396,7 @@ static optics_gfx_result init_per_frame(optics_gfx_surface *s, uint32_t slot) {
         OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkCreateFence failed", vr);
         goto fail;
     }
+    optics_gfx_vk_fence_object_created(s->device, f->in_flight);
 
     /* Per-frame timestamp query pool (only if the device reports a
      * non-zero timestamp period). */
@@ -1394,7 +1406,8 @@ static optics_gfx_result init_per_frame(optics_gfx_surface *s, uint32_t slot) {
             .queryType = VK_QUERY_TYPE_TIMESTAMP,
             .queryCount = OPTICS_GFX_MAX_TIMESTAMPS_PER_FRAME * 2, /* begin+end */
         };
-        vkCreateQueryPool(s->device->device, &qpci, nullptr, &f->query_pool);
+        if (vkCreateQueryPool(s->device->device, &qpci, nullptr, &f->query_pool) == VK_SUCCESS)
+            optics_gfx_vk_query_object_created(s->device, f->query_pool);
     }
 
     return OPTICS_GFX_OK;
@@ -1406,16 +1419,15 @@ fail:
 
 static void destroy_per_frame(optics_gfx_surface *s, uint32_t slot) {
     optics_gfx_per_frame *f = &s->frames[slot];
-    VkDevice d = s->device->device;
     optics_gfx_frame_foreign_images_destroy(s, f);
     if (f->query_pool)
-        vkDestroyQueryPool(d, f->query_pool, nullptr);
+        optics_gfx_vk_query_object_destroyed(s->device, f->query_pool);
     if (f->in_flight)
-        vkDestroyFence(d, f->in_flight, nullptr);
+        optics_gfx_vk_fence_object_destroyed(s->device, f->in_flight);
     if (f->image_acquired)
-        vkDestroySemaphore(d, f->image_acquired, nullptr);
+        optics_gfx_vk_semaphore_object_destroyed(s->device, f->image_acquired);
     if (f->pool)
-        vkDestroyCommandPool(d, f->pool, nullptr); /* frees cmd too */
+        optics_gfx_vk_cmd_object_destroyed(s->device, f->pool);
     *f = (optics_gfx_per_frame){};
 }
 
@@ -2172,7 +2184,7 @@ optics_gfx_result optics_gfx_surface_read_pixels(optics_gfx_surface *s, void *ds
         vr = vkEndCommandBuffer(cmd);
         if (vr == VK_SUCCESS)
             vr = optics_gfx_vk_submit_one_shot_and_wait(d, cmd);
-        vkDestroyCommandPool(d->device, pool, nullptr);
+        optics_gfx_vk_cmd_object_destroyed(d, pool);
         if (vr != VK_SUCCESS) {
             OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "read_pixels copy submit failed",
                                vr);
@@ -2374,7 +2386,7 @@ optics_gfx_result optics_gfx_surface_export_dmabuf(optics_gfx_surface *s, int *o
         vr = vkEndCommandBuffer(cmd);
         if (vr == VK_SUCCESS)
             vr = optics_gfx_vk_submit_one_shot_and_wait(d, cmd);
-        vkDestroyCommandPool(d->device, pool, nullptr);
+        optics_gfx_vk_cmd_object_destroyed(d, pool);
         if (vr != VK_SUCCESS) {
             optics_gfx_result r = vr == VK_TIMEOUT             ? OPTICS_GFX_ERROR_TIMEOUT
                                   : vr == VK_ERROR_DEVICE_LOST ? OPTICS_GFX_ERROR_DEVICE_LOST

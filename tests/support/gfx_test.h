@@ -36,6 +36,12 @@ optics_gfx_device *optics_gfx_test_make_validation_device(optics_gfx_log_fn log)
 /* Validation-enabled device that also requires dma-buf. */
 optics_gfx_device *optics_gfx_test_make_validation_dmabuf_device(optics_gfx_log_fn log);
 
+/* Create a shader module from a generated `<STEM>_MODULE_DESC`. Device-free: a
+ * module is validated bytecode plus reflected facts, nothing GPU-side (ADR-0197).
+ * Returns nullptr only when the contract rejects the artifact, which is a test
+ * bug worth failing on rather than skipping. */
+optics_gfx_shader_module *optics_gfx_test_make_module(const optics_gfx_shader_module_desc *desc);
+
 /* First memory type index matching both the requirements bitmask and the
  * wanted property flags; UINT32_MAX when no type matches. */
 uint32_t optics_gfx_test_find_memory_type(optics_gfx_device *device, uint32_t filter,

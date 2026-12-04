@@ -67,8 +67,8 @@ alone.
 
 ### 3.3 Zero Heap Allocation in a Steady-State Frame (ADR-0024, ADR-0166)
 - **Red-Line**: A frame that builds the same widgets as the previous frame runs `optics_ui_begin` through `optics_ui_end` without calling libc `malloc`, `calloc`, `realloc`, or `free`, whatever input arrives. Temporary storage comes from the per-frame arena, reset at frame boundaries.
-- **Outside the red-line**: structural change. A node entering or leaving the tree allocates or frees its retained state, and the node store rehashes when it grows or, after a 300-frame dwell, shrinks. Snapshot publication after `optics_ui_end` owns its captured visuals and may allocate.
-- **Enforcement**: `tests/ui/test_zero_alloc.c` interposes the process allocator and counts every heap call made inside 600 steady-state frames driven with pointer motion, clicks and focus changes. The count must be zero.
+- **Outside the red-line**: structural change. A node entering or leaving the tree allocates or frees its retained state (running its destructor, if it declared one, ADR-0198), and the node store rehashes when it grows or, after a 300-frame dwell, shrinks. Snapshot publication after `optics_ui_end` owns its captured visuals and may allocate.
+- **Enforcement**: `tests/ui/test_zero_alloc.c` interposes the process allocator and counts every heap call made inside 600 steady-state frames driven with pointer motion, clicks, focus changes and navigation (including a reachable-route report every frame). The count must be zero.
 
 ### 3.4 Library Stdout Hygiene
 - **Red-Line**: Shared library translation units under `libs/` must never write to `stdout` (`printf`, `puts`). Standard output is strictly reserved for application CLI or IPC wires. Diagnostic messages use `stderr`.

@@ -486,10 +486,37 @@ OPTICS_UI_API optics_ui_combobox_result optics_ui_combobox(optics_ui *ui,
  * after back() truncates the forward tail (browser semantics).
  *
  * The stack lives in the nav scope's retained node state, so it survives
- * frames without a host-side struct. `route` is the single source of truth:
+ * frames without a host-side struct, but what a route OWNS stays with the
+ * host: out_reachable says what to keep. `route` is the single source of truth:
  * navigation functions write it, and an external write between frames is
  * adopted as a replace() on the current entry (deep links). */
 #define OPTICS_UI_NAV_MAX_DEPTH 16
+
+/* The routes the history can still reach (ADR-0198): the current route and
+ * every back/forward entry, each once, oldest history position first. Written
+ * by optics_ui_nav_end every frame, after every command the frame ran.
+ *
+ * This is the host's disposal rule, and it is a level, not an event: keep
+ * what you hold per route (a view model, loaded data, GPU images) while its
+ * route is reachable; dispose it once it is not. Because the whole answer
+ * arrives every frame, the rule holds however many commands ran and in what
+ * order. A page built this frame and then redirected away (push R, R's build
+ * calls replace(S)) is unreachable and gets disposed; a frame the host did
+ * not read loses nothing.
+ *
+ * Bounded by construction: the history holds at most OPTICS_UI_NAV_MAX_DEPTH
+ * entries. After a route-table change the history restarts from the current
+ * route alone; the host changed the table and drops models keyed by old
+ * indices itself.
+ *
+ * When the nav scope itself stops being built, its history is reaped with it
+ * (ADR-0038) and nothing is reported: there is no later nav_end to report
+ * through. The host that stopped building the scope knows it did, and
+ * disposes everything it kept for that scope. */
+typedef struct optics_ui_nav_reachable {
+    uint32_t count;
+    uint32_t routes[OPTICS_UI_NAV_MAX_DEPTH];
+} optics_ui_nav_reachable;
 
 typedef struct optics_ui_nav_opts {
     const char *id;               /* identity seed; nullptr = "nav" */
@@ -503,6 +530,9 @@ typedef struct optics_ui_nav_opts {
      * title on ui's polite live-region channel (ADR-0191), so a screen reader
      * hears the page it landed on. */
     const char *const *route_titles;
+    /* Optional: written by optics_ui_nav_end, every frame. Read it after
+     * optics_ui_nav_end returns and dispose what no listed route owns. */
+    optics_ui_nav_reachable *out_reachable;
 } optics_ui_nav_opts;
 
 /* Open the navigation scope for this frame (a column container holding the

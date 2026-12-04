@@ -17,8 +17,10 @@ lookup surfaces for this checkout.
 | `<optics/gfx/canvas.h>`     | Yes              | 2D drawing: path, paint, image drawing, canvas.                    |
 | `<optics/gfx/canvas_cpu.h>` | Yes              | Headless software (CPU) canvas: `optics_gfx_canvas_create (CPU backend)`, pixel readback. No Vulkan. |
 | `<optics/gfx/dmabuf.h>`     | Yes (Linux-only behaviour) | Linux dma-buf import into sampled `optics_gfx_image` objects.            |
+| `<optics/gfx/shader.h>`     | Yes              | Validated shader modules: bytecode plus the facts `optics-sc` reflected from it (entry point, stage, push extent, workgroup, storage format, contract ABI). Every pipeline factory takes one. See [write a custom effect](../how-to/write-a-custom-effect.md) and [ADR-0197](../adr/0197-shader-support-three-layer-contract-and-offline-compiler.md). |
 | `<optics/gfx/compute.h>`    | Yes              | Compute pipeline + dispatch.                                       |
 | `<optics/gfx/effect.h>`     | Yes              | Image-domain effects (blur, shadow). See [effect reference](effect.md). |
+| `<optics/gfx/shaders/optics_gfx_abi.h>` | Yes (preprocessor-only, C and Slang) | The machine-readable shader contract: `OPTICS_GFX_SHADER_ABI`, the four shader-visible binding numbers, the handle mask and the push budget. The C enums and the Slang constants are asserted equal to it, and `optics-sc` reads it at build time (ADR-0197). |
 | `<optics/gfx/shaders/optics_gfx_bindless.slang>` | Yes (Slang source, installed) | Shader half of the bindless descriptor contract: the four array declarations and their helpers. See [write a custom effect](../how-to/write-a-custom-effect.md). |
 | `<optics/gfx/shaders/optics_gfx_sdf.slang>` | Yes (Slang source, installed) | The single analytic distance-field definition (rounded rect, ring, squircle) and its derivative, shared with `<optics/gfx/sdf.h>`. |
 | `<optics/gfx/shaders/optics_gfx_vector_eval.slang>` | Yes (Slang source, installed) | The shared analytic curve-evaluation kernel. |
@@ -248,8 +250,32 @@ replacing external graph planning with a single dependency-driven execution path
   default skin clips the scrolled content to that viewport. An unfocused field
   rests at its origin. Skin payload geometry (`edit_text_x`, `lines`,
   `sel_rects`, `caret`, preedit marks) is already scroll-offset and may lie
-  outside the box; `optics_ui_widget_content.edit_inset` is the viewport's
-  symmetric inset (`CLIP_PUSH rel = {edit_inset.x, edit_inset.y, 0, 0}`).
+  outside the box; `optics_ui_widget_content.edit_inset` is the viewport as a
+  four-sided inset (ADR-0196 — it is asymmetric once the field carries a leading
+  adornment), and a skin clips to exactly that rect:
+  `CLIP_PUSH rel = {left, top, box.w - left - right, box.h - top - bottom}`.
+  Viewport and clip are the same rectangle, so the caret can never scroll into
+  a strip the clip removes.
+- **A field is one widget** (ADR-0196): `optics_ui_text_edit`'s well, radius,
+  hover wash, focus ring, text viewport and leading adornment are the widget's
+  own. Set `box.style.bg` to paint a specific surface (alpha 0 = none), set
+  `OPTICS_UI_STYLE_CORNER_RADIUS` for a shape (a radius at or past half the
+  height is a pill), and use `leading_icon`/`leading_icon_size` for a glyph in
+  the field's chrome — the widget reserves the glyph plus `gap` out of the text
+  viewport, so caret, selection, scroll, hit-testing and IME geometry start
+  after it. `content.icon_origin` is where the skin draws it. The concentric
+  inset that keeps text off a corner arc is computed from the arc
+  (`r - sqrt(r² - (r - pad)²)`), never estimated from the radius.
+- **Themes are literal palettes** (ADR-0196): `optics_ui_set_theme` takes every
+  byte the caller provides as written, alpha 0 included — a transparent surface
+  token means a transparent surface. Tokens a caller's struct is too old to
+  reach keep the library default through the struct's size tag. Start from a
+  preset (`_default`, `_dark`, `_classic`) and change what you mean; only
+  geometry tokens keep the "0 = engine default" idiom.
+- **Well surfaces** (ADR-0196): a field, checkbox or radio rests on
+  `color_surface_sunken` unless it carries an explicit `bg` atom, in which case
+  that atom decides, verbatim. Hover is a wash composited *over* the resting
+  surface, and a transparent base derives no hover/pressed colour.
 - **Tab titles** (ADR-0185): `optics_ui_tab_strip` ellipsizes titles and, for
   closable tabs, always reserves the close button's slot.
 - **Viewports** (ADR-0181): `optics_ui_viewport` draws a display list
@@ -608,13 +634,32 @@ indexes with `handle & OPTICS_GFX_BINDLESS_SLOT_MASK`, and on the host
 `optics_gfx_bindless_handle_pack` / `..._handle_binding` / `..._handle_slot`
 implement the same rule. Include
 `<optics/gfx/shaders/optics_gfx_bindless.slang>` and none of the numbers appear in
-your shader. `OPTICS_GFX_PUSH_CONSTANT_BYTES` is the push-constant budget every
-accepted device provides. The storage-image binding carries one shader-visible
+your shader — they live once, in `<optics/gfx/shaders/optics_gfx_abi.h>`.
+`OPTICS_GFX_PUSH_CONSTANT_BYTES` is the push-constant budget every accepted
+device provides; the shader-side spelling is
+`OPTICS_GFX_SHADER_PUSH_CONSTANT_BYTES`, and `optics-sc` rejects a reflected
+push block that outgrows it at build time (ADR-0197). A pipeline is created from
+an `optics_gfx_shader_module` rather than from raw words, so the storage-image
+format a shader declares is compared against every pass output at
+`optics_gfx_frame_register_pass` time (`OPTICS_GFX_ERROR_FORMAT_MISMATCH`)
+instead of showing up as a black frame. The storage-image binding carries one shader-visible
 format per pipeline (`rgba8`, or `rgba16f` under
 `OPTICS_GFX_BINDLESS_STORAGE_RGBA16F`).
 
 `optics_gfx_bindless_release` refuses a handle that was already released or that
-names no binding, and logs it (ADR-0131). See
+names no binding, and logs it (ADR-0131).
+
+Every `VkPipeline` gfx owns is accounted for from creation to destruction
+(ADR-0197 §6c): releasing a pipeline parks its object on the retire queue and the
+`vk_pipeline` row is cleared only when the object is actually destroyed, so a
+leaked or inline-destroyed pipeline appears in the device drain report. The row
+counts objects, not bytes — a pipeline's memory belongs to the driver.
+`VkPipelineLayout` is accounted for the same way (`vk_pipeline_layout`), because
+it has the same lifetime shape. `tools/check_gpu_object_ledger.py` keeps both
+totals honest at build time. The drain
+report only speaks if the device was given an observe logger
+(`optics_gfx_observe_opts.log`); `device_desc.log` is the message logger and does
+not receive it. See
 [Write a Custom Image Effect](../how-to/write-a-custom-effect.md).
 
 ## One-shot submission

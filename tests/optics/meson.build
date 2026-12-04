@@ -62,6 +62,72 @@ test(
   timeout : 30,
 )
 
+# ADR-0130: no public resource kind ships without a drain assertion. The gate
+# derives its inventory from the headers, so a new `optics_*_create` fails the
+# build until someone declares where its release is exercised, and its
+# capability check reads the *build* to prove a debug-only capability did not
+# ship in a release configuration.
+test(
+  'leak_coverage',
+  py,
+  args : [files('../../tools/check_leaks.py'), '--build-dir', meson.project_build_root()],
+  workdir : meson.project_source_root(),
+  suite : 'lint',
+  timeout : 60,
+)
+test(
+  'leak_coverage_selftest',
+  py,
+  args : [files('../../tools/check_leaks.py'), '--self-test'],
+  workdir : meson.project_source_root(),
+  suite : 'lint',
+  timeout : 30,
+)
+
+# Every VkPipeline / VkPipelineLayout gfx owns must cross the accounting
+# chokepoint, or a leak and an inline destroy are both invisible (ADR-0197 §6c).
+# The pair of tests asserts both the tree and the gate itself.
+test(
+  'gpu_object_ledger',
+  py,
+  args : [files('../../tools/check_gpu_object_ledger.py')],
+  workdir : meson.project_source_root(),
+  suite : 'lint',
+  timeout : 30,
+)
+test(
+  'gpu_object_ledger_selftest',
+  py,
+  args : [files('../../tools/check_gpu_object_ledger.py'), '--self-test'],
+  workdir : meson.project_source_root(),
+  suite : 'lint',
+  timeout : 30,
+)
+
+# The CPU canvas backend is the rendering oracle; every fragment pipeline must be
+# witnessed by a parity scene or exempted with a live reference, so "the oracle
+# checks the GPU" cannot quietly stop being true (ADR-0197).
+test(
+  'canvas_pipeline_parity',
+  py,
+  args : [files('../../tools/check_canvas_parity.py')],
+  workdir : meson.project_source_root(),
+  suite : 'lint',
+  timeout : 30,
+)
+
+# The published shader seam is the seam a consumer actually gets: compile and
+# link a shader against a *staged install* only, using `pkg-config
+# optics-gfx-shaders` and the installed `optics-sc` (ADR-0197).
+test(
+  'shader_external_consumer',
+  find_program('bash'),
+  args : [files('../../tests/gfx/integration/test_external_consumer.sh'), '--uninstalled'],
+  workdir : meson.project_build_root(),
+  suite : 'tooling',
+  timeout : 180,
+)
+
 # Verify docs/reference/symbols.md stays in sync with public headers.
 test(
   'symbol_reference',

@@ -124,7 +124,15 @@ static void optics_ui__theme_normalize(optics_ui_theme *t);
  *   0 < size < lib   -> copy only the caller's prefix, default the rest
  *   size > lib size  -> copy only the library's prefix (caller is newer)
  * In every case the stored theme ends with size = sizeof(optics_ui_theme) as
- * the library now sees it. */
+ * the library now sees it.
+ *
+ * The prefix is taken LITERALLY (ADR-0196). "Default the rest" is what makes
+ * that safe: a token this caller could not know about — because the struct
+ * grew after it was compiled — keeps the library's value, so forward
+ * compatibility is a property of the size guard rather than of a colour
+ * heuristic. The heuristic this replaces rewrote every zero colour, which made
+ * `transparent` inexpressible: a caller asking for an unfilled well silently
+ * got a filled one, in a colour of the library's choosing. */
 static optics_ui_theme optics_ui__theme_copy_in(const optics_ui_theme *src) {
     optics_ui_theme t = optics_ui_theme_default();
     if (!src)
@@ -244,11 +252,14 @@ void optics_ui_release(optics_ui *ui) {
         return;
     optics_ui_snapshot_release(ui->presented_snapshot);
     optics_ui__frame_refs_release(ui); /* before the device the images belong to */
+    /* Nodes die first. Their state was created during frames, after every
+     * subsystem below, so its destructors (ADR-0198) run while text, icons,
+     * ghosts and the device are all still alive: reverse order of creation. */
+    optics_ui__store_destroy(ui);
     optics_ui__icon_mask_pool_destroy(ui);
     optics_ui__icon_registry_destroy(ui);
     optics_ui__ghost_destroy(ui);
     optics_text_release(ui->text); /* null-safe */
-    optics_ui__store_destroy(ui);
     optics_gfx_arena_deinit(&ui->arena);
     /* Context scope drain point (ADR-0129). Emitted while the device is
      * still alive so the report can name rows; the device is released
@@ -280,25 +291,6 @@ static void optics_ui__theme_normalize(optics_ui_theme *t) {
         t->scrollbar_radius = t->scrollbar_width * 0.5f;
     if (t->scrollbar_min_thumb_h <= 0.0f)
         t->scrollbar_min_thumb_h = 28.0f;
-    /* Normalize semantic surface tokens (ADR-0105) */
-    if (!t->color_surface)
-        t->color_surface = t->color_bg;
-    if (!t->color_surface_sunken)
-        t->color_surface_sunken = t->color_hover ? t->color_hover : t->color_bg;
-    if (!t->color_surface_elevated)
-        t->color_surface_elevated = t->color_active ? t->color_active : t->color_bg;
-
-    if (!t->color_success)
-        t->color_success = t->color_accent;
-    if (!t->color_warning)
-        t->color_warning = t->color_accent;
-
-    if (!t->color_slider_track)
-        t->color_slider_track = t->color_surface_sunken;
-    if (!t->color_slider_fill)
-        t->color_slider_fill = t->color_accent;
-    if (!t->color_slider_knob)
-        t->color_slider_knob = t->color_fg;
     if (t->slider_track_thickness <= 0.0f)
         t->slider_track_thickness = 6.0f;
     if (t->slider_knob_size <= 0.0f)

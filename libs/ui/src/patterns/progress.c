@@ -52,7 +52,7 @@ OPTICS_UI_API optics_ui_response optics_ui_progress(optics_ui *ui,
                                     .corner_radii = round,
                                 });
         if (opts->indeterminate) {
-            progress_state *ps = (progress_state *)optics_ui_node_state(n, sizeof *ps);
+            progress_state *ps = (progress_state *)optics_ui_node_state(n, sizeof *ps, nullptr);
             float phase = 0.0f;
             if (ps) {
                 ps->phase += ui->input.dt_seconds * 0.6f;

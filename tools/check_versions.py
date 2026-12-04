@@ -24,6 +24,20 @@ C_VERSION_RE = re.compile(
     re.MULTILINE,
 )
 
+# The shader contract's ABI number is written twice: in the installed header a
+# Slang translation unit includes, and in the pkg-config module Meson generates
+# (Meson cannot read a header). A comment asking developers to keep them equal is
+# not a gate, so it is checked here (ADR-0197).
+SHADER_ABI_HEADER = ROOT / "libs" / "gfx" / "include" / "optics" / "gfx" / "shaders" / "optics_gfx_abi.h"
+SHADER_ABI_PC_RE = re.compile(r"^optics_gfx_shader_abi\s*=\s*'([0-9]+)'", re.MULTILINE)
+SHADER_ABI_HEADER_RE = re.compile(r"^#define\s+OPTICS_GFX_SHADER_ABI\s+([0-9]+)\s*$", re.MULTILINE)
+PUSH_BUDGET_HEADER_RE = re.compile(
+    r"^#define\s+OPTICS_GFX_SHADER_PUSH_CONSTANT_BYTES\s+([0-9]+)\s*$", re.MULTILINE
+)
+PUSH_BUDGET_CORE_RE = re.compile(
+    r"^#define\s+OPTICS_GFX_PUSH_CONSTANT_BYTES\s+([0-9]+)u?\s*$", re.MULTILINE
+)
+
 
 def parse_meson_version() -> str:
     text = (ROOT / "meson.build").read_text(encoding="utf-8")
@@ -51,6 +65,61 @@ def parse_c_versions() -> dict[str, dict[str, int]]:
         for prefix, part, value in C_VERSION_RE.findall(text):
             versions.setdefault(prefix, {})[part] = int(value)
     return versions
+
+
+def check_shader_contract(errors: list[str]) -> str | None:
+    """The ABI number and push budget must agree across their three homes."""
+    try:
+        header_text = SHADER_ABI_HEADER.read_text(encoding="utf-8")
+    except OSError as exc:
+        errors.append(f"{SHADER_ABI_HEADER.relative_to(ROOT)}: {exc}")
+        return None
+
+    abi_match = SHADER_ABI_HEADER_RE.search(header_text)
+    if not abi_match:
+        errors.append("optics_gfx_abi.h: OPTICS_GFX_SHADER_ABI missing")
+        return None
+    abi = abi_match.group(1)
+
+    try:
+        gfx_meson = (ROOT / "libs" / "gfx" / "meson.build").read_text(encoding="utf-8")
+    except OSError as exc:
+        errors.append(f"libs/gfx/meson.build: {exc}")
+        return abi
+    pc_match = SHADER_ABI_PC_RE.search(gfx_meson)
+    if not pc_match:
+        errors.append("libs/gfx/meson.build: optics_gfx_shader_abi not declared")
+    elif pc_match.group(1) != abi:
+        errors.append(
+            f"libs/gfx/meson.build publishes shader_abi {pc_match.group(1)}, "
+            f"optics_gfx_abi.h defines {abi}"
+        )
+
+    shader_budget = PUSH_BUDGET_HEADER_RE.search(header_text)
+    core_budget = PUSH_BUDGET_CORE_RE.search(
+        (ROOT / "libs" / "gfx" / "include" / "optics" / "gfx" / "core.h").read_text(encoding="utf-8")
+    )
+    if not shader_budget:
+        errors.append("optics_gfx_abi.h: OPTICS_GFX_SHADER_PUSH_CONSTANT_BYTES missing")
+    elif not core_budget:
+        errors.append("core.h: OPTICS_GFX_PUSH_CONSTANT_BYTES missing")
+    elif shader_budget.group(1) != core_budget.group(1):
+        errors.append(
+            f"push-constant budget is {shader_budget.group(1)} in optics_gfx_abi.h and "
+            f"{core_budget.group(1)} in core.h"
+        )
+
+    # A doc or a .pc string may carry the budget too; keep the published one honest.
+    for surface in ("libs/gfx/meson.build",):
+        text = (ROOT / surface).read_text(encoding="utf-8")
+        for value in re.findall(r"'push_constant_bytes'\s*:\s*'([0-9]+)'", text):
+            if shader_budget and value != shader_budget.group(1):
+                errors.append(
+                    f"{surface}: published push_constant_bytes {value}, "
+                    f"contract says {shader_budget.group(1)}"
+                )
+
+    return abi
 
 
 def main() -> int:
@@ -137,6 +206,8 @@ def main() -> int:
             "crates/optics-motion exists: motion was absorbed into optics-ui::motion (ADR-0177)"
         )
 
+    shader_abi = check_shader_contract(errors)
+
     if errors:
         sys.stderr.write("version lockstep failed:\n")
         for error in errors:
@@ -144,7 +215,7 @@ def main() -> int:
         return 1
 
     prefixes = ", ".join(sorted(versions))
-    print(f"version lockstep ok: {meson_version} ({prefixes})")
+    print(f"version lockstep ok: {meson_version} ({prefixes}; shader abi {shader_abi})")
     return 0
 
 
