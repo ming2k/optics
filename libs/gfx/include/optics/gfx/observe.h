@@ -274,15 +274,34 @@ OPTICS_GFX_API uint64_t optics_gfx_device_labels_emitted(const optics_gfx_device
  *   OPTICS_GFX_SCOPE_DEVICE
  *     "host"        gfx/core   device-owned host allocation
  *     "vk_memory"   gfx/core   VkDeviceMemory (slab or dedicated)
+ *     "vk_memory_external" gfx/core  VkDeviceMemory owned by another process (dma-buf import)
  *     "vk_buffer"   gfx/core   VkBuffer
  *     "vk_image"    gfx/core   VkImage + image view
+ *     "vk_staging"  gfx/core   staging buffer checked out of the upload pool
  *     "vk_sampler"  gfx/core   VkSampler
- *     "vk_shader"   gfx/core   VkShaderModule
+ *     "vk_target"   gfx/core   render target (image + framebuffer + attachment set)
  *     "vk_layout"   gfx/core   VkPipelineLayout / VkDescriptorSetLayout
  *     "vk_pipeline" gfx/core   VkPipeline
- *     "vk_cmd"      gfx/core   VkCommandPool / VkCommandBuffer pool
- *     "vk_fence"    gfx/core   VkFence / VkSemaphore
+ *     "vk_cmd"      gfx/core   VkCommandPool (its buffers die with it)
+ *     "vk_fence"    gfx/core   VkFence / VkSemaphore (one row: same drain point)
+ *     "vk_query"    gfx/core   VkQueryPool (one per frame slot)
+ *     "vk_swapchain" gfx/core  VkSwapchainKHR (recreated on every reconfigure)
  *     "bindless"    gfx/core   one bindless heap slot
+ *
+ *   Where a row is *not* warranted: an object created once at bring-up and
+ *   destroyed once at teardown, in the same file, a few lines apart — the
+ *   pipeline cache and the debug messenger. A drain row would only restate that
+ *   pair, and `tools/check_gpu_object_ledger.py` already requires the destroy to
+ *   exist in that file. A row is for objects whose lifetime spans a drain point
+ *   the caller can get wrong: per frame slot, per surface reconfigure, per
+ *   pipeline swap.
+ *
+ *   Deliberately *not* a kind: `VkShaderModule`. It exists only inside the
+ *   function that uploads it into a pipeline, so it has no drain point and a row
+ *   would be noise. Its create/destroy pairing is enforced statically instead —
+ *   `tools/check_gpu_object_ledger.py` classifies it `temporary` and fails the
+ *   tree when the two ends stop being in one function, which is a stronger
+ *   guarantee than a row could give.
  *
  *   OPTICS_GFX_SCOPE_CONTEXT
  *     "frame"       ui/core   one UI frame (OPTICS_GFX_LIFETIME_FRAME)
@@ -296,7 +315,9 @@ OPTICS_GFX_API uint64_t optics_gfx_device_labels_emitted(const optics_gfx_device
  *     "wl_buffer"   window        Wayland buffers (shm and dmabuf-backed)
  *     "vk_surface"  gfx/core   VkSurfaceKHR
  *
- * Adding a kind means editing this list, then tools/config/leak-lanes.toml. */
+ * Adding a kind means editing this list; tools/check_gpu_object_ledger.py parses
+ * it and fails on any gfx kind literal that is not here, so a second name for an
+ * existing row is a build break rather than a split ledger. */
 
 #ifdef __cplusplus
 }

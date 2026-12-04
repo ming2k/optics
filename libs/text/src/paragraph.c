@@ -4,6 +4,17 @@
  * the per-context paragraph cache and perform zero heap allocations; cold
  * calls reuse high-water scratch buffers released by optics_text_compact()
  * and txt_engine_shutdown().
+ *
+ * The cache is a bounded open-addressing table with an intrusive LRU ring —
+ * the same shape as glyph_cache — so lookup, insert and eviction are all
+ * O(1). Capacity is the load-bearing detail: every label re-requests the same
+ * (string, style, wrap width) tuple on every frame, so a table smaller than
+ * one frame's working set does not merely miss, it re-shapes and re-allocates
+ * the same entries forever. That is the most expensive text path in the
+ * engine and the only allocation site that can land inside a steady-state
+ * frame, which is exactly what tests/ui/test_zero_alloc.c forbids. The floor
+ * below is therefore the working set of a dense desktop UI (a library table
+ * plus a sidebar plus a queue drawer), not "a reasonable number of strings".
  */
 
 #include "text_internal.h"
@@ -12,14 +23,30 @@
 #include <math.h>
 #include <string.h>
 
-#define TXT_PARA_CACHE_CAP 128u
+/* Working-set floor and ceiling, in cached layouts. INIT covers a simple
+ * shell (a few hundred distinct labels); MAX covers a dense professional UI
+ * at 4K with a wide table, a long sidebar and an open drawer, while keeping
+ * the table's own footprint ~1 MiB of entry headers on the coldest path.
+ * Live entries are held at half of `cap`, so MAX caps the working set at
+ * 2048 layouts — past that the LRU tail is recycled rather than growing. */
+#define TXT_PARA_CACHE_INIT 512u
+#define TXT_PARA_CACHE_MAX 4096u
 #define TXT_PARA_CP_INIT 256
 #define TXT_PARA_LINES_INIT 16
 
+/* Sentinel slot index for the intrusive LRU ring (no real index collides:
+ * cap <= TXT_PARA_CACHE_MAX). */
+#define PARA_LRU_NONE UINT32_MAX
+
+/* Slot lifecycle (tri-state, as in glyph_cache): an empty slot terminates a
+ * probe chain, a tombstone continues it and may be reused by a later insert.
+ * Collapsing the two into one flag silently breaks probe chains on eviction:
+ * entries past the tombstone become unreachable while still occupying
+ * memory. */
 typedef struct txt_para_entry {
+    bool occupied;
     bool live;
     uint32_t hash;
-    uint32_t last_used;
     char *utf8;
     size_t len;
     float size_px;
@@ -40,11 +67,20 @@ typedef struct txt_para_entry {
     float width;
     float height;
     bool truncated;
+
+    uint32_t lru_prev, lru_next; /* slot indices; PARA_LRU_NONE = end */
 } txt_para_entry;
 
 typedef struct txt_para_cache {
-    txt_para_entry entries[TXT_PARA_CACHE_CAP];
-    uint32_t tick;
+    txt_para_entry *slots; /* `cap` entries; allocated on first insert */
+    uint32_t cap;          /* power of two; 0 until the first insert   */
+    uint32_t live;         /* slots holding a valid layout             */
+    uint32_t tombs;        /* occupied-but-invalidated slots           */
+    uint32_t lru_head;     /* most recently used                       */
+    uint32_t lru_tail;     /* next eviction victim                     */
+    uint64_t hits;
+    uint64_t misses;
+    uint64_t evictions;
 } txt_para_cache;
 
 /* ------------------------------------------------------------------ */
@@ -116,12 +152,24 @@ static bool para_runs_reserve(optics_text_ctx *t, uint32_t need) {
     return true;
 }
 
-static void para_entry_free(optics_text_ctx *t, txt_para_entry *e) {
-    if (!e || !e->live)
-        return;
+/* Releases the entry's owned copies. The slot itself keeps its `occupied`
+ * flag so a probe chain through it stays intact; callers decide whether the
+ * slot becomes a tombstone or empty. */
+static void para_payload_release(optics_text_ctx *t, txt_para_entry *e) {
     txt_free(t, e->utf8, "para_key");
     txt_free(t, e->lines, "para_val");
     txt_free(t, e->runs, "para_runs_val");
+    e->utf8 = nullptr;
+    e->lines = nullptr;
+    e->runs = nullptr;
+    e->line_count = 0;
+    e->run_count = 0;
+}
+
+static void para_entry_free(optics_text_ctx *t, txt_para_entry *e) {
+    if (!e)
+        return;
+    para_payload_release(t, e);
     *e = (txt_para_entry){};
 }
 
@@ -146,11 +194,23 @@ void txt_paragraph_release_all(optics_text_ctx *t) {
 
     if (t->para_cache) {
         txt_para_cache *pc = (txt_para_cache *)t->para_cache;
-        for (uint32_t i = 0; i < TXT_PARA_CACHE_CAP; i++)
-            para_entry_free(t, &pc->entries[i]);
+        for (uint32_t i = 0; i < pc->cap; i++)
+            para_entry_free(t, &pc->slots[i]);
+        txt_free(t, pc->slots, "para_cache_slots");
         txt_free(t, pc, "para_cache");
         t->para_cache = nullptr;
     }
+}
+
+void txt_paragraph_stats(const optics_text_ctx *t, optics_text_stats *out) {
+    if (!t || !out || !t->para_cache)
+        return;
+    const txt_para_cache *pc = (const txt_para_cache *)t->para_cache;
+    out->paragraph_cap = pc->cap;
+    out->paragraph_live = pc->live;
+    out->paragraph_hits = pc->hits;
+    out->paragraph_misses = pc->misses;
+    out->paragraph_evictions = pc->evictions;
 }
 
 /* ------------------------------------------------------------------ */
@@ -181,28 +241,165 @@ static uint32_t para_hash(const char *utf8, size_t len, const optics_text_style 
     h = fnv1a_bytes(h, &po->align, sizeof po->align);
     h = fnv1a_bytes(h, &po->max_lines, sizeof po->max_lines);
     h = fnv1a_bytes(h, &po->overflow, sizeof po->overflow);
+    /* FNV leaves the low bits weakly mixed, and the slot index is the low
+     * bits. A final avalanche (the murmur3 fmix32 shape) spreads similar
+     * keys — "Track 1" .. "Track 40", the densest real corpus — over the
+     * whole table instead of clustering them into one probe run. */
+    h ^= h >> 16;
+    h *= 0x7feb352du;
+    h ^= h >> 15;
+    h *= 0x846ca68bu;
+    h ^= h >> 16;
     return h;
+}
+
+static inline bool para_key_eq(const txt_para_entry *e, uint32_t hash, const char *utf8, size_t len,
+                               const optics_text_style *st, float scale,
+                               const optics_text_paragraph_opts *po) {
+    if (e->hash != hash || e->len != len)
+        return false;
+    if (e->size_px != st->size_px || e->weight != st->weight || e->italic != st->italic ||
+        e->family != st->family || e->scale != scale || e->max_width != po->max_width ||
+        e->line_height != po->line_height || e->align != po->align ||
+        e->max_lines != po->max_lines || e->overflow != po->overflow)
+        return false;
+    /* The memcmp is reached only on a full hash + scalar-field match. */
+    return len == 0 || memcmp(e->utf8, utf8, len) == 0;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Intrusive LRU ring (slot indices)                                 */
+/* ------------------------------------------------------------------ */
+
+static void para_lru_unlink(txt_para_cache *pc, uint32_t i) {
+    txt_para_entry *e = &pc->slots[i];
+    if (e->lru_prev != PARA_LRU_NONE)
+        pc->slots[e->lru_prev].lru_next = e->lru_next;
+    else if (pc->lru_head == i)
+        pc->lru_head = e->lru_next;
+    if (e->lru_next != PARA_LRU_NONE)
+        pc->slots[e->lru_next].lru_prev = e->lru_prev;
+    else if (pc->lru_tail == i)
+        pc->lru_tail = e->lru_prev;
+    e->lru_prev = e->lru_next = PARA_LRU_NONE;
+}
+
+static void para_lru_push_front(txt_para_cache *pc, uint32_t i) {
+    txt_para_entry *e = &pc->slots[i];
+    e->lru_prev = PARA_LRU_NONE;
+    e->lru_next = pc->lru_head;
+    if (pc->lru_head != PARA_LRU_NONE)
+        pc->slots[pc->lru_head].lru_prev = i;
+    pc->lru_head = i;
+    if (pc->lru_tail == PARA_LRU_NONE)
+        pc->lru_tail = i;
+}
+
+static inline void para_lru_touch(txt_para_cache *pc, uint32_t i) {
+    if (pc->lru_head == i)
+        return; /* already MRU: the overwhelming steady-state case */
+    para_lru_unlink(pc, i);
+    para_lru_push_front(pc, i);
+}
+
+/* Drops a live entry. The slot stays occupied as a tombstone (a probe chain
+ * must not be cut), unless `clear` also resets the slot to empty. */
+static void para_slot_drop(optics_text_ctx *t, txt_para_cache *pc, uint32_t i, bool evicted) {
+    txt_para_entry *e = &pc->slots[i];
+    if (!e->live)
+        return;
+    para_lru_unlink(pc, i);
+    para_payload_release(t, e);
+    e->live = false;
+    pc->live--;
+    pc->tombs++;
+    if (evicted)
+        pc->evictions++;
+}
+
+/* Rebuilds the table at `new_cap` (double = grow, same = tombstone sweep),
+ * preserving the LRU order of the surviving live entries. Reallocating rather
+ * than swapping in place is deliberate: the rebuild is rare (once per
+ * doubling, and once per cap/4 tombstones) and the ledger sees a balanced
+ * alloc/free pair instead of a silent pointer shuffle (ADR-0135). */
+static bool para_cache_rebuild(optics_text_ctx *t, txt_para_cache *pc, uint32_t new_cap) {
+    txt_para_entry *slots = txt_alloc(t, (size_t)new_cap * sizeof *slots, "para_cache_slots");
+    if (!slots)
+        return false;
+    const uint32_t mask = new_cap - 1u;
+    uint32_t head = PARA_LRU_NONE;
+    uint32_t tail = PARA_LRU_NONE;
+    uint32_t live = 0;
+    /* Walk from LRU to MRU so pushing each entry to the front reproduces the
+     * ring with the same head (MRU) and tail (victim). */
+    for (uint32_t cursor = pc->lru_tail; cursor != PARA_LRU_NONE;) {
+        txt_para_entry *old = &pc->slots[cursor];
+        uint32_t next = old->lru_prev;
+        uint32_t idx = old->hash & mask;
+        while (slots[idx].occupied)
+            idx = (idx + 1u) & mask;
+
+        slots[idx] = *old;
+        slots[idx].occupied = true;
+        slots[idx].live = true;
+        slots[idx].lru_prev = PARA_LRU_NONE;
+        slots[idx].lru_next = head;
+        if (head != PARA_LRU_NONE)
+            slots[head].lru_prev = idx;
+        else
+            tail = idx; /* first pushed = oldest = tail */
+        head = idx;
+        live++;
+        cursor = next;
+    }
+
+    txt_free(t, pc->slots, "para_cache_slots");
+    pc->slots = slots;
+    pc->cap = new_cap;
+    pc->live = live;
+    pc->tombs = 0;
+    pc->lru_head = head;
+    pc->lru_tail = tail;
+    return true;
+}
+
+/* Allocates the cache and its table on first use. A context that never lays
+ * out a paragraph pays nothing. */
+static txt_para_cache *para_cache_ensure(optics_text_ctx *t) {
+    if (!t->para_cache) {
+        txt_para_cache *created = txt_alloc(t, sizeof *created, "para_cache");
+        if (!created)
+            return nullptr;
+        created->lru_head = PARA_LRU_NONE;
+        created->lru_tail = PARA_LRU_NONE;
+        t->para_cache = created;
+    }
+    txt_para_cache *pc = (txt_para_cache *)t->para_cache;
+    if (pc->cap == 0 && !para_cache_rebuild(t, pc, TXT_PARA_CACHE_INIT))
+        return nullptr;
+    return pc;
 }
 
 static txt_para_entry *para_cache_lookup(txt_para_cache *pc, uint32_t hash, const char *utf8,
                                          size_t len, const optics_text_style *st, float scale,
                                          const optics_text_paragraph_opts *po) {
-    if (!pc)
+    if (!pc || pc->cap == 0)
         return nullptr;
-    for (uint32_t i = 0; i < TXT_PARA_CACHE_CAP; i++) {
-        txt_para_entry *e = &pc->entries[i];
-        if (!e->live || e->hash != hash || e->len != len)
-            continue;
-        if (e->size_px != st->size_px || e->weight != st->weight || e->italic != st->italic ||
-            e->family != st->family || e->scale != scale || e->max_width != po->max_width ||
-            e->line_height != po->line_height || e->align != po->align ||
-            e->max_lines != po->max_lines || e->overflow != po->overflow)
-            continue;
-        if (len == 0 || memcmp(e->utf8, utf8, len) == 0) {
-            e->last_used = ++pc->tick;
+    const uint32_t mask = pc->cap - 1u;
+    uint32_t idx = hash & mask;
+    for (uint32_t probe = 0; probe < pc->cap; probe++) {
+        txt_para_entry *e = &pc->slots[idx];
+        /* Only an empty slot ends the chain; tombstones are skipped. */
+        if (!e->occupied)
+            break;
+        if (e->live && para_key_eq(e, hash, utf8, len, st, scale, po)) {
+            pc->hits++;
+            para_lru_touch(pc, idx);
             return e;
         }
+        idx = (idx + 1u) & mask;
     }
+    pc->misses++;
     return nullptr;
 }
 
@@ -211,25 +408,27 @@ static void para_cache_insert(optics_text_ctx *t, uint32_t hash, const char *utf
                               const optics_text_paragraph_opts *po, const optics_text_line *lines,
                               uint32_t line_count, const optics_text_line_run *runs,
                               uint32_t run_count, float width, float height, bool truncated) {
-    if (!t->para_cache) {
-        t->para_cache = txt_alloc(t, sizeof(txt_para_cache), "para_cache");
-        if (!t->para_cache)
-            return;
-    }
-    txt_para_cache *pc = (txt_para_cache *)t->para_cache;
+    txt_para_cache *pc = para_cache_ensure(t);
+    if (!pc)
+        return;
 
-    uint32_t victim = 0;
-    uint32_t oldest = UINT32_MAX;
-    for (uint32_t i = 0; i < TXT_PARA_CACHE_CAP; i++) {
-        if (!pc->entries[i].live) {
-            victim = i;
-            break;
-        }
-        if (pc->entries[i].last_used < oldest) {
-            oldest = pc->entries[i].last_used;
-            victim = i;
-        }
+    /* Capacity policy, in this order:
+     *   1. Grow first. A frame whose working set grew (a wider window, a
+     *      longer table, a drawer opening) should get a bigger table, not
+     *      start recycling the entries it just inserted.
+     *   2. At the ceiling, recycle the LRU tail in O(1) and hold live entries
+     *      at half the table, which keeps probe chains near one comparison.
+     *   3. Eviction mints tombstones instead of freeing slots, so capacity
+     *      alone never yields a free slot: the table is compacted before
+     *      probing once occupancy passes 3/4. */
+    if ((pc->live + pc->tombs) * 2u >= pc->cap && pc->cap < TXT_PARA_CACHE_MAX) {
+        const uint32_t want = pc->cap * 2u < TXT_PARA_CACHE_MAX ? pc->cap * 2u : TXT_PARA_CACHE_MAX;
+        (void)para_cache_rebuild(t, pc, want);
     }
+    while (pc->live >= pc->cap / 2u && pc->lru_tail != PARA_LRU_NONE)
+        para_slot_drop(t, pc, pc->lru_tail, true);
+    if (pc->tombs > 0 && (pc->live + pc->tombs) * 4u >= pc->cap * 3u)
+        (void)para_cache_rebuild(t, pc, pc->cap);
 
     char *key_copy = txt_alloc(t, len > 0 ? len : 1, "para_key");
     optics_text_line *val_copy =
@@ -241,7 +440,7 @@ static void para_cache_insert(optics_text_ctx *t, uint32_t hash, const char *utf
         txt_free(t, key_copy, "para_key");
         txt_free(t, val_copy, "para_val");
         txt_free(t, run_copy, "para_runs_val");
-        return;
+        return; /* uncached: the caller still gets its layout */
     }
     if (len > 0)
         memcpy(key_copy, utf8, len);
@@ -250,11 +449,36 @@ static void para_cache_insert(optics_text_ctx *t, uint32_t hash, const char *utf
     if (run_count > 0)
         memcpy(run_copy, runs, (size_t)run_count * sizeof *run_copy);
 
-    para_entry_free(t, &pc->entries[victim]);
-    pc->entries[victim] = (txt_para_entry){
+    const uint32_t mask = pc->cap - 1u;
+    uint32_t idx = hash & mask;
+    uint32_t reuse = PARA_LRU_NONE;
+    bool free_slot = false;
+    for (uint32_t probe = 0; probe < pc->cap; probe++) {
+        const txt_para_entry *e = &pc->slots[idx];
+        if (!e->occupied) {
+            free_slot = true;
+            break;
+        }
+        if (!e->live && reuse == PARA_LRU_NONE)
+            reuse = idx;
+        idx = (idx + 1u) & mask;
+    }
+    if (reuse != PARA_LRU_NONE) {
+        idx = reuse;
+        pc->tombs--;
+    } else if (!free_slot) {
+        /* Unreachable while the policy above holds; dropping the entry keeps
+         * a corrupt table from spinning in the probe loop. */
+        txt_free(t, key_copy, "para_key");
+        txt_free(t, val_copy, "para_val");
+        txt_free(t, run_copy, "para_runs_val");
+        return;
+    }
+
+    pc->slots[idx] = (txt_para_entry){
+        .occupied = true,
         .live = true,
         .hash = hash,
-        .last_used = ++pc->tick,
         .utf8 = key_copy,
         .len = len,
         .size_px = st->size_px,
@@ -274,7 +498,11 @@ static void para_cache_insert(optics_text_ctx *t, uint32_t hash, const char *utf
         .width = width,
         .height = height,
         .truncated = truncated,
+        .lru_prev = PARA_LRU_NONE,
+        .lru_next = PARA_LRU_NONE,
     };
+    pc->live++;
+    para_lru_push_front(pc, idx);
 }
 
 /* ------------------------------------------------------------------ */

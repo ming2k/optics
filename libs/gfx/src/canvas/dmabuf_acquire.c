@@ -40,7 +40,7 @@ optics_gfx_canvas_wait_dmabuf_acquire(optics_gfx_canvas *canvas,
     if (r != OPTICS_GFX_OK)
         return r;
     if (!optics_gfx_frame_set_foreign_image_acquire(canvas->frame, image, semaphore)) {
-        vkDestroySemaphore(canvas->device->device, semaphore, nullptr);
+        optics_gfx_vk_semaphore_object_destroyed(canvas->device, semaphore);
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_STATE,
                         "dma-buf image already has an acquire wait in this frame");
         return OPTICS_GFX_ERROR_INVALID_STATE;

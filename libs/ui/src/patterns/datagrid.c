@@ -125,7 +125,7 @@ optics_ui_datagrid_action optics_ui_datagrid(optics_ui *ui, const optics_ui_data
     optics_ui_id cursor_id = optics_ui_current_id(ui, "datagrid_cursor");
     optics_ui_node *cursor_node = optics_ui__store_touch(ui, cursor_id);
     datagrid_cursor *gcur =
-        cursor_node ? optics_ui_node_state(cursor_node, sizeof(datagrid_cursor)) : nullptr;
+        cursor_node ? optics_ui_node_state(cursor_node, sizeof(datagrid_cursor), nullptr) : nullptr;
     bool move_focus = false;
     if (gcur) {
         if (selected_row) {
@@ -179,7 +179,7 @@ optics_ui_datagrid_action optics_ui_datagrid(optics_ui *ui, const optics_ui_data
     optics_ui_id drag_id = optics_ui_current_id(ui, "datagrid_drag");
     optics_ui_node *drag_node = optics_ui__store_touch(ui, drag_id);
     datagrid_drag *drag =
-        drag_node ? (datagrid_drag *)optics_ui_node_state(drag_node, sizeof(datagrid_drag))
+        drag_node ? (datagrid_drag *)optics_ui_node_state(drag_node, sizeof(datagrid_drag), nullptr)
                   : nullptr;
     if (drag && !ui->input.mouse_down[OPTICS_UI_MOUSE_LEFT]) {
         drag->resize_col = -1;

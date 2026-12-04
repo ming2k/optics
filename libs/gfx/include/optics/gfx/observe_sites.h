@@ -38,7 +38,7 @@ typedef enum optics_gfx_site : uint16_t {
     OPTICS_GFX_SITE_VK_IMAGE,    /* canvas/image.c: optics_gfx_image_create */
     OPTICS_GFX_SITE_VK_BUFFER,   /* core/buffer.c: optics_gfx_buffer_create */
     OPTICS_GFX_SITE_VK_SAMPLER,  /* core/sampler.c: optics_gfx_sampler_create */
-    OPTICS_GFX_SITE_VK_PIPELINE, /* core/graphics_pipeline.c: *_create */
+    OPTICS_GFX_SITE_VK_PIPELINE, /* core/device.c: the Vulkan object ledger (all factories) */
     OPTICS_GFX_SITE_VK_TARGET,   /* core/target.c: optics_gfx_target_create */
     OPTICS_GFX_SITE_BINDLESS,    /* device.c: bindless slot pop */
     OPTICS_GFX_SITE_COUNT,

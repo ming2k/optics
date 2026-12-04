@@ -92,17 +92,19 @@ optics_ui_node *optics_ui_node_next_sibling(const optics_ui_node *n) {
     return n ? n->next_sibling : nullptr;
 }
 
-void *optics_ui_node_state(optics_ui_node *n, size_t bytes) {
+void *optics_ui_node_state(optics_ui_node *n, size_t bytes, optics_ui_node_release_fn release) {
     if (!n || bytes == 0)
         return nullptr;
     if (n->state) {
         /* The API promises a stable address for the lifetime of the node.
-         * Growing would invalidate previously-borrowed pointers, so callers
-         * must use one fixed state type/size for a given node id. */
-        return n->state_bytes == bytes ? n->state : nullptr;
+         * Growing would invalidate previously-borrowed pointers, and a second
+         * destructor would release the bytes as something they are not, so
+         * size and release together are one fixed type per node id. */
+        return n->state_bytes == bytes && n->state_release == release ? n->state : nullptr;
     }
     /* Allocate through the owning context's persistent allocator and zero-init
-     * on first touch (ADR-0027). Freed at reap or optics_ui_release. */
+     * on first touch (ADR-0027). Released and freed by
+     * optics_ui__node_free (reap or optics_ui_release, ADR-0198). */
     void *mem = optics_ui__alloc(n->ui, bytes);
     if (!mem) {
         optics_ui__set_overflow(n->ui);
@@ -111,5 +113,6 @@ void *optics_ui_node_state(optics_ui_node *n, size_t bytes) {
     memset(mem, 0, bytes);
     n->state = mem;
     n->state_bytes = bytes;
+    n->state_release = release;
     return n->state;
 }

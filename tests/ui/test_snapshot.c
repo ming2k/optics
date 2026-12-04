@@ -179,7 +179,7 @@ static void scrollbar_input_uses_presented_geometry(void) {
     OT_EXPECT(optics_ui_snapshot_create(ui, &snapshot) == OPTICS_GFX_OK);
     OT_EXPECT(optics_ui_snapshot_activate(ui, snapshot) == OPTICS_GFX_OK);
     optics_ui_snapshot_release(snapshot);
-    const optics_ui_scroll_state *initial = optics_ui_node_state(node, sizeof(*initial));
+    const optics_ui_scroll_state *initial = optics_ui_node_state(node, sizeof(*initial), nullptr);
     float width = ui->theme.scrollbar_width;
     optics_ui_scroll_geometry visible = {
         .thumb = {node->final_rect.x + node->final_rect.w - width,
@@ -194,12 +194,12 @@ static void scrollbar_input_uses_presented_geometry(void) {
     input.mouse_down[OPTICS_UI_MOUSE_LEFT] = true;
     input.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = true;
     node = build_scroll(ui, &input, -1);
-    optics_ui_scroll_state *state = optics_ui_node_state(node, sizeof(*state));
+    optics_ui_scroll_state *state = optics_ui_node_state(node, sizeof(*state), nullptr);
     OT_EXPECT(state->dragging);
     input.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = false;
     input.cursor.y += 5;
     node = build_scroll(ui, &input, -1);
-    state = optics_ui_node_state(node, sizeof(*state));
+    state = optics_ui_node_state(node, sizeof(*state), nullptr);
     OT_EXPECT_NEAR(state->offset_y, 5 * visible.scroll_range / visible.track_len, .001f);
     optics_ui_release(ui);
 }

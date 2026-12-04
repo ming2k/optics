@@ -13,6 +13,250 @@ pre-1.0 release may break source or binary compatibility, so the SONAME
 carries the full version and a mismatched binary fails to load instead of
 silently reading a different descriptor layout.
 
+## [Unreleased]
+
+### Added
+
+- **`optics-sc`: the shader toolchain driver, and `optics-gfx-shaders`: the
+  contract as a pkg-config module (ADR-0197).** Shader support is now three
+  layers. The **contract** lives once, in
+  `<optics/gfx/shaders/optics_gfx_abi.h>` (preprocessor-only, included by both C
+  and Slang), and publishes `shaderdir`, `shader_abi`, `push_constant_bytes` and
+  `optics_sc` through `pkg-config optics-gfx-shaders` — a module, not a library,
+  so nothing links it. The **toolchain** is `optics-sc`, a native C23
+  executable installed to `${bindir}` that owns every `slangc` flag, runs
+  `spirv-val --target-env vulkan1.3` on every artifact, reflects the result and
+  emits a C header (`#embed` of the `.spv` beside it, the reflected push struct
+  with `static_assert`ed size and offsets, the word count, workgroup and
+  storage-image format), a Rust module (`pub static SPIRV: [u32; N]`, so
+  `include_bytes!`'s alignment-1 array is never handed to a pipeline), and a
+  JSON sidecar for inspectors. The **runtime** keeps consuming plain SPIR-V and
+  gains no new API in this phase. `optics-sc build --debug` passes `-g -O0` so a
+  captured frame is debuggable. `optics-sc check` re-validates a shipped
+  artifact against an installed contract. New `tests/gfx` gate
+  `shader_artifact_*` runs that check over every fixture, and
+  `tools/check_versions.py` now cross-checks `shader_abi`, the header and the
+  push budget.
+
+- **`liboptics_ui`: a text field carries its own adornment.**
+  `optics_ui_textedit_opts.leading_icon` / `.leading_icon_size` place a glyph
+  inside the field's chrome; the widget reserves its box plus `gap` out of the
+  text viewport, so caret, selection, scroll, hit-testing and IME geometry all
+  start after it. Rust: `TextEditBuilder::leading(icon, size)`, plus `radius(r)`
+  for the corner-radius atom. `content.icon_origin` publishes where a skin draws
+  it (ADR-0196).
+- **`liboptics_ui`: navigation reports the routes it can reach (ADR-0198).**
+  `optics_ui_nav_opts.out_reachable` (an `optics_ui_nav_reachable`) lists, after
+  `optics_ui_nav_end`, the distinct routes of the history: the current route
+  and every back/forward entry. Keep what you hold per route while its route is
+  listed and dispose it once it is not. The whole set arrives every frame, so
+  the rule holds for any command sequence, a same-frame redirect included.
+  Rust: `NavResult::reachable()`. The widget gallery uses it to unregister the
+  controls page's runtime icon.
+
+### Added (developer tooling)
+
+- **`tools/check_leaks.py`: leak coverage is a gate, and it closed the ledger
+  (ADR-0130, amended).** The inventory is derived from `libs/*/include`, so a new
+  public `optics_*_create` fails the build until someone declares where its
+  release is exercised: `tools/config/leak-lanes.toml` maps each kind to a
+  `file::symbol` that must call **both** the constructor and its release (directly
+  or through a same-file helper), or `tools/config/leak-exempt.toml` carries a
+  reason plus a `replaces` reference that must resolve. A kind with no release
+  twin is a failure unless the exemption declares why. The capability check reads
+  the *build* — the `observe_attribution` option record plus the compiled
+  `observe.c` symbol table — so a debug-only capability cannot ship in release and
+  a configuration that stopped reaching the compiler is caught too. 18 public
+  kinds: 11 laned, 7 exempted. `--self-test` drives the matchers over synthetic
+  sources; four tree mutations were verified to fail it.
+- **`liboptics_gfx`: `VkCommandPool`, `VkFence`/`VkSemaphore` and `VkSurfaceKHR`
+  are now in the ledger (ADR-0130).** They were declared in
+  `<optics/gfx/observe.h>` and recorded by nothing, so a leaked pool or semaphore
+  was invisible at every drain point. One typed chokepoint pair per concept
+  (`vk_cmd`, `vk_fence` — one row for fences and semaphores, same drain
+  assertion) now covers 14 constructions and 39 destructions across
+  `surface.c`, `oneshot.c`, `frame.c`, `dmabuf.c`, `image.c`, `effect.c`,
+  `dmabuf_acquire.c` and `dmabuf_stub.c`. `VkSurfaceKHR` is a window row: it is
+  created and destroyed by the backends, so both the Wayland and Win32 paths
+  record it, and `fd_observe.h`'s process-scope helpers lost their `wl_` prefix
+  and `window/wayland` owner because they serve every backend.
+- **`VkShaderModule` left the vocabulary instead of getting a row.** It lives for
+  microseconds inside the factory that uploads it, so a drain row could never fire
+  meaningfully; `tools/check_gpu_object_ledger.py` classifies it `temporary` and
+  fails the build if the create and destroy ever stop sharing a function. That
+  required inlining `make_module` in the canvas renderer: the code was changed to
+  fit the guarantee rather than the guarantee weakened to fit the code.
+- **New lanes and drain assertions.** `test_resource_leak.c` gained `lane_surface`,
+  `lane_canvas` and `lane_effect_filters`; `test_pipeline_swap.c` now asserts that
+  surface teardown returns `vk_fence` to zero and drops `vk_cmd` by at least a slot.
+  Both are mutation-checked: leaking one pool in `destroy_per_frame` fails with
+  `vk_cmd=2`, and skipping one fence destroy in `oneshot.c` fails with
+  `vk_fence != 0`.
+
+- **`liboptics_gfx`: `VkPipeline` objects are now accounted for end to end
+  (ADR-0197 §6c).** A pipeline handle is recorded when the driver returns it and
+  cleared only when it is actually destroyed — by the retire queue, by the canvas
+  cache teardown, or in a creation-failure path — through one pair of calls
+  (`optics_gfx_pipeline_object_created` / `..._destroyed`). Three defects went
+  with it: the `vk_pipeline` row used to track the *wrapper* (released before the
+  object died, so an inline destroy and a leak were both invisible), compute
+  pipelines were never counted, and canvas pipelines were never counted. A leaked
+  or prematurely destroyed `VkPipeline` now appears in the device drain report,
+  and the row spans exactly the object's lifetime. The row counts objects, not
+  bytes: the driver does not report a pipeline's memory, and byte accounting
+  stays on `VkDeviceMemory`. Reported at teardown only if the caller chained
+  `optics_gfx_observe_opts` with a logger — which the new lane in
+  `tests/gfx/integration/test_resource_leak.c` does, and which was the reason its
+  first version asserted nothing: `device_desc.log` is the message logger, not the
+  ledger's. `VkPipelineLayout` gets the same treatment (`vk_pipeline_layout`
+  row): it had the identical lifecycle — three create sites, five destroy sites,
+  zero accounting — so fixing pipelines alone would have repaired an instance of
+  the class. `tools/check_gpu_object_ledger.py` (`lint`, with a `--self-test`)
+  now enforces the invariant instead of a comment: a create is legal only in a
+  function that also calls its accountant, and a destroy only inside the
+  chokepoint, which must keep both its raw `vkDestroy*` and its ledger release.
+  All 49 Vulkan ownership entry points are now classified (accounted /
+  temporary / file-scoped / module-owned / device) so a new Vulkan object type is
+  a build break until someone says who owns it — guarding five symbols and
+  calling the ledger "total" was the earlier mistake.
+  Both pipeline factories also collapse their per-error-path cleanup into one
+  `fail:` epilogue — the old shape repeated the `vkShaderModule` destroys at every
+  `goto fail`, so the next error path added would have forgotten one. All three
+  factories also create into a local handle and assign on success: Vulkan leaves
+  the output handle undefined when creation fails, so the previous
+  "destroy it anyway" reasoning held only when the driver happened not to write.
+  The layout row is **`vk_layout`**, not a new kind: `observe.h` already declared
+  that name for `VkPipelineLayout / VkDescriptorSetLayout`, and a second name for
+  one row splits the ledger in two. The gate now parses the closed vocabulary
+  from `observe.h` and rejects any gfx kind literal outside it, which turned up
+  pre-existing rot: `vk_target`, `vk_staging` and `vk_memory_external` were
+  recorded but undeclared (now declared), and `vk_shader`, `vk_cmd`, `vk_fence`
+  and `vk_surface` were declared and recorded by nothing (now marked
+  `[unaccounted]`, so the debt is greppable and gate-enforced).
+
+- **`tools/check_canvas_parity.py`: the CPU-oracle claim is now a gate
+  (ADR-0197).** `tests/gfx/integration/test_canvas_consistency.c` carries a
+  manifest (`PARITY_COVERED(name)` / `PARITY_EXEMPTED(name, "path::symbol", "why")`)
+  and the gate requires every `CANVAS_PIPE_*` in
+  `libs/gfx/src/canvas/internal.h` to be either witnessed there or exempted with a
+  reference that resolves. A new fragment pipeline therefore cannot ship without
+  a parity draw or an argued exemption, and a stale or doubled claim fails the
+  build (`lint` suite). The parity scene gained real glyph coverage — three
+  uniform-coverage atlas cells, the one pipeline whose GPU and CPU inputs differ
+  (texture sampling vs host coverage) — so the manifest states a fact rather than
+  an intention.
+- **`tests/gfx/integration/test_pipeline_swap.c` (ADR-0197).** Replacing a
+  pipeline with frames in flight is the mechanism the developer loop rests on and
+  had no test. It now asserts, per factory, that a release *parks* the
+  `VkPipeline` (a delta on the retire FIFO around each release, mutation-checked:
+  an inline `vkDestroyPipeline` fails it), that the FIFO drains to zero after the
+  device is idle, that the wrapper ledger balances, and — when the validation
+  layer is installed — that the whole 150-replacement churn produces no validation
+  error. A *leaked* `VkPipeline` is not observable through any portable API, and
+  the test says so rather than pretending otherwise.
+- **`tests/gfx/integration/test_external_consumer.sh` (ADR-0197).** Writes its own
+  shader *and* its own C file into a scratch directory, compiles with the
+  discovered `optics-sc`, and links a consumer — discovering everything through
+  `pkg-config optics-gfx-shaders`. Runs as a `tooling` test against the build tree
+  (`--uninstalled`) and in CI against a staged install (`--prefix`).
+- **`-Ddev_shader_reload=true` (ADR-0197).** Compiles
+  `libs/gfx/src/dev/reload.c` into the library and exports
+  `optics_gfx_dev_module_reload` — read a freshly compiled `.spv` from disk and
+  create a module from the generated header's reflected facts. Off by default and
+  absent from a normal build (`nm -D` on the release library shows no such
+  symbol), so the shipped library keeps "no compiler, no file I/O". Header at
+  `libs/gfx/dev/reload.h`, deliberately not installed. New
+  `tests/gfx/integration/test_dev_shader_reload.c` runs in such a tree and proved
+  the helper's first version wrong: a 16-byte text file was accepted as a module
+  until the SPIR-V magic check was added.
+
+### Changed
+
+- **`liboptics_gfx` (breaking): pipelines take a validated shader module, not raw
+  bytes (ADR-0197).** New `<optics/gfx/shader.h>`:
+  `optics_gfx_shader_module_create` accepts the bytecode plus the facts
+  `optics-sc` reflected, and rejects by name what used to be silent — unaligned
+  bytecode, an empty module, an unknown stage, a push block past
+  `OPTICS_GFX_PUSH_CONSTANT_BYTES`, a storage format gfx cannot bind, and an
+  artifact built against another `OPTICS_GFX_SHADER_ABI`
+  (`OPTICS_GFX_ERROR_UNSUPPORTED`). `optics_gfx_compute_pipeline_desc` loses
+  `spirv`, `spirv_word_count`, `entry_point` and `push_constant_bytes` for one
+  `module` field; `optics_gfx_graphics_pipeline_desc` loses its eight shader
+  fields for `vertex_module` / `fragment_module` and rejects a pair whose push
+  extents differ. The generated `<stem>.shader.h` now also defines
+  `<STEM>_MODULE_DESC`, a ready-made descriptor, so no reflected fact is re-typed
+  at a call site. Modules are refcounted and device-free; a pipeline retains the
+  ones it was built from.
+- **`liboptics_gfx`: new `OPTICS_GFX_ERROR_FORMAT_MISMATCH` (11) and
+  `optics_gfx_deferred_pass_desc.module` (ADR-0197).** A deferred pass that names
+  its shader module is checked against every output image at registration, so a
+  shader built for `rgba16f` writing an `RGBA8_UNORM` target is a named error at
+  the caller's line instead of a black frame. Naming the module is optional; a
+  pass that omits it gives up that check and nothing else.
+- **Every shader in the tree is now built by `optics-sc` (ADR-0197).** The 21
+  library artifacts and 6 test fixtures move from hand-written `slangc` command
+  lines to one artifact table each in `libs/gfx/meson.build` and
+  `tests/gfx/meson.build`; output is byte-identical to the previous rule.
+  Consequences visible in the source: the 30 hand-written `#embed` blocks and
+  their byte arrays are gone (`#embed` now appears only inside a generated
+  header, and `tools/check_library_purity.py` fails the tree if it appears
+  anywhere else), `make_module`/pipeline creation take the reflected word count
+  instead of `sizeof`, and the effect push blocks are the shaders' own structs
+  generated from reflection, with `static_assert`s on every field offset. The
+  canvas push block stays hand-owned: ten pipelines share one union
+  (`optics_gfx_canvas_push`), so those artifacts pass `--no-push-struct` and the
+  header states the extent only.
+- **`liboptics_gfx` effects select a storage variant by index, not by file name
+  (ADR-0197).** `effect_blur_shaders[2]`, `effect_backdrop_shaders[2]` and
+  `effect_shadow_shaders[2]` carry the bytecode, the reflected push extent and
+  the storage-image format per variant, so the `is16f ? a : b` triples at each
+  call site become one lookup. A `static_assert` pins index 0 to `rgba8` and
+  index 1 to `rgba16f` from the reflected formats: swapping the two `-D` defines
+  is now a compile error rather than a black frame.
+
+- **`liboptics_ui` (breaking): a theme is a literal palette.**
+  `optics_ui_set_theme` no longer rewrites zero colours: `transparent` is a
+  value, not "unset". `color_surface_sunken = transparent` is now a transparent
+  well instead of being silently replaced by `color_hover`/`color_bg`, and the
+  status tones and slider colours stop inheriting from the accent. Tokens a
+  caller's struct is too old to reach still default through the size tag.
+  `optics_ui_theme_normalize` now fills geometry only. Start from a preset
+  (`_default`, `_dark`, `_classic`) (ADR-0196).
+- **`liboptics_ui` (breaking): a widget's fill is its `bg` atom or its well.**
+  `textedit`, `checkbox` and radio consult `OPTICS_UI_STYLE_BG` (alpha 0 = paint
+  no surface) and otherwise rest on `color_surface_sunken`; the old
+  `border_width > 0` switch is gone, so `bg` means what the cascade says it
+  means. Hover is now a wash composited over the resting surface for single-line
+  fields too, and a transparent base derives no hover/pressed colour.
+- **`liboptics_ui`: concentric text inset computed from the corner arc.**
+  `r - sqrt(r² - (r - pad)²)` replaces the `radius * 0.8` estimate, which pushed
+  a pill field's text (and caret, and click target) 799 px right at radius 999.
+  Radii past half the box height are clamped to it, because that *is* a pill.
+- **`liboptics_ui`: the text-edit viewport is a four-sided inset.**
+  `optics_ui_widget_content.edit_inset` becomes `optics_ui_insets` (it was a
+  symmetric point). With a leading adornment the left inset is wider than the
+  right, and a symmetric clip would have cut `glyph + gap` off the right edge —
+  precisely the strip `scroll_follow` treats as visible, so the caret could
+  scroll into a region the clip removed. The default skin now clips to the same
+  rectangle the widget's own geometry assumes.
+
+### Breaking (ABI)
+
+- `optics_ui_textedit_opts` and `optics_ui_widget_content` grow fields
+  (appended). Binaries built against the previous header must be recompiled; the
+  SONAME carries the full version, so a mismatch fails to load.
+- **`optics_ui_node_state` takes a destructor (ADR-0198).** The signature is now
+  `optics_ui_node_state(node, bytes, release)`, with
+  `optics_ui_node_release_fn release` run exactly once per allocation,
+  immediately before the bytes are freed (at reap after the leave grace, or at
+  `optics_ui_release`). Size and release together are the node's fixed state
+  type: a mismatch returns `nullptr`. `optics_ui_release` now tears down the
+  node store first, so destructors run while text, icons and the device are
+  alive. Migration: plain-data state passes
+  `nullptr`; state that owns a buffer, gfx object or handle passes the function
+  that releases it, and stops leaking it when its view goes away.
+- `optics_ui_nav_opts` grows `out_reachable` (appended).
+
 ## [0.0.97] - 2026-12-03
 
 ### Added

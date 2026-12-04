@@ -79,7 +79,7 @@ them; the current names are:
 | 0035 | [Lens accessibility semantic tree — per-node records and post-end walk](0035-lens-accessibility-tree.md) | Accepted (amended by [0060](0060-lens-single-tree-placement-and-z-bands.md)) |
 | 0036 | [Lens input / clipboard / IME — host-supplied, size-guarded ABI](0036-lens-input-clipboard-ime.md) | Accepted |
 | 0037 | [Lens overlay layers — transient overlays + persistent floating panels](0037-lens-overlay-layers.md) | Superseded by ADR-0060 |
-| 0038 | [Lens node state GC — 8-frame grace window for leaving nodes](0038-lens-node-state-gc.md) | Accepted |
+| 0038 | [Lens node state GC — 8-frame grace window for leaving nodes](0038-lens-node-state-gc.md) | Accepted (amended by [0198](0198-retained-state-destructors-and-reachable-routes.md)) |
 | 0039 | [Lens modal dialog — centered overlay + backdrop + Tab focus trap](0039-lens-modal-dialog.md) | Superseded by ADR-0082 |
 | 0040 | [Lens menus — menubar, context menu, submenu, items (hover-dwell)](0040-lens-menus.md) | Superseded by ADR-0082 |
 | 0041 | [Lens resizable split panel — persisted ratio, draggable divider](0041-lens-resizable-split.md) | Superseded by ADR-0082 |
@@ -230,7 +230,7 @@ them; the current names are:
 | 0185 | [Text containment: runs never paint outside their box, and text edits scroll inside a clipped viewport](0185-text-containment-and-text-edit-viewport.md) | Accepted |
 | 0186 | [Paragraph layout: one line-breaking authority inside text](0186-paragraph-layout-single-line-breaking-authority.md) | Accepted (stages 1–3: label, soft-wrapped textedit, per-gap justification, pair-table conformance) |
 | 0187 | [Presentation timing: one pulse contract, real sources, and an honest degradation](0187-presentation-timing-pulse-contract.md) | Accepted (supersedes [0122](0122-compositor-driven-presentation-pacing.md); stage 1 landed, present-timing bundle pending) |
-| 0188 | [The interaction-patterns layer and a navigation stack with focus restoration](0188-interaction-patterns-and-navigation-stack.md) | Accepted |
+| 0188 | [The interaction-patterns layer and a navigation stack with focus restoration](0188-interaction-patterns-and-navigation-stack.md) | Accepted (amended by [0198](0198-retained-state-destructors-and-reachable-routes.md)) |
 | 0189 | [A public introspection contract and a runtime developer inspector](0189-introspection-contract-and-runtime-inspector.md) | Superseded by [ADR-0195](0195-runtime-devtools-architecture-and-gating.md) |
 | 0190 | [Layer composition — one surface, bounded layers, transient surfaces](0190-layer-composition-bounded-layers-and-transient-surfaces.md) | Accepted (supersedes [0123](0123-layered-compositing-subsurfaces-and-damage-tracking.md), [0146](0146-composed-layers-advance-in-lockstep.md)) |
 | 0191 | [Capability answers are compile-time truth; a11y reaches platform parity](0191-capability-truth-and-accessibility-parity.md) | Accepted |
@@ -238,3 +238,6 @@ them; the current names are:
 | 0193 | [Append-Only Atlas Images, Batched Text Recording Flushes, and Atomic Scale Updates](0193-append-only-atlas-images-and-batched-text-flushes.md) | Accepted |
 | 0194 | [Text-Scaled Control Metrics and Single-Row Stretched Grid Tracks](0194-text-scaled-control-metrics-and-single-row-grid-tracks.md) | Accepted |
 | 0195 | [Runtime DevTools architecture, compile-time gating, platform-idiomatic activation, and zero-damage visual overlays](0195-runtime-devtools-architecture-and-gating.md) | Accepted (supersedes [0189](0189-introspection-contract-and-runtime-inspector.md)) |
+| 0196 | [A field is one widget, and a theme is a literal palette](0196-a-field-is-one-widget-and-themes-are-literal.md) | Accepted (amends [0105](0105-lens-flow-wrap-and-stack-layout-and-surface-tokens.md), [0061](0061-lens-style-cascade-mechanism-neutral-flavor.md)) |
+| 0197 | [Shader support is three layers — contract, offline compiler, runtime artifact consumer](0197-shader-support-three-layer-contract-and-offline-compiler.md) | Accepted (amends [0182](0182-published-bindless-contract-and-custom-effect-seam.md), [0156](0156-slang-first-shader-architecture.md)) |
+| 0198 | [Retained state has a destructor, and navigation reports the routes it can reach](0198-retained-state-destructors-and-reachable-routes.md) | Accepted (amends [0038](0038-lens-node-state-gc.md), [0188](0188-interaction-patterns-and-navigation-stack.md)) |

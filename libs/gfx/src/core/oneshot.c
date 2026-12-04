@@ -37,6 +37,7 @@ VkResult optics_gfx_vk_submit_and_wait(optics_gfx_device *d, VkQueue queue, VkCo
     VkResult fr = vkCreateFence(d->device, &fci, nullptr, &fence);
     if (fr != VK_SUCCESS)
         return fr;
+    optics_gfx_vk_fence_object_created(d, fence);
 
     VkSemaphoreSubmitInfo wait_info = {
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
@@ -87,7 +88,7 @@ VkResult optics_gfx_vk_submit_and_wait(optics_gfx_device *d, VkQueue queue, VkCo
             vr = idle == VK_SUCCESS ? wait_result : idle;
         }
     }
-    vkDestroyFence(d->device, fence, nullptr);
+    optics_gfx_vk_fence_object_destroyed(d, fence);
     return vr;
 }
 
@@ -164,13 +165,13 @@ static void transient_pool_release(optics_gfx_device *d, VkCommandPool pool, uin
         vkFreeCommandBuffers(d->device, pool, n, bufs);
     }
     if (family == UINT32_MAX) {
-        vkDestroyCommandPool(d->device, pool, nullptr);
+        optics_gfx_vk_cmd_object_destroyed(d, pool);
         return;
     }
     vkResetCommandPool(d->device, pool, 0);
     optics_gfx_transient_pool *e = optics_gfx_internal_alloc(d, sizeof(*e));
     if (!e) {
-        vkDestroyCommandPool(d->device, pool, nullptr);
+        optics_gfx_vk_cmd_object_destroyed(d, pool);
         return;
     }
     e->pool = pool;
@@ -179,7 +180,7 @@ static void transient_pool_release(optics_gfx_device *d, VkCommandPool pool, uin
     if (d->transient_pool_idle_count >= OPTICS_GFX_VK_TRANSIENT_POOL_CACHE_CAP) {
         optics_gfx_platform_mutex_unlock(&d->staging_lock);
         optics_gfx_internal_free(d, e);
-        vkDestroyCommandPool(d->device, pool, nullptr);
+        optics_gfx_vk_cmd_object_destroyed(d, pool);
         return;
     }
     e->next = d->transient_pool_idle;
@@ -215,7 +216,7 @@ static void transient_pool_cache_destroy(optics_gfx_device *d) {
     d->transient_pool_idle_count = 0;
     while (idle) {
         optics_gfx_transient_pool *next = idle->next;
-        vkDestroyCommandPool(d->device, idle->pool, nullptr);
+        optics_gfx_vk_cmd_object_destroyed(d, idle->pool);
         optics_gfx_internal_free(d, idle);
         idle = next;
     }
@@ -240,6 +241,7 @@ VkResult optics_gfx_vk_new_transient_cmd(optics_gfx_device *d, uint32_t family,
         VkResult vr = vkCreateCommandPool(d->device, &pci, nullptr, out_pool);
         if (vr != VK_SUCCESS)
             return vr;
+        optics_gfx_vk_cmd_object_created(d, *out_pool);
     }
     VkCommandBufferAllocateInfo cbai = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
@@ -249,7 +251,7 @@ VkResult optics_gfx_vk_new_transient_cmd(optics_gfx_device *d, uint32_t family,
     };
     VkResult vr = vkAllocateCommandBuffers(d->device, &cbai, out_cmd);
     if (vr != VK_SUCCESS) {
-        vkDestroyCommandPool(d->device, *out_pool, nullptr);
+        optics_gfx_vk_cmd_object_destroyed(d, *out_pool);
         *out_pool = VK_NULL_HANDLE;
         return vr;
     }
@@ -259,7 +261,7 @@ VkResult optics_gfx_vk_new_transient_cmd(optics_gfx_device *d, uint32_t family,
     };
     vr = vkBeginCommandBuffer(*out_cmd, &cbbi);
     if (vr != VK_SUCCESS) {
-        vkDestroyCommandPool(d->device, *out_pool, nullptr);
+        optics_gfx_vk_cmd_object_destroyed(d, *out_pool);
         *out_pool = VK_NULL_HANDLE;
         *out_cmd = VK_NULL_HANDLE;
         return vr;
@@ -385,11 +387,11 @@ static void upload_pending_recycle(optics_gfx_device *d, VkFence fence, VkComman
                                    VkCommandBuffer pool2_cmd, VkSemaphore sem,
                                    optics_gfx_staging_buf *stagings) {
     if (fence)
-        vkDestroyFence(d->device, fence, nullptr);
+        optics_gfx_vk_fence_object_destroyed(d, fence);
     transient_pool_release(d, pool, pool_family, pool_cmd, VK_NULL_HANDLE);
     transient_pool_release(d, pool2, pool2_family, pool2_cmd, VK_NULL_HANDLE);
     if (sem)
-        vkDestroySemaphore(d->device, sem, nullptr);
+        optics_gfx_vk_semaphore_object_destroyed(d, sem);
     while (stagings) {
         optics_gfx_staging_buf *next = stagings->next;
         stagings->next = nullptr;
@@ -506,6 +508,7 @@ VkResult optics_gfx_vk_submit_upload(optics_gfx_device *d, VkQueue queue, VkComm
         VkResult fr = vkCreateFence(d->device, &fci, nullptr, &fence);
         if (fr != VK_SUCCESS)
             return fr;
+        optics_gfx_vk_fence_object_created(d, fence);
     }
     VkSemaphoreSubmitInfo wait_info = {
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
@@ -538,7 +541,7 @@ VkResult optics_gfx_vk_submit_upload(optics_gfx_device *d, VkQueue queue, VkComm
     optics_gfx_platform_mutex_unlock(&d->queue_lock);
     if (vr != VK_SUCCESS) {
         if (fence)
-            vkDestroyFence(d->device, fence, nullptr);
+            optics_gfx_vk_fence_object_destroyed(d, fence);
         return vr;
     }
     if (out_fence)
@@ -769,6 +772,7 @@ optics_gfx_result optics_gfx_vk_upload_to_buffer(optics_gfx_device *d, VkBuffer 
                                "vkCreateSemaphore (upload handoff) failed", vr);
             goto fail;
         }
+        optics_gfx_vk_semaphore_object_created(d, handoff);
         /* Acquire on graphics. */
         vr = optics_gfx_vk_new_transient_cmd(d, d->graphics_family, &gfx_pool, &gfx_cmd);
         if (vr != VK_SUCCESS) {
@@ -846,7 +850,7 @@ optics_gfx_result optics_gfx_vk_upload_to_buffer(optics_gfx_device *d, VkBuffer 
 
 fail:
     if (handoff)
-        vkDestroySemaphore(d->device, handoff, nullptr);
+        optics_gfx_vk_semaphore_object_destroyed(d, handoff);
     /* Failure paths only (the success paths parked everything and
      * returned above): no submission is pending, so pools and the
      * staging buffer go straight back to their caches. */
@@ -1086,6 +1090,7 @@ optics_gfx_result optics_gfx_vk_upload_to_image(optics_gfx_device *d,
                                "vkCreateSemaphore (image handoff) failed", vr);
             goto fail;
         }
+        optics_gfx_vk_semaphore_object_created(d, handoff);
         /* Graphics-queue: acquire + final layout transition. */
         vr = optics_gfx_vk_new_transient_cmd(d, d->graphics_family, &gfx_pool, &gfx_cmd);
         if (vr != VK_SUCCESS) {
@@ -1167,7 +1172,7 @@ optics_gfx_result optics_gfx_vk_upload_to_image(optics_gfx_device *d,
 
 fail:
     if (handoff)
-        vkDestroySemaphore(d->device, handoff, nullptr);
+        optics_gfx_vk_semaphore_object_destroyed(d, handoff);
     /* Failure paths only: no submission is pending (any successful
      * transfer submit was drained above), so pools and the staging
      * buffer go straight back to their caches. */

@@ -524,7 +524,81 @@ int main(void) {
         OT_EXPECT(optics_gfx_frame_present(frame2) == OPTICS_GFX_OK);
     }
 
-    /* ---- 12. High-Frequency 1000-Frame Stress & Zero-Leak Endurance ---- */
+    /* ---- 12. A declared shader makes a storage-format mismatch a named error ----
+     *
+     * `target` is RGBA8_UNORM. A pass that declares a compute module whose
+     * reflected storage format is rgba16f would dispatch a shader writing a
+     * format the image does not have; before ADR-0197 the only symptom was a
+     * black image, so this is the assertion that the black frame became a
+     * message.
+     *
+     * The module is built here rather than shipped as an artifact: the check is
+     * about what gfx does with the *declared* format, and a fixture that
+     * genuinely wrote 16F would prove less (it would fail for a second reason).
+     */
+    {
+        optics_gfx_frame *frame = nullptr;
+        OT_EXPECT(optics_gfx_surface_begin_frame(s, nullptr, &frame) == OPTICS_GFX_OK);
+
+        static const uint32_t fake_spirv[4] = {0x07230203u, 0x00010000u, 0u, 0u};
+        optics_gfx_shader_module_desc mdesc = OPTICS_GFX_SHADER_MODULE_DESC_INIT;
+        mdesc.spirv = fake_spirv;
+        mdesc.spirv_word_count = 4;
+        mdesc.stage = OPTICS_GFX_SHADER_STAGE_COMPUTE;
+        mdesc.info = (optics_gfx_shader_info){
+            .contract_abi = OPTICS_GFX_SHADER_ABI,
+            .storage_format = OPTICS_GFX_FORMAT_RGBA16_SFLOAT,
+        };
+        optics_gfx_shader_module *wide = nullptr;
+        OT_EXPECT(optics_gfx_shader_module_create(&mdesc, &wide) == OPTICS_GFX_OK);
+
+        optics_gfx_deferred_pass_desc desc = OPTICS_GFX_DEFERRED_PASS_DESC_INIT;
+        desc.record = dummy_pass_record;
+        desc.output_count = 1u;
+        desc.outputs[0] = target; /* RGBA8 */
+        desc.module = wide;
+        desc.label = "mismatch";
+        OT_EXPECT(optics_gfx_frame_register_pass(frame, &desc, nullptr) ==
+                  OPTICS_GFX_ERROR_FORMAT_MISMATCH);
+
+        /* The diagnostic names both formats, so the fix is obvious. */
+        optics_gfx_error_info ei = {};
+        optics_gfx_get_last_error(&ei);
+        OT_EXPECT(ei.code == OPTICS_GFX_ERROR_FORMAT_MISMATCH);
+        OT_EXPECT(ei.message != nullptr);
+
+        /* Same module, matching format: accepted. */
+        mdesc.info.storage_format = OPTICS_GFX_FORMAT_RGBA8_UNORM;
+        optics_gfx_shader_module *narrow = nullptr;
+        OT_EXPECT(optics_gfx_shader_module_create(&mdesc, &narrow) == OPTICS_GFX_OK);
+        desc.module = narrow;
+        OT_EXPECT(optics_gfx_frame_register_pass(frame, &desc, nullptr) == OPTICS_GFX_OK);
+
+        /* A module that writes no storage image is compatible with any output. */
+        mdesc.info.storage_format = OPTICS_GFX_FORMAT_UNDEFINED;
+        optics_gfx_shader_module *none = nullptr;
+        OT_EXPECT(optics_gfx_shader_module_create(&mdesc, &none) == OPTICS_GFX_OK);
+        desc.module = none;
+        OT_EXPECT(optics_gfx_frame_register_pass(frame, &desc, nullptr) == OPTICS_GFX_OK);
+
+        /* A fragment-stage module cannot be a deferred pass, whatever its format. */
+        mdesc.stage = OPTICS_GFX_SHADER_STAGE_FRAGMENT;
+        optics_gfx_shader_module *fragment = nullptr;
+        OT_EXPECT(optics_gfx_shader_module_create(&mdesc, &fragment) == OPTICS_GFX_OK);
+        desc.module = fragment;
+        OT_EXPECT(optics_gfx_frame_register_pass(frame, &desc, nullptr) ==
+                  OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+
+        optics_gfx_shader_module_release(fragment);
+        optics_gfx_shader_module_release(none);
+        optics_gfx_shader_module_release(narrow);
+        optics_gfx_shader_module_release(wide);
+
+        OT_EXPECT(optics_gfx_frame_submit(frame) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_frame_present(frame) == OPTICS_GFX_OK);
+    }
+
+    /* ---- 13. High-Frequency 1000-Frame Stress & Zero-Leak Endurance ---- */
     {
         for (uint32_t rep = 0; rep < 1000u; ++rep) {
             optics_gfx_frame *frame = nullptr;

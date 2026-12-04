@@ -65,6 +65,21 @@ void optics_ui__node_reset_frame(optics_ui_node *n) {
     (void)n;
 }
 
+/* ---- state destructor accounting (ADR-0198) --------------------------- */
+
+/* Every node the model creates carries state with a destructor. The store
+ * must run it exactly once per node: at the reap the model predicts, or at
+ * store teardown, never during the grace window and never twice. */
+typedef struct sm_state {
+    uint32_t key;
+} sm_state;
+
+static uint32_t sm_released[1u << 16];
+
+static void sm_state_release(void *state) {
+    sm_released[((const sm_state *)state)->key]++;
+}
+
 /* ---- model ------------------------------------------------------------ */
 
 /* Keys are dense indices; ids are a bijection of them (odd multiplier). */
@@ -96,6 +111,8 @@ typedef struct sm_ctx {
      * that long holds stop at, so a fuzz input's cost stays bounded. */
     uint64_t touches, touch_budget;
     uint32_t shrinks;
+    /* Per key: incarnations the model has seen reaped. */
+    uint32_t reaped[SM_MAX_KEYS];
 } sm_ctx;
 
 [[noreturn]] static void sm_fail(const sm_ctx *c, const char *what, uint32_t key) {
@@ -120,6 +137,7 @@ static sm_ctx *sm_create(uint32_t initial_cap) {
     if (!c->ui)
         abort();
     c->ui->frame = 1;
+    memset(sm_released, 0, sizeof sm_released);
     if (optics_ui__store_init(c->ui, initial_cap) != OPTICS_GFX_OK)
         sm_fail(c, "store_init failed", 0);
     c->initial_cap = c->ui->store.cap;
@@ -130,6 +148,10 @@ static sm_ctx *sm_create(uint32_t initial_cap) {
 
 static void sm_destroy(sm_ctx *c) {
     optics_ui__store_destroy(c->ui);
+    /* Teardown releases every node still held, once. */
+    for (uint32_t i = 0; i < c->live_count; i++)
+        if (sm_released[c->live[i]] != c->reaped[c->live[i]] + 1)
+            sm_fail(c, "teardown did not release live state exactly once", c->live[i]);
     if (sm_live_allocations != 0) {
         fprintf(stderr, "store model: %ld allocations leaked\n", sm_live_allocations);
         abort();
@@ -151,6 +173,17 @@ static void sm_touch(sm_ctx *c, uint32_t key) {
         if (n != c->node[key])
             sm_fail(c, "retained node moved (pointer changed while alive)", key);
     } else {
+        /* A new incarnation: fresh state with a destructor. The model
+         * stands in for optics_ui_node_state, which lives outside store.c. */
+        if (n->state)
+            sm_fail(c, "a new incarnation inherited state", key);
+        sm_state *st = optics_ui__alloc(c->ui, sizeof *st);
+        if (!st)
+            abort();
+        st->key = key;
+        n->state = st;
+        n->state_bytes = sizeof *st;
+        n->state_release = sm_state_release;
         c->node[key] = n;
         c->live_pos[key] = c->live_count;
         c->live[c->live_count++] = key;
@@ -172,6 +205,8 @@ static void sm_end_frame(sm_ctx *c) {
             ++c->unseen[key] > OPTICS_UI_LEAVE_GRACE_FRAMES) {
             if (optics_ui__store_find(c->ui, sm_id(key)))
                 sm_fail(c, "node outlived its grace window", key);
+            if (sm_released[key] != ++c->reaped[key])
+                sm_fail(c, "reaped state not released exactly once", key);
             c->node[key] = nullptr;
             uint32_t moved = c->live[--c->live_count];
             c->live[i] = moved;

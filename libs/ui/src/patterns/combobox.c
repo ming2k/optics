@@ -89,7 +89,7 @@ OPTICS_UI_API optics_ui_combobox_result optics_ui_combobox(optics_ui *ui,
      * shares the trigger's (ADR-0188 patterns convention). */
     optics_ui_node *sn = optics_ui__store_touch(ui, optics_ui_current_id(ui, "state"));
     combobox_state *st =
-        sn ? (combobox_state *)optics_ui_node_state(sn, sizeof(combobox_state)) : nullptr;
+        sn ? (combobox_state *)optics_ui_node_state(sn, sizeof(combobox_state), nullptr) : nullptr;
     if (st && (!st->init || st->highlight < -1 || st->highlight >= (int32_t)opts->item_count)) {
         st->highlight = sel;
         st->init = true;

@@ -2245,12 +2245,17 @@ static VkSurfaceKHR wp_create_vk_surface(const optics_gfx_device *device,
     if (vkCreateWaylandSurfaceKHR(optics_gfx_device_vk_instance(device), &wsci, nullptr,
                                   &vk_surface) != VK_SUCCESS)
         return VK_NULL_HANDLE;
+    /* The VkSurfaceKHR lives until this backend destroys it, so it is a
+     * process-scope row rather than a device-scope one (ADR-0129). */
+    optics_window_process_acquire("vk_surface");
     return vk_surface;
 }
 
 static void wp_destroy_vk_surface(const optics_gfx_device *device, VkSurfaceKHR vk_surface) {
-    if (vk_surface && device)
+    if (vk_surface && device) {
         vkDestroySurfaceKHR(optics_gfx_device_vk_instance(device), vk_surface, nullptr);
+        optics_window_process_release("vk_surface");
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -2626,7 +2631,7 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
 
     /* --- xdg-shell window --------------------------------------- */
     pl.surface = wl_compositor_create_surface(pl.compositor);
-    optics_window_wl_acquire("wl_surface");
+    optics_window_process_acquire("wl_surface");
     wl_surface_add_listener(pl.surface, &surface_listener, &pl);
     pl.xdg_surface = xdg_wm_base_get_xdg_surface(pl.wm_base, pl.surface);
     xdg_surface_add_listener(pl.xdg_surface, &xdg_surface_listener, &pl);
@@ -3463,7 +3468,7 @@ fail:
         wp_presentation_destroy(pl.presentation);
     if (pl.surface) {
         wl_surface_destroy(pl.surface);
-        optics_window_wl_release("wl_surface");
+        optics_window_process_release("wl_surface");
     }
     for (int i = 0; i < pl.n_outputs; i++)
         if (pl.outputs[i].wl)

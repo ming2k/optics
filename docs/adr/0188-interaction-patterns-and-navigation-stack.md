@@ -16,6 +16,9 @@ negative_knowledge: true
 - Consulted: ui layout, ui interaction, patterns, Rust bindings
 - Informed: Core Engineering
 - Amends: [ADR-0081](0081-lens-unified-fluent-flex-containers-and-component-orthogonality.md), [ADR-0082](0082-lens-minimal-orthogonal-components-and-single-descriptor-api.md)
+- Amended by: [ADR-0198](0198-retained-state-destructors-and-reachable-routes.md)
+  (`out_reachable`: the routes the history can still reach, so the host keeps
+  what it holds per route while listed and disposes it once not)
 
 ---
 
@@ -183,7 +186,9 @@ the viewport).
   their own stack and call `optics_ui_nav_replace`.
 - Route subtrees that stay away longer than the leave grace lose their scroll
   state. This is the same lifecycle every ui node has (ADR-0038); durability
-  belongs to the host model.
+  belongs to the host model. ADR-0198 gives that model its disposal signal:
+  `out_reachable` lists every route the history can still reach, and anything
+  kept for a route not listed is disposable.
 
 ---
 

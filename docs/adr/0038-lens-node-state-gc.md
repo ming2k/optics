@@ -15,7 +15,11 @@ negative_knowledge: true
   leave-animation surface; this is an explicit deferral, to be revisited
   against a real use case. Related audit fix: a node re-entering from the
   grace window now clears has_prev, so stale prev_rect is never
-  hit-testable)
+  hit-testable. Note 2026-12-04: the render path is
+  [ADR-0078](0078-lens-ghost-replay-leave-surface.md) ghost replay; decision 3
+  is amended by [ADR-0198](0198-retained-state-destructors-and-reachable-routes.md):
+  per-node state now carries an optional destructor that runs exactly once,
+  before the bytes are freed, at reap or at context teardown)
 - Date: 2026-07-21
 - Scope: lens (L2 toolkit). Defines the leaving-node garbage-collection
   policy.
@@ -56,6 +60,9 @@ Forces:
    to preserve open-addressing invariants.
 3. **Per-node user state freed with the node.** `lens_node_state`
    allocations are owned by the node; reap frees them alongside.
+   *Amended by ADR-0198:* the state's type is its size plus an optional
+   `optics_ui_node_release_fn`, run before the free on both death paths
+   (reap and `optics_ui_release`), so state may own resources.
 4. **Phase exposed.** `lens_node_phase_of` returns
    `ENTERING`/`STABLE`/`LEAVING` so widgets and tests can branch on a
    node's lifecycle (e.g. to drive a leave animation inside the grace

@@ -60,8 +60,9 @@ optics_ui_tab_action optics_ui_tab_strip(optics_ui *ui, const optics_ui_tab_stri
     optics_ui_id drag_state_id = optics_ui_current_id(ui, "drag_state");
     optics_ui_node *drag_node = optics_ui__store_touch(ui, drag_state_id);
     tab_strip_drag *drag =
-        drag_node ? (tab_strip_drag *)optics_ui_node_state(drag_node, sizeof(tab_strip_drag))
-                  : nullptr;
+        drag_node
+            ? (tab_strip_drag *)optics_ui_node_state(drag_node, sizeof(tab_strip_drag), nullptr)
+            : nullptr;
 
     /* Model drift (close/new/reorder between press and release) invalidates
      * the armed drag: drop it rather than move a stale index. */

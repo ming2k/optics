@@ -17,6 +17,7 @@
 #define OPTICS_GFX_COMPUTE_H
 
 #include <optics/gfx/core.h>
+#include <optics/gfx/shader.h>
 #include <optics/gfx/vulkan.h>
 
 #ifdef __cplusplus
@@ -28,10 +29,11 @@ typedef struct optics_gfx_compute_pipeline optics_gfx_compute_pipeline;
 typedef struct optics_gfx_compute_pipeline_desc {
     optics_gfx_struct_type type; /* OPTICS_GFX_TYPE_COMPUTE_PIPELINE_DESC */
     const void *next;
-    const uint32_t *spirv; /* SPIR-V code (uint32 words) */
-    size_t spirv_word_count;
-    const char *entry_point; /* default: "main" */
-    uint32_t push_constant_bytes;
+    /* The validated bytecode plus its reflected facts (ADR-0197). Its stage must
+     * be OPTICS_GFX_SHADER_STAGE_COMPUTE; the pipeline layout's push range is
+     * taken from `module->info.push_constant_bytes`. Retained until the pipeline
+     * is released, so the caller may release its own reference immediately. */
+    const optics_gfx_shader_module *module;
 } optics_gfx_compute_pipeline_desc;
 
 #define OPTICS_GFX_COMPUTE_PIPELINE_DESC_INIT {.type = OPTICS_GFX_TYPE_COMPUTE_PIPELINE_DESC}
@@ -53,9 +55,12 @@ optics_gfx_compute_pipeline_vk_layout(optics_gfx_compute_pipeline *p);
 
 /* Record a compute dispatch into `cmd`. Binds the pipeline, pushes
  * `push_bytes` from `push_constants` to the compute stage at offset 0
- * (caller must have declared a matching push_constant block in the
- * shader), binds the device bindless descriptor set at set=0, and
- * issues vkCmdDispatch. */
+ * (the module's reflected push block), binds the device bindless descriptor set
+ * at set=0, and issues vkCmdDispatch.
+ *
+ * `push_bytes` is the caller's own push struct size; gfx rejects a value above
+ * the pipeline's range with OPTICS_GFX_ERROR_INVALID_ARGUMENT rather than
+ * letting the driver clip it. */
 typedef struct optics_gfx_compute_dispatch_opts {
     VkCommandBuffer cmd;
     optics_gfx_compute_pipeline *pipeline;

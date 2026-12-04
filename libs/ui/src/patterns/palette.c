@@ -69,8 +69,9 @@ OPTICS_UI_API optics_ui_palette_result optics_ui_palette(optics_ui *ui,
     optics_ui_id state_id = optics_ui_current_id(ui, "state");
     optics_ui_node *state_node = optics_ui__store_touch(ui, state_id);
     palette_state *st =
-        state_node ? (palette_state *)optics_ui_node_state(state_node, sizeof(palette_state))
-                   : nullptr;
+        state_node
+            ? (palette_state *)optics_ui_node_state(state_node, sizeof(palette_state), nullptr)
+            : nullptr;
 
     /* Filter once per frame; the list is what the keyboard moves through. */
     int32_t visible[PALETTE_MAX_VISIBLE];

@@ -382,6 +382,70 @@ int main(void) {
         }
     }
 
+    /* 11d. Working-set stability. The cache's job is to hold one dense
+     * frame's whole working set: a library table, a sidebar and an open queue
+     * drawer issue a few hundred distinct layouts per frame. Laying the same
+     * set out twice must be all hits on the second pass — a miss there means
+     * a real frame re-shapes and re-allocates strings it already laid out on
+     * the previous frame, which is both the most expensive text path in the
+     * engine and a violation of the zero-allocation frame contract. */
+    {
+        enum { RUNS = 600 };
+        optics_text_line ws_lines[4] = {};
+        char text[32];
+        optics_text_stats before = {};
+        optics_text_stats after = {};
+        for (int pass = 0; pass < 2; pass++) {
+            optics_text_get_stats(t, &before);
+            for (int i = 0; i < RUNS; i++) {
+                snprintf(text, sizeof text, "Row %d — a library entry", i);
+                optics_text_paragraph_layout_opts o = opts_for(text, 220.0f, ws_lines, 4);
+                optics_text_paragraph parsed = {};
+                OT_EXPECT(optics_text_paragraph_layout(t, &o, &parsed) == OPTICS_GFX_OK);
+                OT_EXPECT(parsed.total_lines >= 1);
+                OT_EXPECT(parsed.total_lines == parsed.line_count);
+            }
+            optics_text_get_stats(t, &after);
+            OT_EXPECT(after.paragraph_live >= RUNS);
+            if (pass == 1) {
+                OT_EXPECT(after.paragraph_misses == before.paragraph_misses);
+                OT_EXPECT(after.paragraph_evictions == before.paragraph_evictions);
+                OT_EXPECT(after.paragraph_hits > before.paragraph_hits);
+            }
+        }
+        /* The table must have grown past its floor to hold the set. */
+        OT_EXPECT(after.paragraph_cap >= 2048);
+    }
+
+    /* 11e. Growth past the ceiling stays bounded and correct: twice the
+     * maximum working set still lays out, and the live count never exceeds
+     * half the table (the load factor that keeps probes short). */
+    {
+        enum { RUNS = 5000 };
+        optics_text_line ws_lines[4] = {};
+        char text[32];
+        for (int i = 0; i < RUNS; i++) {
+            snprintf(text, sizeof text, "Overflow %d", i);
+            optics_text_paragraph_layout_opts o = opts_for(text, 0.0f, ws_lines, 4);
+            optics_text_paragraph parsed = {};
+            OT_EXPECT(optics_text_paragraph_layout(t, &o, &parsed) == OPTICS_GFX_OK);
+            OT_EXPECT(parsed.total_lines == 1);
+        }
+        optics_text_stats st = {};
+        optics_text_get_stats(t, &st);
+        OT_EXPECT(st.paragraph_live * 2 <= st.paragraph_cap);
+        OT_EXPECT(st.paragraph_evictions > 0);
+        /* A recent entry is still served from the cache after the storm. */
+        optics_text_stats before = {};
+        optics_text_get_stats(t, &before);
+        optics_text_paragraph_layout_opts o = opts_for("Overflow 4999", 0.0f, ws_lines, 4);
+        optics_text_paragraph parsed = {};
+        OT_EXPECT(optics_text_paragraph_layout(t, &o, &parsed) == OPTICS_GFX_OK);
+        optics_text_stats after = {};
+        optics_text_get_stats(t, &after);
+        OT_EXPECT(after.paragraph_misses == before.paragraph_misses);
+    }
+
     /* 12. Compaction releases paragraph scratch; the next call still works. */
     optics_text_compact(t);
     {

@@ -35,7 +35,98 @@
 #define EDGE_TOL 12        /* per-pixel "edge deviation" threshold      */
 #define EDGE_FRAC_MAX 0.03 /* allowed fraction of edge-deviating pixels */
 
-static void draw_scene(optics_gfx_canvas *canvas, optics_gfx_arena *arena) {
+/* ------------------------------------------------------------------ */
+/*  Canvas-pipeline parity manifest (ADR-0197)                        */
+/*                                                                    */
+/*  `tools/check_canvas_parity.py` maps each name below to a          */
+/*  `CANVAS_PIPE_*` enumerator in libs/gfx/src/canvas/internal.h and  */
+/*  fails when a pipeline is neither witnessed here nor exempted with */
+/*  a live reference. A new fragment pipeline therefore cannot ship   */
+/*  without either a parity draw or an argued exemption — which is    */
+/*  the whole point: the CPU backend is the oracle, and a pipeline it */
+/*  never evaluates is a pipeline nobody has checked.                 */
+/*                                                                    */
+/*  "Covered" is not a claim about intent: each COVERED entry below   */
+/*  is there because draw_scene issues a draw that uses that pipe.    */
+/* ------------------------------------------------------------------ */
+#define PARITY_COVERED(name) /* consumed by tools/check_canvas_parity.py */
+#define PARITY_EXEMPTED(name, reference, reason)
+
+PARITY_COVERED(solid)    /* fill_rect_color: vertex-colour batching          */
+PARITY_COVERED(gradient) /* linear + radial gradient rects                   */
+PARITY_COVERED(sdf)      /* analytic rrect fill/stroke, per-corner radii     */
+PARITY_COVERED(vector)   /* fill_path: tessellated path with a hole          */
+PARITY_COVERED(glyph)    /* synthetic R8 coverage run, three uniform cells   */
+
+/* The image pipeline reads a texture, and the CPU backend has no host image
+ * source at all (`backend_cpu.c`: "textured image draws unsupported on CPU"),
+ * so there is nothing to compare against. Its GPU-only assertions live in the
+ * referenced test; the parity gate accepts an exemption only with one. */
+PARITY_EXEMPTED(image, "tests/gfx/integration/test_canvas_render.c",
+                "the CPU backend has no host image source, so no oracle exists")
+
+/* The output transform is a full-screen resolve, not a draw: the GPU backend
+ * runs it in its own pass at swapchain resolution while the CPU oracle folds it
+ * into the framebuffer read. Comparing the two through this scene would compare
+ * two different mechanisms; `test_color_management` asserts the transform
+ * itself against known values. */
+PARITY_EXEMPTED(output, "tests/gfx/integration/test_color_management.c",
+                "a full-screen resolve, not a draw; asserted directly instead")
+
+/* One quadtree-free coverage atlas: four 1x1 cells so each glyph quad samples a
+ * single texel with NEAREST filtering. That makes the coverage a constant over
+ * the whole quad, which is what lets the probes below use the tight tolerance —
+ * an edge inside a quad would compare two different antialiasing models. */
+#define GLYPH_ATLAS_W 4u
+#define GLYPH_ATLAS_H 4u
+static const uint8_t glyph_atlas_r8[GLYPH_ATLAS_W * GLYPH_ATLAS_H] = {
+    255, 128, 64, 32, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+};
+
+static void draw_glyph_parity(optics_gfx_canvas *canvas, optics_gfx_image *atlas,
+                              optics_gfx_sampler *sampler) {
+    optics_gfx_glyph_quad quads[3] = {
+        {.sx = 16,
+         .sy = 104,
+         .sw = 14,
+         .sh = 14,
+         .ax = 0,
+         .ay = 0,
+         .aw = 1,
+         .ah = 1,
+         .color = optics_gfx_color_rgba(255, 60, 60, 255)},
+        {.sx = 34,
+         .sy = 104,
+         .sw = 14,
+         .sh = 14,
+         .ax = 1,
+         .ay = 0,
+         .aw = 1,
+         .ah = 1,
+         .color = optics_gfx_color_rgba(255, 255, 255, 255)},
+        {.sx = 52,
+         .sy = 104,
+         .sw = 14,
+         .sh = 14,
+         .ax = 2,
+         .ay = 0,
+         .aw = 1,
+         .ah = 1,
+         .color = optics_gfx_color_rgba(80, 200, 255, 255)},
+    };
+    optics_gfx_glyph_run_desc run = OPTICS_GFX_GLYPH_RUN_DESC_INIT;
+    run.atlas = atlas; /* ignored by the CPU backend, which samples below */
+    run.host_coverage = glyph_atlas_r8;
+    run.host_atlas_w = GLYPH_ATLAS_W;
+    run.host_atlas_h = GLYPH_ATLAS_H;
+    run.sampler = sampler;
+    run.quads = quads;
+    run.quad_count = 3;
+    optics_gfx_canvas_draw_glyph_run(canvas, &run);
+}
+
+static void draw_scene(optics_gfx_canvas *canvas, optics_gfx_arena *arena, optics_gfx_image *atlas,
+                       optics_gfx_sampler *sampler) {
     /* Linear gradient over the top half. */
     optics_gfx_gradient_stop stops[3] = {
         {0.0f, optics_gfx_color_rgba(230, 30, 60, 255)},
@@ -115,6 +206,10 @@ static void draw_scene(optics_gfx_canvas *canvas, optics_gfx_arena *arena) {
     optics_gfx_brush tab_brush = optics_gfx_brush_solid(optics_gfx_color_rgba(80, 180, 255, 255));
     optics_gfx_canvas_draw_geometry(
         canvas, &(optics_gfx_canvas_draw_geometry_opts){.geom = &edge_tab, .brush = &tab_brush});
+
+    /* Glyph pipeline: three uniform-coverage cells, so the probe tolerance can
+     * be tight over the whole quad (see the atlas comment above). */
+    draw_glyph_parity(canvas, atlas, sampler);
 }
 
 /* Tight per-channel probes at flat interiors / exact gradient stops. */
@@ -146,7 +241,7 @@ int main(void) {
     OT_EXPECT(optics_gfx_canvas_begin(
                   cpu, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                       .clear_color = &clear}) == OPTICS_GFX_OK);
-    draw_scene(cpu, &arena);
+    draw_scene(cpu, &arena, nullptr, nullptr);
     OT_EXPECT(optics_gfx_canvas_end(cpu) == OPTICS_GFX_OK);
 
     uint32_t cpu_w = 0, cpu_h = 0, cpu_stride = 0;
@@ -174,6 +269,27 @@ int main(void) {
         OT_EXPECT(optics_gfx_canvas_create(&cd, &gpu) == OPTICS_GFX_OK);
     }
 
+    /* The glyph pipeline's GPU half needs a real atlas image and an explicit
+     * NEAREST sampler (the CPU oracle samples nearest by contract, so a linear
+     * sampler would compare two different filters rather than two backends). */
+    optics_gfx_image *atlas = nullptr;
+    optics_gfx_sampler *atlas_sampler = nullptr;
+    {
+        optics_gfx_image_desc idesc = OPTICS_GFX_IMAGE_DESC_INIT;
+        idesc.width = GLYPH_ATLAS_W;
+        idesc.height = GLYPH_ATLAS_H;
+        idesc.format = OPTICS_GFX_FORMAT_R8_UNORM;
+        idesc.initial_data = glyph_atlas_r8;
+        OT_EXPECT(optics_gfx_image_create(d, &idesc, &atlas) == OPTICS_GFX_OK);
+
+        optics_gfx_sampler_desc sdesc = OPTICS_GFX_SAMPLER_DESC_INIT;
+        sdesc.min_filter = OPTICS_GFX_FILTER_NEAREST;
+        sdesc.mag_filter = OPTICS_GFX_FILTER_NEAREST;
+        sdesc.address_u = OPTICS_GFX_ADDRESS_CLAMP_TO_EDGE;
+        sdesc.address_v = OPTICS_GFX_ADDRESS_CLAMP_TO_EDGE;
+        OT_EXPECT(optics_gfx_sampler_create(d, &sdesc, &atlas_sampler) == OPTICS_GFX_OK);
+    }
+
     static uint8_t gpu_px[BYTES];
     {
         optics_gfx_frame *frame = nullptr;
@@ -182,7 +298,7 @@ int main(void) {
                       gpu, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                           .frame = frame,
                                                           .clear_color = &clear}) == OPTICS_GFX_OK);
-        draw_scene(gpu, &arena);
+        draw_scene(gpu, &arena, atlas, atlas_sampler);
         OT_EXPECT(optics_gfx_canvas_end(gpu) == OPTICS_GFX_OK);
         OT_EXPECT(optics_gfx_frame_submit(frame) == OPTICS_GFX_OK);
         OT_EXPECT(optics_gfx_frame_present(frame) == OPTICS_GFX_OK);
@@ -202,6 +318,9 @@ int main(void) {
         {104, 24},  /* donut hole (clear colour) */
         {104, 12},  /* donut ring top            */
         {120, 120}, /* clear corner              */
+        {22, 110},  /* glyph cell 0 (255 cov)    */
+        {40, 110},  /* glyph cell 1 (128 cov)    */
+        {58, 110},  /* glyph cell 2 (64 cov)     */
     };
     for (size_t i = 0; i < sizeof(probes) / sizeof(probes[0]); ++i) {
         const uint8_t *ref = cpu_px + probes[i].y * cpu_stride + probes[i].x * 4;
@@ -241,6 +360,8 @@ int main(void) {
         fprintf(stderr, "  mean|diff|=%.4f edge_frac=%.4f (edges=%u)\n", mean, edge_frac,
                 edge_pixels);
 
+    optics_gfx_sampler_release(atlas_sampler);
+    optics_gfx_image_release(atlas);
     optics_gfx_canvas_release(gpu);
     optics_gfx_surface_release(s);
     optics_gfx_device_release(d);

@@ -32,7 +32,7 @@
  *   optics_gfx_blur_filter_apply, optics_gfx_canvas_begin/end,
  *   optics_gfx_surface_read_pixels.
  *
- * Build (the shader is compiled by Meson, exactly as your own build would):
+ * Build (Meson runs `optics-sc`, exactly as your own build would):
  *   meson setup build -Dexamples=true && meson compile -C build
  *   ./build/examples/getting_started/custom_effect /tmp/custom_effect.ppm
  */
@@ -45,11 +45,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* SPIR-V baked with C23 #embed; Meson passes --embed-dir at the directory
- * slangc writes custom_effect.comp.spv into. Your own build does the same. */
-alignas(uint32_t) static const unsigned char custom_effect_spv[] = {
-#embed "custom_effect.comp.spv"
-};
+/* The shader artifact: optics-sc reflected the push block, the workgroup size and
+ * the storage format into this header, and it #embeds the SPIR-V that sits next
+ * to it. Nothing below re-types a layout the shader already declared (ADR-0197). */
+#include "custom_effect.comp.shader.h"
 
 #define W 480u
 #define H 320u
@@ -57,18 +56,10 @@ alignas(uint32_t) static const unsigned char custom_effect_spv[] = {
 /* The effect writes into an 8-bit storage image, so the pipeline uses the
  * rgba8 variant of the bindless header (no OPTICS_GFX_BINDLESS_STORAGE_RGBA16F). */
 
-/* Must match the PushConstants block in custom_effect.comp.slang. */
-typedef struct custom_push {
-    uint32_t input_handle;   /* blurred backdrop, sampled        */
-    uint32_t sampler_handle; /* device default sampler           */
-    uint32_t output_handle;  /* custom effect output, storage    */
-    float tint_r;
-    float tint_g;
-    float tint_b;
-    float strength; /* 0 = pass through, 1 = full tint */
-    uint32_t width;
-    uint32_t height;
-} custom_push;
+/* The push block is the shader's own struct, generated from reflection:
+ * `custom_effect_comp_push`, with `static_assert`s on its size and every field
+ * offset. A renamed or reordered field in the .slang file fails the C build. */
+typedef custom_effect_comp_push custom_push;
 
 static_assert(sizeof(custom_push) <= OPTICS_GFX_PUSH_CONSTANT_BYTES,
               "custom_push must fit the published push-constant budget");
@@ -91,8 +82,10 @@ static void custom_pass_record(void *params, VkCommandBuffer cmd) {
         .pipeline = p->pipeline,
         .push_constants = &p->push,
         .push_bytes = sizeof(p->push),
-        .group_x = (p->push.width + 7u) / 8u,
-        .group_y = (p->push.height + 7u) / 8u,
+        .group_x =
+            (p->push.width + CUSTOM_EFFECT_COMP_WORKGROUP_X - 1u) / CUSTOM_EFFECT_COMP_WORKGROUP_X,
+        .group_y =
+            (p->push.height + CUSTOM_EFFECT_COMP_WORKGROUP_Y - 1u) / CUSTOM_EFFECT_COMP_WORKGROUP_Y,
         .group_z = 1u,
     });
 }
@@ -196,19 +189,24 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
-    /* 2. Your pipeline. push_constant_bytes is the published budget, which
-     *    every device gfx accepts is guaranteed to provide. */
+    /* 2. Your shader module, then your pipeline. The module is the bytecode plus
+     *    everything optics-sc reflected from it; CUSTOM_EFFECT_COMP_MODULE_DESC
+     *    is that description as a constant, so nothing here is re-typed. */
+    optics_gfx_shader_module *module = nullptr;
+    r = optics_gfx_shader_module_create(
+        &(optics_gfx_shader_module_desc)CUSTOM_EFFECT_COMP_MODULE_DESC, &module);
+    if (r != OPTICS_GFX_OK) {
+        report("shader_module_create", r);
+        goto cleanup;
+    }
+
     optics_gfx_compute_pipeline *pipeline = nullptr;
-    r = optics_gfx_compute_pipeline_create(
-        device,
-        &(optics_gfx_compute_pipeline_desc){
-            .type = OPTICS_GFX_TYPE_COMPUTE_PIPELINE_DESC,
-            .spirv = (const uint32_t *)custom_effect_spv,
-            .spirv_word_count = sizeof(custom_effect_spv) / sizeof(uint32_t),
-            .entry_point = "main",
-            .push_constant_bytes = sizeof(custom_push),
-        },
-        &pipeline);
+    r = optics_gfx_compute_pipeline_create(device,
+                                           &(optics_gfx_compute_pipeline_desc){
+                                               .type = OPTICS_GFX_TYPE_COMPUTE_PIPELINE_DESC,
+                                               .module = module,
+                                           },
+                                           &pipeline);
     if (r != OPTICS_GFX_OK) {
         optics_gfx_error_info ei;
         optics_gfx_get_last_error(&ei);
@@ -217,11 +215,15 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
+    /* The pipeline retained the module, and the deferred pass is about to name
+     * it, so this reference stays ours until cleanup. */
+
     optics_gfx_frame *frame = nullptr;
     r = optics_gfx_surface_begin_frame(surface, nullptr, &frame);
     if (r != OPTICS_GFX_OK) {
         report("begin_frame", r);
         optics_gfx_compute_pipeline_release(pipeline);
+        optics_gfx_shader_module_release(module);
         goto cleanup;
     }
 
@@ -287,6 +289,10 @@ int main(int argc, char **argv) {
         pass.params = &params;
         pass.params_size = sizeof(params);
         pass.label = "custom.tint";
+        /* Declaring the shader to the pass is what makes a storage-format
+         * mismatch a named error at registration instead of a black frame:
+         * gfx compares `module->info.storage_format` with every output image. */
+        pass.module = module;
         pass.inputs[0] = blurred;
         pass.input_count = 1u;
         pass.outputs[0] = effect_out;
@@ -344,6 +350,7 @@ int main(int argc, char **argv) {
     optics_gfx_compute_pipeline_release(pipeline);
 
 cleanup:
+    optics_gfx_shader_module_release(module);
     optics_gfx_blur_filter_release(blur);
     if (effect_out)
         optics_gfx_image_release(effect_out);

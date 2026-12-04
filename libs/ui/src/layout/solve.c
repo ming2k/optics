@@ -218,8 +218,8 @@ static void scroll_clamp_node(optics_ui_node *n) {
          * solved rects and also persists the thumb geometry for next
          * frame's hit-testing. Only the clamped offsets — layout state —
          * are persisted here. */
-        optics_ui_scroll_state *ss =
-            (optics_ui_scroll_state *)optics_ui_node_state(n, sizeof(optics_ui_scroll_state));
+        optics_ui_scroll_state *ss = (optics_ui_scroll_state *)optics_ui_node_state(
+            n, sizeof(optics_ui_scroll_state), nullptr);
         if (ss) {
             ss->offset_x = n->scroll_x;
             ss->offset_y = n->scroll_y;

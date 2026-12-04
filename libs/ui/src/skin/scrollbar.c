@@ -33,7 +33,7 @@ static void optics_ui__skin_scrollbar(optics_ui *ui, optics_ui_node *n) {
     if (!seed)
         return;
     optics_ui_scroll_state *ss =
-        (optics_ui_scroll_state *)optics_ui_node_state(n, sizeof(optics_ui_scroll_state));
+        (optics_ui_scroll_state *)optics_ui_node_state(n, sizeof(optics_ui_scroll_state), nullptr);
     if (!ss)
         return; /* self-scrolling node (table): not scroll.c-managed chrome */
 

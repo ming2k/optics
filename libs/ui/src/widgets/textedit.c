@@ -543,7 +543,7 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
     size_t buf_cap = opts->cap;
     bool multiline = opts->multiline;
 
-    optics_ui_textedit_state *ts = optics_ui_node_state(n, sizeof *ts);
+    optics_ui_textedit_state *ts = optics_ui_node_state(n, sizeof *ts, nullptr);
     if (!ts)
         return (optics_ui_response){};
 
@@ -561,11 +561,6 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
     uint32_t rows = opts->rows > 0 ? opts->rows : (multiline ? 4 : 1);
     float min_h = multiline ? (float)rows * line_height : 0.0f;
 
-    float h = (n->fixed_h > 0) ? n->fixed_h
-                               : (multiline ? min_h + 2.0f * padding : line_h + 2.0f * padding);
-    float w = (n->fixed_w > 0) ? n->fixed_w : 200.0f;
-    n->measured = (optics_gfx_point){w, h};
-
     optics_ui_response r = optics_ui__interact(ui, n, true, true, disabled);
 
     /* Text cursor hint on hover or drag */
@@ -574,15 +569,47 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
 
     optics_ui_style_resolved rs = optics_ui__style_resolve(ui, &eff, t, r.state);
 
-    /* Concentric padding: when corner radius is large (e.g. pill/capsule),
-     * inset the text horizontally so it never collides with the circular corner arc. */
+    /* Leading adornment. Its box is square, sits at the field's own inset,
+     * and is taken out of the text viewport so the caret, selection, scroll
+     * and IME geometry all start after it (ADR-0196). It is resolved from the
+     * same cascade every other size is, which is why the measured size is
+     * computed after the style: one assignment, no second pass. */
+    const optics_ui_icon_id leading = opts->leading_icon;
+    const float glyph =
+        (leading != OPTICS_UI_ICON_NONE)
+            ? (opts->leading_icon_size > 0.0f ? opts->leading_icon_size : rs.icon_size)
+            : 0.0f;
+    const float glyph_gap = glyph > 0.0f ? rs.gap : 0.0f;
+
+    /* Measure. The adornment is part of the field's intrinsic width, and the
+     * field is only as tall as its text band plus padding. */
+    float h = (n->fixed_h > 0) ? n->fixed_h
+                               : (multiline ? min_h + 2.0f * padding : line_h + 2.0f * padding);
+    float w = (n->fixed_w > 0) ? n->fixed_w : 200.0f + glyph + glyph_gap;
+    n->measured = (optics_gfx_point){w, h};
+
+    /* Concentric inset: text must clear the corner ARC, not a guessed
+     * fraction of the radius. A radius larger than the half-height *is* the
+     * half-height (that is what "pill" means), so it is clamped first; with
+     * radius r and a text band starting `pad_v` from the edge, the arc has
+     * come in by r - sqrt(r² - (r - pad_v)²) at that band. When the band
+     * starts at or past the arc's centre the padding alone already clears
+     * it. The old r * 0.8 estimate sent a pill's text 799 px to the right. */
+    float arc_radius = rs.corner_radius;
+    if (arc_radius > h * 0.5f)
+        arc_radius = h * 0.5f;
+    const float pad_v = multiline ? padding : fmaxf((h - line_h) * 0.5f, 0.0f);
     float pad_x = padding;
-    if (rs.corner_radius > padding) {
-        /* Inset concentric to the rounded corner arc */
-        float arc_inset = rs.corner_radius * 0.8f;
-        if (arc_inset > pad_x)
-            pad_x = arc_inset;
+    if (arc_radius > pad_v) {
+        const float from_centre = arc_radius - pad_v;
+        const float arc =
+            arc_radius - sqrtf(fmaxf(arc_radius * arc_radius - from_centre * from_centre, 0.0f));
+        if (arc > pad_x)
+            pad_x = arc;
     }
+
+    /* Left edge of the text viewport: the field's inset, then the adornment. */
+    const float text_x0 = pad_x + glyph + glyph_gap;
 
     /* ADR-0186 stage 2b: one paragraph layout per frame is the line authority
      * for interaction, caret geometry and rendering. The width basis is the
@@ -590,7 +617,7 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
      * the user saw. */
     float basis_w = n->fixed_w > 0 ? n->fixed_w : (n->prev_rect.w > 0.0f ? n->prev_rect.w : w);
     float basis_h = n->fixed_h > 0 ? n->fixed_h : (n->prev_rect.h > 0.0f ? n->prev_rect.h : h);
-    const float view_w = fmaxf(basis_w - 2.0f * pad_x, 0.0f);
+    const float view_w = fmaxf(basis_w - text_x0 - pad_x, 0.0f);
     const optics_text_style tstyle = te_style(ui, font_size);
     optics_text_line te_stack[32];
     optics_text_line *te_lines = te_stack;
@@ -646,7 +673,7 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
                 ts->word_select_mode = false;
                 ts->line_select_mode = false;
             } else {
-                float local_x = ui->input.cursor.x - (n->prev_rect.x + pad_x) + ts->scroll_x;
+                float local_x = ui->input.cursor.x - (n->prev_rect.x + text_x0) + ts->scroll_x;
                 uint32_t target_cursor = 0;
                 if (multiline) {
                     float local_y = ui->input.cursor.y - (n->prev_rect.y + padding - ts->scroll_y);
@@ -701,7 +728,7 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
             }
         } else if (ts->dragging) {
             if (mouse_down) {
-                float local_x = ui->input.cursor.x - (n->prev_rect.x + pad_x) + ts->scroll_x;
+                float local_x = ui->input.cursor.x - (n->prev_rect.x + text_x0) + ts->scroll_x;
                 uint32_t target_cursor = 0;
                 if (multiline) {
                     float local_y = ui->input.cursor.y - (n->prev_rect.y + padding - ts->scroll_y);
@@ -1167,7 +1194,7 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
     }
 
     /* Content space -> node space. */
-    const float dx = pad_x - ts->scroll_x;
+    const float dx = text_x0 - ts->scroll_x;
     const float dy = -ts->scroll_y;
     for (int i = 0; i < line_count; i++) {
         lines[i].x += dx;
@@ -1193,34 +1220,42 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
     }
 
     /* Skin emission */
-    optics_ui__skin_emit(ui, n,
-                         &(optics_ui_widget_record){
-                             .kind = OPTICS_UI_WIDGET_TEXTEDIT,
-                             .state = r.state,
-                             .bounds = {0, 0, w, h},
-                             .last_bounds = n->prev_rect,
-                             .style = rs,
-                             .style_fields = eff.fields,
-                             .content =
-                                 {
-                                     .multiline = multiline,
-                                     .edit_text = multiline ? nullptr : display_text,
-                                     .edit_text_x = dx,
-                                     .edit_text_y = text_y,
-                                     .edit_inset = {pad_x, pad_y},
-                                     .show_placeholder = show_placeholder,
-                                     .lines = lines,
-                                     .line_count = line_count,
-                                     .sel_rects = &sel_rect,
-                                     .sel_rect_count = sel_rect_count,
-                                     .caret = caret_rect,
-                                     .show_caret = r.focused && !disabled,
-                                     .preedit_underline = preedit_underline,
-                                     .has_preedit = has_preedit,
-                                     .preedit_clause = preedit_clause,
-                                     .error = error,
-                                 },
-                         });
+    optics_ui__skin_emit(
+        ui, n,
+        &(optics_ui_widget_record){
+            .kind = OPTICS_UI_WIDGET_TEXTEDIT,
+            .state = r.state,
+            .bounds = {0, 0, w, h},
+            .last_bounds = n->prev_rect,
+            .style = rs,
+            .style_fields = eff.fields,
+            .content =
+                {
+                    .multiline = multiline,
+                    .edit_text = multiline ? nullptr : display_text,
+                    .edit_text_x = dx,
+                    .edit_text_y = text_y,
+                    .edit_inset = {.top = pad_y, .right = pad_x, .bottom = pad_y, .left = text_x0},
+                    .show_placeholder = show_placeholder,
+                    .lines = lines,
+                    .line_count = line_count,
+                    .sel_rects = &sel_rect,
+                    .sel_rect_count = sel_rect_count,
+                    .caret = caret_rect,
+                    .show_caret = r.focused && !disabled,
+                    .preedit_underline = preedit_underline,
+                    .has_preedit = has_preedit,
+                    .preedit_clause = preedit_clause,
+                    .error = error,
+                    /* The adornment rides the same inset the
+                     * text does, centred on the box's cross
+                     * axis; the widget owns this point so a
+                     * skin never re-derives the arc inset. */
+                    .icon = leading,
+                    .glyph_size = glyph,
+                    .icon_origin = {roundf(pad_x), roundf((h - glyph) * 0.5f)},
+                },
+        });
 
     /* Platform caret and context reporting */
     if (!disabled && r.focused && buf && buf_cap > 1) {
@@ -1260,7 +1295,7 @@ void optics_ui_textedit_set_caret(optics_ui *ui, const optics_ui_textedit_set_ca
     optics_ui_node *n = optics_ui_find(ui, optics_ui_current_id(ui, opts->label));
     if (!n)
         return;
-    optics_ui_textedit_state *ts = optics_ui_node_state(n, sizeof *ts);
+    optics_ui_textedit_state *ts = optics_ui_node_state(n, sizeof *ts, nullptr);
     if (ts) {
         ts->cursor = opts->caret;
         sel_clear(ts);
@@ -1274,7 +1309,7 @@ bool optics_ui_textedit_get_caret(const optics_ui *ui,
     optics_ui_node *n = optics_ui_find((optics_ui *)ui, optics_ui_current_id(ui, opts->label));
     if (!n)
         return false;
-    optics_ui_textedit_state *ts = optics_ui_node_state(n, sizeof *ts);
+    optics_ui_textedit_state *ts = optics_ui_node_state(n, sizeof *ts, nullptr);
     if (!ts)
         return false;
     if (opts->out_caret)
@@ -1289,7 +1324,7 @@ void optics_ui_textedit_set_selection(optics_ui *ui,
     optics_ui_node *n = optics_ui_find(ui, optics_ui_current_id(ui, opts->label));
     if (!n)
         return;
-    optics_ui_textedit_state *ts = optics_ui_node_state(n, sizeof *ts);
+    optics_ui_textedit_state *ts = optics_ui_node_state(n, sizeof *ts, nullptr);
     if (ts) {
         ts->sel_anchor = opts->sel_start;
         ts->cursor = opts->sel_end;
@@ -1303,7 +1338,7 @@ bool optics_ui_textedit_get_selection(const optics_ui *ui,
     optics_ui_node *n = optics_ui_find((optics_ui *)ui, optics_ui_current_id(ui, opts->label));
     if (!n)
         return false;
-    optics_ui_textedit_state *ts = optics_ui_node_state(n, sizeof *ts);
+    optics_ui_textedit_state *ts = optics_ui_node_state(n, sizeof *ts, nullptr);
     if (!ts || !sel_active(ts))
         return false;
     if (opts->out_sel_start)

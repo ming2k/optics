@@ -32,8 +32,10 @@
  *      bg_pressed mixes OPTICS_UI_STYLE_PRESSED_DEPTH of the foreground into
  *      the *base* bg (not the hover value). This is what makes a
  *      one-colour override self-sufficient: set `bg`, get hover/pressed
- *      feedback for free. Theme-sourced slots are never derived over —
- *      color_hover and color_active are already explicit design tokens.
+ *      feedback for free. A base bg whose alpha is 0 is the caller saying
+ *      "no surface" (ADR-0196) and derives nothing. Theme-sourced slots are
+ *      never derived over — color_hover and color_active are already explicit
+ *      design tokens.
  *
  *   3. Disabled dim — LAST, so it applies on top of the hover/pressed
  *      adjustments: with OPTICS_UI_STATE_DISABLED set, every cascade-sourced
@@ -142,12 +144,16 @@ optics_ui_style_resolved optics_ui__style_resolve(optics_ui *ui, const optics_ui
         f & (OPTICS_UI_STYLE_BG | OPTICS_UI_STYLE_BG_HOVER | OPTICS_UI_STYLE_BG_PRESSED |
              OPTICS_UI_STYLE_FG | OPTICS_UI_STYLE_BORDER | OPTICS_UI_STYLE_ACCENT);
 
-    /* 2. derivation: hover lift, then pressed deepen, off a cascaded bg */
-    if ((f & OPTICS_UI_STYLE_BG) && !(f & OPTICS_UI_STYLE_BG_HOVER)) {
+    /* 2. derivation: hover lift, then pressed deepen, off a cascaded bg.
+     * A transparent base has nothing to lift: an alpha-0 `bg` means "this
+     * widget paints no surface", so deriving a wash over it would invent a
+     * surface the caller explicitly declined. */
+    const bool lifts = (f & OPTICS_UI_STYLE_BG) && (r.bg >> 24) != 0;
+    if (lifts && !(f & OPTICS_UI_STYLE_BG_HOVER)) {
         r.bg_hover = optics_ui__lerp_color(r.bg, r.fg, OPTICS_UI_STYLE_HOVER_LIFT);
         sourced |= OPTICS_UI_STYLE_BG_HOVER;
     }
-    if ((f & OPTICS_UI_STYLE_BG) && !(f & OPTICS_UI_STYLE_BG_PRESSED)) {
+    if (lifts && !(f & OPTICS_UI_STYLE_BG_PRESSED)) {
         r.bg_pressed = optics_ui__lerp_color(r.bg, r.fg, OPTICS_UI_STYLE_PRESSED_DEPTH);
         sourced |= OPTICS_UI_STYLE_BG_PRESSED;
     }

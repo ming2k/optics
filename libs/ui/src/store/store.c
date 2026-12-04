@@ -131,17 +131,26 @@ optics_gfx_result optics_ui__store_init(optics_ui *ui, uint32_t cap) {
     return OPTICS_GFX_OK;
 }
 
+/* The one place a node dies (ADR-0038, ADR-0198): reap and context teardown
+ * both come here, so a state destructor cannot run on one path and be skipped
+ * on the other. Destructor first, while the bytes it reads are still alive. */
+void optics_ui__node_free(optics_ui *ui, optics_ui_node *n) {
+    optics_ui__node_release_cache(ui, n);
+    if (n->state) {
+        if (n->state_release)
+            n->state_release(n->state);
+        optics_ui__free(ui, n->state);
+    }
+    optics_ui__free(ui, n);
+}
+
 void optics_ui__store_destroy(optics_ui *ui) {
     optics_ui_store *s = &ui->store;
     if (s->slots) {
         for (uint32_t i = 0; i < s->cap; i++) {
             if (!s->slots[i].id)
                 continue;
-            optics_ui_node *n = s->slots[i].node;
-            optics_ui__node_release_cache(ui, n);
-            if (n->state)
-                optics_ui__free(ui, n->state);
-            optics_ui__free(ui, n);
+            optics_ui__node_free(ui, s->slots[i].node);
         }
         optics_ui__free(ui, s->slots);
     }
@@ -244,10 +253,7 @@ void optics_ui__store_reap(optics_ui *ui) {
         n->phase = OPTICS_UI_NODE_LEAVING;
         if (++n->leaving_frames <= OPTICS_UI_LEAVE_GRACE_FRAMES)
             continue;
-        optics_ui__node_release_cache(ui, n);
-        if (n->state)
-            optics_ui__free(ui, n->state);
-        optics_ui__free(ui, n);
+        optics_ui__node_free(ui, n);
         store_erase(s, i, &cursor);
     }
 

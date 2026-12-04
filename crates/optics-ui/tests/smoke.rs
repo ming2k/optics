@@ -164,8 +164,18 @@ fn patterns_nav_stack_runs_headless() {
             assert!(nav_back(f));
         });
         assert!(nav.can_back || nav.can_forward);
+        assert_eq!(nav.reachable(), &[0, 2], "2 is still one forward() away");
     });
     assert_eq!(route, 0);
+
+    // Pushing after back() truncates the forward tail: route 2 is unreachable.
+    ui.frame(&input, |f| {
+        let nav = Nav::new("nav", 3).show(f, &mut route, |f| {
+            assert!(nav_push(f, 1));
+        });
+        assert_eq!(nav.reachable(), &[0, 1]);
+    });
+    assert_eq!(route, 1);
 }
 
 #[test]

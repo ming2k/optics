@@ -32,7 +32,6 @@ FILES=()
 for arg in "$@"; do
     case "$arg" in
         -I*) FLAGS+=("-I$(realpath -m "${arg#-I}")") ;;
-        --embed-dir=*) FLAGS+=("--embed-dir=$(realpath -m "${arg#--embed-dir=}")") ;;
         -*) FLAGS+=("$arg") ;;
         *) FILES+=("$arg") ;;
     esac

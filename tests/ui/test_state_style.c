@@ -252,21 +252,25 @@ static void test_minimalist_theme_defaults_and_borders(void) {
     OT_EXPECT(dark.color_surface_sunken != 0);
     OT_EXPECT(dark.color_surface_elevated != 0);
 
-    /* Status tones and the one overlay elevation are preset tokens; a theme
-     * that leaves a tone at 0 inherits the accent. */
+    /* Status tones and the one overlay elevation are preset tokens; every
+     * preset sets them, and a theme is taken literally (ADR-0196): a colour
+     * the caller zeroes stays zero instead of being guessed at. */
     OT_EXPECT(def.color_success != 0 && def.color_warning != 0);
     OT_EXPECT(dark.color_success != 0 && dark.color_warning != 0);
     OT_EXPECT(def.shadow_overlay.blur > 0.0f && dark.shadow_overlay.blur > 0.0f);
     {
         optics_ui *tui = nullptr;
         OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &tui) == OPTICS_GFX_OK);
-        optics_ui_theme bare = def;
-        bare.color_success = 0;
-        bare.color_warning = 0;
-        optics_ui_set_theme(tui, bare);
+        optics_ui_theme literal = def;
+        literal.color_success = 0;
+        literal.color_warning = optics_gfx_color_rgba(0, 0, 0, 0);
+        /* A transparent surface is a request, not a hole: it must survive. */
+        literal.color_surface_sunken = optics_gfx_color_rgba(0, 0, 0, 0);
+        optics_ui_set_theme(tui, literal);
         const optics_ui_theme got = optics_ui_get_theme(tui);
-        OT_EXPECT(got.color_success == def.color_accent);
-        OT_EXPECT(got.color_warning == def.color_accent);
+        OT_EXPECT(got.color_success == 0);
+        OT_EXPECT(got.color_warning == 0);
+        OT_EXPECT(got.color_surface_sunken == 0);
         optics_ui_release(tui);
     }
 

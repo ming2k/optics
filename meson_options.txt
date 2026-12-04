@@ -19,3 +19,10 @@ option('text', type : 'boolean', value : true, description : 'Build the text sha
 option('examples', type : 'boolean', value : false, description : 'Build all C examples across all modules')
 option('tests',    type : 'boolean', value : false, description : 'Build all C tests across all modules')
 option('fuzz',     type : 'boolean', value : false, description : 'Build fuzz harnesses (links libFuzzer when -Db_lundef=false + LIBFUZZER=1 env var)')
+
+# Development-only shader reload helper (ADR-0197). Off by default and never
+# installed: liboptics_gfx itself has no file I/O, so the "read a .spv from disk
+# and swap the pipeline" convenience lives in a separate target that only a
+# developer build links. A release consumer has nothing to disable.
+option('dev_shader_reload', type : 'boolean', value : false,
+       description : 'Build liboptics_gfx_dev (development-only shader reload helper; not installed)')

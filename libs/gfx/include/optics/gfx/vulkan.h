@@ -16,6 +16,8 @@
 
 #include <optics/gfx/core.h>
 #include <optics/gfx/math.h>
+#include <optics/gfx/shader.h>
+#include <optics/gfx/shaders/optics_gfx_abi.h>
 #include <stdint.h>
 #include <vulkan/vulkan.h>
 
@@ -114,13 +116,17 @@ typedef uint32_t optics_gfx_bindless_handle;
 #define OPTICS_GFX_BINDLESS_INVALID UINT32_C(0xffffffff)
 
 /* Descriptor-set bindings. Values are the shader-visible binding numbers and
- * are ABI: append only, never renumber. */
+ * are ABI: append only, never renumber. The numbers themselves live once, in
+ * <optics/gfx/shaders/optics_gfx_abi.h>, because a Slang translation unit
+ * includes that header and cannot include this one (ADR-0197). The enumerators
+ * below are this header's spelling of the same values; the assertions are the
+ * tie that makes a disagreement a compile error. */
 typedef enum optics_gfx_bindless_binding : uint32_t {
-    OPTICS_GFX_BINDLESS_BINDING_SAMPLED_IMAGE = 0,
-    OPTICS_GFX_BINDLESS_BINDING_STORAGE_IMAGE = 1,
-    OPTICS_GFX_BINDLESS_BINDING_SAMPLER = 2,
-    OPTICS_GFX_BINDLESS_BINDING_STORAGE_BUFFER = 3,
-    OPTICS_GFX_BINDLESS_BINDING_COUNT = 4,
+    OPTICS_GFX_BINDLESS_BINDING_SAMPLED_IMAGE = OPTICS_GFX_SHADER_BINDING_SAMPLED_IMAGE,
+    OPTICS_GFX_BINDLESS_BINDING_STORAGE_IMAGE = OPTICS_GFX_SHADER_BINDING_STORAGE_IMAGE,
+    OPTICS_GFX_BINDLESS_BINDING_SAMPLER = OPTICS_GFX_SHADER_BINDING_SAMPLER,
+    OPTICS_GFX_BINDLESS_BINDING_STORAGE_BUFFER = OPTICS_GFX_SHADER_BINDING_STORAGE_BUFFER,
+    OPTICS_GFX_BINDLESS_BINDING_COUNT = OPTICS_GFX_SHADER_BINDING_COUNT,
     /* Returned by optics_gfx_bindless_handle_binding for a handle that names
      * no binding (including OPTICS_GFX_BINDLESS_INVALID). Never a real
      * binding, and never to be used as an array index. */
@@ -128,8 +134,13 @@ typedef enum optics_gfx_bindless_binding : uint32_t {
 } optics_gfx_bindless_binding;
 
 /* Handle packing: bits 28..31 binding, bits 0..27 slot. */
-#define OPTICS_GFX_BINDLESS_BINDING_SHIFT 28u
-#define OPTICS_GFX_BINDLESS_SLOT_MASK UINT32_C(0x0fffffff)
+#define OPTICS_GFX_BINDLESS_BINDING_SHIFT OPTICS_GFX_SHADER_SLOT_SHIFT
+#define OPTICS_GFX_BINDLESS_SLOT_MASK ((uint32_t)OPTICS_GFX_SHADER_SLOT_MASK)
+static_assert(OPTICS_GFX_BINDLESS_BINDING_SHIFT == 28u,
+              "handle layout changed; bump OPTICS_GFX_SHADER_ABI in optics_gfx_abi.h");
+static_assert((uint32_t)OPTICS_GFX_BINDLESS_BINDING_COUNT ==
+                  (uint32_t)OPTICS_GFX_SHADER_BINDING_COUNT,
+              "bindless binding count changed; bump OPTICS_GFX_SHADER_ABI");
 #define OPTICS_GFX_BINDLESS_SLOT_LIMIT (OPTICS_GFX_BINDLESS_SLOT_MASK + 1u)
 
 /* Binding index a handle belongs to. OPTICS_GFX_BINDLESS_INVALID for
@@ -329,14 +340,12 @@ typedef struct optics_gfx_graphics_pipeline_desc {
     optics_gfx_struct_type type; /* OPTICS_GFX_TYPE_GRAPHICS_PIPELINE_DESC */
     const void *next;
 
-    /* Shaders. Both required. */
-    const uint32_t *vertex_spirv;
-    size_t vertex_spirv_word_count;
-    const char *vertex_entry_point; /* NULL → "main" */
-
-    const uint32_t *fragment_spirv;
-    size_t fragment_spirv_word_count;
-    const char *fragment_entry_point; /* NULL → "main" */
+    /* Shaders. Both required, both retained until the pipeline is released
+     * (ADR-0197). Their stages must be VERTEX and FRAGMENT respectively; their
+     * push extents must match, and that one extent becomes the pipeline
+     * layout's range. */
+    const optics_gfx_shader_module *vertex_module;
+    const optics_gfx_shader_module *fragment_module;
 
     /* Vertex input. NULL ⇒ no vertex input state (caller pulls via
      * buffer-device-address or uses gl_VertexIndex). */
@@ -353,9 +362,6 @@ typedef struct optics_gfx_graphics_pipeline_desc {
      * is no depth attachment. */
     optics_gfx_format color_format;
     optics_gfx_format depth_format;
-
-    /* Push constants reachable from vertex + fragment stages. */
-    uint32_t push_constant_bytes;
 } optics_gfx_graphics_pipeline_desc;
 
 #define OPTICS_GFX_GRAPHICS_PIPELINE_DESC_INIT {.type = OPTICS_GFX_TYPE_GRAPHICS_PIPELINE_DESC}
@@ -627,6 +633,19 @@ typedef struct optics_gfx_deferred_pass_desc {
     const void *next;            /* must be nullptr */
 
     optics_gfx_deferred_record_fn record;
+
+    /* Optional, and strongly recommended: the shader module this pass's
+     * dispatches run (ADR-0197). When set, gfx validates it before registration
+     * returns —
+     *   - its stage must be OPTICS_GFX_SHADER_STAGE_COMPUTE;
+     *   - if its reflected `storage_format` names a format, every output image
+     *     must have that format, else OPTICS_GFX_ERROR_FORMAT_MISMATCH.
+     * That check is the whole reason the field exists: without it, a shader
+     * built for `rgba16f` writing an `rgba8` output is a black frame at run time
+     * and nothing else. Leave null only for a pass that writes through a
+     * mechanism this API cannot see (a raw bake into a buffer, say); such a pass
+     * gives up the check and says so here. */
+    const optics_gfx_shader_module *module;
     /* Copied into the frame's plan arena by gfx before registration returns, so
      * this may point at the caller's stack. gfx owns the copy; a pass never
      * sees the arena, which is what keeps `optics_gfx_frame` opaque. */
@@ -663,7 +682,10 @@ typedef struct optics_gfx_deferred_pass_desc {
  * Errors:
  *   OPTICS_GFX_ERROR_INVALID_ARGUMENT — null frame/desc, wrong `type`, non-null
  *     `next`, no record callback, counts above OPTICS_GFX_DEFERRED_MAX_*, no output,
- *     or a null output image.
+ *     a null output image, or a `module` whose stage is not compute.
+ *   OPTICS_GFX_ERROR_FORMAT_MISMATCH  — `desc->module` declares a storage-image
+ *     format and an output image has a different one. Named here rather than at
+ *     dispatch time, where the only symptom is a black image (ADR-0197).
  *   OPTICS_GFX_ERROR_INVALID_STATE    — frame not recording, or a canvas pass is
  *     active (compute cannot be recorded inside a render pass).
  *   OPTICS_GFX_ERROR_OUT_OF_MEMORY    — the plan arena cannot hold `params_size`.

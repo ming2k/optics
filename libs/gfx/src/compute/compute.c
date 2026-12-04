@@ -7,6 +7,7 @@
  * caller asked, so the SPIR-V matches.
  */
 #include "../core/internal.h"
+#include "../core/shader_internal.h"
 #include "internal.h"
 #include <optics/gfx/compute.h>
 
@@ -22,6 +23,10 @@ struct optics_gfx_compute_pipeline {
     VkPipelineLayout layout;
     VkPipeline pipeline;
     uint32_t push_bytes;
+    /* Kept so the module outlives the pipeline even if the caller drops its own
+     * reference at once (ADR-0197). Modules are device-independent and immutable,
+     * so this is a refcount, not a GPU resource. */
+    optics_gfx_shader_module *module;
 };
 
 optics_gfx_result optics_gfx_compute_pipeline_create(optics_gfx_device *d,
@@ -34,16 +39,24 @@ optics_gfx_result optics_gfx_compute_pipeline_create(optics_gfx_device *d,
                         "desc->type != OPTICS_GFX_TYPE_COMPUTE_PIPELINE_DESC");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
-    if (!desc->spirv || desc->spirv_word_count == 0) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT, "spirv missing");
+    if (!desc->module) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                        "compute pipeline needs a shader module");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
-    /* Caller-supplied push-constant range must fit on the host. The
-     * device-wide check at device creation already covered the
-     * library's own pipelines; this guards user-defined sizes. */
-    if (desc->push_constant_bytes > d->props.limits.maxPushConstantsSize) {
+    if (optics_gfx_shader_module_stage(desc->module) != OPTICS_GFX_SHADER_STAGE_COMPUTE) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                        "compute push_constant_bytes exceeds device maxPushConstantsSize");
+                        "compute pipeline needs a compute shader module");
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    }
+    optics_gfx_shader_info info = optics_gfx_shader_module_info(desc->module);
+    /* The module bounded this at creation against the published budget; this
+     * catches the remaining case, a device whose limit is below it (gfx refuses
+     * such a device at creation, so this is unreachable in practice and cheap
+     * insurance). */
+    if (info.push_constant_bytes > d->props.limits.maxPushConstantsSize) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                        "shader push-constant extent exceeds device maxPushConstantsSize");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
     *out = nullptr;
@@ -52,36 +65,47 @@ optics_gfx_result optics_gfx_compute_pipeline_create(optics_gfx_device *d,
     if (!p)
         return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
     atomic_init(&p->ref_count, 1u);
+    /* Declared here, not at first use, so the single `fail:` epilogue can clean
+     * it whatever step failed (ADR-0197 §6c). */
+    VkShaderModule module = VK_NULL_HANDLE;
     p->device = optics_gfx_device_retain(d);
-    p->push_bytes = desc->push_constant_bytes;
+    p->push_bytes = info.push_constant_bytes;
+    p->module = optics_gfx_shader_module_retain((optics_gfx_shader_module *)desc->module);
 
     /* Pipeline layout: bindless set + caller's push constants. */
     VkDescriptorSetLayout bindless_layout = d->bindless.layout;
     VkPushConstantRange push_range = {
         .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
         .offset = 0,
-        .size = desc->push_constant_bytes,
+        .size = p->push_bytes,
     };
     VkPipelineLayoutCreateInfo plci = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
         .setLayoutCount = 1,
         .pSetLayouts = &bindless_layout,
-        .pushConstantRangeCount = desc->push_constant_bytes > 0 ? 1u : 0u,
-        .pPushConstantRanges = desc->push_constant_bytes > 0 ? &push_range : nullptr,
+        .pushConstantRangeCount = p->push_bytes > 0 ? 1u : 0u,
+        .pPushConstantRanges = p->push_bytes > 0 ? &push_range : nullptr,
     };
-    VkResult vr = vkCreatePipelineLayout(d->device, &plci, nullptr, &p->layout);
+    /* Create into a local and assign only on success: Vulkan leaves the output
+     * handle undefined on failure, so an unfinished create must never park a
+     * handle in the struct for the epilogue to destroy. */
+    VkPipelineLayout created_layout = VK_NULL_HANDLE;
+    VkResult vr = vkCreatePipelineLayout(d->device, &plci, nullptr, &created_layout);
     if (vr != VK_SUCCESS) {
         OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkCreatePipelineLayout failed", vr);
         goto fail;
     }
+    p->layout = created_layout;
+    optics_gfx_vk_layout_object_created(d, p->layout);
 
-    /* Shader module. */
+    /* Vulkan shader module, from the validated bytes. */
+    size_t spirv_words = 0;
+    const uint32_t *spirv = optics_gfx_shader_module_words(desc->module, &spirv_words);
     VkShaderModuleCreateInfo smci = {
         .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-        .codeSize = desc->spirv_word_count * sizeof(uint32_t),
-        .pCode = desc->spirv,
+        .codeSize = spirv_words * sizeof(uint32_t),
+        .pCode = spirv,
     };
-    VkShaderModule module = VK_NULL_HANDLE;
     vr = vkCreateShaderModule(d->device, &smci, nullptr, &module);
     if (vr != VK_SUCCESS) {
         OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkCreateShaderModule failed", vr);
@@ -95,28 +119,44 @@ optics_gfx_result optics_gfx_compute_pipeline_create(optics_gfx_device *d,
         .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
         .stage = VK_SHADER_STAGE_COMPUTE_BIT,
         .module = module,
-        .pName = desc->entry_point ? desc->entry_point : "main",
+        .pName = optics_gfx_shader_module_entry(desc->module),
     };
     VkComputePipelineCreateInfo cpci = {
         .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
         .stage = stage,
         .layout = p->layout,
     };
+    VkPipeline created_pipeline = VK_NULL_HANDLE;
     optics_gfx_device_vk_pipeline_cache_lock(d);
-    vr = vkCreateComputePipelines(d->device, d->pipeline_cache, 1, &cpci, nullptr, &p->pipeline);
+    vr = vkCreateComputePipelines(d->device, d->pipeline_cache, 1, &cpci, nullptr,
+                                  &created_pipeline);
     optics_gfx_device_vk_pipeline_cache_unlock(d);
     vkDestroyShaderModule(d->device, module, nullptr);
+    module = VK_NULL_HANDLE;
     if (vr != VK_SUCCESS) {
         OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkCreateComputePipelines failed", vr);
         goto fail;
     }
 
+    p->pipeline = created_pipeline;
     *out = p;
+    /* The row tracks the VkPipeline object (ADR-0129 vocabulary: "vk_pipeline" is
+     * a VkPipeline), created here and destroyed by the retire queue. Compute
+     * pipelines were previously unaccounted for entirely. */
+    optics_gfx_vk_pipeline_object_created(d, p->pipeline);
     return OPTICS_GFX_OK;
 
 fail:
-    if (p->layout)
-        vkDestroyPipelineLayout(d->device, p->layout, nullptr);
+    /* One epilogue: an error path added later cannot forget a resource. Both
+     * handles are assigned only after their create succeeded, so a failed create
+     * cannot leave an undefined handle here. */
+    optics_gfx_vk_pipeline_object_destroyed(d, p->pipeline);
+    p->pipeline = VK_NULL_HANDLE;
+    optics_gfx_vk_layout_object_destroyed(d, p->layout);
+    p->layout = VK_NULL_HANDLE;
+    if (module != VK_NULL_HANDLE)
+        vkDestroyShaderModule(d->device, module, nullptr);
+    optics_gfx_shader_module_release(p->module);
     optics_gfx_device_release(p->device);
     optics_gfx_internal_free(d, p);
     return OPTICS_GFX_ERROR_BACKEND_FAILURE;
@@ -143,8 +183,8 @@ void optics_gfx_compute_pipeline_release(optics_gfx_compute_pipeline *p) {
     }
     optics_gfx_device *pd = p->device;
     bool weak = p->device_weak;
-    if (p->layout)
-        vkDestroyPipelineLayout(pd->device, p->layout, nullptr);
+    optics_gfx_vk_layout_object_destroyed(pd, p->layout);
+    optics_gfx_shader_module_release(p->module);
     optics_gfx_internal_free(pd, p);
     if (!weak)
         optics_gfx_device_release(pd);

@@ -1627,6 +1627,115 @@ static void zombie_park(optics_gfx_device *d, optics_gfx_retire_zombie *z) {
     }
 }
 
+/* One chokepoint per object concept (ADR-0129 vocabulary). Every acquired row
+ * is here so no factory can create an object without accounting for it, and every
+ * destroy is here so no teardown path can destroy one without clearing it.
+ *
+ * Bytes stay 0 on purpose: the driver owns the objects' memory and does not
+ * report its size, so a number here would be invented. The rows count objects;
+ * VkDeviceMemory is the byte domain. */
+#define OPTICS_GFX_VK_OBJECT_ACQUIRE(d_, kind_)                                                    \
+    OPTICS_GFX_OBSERVE_ACQUIRE((d_), OPTICS_GFX_SCOPE_DEVICE, OPTICS_GFX_LIFETIME_CONTEXT,         \
+                               (kind_), "gfx/core", 0, OPTICS_GFX_SITE_VK_PIPELINE)
+#define OPTICS_GFX_VK_OBJECT_RELEASE(d_, kind_)                                                    \
+    OPTICS_GFX_OBSERVE_RELEASE((d_), OPTICS_GFX_SCOPE_DEVICE, (kind_), "gfx/core", 0)
+
+void optics_gfx_vk_pipeline_object_created(optics_gfx_device *d, VkPipeline pipeline) {
+    if (!d || pipeline == VK_NULL_HANDLE)
+        return;
+    OPTICS_GFX_VK_OBJECT_ACQUIRE(d, "vk_pipeline");
+}
+
+void optics_gfx_vk_pipeline_object_destroyed(optics_gfx_device *d, VkPipeline pipeline) {
+    /* `d` is required: every caller is a factory or a teardown holding a live
+     * device. A silent return for a null device would leak the handle *and* leave
+     * the row live — the opposite of defending. */
+    if (!d || pipeline == VK_NULL_HANDLE)
+        return;
+    vkDestroyPipeline(d->device, pipeline, nullptr);
+    OPTICS_GFX_VK_OBJECT_RELEASE(d, "vk_pipeline");
+}
+
+void optics_gfx_vk_layout_object_created(optics_gfx_device *d, VkPipelineLayout layout) {
+    if (!d || layout == VK_NULL_HANDLE)
+        return;
+    OPTICS_GFX_VK_OBJECT_ACQUIRE(d, "vk_layout");
+}
+
+void optics_gfx_vk_layout_object_destroyed(optics_gfx_device *d, VkPipelineLayout layout) {
+    if (!d || layout == VK_NULL_HANDLE)
+        return;
+    vkDestroyPipelineLayout(d->device, layout, nullptr);
+    OPTICS_GFX_VK_OBJECT_RELEASE(d, "vk_layout");
+}
+
+void optics_gfx_vk_cmd_object_created(optics_gfx_device *d, VkCommandPool pool) {
+    if (!d || pool == VK_NULL_HANDLE)
+        return;
+    OPTICS_GFX_VK_OBJECT_ACQUIRE(d, "vk_cmd");
+}
+
+void optics_gfx_vk_cmd_object_destroyed(optics_gfx_device *d, VkCommandPool pool) {
+    if (!d || pool == VK_NULL_HANDLE)
+        return;
+    /* Destroying a pool frees the command buffers allocated from it, which is why
+     * the row counts pools and not buffers. */
+    vkDestroyCommandPool(d->device, pool, nullptr);
+    OPTICS_GFX_VK_OBJECT_RELEASE(d, "vk_cmd");
+}
+
+void optics_gfx_vk_fence_object_created(optics_gfx_device *d, VkFence fence) {
+    if (!d || fence == VK_NULL_HANDLE)
+        return;
+    OPTICS_GFX_VK_OBJECT_ACQUIRE(d, "vk_fence");
+}
+
+void optics_gfx_vk_fence_object_destroyed(optics_gfx_device *d, VkFence fence) {
+    if (!d || fence == VK_NULL_HANDLE)
+        return;
+    vkDestroyFence(d->device, fence, nullptr);
+    OPTICS_GFX_VK_OBJECT_RELEASE(d, "vk_fence");
+}
+
+void optics_gfx_vk_semaphore_object_created(optics_gfx_device *d, VkSemaphore semaphore) {
+    if (!d || semaphore == VK_NULL_HANDLE)
+        return;
+    OPTICS_GFX_VK_OBJECT_ACQUIRE(d, "vk_fence");
+}
+
+void optics_gfx_vk_semaphore_object_destroyed(optics_gfx_device *d, VkSemaphore semaphore) {
+    if (!d || semaphore == VK_NULL_HANDLE)
+        return;
+    vkDestroySemaphore(d->device, semaphore, nullptr);
+    OPTICS_GFX_VK_OBJECT_RELEASE(d, "vk_fence");
+}
+
+void optics_gfx_vk_query_object_created(optics_gfx_device *d, VkQueryPool pool) {
+    if (!d || pool == VK_NULL_HANDLE)
+        return;
+    OPTICS_GFX_VK_OBJECT_ACQUIRE(d, "vk_query");
+}
+
+void optics_gfx_vk_query_object_destroyed(optics_gfx_device *d, VkQueryPool pool) {
+    if (!d || pool == VK_NULL_HANDLE)
+        return;
+    vkDestroyQueryPool(d->device, pool, nullptr);
+    OPTICS_GFX_VK_OBJECT_RELEASE(d, "vk_query");
+}
+
+void optics_gfx_vk_swapchain_object_created(optics_gfx_device *d, VkSwapchainKHR swapchain) {
+    if (!d || swapchain == VK_NULL_HANDLE)
+        return;
+    OPTICS_GFX_VK_OBJECT_ACQUIRE(d, "vk_swapchain");
+}
+
+void optics_gfx_vk_swapchain_object_destroyed(optics_gfx_device *d, VkSwapchainKHR swapchain) {
+    if (!d || swapchain == VK_NULL_HANDLE)
+        return;
+    vkDestroySwapchainKHR(d->device, swapchain, nullptr);
+    OPTICS_GFX_VK_OBJECT_RELEASE(d, "vk_swapchain");
+}
+
 void optics_gfx_vk_retire_pipeline(optics_gfx_device *d, VkPipeline pipeline) {
     if (!d || pipeline == VK_NULL_HANDLE)
         return;
@@ -1634,7 +1743,7 @@ void optics_gfx_vk_retire_pipeline(optics_gfx_device *d, VkPipeline pipeline) {
     if (!z) {
         /* OOM fallback mirrors the image path: block, then destroy. */
         optics_gfx_vk_wait_idle(d);
-        vkDestroyPipeline(d->device, pipeline, nullptr);
+        optics_gfx_vk_pipeline_object_destroyed(d, pipeline);
         return;
     }
     memset(z, 0, sizeof *z);
@@ -1746,7 +1855,7 @@ static void zombie_destroy(optics_gfx_device *d, optics_gfx_retire_zombie *z) {
     if (z->sampler)
         vkDestroySampler(d->device, z->sampler, nullptr);
     if (z->pipeline)
-        vkDestroyPipeline(d->device, z->pipeline, nullptr);
+        optics_gfx_vk_pipeline_object_destroyed(d, z->pipeline);
     if (z->alloc.memory)
         optics_gfx_vk_deallocate(d, &z->alloc); /* releases its own ledger row */
     if (z->imported_memory) {

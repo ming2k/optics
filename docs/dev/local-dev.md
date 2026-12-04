@@ -219,7 +219,7 @@ the state you need**.
 | Edit | Rebuild command | Then |
 | :--- | :--- | :--- |
 | `.c` / `.h` under `libs/` or `examples/` | `meson compile -C build` | Relaunch the binary. |
-| `.slang` shader | `meson compile -C build` | Relaunch the binary; shaders are compiled to SPIR-V and embedded at build time (ADR-0156). |
+| `.slang` shader | `meson compile -C build` | Relaunch the binary; `optics-sc` compiles, reflects and embeds the SPIR-V at build time (ADR-0156, ADR-0197). |
 | Rust binding or example | `cargo run -p optics-app --example hello` | Cargo rebuilds the Rust side. If the C libraries changed too, run the Meson compile first. |
 | Build option or dependency | `meson setup --reconfigure build ...` | `meson compile -C build`. |
 
@@ -227,6 +227,20 @@ Because each launch starts from the closure's initial values, keep the state tha
 matters (selected page, slider positions, loaded document) in a small explicit
 struct and seed it from a file or environment variable while iterating. That is
 application code, not a framework feature.
+
+A shader's reflected facts are visible without running anything: the generated
+`<stem>.shader.json` beside the `.spv` carries the push-block offsets, the
+workgroup size, the storage-image format and the contract ABI, and
+`optics-sc build --debug` keeps source lines for a frame capture.
+
+**Reload without relaunching.** `-Ddev_shader_reload=true` compiles a
+development-only helper into `liboptics_gfx` (`libs/gfx/dev/reload.h`, not
+installed, absent from a normal build). It reads a freshly compiled `.spv` and
+creates a module from the generated header's reflected facts; publishing the new
+pipeline and releasing the old one is still the caller's three lines, and that
+swap is safe with frames in flight (ADR-0197,
+`tests/gfx/integration/test_pipeline_swap.c`). Pair it with a file watcher
+running `optics-sc build` on save.
 
 Optional file-watcher automation, if the tool is installed:
 

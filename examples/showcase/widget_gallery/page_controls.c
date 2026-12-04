@@ -127,13 +127,41 @@ void wg_page_controls(optics_ui *ui, const ds_palette *p, wg_app *app) {
 
     /* Text Editing */
     ds_card_begin(ui, p, "Text Input",
-                  "Native clipboard, caret selection, and platform IME composition.");
+                  "Native clipboard, caret selection, and platform IME composition. A field "
+                  "owns its whole shape: a leading glyph, a pill radius, one viewport.");
     optics_ui_textedit(ui, &(optics_ui_textedit_opts){
                                .box = {.id = "wg_note_edit", .height = 38.0f},
                                .buf = app->note_buf,
                                .cap = sizeof app->note_buf,
                                .placeholder = "Type text here...",
                            });
+    /* The same widget as a search field: the glyph is inside the field's own
+     * chrome and comes out of the text viewport, so nothing is composed around
+     * it (ADR-0196). The magnifier is a runtime icon, registered once. */
+    static const optics_ui_icon_cmd search_cmds[] = {
+        {OPTICS_UI_ICON_CMD_CIRCLE, {0, 0, 0}, {10.5f, 10.5f, 6.5f}},
+        {OPTICS_UI_ICON_CMD_MOVE, {0, 0, 0}, {15.4f, 15.4f}},
+        {OPTICS_UI_ICON_CMD_LINE, {0, 0, 0}, {20.0f, 20.0f}},
+    };
+    if (app->search_icon == OPTICS_UI_ICON_NONE) {
+        app->search_icon =
+            optics_ui_icon_register(ui, &(optics_ui_icon_desc){
+                                            .cmds = search_cmds,
+                                            .count = sizeof search_cmds / sizeof search_cmds[0],
+                                            .paint = OPTICS_UI_ICON_PAINT_STROKE,
+                                        });
+    }
+    optics_ui_textedit(
+        ui, &(optics_ui_textedit_opts){
+                .box = {.id = "wg_search_edit",
+                        .height = 38.0f,
+                        .style = {.fields = OPTICS_UI_STYLE_CORNER_RADIUS, .corner_radius = 19.0f}},
+                .buf = app->search_buf,
+                .cap = sizeof app->search_buf,
+                .placeholder = "Search the gallery",
+                .leading_icon = app->search_icon,
+                .leading_icon_size = 15.0f,
+            });
     char len_msg[48];
     snprintf(len_msg, sizeof len_msg, "%zu / %zu bytes", strlen(app->note_buf),
              sizeof app->note_buf - 1);

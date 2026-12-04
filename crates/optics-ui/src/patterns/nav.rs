@@ -5,6 +5,9 @@ use crate::Frame;
 use optics_ui_sys as sys;
 use std::ffi::{CString, c_char};
 
+/// The history's depth bound, and so the most routes it can reach.
+pub const NAV_MAX_DEPTH: usize = sys::OPTICS_UI_NAV_MAX_DEPTH as usize;
+
 /// What the nav scope reported for this frame.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct NavResult {
@@ -16,6 +19,19 @@ pub struct NavResult {
     pub changed: bool,
     /// The route after the frame.
     pub route: u32,
+    reachable: [u32; NAV_MAX_DEPTH],
+    reachable_len: usize,
+}
+
+impl NavResult {
+    /// The routes the history can still reach (ADR-0198): the current route
+    /// and every back/forward entry, each once, oldest first. Keep what you
+    /// hold per route (a view model, loaded data, images) while its route is
+    /// listed and drop it once it is not. Empty when the scope did not open,
+    /// so reconcile only when `open` is true.
+    pub fn reachable(&self) -> &[u32] {
+        &self.reachable[..self.reachable_len]
+    }
 }
 
 /// Builder for a navigation scope. The host owns the route table; this owns
@@ -75,6 +91,7 @@ impl Nav {
         let mut can_back = false;
         let mut can_forward = false;
         let mut changed = false;
+        let mut reachable = sys::optics_ui_nav_reachable::default();
         let opts = sys::optics_ui_nav_opts {
             id: id_c.as_ptr(),
             route_count: self.route_count,
@@ -87,6 +104,7 @@ impl Nav {
             out_forward: &mut can_forward,
             out_changed: &mut changed,
             route_titles: titles_ptr,
+            out_reachable: &mut reachable,
         };
 
         let open = unsafe { sys::optics_ui_nav_begin(frame.as_raw(), &opts) };
@@ -94,12 +112,17 @@ impl Nav {
             body(frame);
             unsafe { sys::optics_ui_nav_end(frame.as_raw()) };
         }
+        // The library writes at most NAV_MAX_DEPTH routes; clamp regardless so
+        // a malformed count can never index past the array.
+        let reachable_len = (reachable.count as usize).min(NAV_MAX_DEPTH);
         NavResult {
             open,
             can_back,
             can_forward,
             changed,
             route: *route,
+            reachable: reachable.routes,
+            reachable_len,
         }
     }
 }

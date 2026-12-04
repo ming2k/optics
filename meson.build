@@ -82,6 +82,10 @@ opt_text = get_option('text')
 # disabled dependency cannot turn into a late undefined reference.
 opt_ui = opt_text
 
+# Shader toolchain driver (ADR-0197). Built first so libs/gfx and the examples
+# resolve find_program('optics-sc') to this tree's binary.
+subdir('tools/optics-sc')
+
 subdir('libs/gfx')
 
 if opt_text

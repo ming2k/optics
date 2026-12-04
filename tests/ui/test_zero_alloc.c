@@ -69,6 +69,9 @@ typedef struct state {
     int clicks;
     optics_gfx_rect ok_rect;         /* where the Apply button was laid out last frame */
     optics_gfx_display_list *canvas; /* host-recorded viewport content (ADR-0181) */
+    uint32_t nav_route;              /* nav stack in-out route (ADR-0188) */
+    uint32_t nav_frame;
+    uint32_t nav_bad_reports; /* frames whose reachable set was not the history */
 } state;
 
 /* ADR-0195: DevTools (static Elements panel) is part of the measured scene.
@@ -162,11 +165,34 @@ static void build(optics_ui *ui, state *st) {
                                      .cap = sizeof g_note,
                                      .multiline = true,
                                  });
-    for (int i = 0; i < 24; i++) {
-        optics_ui_push_id_int(ui, i);
-        (void)optics_ui_label(ui,
-                              &(optics_ui_label_opts){.box = {.id = "item"}, .text = "List entry"});
-        optics_ui_pop_id(ui);
+    /* ADR-0188/0198: the list is a nav page. Navigating is not a structural
+     * change when every route builds the same widgets, so it must stay off
+     * the heap: three pushes build a [0,1,2,3] history, then frames alternate
+     * back() with a push that truncates the forward tail (3 <-> 4), so the
+     * reachable set nav_end reports changes every other frame. */
+    optics_ui_nav_reachable reachable = {};
+    if (optics_ui_nav_begin(ui, &(optics_ui_nav_opts){.id = "pages",
+                                                      .route_count = 5,
+                                                      .route = &st->nav_route,
+                                                      .out_reachable = &reachable})) {
+        const uint32_t f = st->nav_frame++;
+        if (f < 3)
+            (void)optics_ui_nav_push(ui, f + 1);
+        else if (f % 2)
+            (void)optics_ui_nav_back(ui);
+        else
+            (void)optics_ui_nav_push(ui, f % 4 ? 3 : 4); /* from 2: drops the other */
+        for (int i = 0; i < 24; i++) {
+            optics_ui_push_id_int(ui, i);
+            (void)optics_ui_label(
+                ui, &(optics_ui_label_opts){.box = {.id = "item"}, .text = "List entry"});
+            optics_ui_pop_id(ui);
+        }
+        optics_ui_nav_end(ui);
+        /* Past warm-up the history is always [0,1,2,3] or [0,1,2,4]. */
+        if (f >= 3 && !(reachable.count == 4 && reachable.routes[0] == 0 &&
+                        reachable.routes[2] == 2 && reachable.routes[3] >= 3))
+            st->nav_bad_reports++;
     }
     optics_ui_column_end(ui);
 
@@ -231,7 +257,9 @@ int main(void) {
         optics_ui_snapshot_release(snapshot);
     }
 
-    OT_EXPECT(st.clicks > 0); /* the interaction paths really ran */
+    OT_EXPECT(st.clicks > 0);                     /* the interaction paths really ran */
+    OT_EXPECT(st.nav_frame == WARMUP + MEASURED); /* so did navigation, every frame */
+    OT_EXPECT(st.nav_bad_reports == 0);
     OT_EXPECT(atomic_load(&g_allocs) == 0);
     OT_EXPECT(atomic_load(&g_frees) == 0);
     if (atomic_load(&g_allocs) || atomic_load(&g_frees))

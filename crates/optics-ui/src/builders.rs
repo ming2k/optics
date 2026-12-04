@@ -7,11 +7,10 @@
 
 use crate::types::{clamp_curvature, raw_corner_radii};
 use crate::{
-    Align, BorderEdges, ButtonVariant, Color, CornerRadii, CursorHint, CursorPolicy, Frame,
-    Response, Style, TextBuf, TextOverflow, cstr,
+    Align, BorderEdges, ButtonVariant, CSTR_INLINE, Color, CornerRadii, CursorHint, CursorPolicy,
+    Frame, NulTerminated, Response, Style, TextBuf, TextOverflow, cstr,
 };
 use optics_ui_sys as sys;
-use std::ffi::CString;
 
 #[inline]
 fn finite_pos(v: f32) -> f32 {
@@ -20,8 +19,8 @@ fn finite_pos(v: f32) -> f32 {
 
 fn fill_box(
     box_: &mut sys::optics_ui_box,
-    id: &Option<CString>,
-    tooltip: &Option<CString>,
+    id: &Option<NulTerminated<CSTR_INLINE>>,
+    tooltip: &Option<NulTerminated<CSTR_INLINE>>,
     style: Option<Style>,
 ) {
     if let Some(c) = id {
@@ -467,6 +466,8 @@ pub struct TextEditBuilder<'a, 'frame> {
     accept_tab: bool,
     submit_on_enter: bool,
     rest_at_end: bool,
+    leading_icon: sys::optics_ui_icon_id,
+    leading_icon_size: f32,
 }
 
 impl<'a, 'frame> TextEditBuilder<'a, 'frame> {
@@ -486,7 +487,29 @@ impl<'a, 'frame> TextEditBuilder<'a, 'frame> {
             accept_tab: false,
             submit_on_enter: false,
             rest_at_end: false,
+            leading_icon: sys::optics_ui_icon_id::OPTICS_UI_ICON_NONE,
+            leading_icon_size: 0.0,
         }
+    }
+
+    /// A glyph inside the field's own chrome, before the text. The field
+    /// reserves its box plus `gap` out of the text viewport, so caret,
+    /// selection, scroll and IME geometry all start after it; `size <= 0.0`
+    /// uses the resolved icon-size token.
+    #[inline]
+    pub fn leading(mut self, icon: sys::optics_ui_icon_id, size: f32) -> Self {
+        self.leading_icon = icon;
+        self.leading_icon_size = size;
+        self
+    }
+
+    /// Corner-radius atom. A pill field sets a radius at least half its
+    /// height; the skin clamps anything larger to that.
+    #[inline]
+    pub fn radius(mut self, radius: f32) -> Self {
+        let style = self.style.unwrap_or_default().with_corner_radius(radius);
+        self.style = Some(style);
+        self
     }
 
     #[inline]
@@ -593,6 +616,8 @@ impl<'a, 'frame> TextEditBuilder<'a, 'frame> {
             accept_tab: self.accept_tab,
             submit_on_enter: self.submit_on_enter,
             rest_at_end: self.rest_at_end,
+            leading_icon: self.leading_icon,
+            leading_icon_size: self.leading_icon_size,
         };
         Response::from_raw(unsafe { sys::optics_ui_textedit(self.frame.as_raw(), &opts) })
     }

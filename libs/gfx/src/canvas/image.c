@@ -542,7 +542,7 @@ static optics_gfx_result image_copy_owned(optics_gfx_image *im, VkImage *out_ima
     vr = vkEndCommandBuffer(cmd);
     if (vr == VK_SUCCESS)
         vr = optics_gfx_vk_submit_one_shot_and_wait(im->device, cmd);
-    vkDestroyCommandPool(im->device->device, pool, nullptr);
+    optics_gfx_vk_cmd_object_destroyed(im->device, pool);
     if (vr != VK_SUCCESS) {
         vkDestroyImage(im->device->device, *out_image, nullptr);
         *out_image = VK_NULL_HANDLE;

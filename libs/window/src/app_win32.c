@@ -48,6 +48,7 @@
 #include "a11y_internal.h"
 #include "a11y_prefs_internal.h"
 #include "display_pacer.h"
+#include "fd_observe.h"
 #include "frame_mailbox.h"
 #include "platform_input.h"
 #include "platform_internal.h"
@@ -1822,12 +1823,17 @@ static VkSurfaceKHR w32_create_vk_surface(const optics_gfx_device *device, HINST
     if (vkCreateWin32SurfaceKHR(optics_gfx_device_vk_instance(device), &ci, nullptr, &vk_surface) !=
         VK_SUCCESS)
         return VK_NULL_HANDLE;
+    /* The VkSurfaceKHR lives until this backend destroys it, so it is a
+     * process-scope row rather than a device-scope one (ADR-0129). */
+    optics_window_process_acquire("vk_surface");
     return vk_surface;
 }
 
 static void w32_destroy_vk_surface(const optics_gfx_device *device, VkSurfaceKHR vk_surface) {
-    if (vk_surface && device)
+    if (vk_surface && device) {
         vkDestroySurfaceKHR(optics_gfx_device_vk_instance(device), vk_surface, nullptr);
+        optics_window_process_release("vk_surface");
+    }
 }
 
 /* ------------------------------------------------------------------ */

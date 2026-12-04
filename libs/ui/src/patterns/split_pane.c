@@ -44,7 +44,7 @@ bool optics_ui_split_handle(optics_ui *ui, const char *id, float *size,
                     },
             });
     optics_ui_node *hit = optics_ui__open_container(ui);
-    split_drag *drag = hit ? optics_ui_node_state(hit, sizeof(split_drag)) : nullptr;
+    split_drag *drag = hit ? optics_ui_node_state(hit, sizeof(split_drag), nullptr) : nullptr;
 
     (void)optics_ui_separator(ui,
                               &(optics_ui_separator_opts){
