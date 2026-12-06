@@ -13,6 +13,22 @@ pre-1.0 release may break source or binary compatibility, so the SONAME
 carries the full version and a mismatched binary fails to load instead of
 silently reading a different descriptor layout.
 
+## [Unreleased]
+
+### Fixed
+
+- **`optics-build`: a static link names each Optics archive once.** With
+  pkgconf 1.8 (Ubuntu 24.04), `pkg-config --static` repeats an upstream
+  module's closure, so `optics-window-sys` emitted
+  `cargo:rustc-link-lib=static:-bundle=optics_gfx` twice, and rustc refuses a
+  library named twice when either occurrence carries link modifiers
+  (`overriding linking modifiers from command line is not supported`). Every
+  static Rust build on Ubuntu 24.04 failed to compile; pkgconf 2.x merges the
+  repeat, which hid it. Each archive is now emitted once, at its last
+  position, which keeps dependents ahead of their dependencies; system
+  libraries pass through unchanged. Unit tests pin the repeated closure, the
+  unrepeated one, and the Windows verbatim form.
+
 ## [0.0.100] - 2026-12-06
 
 ### Added

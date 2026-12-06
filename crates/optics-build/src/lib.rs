@@ -725,6 +725,40 @@ fn closure_archives(
     Ok(archives)
 }
 
+/// `cargo:rustc-link-lib` values for a static closure, in link order.
+///
+/// Each Optics archive is emitted once, at its *last* occurrence in `libs`.
+/// rustc rejects a library named twice on its command line when either
+/// occurrence carries link modifiers ("overriding linking modifiers from
+/// command line is not supported"), and some `pkg-config` implementations
+/// (pkgconf 1.8 on Ubuntu 24.04) repeat a module's closure, e.g. `optics_gfx`
+/// for `optics-window`. pkg-config lists a library after everything that
+/// needs it, so the last occurrence preserves static link order. Libraries
+/// without an Optics archive are passed through unchanged: unmodified repeats
+/// are accepted, and their position can matter to a static link.
+fn static_link_lib_directives(
+    libs: &[String],
+    archives: &[(String, PathBuf)],
+    os: &str,
+) -> Vec<String> {
+    let mut directives = Vec::with_capacity(libs.len());
+    for (index, name) in libs.iter().enumerate() {
+        match archives.iter().find(|(stem, _)| stem == name) {
+            Some(_) if libs[index + 1..].contains(name) => {}
+            Some((_, archive)) if os == "windows" => {
+                // Meson names Windows archives `lib<stem>.a`; a plain
+                // `-l<stem>` would resolve `<stem>.lib`, which is the
+                // DLL's import library.
+                let file = archive.file_name().unwrap().to_string_lossy();
+                directives.push(format!("static:-bundle,+verbatim={file}"));
+            }
+            Some(_) => directives.push(format!("static:-bundle={name}")),
+            None => directives.push(name.clone()),
+        }
+    }
+    directives
+}
+
 fn probe_and_emit_link(
     pkg_name: &str,
     lib_stem: &str,
@@ -801,22 +835,11 @@ fn probe_and_emit_link(
         Linkage::Static => {
             let (lib, archives) = static_link.expect("static linkage implies a static probe");
             emit_search_paths(&lib);
-            for name in &lib.libs {
-                match archives.iter().find(|(stem, _)| stem == name) {
-                    Some((_, archive)) => {
-                        println!("cargo:rerun-if-changed={}", archive.display());
-                        if os == "windows" {
-                            // Meson names Windows archives `lib<stem>.a`; a plain
-                            // `-l<stem>` would resolve `<stem>.lib`, which is the
-                            // DLL's import library.
-                            let file = archive.file_name().unwrap().to_string_lossy();
-                            println!("cargo:rustc-link-lib=static:-bundle,+verbatim={file}");
-                        } else {
-                            println!("cargo:rustc-link-lib=static:-bundle={name}");
-                        }
-                    }
-                    None => println!("cargo:rustc-link-lib={name}"),
-                }
+            for (_, archive) in &archives {
+                println!("cargo:rerun-if-changed={}", archive.display());
+            }
+            for directive in static_link_lib_directives(&lib.libs, &archives, os) {
+                println!("cargo:rustc-link-lib={directive}");
             }
             lib
         }
@@ -972,6 +995,76 @@ mod tests {
         assert_eq!(
             shared_link_file_names("optics_gfx", "windows"),
             vec!["optics_gfx.lib", "liboptics_gfx.dll.a"]
+        );
+    }
+
+    fn libs(names: &[&str]) -> Vec<String> {
+        names.iter().map(|n| n.to_string()).collect()
+    }
+
+    fn archives(names: &[&str]) -> Vec<(String, PathBuf)> {
+        names
+            .iter()
+            .map(|n| (n.to_string(), PathBuf::from(format!("/b/lib{n}.a"))))
+            .collect()
+    }
+
+    #[test]
+    fn static_closure_names_each_archive_once_at_its_last_position() {
+        // pkgconf 1.8 (Ubuntu 24.04) repeats optics-gfx's closure ahead of
+        // optics-window's own libraries.
+        let libs = libs(&[
+            "m",
+            "vulkan",
+            "optics_gfx",
+            "m",
+            "optics_window",
+            "m",
+            "optics_gfx",
+            "vulkan",
+            "xkbcommon",
+        ]);
+        let archives = archives(&["optics_window", "optics_gfx"]);
+        assert_eq!(
+            static_link_lib_directives(&libs, &archives, "linux"),
+            [
+                "m",
+                "vulkan",
+                "m",
+                "static:-bundle=optics_window",
+                "m",
+                "static:-bundle=optics_gfx",
+                "vulkan",
+                "xkbcommon",
+            ]
+        );
+    }
+
+    #[test]
+    fn static_closure_without_repeats_is_unchanged() {
+        let libs = libs(&["optics_window", "m", "optics_gfx", "vulkan"]);
+        let archives = archives(&["optics_window", "optics_gfx"]);
+        assert_eq!(
+            static_link_lib_directives(&libs, &archives, "linux"),
+            [
+                "static:-bundle=optics_window",
+                "m",
+                "static:-bundle=optics_gfx",
+                "vulkan",
+            ]
+        );
+    }
+
+    #[test]
+    fn static_closure_on_windows_names_archives_verbatim_once() {
+        let libs = libs(&["optics_gfx", "optics_window", "optics_gfx"]);
+        let archives = archives(&["optics_window", "optics_gfx"]);
+        assert_eq!(
+            static_link_lib_directives(&libs, &archives, "windows"),
+            [
+                "static:-bundle,+verbatim=liboptics_window.a",
+                "static:-bundle,+verbatim=liboptics_gfx.a",
+            ]
         );
     }
 
