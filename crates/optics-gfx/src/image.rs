@@ -178,192 +178,23 @@ impl Image {
 }
 
 impl Image {
-    /// Import a single-plane Linux dma-buf as a sampled image (zero-copy),
-    /// taking ownership of `fd`: on success gfx consumes and closes it; on
-    /// error `fd` is dropped (closed) on the Rust side, so there is no leak
-    /// and no double-close either way. The device must have been created
-    /// with the dma-buf import extensions (see [`dmabuf_supported`]).
+    /// Import a Linux dma-buf as a sampled image (zero-copy). The device must
+    /// have been created with [`DeviceFeatures::DMABUF`] (see
+    /// [`dmabuf_supported`]). Every descriptor in `desc` is consumed: gfx
+    /// closes them on success, and they drop (close) on error.
     ///
     /// # Safety
-    /// `fd` must be a valid dma-buf file descriptor whose contents match
-    /// `width`/`height`/`format`/`modifier`/`offset`/`stride`.
-    #[allow(clippy::too_many_arguments)]
-    pub unsafe fn import_dmabuf(
-        device: &Device,
-        width: u32,
-        height: u32,
-        format: Format,
-        modifier: u64,
-        fd: OwnedFd,
-        offset: u32,
-        stride: u32,
-    ) -> Result<Image, Error> {
-        // SAFETY: the caller guarantees the dma-buf descriptor requirements
-        // documented by this function; all values are forwarded unchanged.
-        let result = unsafe {
-            Self::import_dmabuf_raw(
-                device,
-                width,
-                height,
-                format,
-                modifier,
-                fd.as_raw_fd(),
-                offset,
-                stride,
-                None,
-                ImageColorSpace::default(),
-            )
-        };
-        // On success gfx owns the fd now; on error Rust still does and the
-        // OwnedFd drop closes it. Either way exactly one side closes it.
-        if result.is_ok() {
-            std::mem::forget(fd);
+    /// Each plane fd must be a dma-buf whose contents match the width, height,
+    /// format, modifier, offset and stride given, and `acquire_sync_fd` must be
+    /// a sync_file for the producer's write.
+    pub unsafe fn import_dmabuf(device: &Device, desc: DmabufImage<'_>) -> Result<Image, Error> {
+        if desc.planes.is_empty() || desc.planes.len() > sys::OPTICS_GFX_DMABUF_MAX_PLANES as usize
+        {
+            return Err(Error::from_raw(
+                sys::optics_gfx_result::OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+            ));
         }
-        result
-    }
-
-    /// Raw-fd spelling of [`Image::import_dmabuf`] for callers that do not
-    /// own the descriptor (e.g. it belongs to a compositor protocol object
-    /// they must keep using). The caller keeps `fd` open in ALL cases; gfx
-    /// internally dups it. Nothing is closed on the Rust side.
-    ///
-    /// # Safety
-    /// `fd` must be a valid dma-buf file descriptor whose contents match
-    /// the metadata arguments.
-    #[allow(clippy::too_many_arguments)]
-    pub unsafe fn import_dmabuf_borrowed(
-        device: &Device,
-        width: u32,
-        height: u32,
-        format: Format,
-        modifier: u64,
-        fd: i32,
-        offset: u32,
-        stride: u32,
-    ) -> Result<Image, Error> {
-        // SAFETY: caller guarantees the descriptor contract above.
-        unsafe {
-            Self::import_dmabuf_raw(
-                device,
-                width,
-                height,
-                format,
-                modifier,
-                fd,
-                offset,
-                stride,
-                None,
-                ImageColorSpace::default(),
-            )
-        }
-    }
-
-    /// Import a dma-buf and wait a Linux `sync_file` acquire fence before the
-    /// image becomes sampleable, taking ownership of both descriptors: on
-    /// success gfx consumes and closes them; on error Rust's `OwnedFd` drops
-    /// close them. No leak, no double-close.
-    ///
-    /// # Safety
-    /// The dma-buf metadata must describe `fd`, and `acquire_sync_fd` must be
-    /// a valid sync-file descriptor for the producer operation.
-    #[allow(clippy::too_many_arguments)]
-    pub unsafe fn import_dmabuf_with_acquire_fence(
-        device: &Device,
-        width: u32,
-        height: u32,
-        format: Format,
-        modifier: u64,
-        fd: OwnedFd,
-        offset: u32,
-        stride: u32,
-        acquire_sync_fd: OwnedFd,
-    ) -> Result<Image, Error> {
-        // SAFETY: the caller guarantees both file descriptors and the dma-buf
-        // metadata meet the requirements documented by this function.
-        let result = unsafe {
-            Self::import_dmabuf_raw(
-                device,
-                width,
-                height,
-                format,
-                modifier,
-                fd.as_raw_fd(),
-                offset,
-                stride,
-                Some(acquire_sync_fd.as_raw_fd()),
-                ImageColorSpace::default(),
-            )
-        };
-        if result.is_ok() {
-            std::mem::forget(fd);
-            std::mem::forget(acquire_sync_fd);
-        }
-        result
-    }
-
-    /// Like [`Image::import_dmabuf`], plus an optional acquire fence and a
-    /// color-space tag (ADR-0069/0070): the tag decodes the imported texels
-    /// into the working space when the canvas samples them — the zero-copy
-    /// path for color-tagged client buffers. The tag is read only during
-    /// creation. Takes ownership of `fd` (and of `acquire_sync_fd` when
-    /// given): on success gfx consumes and closes them; on error the
-    /// `OwnedFd` drops close them.
-    ///
-    /// # Safety
-    /// Same contract as [`Image::import_dmabuf_with_acquire_fence`].
-    #[allow(clippy::too_many_arguments)]
-    pub unsafe fn import_dmabuf_with_color_space(
-        device: &Device,
-        width: u32,
-        height: u32,
-        format: Format,
-        modifier: u64,
-        fd: OwnedFd,
-        offset: u32,
-        stride: u32,
-        acquire_sync_fd: Option<OwnedFd>,
-        color_space: ImageColorSpace<'_>,
-    ) -> Result<Image, Error> {
-        // SAFETY: the caller guarantees the dma-buf/sync-file descriptor
-        // requirements documented above; all values are forwarded unchanged.
-        let raw_fence = acquire_sync_fd.as_ref().map(|f| f.as_raw_fd());
-        let result = unsafe {
-            Self::import_dmabuf_raw(
-                device,
-                width,
-                height,
-                format,
-                modifier,
-                fd.as_raw_fd(),
-                offset,
-                stride,
-                raw_fence,
-                color_space,
-            )
-        };
-        if result.is_ok() {
-            std::mem::forget(fd);
-            if let Some(f) = acquire_sync_fd {
-                std::mem::forget(f);
-            }
-        }
-        result
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    unsafe fn import_dmabuf_raw(
-        device: &Device,
-        width: u32,
-        height: u32,
-        format: Format,
-        modifier: u64,
-        fd: i32,
-        offset: u32,
-        stride: u32,
-        acquire_sync_fd: Option<i32>,
-        color_space: ImageColorSpace<'_>,
-    ) -> Result<Image, Error> {
-        let raw_space = color_space.space.map(|s| s.as_raw());
+        let raw_space = desc.color_space.space.map(|s| s.as_raw());
         let color_extension = sys::optics_gfx_image_color_space_desc {
             type_: sys::optics_gfx_struct_type::OPTICS_GFX_TYPE_IMAGE_COLOR_SPACE_DESC,
             next: std::ptr::null(),
@@ -371,37 +202,60 @@ impl Image {
                 .as_ref()
                 .map(|s| s as *const sys::optics_gfx_color_space)
                 .unwrap_or(std::ptr::null()),
-            icc: color_space
+            icc: desc
+                .color_space
                 .icc
                 .map(|p| p.as_raw() as *const sys::optics_gfx_icc_profile)
                 .unwrap_or(std::ptr::null()),
         };
-        let mut desc = sys::optics_gfx_dmabuf_image_desc {
+        let tagged = raw_space.is_some() || desc.color_space.icc.is_some();
+        let mut raw = sys::optics_gfx_dmabuf_image_desc {
             type_: sys::optics_gfx_struct_type::OPTICS_GFX_TYPE_DMABUF_IMAGE_DESC,
-            next: if raw_space.is_some() || color_space.icc.is_some() {
+            next: if tagged {
                 &color_extension as *const _ as *const std::ffi::c_void
             } else {
                 std::ptr::null()
             },
-            width,
-            height,
-            format: format.raw(),
-            modifier,
-            plane_count: 1,
+            width: desc.width,
+            height: desc.height,
+            format: desc.format.raw(),
+            modifier: desc.modifier,
+            plane_count: desc.planes.len() as u32,
+            ownership: match desc.ownership {
+                DmabufOwnership::Borrowed => {
+                    sys::optics_gfx_dmabuf_ownership::OPTICS_GFX_DMABUF_OWNERSHIP_BORROWED
+                }
+                DmabufOwnership::Exclusive => {
+                    sys::optics_gfx_dmabuf_ownership::OPTICS_GFX_DMABUF_OWNERSHIP_EXCLUSIVE
+                }
+            },
             // SAFETY: the bindgen descriptor is a C POD type; zero is the
-            // documented default for fields not initialized above.
+            // documented default for the fields not initialized above.
             ..unsafe { std::mem::zeroed() }
         };
-        desc.planes[0] = sys::optics_gfx_dmabuf_plane { fd, offset, stride };
-        if let Some(acquire_sync_fd) = acquire_sync_fd {
-            desc.has_acquire_sync_fd = true;
-            desc.acquire_sync_fd = acquire_sync_fd;
+        for (slot, plane) in raw.planes.iter_mut().zip(&desc.planes) {
+            *slot = sys::optics_gfx_dmabuf_plane {
+                fd: plane.fd.as_raw_fd(),
+                offset: plane.offset,
+                stride: plane.stride,
+            };
+        }
+        if let Some(fence) = &desc.acquire_sync_fd {
+            raw.has_acquire_sync_fd = true;
+            raw.acquire_sync_fd = fence.as_raw_fd();
         }
         let mut out: *mut sys::optics_gfx_image = std::ptr::null_mut();
-        // SAFETY: the caller of this function guarantees that `desc` describes
-        // valid dma-buf and optional sync-file descriptors; the color
-        // extension and raw_space outlive this call.
-        Error::check(unsafe { sys::optics_gfx_image_import_dmabuf(device.raw, &desc, &mut out) })?;
+        // SAFETY: the caller guarantees the descriptors match the metadata;
+        // `color_extension` and `raw_space` outlive the call.
+        Error::check(unsafe { sys::optics_gfx_image_import_dmabuf(device.raw, &raw, &mut out) })?;
+        // gfx owns and has closed every descriptor now; release them without a
+        // second close.
+        for plane in desc.planes {
+            let _ = plane.fd.into_raw_fd();
+        }
+        if let Some(fence) = desc.acquire_sync_fd {
+            let _ = fence.into_raw_fd();
+        }
         Ok(Image { raw: out })
     }
 

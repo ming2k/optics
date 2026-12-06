@@ -13,6 +13,80 @@ pre-1.0 release may break source or binary compatibility, so the SONAME
 carries the full version and a mismatched binary fails to load instead of
 silently reading a different descriptor layout.
 
+## [Unreleased]
+
+### Added
+
+- **`optics_gfx_frame_get_target_info` — the recording frame describes its own
+  target (ADR-0200).** A caller-owned `optics_gfx_graphics_pipeline` needs the
+  target's pixel format (`color_format` is required and must match the
+  attachment) and its device-pixel extent (viewport/scissor units), and neither
+  was reachable: `optics_gfx_frame` is opaque, and `window`/`app` never expose the
+  surface. The new accessor returns `optics_gfx_frame_target_info` — device-pixel
+  `width`/`height` and the negotiated `format` — from one snapshot, so a resize
+  cannot produce a viewport that disagrees with its attachment format. `window`
+  and `app` are unchanged; no host ever holds a surface. Rust:
+  `Frame::target_info()` returning `TargetInfo`.
+
+- **`examples/getting_started/shader_window` — a fragment shader in a real
+  window.** The starter between `canvas_window` (vectors) and `custom_effect`
+  (compute, headless): a full-screen fragment shader with `resolution`, `aspect`,
+  `time` and `pointer` in its push block, drawn by `prepare` into the frame's
+  default attachment. Its pipeline takes `color_format` from
+  `optics_gfx_frame_get_target_info`, so it draws correctly on an RGB10A2/HDR
+  container and at any device-pixel ratio, and its `time` is elapsed
+  `optics_window_now_ns`, so it animates at the same speed at any refresh rate.
+  The fragment stage owns the push block (`optics-sc` emits
+  `shader_window_frag_push` with per-offset `static_assert`s) and the vertex stage
+  is compiled with `--no-push-struct`, so there is exactly one struct for one
+  layout.
+
+- **Planar YCbCr and multi-plane dma-buf import (ADR-0201).**
+  `optics_gfx_image_import_dmabuf` accepts 1..=`OPTICS_GFX_DMABUF_MAX_PLANES`
+  planes: multi-plane modifiers and the new `OPTICS_GFX_FORMAT_NV12` /
+  `OPTICS_GFX_FORMAT_P010` (2-plane 4:2:0, limited range). The canvas samples
+  luma and CbCr through per-plane bindless views and decodes with BT.2020 NCL
+  when the import's colour tag has BT.2020 primaries, BT.709 otherwise. Planes in
+  one buffer share one allocation; planes in distinct buffers import as a
+  disjoint image when the modifier supports it, and are `UNSUPPORTED` (fds left
+  with the caller) when it does not. The planar formats are import-only:
+  `optics_gfx_format_to_vk` maps them to `VK_FORMAT_UNDEFINED`, so image,
+  target, surface and pipeline creation refuse them. Status: scaffolding — no
+  in-tree caller imports a dma-buf.
+
+- **Integration tests.** `frame_target_info` creates its surface with an
+  explicit offscreen format so the reported format cannot be satisfied by a
+  constant, and draws with it into the default attachment. `shader_window_pixels`
+  runs the starter's shader pair headless and asserts per-pixel variation plus
+  that both `time` and `pointer` change the readback. `dmabuf_ycbcr` imports an
+  NV12 frame from a memfd-backed `/dev/udmabuf` and compares every pixel with
+  the BT.709 decode drawn through the same canvas path.
+
+### Changed
+
+- `optics_gfx_image_update_region` packs strided and premultiplied rows straight
+  into the mapped staging buffer; the intermediate heap copy is gone.
+- `docs/how-to/write-a-custom-effect.md` documents the graphics-pipeline path
+  that the format accessor and the new starter complete, including the
+  both-stages-share-one-push-extent rule and the `--no-push-struct` split.
+
+### Breaking (ABI)
+
+- `optics_gfx_format` grows `OPTICS_GFX_FORMAT_NV12 = 15` and
+  `OPTICS_GFX_FORMAT_P010 = 16` (Rust `Format::Nv12` / `Format::P010`).
+- **Rust: one `Image::import_dmabuf(&Device, DmabufImage)` (ADR-0201).**
+  `import_dmabuf(device, w, h, format, modifier, fd, offset, stride)`,
+  `import_dmabuf_borrowed`, `import_dmabuf_with_acquire_fence` and
+  `import_dmabuf_with_color_space` are removed. `DmabufImage` carries the
+  planes (`DmabufPlane { fd: OwnedFd, offset, stride }`), the optional acquire
+  fence, the `DmabufOwnership` lease (newly exposed; `Borrowed` by default) and
+  the colour space. Every fd is consumed on success and closed on error.
+  Migration: a caller of `import_dmabuf_borrowed` passes
+  `fd.try_clone_to_owned()?` — the old function let gfx close a descriptor the
+  caller was told it still owned.
+- **Rust: `DMABUF_DEVICE_EXTENSIONS` and `DMABUF_SYNC_DEVICE_EXTENSIONS` are
+  removed.** Request `DeviceFeatures::DMABUF` / `DeviceFeatures::DMABUF_SYNC_FILE`.
+
 ## [0.0.99] - 2026-12-04
 
 ### Added

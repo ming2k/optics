@@ -94,6 +94,7 @@ Current E2E scenarios:
 | `e2e_interaction_session` | Pointer press/release → checkbox toggle → focused text input → accessibility walk → per-widget pixel diff |
 | `e2e_motion_session` | Analytic spring + hysteresis → multi-frame UI snapshots → monotonic visual motion & reduced-motion byte-identical snap |
 | `e2e_gpu_stack` (`integration`) | Public-API-only full GPU stack: backdrop → Dual-Kawase blur → animated spring + HUD UI + registered vector icon → Vulkan readback |
+| `shader_window_pixels` (`integration`) | The `shader_window` starter's own shader pair → headless frames → readback asserted for per-pixel variation and for `time`/`pointer` reaching the shader (ADR-0200) |
 
 ## One Harness, One Fixture Layer
 
@@ -319,6 +320,7 @@ Build examples with `-Dexamples=true`, then run the smallest relevant program:
 ```bash
 ./build/examples/getting_started/hello_app
 ./build/examples/getting_started/canvas_window
+./build/examples/getting_started/shader_window
 ./build/examples/getting_started/custom_effect /tmp/custom_effect.ppm
 ```
 

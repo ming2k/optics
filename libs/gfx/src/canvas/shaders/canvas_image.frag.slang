@@ -19,7 +19,7 @@ struct PushConstants {
     float2       grad_from;
     float2       grad_to;
     float        grad_radius;
-    float        _pad1;
+    uint32_t     chroma_handle;
     GradStop     stops[8];
     uint32_t     image_handle;
     uint32_t     sampler_handle;
@@ -43,7 +43,25 @@ float4 main(FragmentInput input) : SV_Target {
     uint32_t ih = pc.image_handle & OPTICS_GFX_BINDLESS_SLOT_MASK;
     uint32_t sh = pc.sampler_handle & OPTICS_GFX_BINDLESS_SLOT_MASK;
 
-    float4 texel = optics_gfx_bindless_sample(pc.image_handle, pc.sampler_handle, uv);
+    float4 texel;
+    if ((pc.kind & OPTICS_GFX_CANVAS_PUSH_YCBCR) != 0u) {
+        /* Limited-range (studio swing) Y'CbCr -> R'G'B'. A P010 plane view is
+         * R16/R16G16_UNORM, which normalises the upper ten bits to the same
+         * [0, 1] scale as an 8-bit NV12 plane. */
+        float y = optics_gfx_bindless_sample(pc.image_handle, pc.sampler_handle, uv).r;
+        float2 cbcr = optics_gfx_bindless_sample(pc.chroma_handle, pc.sampler_handle, uv).rg;
+        float yy = (y - (16.0f / 255.0f)) * (255.0f / 219.0f);
+        float cb = (cbcr.x - (128.0f / 255.0f)) * (255.0f / 224.0f);
+        float cr = (cbcr.y - (128.0f / 255.0f)) * (255.0f / 224.0f);
+        float3 rgb;
+        if ((pc.kind & OPTICS_GFX_CANVAS_PUSH_YCBCR_BT2020) != 0u)
+            rgb = float3(yy + 1.4746f * cr, yy - 0.164553f * cb - 0.571353f * cr, yy + 1.8814f * cb);
+        else
+            rgb = float3(yy + 1.5748f * cr, yy - 0.187324f * cb - 0.468124f * cr, yy + 1.8556f * cb);
+        texel = float4(saturate(rgb), 1.0f);
+    } else {
+        texel = optics_gfx_bindless_sample(pc.image_handle, pc.sampler_handle, uv);
+    }
 
     if (kind == 6u)
         texel.a = 1.0f;

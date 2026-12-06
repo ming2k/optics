@@ -36,6 +36,11 @@ VkFormat optics_gfx_format_to_vk(optics_gfx_format f) {
         return VK_FORMAT_R32G32B32_SFLOAT;
     case OPTICS_GFX_FORMAT_RGBA32_SFLOAT:
         return VK_FORMAT_R32G32B32A32_SFLOAT;
+    case OPTICS_GFX_FORMAT_NV12:
+    case OPTICS_GFX_FORMAT_P010:
+        /* Planar YCbCr is a dma-buf import format only: no attachment,
+         * upload or storage path can use it, so none can translate it. */
+        return VK_FORMAT_UNDEFINED;
     }
     return VK_FORMAT_UNDEFINED;
 }

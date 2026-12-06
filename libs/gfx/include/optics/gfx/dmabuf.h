@@ -10,7 +10,6 @@
  * optics_gfx_device_create. Request OPTICS_GFX_DEVICE_FEATURE_DMABUF_SYNC_FILE when using
  * acquire_sync_fd. gfx owns the Vulkan extension bundle behind those
  * semantic capabilities.
- *   VK_KHR_sampler_ycbcr_conversion (+ its deps) for future planar formats
  *
  * Design contract:
  *   - The imported optics_gfx_image is refcounted like an uploaded one and
@@ -18,8 +17,11 @@
  *   - gfx takes ownership of the passed dma-buf and acquire-sync file
  *     descriptors only when this call returns OPTICS_GFX_OK. On failure the caller
  *     still owns them.
- *   - Single-plane formats only in this revision; plane_count != 1 returns
- *     OPTICS_GFX_ERROR_UNSUPPORTED.
+ *   - 1..=OPTICS_GFX_DMABUF_MAX_PLANES planes: multi-plane modifiers (e.g.
+ *     compression metadata planes) and the 2-plane YCbCr formats (NV12,
+ *     P010). Planes that live in one buffer — the same fd, or fds naming the
+ *     same dma-buf — share one allocation; planes in distinct buffers import
+ *     as a disjoint image, which the modifier must support.
  *   - Set has_acquire_sync_fd + acquire_sync_fd to wait a producer sync_file
  *     fence before gfx samples the image. If no acquire fence is supplied,
  *     the caller must ensure the producer is finished.
@@ -113,9 +115,9 @@ OPTICS_GFX_API bool optics_gfx_dmabuf_supported(const optics_gfx_device *d);
  * This is only required when optics_gfx_dmabuf_image_desc.has_acquire_sync_fd is true. */
 OPTICS_GFX_API bool optics_gfx_dmabuf_sync_supported(const optics_gfx_device *d);
 
-/* Enumerate the single-plane DRM format modifiers a buffer of `format` may use
- * to be both sampleable by this device and importable as external memory, i.e.
- * the set a compositor may advertise alongside the matching fourcc through
+/* Enumerate the DRM format modifiers (1..=4 planes) a buffer of `format` may
+ * use to be both sampleable by this device and importable as external memory,
+ * i.e. the set a compositor may advertise alongside the matching fourcc through
  * zwp_linux_dmabuf_v1 so clients allocate GPU-optimal (tiled/compressed)
  * layouts rather than falling back to DRM_FORMAT_MOD_LINEAR.
  *

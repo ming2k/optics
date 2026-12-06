@@ -76,6 +76,8 @@ OPTICS_GFX_API VkBuffer optics_gfx_frame_vk_transient_buffer(const optics_gfx_fr
 /*  Format <-> VkFormat                                               */
 /* ================================================================== */
 
+/* VK_FORMAT_UNDEFINED for a format with no single-plane VkFormat, including
+ * the planar YCbCr formats (NV12, P010), which exist only as dma-buf imports. */
 OPTICS_GFX_API VkFormat optics_gfx_format_to_vk(optics_gfx_format f);
 OPTICS_GFX_API optics_gfx_format optics_gfx_format_from_vk(VkFormat vf);
 

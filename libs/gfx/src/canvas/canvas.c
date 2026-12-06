@@ -1047,7 +1047,7 @@ static bool canvas_plan_note_read(optics_gfx_canvas *c, optics_gfx_image *img) {
 bool canvas_track_foreign_image(optics_gfx_canvas *c, optics_gfx_image *img) {
     if (!c || !img)
         return false;
-    bool *foreign_owned = img->imported_memory ? &img->foreign_owned : nullptr;
+    bool *foreign_owned = img->imported ? &img->foreign_owned : nullptr;
     if (!optics_gfx_frame_track_foreign_image(c->frame, img->image, img, frame_retain_image,
                                               frame_release_image, foreign_owned))
         return false;
@@ -1149,14 +1149,22 @@ void draw_image_with_sampler_handle(optics_gfx_canvas *c, optics_gfx_image *img,
      * already linear — both stay raw — and R8 coverage (kind 4) is not
      * a colour. */
     pc.color_params_address = (img && img->color) ? img->color->color_params_address : 0;
+    const optics_gfx_ycbcr_matrix ycbcr = img ? img->ycbcr : OPTICS_GFX_YCBCR_NONE;
+    if (ycbcr != OPTICS_GFX_YCBCR_NONE)
+        kind |= OPTICS_GFX_CANVAS_PUSH_YCBCR;
+    if (ycbcr == OPTICS_GFX_YCBCR_BT2020)
+        kind |= OPTICS_GFX_CANVAS_PUSH_YCBCR_BT2020;
+    /* YCbCr decodes to gamma-encoded R'G'B', so an untagged import takes the
+     * same sRGB decode as an untagged 8-bit RGB image. */
     if (img && img->color && img->color->color_params_address != 0)
         kind |= OPTICS_GFX_CANVAS_PUSH_HAS_COLOR_PARAMS;
     else if (img && kind != 4u &&
-             (img->format == OPTICS_GFX_FORMAT_RGBA8_UNORM ||
+             (ycbcr != OPTICS_GFX_YCBCR_NONE || img->format == OPTICS_GFX_FORMAT_RGBA8_UNORM ||
               img->format == OPTICS_GFX_FORMAT_BGRA8_UNORM ||
               img->format == OPTICS_GFX_FORMAT_RGB10A2_UNORM))
         kind |= OPTICS_GFX_CANVAS_PUSH_DECODE_SRGB;
     pc.kind = kind;
+    pc.chroma_handle = ycbcr != OPTICS_GFX_YCBCR_NONE ? img->bindless_chroma : 0u;
     pc.image_handle = img ? img->bindless : image_handle;
     pc.sampler_handle = sh;
     pc.image_src[0] = src.x;

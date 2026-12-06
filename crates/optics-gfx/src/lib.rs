@@ -18,7 +18,7 @@
 
 use std::fmt;
 use std::marker::PhantomData;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
 
 /// Raw-bindings escape hatch, shared with the other safe crates. Kept `pub`
 /// (not `pub(crate)`) deliberately: a thin binding ecosystem needs one

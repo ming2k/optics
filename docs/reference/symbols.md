@@ -185,6 +185,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_frame_get_state` |  |
 | `optics_gfx_frame_has_active_pass` | True between optics_gfx_frame_begin_pass and optics_gfx_frame_end_pass. |
 | `optics_gfx_frame_device` | The device of the surface this frame was begun on, borrowed (not retained); NULL for a frame that has not begun. |
+| `optics_gfx_frame_get_target_info` | Read the extent and pixel format of the target this frame records into. |
 | `optics_gfx_frame_request_readback` | Capture the exact color attachment produced by this recording frame. |
 | `optics_gfx_frame_request_readback_region` | Capture only `region` from this frame into tightly packed staging. |
 | `optics_gfx_frame_submit` | Frames follow a strict single-use state machine: begin_frame -> submit -> present (or abandon). |
@@ -404,7 +405,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_target_vk_view` | Render-target image view: hand this to optics_gfx_pass_attachment.view / optics_gfx_pass_depth_attachment.view. |
 | `optics_gfx_target_vk_image` |  |
 | `optics_gfx_frame_vk_transient_buffer` | The transient ring buffer underlying optics_gfx_frame_alloc_transient. |
-| `optics_gfx_format_to_vk` |  |
+| `optics_gfx_format_to_vk` | VK_FORMAT_UNDEFINED for a format with no single-plane VkFormat, including the planar YCbCr formats (NV12, P010), which exist only as dma-buf imports. |
 | `optics_gfx_format_from_vk` |  |
 | `optics_gfx_bindless_handle_binding` | Binding index a handle belongs to. |
 | `optics_gfx_bindless_handle_slot` | Array index inside that binding — the value a shader indexes with. |

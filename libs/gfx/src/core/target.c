@@ -249,8 +249,11 @@ void optics_gfx_target_release(optics_gfx_target *t) {
      * be an attachment of batches executing on the graphics queue. Park
      * the pieces on the device retire queue — a target owns no bindless
      * slots and no imported memory. */
-    optics_gfx_device_retire_image(d, t->view, t->image, &t->alloc, VK_NULL_HANDLE, 0,
-                                   OPTICS_GFX_BINDLESS_INVALID, OPTICS_GFX_BINDLESS_INVALID);
+    optics_gfx_vk_image_parts parts = OPTICS_GFX_VK_IMAGE_PARTS_INIT;
+    parts.image = t->image;
+    parts.view = t->view;
+    parts.alloc = t->alloc;
+    optics_gfx_device_retire_image(d, &parts);
     OPTICS_GFX_OBSERVE_RELEASE(d, OPTICS_GFX_SCOPE_DEVICE, "vk_target", "gfx/core", 0);
     optics_gfx_internal_free(d, t);
     optics_gfx_device_release(d);

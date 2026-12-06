@@ -58,9 +58,9 @@ static optics_gfx_result image_create_lut(optics_gfx_device *d, optics_gfx_image
                                   &color->lut_alloc);
     if (r != OPTICS_GFX_OK)
         goto out_free;
-    r = optics_gfx_vk_upload_to_image(d, nullptr, color->lut_image, 0, 0, w, h,
-                                      VK_IMAGE_LAYOUT_UNDEFINED, rgba,
-                                      texel_count * 4 * sizeof(float));
+    r = optics_gfx_vk_upload_to_image(
+        d, nullptr, color->lut_image, 0, 0, w, h, VK_IMAGE_LAYOUT_UNDEFINED,
+        &(optics_gfx_vk_upload_src){.data = rgba, .bytes = texel_count * 4 * sizeof(float)});
     if (r != OPTICS_GFX_OK)
         goto out_free;
     VkImageViewCreateInfo ivci = {
@@ -93,10 +93,14 @@ void optics_gfx_image_release_color(optics_gfx_device *d, optics_gfx_image_color
         return;
     if (atomic_fetch_sub_explicit(&color->refs, 1u, memory_order_acq_rel) != 1u)
         return;
-    if (color->lut_image || color->lut_view)
-        optics_gfx_device_retire_image(d, color->lut_view, color->lut_image, &color->lut_alloc,
-                                       VK_NULL_HANDLE, 0, color->lut_bindless,
-                                       OPTICS_GFX_BINDLESS_INVALID);
+    if (color->lut_image || color->lut_view) {
+        optics_gfx_vk_image_parts lut = OPTICS_GFX_VK_IMAGE_PARTS_INIT;
+        lut.image = color->lut_image;
+        lut.view = color->lut_view;
+        lut.alloc = color->lut_alloc;
+        lut.bindless = color->lut_bindless;
+        optics_gfx_device_retire_image(d, &lut);
+    }
     if (color->color_params)
         optics_gfx_buffer_release(color->color_params);
     if (color->icc)
@@ -155,6 +159,14 @@ optics_gfx_result optics_gfx_image_init_color(optics_gfx_device *d, optics_gfx_i
         }
         extension = extension->next;
     }
+
+    /* A producer encodes YCbCr with the matrix of the gamut it targets, so the
+     * content primaries name the matrix: BT.2020 content (HDR10, HLG) decodes
+     * with BT.2020 NCL, everything else — including an untagged import —
+     * with BT.709. */
+    if (optics_gfx_format_is_ycbcr(im->format))
+        im->ycbcr = content.primaries == OPTICS_GFX_PRIMARIES_BT2020 ? OPTICS_GFX_YCBCR_BT2020
+                                                                     : OPTICS_GFX_YCBCR_BT709;
 
     if (!tagged) {
         if (icc)
@@ -299,6 +311,7 @@ optics_gfx_result optics_gfx_image_create(optics_gfx_device *d, const optics_gfx
     im->height = desc->height;
     im->format = desc->format;
     im->bindless = OPTICS_GFX_BINDLESS_INVALID;
+    im->bindless_chroma = OPTICS_GFX_BINDLESS_INVALID;
     im->bindless_storage = OPTICS_GFX_BINDLESS_INVALID;
     im->current_layout = VK_IMAGE_LAYOUT_UNDEFINED;
 
@@ -329,8 +342,9 @@ optics_gfx_result optics_gfx_image_create(optics_gfx_device *d, const optics_gfx
 
     if (desc->initial_data) {
         size_t bytes = (size_t)desc->width * desc->height * bpp;
-        r = optics_gfx_vk_upload_to_image(d, im, im->image, 0, 0, desc->width, desc->height,
-                                          VK_IMAGE_LAYOUT_UNDEFINED, desc->initial_data, bytes);
+        r = optics_gfx_vk_upload_to_image(
+            d, im, im->image, 0, 0, desc->width, desc->height, VK_IMAGE_LAYOUT_UNDEFINED,
+            &(optics_gfx_vk_upload_src){.data = desc->initial_data, .bytes = bytes});
         if (r != OPTICS_GFX_OK)
             goto fail;
     } else {
@@ -403,13 +417,6 @@ static optics_gfx_image_shared *image_shared_create(optics_gfx_image *im) {
     atomic_init(&sh->refs, 1u);
     atomic_init(&sh->canonical, (const void *)im);
     atomic_init(&sh->deferred_pending, im->deferred_pending);
-    sh->image = im->image;
-    sh->alloc = im->alloc;
-    sh->imported_memory = im->imported_memory;
-    sh->imported_size = im->imported_size;
-    sh->view = im->view;
-    sh->bindless = im->bindless;
-    sh->bindless_storage = im->bindless_storage;
     return sh;
 }
 
@@ -622,7 +629,6 @@ static optics_gfx_result image_cow(optics_gfx_image *im) {
     im->bindless = bindless;
     im->bindless_storage = storage;
     im->current_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    im->imported_memory = VK_NULL_HANDLE;
     im->imported_size = 0;
     im->foreign_owned = false;
     atomic_fetch_sub_explicit(&old->refs, 1u, memory_order_acq_rel);
@@ -724,48 +730,12 @@ optics_gfx_result optics_gfx_image_update_region(optics_gfx_image *im,
     if (v != OPTICS_GFX_OK)
         goto out;
 
-    size_t row_min = (size_t)w * bytes_per_pixel(im->format);
-    if (!opts->premultiply && (row_bytes == 0 || row_bytes == row_min)) {
-        v = optics_gfx_vk_upload_to_image(d, im, im->image, (int32_t)x, (int32_t)y, w, h,
-                                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, data, packed);
-        goto out;
-    }
-
-    uint8_t *scratch = optics_gfx_internal_alloc(d, packed);
-    if (!scratch) {
-        v = OPTICS_GFX_ERROR_OUT_OF_MEMORY;
-        goto out;
-    }
-    size_t stride = row_bytes ? row_bytes : row_min;
-    const uint8_t *src = data;
-    uint8_t *dst = scratch;
-    if (opts->premultiply) {
-        for (uint32_t row = 0; row < h; ++row) {
-            for (uint32_t px = 0; px < w; ++px) {
-                const uint8_t *s = src + (size_t)px * 4u;
-                uint8_t a = s[3];
-                if (a == 255u || a == 0u) {
-                    memcpy(dst, s, 4); /* fast paths, identical to optics_gfx_color_rgba_premul */
-                } else {
-                    dst[0] = (uint8_t)((s[0] * a + 127u) / 255u);
-                    dst[1] = (uint8_t)((s[1] * a + 127u) / 255u);
-                    dst[2] = (uint8_t)((s[2] * a + 127u) / 255u);
-                    dst[3] = a;
-                }
-                dst += 4u;
-            }
-            src += stride;
-        }
-    } else {
-        for (uint32_t row = 0; row < h; ++row) {
-            memcpy(dst, src, row_min);
-            src += stride;
-            dst += row_min;
-        }
-    }
-    v = optics_gfx_vk_upload_to_image(d, im, im->image, (int32_t)x, (int32_t)y, w, h,
-                                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, scratch, packed);
-    optics_gfx_internal_free(d, scratch);
+    v = optics_gfx_vk_upload_to_image(
+        d, im, im->image, (int32_t)x, (int32_t)y, w, h, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+        &(optics_gfx_vk_upload_src){.data = data,
+                                    .bytes = packed,
+                                    .row_bytes = row_bytes,
+                                    .premultiply = opts->premultiply});
 out:
     optics_gfx_platform_mutex_unlock(&d->image_version_lock);
     return v;
@@ -807,8 +777,18 @@ static void image_retire_resources(optics_gfx_device *d, optics_gfx_image *im) {
      * VK_ERROR_DEVICE_LOST. Park the pieces on the device retire queue;
      * they are destroyed once the queue provably passed every batch that
      * could reference them. */
-    optics_gfx_device_retire_image(d, im->view, im->image, &im->alloc, im->imported_memory,
-                                   im->imported_size, im->bindless, im->bindless_storage);
+    optics_gfx_vk_image_parts parts = {
+        .image = im->image,
+        .view = im->view,
+        .view_chroma = im->view_chroma,
+        .alloc = im->alloc,
+        .imported_size = im->imported_size,
+        .bindless = im->bindless,
+        .bindless_chroma = im->bindless_chroma,
+        .bindless_storage = im->bindless_storage,
+    };
+    memcpy(parts.imported_memory, im->imported_memory, sizeof parts.imported_memory);
+    optics_gfx_device_retire_image(d, &parts);
 }
 
 void optics_gfx_image_release(optics_gfx_image *im) {
@@ -971,6 +951,7 @@ static optics_gfx_result image_create_compute_writable(optics_gfx_device *d, uin
     im->height = height;
     im->format = fmt;
     im->bindless = OPTICS_GFX_BINDLESS_INVALID;
+    im->bindless_chroma = OPTICS_GFX_BINDLESS_INVALID;
     im->bindless_storage = OPTICS_GFX_BINDLESS_INVALID;
     im->current_layout = VK_IMAGE_LAYOUT_UNDEFINED;
 
@@ -1188,6 +1169,7 @@ static optics_gfx_result image_create_render_target(optics_gfx_device *d, uint32
     im->height = height;
     im->format = fmt;
     im->bindless = OPTICS_GFX_BINDLESS_INVALID;
+    im->bindless_chroma = OPTICS_GFX_BINDLESS_INVALID;
     im->bindless_storage = OPTICS_GFX_BINDLESS_INVALID;
     im->current_layout = VK_IMAGE_LAYOUT_UNDEFINED;
     im->render_target = true;

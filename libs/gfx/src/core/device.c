@@ -1749,48 +1749,52 @@ void optics_gfx_vk_retire_pipeline(optics_gfx_device *d, VkPipeline pipeline) {
     memset(z, 0, sizeof *z);
     z->pipeline = pipeline;
     z->bindless = OPTICS_GFX_BINDLESS_INVALID;
+    z->bindless_chroma = OPTICS_GFX_BINDLESS_INVALID;
     z->bindless_storage = OPTICS_GFX_BINDLESS_INVALID;
     zombie_park(d, z);
 }
 
-void optics_gfx_device_retire_image(optics_gfx_device *d, VkImageView view, VkImage image,
-                                    const optics_gfx_vk_alloc *alloc,
-                                    VkDeviceMemory imported_memory, VkDeviceSize imported_size,
-                                    uint32_t bindless, uint32_t bindless_storage) {
+void optics_gfx_device_retire_image(optics_gfx_device *d, const optics_gfx_vk_image_parts *parts) {
     optics_gfx_retire_zombie *z = optics_gfx_internal_alloc(d, sizeof(*z));
     if (!z) {
         /* Nowhere safe to park the pieces: the queue may still reference
          * them, but leaking the wrapper must not leak the GPU objects.
          * Blocking here is the lesser evil and only reachable on OOM. */
         optics_gfx_vk_wait_idle(d);
-        if (bindless != OPTICS_GFX_BINDLESS_INVALID)
-            optics_gfx_bindless_release(d, bindless);
-        if (bindless_storage != OPTICS_GFX_BINDLESS_INVALID)
-            optics_gfx_bindless_release(d, bindless_storage);
-        if (view)
-            vkDestroyImageView(d->device, view, nullptr);
-        if (image) {
-            vkDestroyImage(d->device, image, nullptr);
+        const uint32_t slots[] = {parts->bindless, parts->bindless_chroma, parts->bindless_storage};
+        for (size_t i = 0; i < sizeof slots / sizeof slots[0]; ++i) {
+            if (slots[i] != OPTICS_GFX_BINDLESS_INVALID)
+                optics_gfx_bindless_release(d, slots[i]);
+        }
+        if (parts->view)
+            vkDestroyImageView(d->device, parts->view, nullptr);
+        if (parts->view_chroma)
+            vkDestroyImageView(d->device, parts->view_chroma, nullptr);
+        if (parts->image) {
+            vkDestroyImage(d->device, parts->image, nullptr);
             OPTICS_GFX_OBSERVE_RELEASE(d, OPTICS_GFX_SCOPE_DEVICE, "vk_image", "gfx/core", 0);
         }
-        if (alloc && alloc->memory) {
-            optics_gfx_vk_alloc copy = *alloc;
+        if (parts->alloc.memory) {
+            optics_gfx_vk_alloc copy = parts->alloc;
             optics_gfx_vk_deallocate(d, &copy); /* releases its own ledger row */
         }
-        if (imported_memory) {
-            vkFreeMemory(d->device, imported_memory, nullptr);
-            if (imported_size)
-                optics_gfx_vk_allocator_unnote_external(d, imported_size);
+        for (uint32_t i = 0; i < OPTICS_GFX_VK_MAX_MEMORY_PLANES; ++i) {
+            if (parts->imported_memory[i])
+                vkFreeMemory(d->device, parts->imported_memory[i], nullptr);
         }
+        if (parts->imported_size)
+            optics_gfx_vk_allocator_unnote_external(d, parts->imported_size);
         return;
     }
-    z->view = view;
-    z->image = image;
-    z->alloc = alloc ? *alloc : (optics_gfx_vk_alloc){};
-    z->imported_memory = imported_memory;
-    z->imported_size = imported_size;
-    z->bindless = bindless;
-    z->bindless_storage = bindless_storage;
+    z->view = parts->view;
+    z->view_chroma = parts->view_chroma;
+    z->image = parts->image;
+    z->alloc = parts->alloc;
+    memcpy(z->imported_memory, parts->imported_memory, sizeof z->imported_memory);
+    z->imported_size = parts->imported_size;
+    z->bindless = parts->bindless;
+    z->bindless_chroma = parts->bindless_chroma;
+    z->bindless_storage = parts->bindless_storage;
     zombie_park(d, z);
 }
 
@@ -1812,6 +1816,7 @@ void optics_gfx_device_retire_buffer(optics_gfx_device *d, VkBuffer buffer,
     z->buffer = buffer;
     z->alloc = alloc ? *alloc : (optics_gfx_vk_alloc){};
     z->bindless = OPTICS_GFX_BINDLESS_INVALID;
+    z->bindless_chroma = OPTICS_GFX_BINDLESS_INVALID;
     z->bindless_storage = OPTICS_GFX_BINDLESS_INVALID;
     zombie_park(d, z);
 }
@@ -1832,6 +1837,7 @@ void optics_gfx_device_retire_sampler(optics_gfx_device *d, VkSampler sampler, u
     }
     z->sampler = sampler;
     z->bindless = bindless;
+    z->bindless_chroma = OPTICS_GFX_BINDLESS_INVALID;
     z->bindless_storage = OPTICS_GFX_BINDLESS_INVALID;
     zombie_park(d, z);
 }
@@ -1844,10 +1850,14 @@ static void zombie_destroy(optics_gfx_device *d, optics_gfx_retire_zombie *z) {
      * between a leak report and a lie (ADR-0129 decision 3). */
     if (z->bindless != OPTICS_GFX_BINDLESS_INVALID)
         optics_gfx_bindless_release(d, z->bindless);
+    if (z->bindless_chroma != OPTICS_GFX_BINDLESS_INVALID)
+        optics_gfx_bindless_release(d, z->bindless_chroma);
     if (z->bindless_storage != OPTICS_GFX_BINDLESS_INVALID)
         optics_gfx_bindless_release(d, z->bindless_storage);
     if (z->view)
         vkDestroyImageView(d->device, z->view, nullptr);
+    if (z->view_chroma)
+        vkDestroyImageView(d->device, z->view_chroma, nullptr);
     if (z->image)
         vkDestroyImage(d->device, z->image, nullptr);
     if (z->buffer)
@@ -1858,11 +1868,12 @@ static void zombie_destroy(optics_gfx_device *d, optics_gfx_retire_zombie *z) {
         optics_gfx_vk_pipeline_object_destroyed(d, z->pipeline);
     if (z->alloc.memory)
         optics_gfx_vk_deallocate(d, &z->alloc); /* releases its own ledger row */
-    if (z->imported_memory) {
-        vkFreeMemory(d->device, z->imported_memory, nullptr);
-        if (z->imported_size)
-            optics_gfx_vk_allocator_unnote_external(d, z->imported_size);
+    for (uint32_t i = 0; i < OPTICS_GFX_VK_MAX_MEMORY_PLANES; ++i) {
+        if (z->imported_memory[i])
+            vkFreeMemory(d->device, z->imported_memory[i], nullptr);
     }
+    if (z->imported_size)
+        optics_gfx_vk_allocator_unnote_external(d, z->imported_size);
     optics_gfx_internal_free(d, z);
 }
 

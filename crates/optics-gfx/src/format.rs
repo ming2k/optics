@@ -18,6 +18,8 @@ pub enum Format {
     D32Sfloat,
     D24UnormS8,
     Rgb10a2Unorm,
+    Nv12,
+    P010,
 }
 
 impl Format {
@@ -39,6 +41,8 @@ impl Format {
             Format::D32Sfloat => f::OPTICS_GFX_FORMAT_D32_SFLOAT,
             Format::D24UnormS8 => f::OPTICS_GFX_FORMAT_D24_UNORM_S8,
             Format::Rgb10a2Unorm => f::OPTICS_GFX_FORMAT_RGB10A2_UNORM,
+            Format::Nv12 => f::OPTICS_GFX_FORMAT_NV12,
+            Format::P010 => f::OPTICS_GFX_FORMAT_P010,
         }
     }
 
@@ -54,6 +58,8 @@ impl Format {
             f::OPTICS_GFX_FORMAT_D32_SFLOAT => Format::D32Sfloat,
             f::OPTICS_GFX_FORMAT_D24_UNORM_S8 => Format::D24UnormS8,
             f::OPTICS_GFX_FORMAT_RGB10A2_UNORM => Format::Rgb10a2Unorm,
+            f::OPTICS_GFX_FORMAT_NV12 => Format::Nv12,
+            f::OPTICS_GFX_FORMAT_P010 => Format::P010,
             _ => Format::Undefined,
         }
     }

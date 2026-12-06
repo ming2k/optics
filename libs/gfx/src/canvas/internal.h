@@ -636,10 +636,10 @@ typedef struct optics_gfx_canvas_push {
     uint32_t num_stops;            /* offset 28 */
     union {
         struct {
-            float grad_from[2]; /* offset 32 */
-            float grad_to[2];   /* offset 40 */
-            float grad_radius;  /* offset 48 */
-            float _pad1;        /* offset 52 */
+            float grad_from[2];     /* offset 32 */
+            float grad_to[2];       /* offset 40 */
+            float grad_radius;      /* offset 48 */
+            uint32_t chroma_handle; /* offset 52: CbCr plane of a YCbCr image */
             optics_gfx_canvas_gradient_stop_pc
                 stops[OPTICS_GFX_GRADIENT_MAX_STOPS]; /* offset 56, size 64 */
             /* Image and vector draw extension (read by image and vector fragment shaders). */
@@ -808,6 +808,10 @@ typedef enum canvas_pipe_id : uint32_t {
 #define OPTICS_GFX_CANVAS_PUSH_DECODE_SRGB 0x100u
 /* color_params_address holds a live buffer reference (ADR-0070). */
 #define OPTICS_GFX_CANVAS_PUSH_HAS_COLOR_PARAMS 0x200u
+/* 2-plane YCbCr image: luma in image_handle, CbCr in chroma_handle,
+ * limited range, BT.709 matrix unless YCBCR_BT2020 is also set. */
+#define OPTICS_GFX_CANVAS_PUSH_YCBCR 0x400u
+#define OPTICS_GFX_CANVAS_PUSH_YCBCR_BT2020 0x800u
 
 optics_gfx_result get_canvas_pipeline_id(optics_gfx_device *device, VkFormat color_format,
                                          canvas_pipe_id id, optics_gfx_blend_mode blend,

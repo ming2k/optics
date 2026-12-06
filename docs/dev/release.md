@@ -70,6 +70,7 @@ meson test -C build-release --no-suite bench --no-suite fuzz
 # 4. Windowed runs
 ./build-release/examples/getting_started/hello_app            # ~10s: click, Esc
 ./build-release/examples/getting_started/canvas_window        # ~30s: resize, move the pointer, Esc
+./build-release/examples/getting_started/shader_window        # ~10s: move the pointer (the field follows), Esc
 ./build-release/examples/showcase/widget_gallery              # pages 1-5, drag-and-drop, Esc
 
 # 5. Repeat 3-4 from a debugoptimized tree to run them under validation layers
