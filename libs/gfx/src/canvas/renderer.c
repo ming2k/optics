@@ -69,6 +69,9 @@ static_assert(CANVAS_IMAGE_FRAG_PUSH_OFFSET_COLOR_PARAMS ==
 static_assert(CANVAS_IMAGE_FRAG_PUSH_OFFSET_IMAGE_HANDLE ==
                   offsetof(optics_gfx_canvas_push, image_handle),
               "canvas_image.frag: image_handle disagrees with optics_gfx_canvas_push");
+static_assert(CANVAS_IMAGE_FRAG_PUSH_OFFSET_CHROMA_HANDLE ==
+                  offsetof(optics_gfx_canvas_push, chroma_handle),
+              "canvas_image.frag: chroma_handle disagrees with optics_gfx_canvas_push");
 static_assert(CANVAS_IMAGE_FRAG_PUSH_OFFSET_IMAGE_DST ==
                   offsetof(optics_gfx_canvas_push, image_dst),
               "canvas_image.frag: image_dst disagrees with optics_gfx_canvas_push");

@@ -60,6 +60,7 @@ Run the smallest binary that exercises the change:
 | Change | First program to run |
 | :--- | :--- |
 | `gfx` canvas, effects, readback | `./build/examples/getting_started/custom_effect /tmp/out.ppm` (headless) |
+| `gfx` graphics pipeline, shader modules, frame target | `./build/examples/getting_started/shader_window` |
 | `window` event loop, presentation | `./build/examples/getting_started/canvas_window` |
 | `ui` widgets, layout, text | `./build/examples/showcase/widget_gallery` |
 | `app` shell, frame cadence | `./build/examples/getting_started/hello_app` |

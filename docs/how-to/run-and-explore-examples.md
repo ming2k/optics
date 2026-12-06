@@ -49,7 +49,13 @@ Press **`Ctrl+Shift+I`** (or **`Cmd+Option+I`** on macOS) at any time in debug b
 | :--- | :--- | :--- |
 | `build/examples/getting_started/hello_app` | `app`, `ui`, `window` | Minimal windowed GUI app with an interactive click counter following the system theme. |
 | `build/examples/getting_started/canvas_window` | `window`, `gfx` | Native window drawing 2D vector geometry without linking `ui`. |
+| `build/examples/getting_started/shader_window` | `window`, `gfx` | A full-screen fragment shader in a real window: a **caller-owned** graphics pipeline whose target format comes from `optics_gfx_frame_get_target_info`. Edit the shader, rebuild, rerun (ADR-0200). |
 | `build/examples/getting_started/custom_effect` | `gfx` | Capture → blur → a **caller-owned** compute effect registered as a deferred pass, built on the published bindless contract (ADR-0182). The template for your own surface look. |
+
+`shader_window` is the starting point for *graphics* shaders (triangles, raster
+state, a fragment stage); `custom_effect` is the starting point for *compute*
+shaders over an image. Both take the same `optics-sc`-compiled artifacts and the
+same law: no hand-written `slangc` command, no re-typed push layout.
 
 ---
 

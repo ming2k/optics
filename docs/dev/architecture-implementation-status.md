@@ -30,8 +30,17 @@ program; it is updated in the same commit as the code it describes.
 | Announcement channel | `optics_ui_announce` / `take`, app sink, nav route titles (ADR-0191) | `tests/ui/test_announce.c`, `test_nav.c` |
 | Present timing (stage 1) | `surface_info.present_mode`; pacer names its clock; one monotonic clock `optics_window_now_ns` for every backend and the app shell (ADR-0187) | `tests/gfx/integration/test_offscreen.c`, `tests/window/test_display_pacer.c`, `tests/window/test_clock.c` |
 | Capability truth | `OPTICS_WINDOW_CAP_A11Y` is the linked bridge's answer, not a table literal (ADR-0191) | `tests/window/test_capability.c` |
+| Frame target | `optics_gfx_frame_get_target_info` (device-pixel extent + negotiated format, one snapshot); caller: `examples/getting_started/shader_window.c` builds its pipeline from it (ADR-0200) | `tests/gfx/integration/test_frame_target_info.c`, `test_shader_window_pixels.c` |
 
 **Scaffolding (public and test-covered, but no non-test caller in this tree):**
+
+- **Planar YCbCr / multi-plane dma-buf import** (ADR-0201): NV12 and P010
+  imports, multi-plane modifiers and disjoint planes through
+  `optics_gfx_image_import_dmabuf`; the canvas decodes YCbCr with the matrix the
+  content primaries name. The consumer is an out-of-tree compositor. Test:
+  `tests/gfx/integration/test_dmabuf_ycbcr.c` (BT.709 pixels; the disjoint path
+  is refused by the development driver, and the BT.2020 decode is not
+  pixel-asserted).
 
 - **Retained-state destructor** (ADR-0198): `optics_ui_node_state(n, bytes,
   release)` runs `release` exactly once before the bytes are freed, at reap or

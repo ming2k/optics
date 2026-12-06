@@ -218,9 +218,12 @@ static inline optics_gfx_vk_canvas *vkc(optics_gfx_canvas *c) {
 static void owned_image_destroy(optics_gfx_canvas *c, canvas_owned_image *owned) {
     optics_gfx_device *d = c->device;
     if (owned->view || owned->image || owned->alloc.memory) {
-        uint32_t bindless = owned->bindless;
-        optics_gfx_device_retire_image(d, owned->view, owned->image, &owned->alloc, VK_NULL_HANDLE,
-                                       0, bindless, OPTICS_GFX_BINDLESS_INVALID);
+        optics_gfx_vk_image_parts parts = OPTICS_GFX_VK_IMAGE_PARTS_INIT;
+        parts.image = owned->image;
+        parts.view = owned->view;
+        parts.alloc = owned->alloc;
+        parts.bindless = owned->bindless;
+        optics_gfx_device_retire_image(d, &parts);
     }
     *owned = (canvas_owned_image){};
     owned->bindless = OPTICS_GFX_BINDLESS_INVALID;

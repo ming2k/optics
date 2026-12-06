@@ -330,22 +330,30 @@ typedef struct optics_gfx_bindless_heap {
     bool lock_initialized;
 } optics_gfx_bindless_heap;
 
+/* Memory planes a dma-buf image may bind (one VkDeviceMemory each when the
+ * import is disjoint). Equal to OPTICS_GFX_DMABUF_MAX_PLANES; dmabuf.c pins the
+ * two together with a static_assert so the core does not include the dma-buf
+ * header. */
+#define OPTICS_GFX_VK_MAX_MEMORY_PLANES 4u
+
 /* One released resource parked until the graphics queue has provably
  * retired every batch that could still reference it. All fields are
  * destroyed exactly as the owning release path used to destroy them
  * inline; members the resource does not own stay zeroed. */
 typedef struct optics_gfx_retire_zombie {
     VkImageView view;
+    VkImageView view_chroma;
     VkImage image;
     VkBuffer buffer;
     VkSampler sampler;
     VkPipeline pipeline; /* a released pipeline parked by optics_gfx_vk_retire_pipeline */
     optics_gfx_vk_alloc alloc;
-    VkDeviceMemory imported_memory;
+    VkDeviceMemory imported_memory[OPTICS_GFX_VK_MAX_MEMORY_PLANES];
     VkDeviceSize imported_size; /* bytes to uncount from allocator stats
                                  * when imported_memory is freed; 0 when
-                                 * imported_memory is VK_NULL_HANDLE */
+                                 * no imported_memory is set */
     uint32_t bindless;          /* OPTICS_GFX_BINDLESS_INVALID when unset */
+    uint32_t bindless_chroma;   /* OPTICS_GFX_BINDLESS_INVALID when unset */
     uint32_t bindless_storage;  /* OPTICS_GFX_BINDLESS_INVALID when unset */
     uint64_t retire_after;      /* destroy once completed_serial >= this */
     struct optics_gfx_retire_zombie *next;
@@ -757,6 +765,18 @@ optics_gfx_result optics_gfx_vk_upload_to_buffer(optics_gfx_device *d, VkBuffer 
                                                  VkDeviceSize offset, const void *data,
                                                  VkDeviceSize size);
 
+/* CPU pixels for optics_gfx_vk_upload_to_image: `height` rows of
+ * `bytes / height` bytes each, read from `data` at a pitch of `row_bytes`
+ * (0 = tightly packed) and packed straight into the mapped staging buffer, so
+ * a strided or premultiplied upload costs no scratch allocation and no second
+ * CPU copy. `premultiply` converts straight RGBA8 alpha while packing. */
+typedef struct optics_gfx_vk_upload_src {
+    const void *data;
+    size_t bytes; /* packed size: row bytes * height */
+    size_t row_bytes;
+    bool premultiply;
+} optics_gfx_vk_upload_src;
+
 /* One-shot host -> 2D image upload over a sub-region. Allocates a
  * host-visible staging buffer, copies in, records the layout
  * transitions and vkCmdCopyBufferToImage on a transient queue
@@ -772,8 +792,8 @@ optics_gfx_result optics_gfx_vk_upload_to_image(optics_gfx_device *d,
                                                 struct optics_gfx_image *plan_destination,
                                                 VkImage dst, int32_t offset_x, int32_t offset_y,
                                                 uint32_t width, uint32_t height,
-                                                VkImageLayout old_layout, const void *data,
-                                                size_t bytes);
+                                                VkImageLayout old_layout,
+                                                const optics_gfx_vk_upload_src *src);
 
 /* One-shot layout transition (no data copy). Used when an image has
  * no initial_data but must still be in SHADER_READ_ONLY_OPTIMAL. */
@@ -805,15 +825,32 @@ VkResult optics_gfx_vk_submit_one_shot_and_wait(optics_gfx_device *d, VkCommandB
 uint64_t optics_gfx_vk_note_graphics_submission(optics_gfx_device *d);
 void optics_gfx_vk_note_graphics_completed(optics_gfx_device *d, uint64_t serial);
 
+/* Every Vulkan object a released image may own. Members it does not own stay
+ * VK_NULL_HANDLE / zero; bindless slots it does not own stay
+ * OPTICS_GFX_BINDLESS_INVALID, which is why the struct is always started from
+ * OPTICS_GFX_VK_IMAGE_PARTS_INIT. */
+typedef struct optics_gfx_vk_image_parts {
+    VkImage image;
+    VkImageView view;
+    VkImageView view_chroma;
+    optics_gfx_vk_alloc alloc;
+    VkDeviceMemory imported_memory[OPTICS_GFX_VK_MAX_MEMORY_PLANES];
+    VkDeviceSize imported_size; /* bytes noted via optics_gfx_vk_allocator_note_external */
+    uint32_t bindless;
+    uint32_t bindless_chroma;
+    uint32_t bindless_storage;
+} optics_gfx_vk_image_parts;
+
+#define OPTICS_GFX_VK_IMAGE_PARTS_INIT                                                             \
+    {.bindless = OPTICS_GFX_BINDLESS_INVALID,                                                      \
+     .bindless_chroma = OPTICS_GFX_BINDLESS_INVALID,                                               \
+     .bindless_storage = OPTICS_GFX_BINDLESS_INVALID}
+
 /* Park a released image's Vulkan pieces for deferred destruction. Takes
- * ownership of view/image/alloc/imported_memory; the bindless slots are
- * freed when the zombie is destroyed. imported_size is the byte count
- * previously noted via optics_gfx_vk_allocator_note_external for
- * imported_memory (0 when VK_NULL_HANDLE). Thread-safe. */
-void optics_gfx_device_retire_image(optics_gfx_device *d, VkImageView view, VkImage image,
-                                    const optics_gfx_vk_alloc *alloc,
-                                    VkDeviceMemory imported_memory, VkDeviceSize imported_size,
-                                    uint32_t bindless, uint32_t bindless_storage);
+ * ownership of every object in `parts`; the bindless slots are freed when the
+ * zombie is destroyed, and imported_size is uncounted from allocator stats
+ * when the imported memory is freed. Thread-safe. */
+void optics_gfx_device_retire_image(optics_gfx_device *d, const optics_gfx_vk_image_parts *parts);
 
 /* Park a VkPipeline for deferred destruction (the compute and graphics
  * pipeline release paths). Destroys it once every submitted graphics batch

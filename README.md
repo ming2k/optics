@@ -64,6 +64,7 @@ meson compile -C build
 
 - **Minimal GUI App** (`app` + `ui`): `./build/examples/getting_started/hello_app`
 - **Canvas Window without UI** (`window` + `gfx`): `./build/examples/getting_started/canvas_window`
+- **Fragment Shader Window** (`window` + `gfx`): `./build/examples/getting_started/shader_window` — a full-screen fragment shader in a live window, with the target format read from the frame rather than hard-coded ([ADR-0200](docs/adr/0200-frame-target-info-and-caller-owned-pipeline-starter.md))
 - **Custom Image Effect** (`gfx`): `./build/examples/getting_started/custom_effect out.ppm` — capture → blur → your own compute pass on the published bindless contract ([how-to](docs/how-to/write-a-custom-effect.md))
 
 ---

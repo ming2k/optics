@@ -214,6 +214,21 @@ different format or a duplicate location is an
 `OPTICS_GFX_ERROR_INVALID_ARGUMENT` at pipeline creation, not a frame that reads
 the wrong bytes.
 
+**The colour format comes from the frame, not from a constant.** A pipeline
+declares `color_format` and it must equal the attachment's, but the container is
+a negotiation result: `optics_gfx_frame_get_target_info` reports the frame's
+`format` and device-pixel extent, and that is what a pipeline built at run time
+must use (ADR-0200). Hard-coding `BGRA8_UNORM` draws nothing on an RGB10A2 or
+RGBA16F surface, and Vulkan will not tell you: a single-sample pass accepts a
+mismatched pipeline format silently. A complete, runnable example is
+[`examples/getting_started/shader_window.c`](../../examples/getting_started/shader_window.c).
+
+Both stages of a graphics pipeline share one layout, so their push blocks must
+have the **same extent**. Give the layout-owning stage the fields (and let
+`optics-sc` emit the struct with its offset `static_assert`s) and compile the
+other with `--no-push-struct`; a mismatch is otherwise a black frame, not a
+diagnostic.
+
 The fragment shader must write exactly one `SV_Target`; gfx exposes one colour
 attachment. The vertex→fragment varyings are checked too: every fragment input
 must have a vertex output at the same location with the same component count and

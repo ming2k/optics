@@ -920,13 +920,48 @@ static void record_image_upload(VkCommandBuffer cmd, VkBuffer staging, VkImage d
     vkCmdPipelineBarrier2(cmd, &di);
 }
 
+/* Pack `src` into the mapped staging memory: one memcpy when the rows are
+ * already tight and straight, otherwise row by row (premultiplying straight
+ * RGBA8 alpha with the same rounding and fast paths as
+ * optics_gfx_color_rgba_premul). */
+static void upload_pack_rows(uint8_t *dst, uint32_t width, uint32_t height,
+                             const optics_gfx_vk_upload_src *src) {
+    const size_t row_min = src->bytes / height;
+    const size_t stride = src->row_bytes ? src->row_bytes : row_min;
+    if (!src->premultiply && stride == row_min) {
+        memcpy(dst, src->data, src->bytes);
+        return;
+    }
+    const uint8_t *row = src->data;
+    for (uint32_t y = 0; y < height; ++y, row += stride) {
+        if (!src->premultiply) {
+            memcpy(dst, row, row_min);
+            dst += row_min;
+            continue;
+        }
+        for (uint32_t x = 0; x < width; ++x, dst += 4u) {
+            const uint8_t *s = row + (size_t)x * 4u;
+            const uint8_t a = s[3];
+            if (a == 255u || a == 0u) {
+                memcpy(dst, s, 4);
+            } else {
+                dst[0] = (uint8_t)((s[0] * a + 127u) / 255u);
+                dst[1] = (uint8_t)((s[1] * a + 127u) / 255u);
+                dst[2] = (uint8_t)((s[2] * a + 127u) / 255u);
+                dst[3] = a;
+            }
+        }
+    }
+}
+
 optics_gfx_result optics_gfx_vk_upload_to_image(optics_gfx_device *d,
                                                 struct optics_gfx_image *plan_destination,
                                                 VkImage dst, int32_t offset_x, int32_t offset_y,
                                                 uint32_t width, uint32_t height,
-                                                VkImageLayout old_layout, const void *data,
-                                                size_t bytes) {
-    if (bytes == 0)
+                                                VkImageLayout old_layout,
+                                                const optics_gfx_vk_upload_src *src) {
+    const size_t bytes = src->bytes;
+    if (bytes == 0 || height == 0)
         return OPTICS_GFX_OK;
 
     upload_pending_sweep(d);
@@ -959,7 +994,7 @@ optics_gfx_result optics_gfx_vk_upload_to_image(optics_gfx_device *d,
         vr = VK_ERROR_UNKNOWN;
         goto fail;
     }
-    memcpy(staging->alloc.mapped, data, bytes);
+    upload_pack_rows(staging->alloc.mapped, width, height, src);
 
     if (plan_destination) {
         optics_gfx_frame *frame = optics_gfx_frame_current();

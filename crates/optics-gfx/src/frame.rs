@@ -88,6 +88,22 @@ impl<'surface> Frame<'surface> {
         self.surface.size()
     }
 
+    /// What this frame records into (ADR-0200): the device-pixel extent and
+    /// pixel format of its default colour attachment, read as one snapshot.
+    /// `format` is what `optics_gfx_graphics_pipeline_desc.color_format` must
+    /// name, and the extent is what a viewport is expressed in.
+    pub fn target_info(&self) -> TargetInfo {
+        let mut raw = sys::optics_gfx_frame_target_info::default();
+        // SAFETY: `self.raw` is a live frame for `'surface`; the accessor only
+        // writes the out struct.
+        unsafe { sys::optics_gfx_frame_get_target_info(self.raw, &mut raw) };
+        TargetInfo {
+            width: raw.width,
+            height: raw.height,
+            format: Format::from_raw(raw.format),
+        }
+    }
+
     /// Begin a depth-tested render pass targeting this frame's surface.
     ///
     /// `depth` must match the surface extent. The target's previous contents
@@ -212,6 +228,18 @@ impl<'surface> Frame<'surface> {
     pub fn as_raw(&self) -> *mut sys::optics_gfx_frame {
         self.raw
     }
+}
+
+/// What a recording frame renders into, as reported by
+/// [`Frame::target_info`].
+///
+/// `width`/`height` are device pixels: on a HiDPI surface they are the logical
+/// size multiplied by the scale, which is what a viewport expects.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TargetInfo {
+    pub width: u32,
+    pub height: u32,
+    pub format: Format,
 }
 
 /// How a render pass treats the existing surface color.

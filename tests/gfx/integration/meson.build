@@ -74,6 +74,14 @@ if host_machine.system() == 'linux'
     dependencies : [optics_gfx_test_support_dep],
   )
   test('dmabuf', test_dmabuf, suite : 'integration')
+
+  # 2-plane YCbCr import asserted on pixels against the BT.709 decode, plus the
+  # disjoint (one buffer per plane) path. Producer: memfd + /dev/udmabuf.
+  test_dmabuf_ycbcr = executable('test_dmabuf_ycbcr',
+    'test_dmabuf_ycbcr.c',
+    dependencies : [optics_gfx_test_support_dep],
+  )
+  test('dmabuf_ycbcr', test_dmabuf_ycbcr, suite : 'integration')
 endif
 
 test_compute = executable('test_compute',
@@ -88,6 +96,25 @@ test_graphics_pipeline = executable('test_graphics_pipeline',
   dependencies : [optics_gfx_test_support_dep],
 )
 test('graphics_pipeline', test_graphics_pipeline, suite : 'integration')
+
+# The recording context describes its own target (ADR-0200): a caller-owned
+# pipeline takes `color_format` from `optics_gfx_frame_get_target_info` instead of
+# a hard-coded container, draws into the frame's default attachment, and its
+# pixels are asserted. The extent assertion pins device pixels, not logical.
+test_frame_target_info = executable('test_frame_target_info',
+  'test_frame_target_info.c',
+  triangle_vert_spv, triangle_frag_spv,
+  dependencies : [optics_gfx_test_support_dep],
+)
+test('frame_target_info', test_frame_target_info, suite : 'integration')
+
+# The `shader_window` starter shades, asserted on pixels (ADR-0200). Reuses the
+# example's shader pair, so a field renamed in the .slang file breaks both.
+test_shader_window_pixels = executable('test_shader_window_pixels',
+  'test_shader_window_pixels.c',
+  dependencies : [optics_gfx_test_support_dep],
+)
+test('shader_window_pixels', test_shader_window_pixels, suite : 'integration')
 
 test_allocator = executable('test_allocator',
   'test_allocator.c',

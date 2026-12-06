@@ -101,6 +101,22 @@ fn semantic_device_features_compose_without_vulkan_names() {
 }
 
 #[test]
+fn target_info_zeroes_for_an_absent_frame() {
+    // The safe wrapper must answer a coherent zero rather than read undefined
+    // memory when the C accessor is handed a NULL frame; the recording context
+    // is the only source of the format a caller-owned pipeline needs.
+    let mut raw = sys::optics_gfx_frame_target_info::default();
+    unsafe { sys::optics_gfx_frame_get_target_info(std::ptr::null(), &mut raw) };
+    assert_eq!(raw.width, 0);
+    assert_eq!(raw.height, 0);
+    assert_eq!(
+        raw.format,
+        sys::optics_gfx_format::OPTICS_GFX_FORMAT_UNDEFINED
+    );
+    assert_eq!(Format::from_raw(raw.format), Format::Undefined);
+}
+
+#[test]
 fn image_data_len_validates_supported_formats() {
     assert_eq!(image_data_len(3, 2, Format::R8Unorm).unwrap(), 6);
     assert_eq!(image_data_len(3, 2, Format::Rgba8Unorm).unwrap(), 24);

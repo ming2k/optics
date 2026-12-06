@@ -1700,6 +1700,19 @@ optics_gfx_device *optics_gfx_frame_device(const optics_gfx_frame *f) {
     return (f && f->surface) ? f->surface->device : nullptr;
 }
 
+void optics_gfx_frame_get_target_info(const optics_gfx_frame *f,
+                                      optics_gfx_frame_target_info *out) {
+    if (!out)
+        return;
+    *out = (optics_gfx_frame_target_info){};
+    if (!f || !f->surface)
+        return;
+    const optics_gfx_surface *s = f->surface;
+    out->width = s->extent.width;
+    out->height = s->extent.height;
+    out->format = optics_gfx_format_from_vk(s->format);
+}
+
 void optics_gfx_frame_timestamp_begin(optics_gfx_frame *f, const char *label) {
     if (!f || !f->surface || f->state != OPTICS_GFX_FRAME_STATE_RECORDING)
         return;

@@ -73,6 +73,29 @@ triangle_attr_vert_spv = test_shader_spv[2]
 triangle_attr4_vert_spv = test_shader_spv[3]
 fill_pattern_spv = test_shader_spv[4]
 
+# The `shader_window` starter's own shader pair (ADR-0200), compiled here so the
+# integration suite can assert its pixels even when examples are disabled
+# (-Dexamples=false). Same sources, same tool, same flags as the example's own
+# target: the artifact the test exercises is byte-for-byte the one it ships.
+#
+# The fragment stage owns the push block (`optics-sc` emits the struct and its
+# offset assertions); the vertex stage only mirrors the extent, so it is compiled
+# with `--no-push-struct` and contributes `_PUSH_BYTES` alone.
+sw_shader_spv = []
+foreach s : [['shader_window.vert', 'vertex', ['--no-push-struct']],
+             ['shader_window.frag', 'fragment', []]]
+  sw_shader_spv += custom_target('test_@0@_shader'.format(s[0].underscorify()),
+    input        : meson.project_source_root() / 'examples/getting_started/shaders' / (s[0] + '.slang'),
+    output       : [s[0] + '.spv', s[0] + '.shader.h'],
+    depend_files : gfx_contract,
+    command      : [optics_sc, 'build',
+                    '--slangc', slangc, '--spirv-val', spirv_val,
+                    '--source', '@INPUT@', '--stage', s[1], '--entry', 'main',
+                    '--contract', gfx_contract,
+                    '--out-spv', '@OUTPUT0@', '--out-c', '@OUTPUT1@'] + s[2],
+  )
+endforeach
+
 # Every generated artifact header embeds its own .spv, so no --embed-dir is
 # needed anywhere (ADR-0197). What a test needs instead is the *include* path of
 # each build directory whose header it includes: this one (shared fixtures),
@@ -94,7 +117,7 @@ tests_shader_inc = include_directories(
 optics_gfx_test_support_dep = declare_dependency(
   sources             : [triangle_vert_spv, triangle_frag_spv,
                          triangle_attr_vert_spv, triangle_attr4_vert_spv,
-                         fill_pattern_spv],
+                         fill_pattern_spv] + sw_shader_spv,
   include_directories : [gfx_test_inc, tests_shader_inc],
   dependencies        : [gfx_test_dep, optics_test_dep],
 )

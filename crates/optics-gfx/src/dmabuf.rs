@@ -15,7 +15,7 @@ pub fn dmabuf_sync_supported(device: &Device) -> bool {
     unsafe { sys::optics_gfx_dmabuf_sync_supported(device.raw) }
 }
 
-/// The single-plane DRM format modifiers a buffer of `format` may use to be
+/// The DRM format modifiers (1..=4 planes) a buffer of `format` may use to be
 /// both sampleable by this device and importable as external dma-buf memory —
 /// the set a compositor should advertise alongside the matching fourcc through
 /// `zwp_linux_dmabuf_v1` so clients allocate GPU-optimal (tiled/compressed)
@@ -57,17 +57,48 @@ pub fn dmabuf_format_modifiers(device: &Device, format: Format) -> Vec<u64> {
     mods
 }
 
-/// Low-level Vulkan device extensions used by DMA-BUF import. New callers
-/// should request [`DeviceFeatures::DMABUF`] through [`DeviceOptions`]; this
-/// list remains available for compatibility and unusual Vulkan interop.
-pub const DMABUF_DEVICE_EXTENSIONS: [&std::ffi::CStr; 5] = [
-    c"VK_KHR_external_memory",
-    c"VK_KHR_external_memory_fd",
-    c"VK_EXT_external_memory_dma_buf",
-    c"VK_EXT_image_drm_format_modifier",
-    c"VK_EXT_queue_family_foreign",
-];
+/// Who may reuse a dma-buf after its acquire fence; mirrors
+/// `optics_gfx_dmabuf_ownership`.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum DmabufOwnership {
+    /// The producer may reuse the buffer once the acquire fence retires. The
+    /// image cannot be snapshotted into a retained display list.
+    #[default]
+    Borrowed,
+    /// The producer transferred the buffer for the image's lifetime, so it may
+    /// be snapshotted and retained across frames.
+    Exclusive,
+}
 
-/// Low-level Vulkan device extension used for Linux sync_file interop. New
-/// callers should request [`DeviceFeatures::DMABUF_SYNC_FILE`].
-pub const DMABUF_SYNC_DEVICE_EXTENSIONS: [&std::ffi::CStr; 1] = [c"VK_KHR_external_semaphore_fd"];
+/// One plane of a dma-buf. Planes in one buffer may repeat the same fd.
+#[derive(Debug)]
+pub struct DmabufPlane {
+    pub fd: OwnedFd,
+    pub offset: u32,
+    pub stride: u32,
+}
+
+/// Everything [`Image::import_dmabuf`] needs, mirroring
+/// `optics_gfx_dmabuf_image_desc`. Every descriptor is owned: on success gfx
+/// consumes and closes them, on error they drop (close) here, so neither side
+/// can leak or double-close. A caller that must keep its own descriptor open
+/// passes a duplicate (`BorrowedFd::try_clone_to_owned`).
+#[derive(Debug)]
+pub struct DmabufImage<'a> {
+    pub width: u32,
+    pub height: u32,
+    /// The format matching the fourcc; [`Format::Nv12`] and [`Format::P010`]
+    /// take two planes (luma, interleaved CbCr).
+    pub format: Format,
+    /// DRM format modifier.
+    pub modifier: u64,
+    /// 1..=4 planes.
+    pub planes: Vec<DmabufPlane>,
+    /// Linux `sync_file` to wait before the image is sampled; requires
+    /// [`DeviceFeatures::DMABUF_SYNC_FILE`].
+    pub acquire_sync_fd: Option<OwnedFd>,
+    pub ownership: DmabufOwnership,
+    /// Content colour space (ADR-0069/0070); for a YCbCr import its primaries
+    /// also select the decode matrix (BT.2020 or BT.709).
+    pub color_space: ImageColorSpace<'a>,
+}

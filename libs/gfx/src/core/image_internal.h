@@ -8,9 +8,6 @@
 #include "internal.h"
 #include <optics/gfx/vulkan.h>
 
-/* GPU resources shared by an image handle and its immutable snapshots. The
- * handle owns one reference; an update that would mutate a pinned version
- * copies the pixels into a fresh image and detaches the handle. */
 /* Immutable color interpretation shared by an image and every pixel version
  * derived from it. ICC profiles, the params buffer, and the baked LUT are
  * content-independent, so copy-on-write never duplicates them. */
@@ -25,18 +22,35 @@ typedef struct optics_gfx_image_color {
     optics_gfx_bindless_handle lut_bindless;
 } optics_gfx_image_color;
 
+/* Pixel-version bookkeeping shared by an image handle and its immutable
+ * snapshots. The handle owns one reference; an update that would mutate a
+ * pinned version copies the pixels into a fresh image and detaches the handle.
+ * The Vulkan objects themselves are not mirrored here: every handle carries its
+ * own copy (a snapshot is a memcpy of the image), and the last reference
+ * retires them from that copy. */
 typedef struct optics_gfx_image_shared {
     atomic_uint refs;
     _Atomic(const void *) canonical;
     atomic_bool deferred_pending;
-    VkImage image;
-    optics_gfx_vk_alloc alloc;
-    VkDeviceMemory imported_memory;
-    VkDeviceSize imported_size;
-    VkImageView view;
-    optics_gfx_bindless_handle bindless;
-    optics_gfx_bindless_handle bindless_storage;
 } optics_gfx_image_shared;
+
+/* How a sampled image's texels become colour. Every image except a 2-plane
+ * YCbCr dma-buf import is NONE; an import picks the matrix from the primaries
+ * of its content colour space (optics_gfx_image_init_color), because a video
+ * producer encodes with the matrix of the gamut it targets. */
+typedef enum optics_gfx_ycbcr_matrix : uint32_t {
+    OPTICS_GFX_YCBCR_NONE = 0,
+    OPTICS_GFX_YCBCR_BT709 = 1,  /* limited range, BT.709 */
+    OPTICS_GFX_YCBCR_BT2020 = 2, /* limited range, BT.2020 non-constant luminance */
+} optics_gfx_ycbcr_matrix;
+
+/* The planar YCbCr formats. They are sampleable only as dma-buf imports and
+ * deliberately absent from optics_gfx_format_to_vk, so every other path
+ * (upload, render target, storage, pipeline attachment) rejects them as an
+ * unsupported format instead of creating an unusable Vulkan object. */
+static inline bool optics_gfx_format_is_ycbcr(optics_gfx_format f) {
+    return f == OPTICS_GFX_FORMAT_NV12 || f == OPTICS_GFX_FORMAT_P010;
+}
 
 struct optics_gfx_image {
     atomic_uint ref_count;
@@ -52,12 +66,17 @@ struct optics_gfx_image {
     optics_gfx_format format;
     VkImage image;
     optics_gfx_vk_alloc alloc;
-    VkDeviceMemory imported_memory;
+    /* dma-buf memory: [0] alone for a single allocation, one per memory plane
+     * for a disjoint import; VK_NULL_HANDLE elsewhere. */
+    VkDeviceMemory imported_memory[OPTICS_GFX_VK_MAX_MEMORY_PLANES];
     VkDeviceSize imported_size;
     bool foreign_owned;
-    VkImageView view;
+    VkImageView view;        /* the sampled view; plane 0 (luma) of a YCbCr import */
+    VkImageView view_chroma; /* plane 1 (CbCr) of a YCbCr import; VK_NULL_HANDLE otherwise */
     optics_gfx_bindless_handle bindless;
+    optics_gfx_bindless_handle bindless_chroma; /* INVALID unless view_chroma is set */
     optics_gfx_bindless_handle bindless_storage;
+    optics_gfx_ycbcr_matrix ycbcr; /* NONE unless view_chroma is set */
     VkImageLayout current_layout;
     bool render_target;
 

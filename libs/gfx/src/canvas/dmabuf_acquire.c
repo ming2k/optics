@@ -24,7 +24,7 @@ optics_gfx_canvas_wait_dmabuf_acquire(optics_gfx_canvas *canvas,
                         "dma-buf acquire wait requires an active canvas frame");
         return OPTICS_GFX_ERROR_INVALID_STATE;
     }
-    if (!image->imported_memory || image->device != canvas->device) {
+    if (!image->imported || image->device != canvas->device) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
                         "dma-buf acquire wait requires an imported image on this canvas device");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;

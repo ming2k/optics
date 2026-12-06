@@ -184,6 +184,14 @@ typedef enum optics_gfx_format : uint32_t {
     /* 10-bit colour (packed A2B10G10R10; DRM_FORMAT_ABGR2101010) */
     OPTICS_GFX_FORMAT_RGB10A2_UNORM = 14,
 
+    /* 2-plane 4:2:0 limited-range YCbCr video (DRM_FORMAT_NV12 / P010). Only
+     * optics_gfx_image_import_dmabuf accepts them; every other image, target,
+     * surface and pipeline path rejects them as unsupported. The canvas
+     * decodes with BT.2020 NCL when the import's colour tag has BT.2020
+     * primaries, BT.709 otherwise. */
+    OPTICS_GFX_FORMAT_NV12 = 15,
+    OPTICS_GFX_FORMAT_P010 = 16,
+
     /* HDR / float colour */
     OPTICS_GFX_FORMAT_RGBA16_SFLOAT = 6,
 
@@ -1494,6 +1502,32 @@ OPTICS_GFX_API bool optics_gfx_frame_has_active_pass(const optics_gfx_frame *f);
 /* The device of the surface this frame was begun on, borrowed (not
  * retained); NULL for a frame that has not begun. */
 OPTICS_GFX_API optics_gfx_device *optics_gfx_frame_device(const optics_gfx_frame *f);
+
+/* What a recording frame renders into (ADR-0200): the frame's default colour
+ * attachment, i.e. the surface image the frame will present or export. Its
+ * extent and pixel format are negotiation results (the swapchain of a windowed
+ * surface, the offscreen container otherwise), so they are facts of the frame,
+ * not constants a host may hard-code.
+ *
+ * This is what a caller-owned pipeline needs: take
+ * `optics_gfx_graphics_pipeline_desc.color_format` from `format` (a mismatch with
+ * the attachment is not reported by Vulkan; the only symptom is a wrong or
+ * black frame) and size the viewport and scissor from `width` x `height`, which
+ * are device pixels, not the logical size a window reports; on a HiDPI surface
+ * the two differ by the scale.
+ *
+ * One struct rather than positional getters, so extent and format come from a
+ * single snapshot and cannot straddle a resize. A NULL or not-yet-begun frame
+ * yields a zeroed struct; a NULL `out` is a no-op. */
+typedef struct optics_gfx_frame_target_info {
+    uint32_t width;  /* device pixels */
+    uint32_t height; /* device pixels */
+    optics_gfx_format format;
+} optics_gfx_frame_target_info;
+
+/* Read the extent and pixel format of the target this frame records into. */
+OPTICS_GFX_API void optics_gfx_frame_get_target_info(const optics_gfx_frame *f,
+                                                     optics_gfx_frame_target_info *out);
 
 /* Capture the exact color attachment produced by this recording frame.
  * optics_gfx_frame_submit inserts an image-to-buffer copy before the final present

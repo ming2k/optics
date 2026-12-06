@@ -226,6 +226,21 @@ Multi-pass image dependencies, reverse ROI, forward damage, and target
 lifetimes are planned through gfx's RenderPlan compiler (ADR-0089 / ADR-0092),
 replacing external graph planning with a single dependency-driven execution path.
 
+### The frame's target (ADR-0200)
+
+`optics_gfx_frame_get_target_info()` returns what the recording frame writes
+into: `width`/`height` in **device pixels** and the negotiated `format`. It is the accessor a caller-owned
+`optics_gfx_graphics_pipeline` needs — take `color_format` from it rather than
+hard-coding a container, and size the viewport/scissor from the reported extent.
+Extent and format come from one snapshot, so a resize cannot produce a viewport
+that disagrees with its attachment format.
+
+The extent is device pixels, not the logical size returned by
+`optics_window_get_geometry()` / `optics_app_get_geometry()`; on a HiDPI surface
+they differ by the scale. A NULL or not-yet-begun frame yields a zeroed struct.
+
+The Rust binding mirrors it as `Frame::target_info()`.
+
 ## ui composition contracts
 
 - **Per-edge padding** (ADR-0180): `optics_ui_layout_opts.padding` and
@@ -468,12 +483,23 @@ features.optional = OPTICS_GFX_DEVICE_FEATURE_DMABUF_SYNC_FILE;
 When `OPTICS_GFX_DEVICE_FEATURE_DMABUF_SYNC_FILE` is enabled, `acquire_sync_fd` is
 imported as a Linux sync_file fence and waited before gfx samples the image.
 
-`optics_gfx_image_import_dmabuf` currently accepts single-plane, sampled color
-formats only. It validates the exact DRM format modifier against the selected
-physical device, verifies that the format/modifier is externally importable,
-and acquires image ownership from `VK_QUEUE_FAMILY_FOREIGN_EXT` before
-creating the bindless view. Multi-plane YCbCr imports are not implemented and
-return `OPTICS_GFX_ERROR_UNSUPPORTED`.
+`optics_gfx_image_import_dmabuf` accepts 1..=`OPTICS_GFX_DMABUF_MAX_PLANES`
+planes of a sampled colour format, a multi-plane modifier, or 2-plane 4:2:0
+YCbCr (`OPTICS_GFX_FORMAT_NV12`, `OPTICS_GFX_FORMAT_P010`, limited range). It
+validates the exact DRM format modifier against the selected physical device,
+verifies that the format/modifier is externally importable with the creation
+flags the import will use, and acquires image ownership from
+`VK_QUEUE_FAMILY_FOREIGN_EXT` before creating the bindless view(s) (ADR-0201).
+
+- Planes that name one dma-buf (the same fd, or fds of the same buffer) share
+  one allocation. Planes in distinct buffers import as a disjoint image when
+  the modifier supports `DISJOINT`; otherwise the call returns
+  `OPTICS_GFX_ERROR_UNSUPPORTED` and the caller keeps its fds.
+- A YCbCr import is decoded by the canvas with the BT.2020 NCL matrix when its
+  colour tag (`optics_gfx_image_color_space_desc`) has BT.2020 primaries, and
+  BT.709 otherwise, including untagged.
+- NV12 and P010 are import-only: `optics_gfx_format_to_vk` returns
+  `VK_FORMAT_UNDEFINED` for them, and every other creation path rejects them.
 
 `optics_gfx_dmabuf_format_modifiers` returns only modifiers proven sampleable and
 externally importable. Callers must not add an unreported

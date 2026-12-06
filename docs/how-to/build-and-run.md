@@ -40,6 +40,7 @@ The commands below assume `build/`; every path is relative to that directory.
 | :--- | :--- | :--- |
 | `build/examples/getting_started/hello_app` | `app`, `ui`, `window` | yes |
 | `build/examples/getting_started/canvas_window` | `window`, `gfx` | yes |
+| `build/examples/getting_started/shader_window` | `window`, `gfx` | yes |
 | `build/examples/getting_started/custom_effect` | `gfx` | no |
 | `build/examples/showcase/widget_gallery` | `app`, `ui`, `window` (`text` comes through `ui`) | yes |
 
@@ -99,6 +100,21 @@ pointer tracking without visible lag proves input folding reached the record
 callback. Resizing the window must re-solve the geometry
 (`optics_window_get_geometry` inside the record callback) rather than stretch a
 cached frame.
+
+```bash
+./build/examples/getting_started/shader_window
+```
+
+A full-screen animated fragment shader — the shape to copy when you want to write
+shader code and see it in a window. The pointer moves the field's centre, and the
+frame's own clock drives the animation at the display cadence. Its pipeline is
+built from `optics_gfx_frame_get_target_info`, so it draws correctly on an HDR or
+RGB10A2 surface and at any device-pixel ratio without a hard-coded container
+(ADR-0200). Edit
+[`examples/getting_started/shaders/shader_window.frag.slang`](../../examples/getting_started/shaders/shader_window.frag.slang),
+then `meson compile -C build` and rerun: that is the whole loop. The push block
+is reflected into `shader_window_frag_push`, so a renamed field is a build error,
+not a black frame.
 
 ```bash
 ./build/examples/showcase/widget_gallery

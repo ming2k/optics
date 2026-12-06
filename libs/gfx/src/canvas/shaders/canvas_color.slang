@@ -19,6 +19,10 @@
 #define OPTICS_GFX_CANVAS_PUSH_DECODE_SRGB 0x100u
 /* color_params holds a live buffer reference (ADR-0070). */
 #define OPTICS_GFX_CANVAS_PUSH_HAS_COLOR_PARAMS 0x200u
+/* 2-plane YCbCr image: luma in image_handle, CbCr in chroma_handle,
+ * limited range, BT.709 matrix unless YCBCR_BT2020 is also set. */
+#define OPTICS_GFX_CANVAS_PUSH_YCBCR 0x400u
+#define OPTICS_GFX_CANVAS_PUSH_YCBCR_BT2020 0x800u
 
 float optics_gfx_srgb_encode(float l) {
     if (l <= 0.0f)
