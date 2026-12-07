@@ -1335,8 +1335,11 @@ static int64_t cocoa_query_refresh_ns(NSWindow *window) {
     if (!screen)
         screen = [NSScreen mainScreen];
     if (screen) {
-        /* ProMotion / 120 Hz displays report through maximumFramesPerSecond on macOS 12+ */
-        if ([screen respondsToSelector:@selector(maximumFramesPerSecond)]) {
+        /* ProMotion / 120 Hz displays report through maximumFramesPerSecond on
+         * macOS 12+. @available, not respondsToSelector:, so the compiler's
+         * availability check (-Werror=unguarded-availability-new) sees the
+         * guard; older systems fall through to the display mode below. */
+        if (@available(macOS 12.0, *)) {
             NSInteger max_fps = [screen maximumFramesPerSecond];
             if (max_fps > 1)
                 return 1000000000LL / (int64_t)max_fps;
