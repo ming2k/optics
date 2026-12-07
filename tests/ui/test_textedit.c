@@ -30,7 +30,8 @@ static void focus_area(optics_ui *ui, const char *label, char *buf, size_t cap) 
 
 static void test_insert_ascii(void) {
     optics_ui *ui = nullptr;
-    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.key_convention = OPTICS_UI_KEYS_PC}, &ui) ==
+              OPTICS_GFX_OK);
     char buf[32] = {};
 
     focus_field(ui, "tf", buf, sizeof buf);
@@ -54,7 +55,8 @@ static void test_insert_ascii(void) {
 
 static void test_backspace_and_delete(void) {
     optics_ui *ui = nullptr;
-    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.key_convention = OPTICS_UI_KEYS_PC}, &ui) ==
+              OPTICS_GFX_OK);
     char buf[32] = "abc";
 
     focus_field(ui, "tf", buf, sizeof buf);
@@ -96,7 +98,8 @@ static void test_backspace_and_delete(void) {
 
 static void test_cursor_navigation(void) {
     optics_ui *ui = nullptr;
-    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.key_convention = OPTICS_UI_KEYS_PC}, &ui) ==
+              OPTICS_GFX_OK);
     char buf[32] = "world";
 
     focus_field(ui, "tf", buf, sizeof buf);
@@ -133,7 +136,8 @@ static void test_cursor_navigation(void) {
 
 static void test_multiline_enter_inserts_newline(void) {
     optics_ui *ui = nullptr;
-    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.key_convention = OPTICS_UI_KEYS_PC}, &ui) ==
+              OPTICS_GFX_OK);
     char buf[64] = "line1";
 
     focus_area(ui, "ta", buf, sizeof buf);
@@ -175,7 +179,8 @@ static void test_multiline_enter_inserts_newline(void) {
 
 static void test_multiline_selection_and_copy(void) {
     optics_ui *ui = nullptr;
-    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.key_convention = OPTICS_UI_KEYS_PC}, &ui) ==
+              OPTICS_GFX_OK);
     char buf[64] = "hello\nworld";
 
     focus_area(ui, "ta", buf, sizeof buf);
@@ -203,7 +208,8 @@ static void test_multiline_selection_and_copy(void) {
 
 static void test_textedit_cursor_hint(void) {
     optics_ui *ui = nullptr;
-    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.key_convention = OPTICS_UI_KEYS_PC}, &ui) ==
+              OPTICS_GFX_OK);
     char buf[32] = "search";
 
     /* Frame 1: render textedit at known position */
@@ -232,7 +238,8 @@ static void test_textedit_cursor_hint(void) {
 
 static void test_textedit_vertical_centering(void) {
     optics_ui *ui = nullptr;
-    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.key_convention = OPTICS_UI_KEYS_PC}, &ui) ==
+              OPTICS_GFX_OK);
     char buf[32] = "centered";
 
     /* Render textedit with 40px height */
@@ -264,7 +271,8 @@ static void test_textedit_vertical_centering(void) {
 
 static void test_textedit_caret_coverage(void) {
     optics_ui *ui = nullptr;
-    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.key_convention = OPTICS_UI_KEYS_PC}, &ui) ==
+              OPTICS_GFX_OK);
     char buf[32] = "/home/ming";
 
     focus_field(ui, "tf", buf, sizeof buf);
@@ -300,7 +308,8 @@ static void test_textedit_caret_coverage(void) {
 
 static void test_textedit_ime_preedit_and_commit(void) {
     optics_ui *ui = nullptr;
-    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.key_convention = OPTICS_UI_KEYS_PC}, &ui) ==
+              OPTICS_GFX_OK);
     char buf[64] = "hello ";
 
     focus_field(ui, "tf", buf, sizeof buf);
@@ -349,7 +358,8 @@ static void test_textedit_ime_preedit_and_commit(void) {
 
 static void test_double_click_selects_word(void) {
     optics_ui *ui = nullptr;
-    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.key_convention = OPTICS_UI_KEYS_PC}, &ui) ==
+              OPTICS_GFX_OK);
     char buf[64] = "hello world /path/test";
 
     /* Frame 1: layout text field at known position */
@@ -421,7 +431,8 @@ static void test_double_click_selects_word(void) {
 
 static void test_ctrl_arrow_word_navigation(void) {
     optics_ui *ui = nullptr;
-    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.key_convention = OPTICS_UI_KEYS_PC}, &ui) ==
+              OPTICS_GFX_OK);
     char buf[64] = "/home/ming/test";
 
     focus_field(ui, "tf", buf, sizeof buf);
@@ -517,7 +528,8 @@ static void test_ctrl_arrow_word_navigation(void) {
 
 static void test_textedit_undo_redo(void) {
     optics_ui *ui = nullptr;
-    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.key_convention = OPTICS_UI_KEYS_PC}, &ui) ==
+              OPTICS_GFX_OK);
     char buf[64] = {};
 
     focus_field(ui, "tf", buf, sizeof buf);
@@ -657,7 +669,8 @@ static const optics_ui_draw_cmd *vp_cmd(const optics_ui_node *n, optics_ui_draw_
  * the field must not paint a second one over it. */
 static void test_explicit_transparent_bg_paints_no_surface(void) {
     optics_ui *ui = nullptr;
-    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.key_convention = OPTICS_UI_KEYS_PC}, &ui) ==
+              OPTICS_GFX_OK);
     char buf[16] = "";
 
     optics_ui_input in = IN0;
@@ -689,7 +702,8 @@ static void test_explicit_transparent_bg_paints_no_surface(void) {
  * token. */
 static void test_default_surface_is_the_well_and_hover_washes_over_it(void) {
     optics_ui *ui = nullptr;
-    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.key_convention = OPTICS_UI_KEYS_PC}, &ui) ==
+              OPTICS_GFX_OK);
     optics_ui_theme theme = optics_ui_theme_dark();
     /* A wash token: hovering must composite, not substitute. */
     theme.color_hover = optics_gfx_color_rgba_premul(0xff, 0xff, 0xff, 0x14);
@@ -727,7 +741,8 @@ static void test_default_surface_is_the_well_and_hover_washes_over_it(void) {
  * never land underneath the magnifier. */
 static void test_leading_adornment_reserves_the_text_viewport(void) {
     optics_ui *ui = nullptr;
-    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.key_convention = OPTICS_UI_KEYS_PC}, &ui) ==
+              OPTICS_GFX_OK);
     char buf[16] = "";
 
     optics_ui_input in = IN0;
@@ -788,7 +803,8 @@ static void test_leading_adornment_reserves_the_text_viewport(void) {
  * a pill's text most of a screen to the right, where the clip erased it. */
 static void test_pill_radius_keeps_text_inside_the_arc(void) {
     optics_ui *ui = nullptr;
-    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.key_convention = OPTICS_UI_KEYS_PC}, &ui) ==
+              OPTICS_GFX_OK);
     char buf[16] = "";
 
     optics_ui_input in = IN0;
@@ -834,7 +850,8 @@ static void vp_focus_at(optics_ui *ui, char *buf, size_t cap, bool multiline, ui
  * viewport — the text no longer runs past the field. */
 static void test_viewport_follows_caret_to_end(void) {
     optics_ui *ui = nullptr;
-    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.key_convention = OPTICS_UI_KEYS_PC}, &ui) ==
+              OPTICS_GFX_OK);
     char buf[128];
     snprintf(buf, sizeof buf, "%s", LONG_TEXT);
     vp_focus_at(ui, buf, sizeof buf, false, (uint32_t)strlen(buf));
@@ -863,7 +880,8 @@ static void test_viewport_follows_caret_to_end(void) {
  * and an unfocused field always rests at the origin. */
 static void test_viewport_returns_to_origin(void) {
     optics_ui *ui = nullptr;
-    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.key_convention = OPTICS_UI_KEYS_PC}, &ui) ==
+              OPTICS_GFX_OK);
     char buf[128];
     snprintf(buf, sizeof buf, "%s", LONG_TEXT);
     vp_focus_at(ui, buf, sizeof buf, false, (uint32_t)strlen(buf));
@@ -896,7 +914,8 @@ static void test_viewport_returns_to_origin(void) {
  * on the viewport's right edge of a field scrolled to its end lands at the end. */
 static void test_viewport_hit_test_is_scroll_aware(void) {
     optics_ui *ui = nullptr;
-    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.key_convention = OPTICS_UI_KEYS_PC}, &ui) ==
+              OPTICS_GFX_OK);
     char buf[128];
     snprintf(buf, sizeof buf, "%s", LONG_TEXT);
     const uint32_t end = (uint32_t)strlen(buf);
@@ -925,7 +944,8 @@ static void test_viewport_hit_test_is_scroll_aware(void) {
  * scrolls the viewport down so the caret line is fully visible. */
 static void test_viewport_multiline_follows_caret_down(void) {
     optics_ui *ui = nullptr;
-    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.key_convention = OPTICS_UI_KEYS_PC}, &ui) ==
+              OPTICS_GFX_OK);
     char buf[256] = "";
     for (int i = 0; i < 20; i++) {
         char line[16];
@@ -968,7 +988,8 @@ static optics_ui_response vp_flex_frame(optics_ui *ui, float display_w, char *bu
 
 static void test_viewport_width_change_requests_convergence(void) {
     optics_ui *ui = nullptr;
-    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.key_convention = OPTICS_UI_KEYS_PC}, &ui) ==
+              OPTICS_GFX_OK);
     char buf[128];
     snprintf(buf, sizeof buf, "%s", LONG_TEXT);
 
@@ -1014,7 +1035,8 @@ static float vp_rest_text_x(optics_ui *ui, const char *text, float *inset) {
 
 static void test_viewport_rest_at_end(void) {
     optics_ui *ui = nullptr;
-    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.key_convention = OPTICS_UI_KEYS_PC}, &ui) ==
+              OPTICS_GFX_OK);
 
     /* Reference: a focused field with the caret at the end scrolls the
      * content end (plus the caret width) onto the viewport's right edge. */
@@ -1059,7 +1081,8 @@ static bool blur_selection(optics_ui *ui, uint32_t *lo, uint32_t *hi) {
 
 static void test_blur_clears_selection(void) {
     optics_ui *ui = nullptr;
-    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.key_convention = OPTICS_UI_KEYS_PC}, &ui) ==
+              OPTICS_GFX_OK);
     char buf[64] = "/home/ming/videos";
     uint32_t lo = 0, hi = 0;
 
@@ -1112,7 +1135,8 @@ static uint32_t key_caret(optics_ui *ui, char *buf, size_t cap, int key) {
 ' runs. */
 static void test_multiline_soft_wrap(void) {
     optics_ui *ui = nullptr;
-    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.key_convention = OPTICS_UI_KEYS_PC}, &ui) ==
+              OPTICS_GFX_OK);
     char buf[128];
     snprintf(buf, sizeof buf, "%s", LONG_TEXT);
     const uint32_t len = (uint32_t)strlen(buf);
@@ -1172,7 +1196,8 @@ static void test_multiline_soft_wrap(void) {
  * commands for "a\n", not one. */
 static void test_multiline_trailing_newline_line(void) {
     optics_ui *ui = nullptr;
-    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.key_convention = OPTICS_UI_KEYS_PC}, &ui) ==
+              OPTICS_GFX_OK);
     char buf[8] = "a\n";
     vp_frame(ui, &IN0, buf, sizeof buf, true);
     optics_ui_node *n = vp_node(ui);
@@ -1181,6 +1206,263 @@ static void test_multiline_trailing_newline_line(void) {
     OT_EXPECT(text_ys(n, ys, 4) == 2);
     optics_ui_release(ui);
 }
+
+/* ---- Key conventions (ADR-0202) ------------------------------------- */
+
+typedef struct edit_case {
+    const char *name;
+    const char *init;
+    uint32_t caret;
+    bool multiline;
+    uint32_t mods;
+    int keys[2];
+    const char *want;
+    uint32_t want_caret;
+} edit_case;
+
+#define SUPER OPTICS_UI_MOD_SUPER
+#define ALT OPTICS_UI_MOD_ALT
+#define CTRL OPTICS_UI_MOD_CTRL
+#define BKSP OPTICS_UI_KEY_BACKSPACE
+#define DEL OPTICS_UI_KEY_DELETE
+
+/* Run one keystroke chord against a fresh field under `conv`. */
+static void run_edit_case(optics_ui_key_convention conv, const edit_case *c) {
+    optics_ui *ui = nullptr;
+    OT_REQUIRE(optics_ui_create(&(optics_ui_desc){.key_convention = conv}, &ui) == OPTICS_GFX_OK);
+    char buf[64] = {};
+    strncpy(buf, c->init, sizeof buf - 1);
+    const optics_ui_textedit_opts opts = {
+        .box = {.id = "te"}, .buf = buf, .cap = sizeof buf, .multiline = c->multiline};
+    if (c->multiline)
+        focus_area(ui, "te", buf, sizeof buf);
+    else
+        focus_field(ui, "te", buf, sizeof buf);
+    optics_ui_textedit_set_caret(
+        ui, &(optics_ui_textedit_set_caret_opts){.label = "te", .caret = c->caret});
+    /* One settle frame so the line table reflects the buffer. */
+    optics_ui_begin(ui, &IN0);
+    optics_ui_textedit(ui, &opts);
+    optics_ui_test_end(ui);
+
+    optics_ui_input in = IN0;
+    in.mods = c->mods;
+    for (uint32_t i = 0; i < 2 && c->keys[i]; i++)
+        in.keys[in.key_count++] = (optics_ui_key_event){.key = c->keys[i], .pressed = true};
+    optics_ui_begin(ui, &in);
+    optics_ui_textedit(ui, &opts);
+    optics_ui_test_end(ui);
+
+    uint32_t cur = UINT32_MAX;
+    OT_EXPECT(optics_ui_textedit_get_caret(
+        ui, &(optics_ui_textedit_get_caret_opts){.label = "te", .out_caret = &cur}));
+    optics_test_check();
+    if (strcmp(buf, c->want) != 0 || cur != c->want_caret)
+        optics_test_fail(__FILE__, __LINE__, c->name,
+                         "%s: got \"%s\" caret %u, want \"%s\" caret %u", c->name, buf, cur,
+                         c->want, c->want_caret);
+    optics_ui_release(ui);
+}
+
+static const edit_case mac_cases[] = {
+    {"Option+Left is a word",
+     "hello world",
+     11,
+     false,
+     ALT,
+     {OPTICS_UI_KEY_LEFT},
+     "hello world",
+     6},
+    {"Option+Right is a word",
+     "hello world",
+     0,
+     false,
+     ALT,
+     {OPTICS_UI_KEY_RIGHT},
+     "hello world",
+     5},
+    {"Cmd+Left is the line start",
+     "hello world",
+     11,
+     false,
+     SUPER,
+     {OPTICS_UI_KEY_LEFT},
+     "hello world",
+     0},
+    {"Cmd+Right is the line end",
+     "hello world",
+     0,
+     false,
+     SUPER,
+     {OPTICS_UI_KEY_RIGHT},
+     "hello world",
+     11},
+    {"Cmd+Left in a wrapped area",
+     "ab\ncd\nef",
+     4,
+     true,
+     SUPER,
+     {OPTICS_UI_KEY_LEFT},
+     "ab\ncd\nef",
+     3},
+    {"Cmd+Right in a wrapped area",
+     "ab\ncd\nef",
+     4,
+     true,
+     SUPER,
+     {OPTICS_UI_KEY_RIGHT},
+     "ab\ncd\nef",
+     5},
+    {"Cmd+Up is the document start",
+     "ab\ncd\nef",
+     4,
+     true,
+     SUPER,
+     {OPTICS_UI_KEY_UP},
+     "ab\ncd\nef",
+     0},
+    {"Cmd+Down is the document end",
+     "ab\ncd\nef",
+     4,
+     true,
+     SUPER,
+     {OPTICS_UI_KEY_DOWN},
+     "ab\ncd\nef",
+     8},
+    {"Cmd+Backspace deletes to the line start", "ab\ncd", 5, true, SUPER, {BKSP}, "ab\n", 3},
+    {"Cmd+Delete deletes to the line end", "ab\ncd", 3, true, SUPER, {DEL}, "ab\n", 3},
+    {"Option+Delete deletes to the word end", "hello world", 0, false, ALT, {DEL}, " world", 0},
+    {"Option+Backspace deletes a word", "hello world", 11, false, ALT, {BKSP}, "hello ", 6},
+    {"Cmd+A selects all", "hello world", 3, false, SUPER, {'a', BKSP}, "", 0},
+    {"Ctrl is not the word modifier",
+     "hello world",
+     11,
+     false,
+     CTRL,
+     {OPTICS_UI_KEY_LEFT},
+     "hello world",
+     10},
+    {"Ctrl+A is not select-all", "hello world", 11, false, CTRL, {'a', BKSP}, "hello worl", 10},
+};
+
+static const edit_case pc_cases[] = {
+    {"Ctrl+Left is a word", "hello world", 11, false, CTRL, {OPTICS_UI_KEY_LEFT}, "hello world", 6},
+    {"Ctrl+Right is the next word start",
+     "hello world",
+     0,
+     false,
+     CTRL,
+     {OPTICS_UI_KEY_RIGHT},
+     "hello world",
+     6},
+    {"Ctrl+Delete deletes to the next word", "hello world", 0, false, CTRL, {DEL}, "world", 0},
+    {"Ctrl+Backspace deletes a word", "hello world", 11, false, CTRL, {BKSP}, "hello ", 6},
+    {"Ctrl+Home is the document start",
+     "ab\ncd\nef",
+     4,
+     true,
+     CTRL,
+     {OPTICS_UI_KEY_HOME},
+     "ab\ncd\nef",
+     0},
+    {"Home is the line start", "ab\ncd\nef", 4, true, 0, {OPTICS_UI_KEY_HOME}, "ab\ncd\nef", 3},
+    {"Ctrl+A selects all", "hello world", 3, false, CTRL, {'a', BKSP}, "", 0},
+    {"Super is not the shortcut modifier",
+     "hello world",
+     11,
+     false,
+     SUPER,
+     {'a', BKSP},
+     "hello worl",
+     10},
+    {"Super+Left is a character",
+     "hello world",
+     11,
+     false,
+     SUPER,
+     {OPTICS_UI_KEY_LEFT},
+     "hello world",
+     10},
+    {"Alt+Left is a character",
+     "hello world",
+     11,
+     false,
+     ALT,
+     {OPTICS_UI_KEY_LEFT},
+     "hello world",
+     10},
+};
+
+/* Type "hi", undo it with `undo`, redo it with `redo`; `redo_works` says
+ * whether the redo chord is bound under `conv`. */
+static void run_undo_case(optics_ui_key_convention conv, uint32_t undo_mods, uint32_t redo_mods,
+                          int redo_key, bool redo_works) {
+    optics_ui *ui = nullptr;
+    OT_REQUIRE(optics_ui_create(&(optics_ui_desc){.key_convention = conv}, &ui) == OPTICS_GFX_OK);
+    char buf[32] = {};
+    const optics_ui_textedit_opts opts = {.box = {.id = "te"}, .buf = buf, .cap = sizeof buf};
+    focus_field(ui, "te", buf, sizeof buf);
+
+    optics_ui_input in = IN0;
+    strncpy(in.text_utf8, "hi", sizeof in.text_utf8 - 1);
+    optics_ui_begin(ui, &in);
+    optics_ui_textedit(ui, &opts);
+    optics_ui_test_end(ui);
+
+    in = IN0;
+    in.mods = undo_mods;
+    in.keys[in.key_count++] = (optics_ui_key_event){.key = 'z', .pressed = true};
+    optics_ui_begin(ui, &in);
+    optics_ui_textedit(ui, &opts);
+    optics_ui_test_end(ui);
+    OT_EXPECT(strcmp(buf, "") == 0);
+
+    in = IN0;
+    in.mods = redo_mods;
+    in.keys[in.key_count++] = (optics_ui_key_event){.key = redo_key, .pressed = true};
+    optics_ui_begin(ui, &in);
+    optics_ui_textedit(ui, &opts);
+    optics_ui_test_end(ui);
+    OT_EXPECT(strcmp(buf, redo_works ? "hi" : "") == 0);
+    optics_ui_release(ui);
+}
+
+static void test_key_conventions(void) {
+    for (size_t i = 0; i < sizeof mac_cases / sizeof mac_cases[0]; i++)
+        run_edit_case(OPTICS_UI_KEYS_MAC, &mac_cases[i]);
+    for (size_t i = 0; i < sizeof pc_cases / sizeof pc_cases[0]; i++)
+        run_edit_case(OPTICS_UI_KEYS_PC, &pc_cases[i]);
+
+    run_undo_case(OPTICS_UI_KEYS_MAC, SUPER, SUPER | OPTICS_UI_MOD_SHIFT, 'z', true);
+    run_undo_case(OPTICS_UI_KEYS_MAC, SUPER, SUPER, 'y', false); /* Cmd+Y is not redo */
+    run_undo_case(OPTICS_UI_KEYS_PC, CTRL, CTRL | OPTICS_UI_MOD_SHIFT, 'z', true);
+    run_undo_case(OPTICS_UI_KEYS_PC, CTRL, CTRL, 'y', true);
+
+    /* NATIVE (and any unknown value) resolves to the platform's own; explicit
+     * values are kept. The getter never answers NATIVE. */
+#if defined(__APPLE__)
+    const optics_ui_key_convention native = OPTICS_UI_KEYS_MAC;
+#else
+    const optics_ui_key_convention native = OPTICS_UI_KEYS_PC;
+#endif
+    const optics_ui_key_convention asked[] = {OPTICS_UI_KEYS_NATIVE, OPTICS_UI_KEYS_PC,
+                                              OPTICS_UI_KEYS_MAC, (optics_ui_key_convention)7};
+    const optics_ui_key_convention want[] = {native, OPTICS_UI_KEYS_PC, OPTICS_UI_KEYS_MAC, native};
+    for (size_t i = 0; i < 4; i++) {
+        optics_ui *ui = nullptr;
+        OT_REQUIRE(optics_ui_create(&(optics_ui_desc){.key_convention = asked[i]}, &ui) ==
+                   OPTICS_GFX_OK);
+        OT_EXPECT(optics_ui_get_key_convention(ui) == want[i]);
+        optics_ui_release(ui);
+    }
+    OT_EXPECT(optics_ui_get_key_convention(nullptr) == native);
+}
+
+#undef SUPER
+#undef ALT
+#undef CTRL
+#undef BKSP
+#undef DEL
 
 int main(void) {
     test_explicit_transparent_bg_paints_no_surface();
@@ -1201,6 +1483,7 @@ int main(void) {
     test_double_click_selects_word();
     test_ctrl_arrow_word_navigation();
     test_textedit_undo_redo();
+    test_key_conventions();
     test_viewport_follows_caret_to_end();
     test_viewport_returns_to_origin();
     test_viewport_hit_test_is_scroll_aware();

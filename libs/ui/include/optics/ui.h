@@ -971,6 +971,24 @@ OPTICS_UI_API void optics_ui_skin_emit_user(optics_ui *ui,
 /*  Context lifecycle (ADR-0032)                                      */
 /* ================================================================== */
 
+/* Which platform's text-editing keys ui honours (ADR-0202). The event
+ * vocabulary is identical on every platform; the bindings are not:
+ *   PC  — Ctrl is the shortcut modifier (Ctrl+C/V/X/A/Z, Ctrl+Shift+Z and
+ *         Ctrl+Y redo), Ctrl+Left/Right and Ctrl+Backspace/Delete act on
+ *         words, Ctrl+Home/End reach the document ends.
+ *   MAC — Cmd (OPTICS_UI_MOD_SUPER) is the shortcut modifier (Cmd+Shift+Z
+ *         redo), Option (OPTICS_UI_MOD_ALT) acts on words (Option+Right stops
+ *         at the word's end, not the next word's start), Cmd+Left/Right
+ *         reach the line ends, Cmd+Up/Down the document ends, and
+ *         Cmd+Backspace/Delete delete to the line ends.
+ * NATIVE (zero) resolves at optics_ui_create to MAC on Apple platforms and
+ * PC elsewhere; optics_ui_get_key_convention returns the resolved value. */
+typedef enum optics_ui_key_convention : uint32_t {
+    OPTICS_UI_KEYS_NATIVE = 0,
+    OPTICS_UI_KEYS_PC = 1,
+    OPTICS_UI_KEYS_MAC = 2,
+} optics_ui_key_convention;
+
 typedef struct optics_ui_desc {
     /* Size guard, same pattern as optics_ui_input/optics_ui_theme (ADR-0032): set
      * to sizeof(optics_ui_desc). 0 = legacy caller (pre-guard layout trusted
@@ -994,6 +1012,8 @@ typedef struct optics_ui_desc {
      * header keeps the default and never makes the library read past its
      * own struct. */
     float caret_blink_period_s;
+    /* Text-editing key bindings; zero = the platform's own. */
+    optics_ui_key_convention key_convention;
 } optics_ui_desc;
 
 OPTICS_GFX_NODISCARD OPTICS_UI_API optics_gfx_result optics_ui_create(const optics_ui_desc *desc,
@@ -1008,6 +1028,10 @@ OPTICS_GFX_NODISCARD OPTICS_UI_API optics_gfx_result optics_ui_create(const opti
 OPTICS_UI_API void optics_ui_release(optics_ui *ui);
 OPTICS_UI_API void optics_ui_set_theme(optics_ui *ui, optics_ui_theme theme);
 OPTICS_UI_API optics_ui_theme optics_ui_get_theme(const optics_ui *ui);
+/* The resolved text-editing convention (never NATIVE). Hosts binding their
+ * own shortcuts read it so an app shortcut uses the same modifier as text
+ * editing does: OPTICS_UI_MOD_SUPER under MAC, OPTICS_UI_MOD_CTRL under PC. */
+OPTICS_UI_API optics_ui_key_convention optics_ui_get_key_convention(const optics_ui *ui);
 
 /* Frame-scoped opacity switch (0..1; default 1.0): the single fade knob
  * for enter/exit motion. Every node built while an opacity is in effect

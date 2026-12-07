@@ -640,6 +640,7 @@ struct optics_ui {
 
     /* clipboard + IME (ADR-0036) */
     optics_ui_clipboard clipboard;
+    optics_ui_key_convention key_convention; /* resolved: PC or MAC, never NATIVE */
     optics_ui_dnd_host dnd_host;
     optics_gfx_rect caret_rect;          /* set by the focused text widget */
     optics_ui_text_context text_context; /* set alongside caret_rect (surrounding

@@ -94,14 +94,15 @@ static_assert(sizeof(optics_window_node_id) == sizeof(optics_ui_id),
 static ap_app *g_active_app = nullptr;
 
 #if OPTICS_DEVTOOLS_ENABLED
-static bool ap_devtools_consume_shortcut(optics_ui_input *li) {
-#if defined(__APPLE__)
-    const uint32_t want = OPTICS_UI_MOD_SUPER | OPTICS_UI_MOD_ALT;
-    const uint32_t forbid = OPTICS_UI_MOD_CTRL | OPTICS_UI_MOD_SHIFT;
-#else
-    const uint32_t want = OPTICS_UI_MOD_CTRL | OPTICS_UI_MOD_SHIFT;
-    const uint32_t forbid = OPTICS_UI_MOD_ALT | OPTICS_UI_MOD_SUPER;
-#endif
+/* The toggle follows ui's key convention (ADR-0202), so it uses the same
+ * shortcut modifier as text editing: Cmd+Option+I under MAC, Ctrl+Shift+I
+ * under PC (ADR-0195). */
+static bool ap_devtools_consume_shortcut(const optics_ui *ui, optics_ui_input *li) {
+    const bool mac = optics_ui_get_key_convention(ui) == OPTICS_UI_KEYS_MAC;
+    const uint32_t want =
+        mac ? OPTICS_UI_MOD_SUPER | OPTICS_UI_MOD_ALT : OPTICS_UI_MOD_CTRL | OPTICS_UI_MOD_SHIFT;
+    const uint32_t forbid =
+        mac ? OPTICS_UI_MOD_CTRL | OPTICS_UI_MOD_SHIFT : OPTICS_UI_MOD_ALT | OPTICS_UI_MOD_SUPER;
     if ((li->mods & want) != want || (li->mods & forbid) != 0)
         return false;
     for (uint32_t i = 0; i < li->key_count; ++i) {
@@ -255,7 +256,7 @@ static void ap_frame(void *user, const optics_window_input *in, optics_window_ui
     ap_fold_input(in, &li);
 
 #if OPTICS_DEVTOOLS_ENABLED
-    if (app->devtools_active && ap_devtools_consume_shortcut(&li)) {
+    if (app->devtools_active && ap_devtools_consume_shortcut(app->ui, &li)) {
         app->devtools.open = !app->devtools.open;
         if (!app->devtools.open)
             app->devtools.picking = false;

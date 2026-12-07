@@ -38,6 +38,16 @@ silently reading a different descriptor layout.
 
 ### Added
 
+- **`ui`: native text-editing keys on macOS (ADR-0202).**
+  `optics_ui_desc.key_convention` selects `OPTICS_UI_KEYS_PC` (Ctrl bindings)
+  or `OPTICS_UI_KEYS_MAC` (Cmd as the shortcut modifier, Option for words,
+  Cmd+arrows to line and document ends, Cmd+Backspace/Delete to the line
+  ends). Zero (`OPTICS_UI_KEYS_NATIVE`) is the platform's own, so macOS hosts
+  get Mac bindings with no change. `optics_ui_get_key_convention` returns the
+  resolved value so app shortcuts can use the same modifier; `app`'s devtools
+  hotkey now does. Rust: `Ui::key_convention()` / `Frame::key_convention()`
+  returning `KeyConvention`, and `KeyConvention::shortcut_mod()`.
+
 - **Platform support tiers (ADR-0202).** `docs/dev/cross-platform.md` states
   each platform's tier (Builds / Renders / Conforms) as the strongest gate its
   CI runs. The Windows job now runs the `integration` suite, including

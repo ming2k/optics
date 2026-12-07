@@ -3,7 +3,7 @@ id: ADR-0202
 title: "Platform support is a tier CI proves, and backends translate while shared code decides"
 status: accepted
 date: 2026-12-07
-scope: [window, ci, docs]
+scope: [window, ui, app, ci, docs]
 superseded_by: null
 negative_knowledge: true
 ---
@@ -13,10 +13,12 @@ negative_knowledge: true
 - Status: Accepted
 - Date: 2026-12-07
 - Deciders: Optics Architecture Working Group
-- Consulted: window backends (Wayland, Win32, Cocoa), CI
+- Consulted: window backends (Wayland, Win32, Cocoa), ui text editing, app shell, CI
 - Informed: Core Engineering
 - Amends: [ADR-0056](0056-win32-cocoa-backends-and-moltenvk.md) (verification
-  consequences), [ADR-0107](0107-iris-pre-lens-event-seam.md) (key vocabulary)
+  consequences), [ADR-0107](0107-iris-pre-lens-event-seam.md) (key vocabulary),
+  [ADR-0195](0195-runtime-devtools-architecture-and-gating.md) (devtools hotkey
+  follows the key convention)
 
 ---
 
@@ -148,13 +150,43 @@ minimum macOS to 10.15.
   platforms report it, asserts the same id on all three.
 - **Regressions.** The divergences in the table above.
 
-### 5. What stays identical but unfinished is written down
+### 5. Identical events, native bindings: one key convention
 
-Consistency is not the same as nativeness. Two gaps are identical on every
-platform and are recorded in `cross-platform.md`, not fixed here:
-- Shortcuts on non-Latin layouts have no key id.
-- ui's text editing is `Ctrl`-based, which is not the macOS `Cmd`/`Option`
-  convention.
+Consistency is not the same as nativeness. The events stay identical
+everywhere, but text editing binds them the way the platform does. ui (not
+window, which must stay unaware of editing) owns this, through one enum on
+`optics_ui_desc`:
+
+```c
+typedef enum optics_ui_key_convention : uint32_t {
+    OPTICS_UI_KEYS_NATIVE = 0, /* resolved at create: MAC on Apple, else PC */
+    OPTICS_UI_KEYS_PC = 1,
+    OPTICS_UI_KEYS_MAC = 2,
+} optics_ui_key_convention;
+optics_ui_key_convention optics_ui_get_key_convention(const optics_ui *ui);
+```
+
+| Action | PC | MAC |
+|---|---|---|
+| shortcuts (select all, copy, cut, paste, undo) | Ctrl+A/C/X/V/Z | Cmd+A/C/X/V/Z |
+| redo | Ctrl+Shift+Z, Ctrl+Y | Cmd+Shift+Z |
+| word left / right | Ctrl+Left / Ctrl+Right (next word start) | Option+Left / Option+Right (word end) |
+| delete word | Ctrl+Backspace / Ctrl+Delete | Option+Backspace / Option+Delete |
+| line start / end | Home / End | Cmd+Left / Cmd+Right (also Home / End) |
+| document start / end | Ctrl+Home / Ctrl+End | Cmd+Up / Cmd+Down, Cmd+Home / Cmd+End |
+| delete to line start / end | — | Cmd+Backspace / Cmd+Delete |
+
+The getter is the single answer to "which modifier is the shortcut
+modifier". `app`'s devtools hotkey (Ctrl+Shift+I / Cmd+Option+I, ADR-0195)
+reads it instead of its own `#if __APPLE__`, so a host that forces a
+convention moves every binding together. ui's one platform fact is a
+preprocessor check in `native_key_convention`, not a windowing header, so
+ui stays headless and both conventions run in the Linux suite
+(`tests/ui/test_textedit.c`, `test_key_conventions`).
+
+One gap is identical on every platform and is recorded in
+`cross-platform.md` rather than fixed here: shortcuts on non-Latin layouts
+have no key id.
 
 ---
 
@@ -208,7 +240,19 @@ platform and are recorded in `cross-platform.md`, not fixed here:
 - **Why rejected as a gate**: Wine is not Windows, so a green Wine run proves
   Wine's behaviour. It remains useful as a local debugging aid.
 
-### 5. A windowing middleware (GLFW/SDL)
+### 5. Map Cmd to Ctrl in the Cocoa backend
+- **Why considered**: no ui change; `Ctrl+C` code would work on macOS as is.
+- **Why rejected**: it destroys information (Ctrl and Cmd are distinct keys
+  on a Mac, with distinct meanings), it puts editing policy in window, and it
+  cannot express the bindings that differ in shape rather than modifier (word
+  end versus next word start, Cmd+Up to the document start).
+
+### 6. Compile-time convention only (`#if __APPLE__` in textedit)
+- **Why considered**: no new field.
+- **Why rejected**: the Mac bindings could then never run in the Linux suite,
+  which is the coverage problem this ADR exists to remove.
+
+### 7. A windowing middleware (GLFW/SDL)
 - Rejected by [ADR-0056](0056-win32-cocoa-backends-and-moltenvk.md) and not
   reopened here.
 
@@ -226,5 +270,6 @@ platform and are recorded in `cross-platform.md`, not fixed here:
   [Invariants](../dev/standards/invariants.md)
 - Guide: [Cross-platform support](../dev/cross-platform.md)
 - Code: `libs/window/src/platform_keymap.{h,c}`,
-  `tests/window/test_platform_keymap.c`, `.github/workflows/ci-cross.yml`
+  `tests/window/test_platform_keymap.c`, `libs/ui/src/widgets/textedit.c`,
+  `tests/ui/test_textedit.c`, `.github/workflows/ci-cross.yml`
 - ADR Index: [ADR Index](index.md)

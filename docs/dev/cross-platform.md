@@ -50,6 +50,12 @@ with headless tests that run on every platform (ADR-0202):
 | UTF-8 clipping, text predicate | `src/platform_text.c` | `tests/window/test_platform_text.c` |
 | Frame cadence | `src/display_pacer.c` | `tests/window/test_display_pacer.c` |
 
+Text editing binds the identical events the platform's way: ui's
+`optics_ui_key_convention` (`optics_ui_desc.key_convention`, zero = the
+platform's own) selects PC bindings (Ctrl) or Mac bindings (Cmd, Option), and
+`optics_ui_get_key_convention` tells an app which modifier its own shortcuts
+should use. The table is in ADR-0202 §5.
+
 A shared TU never includes a platform header, so native constants it needs are
 written as numbers and **pinned** with `static_assert` in the backend that does
 include the header (`app_wayland.c` against xkbcommon, `app_win32.c` against
@@ -196,10 +202,6 @@ elsewhere:
   not ASCII (Cyrillic, Greek, Arabic layouts) has no key id on any backend, so
   `Ctrl+C` there matches nothing. The behaviour is identical everywhere; a
   Latin fallback layout for shortcuts is unscheduled.
-- **macOS editing shortcuts.** ui's text editing reads `OPTICS_UI_MOD_CTRL`
-  (`libs/ui/src/widgets/textedit.c`), so on macOS copy/paste and word motion
-  are `Ctrl`-based, not `Cmd`/`Option`-based. Events are identical across
-  platforms; the macOS convention is not implemented.
 - **Primary selection** (middle-click paste) is Wayland-only: copies are
   mirrored onto `zwp_primary_selection_unstable_v1` and a middle-button
   press pastes it (async, same channel as clipboard paste). Win32 and
