@@ -92,14 +92,17 @@ typedef struct optics_app_opts {
     optics_window_record_fn record;   /* host canvas content under the UI (optional) */
     optics_window_prepare_fn prepare; /* pre-canvas GPU pass (optional)        */
     void *user;                       /* passed to every callback              */
-    /* Runtime in-process DevTools (ADR-0195). Off by default; platform
-     * shortcut is Ctrl+Shift+I (Linux/Windows) or Cmd+Option+I (macOS). */
+    /* Runtime in-process DevTools (ADR-0195). Off by default. The toggle is
+     * Ctrl+Shift+I under the PC key convention and Cmd+Option+I under MAC. */
     optics_app_devtools_mode devtools;
     /* Live-region sink (ADR-0191). The app drains ui's bounded announcement
      * ring once per frame and hands each message to this callback; the host
      * decides which platform transport (if any) turns it into speech. Null =
      * announcements are drained and discarded, so the ring never grows stale. */
     optics_app_announce_fn announce;
+    /* Text-editing and shortcut key bindings for the ui context (ADR-0202);
+     * zero = the platform's own. It also selects the devtools toggle above. */
+    optics_ui_key_convention key_convention;
 } optics_app_opts;
 
 /* Run the application until its window closes. Returns 0 on success, non-zero

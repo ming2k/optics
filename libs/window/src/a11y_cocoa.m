@@ -21,7 +21,7 @@
 
 #import <AppKit/AppKit.h>
 
-static const optics_window_ui_host *g_ui_host = NULL;
+static const optics_window_ui_host *g_ui_host = nullptr;
 
 /* File-scope accessor for the ObjC methods below; static so the bridge does not
  * export a symbol nothing outside this file should call. */
@@ -207,7 +207,7 @@ OPTICS_WINDOW_API void optics_window_a11y_shutdown(void) {
         return;
     [g_elements removeAllObjects];
     g_elements = nil;
-    g_ui_host = NULL;
+    g_ui_host = nullptr;
     if (g_view)
         [g_view setAccessibilityChildren:@[]];
     g_active = false;

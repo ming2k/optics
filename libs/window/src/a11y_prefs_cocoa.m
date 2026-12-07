@@ -27,20 +27,18 @@
 
 /* Registered watchers, touched on the window main thread only. Two
  * independent slots: the host's public one and the platform backend's. */
-static optics_window_a11y_prefs_changed_fn g_cb = NULL;
-static void *g_user = NULL;
-static optics_window_a11y_prefs_changed_fn g_backend_cb = NULL;
-static void *g_backend_user = NULL;
+static optics_window_a11y_prefs_changed_fn g_cb = nullptr;
+static void *g_user = nullptr;
+static optics_window_a11y_prefs_changed_fn g_backend_cb = nullptr;
+static void *g_backend_user = nullptr;
 static optics_window_a11y_prefs g_last;
 static id g_observer = nil;
 
 OPTICS_WINDOW_API optics_window_a11y_prefs optics_window_a11y_prefs_query(void) {
     optics_window_a11y_prefs p = {.reduced_motion = false, .high_contrast = false, .text_scale = 1.0f};
-    if (@available(macOS 10.14, *)) {
-        NSWorkspace *ws = [NSWorkspace sharedWorkspace];
-        p.reduced_motion = ws.accessibilityDisplayShouldReduceMotion;
-        p.high_contrast = ws.accessibilityDisplayShouldIncreaseContrast;
-    }
+    NSWorkspace *ws = [NSWorkspace sharedWorkspace];
+    p.reduced_motion = ws.accessibilityDisplayShouldReduceMotion;
+    p.high_contrast = ws.accessibilityDisplayShouldIncreaseContrast;
     return p;
 }
 
@@ -59,22 +57,19 @@ static void deliver_now(void) {
 static int ensure_observer(void) {
     if (g_observer != nil)
         return 0;
-    if (@available(macOS 10.10, *)) {
-        /* NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification is
-         * delivered on the workspace's notification centre, which forwards
-         * to the main run loop — exactly where the window app loop drains
-         * events (app_cocoa.m nextEventMatchingMask). */
-        g_observer = [[NSNotificationCenter defaultCenter]
-            addObserverForName:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification
-                        object:nil
-                         queue:[NSOperationQueue mainQueue]
-                    usingBlock:^(NSNotification *note) {
-                      (void)note;
-                      deliver_now();
-                    }];
-        return g_observer != nil ? 0 : -1;
-    }
-    return -1;
+    /* NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification is
+     * delivered on the workspace's notification centre, which forwards to the
+     * main run loop — exactly where the window app loop drains events
+     * (app_cocoa.m nextEventMatchingMask). */
+    g_observer = [[NSNotificationCenter defaultCenter]
+        addObserverForName:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification
+                    object:nil
+                     queue:[NSOperationQueue mainQueue]
+                usingBlock:^(NSNotification *note) {
+                  (void)note;
+                  deliver_now();
+                }];
+    return g_observer != nil ? 0 : -1;
 }
 
 static void drop_observer(void) {
@@ -96,8 +91,8 @@ OPTICS_WINDOW_API int optics_window_a11y_prefs_watch(optics_window_a11y_prefs_ch
 }
 
 OPTICS_WINDOW_API void optics_window_a11y_prefs_unwatch(void) {
-    g_cb = NULL;
-    g_user = NULL;
+    g_cb = nullptr;
+    g_user = nullptr;
     if (!g_backend_cb)
         drop_observer();
 }
@@ -114,8 +109,8 @@ int optics_window_a11y_prefs__watch_backend(optics_window_a11y_prefs_changed_fn 
 }
 
 void optics_window_a11y_prefs__unwatch_backend(void) {
-    g_backend_cb = NULL;
-    g_backend_user = NULL;
+    g_backend_cb = nullptr;
+    g_backend_user = nullptr;
     if (!g_cb)
         drop_observer();
 }
