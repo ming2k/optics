@@ -611,6 +611,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_release` |  |
 | `optics_ui_set_theme` |  |
 | `optics_ui_get_theme` |  |
+| `optics_ui_get_key_convention` | The resolved text-editing convention (never NATIVE). |
 | `optics_ui_set_opacity` | Frame-scoped opacity switch (0..1; default 1.0): the single fade knob for enter/exit motion. |
 | `optics_ui_opacity` |  |
 | `optics_ui_dt` |  |
