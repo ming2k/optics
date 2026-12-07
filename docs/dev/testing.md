@@ -207,17 +207,21 @@ written to `build/meson-logs/testlog.txt`.
 On a software Vulkan ICD:
 
 ```bash
-VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json \
-OPTICS_GFX_ALLOW_SOFTWARE_DEVICE=1 \
+VK_ICD_FILENAMES="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)" \
+OPTICS_GFX_ALLOW_SOFTWARE_DEVICE=1 OPTICS_TEST_REQUIRE_GPU=1 \
   meson test -C build --suite integration
 ```
+
+The ICD file name varies by distribution (`lvp_icd.json`, `lvp_icd.x86_64.json`).
+`OPTICS_TEST_REQUIRE_GPU=1` makes a missing device fail the run instead of
+skipping every GPU test: without it, a wrong ICD path reports green.
 
 On Windows (MSYS2 UCRT64), install `mingw-w64-ucrt-x86_64-mesa` for the same
 lavapipe ICD; the loader needs the Windows form of the path:
 
 ```bash
 VK_ICD_FILENAMES="$(cygpath -w /ucrt64/share/vulkan/icd.d/lvp_icd.x86_64.json)" \
-OPTICS_GFX_ALLOW_SOFTWARE_DEVICE=1 \
+OPTICS_GFX_ALLOW_SOFTWARE_DEVICE=1 OPTICS_TEST_REQUIRE_GPU=1 \
   meson test -C build --suite integration
 ```
 

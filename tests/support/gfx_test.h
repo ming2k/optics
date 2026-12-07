@@ -22,7 +22,9 @@
  * first probe. */
 bool optics_gfx_test_have_vulkan(void);
 
-/* Headless device, validation off. Caller releases with optics_gfx_device_release. */
+/* Headless device, validation off. Caller releases with optics_gfx_device_release.
+ * nullptr when the host has no device, unless OPTICS_TEST_REQUIRE_GPU=1 is set:
+ * then it aborts with the gfx diagnostic (GPU lanes must not pass by skipping). */
 optics_gfx_device *optics_gfx_test_make_headless_device(void);
 optics_gfx_device *optics_gfx_test_make_headless_device_in_flight(uint32_t frames_in_flight);
 

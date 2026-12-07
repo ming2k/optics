@@ -10,8 +10,20 @@ cd "$REPO_ROOT"
 
 CF="${CLANG_FORMAT:-clang-format}"
 
+# Formatting output changes between clang-format major versions, so the
+# version is part of the format. CI installs exactly CF_VERSION; any other
+# major version is refused rather than allowed to disagree with CI.
+CF_VERSION=22.1.8
+
 if ! command -v "$CF" >/dev/null 2>&1; then
-    echo "error: clang-format not found in PATH" >&2
+    echo "error: clang-format not found in PATH (pip install clang-format==$CF_VERSION)" >&2
+    exit 1
+fi
+
+have=$("$CF" --version | sed -n 's/.*clang-format version \([0-9][0-9]*\)\..*/\1/p')
+if [ "$have" != "${CF_VERSION%%.*}" ]; then
+    echo "error: clang-format ${have:-?}.x found; this tree is formatted with $CF_VERSION" >&2
+    echo "       (pip install clang-format==$CF_VERSION, or set CLANG_FORMAT)" >&2
     exit 1
 fi
 

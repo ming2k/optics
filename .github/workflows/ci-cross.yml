@@ -83,6 +83,7 @@ jobs:
         shell: msys2 {0}
         env:
           OPTICS_GFX_ALLOW_SOFTWARE_DEVICE: 1
+          OPTICS_TEST_REQUIRE_GPU: 1
         run: |
           export PATH="/c/slang/bin:$PATH"
           export VK_ICD_FILENAMES="$(cygpath -w /ucrt64/share/vulkan/icd.d/lvp_icd.x86_64.json)"
