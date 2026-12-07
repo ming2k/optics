@@ -52,6 +52,7 @@
 #include "frame_mailbox.h"
 #include "platform_input.h"
 #include "platform_internal.h"
+#include "platform_keymap.h"
 #include "platform_text.h"
 #include "platform_wakeup.h"
 #include "theme_watch_internal.h"
@@ -504,83 +505,37 @@ static int mouse_index(UINT msg) {
     return optics_window_pointer_button_index(b);
 }
 
-/* Virtual-key code → ui key: OPTICS_WINDOW_KEY_* sentinels for the navigation set,
- * lowercase ASCII for letters/digits/space (matching the Wayland backend's
- * unshifted xkb keysyms so Ctrl+C/V/X/A shortcuts line up), raw VK codes
- * (< 256, below the sentinel band) for everything else. Pure modifiers and
- * IME process keys return 0 = not recorded (they live in optics_window_input.mods). */
+/* Virtual-key code → key id: the shared keymap decides (ADR-0202); this
+ * backend supplies the key's unmodified character in the active layout.
+ * Pure modifiers and VK_PROCESSKEY (IME-owned) have none, so they map to 0
+ * and are not recorded (modifiers live in optics_window_input.mods). */
 static int vk_to_key(WPARAM vk) {
-    switch (vk) {
-    case VK_ESCAPE:
-        return OPTICS_WINDOW_KEY_ESCAPE;
-    case VK_TAB:
-        return OPTICS_WINDOW_KEY_TAB;
-    case VK_RETURN:
-        return OPTICS_WINDOW_KEY_RETURN;
-    case VK_BACK:
-        return OPTICS_WINDOW_KEY_BACKSPACE;
-    case VK_DELETE:
-        return OPTICS_WINDOW_KEY_DELETE;
-    case VK_LEFT:
-        return OPTICS_WINDOW_KEY_LEFT;
-    case VK_RIGHT:
-        return OPTICS_WINDOW_KEY_RIGHT;
-    case VK_UP:
-        return OPTICS_WINDOW_KEY_UP;
-    case VK_DOWN:
-        return OPTICS_WINDOW_KEY_DOWN;
-    case VK_HOME:
-        return OPTICS_WINDOW_KEY_HOME;
-    case VK_END:
-        return OPTICS_WINDOW_KEY_END;
-    case VK_F1:
-        return OPTICS_WINDOW_KEY_F1;
-    case VK_F2:
-        return OPTICS_WINDOW_KEY_F2;
-    case VK_F3:
-        return OPTICS_WINDOW_KEY_F3;
-    case VK_F4:
-        return OPTICS_WINDOW_KEY_F4;
-    case VK_F5:
-        return OPTICS_WINDOW_KEY_F5;
-    case VK_F6:
-        return OPTICS_WINDOW_KEY_F6;
-    case VK_F7:
-        return OPTICS_WINDOW_KEY_F7;
-    case VK_F8:
-        return OPTICS_WINDOW_KEY_F8;
-    case VK_F9:
-        return OPTICS_WINDOW_KEY_F9;
-    case VK_F10:
-        return OPTICS_WINDOW_KEY_F10;
-    case VK_F11:
-        return OPTICS_WINDOW_KEY_F11;
-    case VK_F12:
-        return OPTICS_WINDOW_KEY_F12;
-    case VK_SHIFT:
-    case VK_LSHIFT:
-    case VK_RSHIFT:
-    case VK_CONTROL:
-    case VK_LCONTROL:
-    case VK_RCONTROL:
-    case VK_MENU:
-    case VK_LMENU:
-    case VK_RMENU:
-    case VK_LWIN:
-    case VK_RWIN:
-    case VK_PROCESSKEY: /* IME-owned key; the result arrives via IME/WM_CHAR */
-        return 0;
-    default:
-        break;
-    }
-    if (vk >= 'A' && vk <= 'Z')
-        return 'a' + (int)(vk - 'A');
-    if (vk >= '0' && vk <= '9')
-        return (int)vk;
-    if (vk == VK_SPACE)
-        return ' ';
-    return (int)vk;
+    return optics_window_key_from_win32((uint32_t)vk, MapVirtualKeyW((UINT)vk, MAPVK_VK_TO_CHAR));
 }
+
+/* The shared keymap's virtual-key constants are <winuser.h>'s. */
+static_assert(OPTICS_WINDOW_VK_BACK == VK_BACK, "VK_BACK");
+static_assert(OPTICS_WINDOW_VK_TAB == VK_TAB, "VK_TAB");
+static_assert(OPTICS_WINDOW_VK_RETURN == VK_RETURN, "VK_RETURN");
+static_assert(OPTICS_WINDOW_VK_ESCAPE == VK_ESCAPE, "VK_ESCAPE");
+static_assert(OPTICS_WINDOW_VK_END == VK_END, "VK_END");
+static_assert(OPTICS_WINDOW_VK_HOME == VK_HOME, "VK_HOME");
+static_assert(OPTICS_WINDOW_VK_LEFT == VK_LEFT, "VK_LEFT");
+static_assert(OPTICS_WINDOW_VK_UP == VK_UP, "VK_UP");
+static_assert(OPTICS_WINDOW_VK_RIGHT == VK_RIGHT, "VK_RIGHT");
+static_assert(OPTICS_WINDOW_VK_DOWN == VK_DOWN, "VK_DOWN");
+static_assert(OPTICS_WINDOW_VK_DELETE == VK_DELETE, "VK_DELETE");
+static_assert(OPTICS_WINDOW_VK_NUMPAD0 == VK_NUMPAD0, "VK_NUMPAD0");
+static_assert(OPTICS_WINDOW_VK_NUMPAD9 == VK_NUMPAD9, "VK_NUMPAD9");
+static_assert(OPTICS_WINDOW_VK_MULTIPLY == VK_MULTIPLY, "VK_MULTIPLY");
+static_assert(OPTICS_WINDOW_VK_ADD == VK_ADD, "VK_ADD");
+static_assert(OPTICS_WINDOW_VK_SEPARATOR == VK_SEPARATOR, "VK_SEPARATOR");
+static_assert(OPTICS_WINDOW_VK_SUBTRACT == VK_SUBTRACT, "VK_SUBTRACT");
+static_assert(OPTICS_WINDOW_VK_DECIMAL == VK_DECIMAL, "VK_DECIMAL");
+static_assert(OPTICS_WINDOW_VK_DIVIDE == VK_DIVIDE, "VK_DIVIDE");
+static_assert(OPTICS_WINDOW_VK_F1 == VK_F1, "VK_F1");
+static_assert(OPTICS_WINDOW_VK_F12 == VK_F12, "VK_F12");
+static_assert(OPTICS_WINDOW_WIN32_DEAD_CHAR_BIT == 0x80000000u, "MAPVK_VK_TO_CHAR dead-key bit");
 
 /* Modifier level state, sampled from the thread's key state. Called from the
  * input message handlers, where GetKeyState reflects the state at the time

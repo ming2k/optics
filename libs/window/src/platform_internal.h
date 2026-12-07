@@ -70,14 +70,18 @@
  *       optics_window_key_event with pressed=true on key-down and pressed=false on
  *       key-up. (Win32: WM_KEYDOWN/UP; Cocoa: keyDown:/keyUp:; Wayland:
  *       wl_keyboard.key state.)
- *   (b) Letters and digits are normalised to their UNSHIFTED ASCII code
- *       ('a', never 'A'; '1', never '!') — shift state travels in
- *       optics_window_input.mods only, so Ctrl/Shift chords compare equal across
- *       platforms. Wayland derives the id from the level-0 keysym of the
- *       key's active layout (xkb_keymap_key_get_syms_by_level), Win32 from
- *       the virtual-key code, Cocoa from charactersIgnoringModifiers.
- *       Deriving press and release from the same unshifted source also
- *       guarantees the two edges always carry the same key id.
+ *   (b) The key id is the shared keymap's (platform_keymap.h, ADR-0202),
+ *       never a backend's own: named keys by native code, every other key
+ *       by its character with no modifiers in the active layout, letters
+ *       lowercased ('a', never 'A'; '1', never '!'). Shift state travels in
+ *       optics_window_input.mods only, so Ctrl/Shift chords compare equal
+ *       across platforms. The unmodified character is Wayland's level-0
+ *       keysym (xkb_keymap_key_get_syms_by_level), Win32's
+ *       MapVirtualKeyW(MAPVK_VK_TO_CHAR), Cocoa's
+ *       charactersByApplyingModifiers:0; none depends on modifier state, so
+ *       press and release always carry the same key id. Keypad keys report
+ *       the key they act as (Enter = RETURN, digits and operators their
+ *       ASCII, Num Lock off the navigation sentinels).
  *       Scope: ALL printable ASCII (0x20–0x7E) produces a key event on
  *       every backend — letters, digits, punctuation and space alike —
  *       so host shortcuts can match characters directly (e.g. 'z', ',',

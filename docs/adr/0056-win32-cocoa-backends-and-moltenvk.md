@@ -10,7 +10,7 @@ negative_knowledge: true
 
 # ADR-0056: Win32 + Cocoa backends and the MoltenVK baseline
 
-- Status: Accepted (Decision #2 superseded by [ADR-0122](0122-compositor-driven-presentation-pacing.md))
+- Status: Accepted (Decision #2 superseded by [ADR-0122](0122-compositor-driven-presentation-pacing.md); verification consequences amended by [ADR-0202](0202-platform-support-tiers-and-thin-backends.md))
 - Date: 2026-08-08
 - Scope: iris platform backends (Windows, macOS) and the flux device
   requirements they rely on.
@@ -77,8 +77,9 @@ Windows drivers meet but that only MoltenVK ≥ 1.3 reaches on macOS.
   land in all three files (the algorithm is comment-cross-referenced).
 - Windows/macOS verification today: every Win32 TU is compile-gated
   against real MinGW-w64 headers via zig cc in CI
-  (`windows-zig-compile-check`); Cocoa is gated by the native `macos-14`
-  CI job. Runtime behaviour on real machines follows each file's
+  (`windows-zig-compile-check`); Cocoa is gated by the native `macos`
+  CI job. What each platform's CI proves is now its support tier
+  ([ADR-0202](0202-platform-support-tiers-and-thin-backends.md)). Runtime behaviour on real machines follows each file's
   documented verification checklist (IME, Retina/DPI transitions,
   fullscreen, presentation orientation).
 - Flux device creation must keep the auto-append behaviour for

@@ -40,10 +40,10 @@
  *     layer's contents as flipped; MoltenVK is expected to honour that). If
  *     the frame presents upside down on hardware, drop isFlipped and flip
  *     input Y coordinates manually instead.
- *  4. keyCode → sentinel mapping uses the hardware (layout-independent)
- *     Apple key codes (kVK_*); ASCII shortcuts come from
- *     charactersIgnoringModifiers so they match xkb's shifted-keysym
- *     behaviour on the Wayland backend.
+ *  4. Key ids come from the shared keymap (platform_keymap.h, ADR-0202):
+ *     named keys by hardware key code (kVK_*), every other key by
+ *     charactersByApplyingModifiers:0 — the unmodified character, the same
+ *     input Wayland's level-0 keysym and Win32's MAPVK_VK_TO_CHAR supply.
  *  5. firstRectForCharacterRange:actualRange: returns screen coordinates via
  *     convertRect:toView:nil + convertRectToScreen:, which already account
  *     for the flipped view — no manual screen-height flip is applied.
@@ -51,8 +51,9 @@
  *     14+ replacement (activateWithOptions:) would need an SDK-conditional
  *     call site. No menu bar is created: without an .app bundle the app is
  *     usable but Cmd+Q / Cmd+W key equivalents do nothing.
- *  7. Minimum supported runtime is macOS 10.14 (NSApplication.
- *     effectiveAppearance, NSTextInputClient as used here, clock_gettime).
+ *  7. Minimum supported runtime is macOS 10.15 (charactersByApplyingModifiers:;
+ *     NSApplication.effectiveAppearance, NSTextInputClient as used here,
+ *     clock_gettime).
  *  8. During a live window resize AppKit runs its own modal tracking loop;
  *     our frame loop stalls and the existing CAMetalLayer drawable is
  *     stretched until the drag ends (windowDidResize: re-fits the
@@ -60,6 +61,7 @@
  *  9. cfg->app_id is unused on macOS (the bundle owns the app identity).
  */
 
+#import <Carbon/Carbon.h> /* kVK_* key codes only: pins the shared keymap */
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/CAMetalLayer.h>
 
@@ -69,6 +71,7 @@
 #include "ui_host.h"
 #include "platform_input.h"
 #include "platform_internal.h"
+#include "platform_keymap.h"
 #include "platform_text.h"
 #include "platform_wakeup.h"
 #include "theme_watch_internal.h"
@@ -630,90 +633,43 @@ static void mouse_button(OpticsWindowPlatform *pl, NSEvent *event, bool down) {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Keyboard (NSEvent keyCode → ui sentinels)                         */
+/*  Keyboard (NSEvent → key id, ADR-0202)                              */
 /* ------------------------------------------------------------------ */
 
-/* Hardware (layout-independent) Apple virtual key codes for the keys ui
- * has sentinels for. Only the ones we map are listed. */
-enum {
-    kVK_Return = 0x24,
-    kVK_Tab = 0x30,
-    kVK_Delete = 0x33, /* backspace */
-    kVK_Escape = 0x35,
-    kVK_ForwardDelete = 0x75,
-    kVK_Home = 0x73,
-    kVK_End = 0x77,
-    kVK_LeftArrow = 0x7B,
-    kVK_RightArrow = 0x7C,
-    kVK_DownArrow = 0x7D,
-    kVK_UpArrow = 0x7E,
-    kVK_ANSI_KeypadEnter = 0x4C,
-    kVK_F1 = 0x7A,
-    kVK_F2 = 0x78,
-    kVK_F3 = 0x63,
-    kVK_F4 = 0x76,
-    kVK_F5 = 0x60,
-    kVK_F6 = 0x61,
-    kVK_F7 = 0x62,
-    kVK_F8 = 0x64,
-    kVK_F9 = 0x65,
-    kVK_F10 = 0x6D,
-    kVK_F11 = 0x67,
-    kVK_F12 = 0x6F,
-};
+/* The shared keymap's key codes are HIToolbox's. */
+static_assert(OPTICS_WINDOW_MAC_RETURN == kVK_Return, "kVK_Return");
+static_assert(OPTICS_WINDOW_MAC_TAB == kVK_Tab, "kVK_Tab");
+static_assert(OPTICS_WINDOW_MAC_DELETE == kVK_Delete, "kVK_Delete");
+static_assert(OPTICS_WINDOW_MAC_ESCAPE == kVK_Escape, "kVK_Escape");
+static_assert(OPTICS_WINDOW_MAC_KEYPAD_ENTER == kVK_ANSI_KeypadEnter, "kVK_ANSI_KeypadEnter");
+static_assert(OPTICS_WINDOW_MAC_HOME == kVK_Home, "kVK_Home");
+static_assert(OPTICS_WINDOW_MAC_FORWARD_DELETE == kVK_ForwardDelete, "kVK_ForwardDelete");
+static_assert(OPTICS_WINDOW_MAC_END == kVK_End, "kVK_End");
+static_assert(OPTICS_WINDOW_MAC_LEFT == kVK_LeftArrow, "kVK_LeftArrow");
+static_assert(OPTICS_WINDOW_MAC_RIGHT == kVK_RightArrow, "kVK_RightArrow");
+static_assert(OPTICS_WINDOW_MAC_DOWN == kVK_DownArrow, "kVK_DownArrow");
+static_assert(OPTICS_WINDOW_MAC_UP == kVK_UpArrow, "kVK_UpArrow");
+static_assert(OPTICS_WINDOW_MAC_F1 == kVK_F1, "kVK_F1");
+static_assert(OPTICS_WINDOW_MAC_F2 == kVK_F2, "kVK_F2");
+static_assert(OPTICS_WINDOW_MAC_F3 == kVK_F3, "kVK_F3");
+static_assert(OPTICS_WINDOW_MAC_F4 == kVK_F4, "kVK_F4");
+static_assert(OPTICS_WINDOW_MAC_F5 == kVK_F5, "kVK_F5");
+static_assert(OPTICS_WINDOW_MAC_F6 == kVK_F6, "kVK_F6");
+static_assert(OPTICS_WINDOW_MAC_F7 == kVK_F7, "kVK_F7");
+static_assert(OPTICS_WINDOW_MAC_F8 == kVK_F8, "kVK_F8");
+static_assert(OPTICS_WINDOW_MAC_F9 == kVK_F9, "kVK_F9");
+static_assert(OPTICS_WINDOW_MAC_F10 == kVK_F10, "kVK_F10");
+static_assert(OPTICS_WINDOW_MAC_F11 == kVK_F11, "kVK_F11");
+static_assert(OPTICS_WINDOW_MAC_F12 == kVK_F12, "kVK_F12");
 
-static int key_sentinel(unsigned short keyCode) {
-    switch (keyCode) {
-    case kVK_Escape:
-        return OPTICS_WINDOW_KEY_ESCAPE;
-    case kVK_Tab:
-        return OPTICS_WINDOW_KEY_TAB;
-    case kVK_Return:
-    case kVK_ANSI_KeypadEnter:
-        return OPTICS_WINDOW_KEY_RETURN;
-    case kVK_Delete:
-        return OPTICS_WINDOW_KEY_BACKSPACE;
-    case kVK_ForwardDelete:
-        return OPTICS_WINDOW_KEY_DELETE;
-    case kVK_LeftArrow:
-        return OPTICS_WINDOW_KEY_LEFT;
-    case kVK_RightArrow:
-        return OPTICS_WINDOW_KEY_RIGHT;
-    case kVK_UpArrow:
-        return OPTICS_WINDOW_KEY_UP;
-    case kVK_DownArrow:
-        return OPTICS_WINDOW_KEY_DOWN;
-    case kVK_Home:
-        return OPTICS_WINDOW_KEY_HOME;
-    case kVK_End:
-        return OPTICS_WINDOW_KEY_END;
-    case kVK_F1:
-        return OPTICS_WINDOW_KEY_F1;
-    case kVK_F2:
-        return OPTICS_WINDOW_KEY_F2;
-    case kVK_F3:
-        return OPTICS_WINDOW_KEY_F3;
-    case kVK_F4:
-        return OPTICS_WINDOW_KEY_F4;
-    case kVK_F5:
-        return OPTICS_WINDOW_KEY_F5;
-    case kVK_F6:
-        return OPTICS_WINDOW_KEY_F6;
-    case kVK_F7:
-        return OPTICS_WINDOW_KEY_F7;
-    case kVK_F8:
-        return OPTICS_WINDOW_KEY_F8;
-    case kVK_F9:
-        return OPTICS_WINDOW_KEY_F9;
-    case kVK_F10:
-        return OPTICS_WINDOW_KEY_F10;
-    case kVK_F11:
-        return OPTICS_WINDOW_KEY_F11;
-    case kVK_F12:
-        return OPTICS_WINDOW_KEY_F12;
-    default:
-        return 0;
-    }
+/* The key id of `event`: the shared keymap decides from the hardware key code
+ * and the key's character with no modifiers at all in the active layout.
+ * charactersIgnoringModifiers is not that — it keeps Shift, so Shift+A would
+ * read as 'A' on press and, if Shift is released first, 'a' on release. */
+static int key_id(NSEvent *event) {
+    NSString *chars = [event charactersByApplyingModifiers:0];
+    uint32_t c = ([chars length] == 1) ? (uint32_t)[chars characterAtIndex:0] : 0;
+    return optics_window_key_from_mac((uint32_t)[event keyCode], c);
 }
 
 /* ------------------------------------------------------------------ */
@@ -940,10 +896,8 @@ static int key_sentinel(unsigned short keyCode) {
 
 /* --- Keyboard ------------------------------------------------------ */
 
-/* Manual key processing for events the IME is not composing over: ui key
- * sentinels from the hardware keyCode, ASCII from charactersIgnoringModifiers
- * (so Ctrl/Cmd+letter shortcuts match the xkb keysym behaviour of the
- * Wayland backend), and plain text from characters. skipText is set when the
+/* Manual key processing for events the IME is not composing over: the key id
+ * from the shared keymap (key_id), and plain text from characters. skipText is set when the
  * input context already delivered this key's text via insertText: — the key
  * event still goes to ui (Wayland parity: a plain letter is both a key
  * event AND text), but the text must not be appended twice. */
@@ -952,15 +906,7 @@ static int key_sentinel(unsigned short keyCode) {
     if (!pl)
         return;
 
-    int fk = key_sentinel([event keyCode]);
-    if (!fk) {
-        NSString *chars = [event charactersIgnoringModifiers];
-        if ([chars length] == 1) {
-            unichar c = [chars characterAtIndex:0];
-            if (c >= 0x20 && c <= 0x7e)
-                fk = (int)c;
-        }
-    }
+    int fk = key_id(event);
     if (fk)
         (void)cocoa_emit_key(pl, fk, true, [event isARepeat], pl->acc.mods);
 
@@ -1004,21 +950,13 @@ static int key_sentinel(unsigned short keyCode) {
     /* The input context sees the release first — some IMEs track key-up
      * state. Then report the release edge to ui: the keyboard contract
      * (platform_internal.h) requires both edges for every reported key,
-     * with letters as unshifted lowercase ASCII (charactersIgnoringModifiers
-     * is exactly that). Repeat is always false on release. */
+     * with the same id the press had (key_id reads no modifier state).
+     * Repeat is always false on release. */
     [[self inputContext] handleEvent:event];
     OpticsWindowPlatform *pl = _platform;
     if (!pl)
         return;
-    int fk = key_sentinel([event keyCode]);
-    if (!fk) {
-        NSString *chars = [event charactersIgnoringModifiers];
-        if ([chars length] == 1) {
-            unichar c = [chars characterAtIndex:0];
-            if (c >= 0x20 && c <= 0x7e)
-                fk = (int)c;
-        }
-    }
+    int fk = key_id(event);
     if (fk)
         (void)cocoa_emit_key(pl, fk, false, false, pl->acc.mods);
 }

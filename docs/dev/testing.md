@@ -212,8 +212,18 @@ OPTICS_GFX_ALLOW_SOFTWARE_DEVICE=1 \
   meson test -C build --suite integration
 ```
 
-On Windows and macOS without a GPU driver, run `unit`, `e2e`, and `lint`; the
-`integration` suite is the only GPU-dependent layer.
+On Windows (MSYS2 UCRT64), install `mingw-w64-ucrt-x86_64-mesa` for the same
+lavapipe ICD; the loader needs the Windows form of the path:
+
+```bash
+VK_ICD_FILENAMES="$(cygpath -w /ucrt64/share/vulkan/icd.d/lvp_icd.x86_64.json)" \
+OPTICS_GFX_ALLOW_SOFTWARE_DEVICE=1 \
+  meson test -C build --suite integration
+```
+
+On macOS, `integration` needs a Metal device for MoltenVK; without one, run
+`unit`, `e2e`, and `lint`. Which suites CI runs per platform is the platform's
+support tier ([Cross-platform](cross-platform.md#support-tiers), ADR-0202).
 
 ## Interpret Failures
 
