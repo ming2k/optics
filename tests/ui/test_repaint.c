@@ -6,6 +6,7 @@
 #include <optics/gfx/canvas_cpu.h>
 #include <optics/ui.h>
 #include <stdio.h>
+#include <string.h>
 
 static const optics_ui_input IN0 = {.display_size = {400, 200}, .dt_seconds = 0.016f};
 
@@ -2077,10 +2078,18 @@ static void test_scoped_theme_override_does_not_force_anim_pending(void) {
                 diff = i;
                 break;
             }
+        uint32_t now_w = 0, begin_w = 0, dark_w = 0;
+        if (diff + 4 <= sizeof ui->theme) {
+            memcpy(&now_w, a + diff - diff % 4, 4);
+            memcpy(&begin_w, b + diff - diff % 4, 4);
+            memcpy(&dark_w, (const unsigned char *)&dark + diff - diff % 4, 4);
+        }
         fprintf(stderr,
                 "anim_pending source: theme_changed=%d first_theme_diff_byte=%zu/%zu "
+                "word now=%08x begin=%08x dark=%08x size now=%u begin=%u dark=%u "
                 "focus %llu->%llu visible %d->%d reduced=%d\n",
-                ui->theme_changed_this_frame, diff, sizeof ui->theme,
+                ui->theme_changed_this_frame, diff, sizeof ui->theme, now_w, begin_w, dark_w,
+                ui->theme.size, ui->theme_at_begin.size, dark.size,
                 (unsigned long long)ui->focus_at_begin, (unsigned long long)ui->focused_id,
                 ui->focus_visible_at_begin, ui->focus_visible, ui->reduced_motion);
     }
