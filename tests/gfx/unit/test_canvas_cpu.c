@@ -363,6 +363,9 @@ int main(void) {
         OT_EXPECT(optics_gfx_canvas_end(ac) == OPTICS_GFX_OK);
         optics_gfx_get_last_error(&err);
         OT_EXPECT(err.code == OPTICS_GFX_OK);
+        if (err.code != OPTICS_GFX_OK)
+            fprintf(stderr, "ring stroke: %s (%s:%d): %s\n", err.function ? err.function : "?",
+                    err.file ? err.file : "?", err.line, err.message ? err.message : "");
         afb = optics_gfx_canvas_cpu_pixels(ac, &aw, &ah, &ast);
         px(afb, ast, 78, 48, cp); /* on ring stroke at (48+30, 48) */
         OT_EXPECT(cp[0] > 240);

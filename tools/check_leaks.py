@@ -299,7 +299,13 @@ def check_capabilities(build_dir: Path) -> list[str]:
     if enabled is None:
         return [f"{options} does not report an `observe_attribution` option"]
 
-    objects = sorted(build_dir.glob("libs/gfx/*.p/src_core_observe.c.o"))
+    # .o from GCC/Clang on ELF and Mach-O targets, .obj from MinGW.
+    objects = sorted(
+        [
+            *build_dir.glob("libs/gfx/*.p/src_core_observe.c.o"),
+            *build_dir.glob("libs/gfx/*.p/src_core_observe.c.obj"),
+        ]
+    )
     if not objects:
         return [
             f"no compiled observe.c object under {build_dir}/libs/gfx. Build the library "
