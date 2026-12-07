@@ -51,12 +51,17 @@ endif
 
 # The oldest macOS Optics supports (ADR-0202). It is the deployment target, not
 # only documentation: clang's availability checking then rejects an API newer
-# than this used without an @available guard (-Werror=unguarded-availability-new
-# in libs/window). Objective-C gets the same flags where the language is added.
+# than this used without an @available guard. Objective-C (the Cocoa backend in
+# libs/window) is enabled here because Meson accepts project arguments only
+# before the first target is declared.
 optics_macos_min = '10.15'
 if host_machine.system() == 'darwin'
-  add_project_arguments('-mmacosx-version-min=' + optics_macos_min, language : 'c')
-  add_project_link_arguments('-mmacosx-version-min=' + optics_macos_min, language : 'c')
+  add_languages('objc', native : false, required : true)
+  foreach lang : ['c', 'objc']
+    add_project_arguments('-mmacosx-version-min=' + optics_macos_min, language : lang)
+    add_project_link_arguments('-mmacosx-version-min=' + optics_macos_min, language : lang)
+  endforeach
+  add_project_arguments('-Werror=unguarded-availability-new', language : 'objc')
 endif
 add_project_arguments(
   cc.get_supported_arguments('-Wno-unused-parameter', '-Wno-missing-field-initializers'),
