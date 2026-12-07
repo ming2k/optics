@@ -79,17 +79,22 @@ jobs:
       # failure here is a Windows bug, not a driver difference.
       # canvas_consistency compares the GPU canvas to the CPU oracle pixel by
       # pixel. The loader is a native program, so the ICD path is Windows-form.
+      # The runner is elevated, and the Vulkan loader ignores VK_ICD_FILENAMES /
+      # VK_DRIVER_FILES in elevated processes, so lavapipe is registered the
+      # way an installed driver is: its manifest path as a DWORD 0 value under
+      # HKLM\SOFTWARE\Khronos\Vulkan\Drivers. MSYS2_ARG_CONV_EXCL stops MSYS2
+      # rewriting reg.exe's /v /t /d switches as paths.
       - name: "Test (integration: Lavapipe)"
         shell: msys2 {0}
         env:
           OPTICS_GFX_ALLOW_SOFTWARE_DEVICE: 1
           OPTICS_TEST_REQUIRE_GPU: 1
-          # Driver-load diagnostics: if the loader cannot load lavapipe, the
-          # failing test's log says which file or dependency it was.
-          VK_LOADER_DEBUG: error,warn,driver
+          VK_LOADER_DEBUG: error,warn
         run: |
           export PATH="/c/slang/bin:$PATH"
-          export VK_ICD_FILENAMES="$(cygpath -w /ucrt64/share/vulkan/icd.d/lvp_icd.x86_64.json)"
+          icd="$(cygpath -w /ucrt64/share/vulkan/icd.d/lvp_icd.x86_64.json)"
+          MSYS2_ARG_CONV_EXCL='*' reg add 'HKLM\SOFTWARE\Khronos\Vulkan\Drivers' \
+            /v "$icd" /t REG_DWORD /d 0 /f
           meson test -C build --print-errorlogs --suite integration
 
   macos:
