@@ -50,6 +50,7 @@ jobs:
             mingw-w64-ucrt-x86_64-vulkan-headers
             mingw-w64-ucrt-x86_64-vulkan-loader
             mingw-w64-ucrt-x86_64-mesa
+            mingw-w64-ucrt-x86_64-spirv-tools
             mingw-w64-ucrt-x86_64-freetype
             mingw-w64-ucrt-x86_64-harfbuzz
             mingw-w64-ucrt-x86_64-fribidi
@@ -96,7 +97,7 @@ jobs:
       - name: Install build dependencies
         run: |
           brew install meson ninja llvm \
-            molten-vk vulkan-loader vulkan-headers \
+            molten-vk vulkan-loader vulkan-headers spirv-tools \
             freetype harfbuzz fribidi
 
       # Homebrew has no Slang formula. Fetch the pinned official x86_64 build
