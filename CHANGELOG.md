@@ -45,7 +45,8 @@ silently reading a different descriptor layout.
     backend.
   - Cocoa reads `charactersByApplyingModifiers:0`. Shift+A was `'A'` and is
     now `'a'`, and the release edge always carries the press's id. The minimum
-    macOS is now 10.15.
+    macOS is now 10.15, set as the deployment target; Objective-C builds with
+    `-Werror=unguarded-availability-new`, and the pre-10.15 fallbacks are gone.
   - Wayland reports keypad Enter as `RETURN`, keypad digits and operators as
     ASCII, and keypad navigation as the navigation ids.
 
@@ -58,8 +59,10 @@ silently reading a different descriptor layout.
   ends). Zero (`OPTICS_UI_KEYS_NATIVE`) is the platform's own, so macOS hosts
   get Mac bindings with no change. `optics_ui_get_key_convention` returns the
   resolved value so app shortcuts can use the same modifier; `app`'s devtools
-  hotkey now does. Rust: `Ui::key_convention()` / `Frame::key_convention()`
-  returning `KeyConvention`, and `KeyConvention::shortcut_mod()`.
+  hotkey now does, and `optics_app_opts.key_convention` forces one for an app.
+  Rust: `Ui::key_convention()` / `Frame::key_convention()` returning
+  `KeyConvention`, `KeyConvention::shortcut_mod()`, and
+  `Config::key_convention()` in `optics-app`.
 
 - **Platform support tiers (ADR-0202).** `docs/dev/cross-platform.md` states
   each platform's tier (Builds / Renders / Conforms) as the strongest gate its
@@ -68,6 +71,19 @@ silently reading a different descriptor layout.
 
 ### Fixed
 
+- **`gfx`: long strokes rasterize on every libc.** The coverage rasterizer's
+  crossing test used an absolute tolerance of `1e-6`, below one float ulp at
+  canvas coordinates (7.6e-6 at |x| ~ 64). Edges on one line, evaluated from
+  different endpoints, read as crossing, and each split re-found them. Whether
+  that exhausted `COV_MAX_SPLITS` depended on how `qsort` orders equal keys, so
+  a 2600-point ring stroke failed on Windows (MSVCRT) and passed with glibc.
+  The tolerance is now a few ulps of the compared coordinates, and the
+  active-edge order has a total tie-break. The same stroke takes 30 splits
+  instead of 9,259. `canvas_cpu_unstable_sort` reruns the CPU canvas tests
+  against an interposed unstable `qsort` on Linux.
+- **`ui`: `<optics/ui.h>` compiles as C++.** The `optics_ui_insets_*`
+  helpers returned compound literals, which C++ lacks (clang 19 rejects them
+  under `-Wpedantic`).
 - **`gfx`: headless devices are free of validation errors.**
   `VK_EXT_swapchain_colorspace` was enabled on instances without
   `VK_KHR_surface`, and `VK_EXT_hdr_metadata` on devices without
