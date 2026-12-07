@@ -273,6 +273,15 @@ they are fixed here rather than left for the next surprise:
 index in its band bucket — the order replay actually composites by, not the
 sibling-disambiguation counter.
 
+### Incremental Vulkan presentation
+
+When Vulkan advertises `VK_KHR_incremental_present`, windowed surfaces
+send the display-facing damage history through `VkPresentRegionsKHR`.
+The history starts at the last successful present and includes intervening
+submissions. Rectangles are rounded outward and clipped to the surface.
+A full extent, empty history, or missing extension uses the standard
+present path. The caller continues to submit the same frame damage descriptor.
+
 ## Consequences
 
 ### Positive

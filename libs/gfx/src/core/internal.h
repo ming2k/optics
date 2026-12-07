@@ -463,6 +463,7 @@ struct optics_gfx_device {
     /* VK_EXT_hdr_metadata enabled at device creation when advertised
      * (ADR-0069); gates vkSetHdrMetadataEXT on HDR swapchains. */
     bool has_hdr_metadata;
+    bool has_incremental_present;
     PFN_vkSetDebugUtilsObjectNameEXT pfn_set_name;
     PFN_vkCmdBeginDebugUtilsLabelEXT pfn_cmd_begin_label; /* NULL unless debug_utils */
     PFN_vkCmdEndDebugUtilsLabelEXT pfn_cmd_end_label;
