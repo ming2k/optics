@@ -159,6 +159,9 @@ elif host_system == 'darwin'
   # The Vulkan surface is a CAMetalLayer driven through MoltenVK (ADR-0056).
   # a11y is an NSAccessibility element graph (src/a11y_cocoa.m).
   add_languages('objc', required : true)
+  add_project_arguments('-mmacosx-version-min=' + optics_macos_min,
+                        '-Werror=unguarded-availability-new', language : 'objc')
+  add_project_link_arguments('-mmacosx-version-min=' + optics_macos_min, language : 'objc')
   window_sources += files(
     'src/app_cocoa.m',
     'src/theme_cocoa.m',

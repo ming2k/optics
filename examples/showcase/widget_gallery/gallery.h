@@ -55,7 +55,7 @@ typedef struct wg_app {
     char search_buf[64]; /* the search-shaped field on the controls page */
     optics_ui_icon_id search_icon; /* its magnifier, registered on first use */
     optics_ui_toast_queue toasts; /* ADR-0188 toast queue, rendered by the shell */
-    bool palette_open;            /* Ctrl+K command palette */
+    bool palette_open;            /* Ctrl/Cmd+K command palette */
     char palette_query[64];
 
     /* Layout & Data page */

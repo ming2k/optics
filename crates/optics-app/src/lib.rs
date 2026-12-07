@@ -138,7 +138,8 @@ pub enum DevtoolsMode {
     Off,
     /// Enabled when `OPTICS_DEVTOOLS=1` or `OPTICS_DEVTOOLS=open`.
     Env,
-    /// Platform shortcut (`Ctrl+Shift+I` on Linux/Windows, `Cmd+Option+I` on macOS) active immediately.
+    /// Toggle shortcut (`Ctrl+Shift+I` under the PC key convention, `Cmd+Option+I`
+    /// under Mac, see [`Config::key_convention`]) active immediately.
     On,
 }
 
@@ -151,6 +152,7 @@ pub struct Config {
     dark: bool,
     log_raw: bool,
     devtools: DevtoolsMode,
+    key_convention: Option<ui::KeyConvention>,
 }
 
 impl Config {
@@ -166,6 +168,7 @@ impl Config {
             dark: false,
             log_raw: false,
             devtools: DevtoolsMode::Off,
+            key_convention: None,
         })
     }
 
@@ -200,6 +203,22 @@ impl Config {
     pub fn devtools(mut self, mode: DevtoolsMode) -> Self {
         self.devtools = mode;
         self
+    }
+
+    /// Force a text-editing key convention (ADR-0202) instead of the
+    /// platform's own. It also selects the DevTools toggle chord.
+    pub fn key_convention(mut self, convention: ui::KeyConvention) -> Self {
+        self.key_convention = Some(convention);
+        self
+    }
+}
+
+/// `None` is the platform's own convention (`OPTICS_UI_KEYS_NATIVE`).
+fn key_convention_raw(convention: Option<ui::KeyConvention>) -> sys::optics_ui_key_convention {
+    match convention {
+        None => sys::optics_ui_key_convention::OPTICS_UI_KEYS_NATIVE,
+        Some(ui::KeyConvention::Pc) => sys::optics_ui_key_convention::OPTICS_UI_KEYS_PC,
+        Some(ui::KeyConvention::Mac) => sys::optics_ui_key_convention::OPTICS_UI_KEYS_MAC,
     }
 }
 
@@ -506,6 +525,7 @@ impl Application {
                 DevtoolsMode::On => sys::optics_app_devtools_mode::OPTICS_APP_DEVTOOLS_ON,
             },
             announce: None,
+            key_convention: key_convention_raw(config.key_convention),
         };
 
         let rc = unsafe { sys::optics_app_run(&cfg) };
@@ -667,6 +687,25 @@ mod tests {
             None::<fn(StopHost)>,
             |_f: &mut Frame<'_>, _i: &Input| {},
             None::<fn(RecordHost)>,
+        );
+    }
+}
+
+#[cfg(test)]
+mod key_convention_tests {
+    use super::*;
+
+    #[test]
+    fn maps_every_convention_to_its_c_value() {
+        use sys::optics_ui_key_convention as K;
+        assert_eq!(key_convention_raw(None), K::OPTICS_UI_KEYS_NATIVE);
+        assert_eq!(
+            key_convention_raw(Some(ui::KeyConvention::Pc)),
+            K::OPTICS_UI_KEYS_PC
+        );
+        assert_eq!(
+            key_convention_raw(Some(ui::KeyConvention::Mac)),
+            K::OPTICS_UI_KEYS_MAC
         );
     }
 }

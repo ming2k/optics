@@ -1427,7 +1427,7 @@ static VkSurfaceKHR create_vk_surface(const optics_gfx_device *device, CALayer *
         .pLayer = (const CAMetalLayer *)layer,
     };
     VkSurfaceKHR vk_surface = VK_NULL_HANDLE;
-    if (vkCreateMetalSurfaceEXT(optics_gfx_device_vk_instance(device), &msci, NULL, &vk_surface) !=
+    if (vkCreateMetalSurfaceEXT(optics_gfx_device_vk_instance(device), &msci, nullptr, &vk_surface) !=
         VK_SUCCESS)
         return VK_NULL_HANDLE;
     return vk_surface;
@@ -1435,7 +1435,7 @@ static VkSurfaceKHR create_vk_surface(const optics_gfx_device *device, CALayer *
 
 static void destroy_vk_surface(const optics_gfx_device *device, VkSurfaceKHR vk_surface) {
     if (vk_surface && device)
-        vkDestroySurfaceKHR(optics_gfx_device_vk_instance(device), vk_surface, NULL);
+        vkDestroySurfaceKHR(optics_gfx_device_vk_instance(device), vk_surface, nullptr);
 }
 
 /* Drawable size in *device* pixels: view bounds × backing scale. */
@@ -1573,11 +1573,11 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
      * initialized) so a single `fail:` cleanup block runs on every exit
      * path; under ARC a goto may not jump over a declaration with an
      * initializer, hence the declaration block here. */
-    optics_gfx_device *device = NULL;
+    optics_gfx_device *device = nullptr;
     VkSurfaceKHR vk_surface = VK_NULL_HANDLE;
-    optics_gfx_surface *surface = NULL;
-    optics_gfx_canvas *canvas = NULL;
-    const optics_window_ui_host *ui = NULL; /* set once the UI host started */
+    optics_gfx_surface *surface = nullptr;
+    optics_gfx_canvas *canvas = nullptr;
+    const optics_window_ui_host *ui = nullptr; /* set once the UI host started */
     bool ui_started = false;
     bool host_started = false;
     bool wakeup_registered = false;
@@ -1754,7 +1754,7 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
             optics_window_mailbox_init(&pl->mailbox, cfg->ui);
             pl->present_sem = dispatch_semaphore_create(0);
             atomic_init(&pl->presenter_running, true);
-            if (pthread_create(&pl->present_thread, NULL, cocoa_presenter_thread_main, &pctx) == 0)
+            if (pthread_create(&pl->present_thread, nullptr, cocoa_presenter_thread_main, &pctx) == 0)
                 pl->has_presenter_thread = true;
             else
                 optics_window_mailbox_destroy(&pl->mailbox);
@@ -1796,14 +1796,14 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
         long long wait_ns = 0;
         long long last_sim_ns = 0;
         double prev_cx = pl->acc.cx, prev_cy = pl->acc.cy;
-        const bool has_host_content = (cfg->prepare != NULL || cfg->record != NULL);
+        const bool has_host_content = (cfg->prepare != nullptr || cfg->record != nullptr);
 
         pl->ui = ui;
 
         /* Live colour-scheme watching: only when not forcing dark. The KVO
          * callback fires on this thread and updates the ui theme in place
-         * — the next frame renders with the new palette. -1 means
-         * unavailable (macOS < 10.14) — degrade to the startup-only query.
+         * — the next frame renders with the new palette. -1 means the
+         * watcher could not register — degrade to the startup-only query.
          * The backend registers on its reserved internal slot
          * (theme_watch_internal.h), never the host's public watch slot. */
         pl->theme_watching = false;
@@ -2038,8 +2038,8 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
                         continue;
                     }
 
-                    optics_gfx_frame *frame = NULL;
-                    optics_gfx_result r = optics_gfx_surface_begin_frame(surface, NULL, &frame);
+                    optics_gfx_frame *frame = nullptr;
+                    optics_gfx_result r = optics_gfx_surface_begin_frame(surface, nullptr, &frame);
                     if (r == OPTICS_GFX_ERROR_SURFACE_LOST) {
                         view_physical_size(pl, &phys_w, &phys_h);
                         (void)optics_gfx_surface_resize(surface, phys_w, phys_h);
@@ -2061,7 +2061,7 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
                     /* Clear to the current theme's body background; recorded
                      * host content draws *under* ui's chrome. */
                     optics_gfx_color clear = pl->ui_frame.clear_color;
-                    optics_gfx_color *pass_clear = cfg->no_clear ? NULL : &clear;
+                    optics_gfx_color *pass_clear = cfg->no_clear ? nullptr : &clear;
                     bool drew = false;
                     optics_window_ui_snapshot *snapshot = nullptr;
                     optics_gfx_display_list *host_list = optics_window_record_host_canvas(cfg, pl->scale);
@@ -2087,7 +2087,7 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
                         .clear_color = pass_clear,
                         .damage =
                             {
-                                .rects = dmg.full ? NULL : dmg.rects,
+                                .rects = dmg.full ? nullptr : dmg.rects,
                                 .count = dmg.full ? 0 : dmg.count,
                             },
                         .clear_extent = dmg.full,
@@ -2174,7 +2174,7 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
         if (pl->has_presenter_thread) {
             atomic_store_explicit(&pl->presenter_running, false, memory_order_release);
             dispatch_semaphore_signal(pl->present_sem);
-            pthread_join(pl->present_thread, NULL);
+            pthread_join(pl->present_thread, nullptr);
             optics_window_mailbox_destroy(&pl->mailbox);
             pl->has_presenter_thread = false;
         }
@@ -2184,7 +2184,7 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
             optics_gfx_device_wait_idle(device);
         if (ui_started)
             optics_window__ui_destroy(cfg->ui);
-        pl->ui = NULL; /* after this, queued main-thread callbacks must not touch ui */
+        pl->ui = nullptr; /* after this, queued main-thread callbacks must not touch ui */
         if (pl->theme_watching)
             optics_window_theme__unwatch_backend();
         if (pl->a11y_prefs_watching)
@@ -2196,7 +2196,7 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
          * still could, so unregister the kick first (late posts then fail
          * cleanly), then drain whatever was legitimately queued. */
         if (wakeup_registered) {
-            optics_window_platform_wakeup_set_kick(NULL, NULL);
+            optics_window_platform_wakeup_set_kick(nullptr, nullptr);
             optics_window_platform_wakeup_drain();
         }
         if (canvas)
@@ -2211,7 +2211,7 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
         /* AppKit side: detach delegate/back-pointers first so no late
          * callback can touch torn-down state, then close the window. ARC
          * releases the NS objects when the strong locals go out of scope. */
-        pl->ui = NULL;
+        pl->ui = nullptr;
         pl->pending_paste = nil;
         if (view)
             view->_platform = nil;

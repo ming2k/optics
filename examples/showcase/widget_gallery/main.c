@@ -373,7 +373,7 @@ static void on_build(optics_ui *ui, const optics_ui_input *in, void *user) {
         optics_ui_scroll_end(ui);
     }
 
-    /* Command palette (ADR-0188): Ctrl+K, filtering the five pages. It lives
+    /* Command palette (ADR-0188): Ctrl+K (Cmd+K on macOS), filtering the five pages. It lives
      * outside the nav scope, so an activation lands on the next frame. */
     if (app->palette_open) {
         static const optics_ui_palette_command palette_cmds[WG_PAGE_COUNT] = {

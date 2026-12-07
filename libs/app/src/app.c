@@ -176,6 +176,7 @@ static bool ap_start(void *user, const optics_window_ui_start_info *info) {
     desc.device = info->device;
     desc.theme = info->dark ? optics_ui_theme_dark() : optics_ui_theme_default();
     desc.scale = info->scale;
+    desc.key_convention = app->opts->key_convention;
     desc.clipboard = (optics_ui_clipboard){
         .request_text = ap_clip_request_text, .set_text = ap_clip_set_text, .user = app};
     desc.dnd = (optics_ui_dnd_host){.start_drag = ap_start_drag, .user = app};

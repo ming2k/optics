@@ -1,6 +1,6 @@
 /* theme_cocoa.m — system colour-scheme query + live watching (macOS).
  *
- * Startup query reads NSApplication.effectiveAppearance (macOS 10.14+):
+ * Startup query reads NSApplication.effectiveAppearance:
  * bestMatchFromAppearancesWithNames: against DarkAqua decides dark/light.
  * Live watching is KVO on the same property: AppKit updates
  * effectiveAppearance on the main thread while processing events, so the
@@ -10,15 +10,11 @@
  * defensive off-main-thread fallback routes through the wakeup seam
  * (platform_wakeup.h) in case AppKit ever delivers the change elsewhere.
  *
- * On macOS < 10.14 the query falls back to PREFER_DARK (the safe default
- * for a UI library, same as the Linux fallback) and watching reports
- * unavailable (-1), matching the documented fallback behaviour.
- *
  * Compiled with ARC (see the darwin branch in libs/window/meson.build).
  *
  * UNVERIFIED ASSUMPTIONS (no Apple SDK on the authoring machine):
  *  1. NSApplication.effectiveAppearance is KVO-observable (documented by
- *     Apple for 10.14+; the key path is "effectiveAppearance").
+ *     Apple; the key path is "effectiveAppearance").
  *  2. KVO delivery happens on the main thread in practice. The fallback
  *     path covers the exception, at the cost of one wakeup post.
  *  3. bestMatchFromAppearancesWithNames: with exactly {DarkAqua, Aqua}
@@ -40,17 +36,12 @@
 /* ------------------------------------------------------------------ */
 
 static optics_window_color_scheme current_scheme(void) {
-    if (@available(macOS 10.14, *)) {
-        NSAppearance *appearance = [[NSApplication sharedApplication] effectiveAppearance];
-        NSAppearanceName best = [appearance
-            bestMatchFromAppearancesWithNames:@[ NSAppearanceNameDarkAqua, NSAppearanceNameAqua ]];
-        if ([best isEqualToString:NSAppearanceNameDarkAqua])
-            return OPTICS_WINDOW_COLOR_SCHEME_PREFER_DARK;
-        return OPTICS_WINDOW_COLOR_SCHEME_PREFER_LIGHT;
-    }
-    /* Safe default: dark (lower glare for unknown environments), matching
-     * the Linux fallback. */
-    return OPTICS_WINDOW_COLOR_SCHEME_PREFER_DARK;
+    NSAppearance *appearance = [[NSApplication sharedApplication] effectiveAppearance];
+    NSAppearanceName best = [appearance
+        bestMatchFromAppearancesWithNames:@[ NSAppearanceNameDarkAqua, NSAppearanceNameAqua ]];
+    if ([best isEqualToString:NSAppearanceNameDarkAqua])
+        return OPTICS_WINDOW_COLOR_SCHEME_PREFER_DARK;
+    return OPTICS_WINDOW_COLOR_SCHEME_PREFER_LIGHT;
 }
 
 OPTICS_WINDOW_API optics_window_color_scheme optics_window_query_system_color_scheme(void) {
@@ -145,29 +136,26 @@ static void theme_deliver_on_main(void *p) {
 @end
 
 OPTICS_WINDOW_API int optics_window_color_scheme_watch(optics_window_color_scheme_changed_fn cb_, void *user_) {
-    if (@available(macOS 10.14, *)) {
-        NSApplication *app = [NSApplication sharedApplication];
-        if (!g_theme_watcher)
-            g_theme_watcher = [OpticsThemeWatcher new];
-        g_theme_watcher->cb = cb_;
-        g_theme_watcher->user = user_;
-        if (!g_theme_watcher->observing) {
-            [app addObserver:g_theme_watcher
-                  forKeyPath:@"effectiveAppearance"
-                     options:NSKeyValueObservingOptionNew
-                     context:&g_theme_watcher];
-            g_theme_watcher->observing = true;
-        }
-        return 0;
+    NSApplication *app = [NSApplication sharedApplication];
+    if (!g_theme_watcher)
+        g_theme_watcher = [OpticsThemeWatcher new];
+    g_theme_watcher->cb = cb_;
+    g_theme_watcher->user = user_;
+    if (!g_theme_watcher->observing) {
+        [app addObserver:g_theme_watcher
+              forKeyPath:@"effectiveAppearance"
+                 options:NSKeyValueObservingOptionNew
+                 context:&g_theme_watcher];
+        g_theme_watcher->observing = true;
     }
-    return -1; /* unavailable: caller falls back to the startup-only query */
+    return 0;
 }
 
 OPTICS_WINDOW_API void optics_window_color_scheme_unwatch(void) {
     if (!g_theme_watcher)
         return;
-    g_theme_watcher->cb = NULL;
-    g_theme_watcher->user = NULL;
+    g_theme_watcher->cb = nullptr;
+    g_theme_watcher->user = nullptr;
     /* The observer stays live while the backend slot is registered. */
     if (g_theme_watcher->observing && !g_theme_watcher->backend_cb) {
         [[NSApplication sharedApplication] removeObserver:g_theme_watcher
@@ -183,29 +171,26 @@ OPTICS_WINDOW_API void optics_window_color_scheme_unwatch(void) {
 int optics_window_theme__watch_backend(optics_window_color_scheme_changed_fn cb_, void *user_) {
     if (!cb_)
         return -1;
-    if (@available(macOS 10.14, *)) {
-        NSApplication *app = [NSApplication sharedApplication];
-        if (!g_theme_watcher)
-            g_theme_watcher = [OpticsThemeWatcher new];
-        g_theme_watcher->backend_cb = cb_;
-        g_theme_watcher->backend_user = user_;
-        if (!g_theme_watcher->observing) {
-            [app addObserver:g_theme_watcher
-                  forKeyPath:@"effectiveAppearance"
-                     options:NSKeyValueObservingOptionNew
-                     context:&g_theme_watcher];
-            g_theme_watcher->observing = true;
-        }
-        return 0;
+    NSApplication *app = [NSApplication sharedApplication];
+    if (!g_theme_watcher)
+        g_theme_watcher = [OpticsThemeWatcher new];
+    g_theme_watcher->backend_cb = cb_;
+    g_theme_watcher->backend_user = user_;
+    if (!g_theme_watcher->observing) {
+        [app addObserver:g_theme_watcher
+              forKeyPath:@"effectiveAppearance"
+                 options:NSKeyValueObservingOptionNew
+                 context:&g_theme_watcher];
+        g_theme_watcher->observing = true;
     }
-    return -1;
+    return 0;
 }
 
 void optics_window_theme__unwatch_backend(void) {
     if (!g_theme_watcher)
         return;
-    g_theme_watcher->backend_cb = NULL;
-    g_theme_watcher->backend_user = NULL;
+    g_theme_watcher->backend_cb = nullptr;
+    g_theme_watcher->backend_user = nullptr;
     if (g_theme_watcher->observing && !g_theme_watcher->cb) {
         [[NSApplication sharedApplication] removeObserver:g_theme_watcher
                                                forKeyPath:@"effectiveAppearance"

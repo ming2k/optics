@@ -375,24 +375,27 @@ static void test_empty_callbacks_config(void) {
 
 /* Runtime DevTools binding in liboptics_app (ADR-0195):
  * - OPTICS_APP_DEVTOOLS_OFF ignores shortcuts.
- * - OPTICS_APP_DEVTOOLS_ON toggles on Ctrl+Shift+I (Cmd+Option+I on macOS),
- *   ignores F12, strips the toggle key before opts->build, and measures
+ * - OPTICS_APP_DEVTOOLS_ON toggles on Ctrl+Shift+I under the PC key convention
+ *   and Cmd+Option+I under MAC (ADR-0202), ignores the other convention's
+ *   chord and F12, strips the toggle key before opts->build, and measures
  *   cpu_frame_ms.
- * - OPTICS_APP_DEVTOOLS_ENV honors OPTICS_DEVTOOLS=1 and OPTICS_DEVTOOLS=open. */
-static void test_devtools_binding(void) {
-#if defined(__APPLE__)
-    const uint32_t dt_mods = OPTICS_WINDOW_MOD_SUPER | OPTICS_WINDOW_MOD_ALT;
-#else
-    const uint32_t dt_mods = OPTICS_WINDOW_MOD_CTRL | OPTICS_WINDOW_MOD_SHIFT;
-#endif
+ * - OPTICS_APP_DEVTOOLS_ENV honors OPTICS_DEVTOOLS=1 and OPTICS_DEVTOOLS=open.
+ * Run once per convention, so both branches are exercised on every platform. */
+static void test_devtools_binding(optics_ui_key_convention conv) {
+    const bool mac = conv == OPTICS_UI_KEYS_MAC;
+    const uint32_t dt_mods = mac ? OPTICS_WINDOW_MOD_SUPER | OPTICS_WINDOW_MOD_ALT
+                                 : OPTICS_WINDOW_MOD_CTRL | OPTICS_WINDOW_MOD_SHIFT;
+    const uint32_t other_mods = mac ? OPTICS_WINDOW_MOD_CTRL | OPTICS_WINDOW_MOD_SHIFT
+                                    : OPTICS_WINDOW_MOD_SUPER | OPTICS_WINDOW_MOD_ALT;
 
     /* 1. OFF mode ignores shortcut completely. */
     {
         fixture fx = {};
         ap_app app;
-        const optics_app_opts opts = {.build = on_build, .user = &fx};
+        const optics_app_opts opts = {.build = on_build, .user = &fx, .key_convention = conv};
         const optics_window_ui_host host = optics_app__bind(&app, &opts);
         OT_REQUIRE(host.start(host.user, &(optics_window_ui_start_info){.scale = 1.0f}));
+        OT_EXPECT(optics_ui_get_key_convention(app.ui) == conv);
         optics_window_input in = input_at(-100, -100);
         in.mods = dt_mods;
         in.keys[0] = (optics_window_key_event){.key = 'i', .pressed = true};
@@ -411,8 +414,10 @@ static void test_devtools_binding(void) {
     {
         fixture fx = {};
         ap_app app;
-        const optics_app_opts opts = {
-            .build = on_build, .user = &fx, .devtools = OPTICS_APP_DEVTOOLS_ON};
+        const optics_app_opts opts = {.build = on_build,
+                                      .user = &fx,
+                                      .devtools = OPTICS_APP_DEVTOOLS_ON,
+                                      .key_convention = conv};
         const optics_window_ui_host host = optics_app__bind(&app, &opts);
         OT_REQUIRE(host.start(host.user, &(optics_window_ui_start_info){.scale = 1.0f}));
         OT_EXPECT(app.devtools_active);
@@ -432,8 +437,17 @@ static void test_devtools_binding(void) {
         OT_EXPECT(!app.devtools.open);
         OT_EXPECT(fx.last_key_count == 1);
 
-        /* Platform shortcut opens DevTools on press edge and strips the key
-         * before opts->build runs. */
+        /* The other convention's chord is an ordinary key for this one. */
+        in = input_at(-100, -100);
+        in.mods = other_mods;
+        in.keys[0] = (optics_window_key_event){.key = 'i', .pressed = true};
+        in.key_count = 1;
+        (void)run_frame(&host, &in);
+        OT_EXPECT(!app.devtools.open);
+        OT_EXPECT(fx.last_key_count == 1);
+
+        /* The convention's shortcut opens DevTools on press edge and strips the
+         * key before opts->build runs. */
         in = input_at(-100, -100);
         in.mods = dt_mods;
         in.keys[0] = (optics_window_key_event){.key = 'i', .pressed = true};
@@ -467,8 +481,10 @@ static void test_devtools_binding(void) {
     {
         fixture fx = {};
         ap_app app;
-        const optics_app_opts opts = {
-            .build = on_build, .user = &fx, .devtools = OPTICS_APP_DEVTOOLS_ENV};
+        const optics_app_opts opts = {.build = on_build,
+                                      .user = &fx,
+                                      .devtools = OPTICS_APP_DEVTOOLS_ENV,
+                                      .key_convention = conv};
         optics_test_setenv("OPTICS_DEVTOOLS", "open");
         const optics_window_ui_host host = optics_app__bind(&app, &opts);
         optics_test_setenv("OPTICS_DEVTOOLS", nullptr);
@@ -489,6 +505,7 @@ int main(void) {
     test_failed_start_never_calls_stop();
     test_scale_paste_quiesce_and_cpu_submit();
     test_empty_callbacks_config();
-    test_devtools_binding();
+    test_devtools_binding(OPTICS_UI_KEYS_PC);
+    test_devtools_binding(OPTICS_UI_KEYS_MAC);
     return OT_REPORT();
 }

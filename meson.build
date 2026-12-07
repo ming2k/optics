@@ -48,6 +48,16 @@ endif
 if host_machine.system() == 'linux'
   add_project_arguments('-D_GNU_SOURCE', language : 'c')
 endif
+
+# The oldest macOS Optics supports (ADR-0202). It is the deployment target, not
+# only documentation: clang's availability checking then rejects an API newer
+# than this used without an @available guard (-Werror=unguarded-availability-new
+# in libs/window). Objective-C gets the same flags where the language is added.
+optics_macos_min = '10.15'
+if host_machine.system() == 'darwin'
+  add_project_arguments('-mmacosx-version-min=' + optics_macos_min, language : 'c')
+  add_project_link_arguments('-mmacosx-version-min=' + optics_macos_min, language : 'c')
+endif
 add_project_arguments(
   cc.get_supported_arguments('-Wno-unused-parameter', '-Wno-missing-field-initializers'),
   language : 'c',
