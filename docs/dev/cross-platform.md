@@ -22,7 +22,7 @@ release notes use these names; a platform moves up only when its gate is green.
 | Tier | Gate (CI) | Linux | Windows | macOS |
 |---|---|---|---|---|
 | **Builds** | native compile; `unit`, `e2e`, `lint` suites | ✅ `ci.yml` | ✅ `ci-cross.yml` `windows` | ✅ `ci-cross.yml` `macos` |
-| **Renders** | + `integration` suite (GPU canvas vs CPU oracle) on that OS | ✅ lavapipe | gate added (lavapipe, `windows`); counts from its first green run | — needs a job with a Metal device MoltenVK can drive |
+| **Renders** | + `integration` suite (GPU canvas vs CPU oracle) on that OS, `OPTICS_TEST_REQUIRE_GPU=1` | ✅ lavapipe | gate added (lavapipe, `windows`); counts from its first green run | — needs a job with a Metal device MoltenVK can drive |
 | **Conforms** | + backend conformance in a real window on that OS | — | — | — |
 
 No platform is at **Conforms** yet: no CI job drives a real backend window,
@@ -65,8 +65,8 @@ HIToolbox). A wrong number fails the build of the backend it would break.
 ## Platform requirements
 
 - **All platforms**: a Vulkan 1.3 implementation with `dynamicRendering`,
-  `synchronization2`, `timelineSemaphore`, `bufferDeviceAddress`, and full
-  descriptor indexing (these are hard requirements, checked at device
+  `synchronization2`, `timelineSemaphore`, `bufferDeviceAddress`,
+  `shaderDrawParameters`, and full descriptor indexing (these are hard requirements, checked at device
   creation).
 - **Windows**: clang-cl ≥ 19, MinGW GCC ≥ 15, or any compiler with C23
   `#embed`. There is no fallback: `#embed` is the only way shader bytecode
