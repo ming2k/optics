@@ -79,9 +79,18 @@ that decided lived in files Linux never compiles.
 | **Conforms** | + backend conformance on the OS: a real window, native input injected, the resulting events and presented pixels checked |
 
 A platform's tier is the highest gate its CI job runs green, and documentation
-and release notes use only these names. At this decision:
+and release notes use only these names. A gate that needs a device must
+**fail** without one: a lane that exercises the GPU sets
+`OPTICS_TEST_REQUIRE_GPU=1`, and the shared test-device helper
+(`tests/support/gfx_test.c`) then aborts with the gfx diagnostic instead of
+letting the test skip. Green made of skips is not a gate.
 
-- Linux: **Renders** (`ci.yml`, lavapipe).
+At this decision:
+
+- Linux: **Renders** (`ci.yml`, lavapipe), but only from the commit that added
+  `OPTICS_TEST_REQUIRE_GPU`. Before it, the Linux lane pointed
+  `VK_ICD_FILENAMES` at `lvp_icd.x86_64.json`, which Ubuntu 24.04's Mesa
+  renamed to `lvp_icd.json`. Every GPU test skipped and the job stayed green.
 - Windows: **Builds**, with the **Renders** gate added (`ci-cross.yml`
   `windows` now runs `integration` on MSYS2's Mesa lavapipe, the same driver as
   the Linux lane). Windows is at **Renders** from the first green run of that
@@ -257,6 +266,14 @@ have no key id.
   reopened here.
 
 ### Negative knowledge
+- A CI GPU lane that hard-codes an ICD path can go vacuous without failing:
+  Mesa's lavapipe ICD is `lvp_icd.x86_64.json` on Fedora and MSYS2 but
+  `lvp_icd.json` on Ubuntu 24.04. Lanes find it by glob and require the device.
+- CI that fails at Configure hides everything after it. While `spirv-val` was
+  missing from every runner, about a dozen real defects accumulated unseen:
+  Cocoa code that had never compiled, POSIX-only test code, a line-breaking
+  bug, three Vulkan validation errors, and Windows-only path bugs in the lint
+  tools.
 - `-[NSEvent charactersIgnoringModifiers]` ignores every modifier **except
   Shift**. It is not an unmodified-character source.
 - A Win32 VK code is not a character. VK values overlap ASCII (`VK_NUMPAD1` is

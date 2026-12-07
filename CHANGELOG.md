@@ -17,6 +17,19 @@ silently reading a different descriptor layout.
 
 ### Changed
 
+- **`gfx`: `shaderDrawParameters` is a required device feature.** Slang lowers
+  `SV_VertexID` to `gl_VertexIndex - gl_BaseVertex`, so the canvas's own vertex
+  shaders, and any user shader that reads `SV_VertexID`, declare the SPIR-V
+  `DrawParameters` capability. Devices without the feature were already unable
+  to run them; selection now says so up front. Every Vulkan 1.3 desktop driver,
+  lavapipe and MoltenVK support it.
+
+- **`text`: trailing spaces hang when a line is fitted.** A line whose text
+  fits exactly now breaks at the space after it. Before, the break was lost
+  whenever text plus that space overflowed, and the line fell back to an
+  earlier opportunity (UAX #14, CSS `white-space`). Which lines this changed
+  depended on the font's space width.
+
 - **`window`: one key-id rule for every backend (ADR-0202).** Native key codes
   now map to key ids in one shared, headlessly tested translation unit
   (`src/platform_keymap.c`) instead of a switch in each backend. Named keys map
@@ -54,6 +67,26 @@ silently reading a different descriptor layout.
   `canvas_consistency` against the CPU oracle, on MSYS2's Mesa lavapipe.
 
 ### Fixed
+
+- **`gfx`: headless devices are free of validation errors.**
+  `VK_EXT_swapchain_colorspace` was enabled on instances without
+  `VK_KHR_surface`, and `VK_EXT_hdr_metadata` on devices without
+  `VK_KHR_swapchain`. Both are now WSI-only, like `VK_KHR_incremental_present`.
+- **`window`: the Cocoa accessibility bridge compiles.** `cocoa_walk.origin`
+  was declared `NSRect` but holds a point.
+- **`text`: fribidi is included as `<fribidi.h>`**, the form `fribidi.pc`
+  supports on every platform (Homebrew LLVM does not search
+  `/usr/local/include`).
+- **Tests and tools run on Windows.** `optics_test_setenv` replaces POSIX
+  `setenv`/`unsetenv`; `check_leaks.py` finds MinGW `.obj` files; and
+  `check_library_purity.py` no longer trips over MSYS2 Python's mixed path
+  separators.
+- **CI proves what it claims.** `spirv-val` is installed on every runner, so
+  jobs get past Configure. GPU lanes find the lavapipe ICD by glob and set
+  `OPTICS_TEST_REQUIRE_GPU=1`; before this, the Ubuntu lane's stale ICD path
+  skipped every GPU test while the job stayed green. clang-format is pinned to
+  22.1.8, and `tools/format.sh` refuses other major versions. The sanitizer
+  build installs `libclang-rt-19-dev`.
 
 - **Docs: drag-and-drop on Windows and macOS.** `cross-platform.md` listed
   drag-and-drop as Wayland-only. Win32 and Cocoa have implemented it since
