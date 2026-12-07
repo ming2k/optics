@@ -61,6 +61,7 @@ test_coverage_raster = executable('test_coverage_raster',
 test('coverage_raster', test_coverage_raster, suite : 'unit')
 
 
+
 test_colorspace = executable('test_colorspace',
   'test_colorspace.c',
   dependencies : [optics_gfx_unit_support_dep],
@@ -92,6 +93,23 @@ test_canvas_cpu = executable('test_canvas_cpu',
   dependencies : [optics_gfx_unit_support_dep],
 )
 test('canvas_cpu', test_canvas_cpu, suite : 'unit')
+
+# The same canvas, its real stroke path included, against an unstable qsort.
+# The C standard leaves the order of equal keys unspecified: glibc's merge sort
+# is stable, MSVCRT's and Apple's are not, and the coverage rasterizer once
+# passed only with the former (ADR-0202). unstable_qsort.c is built to define
+# `qsort` itself, which on ELF interposes libc's for every caller in the
+# process, liboptics_gfx included. Linux-only by construction; Windows and
+# macOS run test_canvas_cpu against their own unstable qsort already.
+if host_machine.system() == 'linux'
+  test_canvas_cpu_unstable_sort = executable('test_canvas_cpu_unstable_sort',
+    'test_canvas_cpu.c',
+    'unstable_qsort.c',
+    c_args : ['-Doptics_test_unstable_qsort=qsort'],
+    dependencies : [optics_gfx_unit_support_dep],
+  )
+  test('canvas_cpu_unstable_sort', test_canvas_cpu_unstable_sort, suite : 'unit')
+endif
 
 # ADR-0190: a layer's bounds are authoritative and pooled storage never blends
 # stale pixels. Pure CPU backend.
