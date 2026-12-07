@@ -1,0 +1,230 @@
+---
+id: ADR-0202
+title: "Platform support is a tier CI proves, and backends translate while shared code decides"
+status: accepted
+date: 2026-12-07
+scope: [window, ci, docs]
+superseded_by: null
+negative_knowledge: true
+---
+
+# ADR-0202: Platform support tiers and thin backends
+
+- Status: Accepted
+- Date: 2026-12-07
+- Deciders: Optics Architecture Working Group
+- Consulted: window backends (Wayland, Win32, Cocoa), CI
+- Informed: Core Engineering
+- Amends: [ADR-0056](0056-win32-cocoa-backends-and-moltenvk.md) (verification
+  consequences), [ADR-0107](0107-iris-pre-lens-event-seam.md) (key vocabulary)
+
+---
+
+## Context and Problem Statement
+
+Optics ships three window backends from one tree ([ADR-0044](0044-iris-backend-selection.md), ADR-0056), and
+`docs/dev/cross-platform.md` promises the same behaviour on all three. Two
+things kept that promise from being checkable.
+
+**Nothing says what "supported" means.** CI runs the full pyramid on Linux,
+including the GPU `integration` suite on lavapipe, but on Windows and macOS it
+runs only `unit`/`e2e`/`lint`. `canvas_consistency`, described in
+`tests/gfx/integration/meson.build` as "the test that proves a Windows/macOS
+port renders identically", has never run on either. The docs still described
+the platforms as equally targeted, and drifted: `cross-platform.md` said
+drag-and-drop was Wayland-only while `capability.c` and the code
+had implemented it on Win32 and Cocoa ([ADR-0086](0086-cross-platform-drag-and-drop-subsystem.md)).
+
+**Policy lived in the backends.** Each backend had its own switch from native
+key codes to `OPTICS_WINDOW_KEY_*`, and only Wayland's was exercised by
+anything. The three disagreed on the contract they all claimed to implement:
+
+| Key | Wayland | Win32 | Cocoa |
+|---|---|---|---|
+| Numpad 1 (Num Lock on) | none | `'a'` (raw `VK_NUMPAD1` = 0x61) | `'1'` |
+| Page Up | none | `'!'` (raw `VK_PRIOR` = 0x21) | none |
+| Insert | none | `'-'` (raw `VK_INSERT` = 0x2D) | none |
+| Shift+A | `'a'` | `'a'` | `'A'` (`charactersIgnoringModifiers` keeps Shift) |
+| Keypad Enter | none | `RETURN` | `RETURN` |
+
+Win32 returned the virtual-key code itself for any key it did not name, and
+VK codes overlap ASCII, so they turned into wrong characters. The Cocoa
+release edge could also disagree with its press (`'A'` down, `'a'` up when
+Shift was released first), which breaks rule (a) of the keyboard contract in
+`platform_internal.h`. None of this could be caught on Linux, because the code
+that decided lived in files Linux never compiles.
+
+---
+
+## Decision Drivers
+
+1. A claim of support must be something CI checks, or it should not be made.
+2. Most of the stack is developed and verified on Linux. Every line of policy
+   that only compiles on Windows or macOS is a line nobody tests.
+3. Keep the mechanism as small as the gap: no new abstraction layer, no new
+   public API.
+
+---
+
+## Architectural Decisions
+
+### 1. Three support tiers, defined by CI gates
+
+| Tier | Gate |
+|---|---|
+| **Builds** | native compile on the OS; `unit`, `e2e`, `lint` suites green |
+| **Renders** | + the `integration` suite on the OS (GPU canvas vs the CPU oracle, [ADR-0019](0019-canvas-backend-seam-and-cpu-backend.md)) |
+| **Conforms** | + backend conformance on the OS: a real window, native input injected, the resulting events and presented pixels checked |
+
+A platform's tier is the highest gate its CI job runs green, and documentation
+and release notes use only these names. At this decision:
+
+- Linux: **Renders** (`ci.yml`, lavapipe).
+- Windows: **Builds**, with the **Renders** gate added (`ci-cross.yml`
+  `windows` now runs `integration` on MSYS2's Mesa lavapipe, the same driver as
+  the Linux lane). Windows is at **Renders** from the first green run of that
+  job, not before.
+- macOS: **Builds**. The `macos` job has never run `integration`, and whether
+  a hosted runner exposes a Metal device that MoltenVK can drive is unverified.
+  macOS reaches **Renders** when a job proves it, on a hosted runner if one
+  does, otherwise on a self-hosted or rented Mac.
+
+No platform is at **Conforms**. That gate is defined here and not yet built.
+It needs an input-injection hook and the frame-capture hook (`frame_capture.c`,
+Wayland-only today) in every backend. Until it exists, IME, DPI transitions
+and the accessibility bridges on Windows and macOS are verified only by each
+backend's own checklist, and the docs say so.
+
+### 2. Backends translate; shared code decides
+
+A backend translation unit reads native events and state and converts them to
+Optics types. A decision that every backend must make identically lives in a
+platform-neutral TU under `libs/window/src/` with a headless test that runs on
+every platform. Existing examples are `platform_input.h` (pointer buttons,
+scroll channel and sign), `platform_text.c` (UTF-8 clipping, the text
+predicate) and `display_pacer.c` (frame cadence, ADR-0122). This ADR adds the
+keymap and makes the rule binding for new backend code.
+
+### 3. Native constants in shared code are pinned by the backend
+
+A shared TU includes no platform header, so it writes the native constants it
+needs as numbers, in named typed enums. The backend that does include the
+platform header pins each one with `static_assert` against the platform's own
+name: `app_wayland.c` against `<xkbcommon/xkbcommon-keysyms.h>`, `app_win32.c`
+against `<winuser.h>`, and `app_cocoa.m` against `<HIToolbox/Events.h>` (via
+`<Carbon/Carbon.h>`). A wrong number fails the build of exactly the backend it
+would break. The Win32 pins are checked on Linux by the zig gate
+(`windows-zig-compile-check`). Mutation-tested: changing `VK_ADD` or
+`KP_Enter` in `platform_keymap.h` fails `app_win32.c` and `app_wayland.c`
+respectively.
+
+### 4. The key-id rule, and its one home
+
+`libs/window/src/platform_keymap.c` is the only mapping from native keys to key
+ids. The rule:
+
+1. Named keys map from the native code to their `OPTICS_WINDOW_KEY_*` sentinel.
+   Keypad keys report the key they act as: Enter is `RETURN`, digits and
+   operators are their ASCII characters, and with Num Lock off the navigation
+   keys are the navigation sentinels.
+2. Every other key maps from the character it produces **with no modifiers in
+   the active layout**. Printable ASCII is the id, with letters folded to
+   lowercase. Anything else (a dead key, a non-ASCII character, no character)
+   has no id and produces no key event; its text still arrives as committed
+   text.
+
+Each backend supplies only the inputs: Wayland the level-0 keysym and the
+effective keysym (keypad keys follow the effective one, so Num Lock behaves as
+on Win32), Win32 the VK code and `MapVirtualKeyW(vk, MAPVK_VK_TO_CHAR)`, and
+Cocoa `keyCode` and `charactersByApplyingModifiers:0`. None of these depends on
+modifier state, so press and release always agree. The Cocoa input raises the
+minimum macOS to 10.15.
+
+`tests/window/test_platform_keymap.c` pins the rule three ways:
+- **Closed vocabulary.** A sweep of every keysym below 0x10000, every VK code
+  and every Apple key code, crossed with hostile characters, always yields 0,
+  printable non-uppercase ASCII or a sentinel.
+- **Parity.** A table of physical keys, each written the way all three
+  platforms report it, asserts the same id on all three.
+- **Regressions.** The divergences in the table above.
+
+### 5. What stays identical but unfinished is written down
+
+Consistency is not the same as nativeness. Two gaps are identical on every
+platform and are recorded in `cross-platform.md`, not fixed here:
+- Shortcuts on non-Latin layouts have no key id.
+- ui's text editing is `Ctrl`-based, which is not the macOS `Cmd`/`Option`
+  convention.
+
+---
+
+## Consequences
+
+### Positive
+
+- Every key-mapping decision for all three platforms runs in the Linux unit
+  suite. A fourth backend inherits the rule by calling three functions.
+- Windows rendering is checked against the CPU oracle on every push, and a
+  failure there means a Windows bug, not a driver difference.
+- Support claims follow CI. A platform's tier can be read from one table and
+  checked against one workflow file.
+
+### Negative & Trade-offs
+
+- **Behaviour change.** Win32 no longer emits key events for keys without an
+  id (Page Up, Insert, the OEM keys whose unmodified character is not ASCII),
+  and its letter ids now come from the layout character rather than the VK
+  code. On a Cyrillic layout `Ctrl+C` previously matched `'c'` on Win32 only;
+  it now matches nothing on any backend, as on Wayland and Cocoa (decision 5).
+- The Cocoa pins pull in `<Carbon/Carbon.h>` for its constants. Nothing is
+  linked from Carbon.
+- macOS remains at **Builds**. This ADR does not pretend otherwise.
+
+---
+
+## Rejected Alternatives & Negative Knowledge
+
+### 1. Per-platform golden images for rendering
+- **Why considered**: the conventional way to catch platform rendering drift.
+- **Why rejected**: ADR-0019 already provides a better oracle. The CPU canvas
+  is the same code on every OS, so comparing the GPU output against it needs no
+  goldens to maintain, and a mismatch points at the GPU path.
+
+### 2. Positional key ids (scan codes / USB HID usages)
+- **Why considered**: layout-independent and trivially identical across
+  platforms.
+- **Why rejected**: the contract is character-based so that `Ctrl+Z` is the
+  key labelled Z on AZERTY. Positional ids would move every shortcut on
+  non-QWERTY layouts.
+
+### 3. Keep the per-backend switches and add per-backend tests
+- **Why considered**: a smaller diff.
+- **Why rejected**: the Win32 and Cocoa switches can only run on their own OS,
+  which is exactly the coverage that is missing. Three tables would also keep
+  three chances to disagree.
+
+### 4. Wine as the Windows gate
+- **Why considered**: it runs Win32 windows on Linux.
+- **Why rejected as a gate**: Wine is not Windows, so a green Wine run proves
+  Wine's behaviour. It remains useful as a local debugging aid.
+
+### 5. A windowing middleware (GLFW/SDL)
+- Rejected by [ADR-0056](0056-win32-cocoa-backends-and-moltenvk.md) and not
+  reopened here.
+
+### Negative knowledge
+- `-[NSEvent charactersIgnoringModifiers]` ignores every modifier **except
+  Shift**. It is not an unmodified-character source.
+- A Win32 VK code is not a character. VK values overlap ASCII (`VK_NUMPAD1` is
+  0x61, `'a'`), so passing one through as a key id produces wrong characters.
+
+---
+
+## Links
+
+- Related Standards: [Architecture](../dev/standards/architecture.md),
+  [Invariants](../dev/standards/invariants.md)
+- Guide: [Cross-platform support](../dev/cross-platform.md)
+- Code: `libs/window/src/platform_keymap.{h,c}`,
+  `tests/window/test_platform_keymap.c`, `.github/workflows/ci-cross.yml`
+- ADR Index: [ADR Index](index.md)

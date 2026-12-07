@@ -13,6 +13,49 @@ Backend selection is compile-time (ADR-0044); `optics_window_run` is the only
 entry point and never exposes the backend. Non-Linux builds without a
 backend still link via `OPTICS_WINDOW_BUILD_NO_BACKEND`.
 
+## Support tiers
+
+A platform's tier is the strongest gate CI runs on it, nothing more
+([ADR-0202](../adr/0202-platform-support-tiers-and-thin-backends.md)). Docs and
+release notes use these names; a platform moves up only when its gate is green.
+
+| Tier | Gate (CI) | Linux | Windows | macOS |
+|---|---|---|---|---|
+| **Builds** | native compile; `unit`, `e2e`, `lint` suites | ✅ `ci.yml` | ✅ `ci-cross.yml` `windows` | ✅ `ci-cross.yml` `macos` |
+| **Renders** | + `integration` suite (GPU canvas vs CPU oracle) on that OS | ✅ lavapipe | gate added (lavapipe, `windows`); counts from its first green run | — needs a job with a Metal device MoltenVK can drive |
+| **Conforms** | + backend conformance in a real window on that OS | — | — | — |
+
+No platform is at **Conforms** yet: no CI job drives a real backend window,
+injects native input and checks the events and pixels that come out. That
+suite is the next gate on every platform, Linux included.
+
+What each tier does *not* prove: lavapipe is not a hardware driver, so
+**Renders** says nothing about NVIDIA/AMD/Intel/Apple driver behaviour, and
+nothing below **Conforms** says anything about IME, DPI changes or the
+accessibility bridge on that OS. Those stay on the per-backend verification
+checklists in `app_win32.c` / `app_cocoa.m` until the conformance suite covers
+them.
+
+## Thin backends
+
+A backend file (`app_wayland.c`, `app_win32.c`, `app_cocoa.m`) *translates*:
+it reads native events and state and calls shared code. Any decision every
+backend must make identically lives in a platform-neutral translation unit
+with headless tests that run on every platform (ADR-0202):
+
+| Policy | Shared home | Test |
+|---|---|---|
+| Native key → key id | `src/platform_keymap.c` | `tests/window/test_platform_keymap.c` |
+| Pointer buttons, scroll channel and sign | `src/platform_input.h` | `tests/window/test_platform_input.c` |
+| UTF-8 clipping, text predicate | `src/platform_text.c` | `tests/window/test_platform_text.c` |
+| Frame cadence | `src/display_pacer.c` | `tests/window/test_display_pacer.c` |
+
+A shared TU never includes a platform header, so native constants it needs are
+written as numbers and **pinned** with `static_assert` in the backend that does
+include the header (`app_wayland.c` against xkbcommon, `app_win32.c` against
+`<winuser.h>` — checked on Linux by the zig gate — and `app_cocoa.m` against
+HIToolbox). A wrong number fails the build of the backend it would break.
+
 ## Platform requirements
 
 - **All platforms**: a Vulkan 1.3 implementation with `dynamicRendering`,
@@ -24,8 +67,8 @@ backend still link via `OPTICS_WINDOW_BUILD_NO_BACKEND`.
   enters a binary (ADR-0173), and `meson.build` rejects a toolchain without it
   with a message. MSVC `cl` is *not* supported (no `#embed`, no C23 atomics).
   The Vulkan SDK provides headers, the loader, `slangc` and `spirv-val`.
-- **macOS**: MoltenVK ≥ 1.3 (older releases only advertise Vulkan 1.2 and
-  are rejected at device selection). gfx auto-enables
+- **macOS**: 10.15 or later; MoltenVK ≥ 1.3 (older releases only advertise
+  Vulkan 1.2 and are rejected at device selection). gfx auto-enables
   `VK_KHR_portability_enumeration` and `VK_KHR_portability_subset` when the
   driver advertises them. Homebrew LLVM or Xcode 16+ clang. Cocoa backend
   requires Objective-C (`add_languages('objc')` is handled inside
@@ -124,9 +167,11 @@ platform code must preserve them:
    callable from any thread, FIFO on the main thread, dropped when no loop
    is running.
 7. **Keyboard contract.** Every backend reports both press and release
-   edges for each mappable key; letters/digits are normalised to the
-   unshifted ASCII code (`'a'`, never `'A'`) with shift travelling in
-   `optics_window_input.mods` only; `optics_window_key_event.repeat` marks synthesised
+   edges for each mappable key, and the key id comes from the shared keymap
+   (`src/platform_keymap.c`), never from a backend's own table: named keys by
+   native code, every other key by its unmodified character in the active
+   layout, letters lowercased (`'a'`, never `'A'`), keypad keys as the key they
+   act as. Shift travels in `optics_window_input.mods` only; `optics_window_key_event.repeat` marks synthesised
    auto-repeat presses (Wayland repeats client-side from the compositor's
    `repeat_info`, Win32 and Cocoa report OS auto-repeat) and ui treats a
    repeat exactly like a press. The authoritative statement lives in
@@ -147,10 +192,14 @@ platform code must preserve them:
 Not defects — features that exist on one platform and are unscheduled
 elsewhere:
 
-- **Drag-and-drop** into the window is implemented on the Wayland backend
-  only (real MIME negotiation over `text/uri-list` / `text/plain`, a
-  bounded read on a detached helper thread, delivery through `optics_window_ui_host.paste`).
-  Win32 and Cocoa have no drop target yet.
+- **Shortcuts on non-Latin layouts.** A key whose unmodified character is
+  not ASCII (Cyrillic, Greek, Arabic layouts) has no key id on any backend, so
+  `Ctrl+C` there matches nothing. The behaviour is identical everywhere; a
+  Latin fallback layout for shortcuts is unscheduled.
+- **macOS editing shortcuts.** ui's text editing reads `OPTICS_UI_MOD_CTRL`
+  (`libs/ui/src/widgets/textedit.c`), so on macOS copy/paste and word motion
+  are `Ctrl`-based, not `Cmd`/`Option`-based. Events are identical across
+  platforms; the macOS convention is not implemented.
 - **Primary selection** (middle-click paste) is Wayland-only: copies are
   mirrored onto `zwp_primary_selection_unstable_v1` and a middle-button
   press pastes it (async, same channel as clipboard paste). Win32 and

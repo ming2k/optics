@@ -13,6 +13,41 @@ pre-1.0 release may break source or binary compatibility, so the SONAME
 carries the full version and a mismatched binary fails to load instead of
 silently reading a different descriptor layout.
 
+## [Unreleased]
+
+### Changed
+
+- **`window`: one key-id rule for every backend (ADR-0202).** Native key codes
+  now map to key ids in one shared, headlessly tested translation unit
+  (`src/platform_keymap.c`) instead of a switch in each backend. Named keys map
+  by native code. Every other key maps by the character it produces with no
+  modifiers in the active layout: printable ASCII, letters lowercased. Keypad
+  keys report the key they act as (Enter is `RETURN`, digits and operators
+  their ASCII, Num Lock off the navigation ids). Behaviour changes:
+  - Win32 no longer leaks raw virtual-key codes. Numpad 1 was `'a'`, Page Up
+    `'!'`, Insert `'-'`; Numpad 1 is now `'1'`, and keys with no id produce no
+    key event.
+  - Win32 letter ids come from the layout character, as on Wayland and Cocoa.
+    On non-Latin layouts, `Ctrl+<letter>` shortcuts now match nothing on every
+    backend.
+  - Cocoa reads `charactersByApplyingModifiers:0`. Shift+A was `'A'` and is
+    now `'a'`, and the release edge always carries the press's id. The minimum
+    macOS is now 10.15.
+  - Wayland reports keypad Enter as `RETURN`, keypad digits and operators as
+    ASCII, and keypad navigation as the navigation ids.
+
+### Added
+
+- **Platform support tiers (ADR-0202).** `docs/dev/cross-platform.md` states
+  each platform's tier (Builds / Renders / Conforms) as the strongest gate its
+  CI runs. The Windows job now runs the `integration` suite, including
+  `canvas_consistency` against the CPU oracle, on MSYS2's Mesa lavapipe.
+
+### Fixed
+
+- **Docs: drag-and-drop on Windows and macOS.** `cross-platform.md` listed
+  drag-and-drop as Wayland-only. Win32 and Cocoa have implemented it since
+  ADR-0086, and `optics_window_supports` already said so.
 ## [0.0.102] - 2026-12-07
 
 ### Added

@@ -25,6 +25,9 @@ window_sources = files(
   'src/capability.c',
   'src/a11y_util.c',
   'src/platform_text.c',
+  # Native key code -> optics key id for every backend (ADR-0202): the
+  # mapping is policy, so it lives here, tested headlessly, not in a backend.
+  'src/platform_keymap.c',
   'src/uri.c',
   # The frame-cadence state machine (ADR-0122). Platform-neutral and pure:
   # each backend feeds it its own VSync source (wl_surface.frame, the macOS

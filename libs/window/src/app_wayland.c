@@ -11,6 +11,43 @@
 
 #include "frame_capture.h"
 
+/* The shared keymap's keysym constants are xkbcommon's (ADR-0202). */
+static_assert(OPTICS_WINDOW_XKB_BACKSPACE == XKB_KEY_BackSpace, "keysym BackSpace");
+static_assert(OPTICS_WINDOW_XKB_TAB == XKB_KEY_Tab, "keysym Tab");
+static_assert(OPTICS_WINDOW_XKB_RETURN == XKB_KEY_Return, "keysym Return");
+static_assert(OPTICS_WINDOW_XKB_ESCAPE == XKB_KEY_Escape, "keysym Escape");
+static_assert(OPTICS_WINDOW_XKB_HOME == XKB_KEY_Home, "keysym Home");
+static_assert(OPTICS_WINDOW_XKB_LEFT == XKB_KEY_Left, "keysym Left");
+static_assert(OPTICS_WINDOW_XKB_UP == XKB_KEY_Up, "keysym Up");
+static_assert(OPTICS_WINDOW_XKB_RIGHT == XKB_KEY_Right, "keysym Right");
+static_assert(OPTICS_WINDOW_XKB_DOWN == XKB_KEY_Down, "keysym Down");
+static_assert(OPTICS_WINDOW_XKB_END == XKB_KEY_End, "keysym End");
+static_assert(OPTICS_WINDOW_XKB_DELETE == XKB_KEY_Delete, "keysym Delete");
+static_assert(OPTICS_WINDOW_XKB_ISO_LEFT_TAB == XKB_KEY_ISO_Left_Tab, "keysym ISO_Left_Tab");
+static_assert(OPTICS_WINDOW_XKB_KP_FIRST == XKB_KEY_KP_Space, "keysym KP_Space");
+static_assert(OPTICS_WINDOW_XKB_KP_SPACE == XKB_KEY_KP_Space, "keysym KP_Space");
+static_assert(OPTICS_WINDOW_XKB_KP_TAB == XKB_KEY_KP_Tab, "keysym KP_Tab");
+static_assert(OPTICS_WINDOW_XKB_KP_ENTER == XKB_KEY_KP_Enter, "keysym KP_Enter");
+static_assert(OPTICS_WINDOW_XKB_KP_HOME == XKB_KEY_KP_Home, "keysym KP_Home");
+static_assert(OPTICS_WINDOW_XKB_KP_LEFT == XKB_KEY_KP_Left, "keysym KP_Left");
+static_assert(OPTICS_WINDOW_XKB_KP_UP == XKB_KEY_KP_Up, "keysym KP_Up");
+static_assert(OPTICS_WINDOW_XKB_KP_RIGHT == XKB_KEY_KP_Right, "keysym KP_Right");
+static_assert(OPTICS_WINDOW_XKB_KP_DOWN == XKB_KEY_KP_Down, "keysym KP_Down");
+static_assert(OPTICS_WINDOW_XKB_KP_END == XKB_KEY_KP_End, "keysym KP_End");
+static_assert(OPTICS_WINDOW_XKB_KP_DELETE == XKB_KEY_KP_Delete, "keysym KP_Delete");
+static_assert(OPTICS_WINDOW_XKB_KP_EQUAL == XKB_KEY_KP_Equal, "keysym KP_Equal");
+static_assert(OPTICS_WINDOW_XKB_KP_MULTIPLY == XKB_KEY_KP_Multiply, "keysym KP_Multiply");
+static_assert(OPTICS_WINDOW_XKB_KP_ADD == XKB_KEY_KP_Add, "keysym KP_Add");
+static_assert(OPTICS_WINDOW_XKB_KP_SEPARATOR == XKB_KEY_KP_Separator, "keysym KP_Separator");
+static_assert(OPTICS_WINDOW_XKB_KP_SUBTRACT == XKB_KEY_KP_Subtract, "keysym KP_Subtract");
+static_assert(OPTICS_WINDOW_XKB_KP_DECIMAL == XKB_KEY_KP_Decimal, "keysym KP_Decimal");
+static_assert(OPTICS_WINDOW_XKB_KP_DIVIDE == XKB_KEY_KP_Divide, "keysym KP_Divide");
+static_assert(OPTICS_WINDOW_XKB_KP_0 == XKB_KEY_KP_0, "keysym KP_0");
+static_assert(OPTICS_WINDOW_XKB_KP_9 == XKB_KEY_KP_9, "keysym KP_9");
+static_assert(OPTICS_WINDOW_XKB_KP_LAST == XKB_KEY_KP_Equal, "keysym KP_Equal");
+static_assert(OPTICS_WINDOW_XKB_F1 == XKB_KEY_F1, "keysym F1");
+static_assert(OPTICS_WINDOW_XKB_F12 == XKB_KEY_F12, "keysym F12");
+
 /* Theme watcher callback: invoked on the window main thread (delivered
  * through the wakeup seam) when the portal emits a SettingChanged for
  * org.freedesktop.appearance.color-scheme. */
@@ -1226,49 +1263,20 @@ static void kb_key(void *data, struct wl_keyboard *k, uint32_t serial, uint32_t 
     bool pressed = (state == WL_KEYBOARD_KEY_STATE_PRESSED);
     xkb_keycode_t code = key + 8; /* evdev -> xkb */
 
-    /* Keyboard contract (platform_internal.h): both edges are reported, and
-     * letters/digits are normalised to the UNSHIFTED key ('a', not 'A';
-     * '1', not '!') so Ctrl/Shift chords line up across platforms — shift
-     * state travels in optics_window_input.mods only. Deriving the key id from the
-     * level-0 keysym of the key's active layout gives exactly that, and —
-     * just as important — press and release always agree on the id even if
-     * the modifier state changed in between. */
+    /* Keyboard contract (platform_internal.h, ADR-0202): both edges are
+     * reported and the id comes from the shared keymap. The level-0 keysym
+     * of the key's active layout is its unmodified one, so press and release
+     * agree on the id whatever the modifiers did in between; keypad keys also
+     * need the effective keysym, where Num Lock picks digit or navigation. */
     xkb_layout_index_t layout = xkb_state_key_get_layout(pl->xkb_state, code);
     const xkb_keysym_t *level0 = nullptr;
     int n_level0 = xkb_keymap_key_get_syms_by_level(pl->xkb_keymap, code, layout, 0, &level0);
-    xkb_keysym_t sym = (n_level0 > 0) ? level0[0] : xkb_state_key_get_one_sym(pl->xkb_state, code);
+    xkb_keysym_t effective = xkb_state_key_get_one_sym(pl->xkb_state, code);
+    xkb_keysym_t sym = (n_level0 > 0) ? level0[0] : effective;
 
     int fk = 0;
     if (pl->acc.key_count < OPTICS_WINDOW_INPUT_MAX_KEYS) {
-        if (sym == XKB_KEY_Escape)
-            fk = OPTICS_WINDOW_KEY_ESCAPE;
-        else if (sym == XKB_KEY_Tab)
-            fk = OPTICS_WINDOW_KEY_TAB;
-        else if (sym == XKB_KEY_Return)
-            fk = OPTICS_WINDOW_KEY_RETURN;
-        else if (sym == XKB_KEY_BackSpace)
-            fk = OPTICS_WINDOW_KEY_BACKSPACE;
-        else if (sym == XKB_KEY_Delete)
-            fk = OPTICS_WINDOW_KEY_DELETE;
-        else if (sym == XKB_KEY_Left)
-            fk = OPTICS_WINDOW_KEY_LEFT;
-        else if (sym == XKB_KEY_Right)
-            fk = OPTICS_WINDOW_KEY_RIGHT;
-        else if (sym == XKB_KEY_Up)
-            fk = OPTICS_WINDOW_KEY_UP;
-        else if (sym == XKB_KEY_Down)
-            fk = OPTICS_WINDOW_KEY_DOWN;
-        else if (sym == XKB_KEY_Home)
-            fk = OPTICS_WINDOW_KEY_HOME;
-        else if (sym == XKB_KEY_End)
-            fk = OPTICS_WINDOW_KEY_END;
-        else if (sym >= XKB_KEY_F1 && sym <= XKB_KEY_F12)
-            fk = OPTICS_WINDOW_KEY_F1 + (int)(sym - XKB_KEY_F1);
-        /* ASCII letters (and digits) so widgets see Ctrl+C/V/X/A etc.
-         * xkb keysyms for these equal their ASCII codepoints; the level-0
-         * keysym is the unshifted one ('a', never 'A'). */
-        else if (sym >= XKB_KEY_space && sym <= XKB_KEY_asciitilde)
-            fk = (int)sym;
+        fk = optics_window_key_from_xkb(sym, effective);
         if (fk) {
             /* Physical press/release edges carry repeat=false; repeats are
              * synthesised by the timerfd path (repeat_emit_one) and carry

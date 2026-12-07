@@ -9,6 +9,7 @@
 #   - test_a11y_util     AT-SPI role/state maps, value parser, tree diff
 #   - test_platform_text UTF-8 boundary-aware truncation helpers
 #   - test_platform_input pointer button mapping + scroll-channel policy
+#   - test_platform_keymap native key code -> key id, all three backends
 #
 # The windowed path (optics_window_run) is exercised by the examples, not here — it
 # owns an event loop and needs a live session. Nothing in this directory links
@@ -92,6 +93,16 @@ exe_pinput = executable('test_platform_input',
   dependencies        : [gfx_dep, m_dep, optics_test_dep],
 )
 test('test_platform_input', exe_pinput, suite : 'unit')
+
+# test_platform_keymap pins the native-key -> key-id policy of all three
+# backends at once (ADR-0202): closed vocabulary over every native code,
+# cross-platform parity per physical key, and the past divergences.
+exe_pkeymap = executable('test_platform_keymap',
+  ['test_platform_keymap.c', '../../libs/window/src/platform_keymap.c'],
+  include_directories : [window_inc, src_inc],
+  dependencies        : [m_dep, optics_test_dep],
+)
+test('test_platform_keymap', exe_pkeymap, suite : 'unit')
 
 # test_event pins the pre-fold event seam (ADR-0107): sequence stamping,
 # PASS/DROP dispositions, host rewrites, and the undroppable rule. event.c

@@ -4,9 +4,12 @@ name: ci-cross
 # zig-cc compile check that keeps Windows-only translation units honest
 # without needing a Windows runner for every iteration.
 #
-# Suites: 'integration'/'bench'/'fuzz' need a real GPU (or lavapipe) — the
-# GPU-less GitHub runners skip them here. The 'unit' suite is designed to
-# stay green without a Vulkan ICD (see tests/gfx/integration/meson.build).
+# Each job is the gate for one platform support tier (ADR-0202):
+#   Builds  — native compile + unit/e2e/lint            (windows, macos)
+#   Renders — + the GPU 'integration' suite against the
+#             CPU oracle, on Mesa lavapipe               (windows)
+# macOS stays at Builds until a job proves a Metal device MoltenVK can drive
+# (unverified on hosted runners). 'bench'/'fuzz' are Linux-only.
 
 on:
   push:
@@ -46,6 +49,7 @@ jobs:
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-vulkan-headers
             mingw-w64-ucrt-x86_64-vulkan-loader
+            mingw-w64-ucrt-x86_64-mesa
             mingw-w64-ucrt-x86_64-freetype
             mingw-w64-ucrt-x86_64-harfbuzz
             mingw-w64-ucrt-x86_64-fribidi
@@ -69,6 +73,19 @@ jobs:
           export PATH="/c/slang/bin:$PATH"
           meson test -C build --print-errorlogs \
             --suite unit --suite e2e --suite lint
+
+      # Renders tier (ADR-0202): the same lavapipe the Linux lane uses, so a
+      # failure here is a Windows bug, not a driver difference.
+      # canvas_consistency compares the GPU canvas to the CPU oracle pixel by
+      # pixel. The loader is a native program, so the ICD path is Windows-form.
+      - name: "Test (integration: Lavapipe)"
+        shell: msys2 {0}
+        env:
+          OPTICS_GFX_ALLOW_SOFTWARE_DEVICE: 1
+        run: |
+          export PATH="/c/slang/bin:$PATH"
+          export VK_ICD_FILENAMES="$(cygpath -w /ucrt64/share/vulkan/icd.d/lvp_icd.x86_64.json)"
+          meson test -C build --print-errorlogs --suite integration
 
   macos:
     name: build & test (macos-15-intel, MoltenVK)

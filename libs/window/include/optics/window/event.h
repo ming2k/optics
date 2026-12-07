@@ -51,9 +51,14 @@ typedef enum optics_window_button : uint32_t {
 } optics_window_button;
 #define OPTICS_WINDOW_BUTTON_COUNT 3
 
-/* Key ids. Printable ASCII (0x20-0x7E) travels as its unshifted codepoint
- * ('a', never 'A'); the values below name the non-printing keys. Non-ASCII
- * printable input never produces a key event — it arrives as committed text. */
+/* Key ids, identical on every backend (ADR-0202). The values below name the
+ * non-printing keys. Every other key's id is the character it produces with no
+ * modifiers in the active layout when that is printable ASCII (0x20-0x7E),
+ * letters lowercased ('a', never 'A'; '1', never '!'). Keypad keys report the
+ * key they act as: Enter is RETURN, digits and operators are their ASCII, and
+ * with Num Lock off the navigation keys are the navigation ids. A key with no
+ * id (Page Up, Insert, a dead key, a non-ASCII character) produces no key
+ * event; its text still arrives as committed text. */
 #define OPTICS_WINDOW_KEY_ESCAPE 256
 #define OPTICS_WINDOW_KEY_TAB 258
 #define OPTICS_WINDOW_KEY_RETURN 259

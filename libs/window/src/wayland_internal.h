@@ -11,6 +11,7 @@
 #include "a11y_prefs_internal.h"
 #include "platform_input.h"
 #include "platform_internal.h"
+#include "platform_keymap.h"
 #include "platform_text.h"
 #include "platform_wakeup.h"
 #include "tablet_wayland.h"
