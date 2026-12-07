@@ -134,8 +134,10 @@ ln -s build/compile_commands.json compile_commands.json
 
 The root `.clang-format` defines the C formatting style, enforced by
 `./tools/format.sh --check` (CI runs it on every push) and
-`./tools/format.sh` reformats the tree in place. Set `CLANG_FORMAT` to pick a
-specific clang-format binary.
+`./tools/format.sh` reformats the tree in place. Formatting output differs
+between clang-format major versions, so the version is pinned: `format.sh`
+refuses anything but 22.x (CI runs exactly 22.1.8). Install it with
+`pipx install clang-format==22.1.8`, or set `CLANG_FORMAT` to a matching binary.
 
 ## Troubleshooting
 

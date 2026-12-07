@@ -149,7 +149,11 @@ effective keysym (keypad keys follow the effective one, so Num Lock behaves as
 on Win32), Win32 the VK code and `MapVirtualKeyW(vk, MAPVK_VK_TO_CHAR)`, and
 Cocoa `keyCode` and `charactersByApplyingModifiers:0`. None of these depends on
 modifier state, so press and release always agree. The Cocoa input raises the
-minimum macOS to 10.15.
+minimum macOS to 10.15. That minimum is the build's deployment target
+(`optics_macos_min` in the root `meson.build`), and Objective-C compiles with
+`-Werror=unguarded-availability-new`, so an API newer than 10.15 used without
+an `@available` guard fails the macOS build; the pre-10.15 fallbacks this made
+dead are deleted.
 
 `tests/window/test_platform_keymap.c` pins the rule three ways:
 - **Closed vocabulary.** A sweep of every keysym below 0x10000, every VK code
@@ -186,7 +190,9 @@ optics_ui_key_convention optics_ui_get_key_convention(const optics_ui *ui);
 | delete to line start / end | — | Cmd+Backspace / Cmd+Delete |
 
 The getter is the single answer to "which modifier is the shortcut
-modifier". `app`'s devtools hotkey (Ctrl+Shift+I / Cmd+Option+I, ADR-0195)
+modifier", and `optics_app_opts.key_convention` passes a forced convention
+through to the context, so `app`'s own bindings are tested under both
+conventions on every platform (`tests/app/test_host_binding.c`). `app`'s devtools hotkey (Ctrl+Shift+I / Cmd+Option+I, ADR-0195)
 reads it instead of its own `#if __APPLE__`, so a host that forces a
 convention moves every binding together. ui's one platform fact is a
 preprocessor check in `native_key_convention`, not a windowing header, so
@@ -266,6 +272,13 @@ have no key id.
   reopened here.
 
 ### Negative knowledge
+- The C standard leaves the order of equal elements under `qsort` unspecified,
+  and it differs by platform: glibc's is a stable merge sort; MSVCRT's and
+  Apple's are not. The coverage rasterizer passed a long-stroke test only with
+  the stable sort, because an absolute epsilon below float resolution turned
+  rounding noise into edge crossings. On Linux, `canvas_cpu_unstable_sort`
+  interposes an unstable `qsort` so code that leans on stability fails at home
+  too.
 - A CI GPU lane that hard-codes an ICD path can go vacuous without failing:
   Mesa's lavapipe ICD is `lvp_icd.x86_64.json` on Fedora and MSYS2 but
   `lvp_icd.json` on Ubuntu 24.04. Lanes find it by glob and require the device.
