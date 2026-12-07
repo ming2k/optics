@@ -684,6 +684,13 @@ optics_gfx_result optics_text_paragraph_layout(optics_text_ctx *t,
                         hi = mid - 1;
                     }
                 }
+                /* Trailing spaces hang (UAX #14 LB7 / CSS white-space): they
+                 * never count toward the fit, so a break opportunity just
+                 * after the fitting prefix stays reachable. Without this, the
+                 * break after "aa aa" is lost whenever "aa aa " overflows,
+                 * and the line falls back to an earlier opportunity. */
+                while (fit > cur && fit < vis_end && is_trimmable_space_cp(cps[fit]))
+                    fit++;
                 if (fit <= cur) {
                     /* Force one base codepoint plus any attached CM/ZWJ. */
                     fit = cur + 1;

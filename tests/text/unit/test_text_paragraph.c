@@ -288,6 +288,18 @@ int main(void) {
         OT_EXPECT(near(lines[0].width, w2));
     }
 
+    /* 10e. Trailing spaces hang: a line whose text fits exactly breaks at
+     * the space after it, even though text + space would overflow.
+     * Font-independent: the budget is the measured width of the line. */
+    {
+        const optics_text_paragraph_layout_opts o =
+            opts_for("aa aa aa", measure(t, "aa aa"), lines, 16);
+        optics_text_paragraph p = {};
+        OT_EXPECT(optics_text_paragraph_layout(t, &o, &p) == OPTICS_GFX_OK);
+        OT_EXPECT(p.line_count == 2);
+        OT_EXPECT(lines[0].byte_start == 0 && lines[0].byte_end == 5);
+    }
+
     /* 10d. A truncated/ellipsized last line is never justified. */
     {
         const float budget = measure(t, "aa");
