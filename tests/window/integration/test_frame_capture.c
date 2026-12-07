@@ -42,16 +42,6 @@ static void make_path(char *out, size_t cap, const char *suffix) {
     snprintf(out, cap, "%s/optics_frame_capture_test.ppm%s", dir, suffix);
 }
 
-/* setenv is POSIX; the window suite also builds on Windows, where the hook is
- * never wired to a backend but every test must still compile. */
-static void set_env(const char *name, const char *value) {
-#if defined(_WIN32)
-    _putenv_s(name, value);
-#else
-    (void)setenv(name, value, 1);
-#endif
-}
-
 static unsigned char *read_file(const char *path, size_t *out_size) {
     FILE *file = fopen(path, "rb");
     if (!file)
@@ -117,8 +107,8 @@ int main(void) {
     make_path(g_target_tmp, sizeof g_target_tmp, ".tmp");
     (void)remove(g_target);
     (void)remove(g_target_tmp);
-    set_env("OPTICS_WINDOW_CAPTURE", g_target);
-    set_env("OPTICS_WINDOW_CAPTURE_INTERVAL_MS", CAPTURE_INTERVAL_MS);
+    optics_test_setenv("OPTICS_WINDOW_CAPTURE", g_target);
+    optics_test_setenv("OPTICS_WINDOW_CAPTURE_INTERVAL_MS", CAPTURE_INTERVAL_MS);
 
     optics_gfx_surface *surface = nullptr;
     optics_gfx_canvas *canvas = nullptr;

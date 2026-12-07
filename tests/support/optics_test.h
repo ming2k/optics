@@ -51,6 +51,11 @@ int optics_test_checks(void);
 int optics_test_failures(void);
 bool optics_test_skipped(void);
 
+/* Set (value non-null) or remove (value null) a process environment variable.
+ * Portable: POSIX setenv/unsetenv, or _putenv_s on Windows, whose CRT has
+ * neither. */
+void optics_test_setenv(const char *name, const char *value);
+
 /* Count one check without asserting. Used by diagnostics that compose their
  * own failure message (for example, a multi-field leak report). */
 #define OT_MANUAL_CHECK() optics_test_check()

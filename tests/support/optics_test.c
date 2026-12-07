@@ -9,6 +9,7 @@
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int g_checks;
@@ -71,6 +72,17 @@ void optics_test_fail_mem(const char *file, int line, const char *actual_text, c
     else
         fprintf(stderr, "FAIL %s:%d: %s == %s (first difference at byte %zu: 0x%02x vs 0x%02x)\n",
                 file, line, actual_text, expected_text, at, a[at], b[at]);
+}
+
+void optics_test_setenv(const char *name, const char *value) {
+#if defined(_WIN32)
+    (void)_putenv_s(name, value ? value : ""); /* "" removes it on Windows */
+#else
+    if (value)
+        (void)setenv(name, value, 1);
+    else
+        (void)unsetenv(name);
+#endif
 }
 
 void optics_test_skip(const char *reason) {

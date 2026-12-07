@@ -69,7 +69,8 @@ static size_t prev_word_boundary(const char *s, size_t pos) {
     return pos;
 }
 
-static size_t next_word_boundary(const char *s, size_t len, size_t pos) {
+/* End of the word at or after `pos` (the Mac's Option+Right). */
+static size_t next_word_end(const char *s, size_t len, size_t pos) {
     if (pos >= len)
         return len;
     while (pos < len && (s[pos] == ' ' || s[pos] == '\t' || s[pos] == '\n'))
@@ -97,6 +98,13 @@ static size_t next_word_boundary(const char *s, size_t len, size_t pos) {
             }
         }
     }
+    return pos;
+}
+
+/* Start of the next word (Ctrl+Right on PC): the word's end plus the spaces
+ * after it. */
+static size_t next_word_boundary(const char *s, size_t len, size_t pos) {
+    pos = next_word_end(s, len, pos);
     while (pos < len && s[pos] == ' ')
         pos++;
     return pos;
@@ -477,6 +485,16 @@ static uint32_t te_line_of_byte(const optics_text_line *lines, uint32_t count, s
     return i;
 }
 
+/* Start / end byte of the visual line holding `pos`; with no line table
+ * (single-line field) the line is the whole buffer. */
+static size_t te_line_start(const optics_text_line *lines, uint32_t count, size_t pos) {
+    return count ? lines[te_line_of_byte(lines, count, pos)].byte_start : 0;
+}
+
+static size_t te_line_end(const optics_text_line *lines, uint32_t count, size_t pos, size_t len) {
+    return count ? lines[te_line_of_byte(lines, count, pos)].byte_end : len;
+}
+
 /* Point -> byte offset in the buffer, using the paragraph's visual lines. */
 static uint32_t te_hit(optics_ui *ui, const char *buf, size_t len, const optics_text_line *lines,
                        uint32_t count, float local_x, float local_y, float line_height,
@@ -839,9 +857,16 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
             }
         }
 
-        /* Keyboard events */
-        bool shift = (ui->input.mods & OPTICS_UI_MOD_SHIFT) != 0;
-        bool ctrl = (ui->input.mods & OPTICS_UI_MOD_CTRL) != 0;
+        /* Keyboard events. The bindings follow the context's key convention
+         * (ADR-0202): `cmd` is the shortcut modifier (Ctrl on PC, Cmd on Mac),
+         * `word` acts on words (Ctrl on PC, Option on Mac), and `line` is the
+         * Mac's Cmd+arrow / Cmd+Backspace reach to the line or document end. */
+        const uint32_t mods = ui->input.mods;
+        const bool mac = ui->key_convention == OPTICS_UI_KEYS_MAC;
+        const bool shift = (mods & OPTICS_UI_MOD_SHIFT) != 0;
+        const bool cmd = (mods & (mac ? OPTICS_UI_MOD_SUPER : OPTICS_UI_MOD_CTRL)) != 0;
+        const bool word = (mods & (mac ? OPTICS_UI_MOD_ALT : OPTICS_UI_MOD_CTRL)) != 0;
+        const bool line = mac && cmd;
         for (uint32_t i = 0; i < ui->input.key_count; i++) {
             optics_ui_key_event k = ui->input.keys[i];
             if (!k.pressed)
@@ -853,10 +878,12 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
             } else if (k.key == OPTICS_UI_KEY_LEFT) {
                 if (shift && ts->sel_anchor == UINT32_MAX)
                     ts->sel_anchor = ts->cursor;
-                if (!shift && sel_active(ts)) {
+                if (line) {
+                    ts->cursor = (uint32_t)te_line_start(te_lines, te_count, ts->cursor);
+                } else if (!shift && sel_active(ts)) {
                     ts->cursor = sel_lo(ts);
                     sel_clear(ts);
-                } else if (ctrl) {
+                } else if (word) {
                     ts->cursor = (uint32_t)prev_word_boundary(buf, ts->cursor);
                 } else {
                     ts->cursor = (uint32_t)prev_char_boundary(buf, ts->cursor);
@@ -866,11 +893,14 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
             } else if (k.key == OPTICS_UI_KEY_RIGHT) {
                 if (shift && ts->sel_anchor == UINT32_MAX)
                     ts->sel_anchor = ts->cursor;
-                if (!shift && sel_active(ts)) {
+                if (line) {
+                    ts->cursor = (uint32_t)te_line_end(te_lines, te_count, ts->cursor, len);
+                } else if (!shift && sel_active(ts)) {
                     ts->cursor = sel_hi(ts);
                     sel_clear(ts);
-                } else if (ctrl) {
-                    ts->cursor = (uint32_t)next_word_boundary(buf, len, ts->cursor);
+                } else if (word) {
+                    ts->cursor = (uint32_t)(mac ? next_word_end(buf, len, ts->cursor)
+                                                : next_word_boundary(buf, len, ts->cursor));
                 } else {
                     ts->cursor = (uint32_t)next_char_boundary(buf, len, ts->cursor);
                 }
@@ -879,7 +909,9 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
             } else if (k.key == OPTICS_UI_KEY_UP && multiline) {
                 if (shift && ts->sel_anchor == UINT32_MAX)
                     ts->sel_anchor = ts->cursor;
-                if (te_count > 0) {
+                if (line) {
+                    ts->cursor = 0;
+                } else if (te_count > 0) {
                     const uint32_t li = te_line_of_byte(te_lines, te_count, ts->cursor);
                     if (li > 0) {
                         const size_t ls = te_lines[li].byte_start;
@@ -898,7 +930,9 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
             } else if (k.key == OPTICS_UI_KEY_DOWN && multiline) {
                 if (shift && ts->sel_anchor == UINT32_MAX)
                     ts->sel_anchor = ts->cursor;
-                if (te_count > 0) {
+                if (line) {
+                    ts->cursor = (uint32_t)len;
+                } else if (te_count > 0) {
                     const uint32_t li = te_line_of_byte(te_lines, te_count, ts->cursor);
                     if (li + 1 < te_count) {
                         const size_t ls = te_lines[li].byte_start;
@@ -917,23 +951,16 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
             } else if (k.key == OPTICS_UI_KEY_HOME) {
                 if (shift && ts->sel_anchor == UINT32_MAX)
                     ts->sel_anchor = ts->cursor;
-                if (multiline && !ctrl && te_count > 0) {
-                    const uint32_t li = te_line_of_byte(te_lines, te_count, ts->cursor);
-                    ts->cursor = (uint32_t)te_lines[li].byte_start;
-                } else {
-                    ts->cursor = 0;
-                }
+                ts->cursor =
+                    multiline && !cmd ? (uint32_t)te_line_start(te_lines, te_count, ts->cursor) : 0;
                 if (!shift)
                     sel_clear(ts);
             } else if (k.key == OPTICS_UI_KEY_END) {
                 if (shift && ts->sel_anchor == UINT32_MAX)
                     ts->sel_anchor = ts->cursor;
-                if (multiline && !ctrl && te_count > 0) {
-                    const uint32_t li = te_line_of_byte(te_lines, te_count, ts->cursor);
-                    ts->cursor = (uint32_t)te_lines[li].byte_end;
-                } else {
-                    ts->cursor = (uint32_t)len;
-                }
+                ts->cursor = multiline && !cmd
+                                 ? (uint32_t)te_line_end(te_lines, te_count, ts->cursor, len)
+                                 : (uint32_t)len;
                 if (!shift)
                     sel_clear(ts);
             } else if (k.key == OPTICS_UI_KEY_BACKSPACE) {
@@ -944,8 +971,9 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
                         changed = true;
                     }
                 } else if (ts->cursor > 0) {
-                    size_t prev = (ctrl ? prev_word_boundary(buf, ts->cursor)
-                                        : prev_char_boundary(buf, ts->cursor));
+                    size_t prev = line   ? te_line_start(te_lines, te_count, ts->cursor)
+                                  : word ? prev_word_boundary(buf, ts->cursor)
+                                         : prev_char_boundary(buf, ts->cursor);
                     if (textedit_replace_range(ts, buf, &len, buf_cap, prev, ts->cursor, nullptr, 0,
                                                (uint32_t)prev, UINT32_MAX, now_ms, true)) {
                         changed = true;
@@ -959,8 +987,10 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
                         changed = true;
                     }
                 } else if (ts->cursor < len) {
-                    size_t next = (ctrl ? next_word_boundary(buf, len, ts->cursor)
-                                        : next_char_boundary(buf, len, ts->cursor));
+                    size_t next = line   ? te_line_end(te_lines, te_count, ts->cursor, len)
+                                  : word ? (mac ? next_word_end(buf, len, ts->cursor)
+                                                : next_word_boundary(buf, len, ts->cursor))
+                                         : next_char_boundary(buf, len, ts->cursor);
                     if (textedit_replace_range(ts, buf, &len, buf_cap, ts->cursor, next, nullptr, 0,
                                                ts->cursor, UINT32_MAX, now_ms, false)) {
                         changed = true;
@@ -978,15 +1008,15 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
                     submitted = true;
                     optics_ui_consume_key(ui, OPTICS_UI_KEY_RETURN);
                 }
-            } else if (ctrl && (k.key == 'a' || k.key == 'A')) {
+            } else if (cmd && (k.key == 'a' || k.key == 'A')) {
                 ts->sel_anchor = 0;
                 ts->cursor = (uint32_t)len;
-            } else if (ctrl && (k.key == 'c' || k.key == 'C')) {
+            } else if (cmd && (k.key == 'c' || k.key == 'C')) {
                 if (sel_active(ts)) {
                     uint32_t lo = sel_lo(ts), hi = sel_hi(ts);
                     optics_ui_copy(ui, &(optics_ui_copy_opts){.utf8 = buf + lo, .len = hi - lo});
                 }
-            } else if (ctrl && (k.key == 'x' || k.key == 'X')) {
+            } else if (cmd && (k.key == 'x' || k.key == 'X')) {
                 if (sel_active(ts)) {
                     uint32_t lo = sel_lo(ts), hi = sel_hi(ts);
                     optics_ui_copy(ui, &(optics_ui_copy_opts){.utf8 = buf + lo, .len = hi - lo});
@@ -995,9 +1025,9 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
                         changed = true;
                     }
                 }
-            } else if (ctrl && (k.key == 'v' || k.key == 'V')) {
+            } else if (cmd && (k.key == 'v' || k.key == 'V')) {
                 optics_ui_request_paste(ui);
-            } else if (ctrl && (k.key == 'z' || k.key == 'Z')) {
+            } else if (cmd && (k.key == 'z' || k.key == 'Z')) {
                 if (shift) {
                     if (redo_apply(ts, buf, &len, buf_cap))
                         changed = true;
@@ -1006,7 +1036,7 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
                         changed = true;
                 }
                 optics_ui_consume_key(ui, k.key);
-            } else if (ctrl && (k.key == 'y' || k.key == 'Y')) {
+            } else if (cmd && !mac && (k.key == 'y' || k.key == 'Y')) {
                 if (redo_apply(ts, buf, &len, buf_cap))
                     changed = true;
                 optics_ui_consume_key(ui, k.key);

@@ -88,6 +88,10 @@ static void wg_init(wg_app *app) {
 }
 
 static void on_build(optics_ui *ui, const optics_ui_input *in, void *user) {
+    /* Cmd+K on macOS, Ctrl+K elsewhere: the same modifier text editing uses. */
+    const uint32_t shortcut_mod = optics_ui_get_key_convention(ui) == OPTICS_UI_KEYS_MAC
+                                      ? OPTICS_UI_MOD_SUPER
+                                      : OPTICS_UI_MOD_CTRL;
     wg_app *app = user;
 
     for (uint32_t k = 0; k < in->key_count; k++) {
@@ -102,7 +106,7 @@ static void on_build(optics_ui *ui, const optics_ui_input *in, void *user) {
             optics_app_quit();
             return;
         }
-        if (key == 'k' && (in->mods & OPTICS_UI_MOD_CTRL)) {
+        if (key == 'k' && (in->mods & shortcut_mod)) {
             app->palette_open = !app->palette_open;
             app->palette_query[0] = '\0';
             continue;

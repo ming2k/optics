@@ -10,7 +10,7 @@ negative_knowledge: true
 
 # ADR-0195: Runtime DevTools architecture, compile-time gating, platform-idiomatic activation, and zero-damage visual overlays
 
-- Status: Accepted
+- Status: Accepted (hotkey platform selection amended by [ADR-0202](0202-platform-support-tiers-and-thin-backends.md): it follows `optics_ui_get_key_convention`)
 - Date: 2026-12-02
 - Deciders: Optics Architecture Working Group
 - Consulted: ui store/render/interaction, app shell, text/gfx telemetry, build system

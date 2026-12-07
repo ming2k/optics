@@ -469,9 +469,9 @@ static void test_devtools_binding(void) {
         ap_app app;
         const optics_app_opts opts = {
             .build = on_build, .user = &fx, .devtools = OPTICS_APP_DEVTOOLS_ENV};
-        setenv("OPTICS_DEVTOOLS", "open", 1);
+        optics_test_setenv("OPTICS_DEVTOOLS", "open");
         const optics_window_ui_host host = optics_app__bind(&app, &opts);
-        unsetenv("OPTICS_DEVTOOLS");
+        optics_test_setenv("OPTICS_DEVTOOLS", nullptr);
         OT_EXPECT(app.devtools_active);
         OT_EXPECT(app.devtools.open);
         (void)host;

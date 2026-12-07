@@ -164,6 +164,16 @@ static optics_ui_desc optics_ui__desc_copy_in(const optics_ui_desc *desc) {
     return d;
 }
 
+/* The platform's own text-editing convention (ADR-0202). The one place ui
+ * looks at the platform: a preprocessor fact, not a windowing header. */
+static optics_ui_key_convention native_key_convention(void) {
+#if defined(__APPLE__)
+    return OPTICS_UI_KEYS_MAC;
+#else
+    return OPTICS_UI_KEYS_PC;
+#endif
+}
+
 optics_gfx_result optics_ui_create(const optics_ui_desc *desc, optics_ui **out) {
     if (!out)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
@@ -197,6 +207,10 @@ optics_gfx_result optics_ui_create(const optics_ui_desc *desc, optics_ui **out) 
     ui->opacity = 1.0f;
     ui->tooltip.opacity = 1.0f;
     ui->clipboard = d.clipboard;
+    ui->key_convention =
+        (d.key_convention == OPTICS_UI_KEYS_PC || d.key_convention == OPTICS_UI_KEYS_MAC)
+            ? d.key_convention
+            : native_key_convention();
     ui->dnd_host = d.dnd;
 
     /* Caret blink clock defaults (ADR-0151). 530 ms is the platform
@@ -316,6 +330,10 @@ void optics_ui_set_theme(optics_ui *ui, optics_ui_theme theme) {
     if (ui->building && memcmp(&ui->theme, &next, sizeof next) != 0)
         ui->theme_changed_this_frame = true;
     ui->theme = next;
+}
+
+optics_ui_key_convention optics_ui_get_key_convention(const optics_ui *ui) {
+    return ui ? ui->key_convention : native_key_convention();
 }
 
 optics_ui_theme optics_ui_get_theme(const optics_ui *ui) {

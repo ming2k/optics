@@ -23,7 +23,7 @@
 #include FT_OUTLINE_H
 #include FT_SIZES_H
 
-#include <fribidi/fribidi.h>
+#include <fribidi.h> /* fribidi.pc exports -I<prefix>/include/fribidi */
 
 #include <hb-ft.h>
 #include <hb.h>

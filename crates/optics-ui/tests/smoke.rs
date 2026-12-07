@@ -2,7 +2,7 @@
 //! bindings, the linker resolved liboptics_ui + liboptics_gfx, and a real headless
 //! frame drives the widget set through the safe wrapper. No GPU required.
 
-use optics_ui::{AnnouncementPriority, Input, TextBuf, Ui};
+use optics_ui::{AnnouncementPriority, Input, KeyConvention, TextBuf, Ui, mods};
 
 #[test]
 fn register_vector_icon_accepts_valid_and_rejects_empty() {
@@ -627,4 +627,17 @@ fn viewport_display_list_may_drop_inside_the_frame() {
         let snapshot = ui.snapshot().expect("snapshot compiles the dropped list");
         ui.activate(&snapshot).expect("activate");
     }
+}
+
+#[test]
+fn key_convention_is_the_platforms_own() {
+    let ui = Ui::headless().expect("create headless ui");
+    let want = if cfg!(target_vendor = "apple") {
+        KeyConvention::Mac
+    } else {
+        KeyConvention::Pc
+    };
+    assert_eq!(ui.key_convention(), want);
+    assert_eq!(KeyConvention::Mac.shortcut_mod(), mods::SUPER);
+    assert_eq!(KeyConvention::Pc.shortcut_mod(), mods::CTRL);
 }

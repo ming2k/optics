@@ -118,6 +118,35 @@ pub use sys::optics_ui_widget_content as WidgetContent;
 /// One wrapped/visible text line in a LABEL or TEXTEDIT record payload.
 pub use sys::optics_ui_text_line as TextLine;
 
+/// Which platform's text-editing keys the context honours (ADR-0202), as
+/// returned by [`crate::Ui::key_convention`]. `Mac` binds Cmd as the shortcut
+/// modifier and Option as the word modifier; `Pc` binds Ctrl for both. A
+/// context created by this crate uses the platform's own convention.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyConvention {
+    Pc,
+    Mac,
+}
+
+impl KeyConvention {
+    /// The modifier bit app shortcuts should use so they match text editing:
+    /// [`crate::mods::SUPER`] under `Mac`, [`crate::mods::CTRL`]
+    /// under `Pc`.
+    pub fn shortcut_mod(self) -> u32 {
+        match self {
+            Self::Mac => sys::OPTICS_UI_MOD_SUPER,
+            Self::Pc => sys::OPTICS_UI_MOD_CTRL,
+        }
+    }
+
+    pub(crate) fn from_raw(raw: sys::optics_ui_key_convention) -> Self {
+        match raw {
+            sys::optics_ui_key_convention::OPTICS_UI_KEYS_MAC => Self::Mac,
+            _ => Self::Pc,
+        }
+    }
+}
+
 /// The semantic cursor hint returned by [`crate::Ui::cursor_hint`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[repr(u32)]

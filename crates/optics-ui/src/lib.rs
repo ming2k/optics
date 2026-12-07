@@ -119,10 +119,10 @@ pub use optics_gfx::CornerRadii;
 pub use patterns::{SegmentedControl, SegmentedItem};
 pub use types::{
     Align, Band, BorderEdges, ButtonVariant, CheckboxAppearance, Color, CursorHint, CursorPolicy,
-    DndDropInfo, FontFamily, Icon, Insets, LabelOpts, LayoutOpts, PlaceMode, PlaceOpts, Rect,
-    Response, SelectableOpts, Shadow, SkinFn, SliderOpts, Style, StyleResolved, TextEditOpts,
-    TextLine, TextMetrics, TextOverflow, Theme, WidgetContent, WidgetKind, WidgetRecord,
-    WidgetState,
+    DndDropInfo, FontFamily, Icon, Insets, KeyConvention, LabelOpts, LayoutOpts, PlaceMode,
+    PlaceOpts, Rect, Response, SelectableOpts, Shadow, SkinFn, SliderOpts, Style, StyleResolved,
+    TextEditOpts, TextLine, TextMetrics, TextOverflow, Theme, WidgetContent, WidgetKind,
+    WidgetRecord, WidgetState,
 };
 
 /// The retained UI context. Owns the persistent tree, layout, and draw list.
@@ -188,6 +188,14 @@ impl Ui {
         Ok(Ui {
             raw: out,
             borrowed: false,
+        })
+    }
+
+    /// The context's resolved text-editing convention (ADR-0202).
+    pub fn key_convention(&self) -> KeyConvention {
+        // SAFETY: self.raw is live; the call only reads state.
+        KeyConvention::from_raw(unsafe {
+            sys::optics_ui_get_key_convention(self.raw as *const sys::optics_ui)
         })
     }
 
@@ -660,6 +668,13 @@ impl<'frame> Frame<'frame> {
     /// The raw context pointer, for widgets not yet wrapped here.
     pub fn as_raw(&mut self) -> *mut sys::optics_ui {
         self.ui
+    }
+
+    /// The context's resolved text-editing convention (ADR-0202). Read it to
+    /// bind app shortcuts on the same modifier text editing uses.
+    pub fn key_convention(&self) -> KeyConvention {
+        // SAFETY: ui is live inside a frame; the call only reads state.
+        KeyConvention::from_raw(unsafe { sys::optics_ui_get_key_convention(self.ui) })
     }
 
     /// The active theme token set for this frame. Use it to pick colours that
