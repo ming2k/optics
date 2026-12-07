@@ -1,5 +1,6 @@
 /* test_repaint.c — optics_ui_frame_needs_repaint: damage-driven repaint query. */
 
+#include "../../libs/ui/src/internal.h"
 #include "optics_test.h"
 #include "ui_test.h"
 #include <optics/gfx/canvas_cpu.h>
@@ -2066,6 +2067,23 @@ static void test_scoped_theme_override_does_not_force_anim_pending(void) {
     optics_ui_set_theme(ui, dark);
     optics_ui_end(ui);
     OT_EXPECT(!optics_ui_anim_pending(ui));
+    if (optics_ui_anim_pending(ui)) {
+        /* Name the source: only these three can set anim_pending here. */
+        const unsigned char *a = (const unsigned char *)&ui->theme;
+        const unsigned char *b = (const unsigned char *)&ui->theme_at_begin;
+        size_t diff = sizeof ui->theme;
+        for (size_t i = 0; i < sizeof ui->theme; i++)
+            if (a[i] != b[i]) {
+                diff = i;
+                break;
+            }
+        fprintf(stderr,
+                "anim_pending source: theme_changed=%d first_theme_diff_byte=%zu/%zu "
+                "focus %llu->%llu visible %d->%d reduced=%d\n",
+                ui->theme_changed_this_frame, diff, sizeof ui->theme,
+                (unsigned long long)ui->focus_at_begin, (unsigned long long)ui->focused_id,
+                ui->focus_visible_at_begin, ui->focus_visible, ui->reduced_motion);
+    }
 
     optics_ui_release(ui);
 }

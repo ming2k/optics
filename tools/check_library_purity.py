@@ -201,7 +201,11 @@ def check_installed_headers() -> list[str]:
         if rel not in root_installed:
             errors.append(f"{rel}: public header missing from meson.build install_headers()")
 
-    for lib_dir in sorted(p for p in (ROOT / "libs").iterdir() if p.is_dir()):
+    # Rebuild each library path from its name: MSYS2's Python joins iterdir()
+    # children with a backslash while rglob() yields forward slashes, and
+    # relative_to() then sees two unrelated paths.
+    for name in sorted(p.name for p in (ROOT / "libs").iterdir() if p.is_dir()):
+        lib_dir = ROOT / "libs" / name
         meson_file = lib_dir / "meson.build"
         inc_dir = lib_dir / "include"
         if not meson_file.is_file() or not inc_dir.is_dir():
