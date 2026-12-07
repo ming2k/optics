@@ -22,7 +22,7 @@ release notes use these names; a platform moves up only when its gate is green.
 | Tier | Gate (CI) | Linux | Windows | macOS |
 |---|---|---|---|---|
 | **Builds** | native compile; `unit`, `e2e`, `lint` suites | ✅ `ci.yml` | ✅ `ci-cross.yml` `windows` | ✅ `ci-cross.yml` `macos` |
-| **Renders** | + `integration` suite (GPU canvas vs CPU oracle) on that OS, `OPTICS_TEST_REQUIRE_GPU=1` | ✅ lavapipe | gate added (lavapipe, `windows`); counts from its first green run | — needs a job with a Metal device MoltenVK can drive |
+| **Renders** | + `integration` suite (GPU canvas vs CPU oracle) on that OS, `OPTICS_TEST_REQUIRE_GPU=1` | ✅ lavapipe | ✅ lavapipe (`windows`) | — needs a job with a Metal device MoltenVK can drive |
 | **Conforms** | + backend conformance in a real window on that OS | — | — | — |
 
 No platform is at **Conforms** yet: no CI job drives a real backend window,

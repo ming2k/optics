@@ -91,10 +91,12 @@ At this decision:
   `OPTICS_TEST_REQUIRE_GPU`. Before it, the Linux lane pointed
   `VK_ICD_FILENAMES` at `lvp_icd.x86_64.json`, which Ubuntu 24.04's Mesa
   renamed to `lvp_icd.json`. Every GPU test skipped and the job stayed green.
-- Windows: **Builds**, with the **Renders** gate added (`ci-cross.yml`
-  `windows` now runs `integration` on MSYS2's Mesa lavapipe, the same driver as
-  the Linux lane). Windows is at **Renders** from the first green run of that
-  job, not before.
+- Windows: **Renders** (`ci-cross.yml` `windows`, `integration` on MSYS2's Mesa
+  lavapipe, the same driver as the Linux lane, with the Khronos validation
+  layer). First green at commit `4b446403` (ci-cross run 47865156476): 60 of 61
+  GPU tests, `canvas_consistency` included. Getting there took registering
+  lavapipe in the registry, because the elevated runner's loader ignores
+  `VK_ICD_FILENAMES`.
 - macOS: **Builds**. The `macos` job has never run `integration`, and whether
   a hosted runner exposes a Metal device that MoltenVK can drive is unverified.
   macOS reaches **Renders** when a job proves it, on a hosted runner if one

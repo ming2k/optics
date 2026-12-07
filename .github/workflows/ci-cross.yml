@@ -50,6 +50,7 @@ jobs:
             mingw-w64-ucrt-x86_64-vulkan-headers
             mingw-w64-ucrt-x86_64-vulkan-loader
             mingw-w64-ucrt-x86_64-mesa
+            mingw-w64-ucrt-x86_64-vulkan-validation-layers
             mingw-w64-ucrt-x86_64-spirv-tools
             mingw-w64-ucrt-x86_64-freetype
             mingw-w64-ucrt-x86_64-harfbuzz
