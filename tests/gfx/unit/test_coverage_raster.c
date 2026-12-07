@@ -22,6 +22,7 @@
 #include <optics/gfx/canvas_cpu.h>
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define W 64u
@@ -313,6 +314,55 @@ static void test_high_vertex_count_stress(void) {
     free(cov_eo);
 }
 
+/* A stroke-shaped input: one quad per segment of a 2600-gon ring plus a bevel
+ * triangle at each vertex, the way a stroke outline is built. Thousands of
+ * overlapping contours whose bevel edges lie on the quads' end edges, so the
+ * union must still come out exact. (The libc-independence of the stroke path
+ * itself is test_canvas_cpu_unstable_sort.) */
+static void test_stroke_ring_union_is_exact(void) {
+    const uint32_t N = 2600;
+    const double R = 30.0, half = 2.0, tau = 2.0 * 3.14159265358979;
+    optics_gfx_point *pts = malloc((size_t)N * 7 * sizeof(optics_gfx_point));
+    optics_gfx_canvas_contour *cons = malloc((size_t)N * 2 * sizeof(optics_gfx_canvas_contour));
+    float *cov = malloc((size_t)W * H * sizeof(float));
+    OT_REQUIRE(pts && cons && cov);
+    uint32_t np = 0, nc = 0;
+    for (uint32_t i = 0; i < N; ++i) {
+        /* Segment i runs from vertex i to vertex i + 1; its outward normal is
+         * the bisector angle of the segment. */
+        const double a0 = tau * i / N, a1 = tau * (i + 1) / N, an = tau * (i + 2) / N;
+        const double x0 = R * cos(a0), y0 = R * sin(a0), x1 = R * cos(a1), y1 = R * sin(a1);
+        const double m = (a0 + a1) * 0.5, mn = (a1 + an) * 0.5;
+        const double nx = half * cos(m), ny = half * sin(m);
+        const double nnx = half * cos(mn), nny = half * sin(mn);
+        cons[nc++] = (optics_gfx_canvas_contour){.start = np, .count = 4, .closed = true};
+        pts[np++] = mk((float)(x0 - nx), (float)(y0 - ny));
+        pts[np++] = mk((float)(x1 - nx), (float)(y1 - ny));
+        pts[np++] = mk((float)(x1 + nx), (float)(y1 + ny));
+        pts[np++] = mk((float)(x0 + nx), (float)(y0 + ny));
+        /* Bevel at vertex i + 1, closing the outer gap to the next segment. */
+        cons[nc++] = (optics_gfx_canvas_contour){.start = np, .count = 3, .closed = true};
+        pts[np++] = mk((float)x1, (float)y1);
+        pts[np++] = mk((float)(x1 + nx), (float)(y1 + ny));
+        pts[np++] = mk((float)(x1 + nnx), (float)(y1 + nny));
+    }
+    OT_EXPECT(canvas_coverage_rasterize(pts, cons, nc, OPTICS_GFX_FILL_NON_ZERO, -32.0f, -32.0f, W,
+                                        H, cov) == OPTICS_GFX_OK);
+    double area = 0.0;
+    for (size_t i = 0; i < (size_t)W * H; ++i) {
+        OT_EXPECT(cov[i] >= 0.0f && cov[i] <= 1.0f);
+        area += (double)cov[i];
+    }
+    /* With bevels the union is the annulus between R - half and R + half,
+     * pi * (32^2 - 28^2) = 753.98, to within the 2600-gon's chord error. */
+    OT_EXPECT_NEAR(area, 753.98, 0.1);
+    OT_EXPECT(cov[32 * W + 32] == 0.0f);   /* centre is hollow */
+    OT_EXPECT(cov[32 * W + 62] > 0.9999f); /* x in [30, 31): mid-band */
+    free(pts);
+    free(cons);
+    free(cov);
+}
+
 /* Collinear, zero-length, sub-epsilon edges, and horizontal spans. */
 static void test_near_degenerate_edges(void) {
     float *cov = malloc((size_t)W * H * sizeof(float));
@@ -365,6 +415,7 @@ int main(void) {
     test_fill_rules_differ();
     test_failure_modes();
     test_high_vertex_count_stress();
+    test_stroke_ring_union_is_exact();
     test_near_degenerate_edges();
     return OT_REPORT();
 }

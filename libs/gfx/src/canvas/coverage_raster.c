@@ -45,6 +45,7 @@
  */
 #include "internal.h"
 
+#include <float.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -93,10 +94,31 @@ static int cmp_edge_ytop(const void *pa, const void *pb) {
     return (ea->x0 > eb->x0) - (ea->x0 < eb->x0);
 }
 
+/* Total order on active edges: x at the subband midpoint, then slope, then
+ * position in the edge table. The tie-breaks make the order a function of the
+ * geometry alone, not of how a libc's qsort happens to treat equal keys (the C
+ * standard leaves that unspecified; glibc's merge sort is stable, MSVCRT's
+ * introsort is not). */
 static int cmp_sort_entry(const void *pa, const void *pb) {
-    float xa = ((const edge_sort_entry *)pa)->x;
-    float xb = ((const edge_sort_entry *)pb)->x;
-    return (xa > xb) - (xa < xb);
+    const edge_sort_entry *a = pa;
+    const edge_sort_entry *b = pb;
+    if (a->x != b->x)
+        return (a->x > b->x) - (a->x < b->x);
+    if (a->edge->dxdy != b->edge->dxdy)
+        return (a->edge->dxdy > b->edge->dxdy) - (a->edge->dxdy < b->edge->dxdy);
+    return (a->edge > b->edge) - (a->edge < b->edge);
+}
+
+/* Whether edge `l` lies right of edge `r` at `y` by more than rounding noise.
+ * Edges on one line but evaluated from different endpoints differ by an ulp or
+ * two, and an ulp at |x| ~ 64 is 7.6e-6: an absolute 1e-6 read that noise as a
+ * crossing, and every split re-found it until the 1e-5 band floor, exhausting
+ * COV_MAX_SPLITS on long strokes. */
+static inline bool cov_right_of(const cov_edge *l, const cov_edge *r, float y) {
+    const float xl = edge_x_at(l, y);
+    const float xr = edge_x_at(r, y);
+    const float tol = fmaxf(1e-6f, 8.0f * FLT_EPSILON * fmaxf(fabsf(xl), fabsf(xr)));
+    return xl > xr + tol;
 }
 
 static inline float snap_to_breakpoint(const float *bp, uint32_t nu, float v) {
@@ -127,7 +149,7 @@ static void sort_active_edges(cov_edge **act, edge_sort_entry *entries, uint32_t
         for (uint32_t i = 1; i < na; ++i) {
             edge_sort_entry key = entries[i];
             uint32_t j = i;
-            while (j > 0 && entries[j - 1].x > key.x) {
+            while (j > 0 && cmp_sort_entry(&entries[j - 1], &key) > 0) {
                 entries[j] = entries[j - 1];
                 --j;
             }
@@ -365,8 +387,8 @@ optics_gfx_result canvas_coverage_rasterize(const optics_gfx_point *pts,
             if (s_yb - s_ya > 1e-5f && s_ym > s_ya && s_ym < s_yb &&
                 stack_top + 2 <= COV_SUBBAND_STACK_CAP) {
                 for (uint32_t i = 0; i + 1 < na; ++i) {
-                    if (edge_x_at(act[i], s_ya) > edge_x_at(act[i + 1], s_ya) + 1e-6f ||
-                        edge_x_at(act[i], s_yb) > edge_x_at(act[i + 1], s_yb) + 1e-6f) {
+                    if (cov_right_of(act[i], act[i + 1], s_ya) ||
+                        cov_right_of(act[i], act[i + 1], s_yb)) {
                         crossed = true;
                         break;
                     }
