@@ -271,8 +271,16 @@ static optics_gfx_result create_instance(optics_gfx_device *d, const optics_gfx_
         }
         /* VK_EXT_swapchain_colorspace: required for any non-sRGB
          * VkColorSpaceKHR (ADR-0069). Enable whenever advertised —
-         * drivers that lack it only offer SRGB_NONLINEAR anyway. */
-        if (has_extension(inst_exts, inst_avail, VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME) &&
+         * drivers that lack it only offer SRGB_NONLINEAR anyway — but only
+         * on an instance that has VK_KHR_surface, which it requires
+         * (VUID-vkCreateInstance-ppEnabledExtensionNames-01388). A headless
+         * instance has no surface and no colour space to choose. */
+        bool has_surface = false;
+        for (uint32_t i = 0; i < ext_count; ++i)
+            if (strcmp(exts[i], VK_KHR_SURFACE_EXTENSION_NAME) == 0)
+                has_surface = true;
+        if (has_surface &&
+            has_extension(inst_exts, inst_avail, VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME) &&
             ext_count < MAX_EXT) {
             exts[ext_count++] = VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME;
         }
@@ -431,13 +439,18 @@ static bool device_meets_requirements(VkPhysicalDevice pd, const optics_gfx_devi
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
         .pNext = &have13,
     };
+    VkPhysicalDeviceVulkan11Features have11 = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES,
+        .pNext = &have12,
+    };
     VkPhysicalDeviceFeatures2 have2 = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
-        .pNext = &have12,
+        .pNext = &have11,
     };
     vkGetPhysicalDeviceFeatures2(pd, &have2);
     return have13.dynamicRendering && have13.synchronization2 && have12.timelineSemaphore &&
-           have12.bufferDeviceAddress && have12.descriptorIndexing && have12.hostQueryReset;
+           have12.bufferDeviceAddress && have12.descriptorIndexing && have12.hostQueryReset &&
+           have11.shaderDrawParameters;
 }
 
 static bool physical_device_has_extension(VkPhysicalDevice pd, const char *name) {
@@ -793,8 +806,11 @@ static optics_gfx_result create_logical_device(optics_gfx_device *d,
         d->has_incremental_present = true;
     }
     /* VK_EXT_hdr_metadata when advertised: enables vkSetHdrMetadataEXT for
-     * HDR10 static metadata on HDR swapchains (ADR-0069). */
-    if (available && has_extension(available, avail, VK_EXT_HDR_METADATA_EXTENSION_NAME)) {
+     * HDR10 static metadata on HDR swapchains (ADR-0069). It requires
+     * VK_KHR_swapchain (VUID-vkCreateDevice-ppEnabledExtensionNames-01387), so
+     * like incremental present it is a WSI-only extension. */
+    if (has_swapchain && available &&
+        has_extension(available, avail, VK_EXT_HDR_METADATA_EXTENSION_NAME)) {
         optics_gfx_result hdr_result = append_device_extension(device_exts, &device_ext_count,
                                                                VK_EXT_HDR_METADATA_EXTENSION_NAME);
         if (hdr_result != OPTICS_GFX_OK) {
@@ -884,9 +900,18 @@ static optics_gfx_result create_logical_device(optics_gfx_device *d,
         .shaderStorageImageArrayNonUniformIndexing = VK_TRUE,
         .hostQueryReset = VK_TRUE,
     };
+    /* shaderDrawParameters: Slang lowers SV_VertexID to
+     * gl_VertexIndex - gl_BaseVertex (D3D semantics), so every vertex shader
+     * that reads it, the canvas's own included, declares DrawParameters
+     * (VUID-VkShaderModuleCreateInfo-pCode-08740). */
+    VkPhysicalDeviceVulkan11Features feat11 = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES,
+        .pNext = &feat12,
+        .shaderDrawParameters = VK_TRUE,
+    };
     VkPhysicalDeviceFeatures2 feat2 = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
-        .pNext = &feat12,
+        .pNext = &feat11,
         .features = {},
     };
 
@@ -895,16 +920,19 @@ static optics_gfx_result create_logical_device(optics_gfx_device *d,
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
     VkPhysicalDeviceVulkan12Features have12 = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, .pNext = &have13};
+    VkPhysicalDeviceVulkan11Features have11 = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES, .pNext = &have12};
     VkPhysicalDeviceFeatures2 have2 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
-                                       .pNext = &have12};
+                                       .pNext = &have11};
     vkGetPhysicalDeviceFeatures2(d->physical_device, &have2);
 
     if (!have13.dynamicRendering || !have13.synchronization2 || !have12.timelineSemaphore ||
-        !have12.bufferDeviceAddress || !have12.descriptorIndexing || !have12.hostQueryReset) {
+        !have12.bufferDeviceAddress || !have12.descriptorIndexing || !have12.hostQueryReset ||
+        !have11.shaderDrawParameters) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
                         "physical device missing required Vulkan 1.3 features "
                         "(dynamicRendering, sync2, timelineSemaphore, bufferDeviceAddress, "
-                        "descriptorIndexing, hostQueryReset)");
+                        "descriptorIndexing, hostQueryReset, shaderDrawParameters)");
         return OPTICS_GFX_ERROR_UNSUPPORTED;
     }
 
