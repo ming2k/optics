@@ -96,6 +96,11 @@ jobs:
           icd="$(cygpath -w /ucrt64/share/vulkan/icd.d/lvp_icd.x86_64.json)"
           MSYS2_ARG_CONV_EXCL='*' reg add 'HKLM\SOFTWARE\Khronos\Vulkan\Drivers' \
             /v "$icd" /t REG_DWORD /d 0 /f
+          # Explicit layers follow the same rule (VK_LAYER_PATH is ignored when
+          # elevated), so the validation layer is registered too.
+          layer="$(cygpath -w "$(ls /ucrt64/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json)")"
+          MSYS2_ARG_CONV_EXCL='*' reg add 'HKLM\SOFTWARE\Khronos\Vulkan\ExplicitLayers' \
+            /v "$layer" /t REG_DWORD /d 0 /f
           meson test -C build --print-errorlogs --suite integration
 
   macos:
