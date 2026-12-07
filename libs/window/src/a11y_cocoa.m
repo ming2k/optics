@@ -69,7 +69,7 @@ typedef struct cocoa_node {
 /* C visitor: optics_window_a11y_visit_fn is a function pointer, not a block. */
 typedef struct cocoa_walk {
     NSView *view;
-    NSRect origin; /* view's frame origin in screen coordinates */
+    NSPoint origin; /* view's frame origin in screen coordinates */
     CGFloat height;
     cocoa_node nodes[COCOA_MAX_NODES];
     uint32_t count;
