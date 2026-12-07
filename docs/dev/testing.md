@@ -217,7 +217,9 @@ The ICD file name varies by distribution (`lvp_icd.json`, `lvp_icd.x86_64.json`)
 skipping every GPU test: without it, a wrong ICD path reports green.
 
 On Windows (MSYS2 UCRT64), install `mingw-w64-ucrt-x86_64-mesa` for the same
-lavapipe ICD; the loader needs the Windows form of the path:
+lavapipe ICD; the loader needs the Windows form of the path. An elevated shell
+ignores `VK_ICD_FILENAMES`: register the manifest instead, as CI does
+(`reg add HKLM\SOFTWARE\Khronos\Vulkan\Drivers /v <manifest> /t REG_DWORD /d 0`).
 
 ```bash
 VK_ICD_FILENAMES="$(cygpath -w /ucrt64/share/vulkan/icd.d/lvp_icd.x86_64.json)" \
