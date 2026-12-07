@@ -84,6 +84,9 @@ jobs:
         env:
           OPTICS_GFX_ALLOW_SOFTWARE_DEVICE: 1
           OPTICS_TEST_REQUIRE_GPU: 1
+          # Driver-load diagnostics: if the loader cannot load lavapipe, the
+          # failing test's log says which file or dependency it was.
+          VK_LOADER_DEBUG: error,warn,driver
         run: |
           export PATH="/c/slang/bin:$PATH"
           export VK_ICD_FILENAMES="$(cygpath -w /ucrt64/share/vulkan/icd.d/lvp_icd.x86_64.json)"
