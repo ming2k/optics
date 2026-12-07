@@ -56,14 +56,33 @@ static void pin_loaded_vulkan_drivers(void) {
 static void pin_loaded_vulkan_drivers(void) {}
 #endif
 
+/* A lane that exists to exercise the GPU sets OPTICS_TEST_REQUIRE_GPU=1, and
+ * then a missing device is a failure, not a skip: a wrong ICD path or an
+ * unmet device requirement otherwise turns the whole integration suite into
+ * green skips that prove nothing. */
+static void no_device(void) {
+    const char *req = getenv("OPTICS_TEST_REQUIRE_GPU");
+    if (!req || !req[0] || strcmp(req, "0") == 0)
+        return;
+    optics_gfx_error_info err = {};
+    optics_gfx_get_last_error(&err);
+    fprintf(stderr,
+            "OPTICS_TEST_REQUIRE_GPU is set but no headless Vulkan device could be created: "
+            "%s (%s)\n",
+            err.message ? err.message : "no diagnostic", err.function ? err.function : "?");
+    abort();
+}
+
 optics_gfx_device *optics_gfx_test_make_headless_device_in_flight(uint32_t frames_in_flight) {
     optics_gfx_device_desc d = OPTICS_GFX_DEVICE_DESC_INIT;
     d.headless = true;
     d.frames_in_flight = frames_in_flight;
     d.validation = OPTICS_GFX_VALIDATION_OFF;
     optics_gfx_device *out = nullptr;
-    if (optics_gfx_device_create(&d, &out) != OPTICS_GFX_OK)
+    if (optics_gfx_device_create(&d, &out) != OPTICS_GFX_OK) {
+        no_device();
         return nullptr;
+    }
     pin_loaded_vulkan_drivers();
     return out;
 }

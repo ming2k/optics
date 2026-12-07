@@ -17,10 +17,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The exact version tools/format.sh pins (CF_VERSION): output differs
+      # between major versions, so the distro's clang-format is not used.
       - name: Install clang-format
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends clang-format
+          pipx install 'clang-format==22.1.8'
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Format check
         run: ./tools/format.sh --check
@@ -77,7 +79,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
-            build-essential clang-19 lld ninja-build pkg-config \
+            build-essential clang-19 lld ninja-build pkg-config libclang-rt-19-dev \
             libvulkan-dev vulkan-validationlayers mesa-vulkan-drivers spirv-tools \
             libfreetype-dev libharfbuzz-dev libfontconfig1-dev libfribidi-dev \
             libglfw3-dev libwayland-dev wayland-protocols libxkbcommon-dev \
@@ -117,9 +119,13 @@ jobs:
           meson test -C build --print-errorlogs \
             --suite unit --suite e2e --suite lint
 
+      # The ICD is found by glob: Mesa renamed lvp_icd.x86_64.json to
+      # lvp_icd.json, and a stale path made every GPU test skip while the job
+      # stayed green. OPTICS_TEST_REQUIRE_GPU turns a missing device into a
+      # failure (tests/support/gfx_test.h), so that cannot recur silently.
       - name: "Test (integration: Lavapipe via VK_ICD_FILENAMES)"
         env:
-          VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+          OPTICS_TEST_REQUIRE_GPU: 1
           # The runner has no GPU; Phase B0's device_hardware gate otherwise
           # deliberately fails on llvmpipe. The software lane reports the
           # device and still asserts the compute prerequisites.
@@ -127,7 +133,9 @@ jobs:
           # Leak detection & diagnostic hardening are ON: the root meson.build
           # registers the default 'sanitizer' test setup (active under any b_sanitize)
           # that binds LSAN_OPTIONS (tools/config/lsan.supp), abort behaviors, and timeouts.
-        run: meson test -C build --suite integration --print-errorlogs
+        run: |
+          export VK_ICD_FILENAMES="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)"
+          meson test -C build --suite integration --print-errorlogs
 
       - name: "Verify installed prefix (pkg-config + C23 & C++23 consumer smoke)"
         if: matrix.config == 'release'
@@ -316,9 +324,11 @@ jobs:
 
       - name: "Test (integration: Lavapipe)"
         env:
-          VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
           OPTICS_GFX_ALLOW_SOFTWARE_DEVICE: 1
-        run: meson test -C build --suite integration --print-errorlogs
+          OPTICS_TEST_REQUIRE_GPU: 1
+        run: |
+          export VK_ICD_FILENAMES="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)"
+          meson test -C build --suite integration --print-errorlogs
 
   rust-crates:
     name: rust crates (workspace)
@@ -360,12 +370,11 @@ jobs:
 
       - name: cargo fmt + clippy + test (dynamic & static)
         run: |
+          export VK_ICD_FILENAMES="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)"
           cargo fmt --all -- --check
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo test --workspace --locked
           OPTICS_STATIC=1 cargo test --workspace --locked
-        env:
-          VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
 
   rust-crates-msrv:
     name: rust crates (MSRV 1.85.0)
