@@ -90,7 +90,9 @@ typedef enum optics_ui_align : uint32_t {
 
 /* Per-edge spacing (ADR-0180): independent top / right / bottom / left logical
  * pixels. Mirrors CSS / optics_gfx_corner_radii so containers can express
- * asymmetric horizontal/vertical padding (toolbars, badges, cards) cleanly. */
+ * asymmetric horizontal/vertical padding (toolbars, badges, cards) cleanly.
+ * Its helpers build the value in a named local rather than a compound literal,
+ * because this header is also compiled as C++, which has none. */
 typedef struct optics_ui_insets {
     float top;
     float right;
@@ -99,15 +101,18 @@ typedef struct optics_ui_insets {
 } optics_ui_insets;
 
 OPTICS_UI_INLINE optics_ui_insets optics_ui_insets_all(float v) {
-    return (optics_ui_insets){v, v, v, v};
+    const optics_ui_insets r = {v, v, v, v};
+    return r;
 }
 
 OPTICS_UI_INLINE optics_ui_insets optics_ui_insets_xy(float h, float v) {
-    return (optics_ui_insets){v, h, v, h};
+    const optics_ui_insets r = {v, h, v, h};
+    return r;
 }
 
 OPTICS_UI_INLINE optics_ui_insets optics_ui_insets_trbl(float t, float r, float b, float l) {
-    return (optics_ui_insets){t, r, b, l};
+    const optics_ui_insets out = {t, r, b, l};
+    return out;
 }
 
 /* Edge bitmask for selective container borders (ADR-0180). Zero defaults to
