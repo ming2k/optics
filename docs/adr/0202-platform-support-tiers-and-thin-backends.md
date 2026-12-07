@@ -92,9 +92,10 @@ At this decision:
   `VK_ICD_FILENAMES` at `lvp_icd.x86_64.json`, which Ubuntu 24.04's Mesa
   renamed to `lvp_icd.json`. Every GPU test skipped and the job stayed green.
 - Windows: **Renders** (`ci-cross.yml` `windows`, `integration` on MSYS2's Mesa
-  lavapipe, the same driver as the Linux lane, with the Khronos validation
-  layer). First green at commit `4b446403` (ci-cross run 47865156476): 60 of 61
-  GPU tests, `canvas_consistency` included. Getting there took registering
+  lavapipe, the same driver as the Linux lane). First green at commit
+  `4b446403` (ci-cross run 47865156476): 60 of 61 GPU tests, `canvas_consistency`
+  included. The one skip was `validation`, since the Khronos layer was not yet
+  installed; the next commit installs it. Getting there took registering
   lavapipe in the registry, because the elevated runner's loader ignores
   `VK_ICD_FILENAMES`.
 - macOS: **Builds**. The `macos` job has never run `integration`, and whether
