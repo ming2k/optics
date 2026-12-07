@@ -13,6 +13,15 @@ pre-1.0 release may break source or binary compatibility, so the SONAME
 carries the full version and a mismatched binary fails to load instead of
 silently reading a different descriptor layout.
 
+## [0.0.102] - 2026-12-07
+
+### Added
+
+- Windowed Vulkan surfaces forward display damage to the compositor when
+  `VK_KHR_incremental_present` is available. Damage accumulates across writes
+  until a successful present, and the swapchain falls back to a full present
+  when regional damage is unavailable.
+
 ## [0.0.101] - 2026-12-06
 
 ### Fixed

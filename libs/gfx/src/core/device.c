@@ -775,6 +775,23 @@ static optics_gfx_result create_logical_device(optics_gfx_device *d,
             return memory_budget_result;
         }
     }
+    /* Incremental present depends on swapchain. Keep offscreen-only devices
+     * unchanged and allow WSI without incremental-present support. */
+    bool has_swapchain = false;
+    for (uint32_t i = 0; i < device_ext_count; ++i) {
+        if (strcmp(device_exts[i], VK_KHR_SWAPCHAIN_EXTENSION_NAME) == 0)
+            has_swapchain = true;
+    }
+    if (has_swapchain &&
+        has_extension(available, avail, VK_KHR_INCREMENTAL_PRESENT_EXTENSION_NAME)) {
+        optics_gfx_result present_result = append_device_extension(
+            device_exts, &device_ext_count, VK_KHR_INCREMENTAL_PRESENT_EXTENSION_NAME);
+        if (present_result != OPTICS_GFX_OK) {
+            free(available);
+            return present_result;
+        }
+        d->has_incremental_present = true;
+    }
     /* VK_EXT_hdr_metadata when advertised: enables vkSetHdrMetadataEXT for
      * HDR10 static metadata on HDR swapchains (ADR-0069). */
     if (available && has_extension(available, avail, VK_EXT_HDR_METADATA_EXTENSION_NAME)) {

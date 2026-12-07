@@ -1494,6 +1494,45 @@ optics_gfx_result optics_gfx_frame_submit(optics_gfx_frame *f) {
     return OPTICS_GFX_OK;
 }
 
+/* Use the display-facing history, which includes any writes since the last
+ * successful present. Repaint scope is instead relative to the image slot. */
+static uint32_t frame_present_rectangles(const optics_gfx_surface *s, VkRectLayerKHR *rects) {
+    optics_gfx_rect damage[OPTICS_GFX_DAMAGE_CAPACITY];
+    uint32_t count = 0;
+    bool full = false;
+    const optics_gfx_surface_scanout_damage_opts opts = {
+        .out_rects = damage,
+        .capacity = OPTICS_GFX_DAMAGE_CAPACITY,
+        .out_count = &count,
+        .out_full = &full,
+    };
+    if (optics_gfx_surface_scanout_damage(s, &opts) != OPTICS_GFX_OK || full)
+        return 0;
+
+    uint32_t written = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        const optics_gfx_rect r = damage[i];
+        const float right = r.x + r.w;
+        const float bottom = r.y + r.h;
+        if (!isfinite(r.x) || !isfinite(r.y) || !isfinite(right) || !isfinite(bottom))
+            return 0;
+        const float width = (float)s->extent.width;
+        const float height = (float)s->extent.height;
+        const int32_t x0 = (int32_t)floorf(fminf(width, fmaxf(0.0f, r.x)));
+        const int32_t y0 = (int32_t)floorf(fminf(height, fmaxf(0.0f, r.y)));
+        const int32_t x1 = (int32_t)ceilf(fminf(width, fmaxf(0.0f, right)));
+        const int32_t y1 = (int32_t)ceilf(fminf(height, fmaxf(0.0f, bottom)));
+        if (x0 < x1 && y0 < y1) {
+            rects[written++] = (VkRectLayerKHR){
+                .offset = {x0, y0},
+                .extent = {(uint32_t)(x1 - x0), (uint32_t)(y1 - y0)},
+                .layer = 0,
+            };
+        }
+    }
+    return written;
+}
+
 optics_gfx_result optics_gfx_frame_present(optics_gfx_frame *f) {
     if (!f || !f->surface || f->state != OPTICS_GFX_FRAME_STATE_SUBMITTED)
         return OPTICS_GFX_ERROR_INVALID_STATE;
@@ -1523,8 +1562,20 @@ optics_gfx_result optics_gfx_frame_present(optics_gfx_frame *f) {
      * semaphore signalled by optics_gfx_frame_submit gates the present on
      * rendering completion. queue_lock serialises vs concurrent submits
      * on the same queue. */
+    VkRectLayerKHR rectangles[OPTICS_GFX_DAMAGE_CAPACITY];
+    const VkPresentRegionKHR region = {
+        .rectangleCount =
+            s->device->has_incremental_present ? frame_present_rectangles(s, rectangles) : 0,
+        .pRectangles = rectangles,
+    };
+    const VkPresentRegionsKHR present_regions = {
+        .sType = VK_STRUCTURE_TYPE_PRESENT_REGIONS_KHR,
+        .swapchainCount = 1,
+        .pRegions = &region,
+    };
     VkPresentInfoKHR pi = {
         .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
+        .pNext = region.rectangleCount ? &present_regions : nullptr,
         .waitSemaphoreCount = 1,
         .pWaitSemaphores = &s->render_finished[s->current_image],
         .swapchainCount = 1,
