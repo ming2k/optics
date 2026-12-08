@@ -188,6 +188,8 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_frame_get_target_info` | Read the extent and pixel format of the target this frame records into. |
 | `optics_gfx_frame_request_readback` | Capture the exact color attachment produced by this recording frame. |
 | `optics_gfx_frame_request_readback_region` | Capture only `region` from this frame into tightly packed staging. |
+| `optics_gfx_frame_request_completion_fd` | Opt in to a pollable Linux sync_file for the recorded windowed submission. |
+| `optics_gfx_frame_take_completion_fd` |  |
 | `optics_gfx_frame_submit` | Frames follow a strict single-use state machine: begin_frame -> submit -> present (or abandon). |
 | `optics_gfx_frame_present` |  |
 | `optics_gfx_frame_abandon` |  |

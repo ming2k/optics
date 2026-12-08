@@ -81,6 +81,12 @@ static optics_gfx_result submit_clear(optics_gfx_surface *s, optics_gfx_canvas *
     if (r != OPTICS_GFX_OK)
         return r;
 
+    int completion_fd = 0;
+    OT_EXPECT(optics_gfx_frame_take_completion_fd(frame, &completion_fd) ==
+              OPTICS_GFX_ERROR_INVALID_STATE);
+    OT_EXPECT(completion_fd == -1);
+    OT_EXPECT(optics_gfx_frame_request_completion_fd(frame) == OPTICS_GFX_ERROR_UNSUPPORTED);
+
     optics_gfx_color clear = optics_gfx_color_rgba(10, 20, 30, 255);
     r = optics_gfx_canvas_begin(canvas, &(optics_gfx_canvas_pass_desc){
                                             .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,

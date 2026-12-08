@@ -1004,6 +1004,8 @@ typedef struct optics_gfx_per_frame {
     VkCommandBuffer foreign_acquire_cmd;
     VkSemaphore image_acquired; /* binary; signalled by acquire */
     VkFence in_flight;          /* CPU waits here before reuse  */
+    VkSemaphore completion_export;
+    bool completion_export_pending;
 
     /* Timestamp queries: this frame's region in the pool is
      * [slot * MAX, (slot+1) * MAX). begin/end use even/odd indices. */
@@ -1094,6 +1096,7 @@ struct optics_gfx_frame {
     bool pass_active;        /* true between hardware begin_pass and end_pass */
     bool canvas_pass_active; /* true between deferred canvas begin and end */
     bool readback_requested;
+    bool completion_requested;
     /* Exact physical-pixel source region copied when readback_requested is
      * true. Full-frame compatibility requests populate the surface extent. */
     optics_gfx_readback_region readback_region;
