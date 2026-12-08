@@ -83,7 +83,7 @@ jobs:
             libvulkan-dev vulkan-validationlayers mesa-vulkan-drivers spirv-tools \
             libfreetype-dev libharfbuzz-dev libfontconfig1-dev libfribidi-dev \
             libglfw3-dev libwayland-dev wayland-protocols libxkbcommon-dev \
-            libsystemd-dev fonts-noto-cjk
+            libsystemd-dev fonts-noto-cjk weston
 
       - name: Install Slang compiler
         run: |
@@ -136,6 +136,26 @@ jobs:
         run: |
           export VK_ICD_FILENAMES="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)"
           meson test -C build --suite integration --print-errorlogs
+
+      # Conforms tier (ADR-0202): real Wayland window on headless Weston +
+      # lavapipe, checking presented pixels via OPTICS_WINDOW_CAPTURE and
+      # cross-thread wakeup / clean shutdown.
+      - name: "Test (conformance: headless Weston)"
+        env:
+          OPTICS_TEST_REQUIRE_CONFORMS: 1
+          OPTICS_GFX_ALLOW_SOFTWARE_DEVICE: 1
+        run: |
+          export VK_ICD_FILENAMES="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)"
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          weston --backend=headless --socket=optics-conformance --width=640 --height=480 --idle-time=0 &
+          WESTON_PID=$!
+          trap 'kill "$WESTON_PID" 2>/dev/null || true; wait "$WESTON_PID" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 50); do
+            [ -S "$XDG_RUNTIME_DIR/optics-conformance" ] && break
+            sleep 0.1
+          done
+          WAYLAND_DISPLAY=optics-conformance meson test -C build --suite conformance --print-errorlogs
 
       - name: "Verify installed prefix (pkg-config + C23 & C++23 consumer smoke)"
         if: matrix.config == 'release'
@@ -260,7 +280,7 @@ jobs:
             libvulkan-dev vulkan-validationlayers mesa-vulkan-drivers spirv-tools \
             libfreetype-dev libharfbuzz-dev libfontconfig1-dev libfribidi-dev \
             libglfw3-dev libwayland-dev wayland-protocols libxkbcommon-dev \
-            libsystemd-dev fonts-noto-cjk
+            libsystemd-dev fonts-noto-cjk weston
 
       - name: Install Slang compiler
         run: |
@@ -329,6 +349,26 @@ jobs:
         run: |
           export VK_ICD_FILENAMES="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)"
           meson test -C build --suite integration --print-errorlogs
+
+      # Conforms tier (ADR-0202): real Wayland window on headless Weston +
+      # lavapipe, checking presented pixels via OPTICS_WINDOW_CAPTURE and
+      # cross-thread wakeup / clean shutdown.
+      - name: "Test (conformance: headless Weston)"
+        env:
+          OPTICS_TEST_REQUIRE_CONFORMS: 1
+          OPTICS_GFX_ALLOW_SOFTWARE_DEVICE: 1
+        run: |
+          export VK_ICD_FILENAMES="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)"
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          weston --backend=headless --socket=optics-conformance --width=640 --height=480 --idle-time=0 &
+          WESTON_PID=$!
+          trap 'kill "$WESTON_PID" 2>/dev/null || true; wait "$WESTON_PID" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 50); do
+            [ -S "$XDG_RUNTIME_DIR/optics-conformance" ] && break
+            sleep 0.1
+          done
+          WAYLAND_DISPLAY=optics-conformance meson test -C build --suite conformance --print-errorlogs
 
   rust-crates:
     name: rust crates (workspace)
