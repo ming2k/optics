@@ -385,8 +385,10 @@ static void test_devtools_binding(optics_ui_key_convention conv) {
     const bool mac = conv == OPTICS_UI_KEYS_MAC;
     const uint32_t dt_mods = mac ? OPTICS_WINDOW_MOD_SUPER | OPTICS_WINDOW_MOD_ALT
                                  : OPTICS_WINDOW_MOD_CTRL | OPTICS_WINDOW_MOD_SHIFT;
+#if OPTICS_DEVTOOLS_ENABLED
     const uint32_t other_mods = mac ? OPTICS_WINDOW_MOD_CTRL | OPTICS_WINDOW_MOD_SHIFT
                                     : OPTICS_WINDOW_MOD_SUPER | OPTICS_WINDOW_MOD_ALT;
+#endif
 
     /* 1. OFF mode ignores shortcut completely. */
     {
