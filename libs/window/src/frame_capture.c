@@ -9,6 +9,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
 /* Longest capture path accepted. Paths are copied out of the environment once,
  * because the pointer getenv returns is invalidated by a later setenv/putenv
  * and the presenter thread reads it on every presented frame. */
@@ -123,6 +130,16 @@ static void capture_pack_rgb(uint8_t *rgba, size_t pixels) {
     }
 }
 
+static bool capture_replace_file(const char *src, const char *dst) {
+#ifdef _WIN32
+    /* POSIX rename() atomically replaces an existing destination; Win32
+     * rename() fails with EEXIST when `dst` already exists. */
+    return MoveFileExA(src, dst, MOVEFILE_REPLACE_EXISTING) != 0;
+#else
+    return rename(src, dst) == 0;
+#endif
+}
+
 static bool capture_write_ppm(const uint8_t *rgb, uint32_t width, uint32_t height, size_t pixels) {
     char header[64];
     const int header_len = snprintf(header, sizeof header, "P6\n%u %u\n255\n", width, height);
@@ -143,7 +160,7 @@ static bool capture_write_ppm(const uint8_t *rgb, uint32_t width, uint32_t heigh
         (void)remove(g_capture.tmp_path);
         return false;
     }
-    if (rename(g_capture.tmp_path, g_capture.path) != 0) {
+    if (!capture_replace_file(g_capture.tmp_path, g_capture.path)) {
         capture_warn("cannot replace the capture file");
         (void)remove(g_capture.tmp_path);
         return false;

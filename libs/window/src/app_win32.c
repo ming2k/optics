@@ -49,6 +49,7 @@
 #include "a11y_prefs_internal.h"
 #include "display_pacer.h"
 #include "fd_observe.h"
+#include "frame_capture.h"
 #include "frame_mailbox.h"
 #include "platform_input.h"
 #include "platform_internal.h"
@@ -1900,12 +1901,16 @@ static DWORD WINAPI win32_presenter_thread_main(LPVOID arg) {
                     (void)optics_gfx_canvas_end(ctx->canvas);
                 }
 
+                optics_window__capture_job capture_job = {};
+                if (drew)
+                    optics_window__capture_arm(ctx->surface, frame, &capture_job);
                 if (drew && optics_gfx_frame_submit(frame) == OPTICS_GFX_OK) {
                     optics_gfx_result pr = optics_gfx_frame_present(frame);
                     if (pr == OPTICS_GFX_ERROR_SURFACE_LOST && target_w > 0 && target_h > 0) {
                         (void)optics_gfx_surface_resize(ctx->surface, target_w, target_h);
                         present_state = (optics_window_present_state){};
                     } else if (pr == OPTICS_GFX_OK) {
+                        optics_window__capture_write(ctx->surface, &capture_job);
                         optics_window_present_record(&present_state, pkt);
                         /* Synchronize with hardware DWM VBlank cycle */
                         (void)DwmFlush();
@@ -2500,6 +2505,8 @@ int optics_window_run_win32(const optics_window_opts *cfg) {
                 optics_window__ui_snapshot_release(ui, snapshot);
                 goto fail;
             }
+            optics_window__capture_job capture_job = {};
+            optics_window__capture_arm(surface, frame, &capture_job);
             if (optics_gfx_frame_submit(frame) != OPTICS_GFX_OK) {
                 optics_window__ui_snapshot_release(ui, snapshot);
                 goto fail;
@@ -2514,6 +2521,7 @@ int optics_window_run_win32(const optics_window_opts *cfg) {
                 optics_window__ui_snapshot_release(ui, snapshot);
                 goto fail;
             } else if (drew) {
+                optics_window__capture_write(surface, &capture_job);
                 if (ui && optics_window__ui_snapshot_activate(ui, snapshot) != OPTICS_GFX_OK) {
                     optics_window__ui_snapshot_release(ui, snapshot);
                     goto fail;

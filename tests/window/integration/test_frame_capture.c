@@ -134,8 +134,15 @@ int main(void) {
         optics_window__capture_write(surface, nullptr);
     }
 
-    /* --- one armed frame produces one exact PPM --- */
+    /* --- one armed frame replaces an existing target with one exact PPM --- */
     {
+        /* Pre-seed the destination so atomic replacement over an existing file
+         * is exercised on every OS (Win32 rename() fails with EEXIST). */
+        FILE *seed = fopen(g_target, "wb");
+        OT_REQUIRE(seed != nullptr);
+        OT_REQUIRE(fwrite("stale", 1u, 5u, seed) == 5u);
+        OT_REQUIRE(fclose(seed) == 0);
+
         optics_window__capture_job job = {};
         OT_EXPECT(render_and_arm(canvas, surface, &job) == OPTICS_GFX_OK);
         OT_EXPECT(job.width == W);

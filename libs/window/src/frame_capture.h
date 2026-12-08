@@ -1,13 +1,13 @@
 /* frame_capture.h — developer frame capture for windowed backends.
  *
- * Wired into the Wayland backend. When `OPTICS_WINDOW_CAPTURE=<path>` is set
- * before the loop starts, presented frames are read back and written to
- * `<path>` as a binary PPM (P6, RGB8, top-left origin). The file is replaced
- * atomically (write to `<path>.tmp`, then rename), so a viewer never observes
- * a torn image. Captures are throttled to one per
- * `OPTICS_WINDOW_CAPTURE_INTERVAL_MS` (default 250, floored at 1) because each
- * one waits for the GPU copy; with the variable unset both entry points are a
- * single cached branch.
+ * Wired into all windowed backends (Wayland, Win32, Cocoa). When
+ * `OPTICS_WINDOW_CAPTURE=<path>` is set before the loop starts, presented
+ * frames are read back and written to `<path>` as a binary PPM (P6, RGB8,
+ * top-left origin). The file is replaced atomically (write to `<path>.tmp`,
+ * then replace), so a viewer never observes a torn image. Captures are
+ * throttled to one per `OPTICS_WINDOW_CAPTURE_INTERVAL_MS` (default 250,
+ * floored at 1) because each one waits for the GPU copy; with the variable
+ * unset both entry points are a single cached branch.
  *
  * This exists so agents and CI can verify rendered output on compositors that
  * refuse screen-capture protocols. It writes a trivial uncompressed raster and
