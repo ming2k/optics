@@ -28,13 +28,13 @@ C one, plus:
 
 Build the C stack at the **same version** as the crates you depend on.
 `optics-build` probes with `pkg-config --exact-version`, and the SONAMEs carry
-the full version, so a `0.0.100` install cannot serve `0.0.103` crates.
+the full version, so a `0.0.100` install cannot serve `0.0.104` crates.
 
 Either keep an uninstalled build tree:
 
 ```bash
 git clone https://github.com/ming2k/optics && cd optics
-git checkout v0.0.103
+git checkout v0.0.104
 meson setup build -Dtests=false
 meson compile -C build
 ```
@@ -60,14 +60,14 @@ the `optics-*` crate for the layer you need:
 ```toml
 [dependencies]
 # Full desktop application: window + UI + app shell (re-exports gfx, ui, window).
-optics-app = { git = "https://github.com/ming2k/optics", tag = "v0.0.103" }
+optics-app = { git = "https://github.com/ming2k/optics", tag = "v0.0.104" }
 ```
 
 For narrower layers, depend directly on the lower crate:
 
 ```toml
 # Headless rendering only: no window system, no UI toolkit.
-optics-gfx = { git = "https://github.com/ming2k/optics", tag = "v0.0.103" }
+optics-gfx = { git = "https://github.com/ming2k/optics", tag = "v0.0.104" }
 ```
 
 The [crate table](../explanation/rust-bindings.md#crate--subsystem-mapping)
@@ -105,7 +105,7 @@ Then choose the link mode. The default links the shared objects; the `static`
 feature embeds the Optics archives instead:
 
 ```toml
-optics-app = { git = "https://github.com/ming2k/optics", tag = "v0.0.103", features = ["static"] }
+optics-app = { git = "https://github.com/ming2k/optics", tag = "v0.0.104", features = ["static"] }
 ```
 
 [Choose a Static or Shared Link](choose-a-static-or-shared-link.md) explains
@@ -124,7 +124,7 @@ directory the loader already searches, the binary builds and then fails to
 start:
 
 ```text
-error while loading shared libraries: liboptics_gfx.so.0.0.103: cannot open shared object file
+error while loading shared libraries: liboptics_gfx.so.0.0.104: cannot open shared object file
 ```
 
 Use one of:
@@ -191,7 +191,7 @@ Add `optics-build` to the crate that owns the shader:
 
 ```toml
 [build-dependencies]
-optics-build = { git = "https://github.com/ming2k/optics", tag = "v0.0.103" }
+optics-build = { git = "https://github.com/ming2k/optics", tag = "v0.0.104" }
 ```
 
 Then in `build.rs`:
