@@ -25,6 +25,8 @@ pub struct ImageDrawOpts<'a> {
     pub curvature: f32,
     /// Premultiplied tint color (default: opaque white `0xFFFFFFFF`).
     pub tint: u32,
+    /// Scalar opacity multiplier in `[0.0, 1.0]` applied on top of `tint` (default: `1.0`).
+    pub opacity: f32,
     /// Fixed-function blend mode (default: [`BlendMode::SrcOver`]).
     pub blend: BlendMode,
     /// Force alpha to opaque (`1.0`), replacing destination with `Src` when drawing alpha-free RGB images.
@@ -42,6 +44,7 @@ impl Default for ImageDrawOpts<'_> {
             radii: CornerRadii::ZERO,
             curvature: 0.0,
             tint: 0xFFFFFFFF,
+            opacity: 1.0,
             blend: BlendMode::SrcOver,
             opaque_only: false,
         }
@@ -97,6 +100,7 @@ impl CanvasCommands<'_> {
         rrect_radii: CornerRadii,
         rrect_curvature: f32,
         tint: u32,
+        opacity: f32,
         blend: sys::optics_gfx_blend_mode,
         opaque_only: bool,
     ) {
@@ -129,7 +133,7 @@ impl CanvasCommands<'_> {
         let brush = sys::optics_gfx_brush {
             kind: sys::optics_gfx_brush_kind::OPTICS_GFX_BRUSH_IMAGE_PATTERN,
             blend,
-            opacity: 1.0,
+            opacity: opacity.clamp(0.0, 1.0),
             __bindgen_anon_1: sys::optics_gfx_brush__bindgen_ty_1 {
                 image: sys::optics_gfx_brush_image_data {
                     image,
@@ -257,6 +261,37 @@ impl CanvasCommands<'_> {
             brush: &brush,
         };
         unsafe { sys::optics_gfx_canvas_draw_geometry(self.raw, &opts) };
+    }
+
+    /// Draw an analytic outer-only Gaussian drop shadow for a rounded rectangle
+    /// or squircle in a single batched SDF draw call. Strictly transparent inside
+    /// the caster silhouette so it never darkens translucent or image interiors.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_rrect_shadow(
+        &self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        radii: impl Into<CornerRadii>,
+        curvature: f32,
+        offset_x: f32,
+        offset_y: f32,
+        blur: f32,
+        spread: f32,
+        color: u32,
+    ) {
+        let opts = sys::optics_gfx_rrect_shadow_opts {
+            rect: sys::optics_gfx_rect { x, y, w, h },
+            radii: radii.into().to_raw(),
+            curvature,
+            offset_x,
+            offset_y,
+            blur,
+            spread,
+            color,
+        };
+        unsafe { sys::optics_gfx_canvas_draw_rrect_shadow(self.raw, &opts) };
     }
 
     /// Stroke an analytic rounded rectangle or continuous-curvature squircle
@@ -470,10 +505,28 @@ impl CanvasCommands<'_> {
     }
 
     /// Draw an image into `dst = (x, y, w, h)` with orthogonal sampling,
-    /// sub-rectangle, rounded/squircle geometry or clip, tint, and blend options.
+    /// sub-rectangle, rounded/squircle geometry or clip, tint, opacity, and blend options.
     pub fn draw_image_with(
         &self,
         image: &Image,
+        dst: (f32, f32, f32, f32),
+        opts: &ImageDrawOpts<'_>,
+    ) {
+        // SAFETY: `image` is a valid, live `Image` owned/borrowed for this call.
+        unsafe { self.draw_raw_image_with(image.raw, dst, opts) };
+    }
+
+    /// Draw a borrowed raw `optics_gfx_image` handle (such as a frame-slot
+    /// effect output from [`ShadowFilter`] or [`BlurFilter`]) with full
+    /// orthogonal [`ImageDrawOpts`].
+    ///
+    /// # Safety
+    /// `raw` must be a valid, non-null `optics_gfx_image` owned by the same
+    /// device as this canvas and guaranteed to remain alive until this frame
+    /// completes.
+    pub unsafe fn draw_raw_image_with(
+        &self,
+        raw: *mut sys::optics_gfx_image,
         dst: (f32, f32, f32, f32),
         opts: &ImageDrawOpts<'_>,
     ) {
@@ -485,7 +538,7 @@ impl CanvasCommands<'_> {
             opts.blend.raw()
         };
         self.draw_image_rect_internal(
-            image.raw,
+            raw,
             opts.sampler.map(|s| s.raw).unwrap_or(std::ptr::null_mut()),
             sys::optics_gfx_rect {
                 x: dst.0,
@@ -510,6 +563,7 @@ impl CanvasCommands<'_> {
             opts.radii,
             opts.curvature,
             opts.tint,
+            opts.opacity,
             blend,
             opts.opaque_only,
         );

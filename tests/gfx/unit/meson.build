@@ -262,3 +262,23 @@ test_damage_history = executable('test_damage_history',
   dependencies : [gfx_dep, optics_test_dep],
 )
 test('damage_history', test_damage_history, suite : 'unit')
+
+# Deterministic fault-injection & unwind verification for dmabuf.c: compiles
+# dmabuf.c directly against mock Vulkan/internal stubs (no libvulkan or GPU
+# required) to prove Lavapipe rejection scope, dup()-FD identity, second-plane
+# failure unwind, acquire-submit failure unwind, and exact-once resource cleanup.
+if host_machine.system() == 'linux'
+  test_dmabuf_unwind = executable('test_dmabuf_unwind',
+    ['test_dmabuf_unwind.c', '../../../libs/gfx/src/core/dmabuf.c'],
+    include_directories : [
+      include_directories('../../../libs/gfx/include'),
+      include_directories('../../../libs/gfx/src/core'),
+    ],
+    dependencies : [
+      vulkan_dep.partial_dependency(compile_args : true, includes : true),
+      threads_dep,
+      optics_test_dep,
+    ],
+  )
+  test('dmabuf_unwind', test_dmabuf_unwind, suite : 'unit')
+endif

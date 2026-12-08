@@ -250,6 +250,49 @@ int main(void) {
         OT_EXPECT(darker_than_bg(&fb, 0, 0, W, (int)card.y) > 100);
     }
 
+    /* ---- 5. Transparent container: shadow is strictly outer-only ---- */
+    {
+        optics_ui_begin(f.ui, &IN0);
+        optics_ui_column_begin(f.ui,
+                               &(optics_ui_layout_opts){
+                                   .box = {.id = "root", .width = W, .height = H},
+                                   .padding = optics_ui_insets_trbl(PAD_TOP, 0.0f, 0.0f, PAD_LEFT),
+                               });
+        optics_ui_column_begin(f.ui,
+                               &(optics_ui_layout_opts){
+                                   .box = {.id = "card", .width = CARD_W, .height = CARD_H},
+                                   .bg = 0u, /* fully transparent interior */
+                                   .corner_radii = {12.0f, 12.0f, 12.0f, 12.0f},
+                                   .shadow = {.offset_x = 0.0f,
+                                              .offset_y = 6.0f,
+                                              .blur = 14.0f,
+                                              .spread = 0.0f,
+                                              .color = optics_gfx_color_rgba_premul(0, 0, 0, 160)},
+                               });
+        optics_ui_column_end(f.ui);
+        optics_ui_column_end(f.ui);
+        optics_ui_test_end(f.ui);
+
+        optics_gfx_color white = optics_gfx_color_rgba_premul(BG, BG, BG, 255);
+        OT_EXPECT(optics_gfx_canvas_begin(f.canvas, &(optics_gfx_canvas_pass_desc){
+                                                        .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
+                                                        .clear_color = &white}) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_ui_test_snapshot_render(f.ui, f.canvas) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_canvas_end(f.canvas) == OPTICS_GFX_OK);
+
+        const framebuffer fb = grab(&f);
+        const optics_gfx_rect card = card_rect(&f);
+        const int cx = (int)(card.x + card.w / 2.0f);
+        const int cy = (int)(card.y + card.h / 2.0f);
+        /* Interior of transparent card must remain 100% untouched (zero darkening). */
+        OT_EXPECT(red_at(&fb, cx, cy) == BG);
+        OT_EXPECT(red_at(&fb, (int)(card.x + 14.0f), (int)(card.y + 14.0f)) == BG);
+        OT_EXPECT(red_at(&fb, (int)(card.x + card.w - 14.0f), (int)(card.y + card.h - 14.0f)) ==
+                  BG);
+        /* Exterior below the card must receive the soft drop shadow halo. */
+        OT_EXPECT(red_at(&fb, cx, (int)(card.y + card.h + 4.0f)) < BG);
+    }
+
     fixture_close(&f);
     return OT_REPORT();
 }

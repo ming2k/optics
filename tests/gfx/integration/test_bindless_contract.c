@@ -327,6 +327,7 @@ static void test_dispatch_through_published_contract(optics_gfx_device *d) {
                                                       .module = module,
                                                   },
                                                   &pipeline) == OPTICS_GFX_OK);
+    optics_gfx_shader_module_release(module);
 
     const contract_push pc = {
         .sampled_handle = sampled,

@@ -99,12 +99,59 @@ impl Color {
         ((self.0 >> 24) & 0xFF) as u8
     }
 
+    /// Linearly interpolate between `self` and `other` in premultiplied RGBA
+    /// space with `t` clamped to `[0.0, 1.0]`.
+    #[must_use]
+    pub fn lerp(self, other: Color, t: f32) -> Color {
+        let t = if t.is_nan() { 0.0 } else { t.clamp(0.0, 1.0) };
+        let (r0, g0, b0, a0) = self.components();
+        let (r1, g1, b1, a1) = other.components();
+        let mix = |c0: u8, c1: u8| -> u32 {
+            (c0 as f32 + (c1 as f32 - c0 as f32) * t)
+                .round()
+                .clamp(0.0, 255.0) as u32
+        };
+        let a = mix(a0, a1);
+        let r = mix(r0, r1).min(a);
+        let g = mix(g0, g1).min(a);
+        let b = mix(b0, b1).min(a);
+        Color((a << 24) | (r << 16) | (g << 8) | b)
+    }
+
     pub fn raw(self) -> sys::optics_gfx_color {
         self.0
     }
 
     pub fn from_raw(raw: sys::optics_gfx_color) -> Self {
         Self(raw)
+    }
+}
+
+#[cfg(test)]
+mod color_tests {
+    use super::Color;
+
+    #[test]
+    fn color_lerp_endpoints_midpoint_and_premultiplied_invariants() {
+        let black = Color::rgb(0, 0, 0);
+        let white = Color::rgb(255, 255, 255);
+        assert_eq!(black.lerp(white, 0.0), black);
+        assert_eq!(black.lerp(white, 1.0), white);
+        assert_eq!(black.lerp(white, -1.0), black);
+        assert_eq!(black.lerp(white, 2.0), white);
+        assert_eq!(black.lerp(white, f32::NAN), black);
+
+        let mid = black.lerp(white, 0.5);
+        assert_eq!(mid.a(), 255);
+        assert!((mid.r() as i32 - 128).abs() <= 1);
+        assert!((mid.g() as i32 - 128).abs() <= 1);
+        assert!((mid.b() as i32 - 128).abs() <= 1);
+
+        // Premultiplied invariant: r, g, b <= a even when lerping with transparent.
+        let half_clear = Color::TRANSPARENT.lerp(white, 0.5);
+        assert!(half_clear.r() <= half_clear.a());
+        assert!(half_clear.g() <= half_clear.a());
+        assert!(half_clear.b() <= half_clear.a());
     }
 }
 

@@ -159,15 +159,24 @@ encoding with immutable publication (ADR-0089 through ADR-0094):
    dispatched via `optics_gfx_canvas_draw_geometry`. Geometries support Rect, unified
    per-corner RRect / G2 continuous-curvature squircle (`optics_gfx_path_add_rrect`),
    Circle, Line, and Path.
-4. **Opacity Groups (`save_layer`)** (ADR-0091): `optics_gfx_canvas_save_layer` and
+4. **Rounded-rectangle shadows**: `optics_gfx_canvas_draw_rrect_shadow` draws
+   an analytic Gaussian shadow on CPU and Vulkan canvases.
+   `optics_gfx_encoder_draw_rrect_shadow` records the same operation for replay.
+   Both take `optics_gfx_rrect_shadow_opts` with per-corner radii, curvature,
+   offset, blur, spread, and a premultiplied colour. The caster masks the
+   shadow interior, with antialiasing along its boundary. Non-positive blur
+   or zero alpha disables the shadow. Serializing a list with a shadow
+   command writes DisplayList format v3. Other lists still write v2, and
+   the reader accepts both versions.
+5. **Opacity Groups (`save_layer`)** (ADR-0091): `optics_gfx_canvas_save_layer` and
    `optics_gfx_encoder_save_layer` allocate isolated compositing layers. Subtree draws
    render in isolation and are composed back into parent targets with layer
    opacity and premultiplied SRC_OVER upon `restore`, eliminating double-blending
    artifacts on overlapping child elements.
-5. **Deferred uploads** (automatic): `optics_gfx_uploads_begin`/`flush`
+6. **Deferred uploads** (automatic): `optics_gfx_uploads_begin`/`flush`
    accumulate buffer/image copies into one queue submission that is
    ordered before every later batch on the same queue (ADR-0022).
-6. **Rust Session Lifetimes** (ADR-0093): `Canvas::begin_session` returns an
+7. **Rust Session Lifetimes** (ADR-0093): `Canvas::begin_session` returns an
    exclusive `CanvasSession<'canvas, 'target, T>` that holds a mutable borrow
    of the target and canvas, statically preventing concurrent mutation,
    presentation, or reference escape during recording. Safe targets implement
@@ -243,14 +252,19 @@ The Rust binding mirrors it as `Frame::target_info()`.
 
 ## ui composition contracts
 
+- **Motion**: `optics_ui_spring_critically_damped(stiffness)` constructs a
+  spring configuration with damping ratio `1`, and `optics_ui_ease_out_quint(t)`
+  evaluates quintic ease-out with `t` clamped to `[0, 1]`.
 - **Per-edge padding** (ADR-0180): `optics_ui_layout_opts.padding` and
   `optics_ui_grid_opts.padding` are `optics_ui_insets` (`top`, `right`,
   `bottom`, `left`), built with `optics_ui_insets_all`, `optics_ui_insets_xy`
   or `optics_ui_insets_trbl`. Negative and non-finite edges are treated as 0.
 - **Selective borders and shadows** (ADR-0180): `border_edges` is an
-  `optics_ui_edge` bitmask (0 = all edges). `shadow` paints under the
-  background and is disabled when `blur <= 0` or the colour's alpha is 0. Its
-  damage extent covers offset + blur + spread on every side.
+  `optics_ui_edge` bitmask (0 = all edges). `shadow` paints an analytic
+  Gaussian shadow outside the box silhouette and is disabled when `blur <= 0`
+  or the colour's alpha is 0. Damage bounds are shifted by the shadow offset
+  and expanded by three standard deviations, positive spread, and the
+  antialiasing margin.
 - **Ellipsis** (ADR-0180): `OPTICS_UI_TEXT_OVERFLOW_ELLIPSIS` on labels and
   selectables (and on `optics_ui_skin_text_opts.overflow` for custom skins) is
   fitted **after layout**, against the solved node width minus the run's

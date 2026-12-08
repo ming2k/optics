@@ -77,6 +77,13 @@ typedef struct optics_ui_spring_params {
     float damping;
 } optics_ui_spring_params;
 
+/* Critically damped spring preset (zeta = 1.0, fastest settle with zero overshoot). */
+OPTICS_UI_NODISCARD OPTICS_UI_INLINE optics_ui_spring_params
+optics_ui_spring_critically_damped(float stiffness) {
+    optics_ui_spring_params p = {.stiffness = stiffness, .damping = 1.0f};
+    return p;
+}
+
 /* Crisp, fast UI response spring preset (stiffness 480, damping 0.90). */
 OPTICS_UI_NODISCARD OPTICS_UI_INLINE optics_ui_spring_params optics_ui_spring_snappy(void) {
     optics_ui_spring_params p = {.stiffness = 480.0f, .damping = 0.90f};
@@ -260,6 +267,13 @@ optics_ui_motion_decay(float value, float rate, float dt_seconds, bool reduced_m
 OPTICS_UI_NODISCARD OPTICS_UI_INLINE float optics_ui_ease_out_cubic(float t) {
     float inv = 1.0f - optics_ui__motion_clamp01(t);
     return 1.0f - inv * inv * inv;
+}
+
+/* Quintic ease-out over normalized t in [0, 1]. */
+OPTICS_UI_NODISCARD OPTICS_UI_INLINE float optics_ui_ease_out_quint(float t) {
+    float inv = 1.0f - optics_ui__motion_clamp01(t);
+    float inv2 = inv * inv;
+    return 1.0f - inv2 * inv2 * inv;
 }
 
 /* Cubic ease-in over normalized t in [0, 1]. */

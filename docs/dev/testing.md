@@ -215,6 +215,25 @@ OPTICS_GFX_ALLOW_SOFTWARE_DEVICE=1 OPTICS_TEST_REQUIRE_GPU=1 \
 The ICD file name varies by distribution (`lvp_icd.json`, `lvp_icd.x86_64.json`).
 `OPTICS_TEST_REQUIRE_GPU=1` makes a missing device fail the run instead of
 skipping every GPU test: without it, a wrong ICD path reports green.
+The Linux and Windows Lavapipe CI jobs also set
+`OPTICS_TEST_REQUIRE_LAVAPIPE=1` so `device_hardware` verifies the selected
+driver's Vulkan ID. The Linux jobs require a readable native ICD manifest.
+
+The Linux `dmabuf_unwind` unit test compiles `libs/gfx/src/core/dmabuf.c`
+against mock Vulkan/internal stubs to exercise Lavapipe disjoint rejection
+before Vulkan allocation, `dup()`-FD single-allocation identity, second-plane
+allocation/property failures, pre-submit view/bindless/colour failures, and
+acquire-submit failures (`DEVICE_LOST`, `TIMEOUT`, `BACKEND_FAILURE`), asserting
+exact-once teardown, zero leaked descriptors, and caller FD preservation.
+
+The Linux `dmabuf_ycbcr` integration test enforces `OPTICS_TEST_REQUIRE_LAVAPIPE=1`
+(verifying `VK_DRIVER_ID_MESA_LLVMPIPE` and exercising the Lavapipe disjoint
+rejection guard even when `/dev/udmabuf` is absent). When `/dev/udmabuf` is
+present it also verifies same-FD and `dup()`-FD NV12 pixel decode, a real
+producer `SYNC_FD` acquire fence, and padded disjoint buffers so an early size
+failure cannot mask a plane-binding regression on Lavapipe. The
+[production DMA-BUF gate](release.md#linux-dma-buf-zero-copy-gate) uses a real
+producer and requires successful import on the specified DRM device.
 
 On Windows (MSYS2 UCRT64), install `mingw-w64-ucrt-x86_64-mesa` for the same
 lavapipe ICD; the loader needs the Windows form of the path. An elevated shell
@@ -263,13 +282,13 @@ Standalone leak inspection (`-Db_sanitize=leak`) and thread safety
 Whenever any sanitizer is configured, Meson automatically activates the default
 `sanitizer` test setup across all test suites:
 
-- **Suppression Binding (`LSAN_OPTIONS`)**: Automatically resolves and prepends
+- **Suppression Binding (`LSAN_OPTIONS`)**: Loads
   `tools/config/lsan.supp`, suppressing upstream process-lifetime pattern caches
   (`fontconfig`). Vulkan ICD caches are pinned with `RTLD_NODELETE` in
   `tests/support/gfx_test.c`.
-- **Diagnostic Hardening**: Prepends `ASAN_OPTIONS=abort_on_error=1:halt_on_error=0`
-  and `UBSAN_OPTIONS=print_stacktrace=1` to ensure failures produce immediate
-  backtraces.
+- **Failure Reporting**: ASan aborts on the first memory error and enables
+  leak detection on Linux. Leak findings fail the suite. UBSan prints a
+  stack trace and stops on the first finding.
 - **Timeout Scaling**: Applies `timeout_multiplier: 4` to prevent false positive
   test timeouts caused by shadow memory and instrumentation overhead.
 

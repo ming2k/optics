@@ -13,6 +13,30 @@ pre-1.0 release may break source or binary compatibility, so the SONAME
 carries the full version and a mismatched binary fails to load instead of
 silently reading a different descriptor layout.
 
+## [Unreleased]
+
+### Added
+
+- `gfx` can draw and record analytic Gaussian shadows for rounded rectangles
+  and squircles on CPU and Vulkan canvases. `ui` uses these shadows for widget
+  boxes, with coverage masked by the caster silhouette.
+- C and Rust UI expose quintic ease-out and a critically damped spring preset.
+  Rust UI also exposes `Color::lerp` for premultiplied colour interpolation.
+- Rust `gfx` effect images accept `ImageDrawOpts` through `draw_with`, including
+  opacity, clipping, tint, and rounded geometry.
+
+### Fixed
+
+- Destroying a CPU canvas frees pooled compositing layers, including layers
+  already restored. Destroying a Vulkan device frees its one-shot command
+  pools and tracking storage.
+- Copy-on-write image updates reclaim the old image backing when its final
+  snapshot is released concurrently.
+- DMA-BUF imports rejected by Vulkan with an incompatible external allocation
+  return `OPTICS_GFX_ERROR_UNSUPPORTED` and leave the caller's descriptors open.
+- Lavapipe disjoint DMA-BUF imports return `OPTICS_GFX_ERROR_UNSUPPORTED`
+  before Vulkan binds the planes, avoiding a crash when a plane is left unbound.
+
 ## [0.0.103] - 2026-12-08
 
 ### Changed

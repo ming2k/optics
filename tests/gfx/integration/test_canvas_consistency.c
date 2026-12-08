@@ -210,6 +210,16 @@ static void draw_scene(optics_gfx_canvas *canvas, optics_gfx_arena *arena, optic
     /* Glyph pipeline: three uniform-coverage cells, so the probe tolerance can
      * be tight over the whole quad (see the atlas comment above). */
     draw_glyph_parity(canvas, atlas, sampler);
+
+    optics_gfx_canvas_draw_rrect_shadow(
+        canvas, &(optics_gfx_rrect_shadow_opts){.rect = {79.75f, 78.0f, 18.5f, 20.0f},
+                                                .radii = {2.0f, 4.0f, 3.0f, 5.0f},
+                                                .curvature = 0.6f,
+                                                .offset_x = 5.0f,
+                                                .offset_y = 4.0f,
+                                                .blur = 12.0f,
+                                                .spread = 3.0f,
+                                                .color = 0xffffffff});
 }
 
 /* Tight per-channel probes at flat interiors / exact gradient stops. */

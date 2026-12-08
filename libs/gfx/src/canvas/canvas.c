@@ -1295,6 +1295,98 @@ static void draw_sdf_shape(optics_gfx_canvas *c, optics_gfx_rect r, optics_gfx_c
     canvas_emit(c, CANVAS_PIPE_SDF, &pc, v, 6);
 }
 
+void optics_gfx_canvas_draw_rrect_shadow(optics_gfx_canvas *c,
+                                         const optics_gfx_rrect_shadow_opts *opts) {
+    if (!c || !c->recording || !opts)
+        return;
+    optics_gfx_rect r = opts->rect;
+    if (!(r.w > 0.0f) || !(r.h > 0.0f) || !(opts->blur > 0.0f) || (opts->color >> 24) == 0)
+        return;
+    if (!isfinite(r.x) || !isfinite(r.y) || !isfinite(r.w) || !isfinite(r.h) ||
+        !isfinite(opts->radii.tl) || !isfinite(opts->radii.tr) || !isfinite(opts->radii.br) ||
+        !isfinite(opts->radii.bl) || !isfinite(opts->curvature) || !isfinite(opts->offset_x) ||
+        !isfinite(opts->offset_y) || !isfinite(opts->blur) || !isfinite(opts->spread))
+        return;
+
+    optics_gfx_mat3x2 tx = c->states[c->state_top].transform;
+    float det = tx.m[0] * tx.m[3] - tx.m[2] * tx.m[1];
+    if (fabsf(det) < 1e-20f)
+        return;
+
+    float hx = r.w * 0.5f;
+    float hy = r.h * 0.5f;
+    optics_gfx_corner_radii cr = optics_gfx_corner_radii_normalize(opts->radii, r.w, r.h);
+    float curv = opts->curvature;
+    if (!(curv > 0.0f))
+        curv = 0.0f;
+    if (curv > 1.0f)
+        curv = 1.0f;
+
+    optics_gfx_point center = {r.x + hx, r.y + hy};
+    optics_gfx_point cs = optics_gfx_mat3x2_transform_point(tx, center);
+
+    /* Quad covers the shifted, spread, and 3-sigma blurred shadow bounds. */
+    float grow = (opts->spread > 0.0f ? opts->spread : 0.0f) + 1.5f * opts->blur;
+    float sx = hx + grow;
+    float sy = hy + grow;
+    float ox = opts->offset_x;
+    float oy = opts->offset_y;
+    float s = sqrtf(tx.m[0] * tx.m[0] + tx.m[1] * tx.m[1]);
+    float fringe = 1.5f;
+    float minx = 1e30f, miny = 1e30f, maxx = -1e30f, maxy = -1e30f;
+    for (int i = 0; i < 4; ++i) {
+        optics_gfx_point corner = {center.x + ox + ((i == 1 || i == 2) ? sx : -sx),
+                                   center.y + oy + ((i >= 2) ? sy : -sy)};
+        optics_gfx_point sp = optics_gfx_mat3x2_transform_point(tx, corner);
+        if (sp.x < minx)
+            minx = sp.x;
+        if (sp.x > maxx)
+            maxx = sp.x;
+        if (sp.y < miny)
+            miny = sp.y;
+        if (sp.y > maxy)
+            maxy = sp.y;
+    }
+
+    optics_gfx_canvas_vertex v[6];
+    const optics_gfx_point quad[6] = {
+        {minx - fringe, miny - fringe}, {maxx + fringe, miny - fringe},
+        {maxx + fringe, maxy + fringe}, {minx - fringe, miny - fringe},
+        {maxx + fringe, maxy + fringe}, {minx - fringe, maxy + fringe},
+    };
+    for (int i = 0; i < 6; ++i) {
+        v[i].pos[0] = quad[i].x;
+        v[i].pos[1] = quad[i].y;
+        v[i].color = opts->color;
+        v[i]._pad = 0;
+    }
+
+    optics_gfx_canvas_push pc;
+    build_push(c, nullptr, &pc);
+    pc.sdf.inv[0] = tx.m[3] / det;
+    pc.sdf.inv[1] = -tx.m[2] / det;
+    pc.sdf.inv[2] = -tx.m[1] / det;
+    pc.sdf.inv[3] = tx.m[0] / det;
+    pc.sdf.shadow[0] = opts->blur;
+    pc.sdf.shadow[1] = opts->spread;
+    pc.sdf.shadow[2] = ox;
+    pc.sdf.shadow[3] = oy;
+    pc.sdf.radii[0] = cr.tl;
+    pc.sdf.radii[1] = cr.tr;
+    pc.sdf.radii[2] = cr.br;
+    pc.sdf.radii[3] = cr.bl;
+    pc.sdf.box[0] = cs.x;
+    pc.sdf.box[1] = cs.y;
+    pc.sdf.box[2] = hx;
+    pc.sdf.box[3] = hy;
+    pc.sdf.stroke_hw = 0.0f;
+    pc.sdf.curvature = curv;
+    pc.sdf.aa = s > 0.0f ? 1.0f / s : 1.0f;
+
+    c->pending_blend = OPTICS_GFX_BLEND_SRC_OVER;
+    canvas_emit(c, CANVAS_PIPE_SDF, &pc, v, 6);
+}
+
 /* Whole-image sub-rect: sample the entire texture across dst. */
 static const optics_gfx_rect OPTICS_GFX_SRC_WHOLE = {0.0f, 0.0f, 1.0f, 1.0f};
 

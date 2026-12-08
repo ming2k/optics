@@ -59,6 +59,16 @@ impl SpringParams {
         Self { stiffness, damping }
     }
 
+    /// Critically damped spring (`ζ = 1.0`) — fastest settle with zero overshoot.
+    #[must_use]
+    #[inline]
+    pub const fn critically_damped(stiffness: f32) -> Self {
+        Self {
+            stiffness,
+            damping: 1.0,
+        }
+    }
+
     #[must_use]
     #[inline]
     pub const fn snappy() -> Self {
@@ -344,6 +354,16 @@ pub fn ease_out_cubic(t: f32) -> f32 {
     1.0 - inv * inv * inv
 }
 
+/// Quintic ease-out over normalized `t` in `[0, 1]`: crisp launch with a long,
+/// silky deceleration tail for screen-spanning flights.
+#[must_use]
+#[inline]
+pub fn ease_out_quint(t: f32) -> f32 {
+    let inv = 1.0 - clamp01(t);
+    let inv2 = inv * inv;
+    1.0 - inv2 * inv2 * inv
+}
+
 /// Cubic ease-in over normalized `t` in `[0, 1]`.
 #[must_use]
 #[inline]
@@ -494,10 +514,21 @@ mod tests {
     #[test]
     fn easing_nan_and_hysteresis_nan_dwell_are_safe() {
         assert_eq!(ease_out_cubic(f32::NAN), 0.0);
+        assert_eq!(ease_out_quint(f32::NAN), 0.0);
         assert_eq!(ease_in_cubic(f32::NAN), 0.0);
         assert_eq!(ease_in_out_cubic(f32::NAN), 0.0);
         assert_eq!(ease_out_back(f32::NAN), 0.0);
         assert_eq!(smoothstep(f32::NAN), 0.0);
+
+        assert_eq!(ease_out_quint(0.0), 0.0);
+        assert_eq!(ease_out_quint(1.0), 1.0);
+        assert!(ease_out_quint(0.25) > ease_out_cubic(0.25));
+        assert_eq!(ease_out_quint(-0.5), 0.0);
+        assert_eq!(ease_out_quint(1.5), 1.0);
+
+        let cd = SpringParams::critically_damped(320.0);
+        assert_eq!(cd.stiffness, 320.0);
+        assert_eq!(cd.damping, 1.0);
 
         assert_eq!(smoothstep(0.0), 0.0);
         assert_eq!(smoothstep(1.0), 1.0);

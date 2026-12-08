@@ -85,9 +85,25 @@ typedef struct optics_gfx_dmabuf_image_desc {
 
 #define OPTICS_GFX_DMABUF_IMAGE_DESC_INIT {.type = OPTICS_GFX_TYPE_DMABUF_IMAGE_DESC}
 
-/* Import a dma-buf as a sampled optics_gfx_image. On OPTICS_GFX_OK, gfx owns and closes
- * the plane file descriptors and acquire_sync_fd when provided; on error the
- * caller keeps them. */
+/* Import a dma-buf as a sampled optics_gfx_image.
+ *
+ * Ownership contract:
+ *   - On OPTICS_GFX_OK, gfx takes ownership and closes every plane fd (closing
+ *     identical fd numbers once) and acquire_sync_fd when provided.
+ *   - On any error, *out is set to nullptr and the caller retains ownership of
+ *     all plane fds and acquire_sync_fd.
+ *
+ * Error classification:
+ *   - OPTICS_GFX_ERROR_INVALID_ARGUMENT: invalid descriptor, extent, stride,
+ *     fd (including EBADF or plane/sync fd collision), or colour tag.
+ *   - OPTICS_GFX_ERROR_UNSUPPORTED: missing dma-buf/sync extensions,
+ *     unsupported format/modifier/disjoint combination (including driver
+ *     safety guards such as Lavapipe disjoint plane binding), or incompatible
+ *     external memory handle.
+ *   - OPTICS_GFX_ERROR_OUT_OF_MEMORY: host allocation failed.
+ *   - OPTICS_GFX_ERROR_TIMEOUT / OPTICS_GFX_ERROR_DEVICE_LOST /
+ *     OPTICS_GFX_ERROR_BACKEND_FAILURE: Vulkan import, view setup, or acquire
+ *     submission failed. */
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_image_import_dmabuf(
     optics_gfx_device *d, const optics_gfx_dmabuf_image_desc *desc, optics_gfx_image **out);
 

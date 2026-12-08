@@ -374,6 +374,24 @@ OPTICS_GFX_API void
 optics_gfx_canvas_draw_geometry(optics_gfx_canvas *c,
                                 const optics_gfx_canvas_draw_geometry_opts *opts);
 
+/* Analytic outer-only Gaussian drop shadow for a rounded rectangle or squircle.
+ * Strictly transparent inside the caster silhouette (`rect`, `radii`, `curvature`),
+ * with smooth Gaussian falloff outside the shifted/spread shadow silhouette in a
+ * single batched SDF draw call (GPU/CPU parity). */
+typedef struct optics_gfx_rrect_shadow_opts {
+    optics_gfx_rect rect;
+    optics_gfx_corner_radii radii;
+    float curvature;
+    float offset_x;
+    float offset_y;
+    float blur;
+    float spread;
+    optics_gfx_color color;
+} optics_gfx_rrect_shadow_opts;
+
+OPTICS_GFX_API void optics_gfx_canvas_draw_rrect_shadow(optics_gfx_canvas *c,
+                                                        const optics_gfx_rrect_shadow_opts *opts);
+
 /* ================================================================== */
 /*  Immutable DisplayList & Encoder (ADR-0088 Clean-Break)            */
 /* ================================================================== */
@@ -411,6 +429,8 @@ typedef struct optics_gfx_encoder_draw_geometry_opts {
 OPTICS_GFX_API void
 optics_gfx_encoder_draw_geometry(optics_gfx_encoder *enc,
                                  const optics_gfx_encoder_draw_geometry_opts *opts);
+OPTICS_GFX_API void optics_gfx_encoder_draw_rrect_shadow(optics_gfx_encoder *enc,
+                                                         const optics_gfx_rrect_shadow_opts *opts);
 OPTICS_GFX_API void optics_gfx_encoder_draw_glyph_run(optics_gfx_encoder *enc,
                                                       const optics_gfx_glyph_run_desc *desc);
 OPTICS_GFX_API void optics_gfx_encoder_save(optics_gfx_encoder *enc);

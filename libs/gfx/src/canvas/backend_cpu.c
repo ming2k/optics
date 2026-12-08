@@ -135,9 +135,27 @@ static vec4f frag_sdf(const optics_gfx_canvas_push *pc, vec4f vcol, float px, fl
 
     /* The *same* primitives the canvas_sdf.frag pipeline evaluates, so host and
      * device coverage agree by construction rather than by tolerance. */
-    float d = optics_gfx_sdf_rrect(p, hx, hy, radii, pc->sdf.curvature);
-    d = optics_gfx_sdf_ring(d, pc->sdf.stroke_hw);
-    float cov = optics_gfx_sdf_coverage(d, pc->sdf.aa);
+    float d_caster = optics_gfx_sdf_rrect(p, hx, hy, radii, pc->sdf.curvature);
+    float aa = pc->sdf.aa > 1e-4f ? pc->sdf.aa : 1e-4f;
+    float cov;
+    if (pc->sdf.shadow[0] > 0.0f) {
+        float outer_mask = 0.5f + d_caster / aa;
+        if (outer_mask < 0.0f)
+            outer_mask = 0.0f;
+        else if (outer_mask > 1.0f)
+            outer_mask = 1.0f;
+        optics_gfx_point p_sh = {p.x - pc->sdf.shadow[2], p.y - pc->sdf.shadow[3]};
+        float d_sh =
+            optics_gfx_sdf_rrect(p_sh, hx, hy, radii, pc->sdf.curvature) - pc->sdf.shadow[1];
+        float sigma = pc->sdf.shadow[0] * 0.5f;
+        if (sigma < 1e-4f)
+            sigma = 1e-4f;
+        float u = (d_sh > 0.0f ? d_sh : 0.0f) / sigma;
+        cov = expf(-0.5f * u * u) * outer_mask;
+    } else {
+        float d = optics_gfx_sdf_ring(d_caster, pc->sdf.stroke_hw);
+        cov = optics_gfx_sdf_coverage(d, aa);
+    }
     return (vec4f){vcol.r * cov, vcol.g * cov, vcol.b * cov, vcol.a * cov};
 }
 
@@ -490,7 +508,7 @@ static void cpu_canvas_destroy(const optics_gfx_canvas_backend *self, optics_gfx
         cpu_canvas_destroy(self, c);
         c->backend_data = v;
     }
-    for (uint32_t i = 0; i < v->layer_top; ++i) {
+    for (uint32_t i = 0; i < OPTICS_GFX_CPU_MAX_LAYERS; ++i) {
         free(v->layers[i].fb);
     }
     free(v->base_fb);

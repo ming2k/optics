@@ -16,8 +16,11 @@
 #include <string.h>
 
 int main(void) {
+    const char *lvp = getenv("OPTICS_TEST_REQUIRE_LAVAPIPE");
+    const bool require_lavapipe = lvp && strcmp(lvp, "1") == 0;
     optics_gfx_device *d = optics_gfx_test_make_headless_device();
     if (!d) {
+        OT_REQUIRE(!require_lavapipe);
         fprintf(stderr, "test_device_hardware: no Vulkan device available; skipping\n");
         OT_SKIP("no Vulkan device");
     }
@@ -61,7 +64,10 @@ int main(void) {
     const char *allow_sw = getenv("OPTICS_GFX_ALLOW_SOFTWARE_DEVICE");
     bool software_permitted = (allow_sw && strcmp(allow_sw, "1") == 0);
 
-    if (software_permitted) {
+    if (require_lavapipe) {
+        OT_EXPECT(props->deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU);
+        OT_EXPECT(driver_props.driverID == VK_DRIVER_ID_MESA_LLVMPIPE);
+    } else if (software_permitted) {
         fprintf(stderr, "  [NOTE] Software Vulkan device explicitly permitted by environment\n");
     } else {
         /* Hardware GPU assertion: neither CPU device type nor llvmpipe driver */

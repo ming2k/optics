@@ -139,35 +139,19 @@ pub struct BlurredImage<'filter> {
 impl BlurredImage<'_> {
     /// Draw the blurred output through the Canvas image pipeline.
     pub fn draw(&self, canvas: &CanvasCommands<'_>, x: f32, y: f32, width: f32, height: f32) {
-        canvas.draw_image_rect_internal(
-            self.raw,
-            std::ptr::null_mut(),
-            sys::optics_gfx_rect {
-                x,
-                y,
-                w: width,
-                h: height,
-            },
-            sys::optics_gfx_rect {
-                x: 0.0,
-                y: 0.0,
-                w: 0.0,
-                h: 0.0,
-            },
-            sys::optics_gfx_rect {
-                x: 0.0,
-                y: 0.0,
-                w: 0.0,
-                h: 0.0,
-            },
-            CornerRadii::ZERO,
-            0.0,
-            CornerRadii::ZERO,
-            0.0,
-            0xFFFFFFFF,
-            sys::optics_gfx_blend_mode::OPTICS_GFX_BLEND_SRC_OVER,
-            false,
-        );
+        self.draw_with(canvas, (x, y, width, height), &ImageDrawOpts::default());
+    }
+
+    /// Draw the blurred output with orthogonal [`ImageDrawOpts`] (opacity, clip,
+    /// rounded geometry, tint, etc.).
+    pub fn draw_with(
+        &self,
+        canvas: &CanvasCommands<'_>,
+        dst: (f32, f32, f32, f32),
+        opts: &ImageDrawOpts<'_>,
+    ) {
+        // SAFETY: `self.raw` is a valid borrowed filter slot image.
+        unsafe { canvas.draw_raw_image_with(self.raw, dst, opts) };
     }
 
     /// Raw `optics_gfx_image` pointer of the borrowed blur output. Borrowed: it
@@ -279,35 +263,18 @@ impl EffectImage {
     /// Same borrowed-lifetime rules as [`Self::as_raw`]: the pool owns the
     /// image until the next `effect_reset` on the device.
     pub fn draw(&self, canvas: &CanvasCommands<'_>, x: f32, y: f32, width: f32, height: f32) {
-        canvas.draw_image_rect_internal(
-            self.raw,
-            std::ptr::null_mut(),
-            sys::optics_gfx_rect {
-                x,
-                y,
-                w: width,
-                h: height,
-            },
-            sys::optics_gfx_rect {
-                x: 0.0,
-                y: 0.0,
-                w: 0.0,
-                h: 0.0,
-            },
-            sys::optics_gfx_rect {
-                x: 0.0,
-                y: 0.0,
-                w: 0.0,
-                h: 0.0,
-            },
-            CornerRadii::ZERO,
-            0.0,
-            CornerRadii::ZERO,
-            0.0,
-            0xFFFFFFFF,
-            sys::optics_gfx_blend_mode::OPTICS_GFX_BLEND_SRC_OVER,
-            false,
-        );
+        self.draw_with(canvas, (x, y, width, height), &ImageDrawOpts::default());
+    }
+
+    /// Draw the leased effect output with orthogonal [`ImageDrawOpts`].
+    pub fn draw_with(
+        &self,
+        canvas: &CanvasCommands<'_>,
+        dst: (f32, f32, f32, f32),
+        opts: &ImageDrawOpts<'_>,
+    ) {
+        // SAFETY: `self.raw` is a valid leased effect pool image.
+        unsafe { canvas.draw_raw_image_with(self.raw, dst, opts) };
     }
 
     /// Promote the leased output into a caller-owned, refcounted image
@@ -388,35 +355,19 @@ impl ShadowedImage<'_> {
     /// (rgb = tint * a), so straight `draw_image` blending composites
     /// correctly.
     pub fn draw(&self, canvas: &CanvasCommands<'_>, x: f32, y: f32, width: f32, height: f32) {
-        canvas.draw_image_rect_internal(
-            self.raw,
-            std::ptr::null_mut(),
-            sys::optics_gfx_rect {
-                x,
-                y,
-                w: width,
-                h: height,
-            },
-            sys::optics_gfx_rect {
-                x: 0.0,
-                y: 0.0,
-                w: 0.0,
-                h: 0.0,
-            },
-            sys::optics_gfx_rect {
-                x: 0.0,
-                y: 0.0,
-                w: 0.0,
-                h: 0.0,
-            },
-            CornerRadii::ZERO,
-            0.0,
-            CornerRadii::ZERO,
-            0.0,
-            0xFFFFFFFF,
-            sys::optics_gfx_blend_mode::OPTICS_GFX_BLEND_SRC_OVER,
-            false,
-        );
+        self.draw_with(canvas, (x, y, width, height), &ImageDrawOpts::default());
+    }
+
+    /// Draw the shadow output with orthogonal [`ImageDrawOpts`] (e.g. `opacity`
+    /// and `clip` during window transitions or Show Desktop).
+    pub fn draw_with(
+        &self,
+        canvas: &CanvasCommands<'_>,
+        dst: (f32, f32, f32, f32),
+        opts: &ImageDrawOpts<'_>,
+    ) {
+        // SAFETY: `self.raw` is a valid borrowed shadow filter slot image.
+        unsafe { canvas.draw_raw_image_with(self.raw, dst, opts) };
     }
 
     /// Raw `optics_gfx_image` pointer of the borrowed shadow output, for sibling
