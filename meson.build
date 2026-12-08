@@ -49,12 +49,13 @@ if host_machine.system() == 'linux'
   add_project_arguments('-D_GNU_SOURCE', language : 'c')
 endif
 
-# The oldest macOS Optics supports (ADR-0202). It is the deployment target, not
+# The oldest macOS Optics supports (ADR-0202): 10.15 on x86_64, 11.0 on Apple
+# Silicon (arm64 launched with macOS 11). It is the deployment target, not
 # only documentation: clang's availability checking then rejects an API newer
 # than this used without an @available guard. Objective-C (the Cocoa backend in
 # libs/window) is enabled here because Meson accepts project arguments only
 # before the first target is declared.
-optics_macos_min = '10.15'
+optics_macos_min = host_machine.cpu_family() == 'aarch64' ? '11.0' : '10.15'
 if host_machine.system() == 'darwin'
   add_languages('objc', native : false, required : true)
   foreach lang : ['c', 'objc']

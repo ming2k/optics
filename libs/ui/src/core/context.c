@@ -133,6 +133,48 @@ static void optics_ui__theme_normalize(optics_ui_theme *t);
  * heuristic. The heuristic this replaces rewrote every zero colour, which made
  * `transparent` inexpressible: a caller asking for an unfilled well silently
  * got a filled one, in a colour of the library's choosing. */
+static bool optics_ui__shadow_equal(optics_ui_shadow a, optics_ui_shadow b) {
+    return a.offset_x == b.offset_x && a.offset_y == b.offset_y && a.blur == b.blur &&
+           a.spread == b.spread && a.color == b.color;
+}
+
+/* Field-wise theme equality. optics_ui_theme carries alignment padding (8-byte
+ * aligned for `font`, fields end on a 4-byte boundary); struct assignment and
+ * by-value calls do not preserve padding bytes (C23 6.2.6.1p6), so memcmp
+ * produces spurious mismatches. */
+static bool optics_ui__theme_equal(const optics_ui_theme *a, const optics_ui_theme *b) {
+    static_assert(sizeof(optics_ui_theme) -
+                          (offsetof(optics_ui_theme, shadow_overlay) + sizeof(optics_ui_shadow)) <
+                      alignof(optics_ui_theme),
+                  "optics_ui__theme_equal must be updated when optics_ui_theme grows");
+    return a->size == b->size && a->color_bg == b->color_bg && a->color_fg == b->color_fg &&
+           a->color_accent == b->color_accent && a->color_border == b->color_border &&
+           a->color_hover == b->color_hover && a->color_active == b->color_active &&
+           a->color_disabled == b->color_disabled && a->color_error == b->color_error &&
+           a->color_surface == b->color_surface &&
+           a->color_surface_sunken == b->color_surface_sunken &&
+           a->color_surface_elevated == b->color_surface_elevated && a->padding == b->padding &&
+           a->gap == b->gap && a->corner_radius == b->corner_radius &&
+           a->border_width == b->border_width && a->font == b->font &&
+           a->font_size == b->font_size && a->icon_size == b->icon_size &&
+           a->font_size_title == b->font_size_title && a->font_size_h1 == b->font_size_h1 &&
+           a->font_size_h2 == b->font_size_h2 && a->font_size_h3 == b->font_size_h3 &&
+           a->font_weight == b->font_weight && a->font_weight_bold == b->font_weight_bold &&
+           a->scrollbar_width == b->scrollbar_width && a->scrollbar_radius == b->scrollbar_radius &&
+           a->scrollbar_min_thumb_h == b->scrollbar_min_thumb_h &&
+           a->color_scrollbar_track == b->color_scrollbar_track &&
+           a->color_scrollbar_thumb == b->color_scrollbar_thumb &&
+           a->color_scrollbar_thumb_hover == b->color_scrollbar_thumb_hover &&
+           a->color_scrollbar_thumb_active == b->color_scrollbar_thumb_active &&
+           a->slider_track_thickness == b->slider_track_thickness &&
+           a->slider_knob_size == b->slider_knob_size &&
+           a->color_slider_track == b->color_slider_track &&
+           a->color_slider_fill == b->color_slider_fill &&
+           a->color_slider_knob == b->color_slider_knob && a->color_success == b->color_success &&
+           a->color_warning == b->color_warning &&
+           optics_ui__shadow_equal(a->shadow_overlay, b->shadow_overlay);
+}
+
 static optics_ui_theme optics_ui__theme_copy_in(const optics_ui_theme *src) {
     optics_ui_theme t = optics_ui_theme_default();
     if (!src)
@@ -327,7 +369,7 @@ void optics_ui_set_theme(optics_ui *ui, optics_ui_theme theme) {
     optics_ui_theme next =
         theme.size ? optics_ui__theme_copy_in(&theme) : optics_ui_theme_default();
     optics_ui__theme_normalize(&next);
-    if (ui->building && memcmp(&ui->theme, &next, sizeof next) != 0)
+    if (ui->building && !optics_ui__theme_equal(&ui->theme, &next))
         ui->theme_changed_this_frame = true;
     ui->theme = next;
 }
@@ -1206,8 +1248,7 @@ void optics_ui_end(optics_ui *ui) {
      * reduced motion or without further pointer input. Scoped overrides that
      * restore the opening theme before optics_ui_end leave the frame converged
      * and must not force an infinite redraw loop. */
-    if (ui->theme_changed_this_frame &&
-        memcmp(&ui->theme, &ui->theme_at_begin, sizeof ui->theme) != 0) {
+    if (ui->theme_changed_this_frame && !optics_ui__theme_equal(&ui->theme, &ui->theme_at_begin)) {
         ui->anim_pending = true;
     }
 

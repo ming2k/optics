@@ -1,10 +1,10 @@
 /* test_repaint.c — optics_ui_frame_needs_repaint: damage-driven repaint query. */
 
-#include "../../libs/ui/src/internal.h"
 #include "optics_test.h"
 #include "ui_test.h"
 #include <optics/gfx/canvas_cpu.h>
 #include <optics/ui.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -2068,31 +2068,41 @@ static void test_scoped_theme_override_does_not_force_anim_pending(void) {
     optics_ui_set_theme(ui, dark);
     optics_ui_end(ui);
     OT_EXPECT(!optics_ui_anim_pending(ui));
-    if (optics_ui_anim_pending(ui)) {
-        /* Name the source: only these three can set anim_pending here. */
-        const unsigned char *a = (const unsigned char *)&ui->theme;
-        const unsigned char *b = (const unsigned char *)&ui->theme_at_begin;
-        size_t diff = sizeof ui->theme;
-        for (size_t i = 0; i < sizeof ui->theme; i++)
-            if (a[i] != b[i]) {
-                diff = i;
-                break;
-            }
-        uint32_t now_w = 0, begin_w = 0, dark_w = 0;
-        if (diff + 4 <= sizeof ui->theme) {
-            memcpy(&now_w, a + diff - diff % 4, 4);
-            memcpy(&begin_w, b + diff - diff % 4, 4);
-            memcpy(&dark_w, (const unsigned char *)&dark + diff - diff % 4, 4);
-        }
-        fprintf(stderr,
-                "anim_pending source: theme_changed=%d first_theme_diff_byte=%zu/%zu "
-                "word now=%08x begin=%08x dark=%08x size now=%u begin=%u dark=%u "
-                "focus %llu->%llu visible %d->%d reduced=%d\n",
-                ui->theme_changed_this_frame, diff, sizeof ui->theme, now_w, begin_w, dark_w,
-                ui->theme.size, ui->theme_at_begin.size, dark.size,
-                (unsigned long long)ui->focus_at_begin, (unsigned long long)ui->focused_id,
-                ui->focus_visible_at_begin, ui->focus_visible, ui->reduced_motion);
-    }
+
+    optics_ui_release(ui);
+}
+
+static void poison_theme_padding(optics_ui_theme *t, unsigned char fill) {
+    unsigned char *bytes = (unsigned char *)t;
+    size_t gap_start = offsetof(optics_ui_theme, border_width) + sizeof(t->border_width);
+    size_t gap_end = offsetof(optics_ui_theme, font);
+    if (gap_end > gap_start)
+        memset(bytes + gap_start, fill, gap_end - gap_start);
+    size_t tail_start = offsetof(optics_ui_theme, shadow_overlay) + sizeof(t->shadow_overlay);
+    if (sizeof(*t) > tail_start)
+        memset(bytes + tail_start, fill, sizeof(*t) - tail_start);
+}
+
+/* Struct padding inside optics_ui_theme is unspecified across struct copies
+ * and by-value ABI boundaries (C23 6.2.6.1p6). Differing padding bytes in an
+ * otherwise identical restored theme must never trigger a spurious settle frame. */
+static void test_scoped_theme_override_ignores_padding_bytes(void) {
+    optics_ui *ui = nullptr;
+    optics_ui_theme dark_a = optics_ui_theme_dark();
+    optics_ui_theme dark_b = optics_ui_theme_dark();
+    poison_theme_padding(&dark_a, 0xAA);
+    poison_theme_padding(&dark_b, 0x55);
+
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.theme = dark_a}, &ui) == OPTICS_GFX_OK);
+    optics_ui_set_reduced_motion(ui, true);
+
+    optics_ui_begin(ui, &IN0);
+    optics_ui_label(ui, &(optics_ui_label_opts){.text = "Header"});
+    optics_ui_set_theme(ui, optics_ui_theme_default());
+    optics_ui_label(ui, &(optics_ui_label_opts){.text = "Scoped"});
+    optics_ui_set_theme(ui, dark_b);
+    optics_ui_end(ui);
+    OT_EXPECT(!optics_ui_anim_pending(ui));
 
     optics_ui_release(ui);
 }
@@ -2132,5 +2142,6 @@ int main(void) {
     test_theme_bg_change_damages_full_viewport();
     test_mid_frame_theme_change_requests_settle_frame();
     test_scoped_theme_override_does_not_force_anim_pending();
+    test_scoped_theme_override_ignores_padding_bytes();
     return OT_REPORT();
 }
