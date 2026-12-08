@@ -1545,6 +1545,17 @@ optics_gfx_frame_request_readback(optics_gfx_frame *f);
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_frame_request_readback_region(
     optics_gfx_frame *f, const optics_gfx_readback_region *region);
 
+/* Opt in to a pollable Linux sync_file for the recorded windowed submission.
+ * Request while recording, then take the fd once after submit and before
+ * present. The fd belongs to the caller. A successful export of -1 means
+ * completion is already signalled. This orders GPU resource accesses; WSI
+ * presentation continues to use a separate signal and owns scanout timing.
+ * Offscreen frames carry completion through their dma-buf export. */
+OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result
+optics_gfx_frame_request_completion_fd(optics_gfx_frame *f);
+OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result
+optics_gfx_frame_take_completion_fd(optics_gfx_frame *f, int *out_fd);
+
 /* Frames follow a strict single-use state machine:
  * begin_frame -> submit -> present (or abandon). Calling a transition out of
  * order or more than once returns OPTICS_GFX_ERROR_INVALID_STATE. The frame pointer

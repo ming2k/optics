@@ -1426,6 +1426,8 @@ static void destroy_per_frame(optics_gfx_surface *s, uint32_t slot) {
         optics_gfx_vk_fence_object_destroyed(s->device, f->in_flight);
     if (f->image_acquired)
         optics_gfx_vk_semaphore_object_destroyed(s->device, f->image_acquired);
+    if (f->completion_export)
+        optics_gfx_vk_semaphore_object_destroyed(s->device, f->completion_export);
     if (f->pool)
         optics_gfx_vk_cmd_object_destroyed(s->device, f->pool);
     *f = (optics_gfx_per_frame){};

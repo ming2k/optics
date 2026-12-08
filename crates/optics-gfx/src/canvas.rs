@@ -10,6 +10,15 @@ pub struct SubmittedFrame<'surface> {
 }
 
 impl SubmittedFrame<'_> {
+    /// Take the requested GPU completion fd. `None` means the export already
+    /// completed. The presentation engine retains its separate signal.
+    pub fn take_completion_fd(&mut self) -> Result<Option<OwnedFd>, Error> {
+        let mut fd = -1;
+        Error::check(unsafe { sys::optics_gfx_frame_take_completion_fd(self.raw, &mut fd) })?;
+        // SAFETY: a nonnegative descriptor is transferred to the caller.
+        Ok((fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd) }))
+    }
+
     /// Present the frame and consume the surface-owned frame-slot borrow.
     pub fn present(mut self) -> Result<(), Error> {
         let raw = std::mem::replace(&mut self.raw, std::ptr::null_mut());

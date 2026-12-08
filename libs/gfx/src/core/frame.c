@@ -796,6 +796,14 @@ optics_gfx_result optics_gfx_surface_begin_frame(optics_gfx_surface *s,
     optics_gfx_vk_note_graphics_completed(s->device, pf->submitted_serial);
     foreign_images_clear(s, pf);
 
+    /* An unexported payload cannot be signalled again. The slot fence above
+     * has retired its submission, so the semaphore can now be destroyed. */
+    if (pf->completion_export_pending) {
+        optics_gfx_vk_semaphore_object_destroyed(s->device, pf->completion_export);
+        pf->completion_export = VK_NULL_HANDLE;
+        pf->completion_export_pending = false;
+    }
+
     /* If a previous offscreen submission on this slot signalled the binary
      * export semaphore without exporting its SYNC_FD (e.g. a deferred or
      * abandoned external flip), recreate the semaphore now that pf->in_flight
@@ -1242,6 +1250,67 @@ static optics_gfx_result frame_submit_failure(optics_gfx_frame *f, VkResult vr,
     return r;
 }
 
+optics_gfx_result optics_gfx_frame_request_completion_fd(optics_gfx_frame *f) {
+    if (!f || !f->surface || f->state != OPTICS_GFX_FRAME_STATE_RECORDING)
+        return OPTICS_GFX_ERROR_INVALID_STATE;
+    optics_gfx_surface *s = f->surface;
+    optics_gfx_device *d = s->device;
+    if (s->offscreen || !d->has_external_semaphore_fd)
+        return OPTICS_GFX_ERROR_UNSUPPORTED;
+
+    optics_gfx_per_frame *pf = &s->frames[f->slot];
+    if (!pf->completion_export) {
+        const VkExportSemaphoreCreateInfo export_info = {
+            .sType = VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO,
+            .handleTypes = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT,
+        };
+        const VkSemaphoreCreateInfo semaphore_info = {
+            .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
+            .pNext = &export_info,
+        };
+        VkResult vr =
+            vkCreateSemaphore(d->device, &semaphore_info, nullptr, &pf->completion_export);
+        if (vr != VK_SUCCESS) {
+            OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE,
+                               "window completion semaphore creation failed", vr);
+            return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+        }
+        optics_gfx_vk_semaphore_object_created(d, pf->completion_export);
+    }
+    f->completion_requested = true;
+    return OPTICS_GFX_OK;
+}
+
+optics_gfx_result optics_gfx_frame_take_completion_fd(optics_gfx_frame *f, int *out_fd) {
+    if (!out_fd)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    *out_fd = -1;
+    if (!f || !f->surface || f->state != OPTICS_GFX_FRAME_STATE_SUBMITTED)
+        return OPTICS_GFX_ERROR_INVALID_STATE;
+    optics_gfx_surface *s = f->surface;
+    optics_gfx_per_frame *pf = &s->frames[f->slot];
+    if (!pf->completion_export_pending)
+        return OPTICS_GFX_ERROR_INVALID_STATE;
+
+    PFN_vkGetSemaphoreFdKHR get_fd =
+        (PFN_vkGetSemaphoreFdKHR)vkGetDeviceProcAddr(s->device->device, "vkGetSemaphoreFdKHR");
+    if (!get_fd)
+        return OPTICS_GFX_ERROR_UNSUPPORTED;
+    const VkSemaphoreGetFdInfoKHR info = {
+        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_GET_FD_INFO_KHR,
+        .semaphore = pf->completion_export,
+        .handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT,
+    };
+    VkResult vr = get_fd(s->device->device, &info, out_fd);
+    if (vr != VK_SUCCESS) {
+        OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE,
+                           "window completion semaphore export failed", vr);
+        return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+    }
+    pf->completion_export_pending = false;
+    return OPTICS_GFX_OK;
+}
+
 optics_gfx_result optics_gfx_frame_submit(optics_gfx_frame *f) {
     if (!f || !f->surface || f->state != OPTICS_GFX_FRAME_STATE_RECORDING)
         return OPTICS_GFX_ERROR_INVALID_STATE;
@@ -1450,10 +1519,17 @@ optics_gfx_result optics_gfx_frame_submit(optics_gfx_frame *f) {
         waits = pf->foreign_waits;
         wait_count += foreign_wait_count;
     }
-    VkSemaphoreSubmitInfo signal = {
-        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
-        .semaphore = s->render_finished[s->current_image],
-        .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+    const VkSemaphoreSubmitInfo signals[] = {
+        {
+            .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+            .semaphore = s->render_finished[s->current_image],
+            .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+        },
+        {
+            .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+            .semaphore = pf->completion_export,
+            .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+        },
     };
     VkCommandBufferSubmitInfo command_buffers[2] = {};
     uint32_t command_buffer_count = 0;
@@ -1473,8 +1549,8 @@ optics_gfx_result optics_gfx_frame_submit(optics_gfx_frame *f) {
         .pWaitSemaphoreInfos = waits,
         .commandBufferInfoCount = command_buffer_count,
         .pCommandBufferInfos = command_buffers,
-        .signalSemaphoreInfoCount = 1,
-        .pSignalSemaphoreInfos = &signal,
+        .signalSemaphoreInfoCount = f->completion_requested ? 2u : 1u,
+        .pSignalSemaphoreInfos = signals,
     };
     optics_gfx_platform_mutex_lock(&s->device->queue_lock);
     vr = vkQueueSubmit2(s->device->graphics_queue, 1, &si, pf->in_flight);
@@ -1489,6 +1565,7 @@ optics_gfx_result optics_gfx_frame_submit(optics_gfx_frame *f) {
         s->last_readback_region = readback_region;
     }
     s->image_layouts[s->current_image] = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    pf->completion_export_pending = f->completion_requested;
     optics_gfx_frame_leave_recording(f);
     f->state = OPTICS_GFX_FRAME_STATE_SUBMITTED;
     return OPTICS_GFX_OK;

@@ -32,6 +32,11 @@ impl<'surface> Frame<'surface> {
         Error::check(unsafe { sys::optics_gfx_frame_request_readback_region(self.raw, &raw) })
     }
 
+    /// Request a pollable GPU completion fd for this windowed submission.
+    pub fn request_completion_fd(&mut self) -> Result<(), Error> {
+        Error::check(unsafe { sys::optics_gfx_frame_request_completion_fd(self.raw) })
+    }
+
     /// Submit recorded work to the GPU and advance to the submitted state.
     pub fn submit(self) -> Result<SubmittedFrame<'surface>, Error> {
         Error::check(unsafe { sys::optics_gfx_frame_submit(self.raw) })?;
