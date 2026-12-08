@@ -13,7 +13,7 @@ pre-1.0 release may break source or binary compatibility, so the SONAME
 carries the full version and a mismatched binary fails to load instead of
 silently reading a different descriptor layout.
 
-## [Unreleased]
+## [0.0.103] - 2026-12-08
 
 ### Changed
 
@@ -67,7 +67,21 @@ silently reading a different descriptor layout.
 - **Platform support tiers (ADR-0202).** `docs/dev/cross-platform.md` states
   each platform's tier (Builds / Renders / Conforms) as the strongest gate its
   CI runs. The Windows job now runs the `integration` suite, including
-  `canvas_consistency` against the CPU oracle, on MSYS2's Mesa lavapipe.
+  `canvas_consistency` against the CPU oracle, on MSYS2's Mesa lavapipe, and
+  both Linux (headless Sway) and Windows run the `conformance` real-window gate
+  with native input injection and frame-capture pixel verification.
+
+- **`gfx`: pollable completion `sync_file` for windowed frames.**
+  `optics_gfx_frame_request_completion_fd` and
+  `optics_gfx_frame_take_completion_fd` opt in to a separate exportable
+  `SYNC_FD` binary semaphore on windowed submissions without interfering with
+  WSI present signalling. Rust: `Frame::request_completion_fd()` and
+  `SubmittedFrame::take_completion_fd()` in `optics-gfx`.
+
+- **`window`: cross-platform frame capture on Win32 and Cocoa.**
+  `OPTICS_WINDOW_CAPTURE` frame capture is now wired into both presenter-thread
+  and synchronous submit/present paths of the Win32 and Cocoa backends (matching
+  Wayland), with atomic file replacement and sharing-violation retry on Windows.
 
 ### Fixed
 
@@ -104,9 +118,17 @@ silently reading a different descriptor layout.
   22.1.8, and `tools/format.sh` refuses other major versions. The sanitizer
   build installs `libclang-rt-19-dev`.
 
+- **`ui`: field-wise theme equality without padding UB.** Replaced
+  `memcmp(&ui->theme, ...)` with `optics_ui__theme_equal()` (with reflexive
+  NaN handling and a `static_assert` on struct tail size) so unspecified struct
+  padding bytes never trigger spurious repaints or infinite animation loops.
+- **`build`, CI: Apple Silicon macOS deployment target.** `meson.build` now
+  sets the macOS deployment target to `11.0` on `aarch64` and `10.15` on
+  `x86_64`, and the macOS CI lane runs on Apple Silicon.
 - **Docs: drag-and-drop on Windows and macOS.** `cross-platform.md` listed
   drag-and-drop as Wayland-only. Win32 and Cocoa have implemented it since
   ADR-0086, and `optics_window_supports` already said so.
+
 ## [0.0.102] - 2026-12-07
 
 ### Added
