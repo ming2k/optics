@@ -133,9 +133,15 @@ static void optics_ui__theme_normalize(optics_ui_theme *t);
  * heuristic. The heuristic this replaces rewrote every zero colour, which made
  * `transparent` inexpressible: a caller asking for an unfilled well silently
  * got a filled one, in a colour of the library's choosing. */
+static bool optics_ui__float_equal(float a, float b) {
+    return a == b || (isnan(a) && isnan(b));
+}
+
 static bool optics_ui__shadow_equal(optics_ui_shadow a, optics_ui_shadow b) {
-    return a.offset_x == b.offset_x && a.offset_y == b.offset_y && a.blur == b.blur &&
-           a.spread == b.spread && a.color == b.color;
+    return optics_ui__float_equal(a.offset_x, b.offset_x) &&
+           optics_ui__float_equal(a.offset_y, b.offset_y) &&
+           optics_ui__float_equal(a.blur, b.blur) && optics_ui__float_equal(a.spread, b.spread) &&
+           a.color == b.color;
 }
 
 /* Field-wise theme equality. optics_ui_theme carries alignment padding (8-byte
@@ -153,21 +159,28 @@ static bool optics_ui__theme_equal(const optics_ui_theme *a, const optics_ui_the
            a->color_disabled == b->color_disabled && a->color_error == b->color_error &&
            a->color_surface == b->color_surface &&
            a->color_surface_sunken == b->color_surface_sunken &&
-           a->color_surface_elevated == b->color_surface_elevated && a->padding == b->padding &&
-           a->gap == b->gap && a->corner_radius == b->corner_radius &&
-           a->border_width == b->border_width && a->font == b->font &&
-           a->font_size == b->font_size && a->icon_size == b->icon_size &&
-           a->font_size_title == b->font_size_title && a->font_size_h1 == b->font_size_h1 &&
-           a->font_size_h2 == b->font_size_h2 && a->font_size_h3 == b->font_size_h3 &&
-           a->font_weight == b->font_weight && a->font_weight_bold == b->font_weight_bold &&
-           a->scrollbar_width == b->scrollbar_width && a->scrollbar_radius == b->scrollbar_radius &&
-           a->scrollbar_min_thumb_h == b->scrollbar_min_thumb_h &&
+           a->color_surface_elevated == b->color_surface_elevated &&
+           optics_ui__float_equal(a->padding, b->padding) &&
+           optics_ui__float_equal(a->gap, b->gap) &&
+           optics_ui__float_equal(a->corner_radius, b->corner_radius) &&
+           optics_ui__float_equal(a->border_width, b->border_width) && a->font == b->font &&
+           optics_ui__float_equal(a->font_size, b->font_size) &&
+           optics_ui__float_equal(a->icon_size, b->icon_size) &&
+           optics_ui__float_equal(a->font_size_title, b->font_size_title) &&
+           optics_ui__float_equal(a->font_size_h1, b->font_size_h1) &&
+           optics_ui__float_equal(a->font_size_h2, b->font_size_h2) &&
+           optics_ui__float_equal(a->font_size_h3, b->font_size_h3) &&
+           optics_ui__float_equal(a->font_weight, b->font_weight) &&
+           optics_ui__float_equal(a->font_weight_bold, b->font_weight_bold) &&
+           optics_ui__float_equal(a->scrollbar_width, b->scrollbar_width) &&
+           optics_ui__float_equal(a->scrollbar_radius, b->scrollbar_radius) &&
+           optics_ui__float_equal(a->scrollbar_min_thumb_h, b->scrollbar_min_thumb_h) &&
            a->color_scrollbar_track == b->color_scrollbar_track &&
            a->color_scrollbar_thumb == b->color_scrollbar_thumb &&
            a->color_scrollbar_thumb_hover == b->color_scrollbar_thumb_hover &&
            a->color_scrollbar_thumb_active == b->color_scrollbar_thumb_active &&
-           a->slider_track_thickness == b->slider_track_thickness &&
-           a->slider_knob_size == b->slider_knob_size &&
+           optics_ui__float_equal(a->slider_track_thickness, b->slider_track_thickness) &&
+           optics_ui__float_equal(a->slider_knob_size, b->slider_knob_size) &&
            a->color_slider_track == b->color_slider_track &&
            a->color_slider_fill == b->color_slider_fill &&
            a->color_slider_knob == b->color_slider_knob && a->color_success == b->color_success &&

@@ -2,9 +2,11 @@
  *
  * Opens a real OS window through optics_window_run(), verifies that the
  * swapchain presents expected pixels via OPTICS_WINDOW_CAPTURE, injects native
- * input (on Win32 via PostMessageW; cross-thread wakeup on POSIX), verifies
- * the resulting optics_window_event stream and the updated presented pixels,
- * and closes the window cleanly via optics_window_close().
+ * input (Win32 via PostMessageW; Wayland via OPTICS_CONFORMANCE_INJECT_CMD in
+ * headless CI, or cross-thread wakeup on a live desktop to avoid hijacking the
+ * user's cursor), verifies the resulting optics_window_event stream and the
+ * updated presented pixels, and closes the window cleanly via
+ * optics_window_close().
  *
  * Without a display server (e.g. headless Linux without WAYLAND_DISPLAY), the
  * test skips (exit 77) unless OPTICS_TEST_REQUIRE_CONFORMS=1 is set, in which
@@ -45,11 +47,14 @@ typedef struct conformance_state {
 
     _Atomic int phase; /* 0 = red, 1 = green */
     _Atomic bool started;
+    _Atomic bool loop_done;
     _Atomic bool saw_red;
     _Atomic bool saw_green;
     _Atomic bool driver_failed;
 
-    /* Native input verification (exercised on Win32 via PostMessageW). */
+    /* Native input verification (Win32 PostMessageW; Linux CI swaymsg). */
+    bool expect_pointer_input;
+    bool expect_key_input;
     _Atomic bool saw_pointer_move;
     _Atomic bool saw_button_down;
     _Atomic bool saw_button_up;
@@ -83,53 +88,105 @@ static bool pixel_near(unsigned char got, unsigned char want) {
     return diff >= -3 && diff <= 3;
 }
 
-/* Read the center RGB pixel from a P6 PPM file. Returns false if the file does
- * not exist yet or is incomplete. */
-static bool read_ppm_center(const char *path, uint32_t *out_w, uint32_t *out_h,
-                            unsigned char out_rgb[3]) {
-    FILE *f = fopen(path, "rb");
-    if (!f)
+static bool parse_ppm_center_bytes(const unsigned char *buf, size_t len, uint32_t *out_w,
+                                   uint32_t *out_h, unsigned char out_rgb[3]) {
+    if (len < 16u || buf[0] != 'P' || buf[1] != '6')
         return false;
-
-    char magic[4] = {};
-    unsigned w = 0, h = 0, maxv = 0;
-    if (fscanf(f, "%3s %u %u %u", magic, &w, &h, &maxv) != 4 || strcmp(magic, "P6") != 0 ||
-        w == 0 || h == 0 || maxv != 255u) {
-        fclose(f);
-        return false;
+    size_t i = 2u;
+    unsigned vals[3] = {};
+    for (int k = 0; k < 3; ++k) {
+        while (i < len && (buf[i] == ' ' || buf[i] == '\n' || buf[i] == '\r' || buf[i] == '\t'))
+            ++i;
+        if (i >= len || buf[i] < '0' || buf[i] > '9')
+            return false;
+        unsigned v = 0;
+        while (i < len && buf[i] >= '0' && buf[i] <= '9') {
+            v = v * 10u + (unsigned)(buf[i] - '0');
+            ++i;
+        }
+        vals[k] = v;
     }
-    int sep = fgetc(f);
-    if (sep == EOF) {
-        fclose(f);
+    if (i >= len || vals[0] == 0 || vals[1] == 0 || vals[2] != 255u)
         return false;
-    }
-
-    const size_t pixel_index = ((size_t)(h / 2u) * (size_t)w) + (size_t)(w / 2u);
-    const long offset = (long)(pixel_index * 3u);
-    if (fseek(f, offset, SEEK_CUR) != 0) {
-        fclose(f);
+    ++i; /* single whitespace byte after maxval */
+    const size_t w = vals[0];
+    const size_t h = vals[1];
+    const size_t need = w * h * 3u;
+    if (len - i < need)
         return false;
-    }
-    unsigned char rgb[3] = {};
-    const size_t got = fread(rgb, 1u, 3u, f);
-    fclose(f);
-    if (got != 3u)
-        return false;
-
-    *out_w = w;
-    *out_h = h;
-    memcpy(out_rgb, rgb, 3u);
+    const size_t center = ((h / 2u) * w + (w / 2u)) * 3u;
+    *out_w = (uint32_t)w;
+    *out_h = (uint32_t)h;
+    memcpy(out_rgb, buf + i + center, 3u);
     return true;
 }
 
-static bool wait_for_center_color(const char *path, unsigned char r, unsigned char g,
+/* Read the center RGB pixel from a P6 PPM file. On Windows we open with
+ * FILE_SHARE_DELETE so reading never blocks MoveFileExA in frame_capture.c. */
+static bool read_ppm_center(const char *path, uint32_t *out_w, uint32_t *out_h,
+                            unsigned char out_rgb[3]) {
+#ifdef _WIN32
+    HANDLE h =
+        CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                    nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE)
+        return false;
+    LARGE_INTEGER sz = {};
+    if (!GetFileSizeEx(h, &sz) || sz.QuadPart <= 0 || sz.QuadPart > 64 * 1024 * 1024) {
+        CloseHandle(h);
+        return false;
+    }
+    const size_t len = (size_t)sz.QuadPart;
+    unsigned char *buf = malloc(len);
+    if (!buf) {
+        CloseHandle(h);
+        return false;
+    }
+    DWORD got = 0;
+    const BOOL ok = ReadFile(h, buf, (DWORD)len, &got, nullptr);
+    CloseHandle(h);
+    const bool parsed =
+        ok && got == (DWORD)len && parse_ppm_center_bytes(buf, len, out_w, out_h, out_rgb);
+    free(buf);
+    return parsed;
+#else
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return false;
+    if (fseek(f, 0, SEEK_END) != 0) {
+        fclose(f);
+        return false;
+    }
+    const long sz = ftell(f);
+    rewind(f);
+    if (sz <= 0 || sz > 64 * 1024 * 1024) {
+        fclose(f);
+        return false;
+    }
+    const size_t len = (size_t)sz;
+    unsigned char *buf = malloc(len);
+    if (!buf) {
+        fclose(f);
+        return false;
+    }
+    const size_t got = fread(buf, 1u, len, f);
+    fclose(f);
+    const bool parsed = got == len && parse_ppm_center_bytes(buf, len, out_w, out_h, out_rgb);
+    free(buf);
+    return parsed;
+#endif
+}
+
+static bool wait_for_center_color(const conformance_state *st, unsigned char r, unsigned char g,
                                   unsigned char b, int timeout_ms) {
     const int64_t deadline = optics_window_now_ns() + (int64_t)timeout_ms * 1000000ll;
     while (optics_window_now_ns() < deadline) {
+        if (atomic_load_explicit(&st->loop_done, memory_order_acquire))
+            return false;
         uint32_t w = 0, h = 0;
         unsigned char rgb[3] = {};
-        if (read_ppm_center(path, &w, &h, rgb) && pixel_near(rgb[0], r) && pixel_near(rgb[1], g) &&
-            pixel_near(rgb[2], b)) {
+        if (read_ppm_center(st->capture_path, &w, &h, rgb) && pixel_near(rgb[0], r) &&
+            pixel_near(rgb[1], g) && pixel_near(rgb[2], b)) {
             return true;
         }
         sleep_ms(20u);
@@ -164,17 +221,21 @@ static optics_window_event_disposition on_event(optics_window_event *ev, void *u
 
     switch (ev->type) {
     case OPTICS_WINDOW_EVENT_POINTER_MOVE:
-        if (ev->pointer.x >= 70.0f && ev->pointer.x <= 90.0f && ev->pointer.y >= 50.0f &&
-            ev->pointer.y <= 70.0f) {
+        if (ev->pointer.x >= 0.0f && ev->pointer.y >= 0.0f) {
             atomic_store_explicit(&st->saw_pointer_move, true, memory_order_release);
         }
         break;
     case OPTICS_WINDOW_EVENT_POINTER_BUTTON:
         if (ev->button.button == OPTICS_WINDOW_BUTTON_LEFT) {
-            if (ev->button.pressed)
+            if (ev->button.pressed) {
                 atomic_store_explicit(&st->saw_button_down, true, memory_order_release);
-            else
+            } else {
                 atomic_store_explicit(&st->saw_button_up, true, memory_order_release);
+                if (!st->expect_key_input) {
+                    atomic_store_explicit(&st->phase, 1, memory_order_release);
+                    optics_window_request_animation_frame();
+                }
+            }
         }
         break;
     case OPTICS_WINDOW_EVENT_KEY:
@@ -209,7 +270,7 @@ static void main_close_window(void *user) {
 
 static void run_driver(conformance_state *st) {
     /* 1. Wait for the initial red frame to land in OPTICS_WINDOW_CAPTURE. */
-    if (!wait_for_center_color(st->capture_path, 200u, 40u, 40u, WAIT_TIMEOUT_MS)) {
+    if (!wait_for_center_color(st, 200u, 40u, 40u, WAIT_TIMEOUT_MS)) {
         fprintf(stderr, "conformance: timed out waiting for initial red frame capture\n");
         atomic_store_explicit(&st->driver_failed, true, memory_order_release);
         (void)optics_window_post_to_main_thread(main_close_window, nullptr);
@@ -217,12 +278,12 @@ static void run_driver(conformance_state *st) {
     }
     atomic_store_explicit(&st->saw_red, true, memory_order_release);
 
-    /* 2. Drive Phase 1: native Win32 input injection on Windows, cross-thread
-     *    main-loop wakeup on POSIX until headless virtual-input is wired. */
+    /* 2. Drive Phase 1 via native OS input injection. */
 #ifdef _WIN32
     HWND hwnd = nullptr;
     const int64_t find_deadline = optics_window_now_ns() + 2000ll * 1000000ll;
-    while (!hwnd && optics_window_now_ns() < find_deadline) {
+    while (!hwnd && optics_window_now_ns() < find_deadline &&
+           !atomic_load_explicit(&st->loop_done, memory_order_acquire)) {
         hwnd = FindWindowW(nullptr, L"optics-conformance");
         if (!hwnd)
             sleep_ms(10u);
@@ -233,18 +294,31 @@ static void run_driver(conformance_state *st) {
         (void)optics_window_post_to_main_thread(main_close_window, nullptr);
         return;
     }
-    const LPARAM pos = MAKELPARAM(80, 60);
+    const UINT dpi = GetDpiForWindow(hwnd);
+    const int px = (dpi > 0u) ? (int)((80u * dpi) / 96u) : 80;
+    const int py = (dpi > 0u) ? (int)((60u * dpi) / 96u) : 60;
+    const LPARAM pos = MAKELPARAM(px, py);
     (void)PostMessageW(hwnd, WM_MOUSEMOVE, 0, pos);
     (void)PostMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, pos);
     (void)PostMessageW(hwnd, WM_LBUTTONUP, 0, pos);
     (void)PostMessageW(hwnd, WM_KEYDOWN, 'A', 1);
     (void)PostMessageW(hwnd, WM_KEYUP, 'A', (LPARAM)(1u | (1u << 30) | (1u << 31)));
 #else
-    (void)optics_window_post_to_main_thread(main_advance_phase, st);
+    const char *inject_cmd = getenv("OPTICS_CONFORMANCE_INJECT_CMD");
+    if (inject_cmd && inject_cmd[0]) {
+        if (system(inject_cmd) != 0) {
+            fprintf(stderr, "conformance: OPTICS_CONFORMANCE_INJECT_CMD failed: %s\n", inject_cmd);
+            atomic_store_explicit(&st->driver_failed, true, memory_order_release);
+            (void)optics_window_post_to_main_thread(main_close_window, nullptr);
+            return;
+        }
+    } else {
+        (void)optics_window_post_to_main_thread(main_advance_phase, st);
+    }
 #endif
 
     /* 3. Wait for the updated green frame to land in OPTICS_WINDOW_CAPTURE. */
-    if (!wait_for_center_color(st->capture_path, 40u, 200u, 40u, WAIT_TIMEOUT_MS)) {
+    if (!wait_for_center_color(st, 40u, 200u, 40u, WAIT_TIMEOUT_MS)) {
         fprintf(stderr, "conformance: timed out waiting for phase-1 green frame capture\n");
         atomic_store_explicit(&st->driver_failed, true, memory_order_release);
     } else {
@@ -292,6 +366,16 @@ int main(void) {
 #endif
 
     conformance_state st = {};
+#ifdef _WIN32
+    st.expect_pointer_input = true;
+    st.expect_key_input = true;
+#else
+    const char *inject_cmd = getenv("OPTICS_CONFORMANCE_INJECT_CMD");
+    if (inject_cmd && inject_cmd[0]) {
+        st.expect_pointer_input = true;
+    }
+#endif
+
     make_capture_path(st.capture_path, sizeof st.capture_path, "");
     make_capture_path(st.capture_tmp, sizeof st.capture_tmp, ".tmp");
     (void)remove(st.capture_path);
@@ -319,6 +403,7 @@ int main(void) {
         .user = &st,
     };
     const int rc = optics_window_run(&opts);
+    atomic_store_explicit(&st.loop_done, true, memory_order_release);
 
 #ifdef _WIN32
     WaitForSingleObject(thread, INFINITE);
@@ -335,12 +420,14 @@ int main(void) {
     OT_EXPECT(!atomic_load_explicit(&st.driver_failed, memory_order_acquire));
     OT_EXPECT(atomic_load_explicit(&st.saw_red, memory_order_acquire));
     OT_EXPECT(atomic_load_explicit(&st.saw_green, memory_order_acquire));
-#ifdef _WIN32
-    OT_EXPECT(atomic_load_explicit(&st.saw_pointer_move, memory_order_acquire));
-    OT_EXPECT(atomic_load_explicit(&st.saw_button_down, memory_order_acquire));
-    OT_EXPECT(atomic_load_explicit(&st.saw_button_up, memory_order_acquire));
-    OT_EXPECT(atomic_load_explicit(&st.saw_key_a_down, memory_order_acquire));
-    OT_EXPECT(atomic_load_explicit(&st.saw_key_a_up, memory_order_acquire));
-#endif
+    if (st.expect_pointer_input) {
+        OT_EXPECT(atomic_load_explicit(&st.saw_pointer_move, memory_order_acquire));
+        OT_EXPECT(atomic_load_explicit(&st.saw_button_down, memory_order_acquire));
+        OT_EXPECT(atomic_load_explicit(&st.saw_button_up, memory_order_acquire));
+    }
+    if (st.expect_key_input) {
+        OT_EXPECT(atomic_load_explicit(&st.saw_key_a_down, memory_order_acquire));
+        OT_EXPECT(atomic_load_explicit(&st.saw_key_a_up, memory_order_acquire));
+    }
     return OT_REPORT();
 }

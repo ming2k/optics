@@ -103,11 +103,13 @@ At this decision:
   macOS reaches **Renders** when a job proves it, on a hosted runner if one
   does, otherwise on a self-hosted or rented Mac.
 
-No platform is at **Conforms**. That gate is defined here and not yet built.
-It needs an input-injection hook and the frame-capture hook (`frame_capture.c`,
-Wayland-only today) in every backend. Until it exists, IME, DPI transitions
-and the accessibility bridges on Windows and macOS are verified only by each
-backend's own checklist, and the docs say so.
+The **Conforms** gate (`tests/window/integration/test_window_conformance.c`,
+`--suite conformance`, gated by `OPTICS_TEST_REQUIRE_CONFORMS=1`) is now wired
+for Linux (headless `sway` + `swaymsg` native pointer injection) and Windows
+(interactive Win32 window + `PostMessageW` pointer/key injection), with
+`frame_capture.c` wired into Wayland, Win32, and Cocoa. IME, DPI transitions
+and the accessibility bridges on Windows and macOS remain verified by each
+backend's own checklist until covered by dedicated conformance cases.
 
 ### 2. Backends translate; shared code decides
 
