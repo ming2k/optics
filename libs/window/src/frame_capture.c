@@ -133,8 +133,18 @@ static void capture_pack_rgb(uint8_t *rgba, size_t pixels) {
 static bool capture_replace_file(const char *src, const char *dst) {
 #ifdef _WIN32
     /* POSIX rename() atomically replaces an existing destination; Win32
-     * rename() fails with EEXIST when `dst` already exists. */
-    return MoveFileExA(src, dst, MOVEFILE_REPLACE_EXISTING) != 0;
+     * rename() fails with EEXIST when `dst` already exists, and MoveFileExA
+     * can transiently fail with ERROR_SHARING_VIOLATION if an external viewer
+     * holds `dst` open without FILE_SHARE_DELETE. */
+    for (int attempt = 0; attempt < 16; ++attempt) {
+        if (MoveFileExA(src, dst, MOVEFILE_REPLACE_EXISTING) != 0)
+            return true;
+        const DWORD err = GetLastError();
+        if (err != ERROR_SHARING_VIOLATION && err != ERROR_ACCESS_DENIED)
+            return false;
+        Sleep(1u);
+    }
+    return false;
 #else
     return rename(src, dst) == 0;
 #endif

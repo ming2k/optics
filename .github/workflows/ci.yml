@@ -83,7 +83,7 @@ jobs:
             libvulkan-dev vulkan-validationlayers mesa-vulkan-drivers spirv-tools \
             libfreetype-dev libharfbuzz-dev libfontconfig1-dev libfribidi-dev \
             libglfw3-dev libwayland-dev wayland-protocols libxkbcommon-dev \
-            libsystemd-dev fonts-noto-cjk weston
+            libsystemd-dev fonts-noto-cjk sway
 
       - name: Install Slang compiler
         run: |
@@ -137,25 +137,36 @@ jobs:
           export VK_ICD_FILENAMES="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)"
           meson test -C build --suite integration --print-errorlogs
 
-      # Conforms tier (ADR-0202): real Wayland window on headless Weston +
-      # lavapipe, checking presented pixels via OPTICS_WINDOW_CAPTURE and
-      # cross-thread wakeup / clean shutdown.
-      - name: "Test (conformance: headless Weston)"
+      # Conforms tier (ADR-0202): real Wayland window on headless sway +
+      # lavapipe, injecting real wl_pointer motion/click via swaymsg and
+      # checking both optics_window_event delivery and OPTICS_WINDOW_CAPTURE pixels.
+      - name: "Test (conformance: headless sway + native input)"
         env:
           OPTICS_TEST_REQUIRE_CONFORMS: 1
           OPTICS_GFX_ALLOW_SOFTWARE_DEVICE: 1
+          WLR_BACKENDS: headless
+          WLR_LIBINPUT_NO_DEVICES: 1
+          WLR_RENDERER: pixman
         run: |
           export VK_ICD_FILENAMES="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)"
           export XDG_RUNTIME_DIR="$(mktemp -d)"
           chmod 700 "$XDG_RUNTIME_DIR"
-          weston --backend=headless --socket=optics-conformance --width=640 --height=480 --idle-time=0 &
-          WESTON_PID=$!
-          trap 'kill "$WESTON_PID" 2>/dev/null || true; wait "$WESTON_PID" 2>/dev/null || true' EXIT
+          printf 'output HEADLESS-1 resolution 640x480\n' > "$XDG_RUNTIME_DIR/sway.conf"
+          sway -c "$XDG_RUNTIME_DIR/sway.conf" &
+          SWAY_PID=$!
+          trap 'kill "$SWAY_PID" 2>/dev/null || true; wait "$SWAY_PID" 2>/dev/null || true' EXIT
           for _ in $(seq 1 50); do
-            [ -S "$XDG_RUNTIME_DIR/optics-conformance" ] && break
+            WL_SOCK="$(ls "$XDG_RUNTIME_DIR"/wayland-* 2>/dev/null | grep -v '\.lock$' | head -n 1 || true)"
+            IPC_SOCK="$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock 2>/dev/null | head -n 1 || true)"
+            if [ -n "$WL_SOCK" ] && [ -n "$IPC_SOCK" ]; then
+              break
+            fi
             sleep 0.1
           done
-          WAYLAND_DISPLAY=optics-conformance meson test -C build --suite conformance --print-errorlogs
+          export WAYLAND_DISPLAY="$(basename "$WL_SOCK")"
+          export SWAYSOCK="$IPC_SOCK"
+          export OPTICS_CONFORMANCE_INJECT_CMD='swaymsg "seat seat0 cursor set 160 120; seat seat0 cursor press button1; seat seat0 cursor release button1"'
+          meson test -C build --suite conformance --print-errorlogs
 
       - name: "Verify installed prefix (pkg-config + C23 & C++23 consumer smoke)"
         if: matrix.config == 'release'
@@ -280,7 +291,7 @@ jobs:
             libvulkan-dev vulkan-validationlayers mesa-vulkan-drivers spirv-tools \
             libfreetype-dev libharfbuzz-dev libfontconfig1-dev libfribidi-dev \
             libglfw3-dev libwayland-dev wayland-protocols libxkbcommon-dev \
-            libsystemd-dev fonts-noto-cjk weston
+            libsystemd-dev fonts-noto-cjk sway
 
       - name: Install Slang compiler
         run: |
@@ -350,25 +361,36 @@ jobs:
           export VK_ICD_FILENAMES="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)"
           meson test -C build --suite integration --print-errorlogs
 
-      # Conforms tier (ADR-0202): real Wayland window on headless Weston +
-      # lavapipe, checking presented pixels via OPTICS_WINDOW_CAPTURE and
-      # cross-thread wakeup / clean shutdown.
-      - name: "Test (conformance: headless Weston)"
+      # Conforms tier (ADR-0202): real Wayland window on headless sway +
+      # lavapipe, injecting real wl_pointer motion/click via swaymsg and
+      # checking both optics_window_event delivery and OPTICS_WINDOW_CAPTURE pixels.
+      - name: "Test (conformance: headless sway + native input)"
         env:
           OPTICS_TEST_REQUIRE_CONFORMS: 1
           OPTICS_GFX_ALLOW_SOFTWARE_DEVICE: 1
+          WLR_BACKENDS: headless
+          WLR_LIBINPUT_NO_DEVICES: 1
+          WLR_RENDERER: pixman
         run: |
           export VK_ICD_FILENAMES="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)"
           export XDG_RUNTIME_DIR="$(mktemp -d)"
           chmod 700 "$XDG_RUNTIME_DIR"
-          weston --backend=headless --socket=optics-conformance --width=640 --height=480 --idle-time=0 &
-          WESTON_PID=$!
-          trap 'kill "$WESTON_PID" 2>/dev/null || true; wait "$WESTON_PID" 2>/dev/null || true' EXIT
+          printf 'output HEADLESS-1 resolution 640x480\n' > "$XDG_RUNTIME_DIR/sway.conf"
+          sway -c "$XDG_RUNTIME_DIR/sway.conf" &
+          SWAY_PID=$!
+          trap 'kill "$SWAY_PID" 2>/dev/null || true; wait "$SWAY_PID" 2>/dev/null || true' EXIT
           for _ in $(seq 1 50); do
-            [ -S "$XDG_RUNTIME_DIR/optics-conformance" ] && break
+            WL_SOCK="$(ls "$XDG_RUNTIME_DIR"/wayland-* 2>/dev/null | grep -v '\.lock$' | head -n 1 || true)"
+            IPC_SOCK="$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock 2>/dev/null | head -n 1 || true)"
+            if [ -n "$WL_SOCK" ] && [ -n "$IPC_SOCK" ]; then
+              break
+            fi
             sleep 0.1
           done
-          WAYLAND_DISPLAY=optics-conformance meson test -C build --suite conformance --print-errorlogs
+          export WAYLAND_DISPLAY="$(basename "$WL_SOCK")"
+          export SWAYSOCK="$IPC_SOCK"
+          export OPTICS_CONFORMANCE_INJECT_CMD='swaymsg "seat seat0 cursor set 160 120; seat seat0 cursor press button1; seat seat0 cursor release button1"'
+          meson test -C build --suite conformance --print-errorlogs
 
   rust-crates:
     name: rust crates (workspace)

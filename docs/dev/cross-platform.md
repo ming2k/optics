@@ -73,7 +73,8 @@ HIToolbox). A wrong number fails the build of the backend it would break.
   enters a binary (ADR-0173), and `meson.build` rejects a toolchain without it
   with a message. MSVC `cl` is *not* supported (no `#embed`, no C23 atomics).
   The Vulkan SDK provides headers, the loader, `slangc` and `spirv-val`.
-- **macOS**: 10.15 or later, enforced as the deployment target
+- **macOS**: 10.15 or later on `x86_64`, 11.0 or later on Apple Silicon (`aarch64`),
+  enforced as the deployment target
   (`-mmacosx-version-min`, `optics_macos_min` in `meson.build`; an unguarded
   newer API is a compile error). A binary only runs that far back if its
   dependencies (MoltenVK, HarfBuzz, FreeType) were also built for it; Homebrew
