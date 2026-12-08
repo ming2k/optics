@@ -13,3 +13,20 @@ exe_frame_capture = executable('test_frame_capture',
   dependencies        : [window_dep, gfx_test_dep, optics_test_dep],
 )
 test('frame_capture', exe_frame_capture, suite : 'integration')
+
+# ADR-0202 Conforms tier gate: opens a real OS window, verifies presented pixels
+# via OPTICS_WINDOW_CAPTURE, injects native input (Win32) / cross-thread wake
+# (POSIX), and verifies clean shutdown.
+conformance_deps = [window_dep, optics_test_dep]
+if host_machine.system() != 'windows'
+  conformance_deps += dependency('threads')
+endif
+exe_window_conformance = executable('test_window_conformance',
+  'test_window_conformance.c',
+  include_directories : [window_inc],
+  dependencies        : conformance_deps,
+)
+test('window_conformance', exe_window_conformance,
+  suite   : 'conformance',
+  timeout : 30,
+)

@@ -104,6 +104,17 @@ jobs:
             /v "$layer" /t REG_DWORD /d 0 /f
           meson test -C build --print-errorlogs --suite integration
 
+      # Conforms tier (ADR-0202): real Win32 window on lavapipe, native
+      # PostMessageW input injection, event + OPTICS_WINDOW_CAPTURE pixel check.
+      - name: "Test (conformance: Win32 window + native input)"
+        shell: msys2 {0}
+        env:
+          OPTICS_GFX_ALLOW_SOFTWARE_DEVICE: 1
+          OPTICS_TEST_REQUIRE_CONFORMS: 1
+        run: |
+          export PATH="/c/slang/bin:$PATH"
+          meson test -C build --print-errorlogs --suite conformance
+
   macos:
     name: build & test (macos-15, MoltenVK)
     runs-on: macos-15
