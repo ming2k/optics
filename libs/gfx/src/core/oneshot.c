@@ -362,6 +362,13 @@ void optics_gfx_vk_staging_pool_destroy(optics_gfx_device *d) {
     /* Same lifetime as the idle staging entries: device is idle, so
      * parked transient pools are safe to destroy too. */
     transient_pool_cache_destroy(d);
+    for (uint32_t i = 0; i < d->oneshot_slot_count; ++i) {
+        if (d->oneshot_slots[i].pool)
+            optics_gfx_vk_cmd_object_destroyed(d, d->oneshot_slots[i].pool);
+    }
+    optics_gfx_internal_free(d, d->oneshot_slots);
+    d->oneshot_slots = nullptr;
+    d->oneshot_slot_count = 0;
 }
 
 /* ------------------------------------------------------------------ */

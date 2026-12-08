@@ -200,6 +200,36 @@ impl Encoder {
         self.draw_solid_geometry(&geom, color);
     }
 
+    /// Record an analytic outer-only Gaussian drop shadow for a rounded
+    /// rectangle or squircle. Strictly transparent inside the caster silhouette.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_rrect_shadow(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        radii: impl Into<CornerRadii>,
+        curvature: f32,
+        offset_x: f32,
+        offset_y: f32,
+        blur: f32,
+        spread: f32,
+        color: u32,
+    ) {
+        let opts = sys::optics_gfx_rrect_shadow_opts {
+            rect: sys::optics_gfx_rect { x, y, w, h },
+            radii: radii.into().to_raw(),
+            curvature,
+            offset_x,
+            offset_y,
+            blur,
+            spread,
+            color,
+        };
+        unsafe { sys::optics_gfx_encoder_draw_rrect_shadow(self.raw, &opts) };
+    }
+
     /// Stroke a rounded rectangle or continuous-curvature squircle (`curvature` in `0.0..=1.0`).
     #[allow(clippy::too_many_arguments)]
     pub fn stroke_rrect(

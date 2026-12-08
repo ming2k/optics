@@ -82,6 +82,10 @@ if host_machine.system() == 'linux'
     dependencies : [optics_gfx_test_support_dep],
   )
   test('dmabuf_ycbcr', test_dmabuf_ycbcr, suite : 'integration')
+  test('dmabuf_producer_cli', find_program('python3'),
+    args : [files('test_dmabuf_producer_cli.py'), test_dmabuf_ycbcr],
+    suite : 'integration',
+  )
 endif
 
 test_compute = executable('test_compute',

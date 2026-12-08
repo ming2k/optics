@@ -458,7 +458,7 @@ static void dynamic_image_inputs(void) {
     optics_gfx_display_list_release(list);
 }
 
-static void serialized_round_trip(void) {
+static void serialized_round_trip(bool shadow) {
     optics_gfx_encoder *enc = nullptr;
     OT_EXPECT(optics_gfx_encoder_create(nullptr, &enc) == OPTICS_GFX_OK);
     optics_gfx_geometry g = optics_gfx_geom_rect((optics_gfx_rect){2, 2, 8, 8});
@@ -474,6 +474,16 @@ static void serialized_round_trip(void) {
     optics_gfx_encoder_translate(enc, &(optics_gfx_encoder_translate_opts){.x = -20, .y = 0});
     optics_gfx_encoder_draw_geometry(
         enc, &(optics_gfx_encoder_draw_geometry_opts){.geom = &q_rrect, .brush = &white});
+    if (shadow) {
+        optics_gfx_encoder_draw_rrect_shadow(
+            enc, &(optics_gfx_rrect_shadow_opts){.rect = {40, 35, 14, 14},
+                                                 .radii = {1, 2, 3, 4},
+                                                 .curvature = 0.6f,
+                                                 .offset_y = 2,
+                                                 .blur = 8,
+                                                 .spread = 1,
+                                                 .color = 0xffffffff});
+    }
     optics_gfx_display_list *list = nullptr;
     OT_EXPECT(optics_gfx_encoder_finish(enc, &list) == OPTICS_GFX_OK);
     optics_gfx_encoder_destroy(enc);
@@ -484,7 +494,8 @@ static void serialized_round_trip(void) {
     sopts.out_data = &data;
     sopts.out_size = &size;
     OT_EXPECT(optics_gfx_display_list_serialize(list, &sopts) == OPTICS_GFX_OK);
-    OT_EXPECT(data != nullptr && size > 24);
+    OT_REQUIRE(data != nullptr && size > 24);
+    OT_EXPECT(data[4] == (shadow ? 3u : 2u) && data[5] == 0);
 
     optics_gfx_display_list *loaded = nullptr;
     optics_gfx_display_list_deserialize_opts dopts = OPTICS_GFX_DISPLAY_LIST_DESERIALIZE_OPTS_INIT;
@@ -510,15 +521,22 @@ static void serialized_round_trip(void) {
     OT_EXPECT(alpha(c, 0, 32) == 255);
     OT_EXPECT(alpha(c, 8, 40) == 255);
     OT_EXPECT(alpha(c, 22, 54) == 0);
+    OT_EXPECT(alpha(c, 47, 42) == 0);
+    OT_EXPECT((alpha(c, 47, 54) > 0) == shadow);
     optics_gfx_canvas_release(c);
 
     /* Malformed streams and legacy DL_VERSION=1 fail closed and publish nothing. */
     optics_gfx_display_list *bad = nullptr;
     dopts.out_list = &bad;
     uint8_t saved_ver = data[4];
-    data[4] = 1u; /* DL_VERSION 1 must be rejected by v2 loader */
+    data[4] = 1u;
     OT_EXPECT(optics_gfx_display_list_deserialize(&dopts) == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
     OT_EXPECT(bad == nullptr);
+    if (shadow) {
+        data[4] = 2u;
+        OT_EXPECT(optics_gfx_display_list_deserialize(&dopts) == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+        OT_EXPECT(bad == nullptr);
+    }
     data[4] = saved_ver;
 
     uint8_t saved = data[0];
@@ -546,6 +564,7 @@ int main(void) {
     cropped_glyph_capture_and_execution_budget();
     child_nesting_and_sticky_failure();
     dynamic_image_inputs();
-    serialized_round_trip();
+    serialized_round_trip(false);
+    serialized_round_trip(true);
     return OT_REPORT();
 }

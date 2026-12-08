@@ -10,6 +10,7 @@ struct SdfInstance {
     float4 sdf_radii;  /* corner radii: tl, tr, br, bl */
     float4 sdf_box;    /* cx, cy, hx, hy */
     float4 sdf_param;  /* stroke_hw, curvature, aa, _pad */
+    float4 sdf_shadow; /* blur, spread, offset_x, offset_y (blur <= 0: shape mode) */
 };
 
 struct PushConstants {
@@ -42,11 +43,24 @@ float4 main(FragmentInput input) : SV_Target
     float2 p   = float2(inst.sdf_inv.x * rel.x + inst.sdf_inv.y * rel.y,
                         inst.sdf_inv.z * rel.x + inst.sdf_inv.w * rel.y);
 
-    float d = optics_gfx_sdf_rrect(p, inst.sdf_box.zw, inst.sdf_radii, inst.sdf_param.y);
-    d = optics_gfx_sdf_ring(d, inst.sdf_param.x);
-
-    float aa  = max(inst.sdf_param.z, 1e-4f);
-    float cov = clamp(0.5f - d / aa, 0.0f, 1.0f);
+    float d_caster = optics_gfx_sdf_rrect(p, inst.sdf_box.zw, inst.sdf_radii, inst.sdf_param.y);
+    float aa = max(inst.sdf_param.z, 1e-4f);
+    float cov;
+    if (inst.sdf_shadow.x > 0.0f) {
+        /* Analytic outer-only Gaussian drop shadow: strictly transparent inside
+         * the caster silhouette (`d_caster <= -0.5 * aa`), smooth Gaussian tail
+         * outside the shifted & spread shadow silhouette. */
+        float outer_mask = clamp(0.5f + d_caster / aa, 0.0f, 1.0f);
+        float2 p_sh = p - inst.sdf_shadow.zw;
+        float d_sh = optics_gfx_sdf_rrect(p_sh, inst.sdf_box.zw, inst.sdf_radii, inst.sdf_param.y)
+                     - inst.sdf_shadow.y;
+        float sigma = max(inst.sdf_shadow.x * 0.5f, 1e-4f);
+        float u = max(d_sh, 0.0f) / sigma;
+        cov = exp(-0.5f * u * u) * outer_mask;
+    } else {
+        float d = optics_gfx_sdf_ring(d_caster, inst.sdf_param.x);
+        cov = clamp(0.5f - d / aa, 0.0f, 1.0f);
+    }
 
     return input.v_color * cov;
 }

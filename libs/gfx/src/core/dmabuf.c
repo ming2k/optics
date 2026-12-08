@@ -59,6 +59,23 @@ static VkImageCreateFlags dmabuf_create_flags(optics_gfx_format f, bool disjoint
     return flags;
 }
 
+static bool disjoint_dmabuf_binding_is_broken(optics_gfx_device *d) {
+    VkPhysicalDeviceDriverProperties driver = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES,
+    };
+    VkPhysicalDeviceProperties2 props = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2,
+        .pNext = &driver,
+    };
+    vkGetPhysicalDeviceProperties2(d->physical_device, &props);
+
+    /* Lavapipe can advertise disjoint DRM images while binding every
+     * VK_IMAGE_ASPECT_MEMORY_PLANE_* bit to plane zero (reproduced on
+     * Mesa 26.1.3). Sampling the remaining unbound plane can crash.
+     * Re-enable after an upstream fix passes the padded-plane pixel test. */
+    return driver.driverID == VK_DRIVER_ID_MESA_LLVMPIPE;
+}
+
 static uint32_t dmabuf_min_bytes_per_pixel(optics_gfx_format f) {
     switch (f) {
     case OPTICS_GFX_FORMAT_R8_UNORM:
@@ -597,6 +614,11 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
             OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT, "dma-buf plane fd is invalid");
             return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
         }
+        if (desc->has_acquire_sync_fd && desc->planes[i].fd == desc->acquire_sync_fd) {
+            OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                            "dma-buf plane and acquire sync file must use different fds");
+            return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+        }
         if (desc->planes[i].stride == 0) {
             OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT, "dma-buf plane stride is zero");
             return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
@@ -643,13 +665,25 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
      * still name one buffer, so identity is the dma-buf inode. */
     bool disjoint = false;
     struct stat first = {};
-    const bool first_ok = fstat(desc->planes[0].fd, &first) == 0;
-    for (uint32_t i = 1; i < desc->plane_count && !disjoint; ++i) {
-        if (desc->planes[i].fd == desc->planes[0].fd)
+    for (uint32_t i = 0; i < desc->plane_count; ++i) {
+        if (i != 0 && desc->planes[i].fd == desc->planes[0].fd)
             continue;
         struct stat st = {};
-        disjoint = !first_ok || fstat(desc->planes[i].fd, &st) != 0 || st.st_dev != first.st_dev ||
-                   st.st_ino != first.st_ino;
+        if (fstat(desc->planes[i].fd, &st) != 0) {
+            optics_gfx_result error = errno == EBADF ? OPTICS_GFX_ERROR_INVALID_ARGUMENT
+                                                     : OPTICS_GFX_ERROR_BACKEND_FAILURE;
+            OPTICS_GFX_FAIL(error, "could not identify dma-buf plane fd");
+            return error;
+        }
+        if (i == 0)
+            first = st;
+        else if (st.st_dev != first.st_dev || st.st_ino != first.st_ino)
+            disjoint = true;
+    }
+    if (disjoint && disjoint_dmabuf_binding_is_broken(d)) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
+                        "Lavapipe cannot safely bind disjoint DMA-BUF memory planes");
+        return OPTICS_GFX_ERROR_UNSUPPORTED;
     }
     const VkImageCreateFlags create_flags = dmabuf_create_flags(desc->format, disjoint);
 
@@ -837,9 +871,13 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
         if (vr == VK_SUCCESS)
             import_fd_transferred[i] = true;
         if (vr != VK_SUCCESS) {
-            OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "dma-buf vkAllocateMemory failed",
-                               vr);
-            r = OPTICS_GFX_ERROR_BACKEND_FAILURE;
+            if (vr == VK_ERROR_INVALID_EXTERNAL_HANDLE) {
+                r = OPTICS_GFX_ERROR_UNSUPPORTED;
+                OPTICS_GFX_FAIL_VK(r, "dma-buf cannot satisfy device memory requirements", vr);
+            } else {
+                r = OPTICS_GFX_ERROR_BACKEND_FAILURE;
+                OPTICS_GFX_FAIL_VK(r, "dma-buf vkAllocateMemory failed", vr);
+            }
             goto fail;
         }
         im->imported_memory[i] = mem;
@@ -866,15 +904,6 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
         goto fail;
     }
 
-    r = dmabuf_transition_image_layout(d, im->image, acquire_sem);
-    if (r != OPTICS_GFX_OK)
-        goto fail;
-    /* The deferred transition's pending entry now owns the semaphore;
-     * clear it so the success/fail paths below do not destroy it. */
-    acquire_sem = VK_NULL_HANDLE;
-    im->current_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    im->foreign_owned = false;
-
     /* A YCbCr image is sampled through one view per plane: luma as R, CbCr as
      * RG (16-bit UNORM for P010, whose ten bits sit in the high bits), and
      * the canvas image shader converts them (OPTICS_GFX_CANVAS_PUSH_YCBCR). */
@@ -899,6 +928,14 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
     if (r != OPTICS_GFX_OK)
         goto fail;
 
+    /* Queue the acquire only after every fallible setup step. Once it is
+     * submitted, the pending batch owns the semaphore and uses the image. */
+    r = dmabuf_transition_image_layout(d, im->image, acquire_sem);
+    if (r != OPTICS_GFX_OK)
+        goto fail;
+    im->current_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    im->foreign_owned = false;
+
     *out = im;
     /* The import bypasses the slab; count it so stats and the teardown
      * leak warning see it. Uncounted at retire time via imported_size. */
@@ -919,8 +956,6 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
     }
     if (desc->has_acquire_sync_fd)
         close(desc->acquire_sync_fd);
-    if (acquire_sem)
-        optics_gfx_vk_semaphore_object_destroyed(d, acquire_sem);
     return OPTICS_GFX_OK;
 
 fail:

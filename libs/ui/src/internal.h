@@ -1424,7 +1424,8 @@ static inline optics_gfx_rect optics_ui__cmd_paint_extent(optics_gfx_rect box,
     case OPTICS_UI_DRAW_SHADOW: {
         if (!(c->shadow.blur > 0.0f) || (c->shadow.color >> 24) == 0)
             return (optics_gfx_rect){0, 0, 0, 0};
-        const float expand = fmaxf(c->shadow.blur, 0.0f) + fmaxf(c->shadow.spread, 0.0f) + 2.0f;
+        const float expand =
+            1.5f * fmaxf(c->shadow.blur, 0.0f) + fmaxf(c->shadow.spread, 0.0f) + 2.0f;
         return (optics_gfx_rect){rel_rect.x + c->shadow.offset_x - expand,
                                  rel_rect.y + c->shadow.offset_y - expand,
                                  rel_rect.w + 2.0f * expand, rel_rect.h + 2.0f * expand};

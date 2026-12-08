@@ -45,10 +45,12 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_canvas_rotate` |  |
 | `optics_gfx_canvas_transform` |  |
 | `optics_gfx_canvas_draw_geometry` |  |
+| `optics_gfx_canvas_draw_rrect_shadow` |  |
 | `optics_gfx_encoder_create` | Unique recorder. |
 | `optics_gfx_encoder_fail` | Producers propagate capture failures into the recorder's sticky result. |
 | `optics_gfx_encoder_status` |  |
 | `optics_gfx_encoder_draw_geometry` |  |
+| `optics_gfx_encoder_draw_rrect_shadow` |  |
 | `optics_gfx_encoder_draw_glyph_run` |  |
 | `optics_gfx_encoder_save` |  |
 | `optics_gfx_encoder_restore` |  |
@@ -758,6 +760,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | Symbol | Description |
 |--------|-------------|
 | `optics_ui_motion_dt_clamp` | Clamp `dt_seconds` into the integrable range [0, 1/30] s. |
+| `optics_ui_spring_critically_damped` | Critically damped spring preset (zeta = 1.0, fastest settle with zero overshoot). |
 | `optics_ui_spring_snappy` | Crisp, fast UI response spring preset (stiffness 480, damping 0.90). |
 | `optics_ui_spring_gentle` | Soft, low-overshoot UI spring preset (stiffness 220, damping 0.80). |
 | `optics_ui_spring_bouncy` | Playful, under-damped spring preset (stiffness 480, damping 0.55). |
@@ -769,6 +772,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_motion_approach` | Move `current` toward `target` by `rate` per second (frame-rate independent). |
 | `optics_ui_motion_decay` | Exponential decay toward zero (opacity tails, trailing values). |
 | `optics_ui_ease_out_cubic` | Cubic ease-out over normalized t in [0, 1]. |
+| `optics_ui_ease_out_quint` | Quintic ease-out over normalized t in [0, 1]. |
 | `optics_ui_ease_in_cubic` | Cubic ease-in over normalized t in [0, 1]. |
 | `optics_ui_ease_in_out_cubic` | Symmetric cubic ease-in-out over normalized t in [0, 1]. |
 | `optics_ui_ease_out_back` | Slight overshoot ease-out over normalized t in [0, 1]. |

@@ -119,13 +119,11 @@ jobs:
           meson test -C build --print-errorlogs \
             --suite unit --suite e2e --suite lint
 
-      # The ICD is found by glob: Mesa renamed lvp_icd.x86_64.json to
-      # lvp_icd.json, and a stale path made every GPU test skip while the job
-      # stayed green. OPTICS_TEST_REQUIRE_GPU turns a missing device into a
-      # failure (tests/support/gfx_test.h), so that cannot recur silently.
-      - name: "Test (integration: Lavapipe via VK_ICD_FILENAMES)"
+      # Require the native manifest, a working device, and Lavapipe's Vulkan driver ID.
+      - name: "Test (integration: Lavapipe)"
         env:
           OPTICS_TEST_REQUIRE_GPU: 1
+          OPTICS_TEST_REQUIRE_LAVAPIPE: 1
           # The runner has no GPU; Phase B0's device_hardware gate otherwise
           # deliberately fails on llvmpipe. The software lane reports the
           # device and still asserts the compute prerequisites.
@@ -134,7 +132,8 @@ jobs:
           # registers the default 'sanitizer' test setup (active under any b_sanitize)
           # that binds LSAN_OPTIONS (tools/config/lsan.supp), abort behaviors, and timeouts.
         run: |
-          export VK_ICD_FILENAMES="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)"
+          icd="$(sh tools/ci/find-lavapipe-icd.sh)"
+          export VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd"
           meson test -C build --suite integration --print-errorlogs
 
       # Conforms tier (ADR-0202): real Wayland window on headless sway +
@@ -148,7 +147,8 @@ jobs:
           WLR_LIBINPUT_NO_DEVICES: 1
           WLR_RENDERER: pixman
         run: |
-          export VK_ICD_FILENAMES="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)"
+          icd="$(sh tools/ci/find-lavapipe-icd.sh)"
+          export VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd"
           export XDG_RUNTIME_DIR="$(mktemp -d)"
           chmod 700 "$XDG_RUNTIME_DIR"
           printf 'output HEADLESS-1 resolution 640x480\n' > "$XDG_RUNTIME_DIR/sway.conf"
@@ -357,8 +357,10 @@ jobs:
         env:
           OPTICS_GFX_ALLOW_SOFTWARE_DEVICE: 1
           OPTICS_TEST_REQUIRE_GPU: 1
+          OPTICS_TEST_REQUIRE_LAVAPIPE: 1
         run: |
-          export VK_ICD_FILENAMES="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)"
+          icd="$(sh tools/ci/find-lavapipe-icd.sh)"
+          export VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd"
           meson test -C build --suite integration --print-errorlogs
 
       # Conforms tier (ADR-0202): real Wayland window on headless sway +
@@ -372,7 +374,8 @@ jobs:
           WLR_LIBINPUT_NO_DEVICES: 1
           WLR_RENDERER: pixman
         run: |
-          export VK_ICD_FILENAMES="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)"
+          icd="$(sh tools/ci/find-lavapipe-icd.sh)"
+          export VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd"
           export XDG_RUNTIME_DIR="$(mktemp -d)"
           chmod 700 "$XDG_RUNTIME_DIR"
           printf 'output HEADLESS-1 resolution 640x480\n' > "$XDG_RUNTIME_DIR/sway.conf"
@@ -432,7 +435,8 @@ jobs:
 
       - name: cargo fmt + clippy + test (dynamic & static)
         run: |
-          export VK_ICD_FILENAMES="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)"
+          icd="$(sh tools/ci/find-lavapipe-icd.sh)"
+          export VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd"
           cargo fmt --all -- --check
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo test --workspace --locked

@@ -211,15 +211,18 @@ if san_opts != 'none' and san_opts != ''
   san_env = environment()
 
   if 'address' in san_opts or 'leak' in san_opts
-    san_env.prepend('LSAN_OPTIONS', 'suppressions=' + meson.project_source_root() / 'tools' / 'config' / 'lsan.supp', separator : ':')
+    san_env.append('LSAN_OPTIONS', 'suppressions=' + meson.project_source_root() / 'tools' / 'config' / 'lsan.supp', 'exitcode=23', separator : ':')
   endif
 
   if 'address' in san_opts
-    san_env.prepend('ASAN_OPTIONS', 'abort_on_error=1:halt_on_error=0', separator : ':')
+    san_env.append('ASAN_OPTIONS', 'abort_on_error=1:halt_on_error=1', separator : ':')
+    if host_machine.system() == 'linux'
+      san_env.append('ASAN_OPTIONS', 'detect_leaks=1', separator : ':')
+    endif
   endif
 
   if 'undefined' in san_opts
-    san_env.prepend('UBSAN_OPTIONS', 'print_stacktrace=1', separator : ':')
+    san_env.append('UBSAN_OPTIONS', 'print_stacktrace=1:halt_on_error=1', separator : ':')
   endif
 
   if 'thread' in san_opts

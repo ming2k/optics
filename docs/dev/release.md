@@ -51,6 +51,56 @@ that `meson install -C build-release --destdir=<stage>` produces a self-containe
 prefix whose `optics.pc` validates via `pkg-config --validate` and compiles C23
 and C++23 umbrella consumers. Then run the manual smoke sequence below.
 
+### Linux DMA-BUF Zero-Copy Gate
+
+Keep the Lavapipe integration job required. It exercises the Vulkan path on
+GPU-less runners and checks the ownership contract when a DMA-BUF import is
+refused. A production deployment that promises zero-copy import of NV12 with
+separate plane buffers also requires a successful import and pixel comparison
+on each supported producer, target GPU, driver, and modifier combination.
+
+Build the release tree with tests enabled. Have the production exporter
+launch this verifier as a child process, passing its actual plane file
+descriptors as inherited descriptors and waiting for the child to exit.
+Use a known test frame with visibly different luma and chroma regions. Keep
+the exported frame alive and prevent buffer reuse until the child is done.
+
+```bash
+build-release/tests/gfx/integration/test_dmabuf_ycbcr --producer \
+  "$target_drm_node" "$width" "$height" "$modifier" \
+  "$y_fd" "$y_offset" "$y_stride" "$uv_fd" "$uv_offset" "$uv_stride" \
+  "$expected_rgba" ${sync_fd:+"$sync_fd"}
+```
+
+- Pass the target DRM render node, the exported modifier, and the byte offset
+  and row stride of each plane. The plane descriptors must refer to different
+  DMA-BUF allocations. The verifier selects the Vulkan device matching the
+  DRM node and requires an integrated or discrete GPU.
+- `expected_rgba` is an independently generated, tightly packed, row-major
+  RGBA8 reference with opaque alpha, using the import path's default BT.709
+  limited-range decoding. The verifier requires a regular file with exactly
+  `width × height × 4` bytes and varied colour pixels, renders it through the same
+  canvas and compares every channel of the readback within two 8-bit steps.
+- Pass the acquire sync-file descriptor when used by the production exporter.
+  Otherwise the exporter must finish writing before launching the verifier.
+  Inherit the plane and optional fence descriptors across `exec` and make
+  the exporter propagate the verifier's exit status.
+
+Run under the release runner's timeout. Record the producer version, Optics
+commit, and verifier output, including the selected GPU, driver, and modifier.
+A missing input, unsupported import, or pixel mismatch fails this gate.
+Record the two release results separately:
+
+- **Rejection-path safety passed**: Linux CI Lavapipe lane (`dmabuf_ycbcr`,
+  `dmabuf_producer_cli`, `device_hardware`) plus the `dmabuf_unwind` unit
+  fault-injection suite.
+- **Target-hardware disjoint zero-copy passed**: `--producer` run with a real
+  producer on each supported target GPU, driver, and modifier combination. A
+  green Lavapipe run does not satisfy this gate.
+
+When the product allows a copy fallback, exercise it separately and report
+it as a separate result.
+
 ## Manual Pre-Release Smoke Run
 
 From a clean checkout, before tagging:

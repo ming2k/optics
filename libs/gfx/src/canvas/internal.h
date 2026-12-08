@@ -662,7 +662,7 @@ typedef struct optics_gfx_canvas_push {
         };
         struct {
             float inv[4];    /* offset 32..48: inverse linear a, b, c, d (row-major) */
-            float _pad0[4];  /* offset 48..64 */
+            float shadow[4]; /* offset 48..64: blur, spread, offset_x, offset_y (blur <= 0: off) */
             float radii[4];  /* offset 64..80: corner radii (tl, tr, br, bl) */
             float _pad1[12]; /* offset 80..128 */
             float box[4];    /* offset 128..144: cx, cy, hx, hy */

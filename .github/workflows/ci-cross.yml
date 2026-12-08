@@ -90,6 +90,7 @@ jobs:
         env:
           OPTICS_GFX_ALLOW_SOFTWARE_DEVICE: 1
           OPTICS_TEST_REQUIRE_GPU: 1
+          OPTICS_TEST_REQUIRE_LAVAPIPE: 1
           VK_LOADER_DEBUG: error,warn
         run: |
           export PATH="/c/slang/bin:$PATH"

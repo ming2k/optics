@@ -75,6 +75,14 @@ The opcode set is the existing command vocabulary: draw geometry, draw glyph
 run, save, restore, clip, save layer, translate, scale, rotate, transform.
 Unknown opcodes are invalid, not ignored.
 
+Version 3 adds opcode 12, draw rounded-rectangle shadow. Its 56-byte
+payload holds rectangle `x`, `y`, `w`, `h`, corner radii `tl`, `tr`, `br`,
+`bl`, curvature, horizontal and vertical offsets, blur, and spread as
+binary32 values, followed by the packed premultiplied colour as a `u32`.
+Writers emit v3 when a list contains this opcode, including in flattened
+children. Other lists still use v2. Readers accept v2 and v3 and reject
+opcode 12 in a v2 stream.
+
 ### 2. Resources are identified, not embedded
 
 An image brush carries an image ID and a sampler ID (zero for null). A glyph

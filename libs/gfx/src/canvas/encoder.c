@@ -19,6 +19,7 @@ typedef enum optics_gfx_cmd_kind : uint8_t {
     OPTICS_GFX_CMD_ROTATE,
     OPTICS_GFX_CMD_TRANSFORM,
     OPTICS_GFX_CMD_CHILD,
+    OPTICS_GFX_CMD_DRAW_RRECT_SHADOW = 12,
 } optics_gfx_cmd_kind;
 
 typedef struct optics_gfx_cmd_header {
@@ -78,6 +79,11 @@ typedef struct {
     optics_gfx_cmd_header header;
     optics_gfx_display_list *list;
 } optics_gfx_cmd_child;
+
+typedef struct {
+    optics_gfx_cmd_header header;
+    optics_gfx_rrect_shadow_opts opts;
+} optics_gfx_cmd_rrect_shadow;
 
 struct optics_gfx_display_list {
     atomic_uint refs;
@@ -371,6 +377,22 @@ void optics_gfx_encoder_draw_geometry(optics_gfx_encoder *enc,
         return;
     }
     encoder_draw_geometry_impl(enc, opts->geom, opts->brush, opts->use_slot, opts->slot);
+}
+
+void optics_gfx_encoder_draw_rrect_shadow(optics_gfx_encoder *enc,
+                                          const optics_gfx_rrect_shadow_opts *opts) {
+    if (!encoder_ready(enc))
+        return;
+    if (!opts) {
+        optics_gfx_encoder_fail(enc, OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+        return;
+    }
+    optics_gfx_cmd_rrect_shadow *cmd =
+        encoder_push(enc, OPTICS_GFX_CMD_DRAW_RRECT_SHADOW, sizeof(*cmd));
+    if (!cmd)
+        return;
+    cmd->opts = *opts;
+    enc->count++;
 }
 
 void optics_gfx_encoder_draw_glyph_run(optics_gfx_encoder *enc,
@@ -715,6 +737,11 @@ static void execute_commands(optics_gfx_canvas *c, const optics_gfx_display_list
                 c, &(optics_gfx_canvas_draw_geometry_opts){.geom = &geom, .brush = &brush});
             break;
         }
+        case OPTICS_GFX_CMD_DRAW_RRECT_SHADOW: {
+            const optics_gfx_cmd_rrect_shadow *cmd = (const void *)ptr;
+            optics_gfx_canvas_draw_rrect_shadow(c, &cmd->opts);
+            break;
+        }
         case OPTICS_GFX_CMD_DRAW_GLYPH_RUN: {
             const optics_gfx_cmd_glyph_run *cmd = (const optics_gfx_cmd_glyph_run *)ptr;
             optics_gfx_glyph_run_desc desc = cmd->desc;
@@ -892,7 +919,9 @@ optics_gfx_result optics_gfx_encoder_draw_display_list(optics_gfx_encoder *enc,
 /* ================================================================== */
 
 #define DL_MAGIC 0x4C445846u /* "FLXD" */
-#define DL_VERSION 2u
+#define DL_VERSION_GEOMETRY 2u
+#define DL_VERSION_RRECT_SHADOW 3u
+#define DL_RRECT_SHADOW_PAYLOAD_BYTES 56u
 #define DL_HEADER_BYTES 24u
 #define DL_RESOURCE_BYTES 8u
 
@@ -914,6 +943,7 @@ typedef struct dl_serializer {
     const optics_gfx_display_list_serialize_opts *opts;
     optics_gfx_result error;
     uint32_t depth;
+    uint16_t version;
 } dl_serializer;
 
 static bool dl_bytes_reserve(dl_bytes *b, size_t extra) {
@@ -1134,6 +1164,22 @@ static bool dl_write_commands(dl_serializer *s, const optics_gfx_display_list *l
                 return false;
             break;
         }
+        case OPTICS_GFX_CMD_DRAW_RRECT_SHADOW: {
+            const optics_gfx_cmd_rrect_shadow *cmd = (const void *)ptr;
+            const optics_gfx_rrect_shadow_opts *o = &cmd->opts;
+            s->version = DL_VERSION_RRECT_SHADOW;
+            if (!dl_begin_command(s, OPTICS_GFX_CMD_DRAW_RRECT_SHADOW, 0, &start) ||
+                !dl_f32(&s->commands, o->rect.x) || !dl_f32(&s->commands, o->rect.y) ||
+                !dl_f32(&s->commands, o->rect.w) || !dl_f32(&s->commands, o->rect.h) ||
+                !dl_f32(&s->commands, o->radii.tl) || !dl_f32(&s->commands, o->radii.tr) ||
+                !dl_f32(&s->commands, o->radii.br) || !dl_f32(&s->commands, o->radii.bl) ||
+                !dl_f32(&s->commands, o->curvature) || !dl_f32(&s->commands, o->offset_x) ||
+                !dl_f32(&s->commands, o->offset_y) || !dl_f32(&s->commands, o->blur) ||
+                !dl_f32(&s->commands, o->spread) || !dl_u32(&s->commands, o->color) ||
+                !dl_end_command(s, start))
+                return false;
+            break;
+        }
         case OPTICS_GFX_CMD_DRAW_GLYPH_RUN: {
             const optics_gfx_cmd_glyph_run *c = (const void *)ptr;
             if (!dl_begin_command(s, OPTICS_GFX_CMD_DRAW_GLYPH_RUN, 0, &start))
@@ -1232,7 +1278,7 @@ optics_gfx_display_list_serialize(const optics_gfx_display_list *list,
     *out_size = 0;
     if (!list)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    dl_serializer s = {.opts = opts};
+    dl_serializer s = {.opts = opts, .version = DL_VERSION_GEOMETRY};
     if (!dl_write_commands(&s, list)) {
         free(s.commands.data);
         free(s.resources);
@@ -1252,7 +1298,6 @@ optics_gfx_display_list_serialize(const optics_gfx_display_list *list,
     }
     size_t off = 0;
     uint32_t magic = DL_MAGIC;
-    uint16_t version = DL_VERSION;
     uint16_t flags = 0;
     uint32_t resource_count = s.resource_count;
     uint32_t command_bytes = (uint32_t)s.commands.len;
@@ -1264,7 +1309,7 @@ optics_gfx_display_list_serialize(const optics_gfx_display_list *list,
         off += sizeof(value);                                                                      \
     } while (0)
     DL_PUT_FIELD(magic);
-    DL_PUT_FIELD(version);
+    DL_PUT_FIELD(s.version);
     DL_PUT_FIELD(flags);
     DL_PUT_FIELD(resource_count);
     DL_PUT_FIELD(command_bytes);
@@ -1432,7 +1477,10 @@ optics_gfx_display_list_deserialize(const optics_gfx_display_list_deserialize_op
     if (!data || size < DL_HEADER_BYTES)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     dl_reader r = {.data = data, .size = size};
-    if (dl_read_u32(&r) != DL_MAGIC || dl_read_u16(&r) != DL_VERSION)
+    if (dl_read_u32(&r) != DL_MAGIC)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    uint16_t version = dl_read_u16(&r);
+    if (version != DL_VERSION_GEOMETRY && version != DL_VERSION_RRECT_SHADOW)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     uint16_t flags = dl_read_u16(&r);
     uint32_t resource_count = dl_read_u32(&r);
@@ -1624,6 +1672,29 @@ optics_gfx_display_list_deserialize(const optics_gfx_display_list_deserialize_op
                                                           });
                     result = optics_gfx_encoder_status(enc);
                 }
+            }
+            break;
+        }
+        case OPTICS_GFX_CMD_DRAW_RRECT_SHADOW: {
+            if (version != DL_VERSION_RRECT_SHADOW || payload != DL_RRECT_SHADOW_PAYLOAD_BYTES) {
+                result = OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+                break;
+            }
+            optics_gfx_rrect_shadow_opts o = {
+                .rect = dl_read_rect(&r),
+                .radii = {dl_read_f32(&r), dl_read_f32(&r), dl_read_f32(&r), dl_read_f32(&r)},
+                .curvature = dl_read_f32(&r),
+                .offset_x = dl_read_f32(&r),
+                .offset_y = dl_read_f32(&r),
+                .blur = dl_read_f32(&r),
+                .spread = dl_read_f32(&r),
+                .color = dl_read_u32(&r),
+            };
+            if (!r.bad) {
+                optics_gfx_encoder_draw_rrect_shadow(enc, &o);
+                result = optics_gfx_encoder_status(enc);
+            } else {
+                result = OPTICS_GFX_ERROR_INVALID_ARGUMENT;
             }
             break;
         }

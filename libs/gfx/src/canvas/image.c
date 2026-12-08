@@ -600,6 +600,8 @@ static optics_gfx_result image_copy_owned(optics_gfx_image *im, VkImage *out_ima
     return OPTICS_GFX_OK;
 }
 
+static void image_retire_resources(optics_gfx_device *d, optics_gfx_image *im);
+
 static optics_gfx_result image_cow(optics_gfx_image *im) {
     if (!im->mutable)
         return OPTICS_GFX_ERROR_INVALID_STATE;
@@ -622,6 +624,12 @@ static optics_gfx_result image_cow(optics_gfx_image *im) {
     optics_gfx_image_shared *old = im->shared;
     atomic_store_explicit(&old->canonical, nullptr, memory_order_release);
     im->shared = nullptr;
+    /* The last snapshot can disappear while the copy is in flight. The
+     * final owner retires the old handles before overwriting them here. */
+    if (atomic_fetch_sub_explicit(&old->refs, 1u, memory_order_acq_rel) == 1u) {
+        image_retire_resources(im->device, im);
+        optics_gfx_internal_free(im->device, old);
+    }
     im->deferred_pending = false;
     im->image = image;
     im->alloc = alloc;
@@ -631,7 +639,6 @@ static optics_gfx_result image_cow(optics_gfx_image *im) {
     im->current_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     im->imported_size = 0;
     im->foreign_owned = false;
-    atomic_fetch_sub_explicit(&old->refs, 1u, memory_order_acq_rel);
     return OPTICS_GFX_OK;
 }
 
@@ -789,6 +796,7 @@ static void image_retire_resources(optics_gfx_device *d, optics_gfx_image *im) {
     };
     memcpy(parts.imported_memory, im->imported_memory, sizeof parts.imported_memory);
     optics_gfx_device_retire_image(d, &parts);
+    OPTICS_GFX_OBSERVE_RELEASE(d, OPTICS_GFX_SCOPE_DEVICE, "vk_image", "gfx/core", 0);
 }
 
 void optics_gfx_image_release(optics_gfx_image *im) {
@@ -806,10 +814,8 @@ void optics_gfx_image_release(optics_gfx_image *im) {
         if (atomic_fetch_sub_explicit(&shared->refs, 1u, memory_order_acq_rel) != 1u)
             retire = false;
     }
-    if (retire) {
+    if (retire)
         image_retire_resources(d, im);
-        OPTICS_GFX_OBSERVE_RELEASE(d, OPTICS_GFX_SCOPE_DEVICE, "vk_image", "gfx/core", 0);
-    }
     optics_gfx_image_release_color(d, im->color);
     bool weak = im->device_weak;
     if (shared && retire)

@@ -94,6 +94,7 @@ int main(void) {
     pdesc.module = module;
     optics_gfx_compute_pipeline *pipe = nullptr;
     OT_EXPECT(optics_gfx_compute_pipeline_create(d, &pdesc, &pipe) == OPTICS_GFX_OK);
+    optics_gfx_shader_module_release(module);
     OT_EXPECT(pipe != nullptr);
 
     /* --- one-shot command buffer --- */

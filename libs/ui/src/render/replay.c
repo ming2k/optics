@@ -255,38 +255,19 @@ optics_gfx_result optics_ui__compile_commands(optics_ui *ui, optics_gfx_encoder 
         case OPTICS_UI_DRAW_SHADOW: {
             if (!(c->shadow.blur > 0.0f) || (c->shadow.color >> 24) == 0)
                 break;
-            /* Concentric analytic drop-shadow layers: zero offscreen passes,
-             * zero allocations, GPU/CPU parity, and respects per-corner radii
-             * and squircle curvature. */
-            static const float LAYER_T[6] = {0.10f, 0.24f, 0.42f, 0.62f, 0.82f, 1.00f};
-            static const float LAYER_W[6] = {0.26f, 0.24f, 0.20f, 0.14f, 0.10f, 0.06f};
-            float blur = c->shadow.blur;
-            float spread = c->shadow.spread;
-            for (int li = 5; li >= 0; li--) {
-                float grow = spread + blur * LAYER_T[li];
-                optics_gfx_rect sr = {
-                    r.x + c->shadow.offset_x - grow,
-                    r.y + c->shadow.offset_y - grow,
-                    r.w + 2.0f * grow,
-                    r.h + 2.0f * grow,
-                };
-                if (sr.w <= 0.0f || sr.h <= 0.0f)
-                    continue;
-                float r_add = grow > 0.0f ? grow * 0.75f : 0.0f;
-                optics_gfx_corner_radii scr = {
-                    .tl = c->corner_radii.tl > 0.0f ? c->corner_radii.tl + r_add : r_add * 0.5f,
-                    .tr = c->corner_radii.tr > 0.0f ? c->corner_radii.tr + r_add : r_add * 0.5f,
-                    .br = c->corner_radii.br > 0.0f ? c->corner_radii.br + r_add : r_add * 0.5f,
-                    .bl = c->corner_radii.bl > 0.0f ? c->corner_radii.bl + r_add : r_add * 0.5f,
-                };
-                optics_gfx_color lc = optics_ui__opacity_color(c->shadow.color, LAYER_W[li]);
-                if ((lc >> 24) == 0)
-                    continue;
-                optics_gfx_geometry g = optics_gfx_geom_rrect(sr, scr, c->corner_curvature);
-                optics_gfx_brush b = optics_gfx_brush_solid(lc);
-                optics_gfx_encoder_draw_geometry(
-                    enc, &(optics_gfx_encoder_draw_geometry_opts){.geom = &g, .brush = &b});
-            }
+            /* Single-pass analytic outer-only Gaussian drop shadow: strictly
+             * transparent inside `r`, zero offscreen passes, GPU/CPU parity,
+             * and respects per-corner radii and squircle curvature. */
+            optics_gfx_encoder_draw_rrect_shadow(enc, &(optics_gfx_rrect_shadow_opts){
+                                                          .rect = r,
+                                                          .radii = c->corner_radii,
+                                                          .curvature = c->corner_curvature,
+                                                          .offset_x = c->shadow.offset_x,
+                                                          .offset_y = c->shadow.offset_y,
+                                                          .blur = c->shadow.blur,
+                                                          .spread = c->shadow.spread,
+                                                          .color = c->shadow.color,
+                                                      });
             break;
         }
         case OPTICS_UI_DRAW_RECT:

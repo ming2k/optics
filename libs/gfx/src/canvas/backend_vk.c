@@ -95,10 +95,11 @@ typedef struct optics_gfx_sdf_instance {
     float inv[4];
     float radii[4];
     float box[4];
-    float param[4]; /* stroke_hw, curvature, aa, _pad */
+    float param[4];  /* stroke_hw, curvature, aa, _pad */
+    float shadow[4]; /* blur, spread, offset_x, offset_y */
 } optics_gfx_sdf_instance;
 
-static_assert(sizeof(optics_gfx_sdf_instance) == 64, "optics_gfx_sdf_instance must be 64 bytes");
+static_assert(sizeof(optics_gfx_sdf_instance) == 80, "optics_gfx_sdf_instance must be 80 bytes");
 
 typedef enum vk_op_kind : uint32_t {
     VK_OP_DRAW = 0,
@@ -1475,6 +1476,8 @@ static void vk_submit(const optics_gfx_canvas_backend *self, optics_gfx_canvas *
                       push->sdf.radii[3]},
             .box = {push->sdf.box[0], push->sdf.box[1], push->sdf.box[2], push->sdf.box[3]},
             .param = {push->sdf.stroke_hw, push->sdf.curvature, push->sdf.aa, 0.0f},
+            .shadow = {push->sdf.shadow[0], push->sdf.shadow[1], push->sdf.shadow[2],
+                       push->sdf.shadow[3]},
         };
         if (!vk_push_sdf_instance(c, v, &inst, &sdf_idx)) {
             c->dropped_draws++;

@@ -110,6 +110,18 @@ otherwise the import returns `UNSUPPORTED` and the caller keeps its fds.
 `EXTENDED_USAGE` for per-plane views, `DISJOINT`) for both the capability
 probes and `vkCreateImage`.
 
+Lavapipe returns `UNSUPPORTED` for disjoint DMA-BUF imports before any
+allocation or binding. Mesa 26.1.3 passes the DRM memory-plane aspect through
+`lvp_image_aspects_to_plane`, which maps the DRM aspects to plane zero and
+can leave the subsequent plane unbound. Smaller buffers can be rejected at
+allocation and hide the sampling crash. Lift the driver guard when a Mesa
+fix and the padded-buffer pixel regression establish a working version.
+[Mesa 26.1.3 sources](https://archive.mesa3d.org/mesa-26.1.3.tar.xz)
+
+Create the views, bindless slots and colour state before submitting the
+acquire transition. Failed setup then unwinds while the image is idle. After
+a successful submit, the pending batch owns the acquire semaphore.
+
 ### 4. One internal mechanism per job
 
 - `optics_gfx_vk_image_parts` (+ `OPTICS_GFX_VK_IMAGE_PARTS_INIT`) describes

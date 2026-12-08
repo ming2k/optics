@@ -139,6 +139,7 @@ int main(void) {
             .module = module,
         };
         optics_gfx_result r = optics_gfx_compute_pipeline_create(d, &desc, &pipeline);
+        optics_gfx_shader_module_release(module);
         OT_EXPECT(r == OPTICS_GFX_OK);
         if (r != OPTICS_GFX_OK) {
             optics_gfx_error_info info = {};
