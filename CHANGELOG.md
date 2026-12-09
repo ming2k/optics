@@ -15,6 +15,8 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.105] - 2026-12-10
+
 ### Added
 
 - `text` lays out styled spans: `optics_text_paragraph_opts.spans` partitions a
