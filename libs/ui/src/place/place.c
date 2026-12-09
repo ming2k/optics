@@ -79,19 +79,19 @@ static void close_id(optics_ui *ui, optics_ui_id id) {
 /* ---- public open/close/is_open/hovered ---------------------------- */
 
 void optics_ui_place_open(optics_ui *ui, const char *id) {
-    if (!ui || !id)
+    if (!ui || !id || !id[0])
         return;
     open_id(ui, optics_ui__gen_widget_id(ui, id), true);
 }
 
 void optics_ui_place_close(optics_ui *ui, const char *id) {
-    if (!ui || !id)
+    if (!ui || !id || !id[0])
         return;
     close_id(ui, optics_ui__gen_widget_id(ui, id));
 }
 
 void optics_ui_place_toggle(optics_ui *ui, const char *id) {
-    if (!ui || !id)
+    if (!ui || !id || !id[0])
         return;
     if (optics_ui_place_is_open(ui, id))
         optics_ui_place_close(ui, id);
@@ -106,7 +106,7 @@ void optics_ui_place_close_all(optics_ui *ui) {
 }
 
 bool optics_ui_place_is_open(const optics_ui *ui, const char *id) {
-    if (!ui || !id)
+    if (!ui || !id || !id[0])
         return false;
     /* optics_ui_current_id derives the same id optics_ui_place_begin used, without
      * touching any build-side counter — a pure query. */
@@ -114,7 +114,7 @@ bool optics_ui_place_is_open(const optics_ui *ui, const char *id) {
 }
 
 bool optics_ui_place_hovered(const optics_ui *ui, const char *id) {
-    if (!ui || !id)
+    if (!ui || !id || !id[0])
         return false;
     optics_ui_id place_id = optics_ui_current_id(ui, id);
     if (!optics_ui__place_is_open_id(ui, place_id))
@@ -136,13 +136,7 @@ bool optics_ui_place_begin(optics_ui *ui, const optics_ui_place_opts *opts) {
     if (!opts)
         opts = &default_opts;
 
-    optics_ui_place_opts effective = *opts;
-    effective.layout.box = optics_ui__merge_box(opts->layout.box, opts->box);
-    opts = &effective;
-
-    const char *id_str =
-        opts->box.id ? opts->box.id : (opts->layout.box.id ? opts->layout.box.id : "##place");
-    optics_ui_id id = optics_ui__gen_widget_id(ui, id_str);
+    optics_ui_id id = optics_ui__gen_id(ui, opts->layout.box.id, nullptr, "place");
     if (opts->transient && !optics_ui__place_is_open_id(ui, id))
         return false;
 
@@ -270,7 +264,7 @@ static void band_push(optics_ui *ui, optics_ui_band band, optics_ui_node *n) {
         optics_ui_node **na = optics_gfx_arena_alloc(
             &ui->arena, nc * sizeof *na); // NOLINT(bugprone-sizeof-expression)
         if (!na) {
-            optics_ui__set_overflow(ui);
+            optics_ui__flag_overflow(ui, OPTICS_UI_OVERFLOW_ARENA);
             return;
         }
         if (ui->bands[band])

@@ -43,7 +43,7 @@ static size_t render_ui_frame(optics_ui *ui, float progress, bool active_badge, 
                              .max = 1.0f,
                          });
     optics_ui_end(ui);
-    OT_EXPECT(!optics_ui_overflowed(ui));
+    OT_EXPECT(optics_ui_test_overflow(ui) == 0);
 
     optics_ui_scene_snapshot *snap = nullptr;
     OT_REQUIRE(optics_ui_snapshot_create(ui, &snap) == OPTICS_GFX_OK);

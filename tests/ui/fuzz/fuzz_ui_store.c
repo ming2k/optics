@@ -67,7 +67,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
             break;
         }
 
-        if (optics_ui_overflowed(ui))
+        optics_ui_stats stats = {};
+        if (optics_ui_get_stats(ui, &stats) && (stats.overflow & OPTICS_UI_OVERFLOW_ARENA))
             break; /* arena exhausted; stop pushing more state */
     }
 

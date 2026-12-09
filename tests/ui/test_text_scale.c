@@ -141,10 +141,14 @@ static void test_explicit_label_size_scales(void) {
 
     optics_ui_set_text_scale(ui, 2.0f);
     optics_ui_begin(ui, &IN0);
-    optics_ui_label(ui, &(optics_ui_label_opts){.text = "Point", .size = 10.0f});
-    optics_ui_label(ui, &(optics_ui_label_opts){.text = "Compact", .size = 8.0f});
-    optics_ui_label(ui, &(optics_ui_label_opts){
-                            .text = "Wrapped text", .wrap = true, .box = {.max_width = 200.0f}});
+    optics_ui_label(
+        ui, &(optics_ui_label_opts){.text = "Point", .size = 10.0f, .box = {.id = "Point"}});
+    optics_ui_label(
+        ui, &(optics_ui_label_opts){.text = "Compact", .size = 8.0f, .box = {.id = "Compact"}});
+    optics_ui_label(ui,
+                    &(optics_ui_label_opts){.text = "Wrapped text",
+                                            .wrap = true,
+                                            .box = {.id = "Wrapped text", .max_width = 200.0f}});
     optics_ui_id pt_id = optics_ui_current_id(ui, "Point");
     optics_ui_id cp_id = optics_ui_current_id(ui, "Compact");
     optics_ui_id wr_id = optics_ui_current_id(ui, "Wrapped text");
@@ -172,9 +176,9 @@ static void test_heading_size_scales(void) {
 
     optics_ui_set_text_scale(ui, 1.5f);
     optics_ui_begin(ui, &IN0);
-    optics_ui_label(ui, &(optics_ui_label_opts){.text = "T", .size = 28.0f});
+    optics_ui_label(ui, &(optics_ui_label_opts){.text = "T", .size = 28.0f, .box = {.id = "T"}});
     optics_ui_id title_id = optics_ui_current_id(ui, "T");
-    optics_ui_label(ui, &(optics_ui_label_opts){.text = "H", .size = 22.0f});
+    optics_ui_label(ui, &(optics_ui_label_opts){.text = "H", .size = 22.0f, .box = {.id = "H"}});
     optics_ui_id h1_id = optics_ui_current_id(ui, "H");
     optics_ui_test_end(ui);
 
@@ -294,23 +298,25 @@ static void test_pattern_heights_route_through_metrics(void) {
  * the track grows with the text scale instead of staying a fixed pixel box.
  * `stretched` covers the sidebar case (parent column stretches the track);
  * !stretched covers a track that hugs its intrinsic width inside a row. */
-static void test_segmented_track_is_flush_and_equal(bool stretched) {
+static void test_segmented_track_is_flush_and_equal(optics_ui_theme theme, bool stretched) {
     optics_ui *ui = nullptr;
     OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
-    optics_ui_set_theme(ui, optics_ui_theme_dark());
+    optics_ui_set_theme(ui, theme);
 
     static const optics_ui_segmented_item items[3] = {
         {.label = "90%"}, {.label = "100%"}, {.label = "115%"}};
     static const float SCALES[4] = {0.90f, 1.00f, 1.15f, 2.00f};
     static const float TRACK_W = 232.0f;
-    static const float TRACK_PAD = 2.0f;
-    static const float TRACK_GAP = 2.0f;
+    const bool outlined = theme.border_width > 0.0f;
+    const bool compact = !stretched;
+    const float track_pad = outlined ? theme.border_width * 0.5f : 2.0f;
+    const float track_gap = outlined ? 0.0f : 2.0f;
+    const float fill_radius = (compact ? 6.0f : 8.0f) - track_pad;
 
     float height_at[4] = {};
-    for (int s = 0; s < 4; s++) {
+    for (uint32_t s = 0; s < 4; s++) {
         optics_ui_set_text_scale(ui, SCALES[s]);
-        /* Exercise both leading (0) and trailing (2) active pills across scales. */
-        uint32_t selected = (s % 2 == 0) ? 0u : 2u;
+        uint32_t selected = s % 3;
 
         optics_ui_input in = {.display_size = {480, 320}, .dt_seconds = 0.016f};
         optics_ui_begin(ui, &in);
@@ -327,7 +333,7 @@ static void test_segmented_track_is_flush_and_equal(bool stretched) {
                                                   .items = items,
                                                   .item_count = 3,
                                                   .selected_index = &selected,
-                                                  .compact = true,
+                                                  .compact = compact,
                                               });
         optics_ui_id seg_id[3];
         optics_ui_push_id(ui, "track");
@@ -351,6 +357,15 @@ static void test_segmented_track_is_flush_and_equal(bool stretched) {
         if (!track_node)
             break;
         const optics_gfx_rect track = optics_ui_node_bounds(track_node);
+        uint32_t border_count = 0;
+        for (uint32_t k = 0; k < track_node->cmd_count; k++) {
+            const optics_ui_draw_cmd *c = &track_node->cmds[k];
+            if (c->kind == OPTICS_UI_DRAW_BORDER) {
+                border_count++;
+                OT_EXPECT_NEAR(c->width, theme.border_width, 0.01f);
+            }
+        }
+        OT_EXPECT(border_count == (outlined ? 1u : 0u));
         optics_ui_node *seg_node[3];
         optics_gfx_rect seg[3];
         for (int i = 0; i < 3; i++) {
@@ -363,15 +378,14 @@ static void test_segmented_track_is_flush_and_equal(bool stretched) {
         OT_EXPECT_NEAR(seg[1].w, seg[0].w, 0.51f);
         OT_EXPECT_NEAR(seg[2].w, seg[0].w, 0.51f);
 
-        /* Flush fitting: padding on both edges, gap between, no dead tail. */
-        OT_EXPECT_NEAR(seg[0].x - track.x, TRACK_PAD, 0.01f);
-        OT_EXPECT_NEAR(track.x + track.w - (seg[2].x + seg[2].w), TRACK_PAD, 0.01f);
-        OT_EXPECT_NEAR(seg[1].x - (seg[0].x + seg[0].w), TRACK_GAP, 0.01f);
-        OT_EXPECT_NEAR(seg[2].x - (seg[1].x + seg[1].w), TRACK_GAP, 0.01f);
+        OT_EXPECT_NEAR(seg[0].x - track.x, track_pad, 0.01f);
+        OT_EXPECT_NEAR(track.x + track.w - (seg[2].x + seg[2].w), track_pad, 0.01f);
+        OT_EXPECT_NEAR(seg[1].x - (seg[0].x + seg[0].w), track_gap, 0.01f);
+        OT_EXPECT_NEAR(seg[2].x - (seg[1].x + seg[1].w), track_gap, 0.01f);
 
         /* Vertically flush too: the segment inset matches the track padding. */
-        OT_EXPECT_NEAR(seg[0].y - track.y, TRACK_PAD, 0.01f);
-        OT_EXPECT_NEAR(track.y + track.h - (seg[0].y + seg[0].h), TRACK_PAD, 0.01f);
+        OT_EXPECT_NEAR(seg[0].y - track.y, track_pad, 0.01f);
+        OT_EXPECT_NEAR(track.y + track.h - (seg[0].y + seg[0].h), track_pad, 0.01f);
 
         /* Painted fill and label geometry must match the arranged cell, not the
          * build-time intrinsic measurement: otherwise the active pill shrinks
@@ -382,12 +396,19 @@ static void test_segmented_track_is_flush_and_equal(bool stretched) {
                 continue;
             for (uint32_t k = 0; k < seg_node[i]->cmd_count; k++) {
                 const optics_ui_draw_cmd *c = &seg_node[i]->cmds[k];
+                OT_EXPECT(c->kind != OPTICS_UI_DRAW_BORDER);
                 if (c->kind == OPTICS_UI_DRAW_RECT) {
                     optics_gfx_rect fill = optics_ui__cmd_rel_rect(seg[i], c);
                     OT_EXPECT_NEAR(fill.x, seg[i].x, 0.01f);
                     OT_EXPECT_NEAR(fill.y, seg[i].y, 0.01f);
                     OT_EXPECT_NEAR(fill.w, seg[i].w, 0.01f);
                     OT_EXPECT_NEAR(fill.h, seg[i].h, 0.01f);
+                    const float left_radius = outlined && i > 0 ? 0.0f : fill_radius;
+                    const float right_radius = outlined && i < 2 ? 0.0f : fill_radius;
+                    OT_EXPECT_NEAR(c->corner_radii.tl, left_radius, 0.01f);
+                    OT_EXPECT_NEAR(c->corner_radii.tr, right_radius, 0.01f);
+                    OT_EXPECT_NEAR(c->corner_radii.br, right_radius, 0.01f);
+                    OT_EXPECT_NEAR(c->corner_radii.bl, left_radius, 0.01f);
                     if (i == selected)
                         saw_active_fill = true;
                 } else if (c->kind == OPTICS_UI_DRAW_TEXT) {
@@ -410,7 +431,7 @@ static void test_segmented_track_is_flush_and_equal(bool stretched) {
         if (stretched)
             OT_EXPECT_NEAR(track.w, TRACK_W, 0.01f);
         else
-            OT_EXPECT_NEAR(track.w, 3.0f * seg[0].w + 2.0f * TRACK_GAP + 2.0f * TRACK_PAD, 0.51f);
+            OT_EXPECT_NEAR(track.w, 3.0f * seg[0].w + 2.0f * track_gap + 2.0f * track_pad, 0.51f);
 
         height_at[s] = track.h;
     }
@@ -435,7 +456,12 @@ int main(void) {
     test_text_scale_switch_invalidates();
     test_control_height_scales();
     test_pattern_heights_route_through_metrics();
-    test_segmented_track_is_flush_and_equal(true);
-    test_segmented_track_is_flush_and_equal(false);
+    const optics_ui_theme themes[] = {optics_ui_theme_dark(), optics_ui_theme_default(),
+                                      optics_ui_theme_classic(true),
+                                      optics_ui_theme_classic(false)};
+    for (size_t i = 0; i < sizeof themes / sizeof themes[0]; i++) {
+        test_segmented_track_is_flush_and_equal(themes[i], true);
+        test_segmented_track_is_flush_and_equal(themes[i], false);
+    }
     return OT_REPORT();
 }

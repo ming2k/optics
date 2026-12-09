@@ -490,6 +490,7 @@ struct optics_gfx_device {
     bool has_external_semaphore_fd;
     bool has_queue_family_foreign;
     optics_gfx_device_feature_flags enabled_features;
+    optics_gfx_queue_global_priority queue_global_priority;
     optics_gfx_drm_device_identity drm_identity;
 
     uint32_t graphics_family;
@@ -1002,6 +1003,9 @@ typedef struct optics_gfx_per_frame {
     VkCommandPool pool;
     VkCommandBuffer cmd;
     VkCommandBuffer foreign_acquire_cmd;
+    /* Pool reset keeps command buffers allocated. Retain each secondary
+     * with its owning pool and reuse it after this slot's fence retires. */
+    VkCommandBuffer effect_segments[OPTICS_GFX_PLAN_MAX_PASSES];
     VkSemaphore image_acquired; /* binary; signalled by acquire */
     VkFence in_flight;          /* CPU waits here before reuse  */
     VkSemaphore completion_export;

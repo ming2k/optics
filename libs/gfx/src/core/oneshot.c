@@ -567,30 +567,24 @@ void optics_gfx_vk_upload_batch_attach_staging(optics_gfx_device *d, optics_gfx_
     d->upload_batch_stagings = sb;
 }
 
+/* Called with upload_lock held, just before the first command in a batch.
+ * A texture-cache hit can open and close a scope without recording work. */
+static VkResult ensure_upload_batch_cmd(optics_gfx_device *d) {
+    if (d->upload_batch_cmd)
+        return VK_SUCCESS;
+    VkResult vr = optics_gfx_vk_new_transient_cmd(d, d->graphics_family, &d->upload_batch_pool,
+                                                  &d->upload_batch_cmd);
+    if (vr != VK_SUCCESS)
+        OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "upload batch cmd alloc failed", vr);
+    return vr;
+}
+
 optics_gfx_result optics_gfx_uploads_begin(optics_gfx_device *d) {
     if (!d)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    upload_pending_sweep(d);
     optics_gfx_platform_mutex_lock(&d->upload_lock);
-    if (d->upload_batch_open) {
-        /* Nested scope: the outer batch already records every upload;
-         * just bump the depth so its flush waits for this scope too. */
-        d->upload_batch_depth++;
-        optics_gfx_platform_mutex_unlock(&d->upload_lock);
-        return OPTICS_GFX_OK;
-    }
-    /* Batches always record on the graphics queue: same-queue implicit
-     * ordering against in-flight frames is what makes live-image
-     * updates safe, and it needs no QFOT dance. */
-    VkResult vr = optics_gfx_vk_new_transient_cmd(d, d->graphics_family, &d->upload_batch_pool,
-                                                  &d->upload_batch_cmd);
-    if (vr != VK_SUCCESS) {
-        optics_gfx_platform_mutex_unlock(&d->upload_lock);
-        OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "upload batch cmd alloc failed", vr);
-        return OPTICS_GFX_ERROR_BACKEND_FAILURE;
-    }
     d->upload_batch_open = true;
-    d->upload_batch_depth = 1;
+    d->upload_batch_depth++;
     optics_gfx_platform_mutex_unlock(&d->upload_lock);
     return OPTICS_GFX_OK;
 }
@@ -622,6 +616,8 @@ optics_gfx_result optics_gfx_uploads_flush(optics_gfx_device *d) {
     d->upload_batch_open = false;
     d->upload_batch_depth = 0;
     optics_gfx_platform_mutex_unlock(&d->upload_lock);
+    if (!cmd)
+        return OPTICS_GFX_OK;
 
     /* Deferred submit, no fence wait. Later same-queue work (the frame
      * that follows in begin_frame, readback) is ordered after the copies
@@ -720,6 +716,11 @@ optics_gfx_result optics_gfx_vk_upload_to_buffer(optics_gfx_device *d, VkBuffer 
      * parked fence proves the GPU is done reading it. */
     optics_gfx_platform_mutex_lock(&d->upload_lock);
     if (d->upload_batch_open) {
+        vr = ensure_upload_batch_cmd(d);
+        if (vr != VK_SUCCESS) {
+            optics_gfx_platform_mutex_unlock(&d->upload_lock);
+            goto fail;
+        }
         VkBufferCopy region = {.srcOffset = 0, .dstOffset = offset, .size = size};
         vkCmdCopyBuffer(d->upload_batch_cmd, staging->buffer, dst, 1, &region);
         record_buffer_copy_barrier(d->upload_batch_cmd, dst, offset, size);
@@ -1019,6 +1020,11 @@ optics_gfx_result optics_gfx_vk_upload_to_image(optics_gfx_device *d,
      * batch; the staging buffer stays checked out until flush. */
     optics_gfx_platform_mutex_lock(&d->upload_lock);
     if (d->upload_batch_open) {
+        vr = ensure_upload_batch_cmd(d);
+        if (vr != VK_SUCCESS) {
+            optics_gfx_platform_mutex_unlock(&d->upload_lock);
+            goto fail;
+        }
         record_image_upload(d->upload_batch_cmd, staging->buffer, dst, offset_x, offset_y, width,
                             height, old_layout);
         optics_gfx_vk_upload_batch_attach_staging(d, staging);
@@ -1268,9 +1274,11 @@ optics_gfx_result optics_gfx_vk_transition_image_layout(optics_gfx_device *d, Vk
     /* Batch mode: record the barrier and return; flush submits it. */
     optics_gfx_platform_mutex_lock(&d->upload_lock);
     if (d->upload_batch_open) {
-        record_layout_transition(d->upload_batch_cmd, img, old_layout, new_layout);
+        vr = ensure_upload_batch_cmd(d);
+        if (vr == VK_SUCCESS)
+            record_layout_transition(d->upload_batch_cmd, img, old_layout, new_layout);
         optics_gfx_platform_mutex_unlock(&d->upload_lock);
-        return OPTICS_GFX_OK;
+        return submit_result(vr);
     }
     optics_gfx_platform_mutex_unlock(&d->upload_lock);
 

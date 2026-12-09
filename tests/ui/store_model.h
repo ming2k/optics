@@ -54,8 +54,8 @@ void optics_ui__free(optics_ui *ui, void *p) {
         free(p);
     }
 }
-void optics_ui__set_overflow(optics_ui *ui) {
-    ui->overflow = true;
+void optics_ui__flag_overflow(optics_ui *ui, optics_ui_overflow cause) {
+    ui->overflow |= (uint32_t)cause;
 }
 void optics_ui__node_release_cache(optics_ui *ui, optics_ui_node *n) {
     (void)ui;

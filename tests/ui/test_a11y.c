@@ -124,7 +124,7 @@ static void test_walk_parenting(void) {
 
     optics_ui_begin(ui, &in);
     optics_ui_pressable_begin(
-        ui, &(optics_ui_pressable_opts){.box = {.id = "Section"}, .label = "Section"});
+        ui, &(optics_ui_pressable_opts){.label = "Section", .layout = {.box = {.id = "Section"}}});
     (void)optics_ui_button(ui, &(optics_ui_button_opts){.label = "Top"});
     optics_ui_pressable_end(ui);
     optics_ui_test_end(ui);

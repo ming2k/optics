@@ -94,10 +94,21 @@ fn drm_node_maps_to_strict_device_extension() {
 
 #[test]
 fn semantic_device_features_compose_without_vulkan_names() {
-    let features = DeviceFeatures::DMABUF | DeviceFeatures::DMABUF_SYNC_FILE;
+    let features = DeviceFeatures::DMABUF
+        | DeviceFeatures::DMABUF_SYNC_FILE
+        | DeviceFeatures::HIGH_PRIORITY_QUEUE;
     assert!(features.contains(DeviceFeatures::DMABUF));
     assert!(features.contains(DeviceFeatures::DMABUF_SYNC_FILE));
+    assert!(features.contains(DeviceFeatures::HIGH_PRIORITY_QUEUE));
     assert!(!DeviceFeatures::NONE.contains(DeviceFeatures::DMABUF));
+    assert!(!DeviceFeatures::NONE.contains(DeviceFeatures::HIGH_PRIORITY_QUEUE));
+    assert_eq!(QueueGlobalPriority::Medium.to_string(), "medium");
+    assert_eq!(QueueGlobalPriority::High.to_string(), "high");
+    assert_eq!(QueueGlobalPriority::Realtime.to_string(), "realtime");
+    assert_eq!(
+        unsafe { sys::optics_gfx_device_queue_global_priority(std::ptr::null()) },
+        sys::optics_gfx_queue_global_priority::OPTICS_GFX_QUEUE_GLOBAL_PRIORITY_MEDIUM
+    );
 }
 
 #[test]

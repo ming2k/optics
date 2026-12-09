@@ -726,11 +726,12 @@ static void test_default_surface_is_the_well_and_hover_washes_over_it(void) {
 
     optics_ui_node *n = optics_ui_find(ui, optics_ui_current_id(ui, "tf"));
     OT_REQUIRE(n != nullptr && n->cmd_count >= 3);
-    /* [0] the well, [1] the hover wash over it, [2] the text viewport clip. */
+    /* [0] the well, [1] the gentle hover lift over it, [2] the text viewport clip. */
     OT_EXPECT(n->cmds[0].kind == OPTICS_UI_DRAW_RECT);
     OT_EXPECT(n->cmds[0].color == theme.color_surface_sunken);
     OT_EXPECT(n->cmds[1].kind == OPTICS_UI_DRAW_RECT);
-    OT_EXPECT(n->cmds[1].color == theme.color_hover);
+    OT_EXPECT(n->cmds[1].color != theme.color_surface_sunken);
+    OT_EXPECT(n->cmds[1].color != theme.color_hover);
     OT_EXPECT(n->cmds[2].kind == OPTICS_UI_DRAW_CLIP_PUSH);
 
     optics_ui_release(ui);

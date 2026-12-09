@@ -12,6 +12,7 @@ negative_knowledge: true
 
 - Status: Accepted
 - Date: 2026-08-10
+- Amended: 2026-12-08 by [ADR-0203](0203-identity-rule-typed-frame-diagnostics-and-binding-parity.md) — `optics_ui_place_opts` has one box, `layout.box`.
 - Scope: lens (L2 toolkit). Replaces the two-structure layering model
   (base tree + `overlay_layers[]`) with one tree where placement and
   z-order are node metadata. Supersedes [ADR-0037](0037-lens-overlay-layers.md);

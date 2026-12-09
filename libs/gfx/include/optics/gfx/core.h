@@ -71,7 +71,7 @@ typedef struct optics_gfx_rect {
 
 #define OPTICS_GFX_VERSION_MAJOR 0
 #define OPTICS_GFX_VERSION_MINOR 0
-#define OPTICS_GFX_VERSION_PATCH 104
+#define OPTICS_GFX_VERSION_PATCH 105
 
 /* Packed integer version, monotonic: bits 16..23 major, 8..15 minor,
  * 0..7 patch. 0.0.1 == 0x00000001; 1.2.3 == 0x00010203. */
@@ -694,6 +694,13 @@ typedef uint64_t optics_gfx_device_feature_flags;
 
 #define OPTICS_GFX_DEVICE_FEATURE_DMABUF 0x0000000000000001ULL
 #define OPTICS_GFX_DEVICE_FEATURE_DMABUF_SYNC_FILE 0x0000000000000002ULL
+#define OPTICS_GFX_DEVICE_FEATURE_HIGH_PRIORITY_QUEUE 0x0000000000000004ULL
+
+typedef enum optics_gfx_queue_global_priority {
+    OPTICS_GFX_QUEUE_GLOBAL_PRIORITY_MEDIUM = 0,
+    OPTICS_GFX_QUEUE_GLOBAL_PRIORITY_HIGH = 1,
+    OPTICS_GFX_QUEUE_GLOBAL_PRIORITY_REALTIME = 2,
+} optics_gfx_queue_global_priority;
 
 typedef struct optics_gfx_device_features_desc {
     optics_gfx_struct_type type; /* OPTICS_GFX_TYPE_DEVICE_FEATURES_DESC */
@@ -758,6 +765,12 @@ optics_gfx_device_create(const optics_gfx_device_desc *desc, optics_gfx_device *
  * implied by a complete legacy required-device-extension bundle. */
 OPTICS_GFX_API optics_gfx_device_feature_flags
 optics_gfx_device_enabled_features(const optics_gfx_device *d);
+
+/* Effective global priority granted to the logical device's graphics queue
+ * (VK_KHR_global_priority / VK_EXT_global_priority). Reflects what the driver
+ * actually granted, never merely what was requested. */
+OPTICS_GFX_API optics_gfx_queue_global_priority
+optics_gfx_device_queue_global_priority(const optics_gfx_device *d);
 
 /* Device limits relevant to gfx callers — the query the API previously
  * lacked (feature discovery was "try it and watch it fail"). Values come
@@ -906,8 +919,9 @@ OPTICS_GFX_API void optics_gfx_device_memory_stats(optics_gfx_device *d,
  * themselves may run on any thread. Nested begin is reference-counted:
  * it returns OPTICS_GFX_OK and bumps the batch depth so every scope's flush
  * wait covers it; only the outermost flush submits (inner uploads are
- * already recorded in the same batch). Flushing with no batch open is
- * a harmless no-op. */
+ * already recorded in the same batch). A scope with no upload or layout
+ * transition allocates no command buffer and submits no queue work.
+ * Flushing with no batch open is a harmless no-op. */
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result
 optics_gfx_uploads_begin(optics_gfx_device *d);
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result

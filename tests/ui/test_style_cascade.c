@@ -71,11 +71,11 @@ static void test_scope_reaches_terse_widgets(void) {
     optics_gfx_color red = optics_gfx_color_rgba_premul(0xFF, 0x20, 0x20, 0xFF);
 
     optics_ui_begin(ui, &IN0);
-    optics_ui_label(ui, &(optics_ui_label_opts){.text = "before"});
+    optics_ui_label(ui, &(optics_ui_label_opts){.text = "before", .box = {.id = "before"}});
     optics_ui_push_style(ui, fg_only(red));
-    optics_ui_label(ui, &(optics_ui_label_opts){.text = "scoped"});
+    optics_ui_label(ui, &(optics_ui_label_opts){.text = "scoped", .box = {.id = "scoped"}});
     optics_ui_pop_style(ui);
-    optics_ui_label(ui, &(optics_ui_label_opts){.text = "after"});
+    optics_ui_label(ui, &(optics_ui_label_opts){.text = "after", .box = {.id = "after"}});
     optics_ui_test_end(ui);
 
     optics_gfx_color themed = optics_ui_get_theme(ui).color_fg;
@@ -98,11 +98,12 @@ static void test_nested_scopes_merge_and_nearest_wins(void) {
 
     optics_ui_begin(ui, &IN0);
     optics_ui_push_style(ui, outer);
-    optics_ui_label(ui, &(optics_ui_label_opts){.text = "outer"});
+    optics_ui_label(ui, &(optics_ui_label_opts){.text = "outer", .box = {.id = "outer"}});
     optics_ui_push_style(ui, inner);
-    optics_ui_label(ui, &(optics_ui_label_opts){.text = "inner"});
+    optics_ui_label(ui, &(optics_ui_label_opts){.text = "inner", .box = {.id = "inner"}});
     optics_ui_pop_style(ui);
-    optics_ui_label(ui, &(optics_ui_label_opts){.text = "back-to-outer"});
+    optics_ui_label(
+        ui, &(optics_ui_label_opts){.text = "back-to-outer", .box = {.id = "back-to-outer"}});
     optics_ui_pop_style(ui);
     optics_ui_test_end(ui);
 
@@ -124,13 +125,13 @@ static void test_forgotten_pop_cannot_leak_across_frames(void) {
 
     optics_ui_begin(ui, &IN0);
     optics_ui_push_style(ui, fg_only(red));
-    optics_ui_label(ui, &(optics_ui_label_opts){.text = "scoped"});
+    optics_ui_label(ui, &(optics_ui_label_opts){.text = "scoped", .box = {.id = "scoped"}});
     /* no pop — the frame ends with the stack non-empty */
     optics_ui_test_end(ui);
     OT_EXPECT(first_text_color(find_widget(ui, "scoped")) == red);
 
     optics_ui_begin(ui, &IN0);
-    optics_ui_label(ui, &(optics_ui_label_opts){.text = "next-frame"});
+    optics_ui_label(ui, &(optics_ui_label_opts){.text = "next-frame", .box = {.id = "next-frame"}});
     optics_ui_test_end(ui);
     OT_EXPECT(first_text_color(find_widget(ui, "next-frame")) == optics_ui_get_theme(ui).color_fg);
     optics_ui_release(ui);
@@ -171,7 +172,7 @@ static void test_box_style_beats_scope_beats_theme(void) {
     optics_ui_pop_style(ui);
     optics_ui_test_end(ui);
 
-    optics_gfx_color themed = optics_ui_get_theme(ui).color_bg;
+    optics_gfx_color themed = optics_ui_get_theme(ui).color_surface;
     OT_EXPECT(first_rect_color(find_widget(ui, "themed")) == themed);
     OT_EXPECT(first_rect_color(find_widget(ui, "scoped")) == red);
     OT_EXPECT(first_rect_color(find_widget(ui, "per-call")) == blue);
@@ -191,9 +192,10 @@ static void test_outline_atoms_reach_draw_commands(void) {
     s.outline_width = 0.75f;
 
     optics_ui_begin(ui, &IN0);
-    optics_ui_label(ui, &(optics_ui_label_opts){.text = "plain"});
+    optics_ui_label(ui, &(optics_ui_label_opts){.text = "plain", .box = {.id = "plain"}});
     optics_ui_push_style(ui, s);
-    optics_ui_label(ui, &(optics_ui_label_opts){.text = "12:34", .size = 14.0f});
+    optics_ui_label(
+        ui, &(optics_ui_label_opts){.text = "12:34", .size = 14.0f, .box = {.id = "12:34"}});
     optics_ui_pop_style(ui);
     optics_ui_test_end(ui);
 
@@ -247,7 +249,8 @@ static void test_skin_scratch_lifecycle(void) {
      * is gone. */
     for (int f = 0; f < 12; f++) {
         optics_ui_begin(ui, &IN0);
-        optics_ui_label(ui, &(optics_ui_label_opts){.text = "unrelated"});
+        optics_ui_label(ui,
+                        &(optics_ui_label_opts){.text = "unrelated", .box = {.id = "unrelated"}});
         optics_ui_test_end(ui);
     }
     OT_EXPECT(find_widget(ui, "Host") == nullptr);

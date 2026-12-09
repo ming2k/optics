@@ -100,9 +100,15 @@ static bool has_extension(const VkExtensionProperties *exts, uint32_t n, const c
     return false;
 }
 
+static bool has_global_priority_extension(const VkExtensionProperties *available, uint32_t count) {
+    return available && (has_extension(available, count, VK_KHR_GLOBAL_PRIORITY_EXTENSION_NAME) ||
+                         has_extension(available, count, VK_EXT_GLOBAL_PRIORITY_EXTENSION_NAME));
+}
+
 #ifdef OPTICS_GFX_HAVE_DMABUF
 #define OPTICS_GFX_DEVICE_FEATURE_KNOWN_MASK                                                       \
-    (OPTICS_GFX_DEVICE_FEATURE_DMABUF | OPTICS_GFX_DEVICE_FEATURE_DMABUF_SYNC_FILE)
+    (OPTICS_GFX_DEVICE_FEATURE_DMABUF | OPTICS_GFX_DEVICE_FEATURE_DMABUF_SYNC_FILE |               \
+     OPTICS_GFX_DEVICE_FEATURE_HIGH_PRIORITY_QUEUE)
 
 static const char *const dmabuf_feature_extensions[] = {
     VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME,
@@ -135,19 +141,24 @@ static bool feature_bundle_supported(const VkExtensionProperties *available, uin
          !has_extension(available, count, VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME))) {
         return false;
     }
+    if ((features & OPTICS_GFX_DEVICE_FEATURE_HIGH_PRIORITY_QUEUE) != 0 &&
+        !has_global_priority_extension(available, count)) {
+        return false;
+    }
     return (features & ~OPTICS_GFX_DEVICE_FEATURE_KNOWN_MASK) == 0;
 }
 #else
-/* dma-buf is a Linux-only feature set: on other hosts the semantic
- * feature bits are unknown, so requesting them (required or optional)
- * fails validation up front instead of silently degrading. */
-#define OPTICS_GFX_DEVICE_FEATURE_KNOWN_MASK 0ULL
+/* dma-buf is a Linux-only feature set; HIGH_PRIORITY_QUEUE is cross-platform
+ * whenever VK_KHR_global_priority / VK_EXT_global_priority is advertised. */
+#define OPTICS_GFX_DEVICE_FEATURE_KNOWN_MASK OPTICS_GFX_DEVICE_FEATURE_HIGH_PRIORITY_QUEUE
 
 static bool feature_bundle_supported(const VkExtensionProperties *available, uint32_t count,
                                      optics_gfx_device_feature_flags features) {
-    (void)available;
-    (void)count;
-    return features == 0;
+    if ((features & OPTICS_GFX_DEVICE_FEATURE_HIGH_PRIORITY_QUEUE) != 0 &&
+        !has_global_priority_extension(available, count)) {
+        return false;
+    }
+    return (features & ~OPTICS_GFX_DEVICE_FEATURE_KNOWN_MASK) == 0;
 }
 #endif /* OPTICS_GFX_HAVE_DMABUF */
 
@@ -396,6 +407,40 @@ static bool gpu_preference_prefers_integrated(void) {
     return strcmp(pref, "integrated") == 0 || strcmp(pref, "low-power") == 0;
 }
 
+static bool required_device_features_supported(VkPhysicalDevice pd,
+                                               VkPhysicalDeviceFeatures *core_features) {
+    VkPhysicalDeviceVulkan13Features have13 = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
+    };
+    VkPhysicalDeviceVulkan12Features have12 = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
+        .pNext = &have13,
+    };
+    VkPhysicalDeviceVulkan11Features have11 = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES,
+        .pNext = &have12,
+    };
+    VkPhysicalDeviceFeatures2 have2 = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
+        .pNext = &have11,
+    };
+    vkGetPhysicalDeviceFeatures2(pd, &have2);
+    if (core_features)
+        *core_features = have2.features;
+    return have13.dynamicRendering && have13.synchronization2 &&
+           have13.shaderDemoteToHelperInvocation && have12.timelineSemaphore &&
+           have12.bufferDeviceAddress && have12.hostQueryReset && have11.shaderDrawParameters &&
+           have12.descriptorIndexing && have12.descriptorBindingPartiallyBound &&
+           have12.descriptorBindingVariableDescriptorCount &&
+           have12.descriptorBindingSampledImageUpdateAfterBind &&
+           have12.descriptorBindingStorageImageUpdateAfterBind &&
+           have12.descriptorBindingStorageBufferUpdateAfterBind &&
+           have12.descriptorBindingUpdateUnusedWhilePending && have12.runtimeDescriptorArray &&
+           have12.shaderSampledImageArrayNonUniformIndexing &&
+           have12.shaderStorageImageArrayNonUniformIndexing &&
+           have12.shaderStorageBufferArrayNonUniformIndexing;
+}
+
 static bool device_meets_requirements(VkPhysicalDevice pd, const optics_gfx_device_desc *desc,
                                       optics_gfx_device_feature_flags required_features) {
     uint32_t qcount = 0;
@@ -432,25 +477,7 @@ static bool device_meets_requirements(VkPhysicalDevice pd, const optics_gfx_devi
             return false;
     }
 
-    VkPhysicalDeviceVulkan13Features have13 = {
-        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
-    };
-    VkPhysicalDeviceVulkan12Features have12 = {
-        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
-        .pNext = &have13,
-    };
-    VkPhysicalDeviceVulkan11Features have11 = {
-        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES,
-        .pNext = &have12,
-    };
-    VkPhysicalDeviceFeatures2 have2 = {
-        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
-        .pNext = &have11,
-    };
-    vkGetPhysicalDeviceFeatures2(pd, &have2);
-    return have13.dynamicRendering && have13.synchronization2 && have12.timelineSemaphore &&
-           have12.bufferDeviceAddress && have12.descriptorIndexing && have12.hostQueryReset &&
-           have11.shaderDrawParameters;
+    return required_device_features_supported(pd, nullptr);
 }
 
 static bool physical_device_has_extension(VkPhysicalDevice pd, const char *name) {
@@ -756,7 +783,7 @@ static optics_gfx_result create_logical_device(optics_gfx_device *d,
     optics_gfx_device_feature_flags optional =
         features ? features->optional & OPTICS_GFX_DEVICE_FEATURE_KNOWN_MASK : 0;
     for (optics_gfx_device_feature_flags bit = UINT64_C(1);
-         bit <= OPTICS_GFX_DEVICE_FEATURE_DMABUF_SYNC_FILE; bit <<= 1) {
+         bit <= OPTICS_GFX_DEVICE_FEATURE_HIGH_PRIORITY_QUEUE; bit <<= 1) {
         if ((optional & bit) != 0 && feature_bundle_supported(available, avail, bit))
             enabled_semantic |= bit;
     }
@@ -831,22 +858,34 @@ static optics_gfx_result create_logical_device(optics_gfx_device *d,
             return portability_result;
         }
     }
-    /* VK_KHR_global_priority or VK_EXT_global_priority when advertised:
-     * enables requesting VK_QUEUE_GLOBAL_PRIORITY_HIGH_KHR on graphics queue
-     * so GPU hardware scheduler prioritizes UI/presentation rendering under compute load. */
+    /* VK_KHR_global_priority or VK_EXT_global_priority when requested and advertised:
+     * enables tiered REALTIME -> HIGH -> MEDIUM negotiation on the graphics queue so
+     * GPU hardware schedulers preempt background workloads for compositor/UI frames. */
+    const bool want_high_priority =
+        (enabled_semantic & OPTICS_GFX_DEVICE_FEATURE_HIGH_PRIORITY_QUEUE) != 0;
+    const bool require_high_priority =
+        features && (features->required & OPTICS_GFX_DEVICE_FEATURE_HIGH_PRIORITY_QUEUE) != 0;
     bool has_global_priority = false;
     const char *global_priority_ext = nullptr;
-    if (available && has_extension(available, avail, VK_KHR_GLOBAL_PRIORITY_EXTENSION_NAME)) {
-        global_priority_ext = VK_KHR_GLOBAL_PRIORITY_EXTENSION_NAME;
-    } else if (available &&
-               has_extension(available, avail, VK_EXT_GLOBAL_PRIORITY_EXTENSION_NAME)) {
-        global_priority_ext = VK_EXT_GLOBAL_PRIORITY_EXTENSION_NAME;
-    }
-    if (global_priority_ext) {
-        optics_gfx_result gp_res =
-            append_device_extension(device_exts, &device_ext_count, global_priority_ext);
-        if (gp_res == OPTICS_GFX_OK) {
-            has_global_priority = true;
+    if (want_high_priority) {
+        if (available && has_extension(available, avail, VK_KHR_GLOBAL_PRIORITY_EXTENSION_NAME)) {
+            global_priority_ext = VK_KHR_GLOBAL_PRIORITY_EXTENSION_NAME;
+        } else if (available &&
+                   has_extension(available, avail, VK_EXT_GLOBAL_PRIORITY_EXTENSION_NAME)) {
+            global_priority_ext = VK_EXT_GLOBAL_PRIORITY_EXTENSION_NAME;
+        }
+        if (global_priority_ext) {
+            optics_gfx_result gp_res =
+                append_device_extension(device_exts, &device_ext_count, global_priority_ext);
+            if (gp_res == OPTICS_GFX_OK) {
+                has_global_priority = true;
+            }
+        }
+        if (require_high_priority && !has_global_priority) {
+            free(available);
+            OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
+                            "required HIGH_PRIORITY_QUEUE feature unsupported by physical device");
+            return OPTICS_GFX_ERROR_UNSUPPORTED;
         }
     }
     free(available);
@@ -882,6 +921,8 @@ static optics_gfx_result create_logical_device(optics_gfx_device *d,
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
         .dynamicRendering = VK_TRUE,
         .synchronization2 = VK_TRUE,
+        /* Slang emits DemoteToHelperInvocation for fragment discard. */
+        .shaderDemoteToHelperInvocation = VK_TRUE,
     };
     VkPhysicalDeviceVulkan12Features feat12 = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
@@ -898,6 +939,7 @@ static optics_gfx_result create_logical_device(optics_gfx_device *d,
         .runtimeDescriptorArray = VK_TRUE,
         .shaderSampledImageArrayNonUniformIndexing = VK_TRUE,
         .shaderStorageImageArrayNonUniformIndexing = VK_TRUE,
+        .shaderStorageBufferArrayNonUniformIndexing = VK_TRUE,
         .hostQueryReset = VK_TRUE,
     };
     /* shaderDrawParameters: Slang lowers SV_VertexID to
@@ -915,38 +957,27 @@ static optics_gfx_result create_logical_device(optics_gfx_device *d,
         .features = {},
     };
 
-    /* Confirm the device actually supports every flag we set. */
-    VkPhysicalDeviceVulkan13Features have13 = {
-        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
-    VkPhysicalDeviceVulkan12Features have12 = {
-        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, .pNext = &have13};
-    VkPhysicalDeviceVulkan11Features have11 = {
-        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES, .pNext = &have12};
-    VkPhysicalDeviceFeatures2 have2 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
-                                       .pNext = &have11};
-    vkGetPhysicalDeviceFeatures2(d->physical_device, &have2);
-
-    if (!have13.dynamicRendering || !have13.synchronization2 || !have12.timelineSemaphore ||
-        !have12.bufferDeviceAddress || !have12.descriptorIndexing || !have12.hostQueryReset ||
-        !have11.shaderDrawParameters) {
+    VkPhysicalDeviceFeatures core_features;
+    if (!required_device_features_supported(d->physical_device, &core_features)) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
                         "physical device missing required Vulkan 1.3 features "
                         "(dynamicRendering, sync2, timelineSemaphore, bufferDeviceAddress, "
-                        "descriptorIndexing, hostQueryReset, shaderDrawParameters)");
+                        "bindless descriptor indexing, hostQueryReset, shaderDrawParameters, "
+                        "shaderDemoteToHelperInvocation)");
         return OPTICS_GFX_ERROR_UNSUPPORTED;
     }
 
     /* Optional core feature used by POINT_LIST consumers. Enabling every
      * supported device lets procedural-particle pipelines use gl_PointSize
      * above 1 without making large points a baseline requirement for gfx. */
-    feat2.features.largePoints = have2.features.largePoints;
-    d->large_points_enabled = have2.features.largePoints;
+    feat2.features.largePoints = core_features.largePoints;
+    d->large_points_enabled = core_features.largePoints;
 
     /* Queue create infos: graphics; transfer iff dedicated. */
     float prio = 1.0f;
     VkDeviceQueueGlobalPriorityCreateInfoKHR global_prio_ci = {
         .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_GLOBAL_PRIORITY_CREATE_INFO_KHR,
-        .globalPriority = VK_QUEUE_GLOBAL_PRIORITY_HIGH_KHR,
+        .globalPriority = VK_QUEUE_GLOBAL_PRIORITY_REALTIME_KHR,
     };
     VkDeviceQueueCreateInfo qcis[2] = {
         {
@@ -977,17 +1008,50 @@ static optics_gfx_result create_logical_device(optics_gfx_device *d,
         .ppEnabledExtensionNames = device_exts,
     };
 
-    VkResult vr = vkCreateDevice(d->physical_device, &dci, nullptr, &d->device);
-    if ((vr == VK_ERROR_NOT_PERMITTED_KHR || vr == VK_ERROR_NOT_PERMITTED_EXT) &&
-        has_global_priority) {
-        /* High priority was refused by the kernel/driver (unprivileged or no CAP_SYS_NICE);
-         * fall back cleanly to default queue priority. */
-        qcis[0].pNext = nullptr;
+    /* Tiered negotiation: REALTIME -> HIGH -> MEDIUM. Never report a priority
+     * that vkCreateDevice did not actually grant. */
+    optics_gfx_queue_global_priority granted_priority = OPTICS_GFX_QUEUE_GLOBAL_PRIORITY_MEDIUM;
+    VkResult vr = VK_ERROR_UNKNOWN;
+    if (has_global_priority) {
+        static const struct {
+            VkQueueGlobalPriorityKHR vk_prio;
+            optics_gfx_queue_global_priority gfx_prio;
+        } tiers[] = {
+            {VK_QUEUE_GLOBAL_PRIORITY_REALTIME_KHR, OPTICS_GFX_QUEUE_GLOBAL_PRIORITY_REALTIME},
+            {VK_QUEUE_GLOBAL_PRIORITY_HIGH_KHR, OPTICS_GFX_QUEUE_GLOBAL_PRIORITY_HIGH},
+        };
+        for (size_t i = 0; i < sizeof(tiers) / sizeof(tiers[0]); ++i) {
+            global_prio_ci.globalPriority = tiers[i].vk_prio;
+            qcis[0].pNext = &global_prio_ci;
+            vr = vkCreateDevice(d->physical_device, &dci, nullptr, &d->device);
+            if (vr == VK_SUCCESS) {
+                granted_priority = tiers[i].gfx_prio;
+                break;
+            }
+            if (vr != VK_ERROR_NOT_PERMITTED_KHR && vr != VK_ERROR_NOT_PERMITTED_EXT &&
+                vr != VK_ERROR_INITIALIZATION_FAILED) {
+                break;
+            }
+        }
+        if (vr != VK_SUCCESS && !require_high_priority &&
+            (vr == VK_ERROR_NOT_PERMITTED_KHR || vr == VK_ERROR_NOT_PERMITTED_EXT ||
+             vr == VK_ERROR_INITIALIZATION_FAILED)) {
+            qcis[0].pNext = nullptr;
+            vr = vkCreateDevice(d->physical_device, &dci, nullptr, &d->device);
+            granted_priority = OPTICS_GFX_QUEUE_GLOBAL_PRIORITY_MEDIUM;
+        }
+    } else {
         vr = vkCreateDevice(d->physical_device, &dci, nullptr, &d->device);
     }
     if (vr != VK_SUCCESS) {
         OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkCreateDevice failed", vr);
         return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+    }
+    d->queue_global_priority = granted_priority;
+    if (granted_priority == OPTICS_GFX_QUEUE_GLOBAL_PRIORITY_MEDIUM) {
+        d->enabled_features &= ~OPTICS_GFX_DEVICE_FEATURE_HIGH_PRIORITY_QUEUE;
+    } else {
+        d->enabled_features |= OPTICS_GFX_DEVICE_FEATURE_HIGH_PRIORITY_QUEUE;
     }
 
     vkGetDeviceQueue(d->device, d->graphics_family, 0, &d->graphics_queue);
@@ -1314,6 +1378,11 @@ fail:
 
 optics_gfx_device_feature_flags optics_gfx_device_enabled_features(const optics_gfx_device *d) {
     return d ? d->enabled_features : 0;
+}
+
+optics_gfx_queue_global_priority
+optics_gfx_device_queue_global_priority(const optics_gfx_device *d) {
+    return d ? d->queue_global_priority : OPTICS_GFX_QUEUE_GLOBAL_PRIORITY_MEDIUM;
 }
 
 optics_gfx_result optics_gfx_device_get_limits(const optics_gfx_device *d,

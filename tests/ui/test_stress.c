@@ -47,7 +47,7 @@ static void test_many_nodes(void) {
     optics_ui_close(ui);
     optics_ui_test_end(ui);
 
-    OT_EXPECT(optics_ui_overflowed(ui) == false);
+    OT_EXPECT(optics_ui_test_overflow(ui) == 0);
 
     optics_ui_release(ui);
 }
@@ -87,7 +87,7 @@ static void test_deep_nesting(void) {
         optics_ui_close(ui);
     optics_ui_test_end(ui);
 
-    OT_EXPECT(optics_ui_overflowed(ui) == true);
+    OT_EXPECT(optics_ui_test_overflow(ui) & OPTICS_UI_OVERFLOW_CONTAINER_STACK);
 
     root = optics_ui_root(ui);
     n = optics_ui_node_first_child(root);
@@ -125,14 +125,14 @@ static void test_arena_pressure(void) {
      * past 4 KiB. The contract is a REPORTED overflow (never a crash,
      * never silent truncation) — assert the flag, and that a follow-up
      * frame on a fresh arena resets it. */
-    OT_EXPECT(optics_ui_overflowed(ui) == true);
+    OT_EXPECT(optics_ui_test_overflow(ui) == OPTICS_UI_OVERFLOW_ARENA);
 
     optics_ui_begin(ui, &IN0);
     optics_ui_column_begin(ui, nullptr);
     (void)optics_ui_button(ui, &(optics_ui_button_opts){.label = "one"});
     optics_ui_close(ui);
     optics_ui_test_end(ui);
-    OT_EXPECT(optics_ui_overflowed(ui) == false); /* flag is per frame */
+    OT_EXPECT(optics_ui_test_overflow(ui) == 0); /* flag is per frame */
 
     optics_ui_release(ui);
 }
@@ -180,7 +180,7 @@ static void test_rapid_churn(void) {
     optics_ui_close(ui);
     optics_ui_test_end(ui);
 
-    OT_EXPECT(optics_ui_overflowed(ui) == false);
+    OT_EXPECT(optics_ui_test_overflow(ui) == 0);
 
     optics_ui_release(ui);
 }

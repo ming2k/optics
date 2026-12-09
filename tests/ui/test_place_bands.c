@@ -11,7 +11,7 @@
 static const optics_ui_input ZERO_IN = {.display_size = {400, 300}, .dt_seconds = 0.016f};
 
 static inline bool place_begin(optics_ui *ui, const char *id, optics_ui_place_opts opts) {
-    opts.box.id = id;
+    opts.layout.box.id = id;
     return optics_ui_place_begin(ui, &opts);
 }
 

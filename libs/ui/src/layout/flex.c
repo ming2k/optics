@@ -42,7 +42,7 @@ static float flex_level(const optics_ui_node *parent, optics_ui_axis axis, float
 
     float total_weight = 0.0f;
     for (const optics_ui_node *c = parent->first_child; c; c = c->next_sibling) {
-        if (c->place == OPTICS_UI_PLACE_ABS || c->flex_grow <= 0.0f)
+        if (c->place != OPTICS_UI_PLACE_FLOW || c->flex_grow <= 0.0f)
             continue;
         float base = pt_main(c->measured, axis);
         total_weight += grow ? c->flex_grow : base;
@@ -55,7 +55,7 @@ static float flex_level(const optics_ui_node *parent, optics_ui_axis axis, float
         float capped_space = 0.0f;
         float active_weight = 0.0f;
         for (const optics_ui_node *c = parent->first_child; c; c = c->next_sibling) {
-            if (c->place == OPTICS_UI_PLACE_ABS || c->flex_grow <= 0.0f)
+            if (c->place != OPTICS_UI_PLACE_FLOW || c->flex_grow <= 0.0f)
                 continue;
             float base = pt_main(c->measured, axis);
             float weight = grow ? c->flex_grow : base;
@@ -109,10 +109,10 @@ static float flex_adjustment(const optics_ui_node *n, optics_ui_axis axis, float
 /*  Wrap (Flow) and Stack Layout Strategies (ADR-0105)                */
 /* ================================================================== */
 
-/* The first child that takes flow space; ABS children are skipped (ADR-0060). */
+/* The first child that takes flow space; out-of-flow children are skipped (ADR-0060). */
 static optics_ui_node *first_flow_child(const optics_ui_node *n) {
     optics_ui_node *c = n->first_child;
-    while (c && c->place == OPTICS_UI_PLACE_ABS)
+    while (c && c->place != OPTICS_UI_PLACE_FLOW)
         c = c->next_sibling;
     return c;
 }
@@ -161,7 +161,7 @@ typedef struct wrap_line {
 static wrap_line wrap_line_at(const optics_ui_node *n, optics_ui_node *start, float avail_w) {
     wrap_line line = {.start = start, .end = start};
     for (optics_ui_node *c = line.start; c; c = c->next_sibling) {
-        if (c->place == OPTICS_UI_PLACE_ABS)
+        if (c->place != OPTICS_UI_PLACE_FLOW)
             continue;
         float cw, ch;
         wrap_child_extent(c, &cw, &ch);
@@ -220,7 +220,7 @@ static void optics_ui__wrap_arrange(optics_ui_node *n, optics_gfx_rect inner) {
         float line_x = inner.x + optics_ui__align_offset(n->align, free_x);
 
         for (optics_ui_node *c = line.start;; c = c->next_sibling) {
-            if (c->place != OPTICS_UI_PLACE_ABS) {
+            if (c->place == OPTICS_UI_PLACE_FLOW) {
                 float cw, ch;
                 wrap_child_extent(c, &cw, &ch);
                 float cy = line_y;
@@ -269,7 +269,7 @@ optics_gfx_point optics_ui__stack_measure(optics_ui_node *n) {
     float max_w = 0.0f;
     float max_h = 0.0f;
     for (optics_ui_node *c = n->first_child; c; c = c->next_sibling) {
-        if (c->place == OPTICS_UI_PLACE_ABS)
+        if (c->place != OPTICS_UI_PLACE_FLOW)
             continue;
         if (c->measured.x > max_w)
             max_w = c->measured.x;
@@ -282,7 +282,7 @@ optics_gfx_point optics_ui__stack_measure(optics_ui_node *n) {
 
 void optics_ui__stack_arrange(optics_ui_node *n, optics_gfx_rect inner) {
     for (optics_ui_node *c = n->first_child; c; c = c->next_sibling) {
-        if (c->place == OPTICS_UI_PLACE_ABS)
+        if (c->place != OPTICS_UI_PLACE_FLOW)
             continue;
         float cw = (c->fixed_w > 0.0f) ? c->fixed_w : c->measured.x;
         float ch = (c->fixed_h > 0.0f) ? c->fixed_h : c->measured.y;
@@ -332,7 +332,7 @@ optics_gfx_point optics_ui__flex_measure(optics_ui_node *n) {
     float main = 0, cross = 0;
     uint32_t n_children = 0;
     for (optics_ui_node *c = n->first_child; c; c = c->next_sibling) {
-        if (c->place == OPTICS_UI_PLACE_ABS)
+        if (c->place != OPTICS_UI_PLACE_FLOW)
             continue;
         optics_gfx_point cm = c->measured;
         main += pt_main(cm, n->axis);
@@ -378,7 +378,7 @@ void optics_ui__flex_arrange(optics_ui_node *n, optics_gfx_rect inner) {
     float base = 0;
     uint32_t cnt = 0;
     for (optics_ui_node *c = n->first_child; c; c = c->next_sibling) {
-        if (c->place == OPTICS_UI_PLACE_ABS)
+        if (c->place != OPTICS_UI_PLACE_FLOW)
             continue;
         base += pt_main(c->measured, ax);
         cnt++;
@@ -403,7 +403,7 @@ void optics_ui__flex_arrange(optics_ui_node *n, optics_gfx_rect inner) {
 
     float used_adjustment = 0;
     for (optics_ui_node *c = n->first_child; c; c = c->next_sibling) {
-        if (c->place == OPTICS_UI_PLACE_ABS)
+        if (c->place != OPTICS_UI_PLACE_FLOW)
             continue;
         used_adjustment += flex_adjustment(c, ax, grow_level, true);
         used_adjustment -= flex_adjustment(c, ax, shrink_level, false);
@@ -413,7 +413,7 @@ void optics_ui__flex_arrange(optics_ui_node *n, optics_gfx_rect inner) {
     float cursor = ((ax == OPTICS_UI_ROW) ? inner.x : inner.y) +
                    (n->space_between ? 0 : optics_ui__align_offset(n->align, remaining));
     for (optics_ui_node *c = n->first_child; c; c = c->next_sibling) {
-        if (c->place == OPTICS_UI_PLACE_ABS)
+        if (c->place != OPTICS_UI_PLACE_FLOW)
             continue;
         float main_sz = pt_main(c->measured, ax);
         main_sz += flex_adjustment(c, ax, grow_level, true);

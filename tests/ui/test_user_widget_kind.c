@@ -31,7 +31,7 @@ static void dial_skin(optics_ui *ui, optics_ui_node *n, const optics_ui_widget_r
 
 static void my_dial(optics_ui *ui, const char *id) {
     optics_ui_response r = optics_ui_pressable_begin(
-        ui, &(optics_ui_pressable_opts){.box = {.id = id}, .label = "Dial"});
+        ui, &(optics_ui_pressable_opts){.label = "Dial", .layout = {.box = {.id = id}}});
     (void)r;
     optics_ui_label(ui, &(optics_ui_label_opts){.text = "12"});
     optics_ui_close(ui);

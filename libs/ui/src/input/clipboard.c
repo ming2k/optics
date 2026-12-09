@@ -162,7 +162,7 @@ void optics_ui_set_text_context(optics_ui *ui, const optics_ui_text_context_opts
      * reading past the end of the buffer. */
     char *copy = optics_gfx_arena_alloc(&ui->arena, (size_t)opts->len + 1u);
     if (!copy) {
-        optics_ui__set_overflow(ui);
+        optics_ui__flag_overflow(ui, OPTICS_UI_OVERFLOW_ARENA);
         ui->text_context = (optics_ui_text_context){};
         return;
     }

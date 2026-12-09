@@ -139,7 +139,7 @@ static void on_build(optics_ui *ui, const optics_ui_input *in, void *user) {
 
     const ds_palette p = ds_palette_for(app->dark);
 
-    /* Root horizontal split: Sidebar | Handle | Main Area.
+    /* Root horizontal split: Sidebar | Main Area.
      *
      * The rail is its own plane, one step above the canvas, and stops there:
      * the colour step already separates navigation from content, so it draws
@@ -271,22 +271,13 @@ static void on_build(optics_ui *ui, const optics_ui_input *in, void *user) {
 
     optics_ui_close(ui); /* sidebar */
 
-    /* Interactive vertical split handle. The rail and the canvas already
-     * differ by colour, so the divider draws no stroke at rest: the widened
-     * hit area and the resize cursor are the affordance, and the line only
-     * exists if a caller styles it. */
-    optics_ui_style seam = OPTICS_UI_STYLE_INIT;
-    seam.fields = OPTICS_UI_STYLE_BORDER;
-    seam.border = optics_gfx_color_rgba(0, 0, 0, 0);
-    optics_ui_push_style(ui, seam);
+    /* The colour boundary doubles as the sidebar's resize target. */
     optics_ui_split_handle(ui, "wg_sidebar_split", &app->sidebar_width,
                            &(optics_ui_split_opts){
                                .min_size = 196.0f,
                                .max_size = 340.0f,
-                               .handle_width = 1.0f,
                                .hit_expand = 4.0f,
                            });
-    optics_ui_pop_style(ui);
 
     /* Main scrollable canvas. The page column is capped at a comfortable
      * reading measure and centred: cards stretched across a maximised window

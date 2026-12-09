@@ -155,11 +155,11 @@ static void test_activate_bypasses_occlusion(void) {
     clicked = optics_ui_button(ui, &(optics_ui_button_opts){.label = "OK"}).clicked;
     optics_ui_id id = optics_ui_get_response(ui).id;
     optics_ui_place_open(ui, "cover");
-    if (optics_ui_place_begin(ui, &(optics_ui_place_opts){.box = {.id = "cover"},
-                                                          .band = OPTICS_UI_BAND_POPUP,
+    if (optics_ui_place_begin(ui, &(optics_ui_place_opts){.band = OPTICS_UI_BAND_POPUP,
                                                           .mode = OPTICS_UI_PLACE_EXACT,
                                                           .rect = {0, 0, 400, 200},
-                                                          .transient = true})) {
+                                                          .transient = true,
+                                                          .layout = {.box = {.id = "cover"}}})) {
         optics_ui_size(ui, 400, 200);
         optics_ui_label(ui, &(optics_ui_label_opts){.text = "cover"});
         optics_ui_place_end(ui);
@@ -175,11 +175,11 @@ static void test_activate_bypasses_occlusion(void) {
     optics_ui_begin(ui, &in);
     clicked = optics_ui_button(ui, &(optics_ui_button_opts){.label = "OK"}).clicked;
     bool pressed = optics_ui_get_response(ui).pressed;
-    if (optics_ui_place_begin(ui, &(optics_ui_place_opts){.box = {.id = "cover"},
-                                                          .band = OPTICS_UI_BAND_POPUP,
+    if (optics_ui_place_begin(ui, &(optics_ui_place_opts){.band = OPTICS_UI_BAND_POPUP,
                                                           .mode = OPTICS_UI_PLACE_EXACT,
                                                           .rect = {0, 0, 400, 200},
-                                                          .transient = true})) {
+                                                          .transient = true,
+                                                          .layout = {.box = {.id = "cover"}}})) {
         optics_ui_size(ui, 400, 200);
         optics_ui_label(ui, &(optics_ui_label_opts){.text = "cover"});
         optics_ui_place_end(ui);
@@ -192,11 +192,11 @@ static void test_activate_bypasses_occlusion(void) {
     optics_ui_a11y_activate(ui, id);
     optics_ui_begin(ui, &IN0);
     clicked = optics_ui_button(ui, &(optics_ui_button_opts){.label = "OK"}).clicked;
-    if (optics_ui_place_begin(ui, &(optics_ui_place_opts){.box = {.id = "cover"},
-                                                          .band = OPTICS_UI_BAND_POPUP,
+    if (optics_ui_place_begin(ui, &(optics_ui_place_opts){.band = OPTICS_UI_BAND_POPUP,
                                                           .mode = OPTICS_UI_PLACE_EXACT,
                                                           .rect = {0, 0, 400, 200},
-                                                          .transient = true})) {
+                                                          .transient = true,
+                                                          .layout = {.box = {.id = "cover"}}})) {
         optics_ui_size(ui, 400, 200);
         optics_ui_label(ui, &(optics_ui_label_opts){.text = "cover"});
         optics_ui_place_end(ui);

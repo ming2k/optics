@@ -18,6 +18,7 @@
 #include <optics/gfx.h>
 #include <optics/gfx/canvas.h>
 #include <optics/gfx/canvas_helpers.h>
+#include <optics/gfx/sdf.h>
 
 #include <math.h>
 #include <string.h>
@@ -171,6 +172,46 @@ static int measure(optics_gfx_surface *s, optics_gfx_canvas *gpu, optics_gfx_are
     return count_levels(px, W * 4);
 }
 
+static void expect_rounded_stroke(optics_gfx_surface *s, optics_gfx_canvas *canvas,
+                                  optics_gfx_corner_radii radii, float width) {
+    const optics_gfx_rect box = {6.25f, 8.125f, 78.0f, 66.0f};
+    const float scale = 1.25f, dx = 4.375f, dy = 5.125f, curvature = 0.55f;
+    const optics_gfx_color clear = optics_gfx_color_rgba(0, 0, 0, 0);
+    optics_gfx_frame *frame = nullptr;
+    OT_REQUIRE(optics_gfx_surface_begin_frame(s, nullptr, &frame) == OPTICS_GFX_OK);
+    OT_REQUIRE(optics_gfx_canvas_begin(
+                   canvas, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
+                                                          .frame = frame,
+                                                          .clear_color = &clear}) == OPTICS_GFX_OK);
+    optics_gfx_canvas_save(canvas);
+    optics_gfx_canvas_translate(canvas, &(optics_gfx_canvas_translate_opts){.x = dx, .y = dy});
+    optics_gfx_canvas_scale(canvas, &(optics_gfx_canvas_scale_opts){.sx = scale, .sy = scale});
+    optics_gfx_canvas_stroke_rrect(canvas, box, radii, curvature,
+                                   optics_gfx_color_rgba(255, 0, 0, 191), width);
+    optics_gfx_canvas_restore(canvas);
+    OT_REQUIRE(optics_gfx_canvas_end(canvas) == OPTICS_GFX_OK);
+    OT_REQUIRE(optics_gfx_frame_submit(frame) == OPTICS_GFX_OK);
+    OT_REQUIRE(optics_gfx_frame_present(frame) == OPTICS_GFX_OK);
+    OT_REQUIRE(optics_gfx_surface_read_pixels(s, px, sizeof px) == OPTICS_GFX_OK);
+
+    /* Evaluate every pixel, including the band boundaries, with the public
+     * distance field. Output dithering affects RGB only. */
+    float max_error = 0.0f;
+    for (uint32_t y = 0; y < H; ++y) {
+        for (uint32_t x = 0; x < W; ++x) {
+            const optics_gfx_point p = {
+                ((float)x + 0.5f - dx) / scale - (box.x + box.w * 0.5f),
+                ((float)y + 0.5f - dy) / scale - (box.y + box.h * 0.5f),
+            };
+            const float d = optics_gfx_sdf_rrect(p, box.w * 0.5f, box.h * 0.5f, radii, curvature);
+            const float ring = optics_gfx_sdf_ring(d, width * 0.5f);
+            const float alpha = 191.0f * fminf(1.0f, fmaxf(0.0f, 0.5f - ring * scale));
+            max_error = fmaxf(max_error, fabsf((float)px_at(x, y)[3] - alpha));
+        }
+    }
+    OT_EXPECT_NEAR((double)max_error, 0.0, 1.0);
+}
+
 int main(void) {
     optics_gfx_arena arena;
     OT_REQUIRE(optics_gfx_arena_init(&arena, 1024 * 1024, nullptr) == OPTICS_GFX_OK);
@@ -188,6 +229,9 @@ int main(void) {
     optics_gfx_canvas_desc cd = OPTICS_GFX_CANVAS_DESC_INIT;
     cd.surface = s;
     OT_REQUIRE(optics_gfx_canvas_create(&cd, &gpu) == OPTICS_GFX_OK);
+
+    expect_rounded_stroke(s, gpu, (optics_gfx_corner_radii){3, 15, 6, 9}, 1.0f);
+    expect_rounded_stroke(s, gpu, (optics_gfx_corner_radii){31, 5, 28, 4}, 14.0f);
 
     static const struct {
         const char *name;

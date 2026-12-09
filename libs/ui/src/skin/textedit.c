@@ -27,16 +27,15 @@ void optics_ui__skin_textedit(optics_ui *ui, optics_ui_node *n,
                                                       .corner_radii = radii});
     }
 
-    /* Hover is a wash composited ON the resting surface, not a replacement for
-     * it: `bg_hover` is an overlay token (a translucent lift over whatever the
-     * field rests on), so painting it as the fill would delete the well and
-     * leave the field floating on the page colour. Focus owns the surface
-     * once the ring is up, so the wash is mouse-only. */
-    if (hovered && !focused && !disabled && (rs->bg_hover & 0xFF000000u) != 0) {
+    /* Hover lifts the sunken well slightly without replacing it with an opaque
+     * control surface; focus owns the chrome once the ring is up. */
+    if (hovered && !focused && !disabled && (resting_bg & 0xFF000000u) != 0 &&
+        (rs->bg_hover & 0xFF000000u) != 0) {
+        optics_gfx_color hover_well = optics_ui__lerp_color(resting_bg, rs->bg_hover, 0.35f);
         optics_ui__drawlist_push(ui, n,
                                  (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_RECT,
                                                       .rel = {0, 0, 0, 0},
-                                                      .color = rs->bg_hover,
+                                                      .color = hover_well,
                                                       .corner_radii = radii});
     }
 
@@ -130,31 +129,42 @@ void optics_ui__skin_textedit(optics_ui *ui, optics_ui_node *n,
 
     optics_ui_skin_clip_pop(ui, n);
 
-    /* Border: disabled / error / focused chain */
+    /* Border: disabled / error / focused chain.
+     * In minimalist mode (border_width == 0, focus_ring_width == 0), focused
+     * fields rely on the blinking caret without drawing a focus ring; callers
+     * opt into focus rings via `theme.focus_ring_width > 0` (or classic mode). */
     optics_gfx_color border_color = rs->border;
     if (disabled)
         border_color = rs->disabled;
     else if (c->error)
         border_color = ui->theme.color_error;
-    else if (focused)
+    else if (focused && (rs->border_width > 0.0f || ui->theme.focus_ring_width > 0.0f))
         border_color = rs->accent;
 
     if (rs->border_width > 0.0f && (border_color & 0xFF000000u) != 0) {
+        float w = (focused && ui->theme.focus_ring_width > rs->border_width)
+                      ? ui->theme.focus_ring_width
+                      : rs->border_width;
         optics_ui__drawlist_push(ui, n,
                                  (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_BORDER,
                                                       .rel = {0, 0, 0, 0},
                                                       .color = border_color,
-                                                      .width = rs->border_width,
+                                                      .width = w,
                                                       .corner_radii = radii});
-    } else if (focused || c->error) {
-        /* When default border is 0 (minimalist), focused or error state still provides
-         * a crisp, accessible focus outline so typing affordance is unmistakable. */
-        optics_gfx_color ring_col = c->error ? ui->theme.color_error : rs->accent;
+    } else if (c->error) {
+        optics_ui__drawlist_push(ui, n,
+                                 (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_BORDER,
+                                                      .rel = {0, 0, 0, 0},
+                                                      .color = ui->theme.color_error,
+                                                      .width = 1.0f,
+                                                      .corner_radii = radii});
+    } else if (focused && ui->theme.focus_ring_width > 0.0f) {
+        optics_gfx_color ring_col = optics_ui__color_alpha(rs->accent, 0xB8);
         optics_ui__drawlist_push(ui, n,
                                  (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_BORDER,
                                                       .rel = {0, 0, 0, 0},
                                                       .color = ring_col,
-                                                      .width = 1.5f,
+                                                      .width = ui->theme.focus_ring_width,
                                                       .corner_radii = radii});
     }
 }

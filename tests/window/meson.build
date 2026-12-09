@@ -63,6 +63,13 @@ if host_machine.system() == 'linux'
     dependencies : [window_dep, m_dep, optics_test_dep],
   )
   test('test_theme', exe_theme, suite : 'unit')
+
+  exe_pace_trace = executable('test_wayland_pace_trace',
+    ['test_wayland_pace_trace.c', '../../libs/window/src/wayland_pace_trace.c'],
+    include_directories : src_inc,
+    dependencies : optics_test_dep,
+  )
+  test('test_wayland_pace_trace', exe_pace_trace, suite : 'unit')
 endif
 
 # test_a11y_prefs: the public preference API against liboptics_window (query always

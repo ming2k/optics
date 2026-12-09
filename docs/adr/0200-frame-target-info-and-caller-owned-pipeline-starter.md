@@ -16,7 +16,7 @@ negative_knowledge: true
 - Consulted: `libs/gfx` (frame, surface, graphics pipeline, canvas), `libs/window`
   (frame loop, `prepare` seam), `crates/optics-gfx`
 - Informed: Core Engineering
-- Depends on: [ADR-0149](0149-damage-scoped-frames-and-content-image.md),
+- Depends on: [ADR-0149](0149-damage-scoped-windowed-frames.md),
   [ADR-0187](0187-presentation-timing-pulse-contract.md),
   [ADR-0197](0197-shader-support-three-layer-contract-and-offline-compiler.md),
   [ADR-0199](0199-shader-contract-completion-vertex-output-and-layout-ties.md)
@@ -259,7 +259,7 @@ not a public composition).
 
 - Related Standards: [Architecture](../dev/standards/architecture.md),
   [API design](../dev/standards/api-design.md), [Testing](../dev/testing.md)
-- Amends: none (extends [ADR-0149](0149-damage-scoped-frames-and-content-image.md)'s
+- Amends: none (extends [ADR-0149](0149-damage-scoped-windowed-frames.md)'s
   frame model with one accessor)
 - Guide: [Write a custom image effect](../how-to/write-a-custom-effect.md)
 - Starter: [`examples/getting_started/shader_window.c`](../../examples/getting_started/shader_window.c)

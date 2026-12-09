@@ -7,25 +7,46 @@
 #include "../internal.h"
 #include <stdio.h>
 
-/* optics_ui__set_overflow lives here (not context.c) because drawlist.c is also
- * compiled directly into test binaries (test_drawlist_hash): the single
+#ifndef NDEBUG
+static const char *overflow_cause_text(optics_ui_overflow cause) {
+    switch (cause) {
+    case OPTICS_UI_OVERFLOW_ARENA:
+        return "per-frame arena exhausted; draw calls dropped — virtualize large listings or "
+               "raise optics_ui_desc.arena_bytes";
+    case OPTICS_UI_OVERFLOW_MEMORY:
+        return "allocation failed; a node or exit snapshot was not retained";
+    case OPTICS_UI_OVERFLOW_ID_STACK:
+        return "id scopes nested deeper than OPTICS_UI_ID_DEPTH_MAX";
+    case OPTICS_UI_OVERFLOW_CONTAINER_STACK:
+        return "containers nested deeper than OPTICS_UI_CONTAINER_DEPTH_MAX";
+    case OPTICS_UI_OVERFLOW_STYLE_STACK:
+        return "style scopes nested deeper than OPTICS_UI_STYLE_DEPTH_MAX";
+    case OPTICS_UI_OVERFLOW_CLIP_STACK:
+        return "clip scopes nested deeper than OPTICS_UI_CLIP_DEPTH_MAX";
+    case OPTICS_UI_OVERFLOW_NONE:
+        break;
+    }
+    return "unknown overflow";
+}
+#endif
+
+/* optics_ui__flag_overflow lives here (not context.c) because drawlist.c is
+ * also compiled directly into test binaries (test_drawlist_hash): the single
  * writer for ui->overflow must link wherever the drawlist does. */
-void optics_ui__set_overflow(optics_ui *ui) {
+void optics_ui__flag_overflow(optics_ui *ui, optics_ui_overflow cause) {
     /* Internal contract: callers pass a live context. The guard is
      * analyzer teeth (clang-analyzer-core.NullDereference), not error
      * handling — every internal call site has a non-NULL ui. */
     if (!ui)
         return;
-    ui->overflow = true;
+    ui->overflow |= (uint32_t)cause;
 #ifndef NDEBUG
-    /* One shot per process: the flag is per frame, the warning is not — a
-     * flooded log would bury the signal as effectively as silence. */
-    static bool warned;
-    if (!warned) {
-        warned = true;
-        fprintf(stderr,
-                "ui: frame arena overflowed; draw calls dropped — virtualize large listings "
-                "(see docs/adr/0042)\n");
+    /* One line per cause per process: the bits are per frame, the warning is
+     * not — a flooded log would bury the signal as effectively as silence. */
+    static uint32_t warned;
+    if (!(warned & (uint32_t)cause)) {
+        warned |= (uint32_t)cause;
+        fprintf(stderr, "ui: %s\n", overflow_cause_text(cause));
     }
 #endif
 }
@@ -35,7 +56,7 @@ const char *optics_ui__arena_strndup(optics_ui *ui, const char *s, size_t len) {
         return nullptr;
     char *copy = optics_gfx_arena_alloc(&ui->arena, len + 1);
     if (!copy) {
-        optics_ui__set_overflow(ui);
+        optics_ui__flag_overflow(ui, OPTICS_UI_OVERFLOW_ARENA);
         return "";
     }
     memcpy(copy, s, len);
@@ -79,6 +100,7 @@ static uint32_t hash_cmd(const optics_ui_draw_cmd *c) {
     h = h * 31 + hash_f32(c->text_height);
     h = h * 31 + hash_f32(c->text_weight);
     h = h * 31 + (uint32_t)c->text_family;
+    h = h * 31 + (uint32_t)c->text_italic;
     if (c->text) {
         const char *p = c->text;
         while (*p)
@@ -90,7 +112,7 @@ static uint32_t hash_cmd(const optics_ui_draw_cmd *c) {
     h = h * 31 + (uint32_t)(uintptr_t)c->image;
     h = h * 31 + (uint32_t)c->text_overflow;
     h = h * 31 + hash_f32(c->text_fit_inset);
-    h = h * 31 + (uint32_t)c->text_anchor_end;
+    h = h * 31 + ((uint32_t)c->text_anchor_end | ((uint32_t)c->anchor_end << 1));
     h = h * 31 + ((uint32_t)c->center_x | ((uint32_t)c->center_y << 1));
     /* DisplayList viewport: prefer caller-owned monotonic revision so identical
      * revisions never spuriously dirty the node; fall back to pointer identity
@@ -226,12 +248,12 @@ void optics_ui__drawlist_push(optics_ui *ui, optics_ui_node *n, optics_ui_draw_c
      * of the build closure) left the command pointing at freed memory. */
     if (cmd.kind == OPTICS_UI_DRAW_IMAGE && cmd.image) {
         if (!frame_ref_hold(ui, OPTICS_UI_DRAW_IMAGE, cmd.image)) {
-            optics_ui__set_overflow(ui);
+            optics_ui__flag_overflow(ui, OPTICS_UI_OVERFLOW_ARENA);
             return;
         }
     } else if (cmd.kind == OPTICS_UI_DRAW_DISPLAY_LIST && cmd.display_list) {
         if (!frame_ref_hold(ui, OPTICS_UI_DRAW_DISPLAY_LIST, (void *)cmd.display_list)) {
-            optics_ui__set_overflow(ui);
+            optics_ui__flag_overflow(ui, OPTICS_UI_OVERFLOW_ARENA);
             return;
         }
     }
@@ -247,7 +269,7 @@ void optics_ui__drawlist_push(optics_ui *ui, optics_ui_node *n, optics_ui_draw_c
             nc = nc * 2;
         optics_ui_draw_cmd *na = optics_gfx_arena_alloc(&ui->arena, nc * sizeof *na);
         if (!na) {
-            optics_ui__set_overflow(ui);
+            optics_ui__flag_overflow(ui, OPTICS_UI_OVERFLOW_ARENA);
             return;
         }
         if (n->cmds && n->cmd_count)
@@ -264,7 +286,7 @@ void optics_ui__drawlist_push(optics_ui *ui, optics_ui_node *n, optics_ui_draw_c
         if (!arena_vec_reserve(ui, &items, ui->text_fit_count, &ui->text_fit_cap,
                                sizeof *ui->text_fits)) {
             /* Degrades to a clipped run; the frame is flagged as overflowed. */
-            optics_ui__set_overflow(ui);
+            optics_ui__flag_overflow(ui, OPTICS_UI_OVERFLOW_ARENA);
             return;
         }
         ui->text_fits = items;

@@ -124,6 +124,7 @@ jobs:
         env:
           OPTICS_TEST_REQUIRE_GPU: 1
           OPTICS_TEST_REQUIRE_LAVAPIPE: 1
+          OPTICS_TEST_REQUIRE_VALIDATION: 1
           # The runner has no GPU; Phase B0's device_hardware gate otherwise
           # deliberately fails on llvmpipe. The software lane reports the
           # device and still asserts the compute prerequisites.
@@ -166,7 +167,17 @@ jobs:
           export WAYLAND_DISPLAY="$(basename "$WL_SOCK")"
           export SWAYSOCK="$IPC_SOCK"
           export OPTICS_CONFORMANCE_INJECT_CMD='swaymsg "seat seat0 cursor set 160 120; seat seat0 cursor press button1; seat seat0 cursor release button1"'
+          if [ "${{ matrix.config }}" = asan-ubsan ]; then
+            printf 'khronos_validation.validate_sync = true\n' > "$XDG_RUNTIME_DIR/vk_layer_settings.txt"
+            export VK_LAYER_SETTINGS_PATH="$XDG_RUNTIME_DIR/vk_layer_settings.txt"
+          fi
           meson test -C build --suite conformance --print-errorlogs
+          if [ "${{ matrix.config }}" = asan-ubsan ]; then
+            grep -q 'validation=on, headless=no' build/meson-logs/testlog.txt
+            if grep -F 'vulkan-validation:0:' build/meson-logs/testlog.txt; then
+              exit 1
+            fi
+          fi
 
       - name: "Verify installed prefix (pkg-config + C23 & C++23 consumer smoke)"
         if: matrix.config == 'release'

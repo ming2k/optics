@@ -548,8 +548,7 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
     float font_size = optics_ui__style_font_size(ui, &eff, t);
     float padding = optics_ui__style_padding(&eff, t);
 
-    const char *label = opts->box.id ? opts->box.id : "##textedit";
-    optics_ui_id id = optics_ui__gen_widget_id(ui, label);
+    optics_ui_id id = optics_ui__gen_id(ui, opts->box.id, nullptr, "textedit");
     optics_ui_node *n = optics_ui__store_touch(ui, id);
     if (!n)
         return (optics_ui_response){};
@@ -573,7 +572,7 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
     if (ts->sel_anchor != UINT32_MAX && ts->sel_anchor > len)
         ts->sel_anchor = (uint32_t)len;
 
-    optics_ui_text_metrics fm = optics_ui__text_measure_label(ui, "Ag", font_size, 0.0f);
+    optics_ui_text_metrics fm = optics_ui__text_measure(ui, "Ag", font_size, 0.0f);
     float line_h = fm.height > 0.0f ? fm.height : font_size;
     float line_height = line_h * OPTICS_UI_TEXTEDIT_LINE_HEIGHT;
     uint32_t rows = opts->rows > 0 ? opts->rows : (multiline ? 4 : 1);
@@ -599,10 +598,13 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
             : 0.0f;
     const float glyph_gap = glyph > 0.0f ? rs.gap : 0.0f;
 
-    /* Measure. The adornment is part of the field's intrinsic width, and the
-     * field is only as tall as its text band plus padding. */
-    float h = (n->fixed_h > 0) ? n->fixed_h
-                               : (multiline ? min_h + 2.0f * padding : line_h + 2.0f * padding);
+    /* Measure. The adornment is part of the field's intrinsic width, and a
+     * single-line field uses compact vertical inset to match buttons and list
+     * rows (~30-32px at default 14px font). */
+    const float pad_v_single = roundf(padding * 0.55f);
+    float h = (n->fixed_h > 0)
+                  ? n->fixed_h
+                  : (multiline ? min_h + 2.0f * padding : line_h + 2.0f * pad_v_single);
     float w = (n->fixed_w > 0) ? n->fixed_w : 200.0f + glyph + glyph_gap;
     n->measured = (optics_gfx_point){w, h};
 
@@ -1302,7 +1304,7 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
                          (disabled ? OPTICS_UI_A11Y_DISABLED : 0) |
                          (opts->readonly ? OPTICS_UI_A11Y_READONLY : 0);
     optics_ui__node_semantics(ui, n, multiline ? OPTICS_UI_ROLE_TEXTAREA : OPTICS_UI_ROLE_TEXTFIELD,
-                              label, buf, sem_flags);
+                              opts->box.id, buf, sem_flags);
 
     r.changed = changed;
     r.submitted = submitted;

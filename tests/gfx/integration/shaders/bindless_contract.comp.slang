@@ -31,9 +31,8 @@ void main(uint3 dispatchID : SV_DispatchThreadID)
     if (dispatchID.x >= pc.width || dispatchID.y >= pc.height)
         return;
 
-    float4 sampled = optics_gfx_bindless_sample(pc.sampled_handle, pc.sampler_handle,
-                                                float2(0.5f, 0.5f) /
-                                                    float2(float(pc.width), float(pc.height)));
+    float2 uv = float2(0.5f, 0.5f) / float2(float(pc.width), float(pc.height));
+    float4 sampled = optics_gfx_bindless_sample_level(pc.sampled_handle, pc.sampler_handle, uv, 0.0f);
 
     /* Binding 3 through the same packed-handle rule as the images: the handle
      * names the array slot of the buffer *descriptor*, and the shader indexes

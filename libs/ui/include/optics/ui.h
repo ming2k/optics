@@ -47,7 +47,7 @@ extern "C" {
 
 #define OPTICS_UI_VERSION_MAJOR 0
 #define OPTICS_UI_VERSION_MINOR 0
-#define OPTICS_UI_VERSION_PATCH 104
+#define OPTICS_UI_VERSION_PATCH 105
 
 /* Stringify helpers used by optics_ui_version_string(); OPTICS_UI_STRINGIFY_ adds the
  * indirection level required for macro-expansion of literal tokens. */
@@ -510,6 +510,10 @@ typedef struct optics_ui_theme {
     /* The one elevation every floating surface (menu, combobox popup, toast,
      * command palette) casts. Disabled when blur <= 0 or alpha == 0. */
     optics_ui_shadow shadow_overlay;
+    /* Opt-in focus highlight ring width (logical px). 0.0f (default) keeps
+     * minimalist borderless controls free of focus rings; set > 0 (e.g. 1.5f,
+     * as in optics_ui_theme_classic) to draw an accent focus outline. */
+    float focus_ring_width;
 } optics_ui_theme;
 
 /*  A theme is a RESOLVED PALETTE, not a sparse patch: every byte the caller
@@ -734,7 +738,7 @@ static_assert((uint32_t)OPTICS_UI_WIDGET_KIND_COUNT <= (uint32_t)OPTICS_UI_WIDGE
  * borrowed for the frame; coordinates are node-local. */
 typedef struct optics_ui_text_line {
     const char *text;
-    float x, y;
+    float x, y; /* slice origin: its line box's top */
     /* Shaped advance of this slice. Recorded on the emitted text command so the
      * rasteriser and damage tracking position the run identically without either
      * re-shaping. */
@@ -744,6 +748,16 @@ typedef struct optics_ui_text_line {
      * from the font size. */
     float height;
     float baseline; /* from the line top */
+    /* Styled slices (labels with spans, ADR-0204). Zero fields mean the
+     * record's style. `rise` drops the glyphs below `y` so mixed sizes share
+     * the line's baseline; `background` fills the slice's line box. */
+    float rise;
+    float size;
+    float weight;
+    optics_gfx_color color;
+    optics_gfx_color background;
+    optics_ui_text_family family;
+    bool italic;
 } optics_ui_text_line;
 
 typedef enum optics_ui_button_variant : uint32_t {
@@ -1149,15 +1163,6 @@ OPTICS_UI_API uint64_t optics_ui_last_presented_generation(const optics_ui *ui);
 OPTICS_UI_API const optics_gfx_display_list *
 optics_ui_snapshot_display_list(const optics_ui_scene_snapshot *snapshot);
 
-/* True if the per-frame arena overflowed during the frame just built. */
-OPTICS_UI_API bool optics_ui_overflowed(const optics_ui *ui);
-
-/* True if the same widget id was linked more than once under one parent in
- * the frame just built. The later occurrence is omitted because retained ids
- * name nodes one-to-one; callers building repeated labels must scope them
- * with optics_ui_push_id[_int] or pass an explicit optics_ui_box.id. */
-OPTICS_UI_API bool optics_ui_has_duplicate_ids(const optics_ui *ui);
-
 /* True if an eased value (hover/active fade, …) was still in transit during
  * the frame just built. An input-driven host that only paints on events should
  * schedule one more frame while this holds so animations settle to rest instead
@@ -1330,9 +1335,20 @@ typedef struct optics_ui_grid_opts {
 OPTICS_UI_API void optics_ui_grid_begin(optics_ui *ui, const optics_ui_grid_opts *opts);
 OPTICS_UI_API void optics_ui_grid_end(optics_ui *ui);
 
+/* Which edge a scroll area holds on to while its content changes size. */
+typedef enum optics_ui_scroll_anchor : uint32_t {
+    /* The offset stays put; growth appears below the fold. */
+    OPTICS_UI_SCROLL_ANCHOR_START = 0,
+    /* While the view rests at the end it stays there as content grows or
+     * shrinks (chat transcripts, logs, terminals). Scrolling away detaches;
+     * scrolling back to the end re-attaches. A new area starts at the end. */
+    OPTICS_UI_SCROLL_ANCHOR_END = 1,
+} optics_ui_scroll_anchor;
+
 typedef struct optics_ui_scroll_opts {
     optics_ui_box box;
     bool autohide;
+    optics_ui_scroll_anchor anchor;
 } optics_ui_scroll_opts;
 
 typedef struct optics_ui_scroll_offset_opts {
@@ -1353,11 +1369,11 @@ OPTICS_UI_NODISCARD OPTICS_UI_API bool
 optics_ui_scroll_offset(const optics_ui *ui, const optics_ui_scroll_offset_opts *opts);
 OPTICS_UI_API void optics_ui_scroll_to(optics_ui *ui, const optics_ui_scroll_to_opts *opts);
 
+/* Identity, geometry and style live in `layout.box` (ADR-0203). */
 typedef struct optics_ui_pressable_opts {
-    optics_ui_box box;
+    optics_ui_layout_opts layout; /* first: layout.box is the descriptor's box at offset 0 */
     const char *label;
     int mouse_button;
-    optics_ui_layout_opts layout;
     /* Focusable by pointer and optics_ui_set_focus, but not a Tab stop: the
      * roving-focus building block for composite widgets (a tree or list keeps
      * one Tab stop and moves focus between items with arrow keys). The item is
@@ -1407,15 +1423,20 @@ typedef enum optics_ui_place_mode : uint32_t {
     OPTICS_UI_PLACE_BACKDROP = 4,
 } optics_ui_place_mode;
 
+/* The placed container's identity, geometry and style live in `layout.box`,
+ * like every other container: a descriptor that embeds optics_ui_layout_opts
+ * carries no second box (ADR-0203). Place ids are ordinary widget ids —
+ * scoped by the id stack — so optics_ui_place_open / close / toggle /
+ * is_open must be called in the same id scope as the matching
+ * optics_ui_place_begin. An empty id cannot be opened by name. */
 typedef struct optics_ui_place_opts {
-    optics_ui_box box;
+    optics_ui_layout_opts layout; /* first: layout.box is the descriptor's box at offset 0 */
     optics_ui_band band;
     optics_ui_place_mode mode;
     optics_gfx_rect rect;
     optics_gfx_rect bounds;
     bool transient;
     bool interactive;
-    optics_ui_layout_opts layout;
 } optics_ui_place_opts;
 
 OPTICS_UI_API bool optics_ui_place_begin(optics_ui *ui, const optics_ui_place_opts *opts);
@@ -1433,6 +1454,19 @@ OPTICS_UI_NODISCARD OPTICS_UI_API bool optics_ui_has_open_overlay(const optics_u
 /* ================================================================== */
 
 /* 1. Label — text rendering */
+/* One styled stretch of a label's text (ADR-0204). Spans partition `text` in
+ * order: span i covers [span[i-1].byte_end, span[i].byte_end) and the last
+ * ends at strlen(text), on UTF-8 boundaries. Zero fields inherit the label. */
+typedef struct optics_ui_text_span {
+    size_t byte_end;
+    float size;                   /* <= 0 = the label's size (text-scaled like it) */
+    float weight;                 /* <= 0 = the label's weight */
+    optics_gfx_color color;       /* 0 = the label's foreground */
+    optics_gfx_color background;  /* 0 = none; fills the run's line box (code, highlight) */
+    optics_ui_text_family family; /* DEFAULT = the frame's family */
+    bool italic;
+} optics_ui_text_span;
+
 typedef struct optics_ui_label_opts {
     optics_ui_box box;
     const char *text;
@@ -1445,6 +1479,11 @@ typedef struct optics_ui_label_opts {
      * UAX#14 break opportunities. Implies wrapping when a width is known, and
      * overrides the horizontal `align` for every line but the last (ADR-0186). */
     bool justify;
+    /* Optional styled spans over `text` (borrowed for the call). A label with
+     * spans lays out through the paragraph engine whether or not it wraps;
+     * spans that do not partition `text` are ignored (plain text). */
+    const optics_ui_text_span *spans;
+    uint32_t span_count;
 } optics_ui_label_opts;
 
 OPTICS_UI_API optics_ui_response optics_ui_label(optics_ui *ui, const optics_ui_label_opts *opts);
@@ -1663,10 +1702,10 @@ static_assert(offsetof(optics_ui_grid_opts, box) == 0,
               "optics_ui_grid_opts.box must be at offset 0");
 static_assert(offsetof(optics_ui_scroll_opts, box) == 0,
               "optics_ui_scroll_opts.box must be at offset 0");
-static_assert(offsetof(optics_ui_pressable_opts, box) == 0,
-              "optics_ui_pressable_opts.box must be at offset 0");
-static_assert(offsetof(optics_ui_place_opts, box) == 0,
-              "optics_ui_place_opts.box must be at offset 0");
+static_assert(offsetof(optics_ui_pressable_opts, layout.box) == 0,
+              "optics_ui_pressable_opts.layout.box must be at offset 0");
+static_assert(offsetof(optics_ui_place_opts, layout.box) == 0,
+              "optics_ui_place_opts.layout.box must be at offset 0");
 static_assert(offsetof(optics_ui_label_opts, box) == 0,
               "optics_ui_label_opts.box must be at offset 0");
 static_assert(offsetof(optics_ui_icon_opts, box) == 0,
@@ -1961,6 +2000,34 @@ OPTICS_UI_API bool optics_ui_take_announcement(optics_ui *ui,
 /*  mutate the frame. Node handles are the same one-frame borrows.    */
 /* ================================================================== */
 
+/* Fixed-capacity resources a frame can exhaust (ADR-0203). When one runs
+ * out the frame degrades — the work that did not fit is dropped — and its
+ * bit is raised in optics_ui_stats.overflow. optics_ui_begin clears them.
+ * A correct UI raises none; each bit names the remedy. */
+typedef enum optics_ui_overflow : uint32_t {
+    OPTICS_UI_OVERFLOW_NONE = 0,
+    /* Per-frame arena (optics_ui_desc.arena_bytes): draw commands, strings
+     * or text lines were dropped. Virtualize large listings or raise it. */
+    OPTICS_UI_OVERFLOW_ARENA = 1u << 0,
+    /* The persistent allocator failed: a node or exit-animation snapshot
+     * was not retained. */
+    OPTICS_UI_OVERFLOW_MEMORY = 1u << 1,
+    /* Id scopes nested deeper than OPTICS_UI_ID_DEPTH_MAX. */
+    OPTICS_UI_OVERFLOW_ID_STACK = 1u << 2,
+    /* Containers nested deeper than OPTICS_UI_CONTAINER_DEPTH_MAX. */
+    OPTICS_UI_OVERFLOW_CONTAINER_STACK = 1u << 3,
+    /* optics_ui_push_style nested deeper than OPTICS_UI_STYLE_DEPTH_MAX. */
+    OPTICS_UI_OVERFLOW_STYLE_STACK = 1u << 4,
+    /* optics_ui_clip_begin nested deeper than OPTICS_UI_CLIP_DEPTH_MAX. */
+    OPTICS_UI_OVERFLOW_CLIP_STACK = 1u << 5,
+} optics_ui_overflow;
+
+/* Nesting limits behind the stack bits above. */
+#define OPTICS_UI_ID_DEPTH_MAX 64u
+#define OPTICS_UI_CONTAINER_DEPTH_MAX 64u
+#define OPTICS_UI_STYLE_DEPTH_MAX 16u
+#define OPTICS_UI_CLIP_DEPTH_MAX 8u
+
 typedef struct optics_ui_stats {
     uint32_t struct_size;   /* set by the callee to sizeof(optics_ui_stats) */
     uint32_t live_nodes;    /* occupied store entries */
@@ -1968,10 +2035,19 @@ typedef struct optics_ui_stats {
     uint32_t damage_rects;  /* regions the last completed build reported */
     size_t arena_used;      /* per-frame arena high-water this frame */
     size_t arena_capacity;
-    uint32_t style_depth;           /* optics_ui_push_style depth */
-    uint32_t open_overlays;         /* transient overlays currently open */
-    bool overflowed;                /* arena/scratch overflow this frame */
-    bool duplicate_ids;             /* an id collision was reported this frame */
+    uint32_t style_depth;   /* optics_ui_push_style depth */
+    uint32_t open_overlays; /* transient overlays currently open */
+    /* optics_ui_overflow bits raised by the frame just built (0 = none). */
+    uint32_t overflow;
+    /* Sibling id collisions in the frame just built. Each one dropped the
+     * later widget: a retained id names exactly one node. `duplicate_id`
+     * and `duplicate_parent_id` identify the first collision; the surviving
+     * node is optics_ui_find(ui, duplicate_id). Two siblings collide only
+     * when they share an explicit box.id or an interactive widget's label
+     * (ADR-0203): give one a distinct id or scope it with optics_ui_push_id. */
+    uint32_t duplicate_count;
+    optics_ui_id duplicate_id;
+    optics_ui_id duplicate_parent_id;
     uint64_t generation;            /* built-frame generation */
     uint64_t presented_generation;  /* generation of the activated snapshot */
     uint32_t pending_announcements; /* live-region ring depth (ADR-0191) */

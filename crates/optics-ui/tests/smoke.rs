@@ -2,44 +2,42 @@
 //! bindings, the linker resolved liboptics_ui + liboptics_gfx, and a real headless
 //! frame drives the widget set through the safe wrapper. No GPU required.
 
-use optics_ui::{AnnouncementPriority, Input, KeyConvention, TextBuf, Ui, mods};
+use optics_ui::{
+    AnnouncementPriority, IconPath, Input, KeyConvention, TextBuf, Ui, VectorIcon, mods,
+};
 
 #[test]
 fn register_vector_icon_accepts_valid_and_rejects_empty() {
     let mut ui = Ui::headless().expect("create headless ui");
-    let cmds = [
-        optics_ui::sys::optics_ui_icon_cmd {
-            kind: optics_ui::sys::optics_ui_icon_cmd_kind::OPTICS_UI_ICON_CMD_CIRCLE,
-            _pad: [0; 3],
-            params: [12.0, 12.0, 9.0, 0.0, 0.0, 0.0],
-        },
-        optics_ui::sys::optics_ui_icon_cmd {
-            kind: optics_ui::sys::optics_ui_icon_cmd_kind::OPTICS_UI_ICON_CMD_MOVE,
-            _pad: [0; 3],
-            params: [12.0, 7.0, 0.0, 0.0, 0.0, 0.0],
-        },
-        optics_ui::sys::optics_ui_icon_cmd {
-            kind: optics_ui::sys::optics_ui_icon_cmd_kind::OPTICS_UI_ICON_CMD_LINE,
-            _pad: [0; 3],
-            params: [12.0, 13.0, 0.0, 0.0, 0.0, 0.0],
-        },
-    ];
+    let info = VectorIcon::new()
+        .stroke(
+            IconPath::new()
+                .circle(12.0, 12.0, 9.0)
+                .move_to(12.0, 7.0)
+                .line_to(12.0, 13.0),
+        )
+        .fill(IconPath::new().circle(12.0, 16.5, 1.2));
     let id = ui
-        .register_icon(
-            &cmds,
-            &[],
-            optics_ui::sys::optics_ui_icon_paint::OPTICS_UI_ICON_PAINT_STROKE,
-        )
+        .register_icon(&info)
         .expect("valid vector icon registers");
-    assert_ne!(id, optics_ui::sys::optics_ui_icon_id::OPTICS_UI_ICON_NONE);
+    assert!(!id.is_none());
+    assert!(ui.register_icon(&VectorIcon::new()).is_none());
+    // Empty paths are dropped, so an icon of nothing but empty paths is empty.
     assert!(
-        ui.register_icon(
-            &[],
-            &[],
-            optics_ui::sys::optics_ui_icon_paint::OPTICS_UI_ICON_PAINT_STROKE,
-        )
-        .is_none()
+        ui.register_icon(&VectorIcon::new().stroke(IconPath::new()))
+            .is_none()
     );
+
+    // Registration is also valid mid-frame, and the id draws in the same frame.
+    let input = Input::new((200.0, 100.0), 1.0 / 60.0);
+    let mut from_frame = None;
+    ui.frame(&input, |f| {
+        from_frame = f.register_icon(&info);
+        if let Some(icon) = from_frame {
+            f.icon(icon, 16.0);
+        }
+    });
+    assert!(from_frame.is_some_and(|i| i != id));
     ui.unregister_icon(id);
 }
 
@@ -373,7 +371,7 @@ fn patterns_datagrid_tree_and_menu() {
                 optics_ui::patterns::MenuItem::separator(),
                 optics_ui::patterns::MenuItem::new("Exit"),
             ];
-            optics_ui::patterns::popup_menu(f, "file_menu", anchor_rect, &menu_items);
+            optics_ui::patterns::PopupMenu::new("file_menu").show(f, anchor_rect, &menu_items);
         }
     });
 }

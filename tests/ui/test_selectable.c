@@ -1,5 +1,6 @@
 /* test_selectable.c — selectable row click + selected-state semantics. */
 
+#include "../../libs/ui/src/internal.h"
 #include "optics_test.h"
 #include "ui_test.h"
 #include <optics/gfx/canvas_cpu.h>
@@ -219,11 +220,62 @@ static void test_selectable_hover_cursor_policy(void) {
     optics_ui_release(ui);
 }
 
+static void test_selectable_ink_hierarchy(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    const optics_ui_theme th = optics_ui_theme_dark();
+    optics_ui_set_theme(ui, th);
+
+    const optics_gfx_color explicit_fg = optics_gfx_color_rgba_premul(0x11, 0xaa, 0x44, 0xff);
+    optics_ui_begin(ui, &IN0);
+    optics_ui_id sel_id =
+        optics_ui_selectable(
+            ui,
+            &(optics_ui_selectable_opts){.box = {.id = "sel"}, .label = "Active", .selected = true})
+            .id;
+    optics_ui_id unsel_id =
+        optics_ui_selectable(ui, &(optics_ui_selectable_opts){.box = {.id = "unsel"},
+                                                              .label = "Idle",
+                                                              .selected = false})
+            .id;
+    optics_ui_id custom_id =
+        optics_ui_selectable(
+            ui,
+            &(optics_ui_selectable_opts){
+                .box = {.id = "custom", .style = {.fields = OPTICS_UI_STYLE_FG, .fg = explicit_fg}},
+                .label = "Custom",
+                .selected = false})
+            .id;
+    optics_ui_test_end(ui);
+
+    const optics_ui_node *sel = optics_ui_find(ui, sel_id);
+    const optics_ui_node *unsel = optics_ui_find(ui, unsel_id);
+    const optics_ui_node *custom = optics_ui_find(ui, custom_id);
+    OT_REQUIRE(sel != nullptr && sel->cmd_count >= 1);
+    OT_REQUIRE(unsel != nullptr && unsel->cmd_count >= 1);
+    OT_REQUIRE(custom != nullptr && custom->cmd_count >= 1);
+
+    const optics_ui_draw_cmd *sel_txt = &sel->cmds[sel->cmd_count - 1];
+    const optics_ui_draw_cmd *unsel_txt = &unsel->cmds[unsel->cmd_count - 1];
+    const optics_ui_draw_cmd *custom_txt = &custom->cmds[custom->cmd_count - 1];
+    OT_REQUIRE(sel_txt->kind == OPTICS_UI_DRAW_TEXT);
+    OT_REQUIRE(unsel_txt->kind == OPTICS_UI_DRAW_TEXT);
+    OT_REQUIRE(custom_txt->kind == OPTICS_UI_DRAW_TEXT);
+
+    OT_EXPECT(sel_txt->color == th.color_fg);
+    OT_EXPECT(unsel_txt->color != th.color_fg);
+    OT_EXPECT(unsel_txt->color != th.color_disabled);
+    OT_EXPECT(custom_txt->color == explicit_fg);
+
+    optics_ui_release(ui);
+}
+
 int main(void) {
     test_selectable_click();
     test_selectable_selected_and_disabled();
     test_selected_surface_uses_theme();
     test_selectable_hover_blends_from_transparent();
     test_selectable_hover_cursor_policy();
+    test_selectable_ink_hierarchy();
     return OT_REPORT();
 }

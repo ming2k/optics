@@ -32,12 +32,14 @@ OPTICS_UI_API optics_ui_response optics_ui_progress(optics_ui *ui,
 
     const float h = opts->box.height > 0.0f ? opts->box.height
                                             : (opts->thickness > 0.0f ? opts->thickness : 8.0f);
-    const float w = opts->box.width > 0.0f ? opts->box.width : 200.0f;
+    const float default_w = opts->box.width > 0.0f ? opts->box.width : 200.0f;
     const optics_gfx_corner_radii round = optics_gfx_corner_radii_uniform(h * 0.5f);
 
+    /* Leave width unfixed when the caller did not specify one so the progress
+     * bar stretches inside OPTICS_UI_STRETCH columns and honours flex, matching
+     * slider and textedit. */
     optics_ui_box track = opts->box;
     track.height = h;
-    track.width = w;
 
     /* An empty label is the leaf node the rects are pushed onto; its own text
      * emission is empty and costs nothing. */
@@ -45,10 +47,17 @@ OPTICS_UI_API optics_ui_response optics_ui_progress(optics_ui *ui,
         optics_ui_label(ui, &(optics_ui_label_opts){.box = track, .text = ""});
     optics_ui_node *n = optics_ui_find(ui, r.id);
     if (n) {
+        if (opts->box.width <= 0.0f)
+            n->measured.x = default_w;
+        const float w = opts->box.width > 0.0f
+                            ? opts->box.width
+                            : (n->has_prev && n->prev_rect.w > 0.0f ? n->prev_rect.w : default_w);
+        optics_gfx_color track_col = ui->theme.color_slider_track ? ui->theme.color_slider_track
+                                                                  : ui->theme.color_surface_sunken;
         optics_ui_skin_rect(ui, &(optics_ui_skin_rect_opts){
                                     .node = n,
                                     .rel = {0, 0, w, h},
-                                    .color = ui->theme.color_surface_sunken,
+                                    .color = track_col,
                                     .corner_radii = round,
                                 });
         if (opts->indeterminate) {

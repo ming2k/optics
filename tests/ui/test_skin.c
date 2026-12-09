@@ -5,6 +5,7 @@
 #include "optics_test.h"
 #include "ui_test.h"
 #include <optics/ui.h>
+#include <string.h>
 
 static const optics_ui_input IN0 = {.display_size = {400, 300}, .dt_seconds = 0.016f};
 
@@ -231,9 +232,6 @@ static const char *g_find_name;
 static optics_ui_node *find_named(optics_ui *ui) {
     return find_widget(ui, g_find_name);
 }
-static optics_ui_node *find_sep(optics_ui *ui) {
-    return find_widget(ui, "##sep");
-}
 static optics_ui_node *find_first_child(optics_ui *ui) {
     return optics_ui_node_first_child(optics_ui_root(ui));
 }
@@ -296,13 +294,14 @@ static void test_every_kind_dispatches_and_is_replaceable(void) {
         probe_build_fn build;
         optics_ui_node *(*find)(optics_ui *ui);
     } cases[] = {
-        {"label", OPTICS_UI_WIDGET_LABEL, build_label, find_named},
-        {"separator", OPTICS_UI_WIDGET_SEPARATOR, build_separator, find_sep},
+        /* Content widgets are positional (ADR-0203): found by tree position. */
+        {"label", OPTICS_UI_WIDGET_LABEL, build_label, find_first_child},
+        {"separator", OPTICS_UI_WIDGET_SEPARATOR, build_separator, find_first_child},
         {"icon", OPTICS_UI_WIDGET_ICON, build_icon, find_first_child},
         {"image", OPTICS_UI_WIDGET_IMAGE, build_image, find_first_child},
         {"textedit", OPTICS_UI_WIDGET_TEXTEDIT, build_textedit, find_named},
     };
-    const char *names[] = {"Lbl", nullptr, nullptr, nullptr, "Fld"};
+    const char *names[] = {nullptr, nullptr, nullptr, nullptr, "Fld"};
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         g_find_name = names[i];
         check_kind(cases[i].name, cases[i].kind, cases[i].build, cases[i].find);
@@ -432,7 +431,98 @@ static void test_well_controls_take_their_bg_atom_literally(void) {
     optics_ui_release(ui);
 }
 
+/* "##" is an id-suffix convention for keys only (ADR-0203): content text is
+ * drawn and announced verbatim, a keyed button shows its visible prefix. */
+static void test_hash_hash_is_literal_in_content(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    optics_ui_begin(ui, &IN0);
+    optics_ui_label(ui, &(optics_ui_label_opts){.text = "## Heading"});
+    optics_ui_button(ui, &(optics_ui_button_opts){.label = "OK##save"});
+    optics_ui_test_end(ui);
+
+    optics_ui_node *label = optics_ui_node_first_child(optics_ui_root(ui));
+    OT_EXPECT(label && label->cmd_count > 0);
+    bool label_text = false;
+    for (uint32_t i = 0; label && i < label->cmd_count; i++)
+        if (label->cmds[i].kind == OPTICS_UI_DRAW_TEXT)
+            label_text = strcmp(label->cmds[i].text, "## Heading") == 0;
+    OT_EXPECT(label_text);
+    OT_EXPECT(label && label->semantics.name && strcmp(label->semantics.name, "## Heading") == 0);
+
+    optics_ui_node *button = optics_ui_find(ui, optics_ui_current_id(ui, "OK##save"));
+    bool button_text = false;
+    for (uint32_t i = 0; button && i < button->cmd_count; i++)
+        if (button->cmds[i].kind == OPTICS_UI_DRAW_TEXT)
+            button_text = strcmp(button->cmds[i].text, "OK") == 0;
+    OT_EXPECT(button_text);
+    OT_EXPECT(button && button->semantics.name && strcmp(button->semantics.name, "OK") == 0);
+    optics_ui_release(ui);
+}
+
+/* Default buttons rest on `theme.color_surface` (distinct from `color_bg` in
+ * both light and dark presets) while explicit BG atoms — including transparent
+ * — are honoured verbatim. Separators span the arranged cross-extent (`rel.w == 0`
+ * for horizontal, `rel.h == 0` for vertical) rather than collapsing to a 1px dot. */
+static void test_default_button_surface_and_separator_span(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+
+    for (int dark = 0; dark < 2; dark++) {
+        const optics_ui_theme theme = dark ? optics_ui_theme_dark() : optics_ui_theme_default();
+        OT_EXPECT(theme.color_surface != theme.color_bg);
+        OT_EXPECT(theme.color_surface_sunken != theme.color_bg);
+        optics_ui_set_theme(ui, theme);
+
+        bool sw = false;
+        optics_ui_input in = IN0;
+        in.cursor = (optics_gfx_point){-100.0f, -100.0f};
+        optics_ui_begin(ui, &in);
+        optics_ui_button(ui, &(optics_ui_button_opts){.box = {.id = "def_btn"}, .label = "Save"});
+        optics_ui_button(
+            ui, &(optics_ui_button_opts){
+                    .box = {.id = "clear_btn", .style = {.fields = OPTICS_UI_STYLE_BG, .bg = 0}},
+                    .label = "Ghost",
+                });
+        optics_ui_separator(ui, &(optics_ui_separator_opts){.box = {.id = "hsep"}});
+        optics_ui_checkbox(ui, &(optics_ui_checkbox_opts){
+                                   .box = {.id = "sw"},
+                                   .label = "Auto-lock",
+                                   .value = &sw,
+                                   .appearance = OPTICS_UI_CHECKBOX_SWITCH,
+                               });
+        optics_ui_test_end(ui);
+
+        const optics_ui_node *def_btn = optics_ui_find(ui, optics_ui_current_id(ui, "def_btn"));
+        OT_REQUIRE(def_btn != nullptr && def_btn->cmd_count >= 1);
+        OT_EXPECT(def_btn->cmds[0].kind == OPTICS_UI_DRAW_RECT);
+        OT_EXPECT(def_btn->cmds[0].color == theme.color_surface);
+
+        const optics_ui_node *clear_btn = optics_ui_find(ui, optics_ui_current_id(ui, "clear_btn"));
+        OT_REQUIRE(clear_btn != nullptr);
+        bool has_bg_rect = false;
+        for (uint32_t i = 0; i < clear_btn->cmd_count; i++)
+            if (clear_btn->cmds[i].kind == OPTICS_UI_DRAW_RECT)
+                has_bg_rect = true;
+        OT_EXPECT(!has_bg_rect);
+
+        const optics_ui_node *hsep = optics_ui_find(ui, optics_ui_current_id(ui, "hsep"));
+        OT_REQUIRE(hsep != nullptr && hsep->cmd_count == 1);
+        OT_EXPECT(hsep->cmds[0].kind == OPTICS_UI_DRAW_RECT);
+        OT_EXPECT_NEAR(hsep->cmds[0].rel.w, 0.0f, 0.0f);
+        OT_EXPECT_NEAR(hsep->cmds[0].rel.h, 1.0f, 0.0f);
+
+        const optics_ui_node *sw_node = optics_ui_find(ui, optics_ui_current_id(ui, "sw"));
+        OT_REQUIRE(sw_node != nullptr);
+        OT_EXPECT(optics_ui_node_bounds(sw_node).h < 40.0f);
+    }
+
+    optics_ui_release(ui);
+}
+
 int main(void) {
+    test_default_button_surface_and_separator_span();
+    test_hash_hash_is_literal_in_content();
     test_well_controls_take_their_bg_atom_literally();
     test_image_corner_radius_is_opt_in();
     test_null_override_equality();

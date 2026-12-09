@@ -101,6 +101,36 @@ optics_window_frame_damage optics_window_frame_ui_damage(const optics_window_ui_
     return optics_window_damage_from(rects, count, scale, width, height, force_full);
 }
 
+optics_window_frame_damage optics_window_present_damage(const optics_window_present_state *state,
+                                                        const optics_window_frame_packet *pkt) {
+    if (optics_window_present_needs_full(state, pkt))
+        return (optics_window_frame_damage){.full = true};
+    return optics_window_frame_packet_damage(pkt);
+}
+
+optics_gfx_result optics_window_frame_begin(optics_gfx_surface *surface,
+                                            const optics_window_frame_damage *dmg,
+                                            optics_gfx_frame **out_frame) {
+    const optics_gfx_frame_begin_desc desc = optics_window_frame_begin_desc(dmg);
+    return optics_gfx_surface_begin_frame(surface, &desc, out_frame);
+}
+
+optics_window_pass_scope optics_window_frame_pass_scope(const optics_gfx_frame *frame) {
+    optics_window_pass_scope scope = {};
+    const optics_gfx_result r =
+        optics_gfx_frame_repaint_scope(frame, &(optics_gfx_frame_repaint_scope_opts){
+                                                  .out_rects = scope.rects,
+                                                  .capacity = OPTICS_GFX_DAMAGE_CAPACITY,
+                                                  .out_count = &scope.count,
+                                                  .out_full = &scope.full,
+                                              });
+    /* An unanswerable scope, and a scope naming no pixel, repaint everything:
+     * a pass must never be scoped narrower than what the ledger recorded. */
+    if (r != OPTICS_GFX_OK || scope.full || scope.count == 0)
+        return (optics_window_pass_scope){.full = true};
+    return scope;
+}
+
 #define OPTICS_WINDOW_MAILBOX_FRESH 0x80000000u
 #define OPTICS_WINDOW_MAILBOX_INDEX 0x3u
 

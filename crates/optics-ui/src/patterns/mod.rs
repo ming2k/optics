@@ -14,7 +14,7 @@ pub mod virtual_grid;
 
 pub use combobox::{ComboBox, ComboBoxItem, ComboBoxResult};
 pub use datagrid::{DataGrid, DataGridAction, DataGridCol, SortDir};
-pub use menu::{MenuItem, MenubarItem, menubar, popup_menu};
+pub use menu::{MenuItem, MenubarItem, PopupMenu, menubar};
 pub use nav::{Nav, NavResult, nav_back, nav_forward, nav_push, nav_replace};
 pub use palette::{Palette, PaletteCommand, PaletteResult};
 pub use segmented::{SegmentedControl, SegmentedItem};

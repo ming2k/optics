@@ -16,7 +16,7 @@ static optics_ui_place_opts placed_at(const char *id, optics_gfx_rect rect, opti
         .band = band,
         .mode = OPTICS_UI_PLACE_EXACT,
         .rect = rect,
-        .box.id = id,
+        .layout.box.id = id,
     };
     return opts;
 }

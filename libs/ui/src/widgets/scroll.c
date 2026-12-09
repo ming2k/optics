@@ -14,8 +14,7 @@ bool optics_ui_scroll_begin(optics_ui *ui, const optics_ui_scroll_opts *opts) {
     ui->next_error = false;
     ui->next_style = (optics_ui_style){};
     const optics_ui_theme *t = &ui->theme;
-    const char *id_str = opts->box.id ? opts->box.id : "##scroll";
-    optics_ui_id fid = optics_ui__gen_widget_id(ui, id_str);
+    optics_ui_id fid = optics_ui__gen_id(ui, opts->box.id, nullptr, "scroll");
     optics_ui_node *n = optics_ui__store_touch(ui, fid);
     if (!n)
         return false;
@@ -24,6 +23,7 @@ bool optics_ui_scroll_begin(optics_ui *ui, const optics_ui_scroll_opts *opts) {
 
     n->is_container = true;
     n->is_scroll = true;
+    n->scroll_anchor_end = opts->anchor == OPTICS_UI_SCROLL_ANCHOR_END;
     n->axis = OPTICS_UI_COLUMN;
     n->gap = t->gap;
     n->pad = (optics_ui_insets){};

@@ -17,8 +17,10 @@ optics_ui_response optics_ui_selectable(optics_ui *ui, const optics_ui_selectabl
 
     optics_ui_style eff = optics_ui__style_effective(ui);
     const char *label = opts->label ? opts->label : "";
-    optics_ui_id id = opts->box.id ? optics_ui__gen_widget_id(ui, opts->box.id)
-                                   : optics_ui__gen_widget_id(ui, label);
+    optics_ui_id id = optics_ui__gen_id(ui, opts->box.id, label, "selectable");
+    /* The whole label keyed the id; only its visible prefix is drawn,
+     * measured and announced (ADR-0026 "##key" suffix). */
+    label = optics_ui__key_label(ui, label);
     optics_ui_node *n = optics_ui__store_touch(ui, id);
     if (!n)
         return (optics_ui_response){};
@@ -38,7 +40,7 @@ optics_ui_response optics_ui_selectable(optics_ui *ui, const optics_ui_selectabl
      * `optics_ui_style.padding` still tunes a CONTAINER's inset; a caller that
      * wants a denser or airier row sets the GAP atom on the row style. */
     float row_inset = (eff.fields & OPTICS_UI_STYLE_GAP) ? eff.gap : t->gap;
-    optics_ui_text_metrics tm = optics_ui__text_measure_label(ui, label, font_size, 0.0f);
+    optics_ui_text_metrics tm = optics_ui__text_measure(ui, label, font_size, 0.0f);
 
     optics_ui_response r = optics_ui__interact(ui, n, true, true, disabled);
     if (opts->selected)
@@ -60,7 +62,9 @@ optics_ui_response optics_ui_selectable(optics_ui *ui, const optics_ui_selectabl
     optics_ui__node_semantics(ui, n, OPTICS_UI_ROLE_BUTTON, label, nullptr, sem_flags);
 
     if (!disabled) {
-        n->hover_t = r.hovered ? 1.0f : 0.0f;
+        n->hover_t = (optics_ui__tracks_hover(ui, OPTICS_UI_WIDGET_SELECTABLE, &rs) && r.hovered)
+                         ? 1.0f
+                         : 0.0f;
         /* The interaction seam already asked for the hand on every focusable
          * widget under the pointer; AUTO leaves that request in place. Only an
          * explicit policy touches the frame's hint — a row must not steal the

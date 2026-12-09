@@ -32,7 +32,7 @@ gs_shader_inc = meson.project_source_root() / 'libs/gfx/include/optics/gfx/shade
 gs_shader = custom_target('gs_custom_effect_shader',
   input        : 'shaders/custom_effect.comp.slang',
   output       : ['custom_effect.comp.spv', 'custom_effect.comp.shader.h'],
-  depend_files : files('shaders/custom_effect.comp.slang', gs_contract),
+  depend_files : files(gs_contract, gs_shader_inc / 'optics_gfx_bindless.slang'),
   command      : [gs_sc, 'build',
                   '--slangc', gs_slangc, '--spirv-val', gs_spirv_val,
                   '--source', '@INPUT@', '--stage', 'compute', '--entry', 'main',
@@ -43,7 +43,7 @@ gs_shader = custom_target('gs_custom_effect_shader',
 
 # The generated header carries the reflected push-block struct, the word count
 # and the contract assertion, so the C side re-types no layout (ADR-0197).
-executable('custom_effect',
+custom_effect_exe = executable('custom_effect',
   ['custom_effect.c', gs_shader],
   dependencies : [gfx_dep, vulkan_dep, m_dep],
   install      : false,

@@ -12,6 +12,7 @@ negative_knowledge: true
 
 - Status: Accepted
 - Date: 2026-11-30
+- Amended: 2026-12-08 by [ADR-0204](0204-styled-text-spans.md) — styled spans; spanned lines carry runs in visual order (run-level BiDi reordering).
 - Deciders: Optics Architecture Working Group
 - Consulted: text engine (HarfBuzz/FriBidi/FreeType), ui layout, ui textedit
 - Informed: Core Engineering

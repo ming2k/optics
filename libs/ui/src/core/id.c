@@ -19,44 +19,32 @@ optics_ui_id optics_ui__id_top(const optics_ui *ui) {
     return ui->id_top ? ui->id_stack[ui->id_top - 1] : OPTICS_UI_FNV_OFFSET;
 }
 
-/* Length of the visible portion of a label (text before "##"). */
-size_t optics_ui__label_visible_len(const char *label) {
-    if (!label)
-        return 0;
-    const char *hash = strstr(label, "##");
-    return hash ? (size_t)(hash - label) : strlen(label);
+/* The visible part of a key: everything before a "##" suffix. A key without
+ * one is returned as is; otherwise the prefix is arena-copied for the frame. */
+const char *optics_ui__key_label(optics_ui *ui, const char *key) {
+    if (!key)
+        return "";
+    const char *hash = strstr(key, "##");
+    if (!hash)
+        return key;
+    return optics_ui__arena_strndup(ui, key, (size_t)(hash - key));
 }
 
-/* Widget id: pure (scope, label) so identity is stable across frames
- * and independent of sibling order (ADR-0026). The full label string —
- * including any "##key" suffix — seeds the hash.
- *
- * An empty label would hash to the raw scope, which is exactly the id of
- * the current container (containers push their id onto the id stack). That
- * makes empty-label widgets collide with their parent container, so they
- * steal its node and leave its real children unarranged. Use a sentinel so
- * empty labels scope under the container instead of replacing it. */
-optics_ui_id optics_ui__gen_widget_id(optics_ui *ui, const char *label) {
-    /* Register the borrowed label/id string (ADR-0085, debug only): the
-     * id hash consumes it this frame; every widget that derives its id
-     * from a caller string funnels through here, so one registration
-     * point covers all 16 call sites. */
-    optics_ui__borrow_register(ui, label);
-    uint64_t scope = optics_ui__id_top(ui);
-    static const char empty_seed[] = "##__gfx_empty__";
-    const char *seed = label ? label : "";
-    size_t len = strlen(seed);
-    if (len == 0) {
-        seed = empty_seed;
-        len = sizeof(empty_seed) - 1;
-    }
-    optics_ui_id id = optics_ui__hash(seed, len, scope);
+/* Keyed id: (scope, key). The full key — including any "##suffix" — seeds
+ * the hash, so "OK##save" and "OK##discard" are distinct (ADR-0026). Every
+ * widget that derives its id from a caller string funnels through here, so
+ * this is also the single borrow-registration point (ADR-0085, debug only).
+ * An empty key has no identity of its own; callers resolve it positionally
+ * through optics_ui__gen_id instead of hashing it. */
+optics_ui_id optics_ui__gen_widget_id(optics_ui *ui, const char *key) {
+    optics_ui__borrow_register(ui, key);
+    optics_ui_id id = optics_ui__hash(key, strlen(key), optics_ui__id_top(ui));
     return id ? id : 1; /* 0 is reserved "no id" */
 }
 
-/* Container id: (scope, kind, sibling sequence). Containers carry no
- * label, so a per-parent sequence counter disambiguates siblings and
- * gives each loop iteration's container a distinct scope automatically. */
+/* Positional id: (scope, kind, sibling sequence). A per-parent sequence
+ * counter disambiguates siblings and gives each loop iteration's node a
+ * distinct scope automatically. */
 optics_ui_id optics_ui__gen_container_id(optics_ui *ui, const char *kind) {
     uint64_t scope = optics_ui__id_top(ui);
     optics_ui_node *parent = optics_ui__open_container(ui);
@@ -66,11 +54,32 @@ optics_ui_id optics_ui__gen_container_id(optics_ui *ui, const char *kind) {
     return id ? id : 1;
 }
 
+static bool nonempty(const char *s) {
+    return s && s[0];
+}
+
+/* The identity rule (ADR-0203, amending ADR-0026). In order:
+ *   1. an explicit box.id                    -> keyed by it;
+ *   2. the label that *names* an interactive widget (button, checkbox,
+ *      slider, selectable) -> keyed by it, so focus / press / animation
+ *      state follows the control when siblings move;
+ *   3. anything else                         -> positional by `kind`.
+ * Content (text, separators, icons, images) never passes a `name`: its
+ * text is data, and two equal paragraphs are two nodes, not a collision. */
+optics_ui_id optics_ui__gen_id(optics_ui *ui, const char *explicit_id, const char *name,
+                               const char *kind) {
+    if (nonempty(explicit_id))
+        return optics_ui__gen_widget_id(ui, explicit_id);
+    if (nonempty(name))
+        return optics_ui__gen_widget_id(ui, name);
+    return optics_ui__gen_container_id(ui, kind);
+}
+
 /* ---- public id stack ---- */
 
 void optics_ui_push_id(optics_ui *ui, const char *seed) {
     if (ui->id_top >= OPTICS_UI_ID_STACK_MAX) {
-        optics_ui__set_overflow(ui);
+        optics_ui__flag_overflow(ui, OPTICS_UI_OVERFLOW_ID_STACK);
         return;
     }
     const char *s = seed ? seed : "";
@@ -80,7 +89,7 @@ void optics_ui_push_id(optics_ui *ui, const char *seed) {
 
 void optics_ui_push_id_int(optics_ui *ui, int64_t seed) {
     if (ui->id_top >= OPTICS_UI_ID_STACK_MAX) {
-        optics_ui__set_overflow(ui);
+        optics_ui__flag_overflow(ui, OPTICS_UI_OVERFLOW_ID_STACK);
         return;
     }
     optics_ui_id id = optics_ui__hash(&seed, sizeof seed, optics_ui__id_top(ui));
@@ -92,18 +101,12 @@ void optics_ui_pop_id(optics_ui *ui) {
         ui->id_top--;
 }
 
-optics_ui_id optics_ui_current_id(const optics_ui *ui, const char *label) {
-    uint64_t scope = optics_ui__id_top(ui);
-    /* Same empty-label sentinel as optics_ui__gen_widget_id (ADR-0026): an empty
-     * label hashes to the sentinel under the current scope, never to the
-     * raw scope (which is the container's own id). */
-    static const char empty_seed[] = "##__gfx_empty__";
-    const char *seed = label ? label : "";
-    size_t len = strlen(seed);
-    if (len == 0) {
-        seed = empty_seed;
-        len = sizeof(empty_seed) - 1;
-    }
-    optics_ui_id id = optics_ui__hash(seed, len, scope);
+optics_ui_id optics_ui_current_id(const optics_ui *ui, const char *key) {
+    /* Mirrors rule 1/2 of optics_ui__gen_id: only keyed ids are computable
+     * ahead of time. An empty key names nothing (positional ids depend on
+     * sibling order), so it reports "no id". */
+    if (!nonempty(key))
+        return 0;
+    optics_ui_id id = optics_ui__hash(key, strlen(key), optics_ui__id_top(ui));
     return id ? id : 1;
 }

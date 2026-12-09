@@ -216,14 +216,11 @@ static void content_barrier(VkCommandBuffer cmd, VkImage image, VkPipelineStageF
     vkCmdPipelineBarrier2(cmd, &di);
 }
 
-/* Transition an acquired swapchain image into TRANSFER_DST so the content copy
- * can write it. `barrier_to_color_attachment` above leaves it in
- * COLOR_ATTACHMENT; a copy needs TRANSFER_DST. */
-static void swapchain_to_transfer_dst(VkCommandBuffer cmd, VkImage img) {
-    content_barrier(cmd, img, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                    VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_COPY_BIT,
-                    VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+/* Wait at the stage that will first use the acquired swapchain image. The
+ * acquire wait and the layout transition's source scope must intersect. */
+static VkPipelineStageFlags2 swapchain_acquire_stage(const optics_gfx_surface *s) {
+    return s->content.image ? VK_PIPELINE_STAGE_2_COPY_BIT
+                            : VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
 }
 
 typedef struct copy_box_i32 {
@@ -787,8 +784,10 @@ optics_gfx_result optics_gfx_surface_begin_frame(optics_gfx_surface *s,
     if (vr == VK_TIMEOUT)
         return OPTICS_GFX_ERROR_TIMEOUT;
     if (vr != VK_SUCCESS) {
-        OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkWaitForFences failed", vr);
-        return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+        const optics_gfx_result r = vr == VK_ERROR_DEVICE_LOST ? OPTICS_GFX_ERROR_DEVICE_LOST
+                                                               : OPTICS_GFX_ERROR_BACKEND_FAILURE;
+        OPTICS_GFX_FAIL_VK(r, "vkWaitForFences failed", vr);
+        return r;
     }
     /* The slot's previous batch just retired; because the graphics queue
      * is FIFO, every batch up to its serial is done. Raise the retire
@@ -854,8 +853,10 @@ optics_gfx_result optics_gfx_surface_begin_frame(optics_gfx_surface *s,
         return OPTICS_GFX_ERROR_TIMEOUT;
     }
     if (vr != VK_SUCCESS && vr != VK_SUBOPTIMAL_KHR) {
-        OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkAcquireNextImageKHR failed", vr);
-        return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+        const optics_gfx_result r = vr == VK_ERROR_DEVICE_LOST ? OPTICS_GFX_ERROR_DEVICE_LOST
+                                                               : OPTICS_GFX_ERROR_BACKEND_FAILURE;
+        OPTICS_GFX_FAIL_VK(r, "vkAcquireNextImageKHR failed", vr);
+        return r;
     }
 acquired:
     s->current_image = image_index;
@@ -954,10 +955,18 @@ acquired:
         /* The acquired image is the copy destination for this frame. Its prior
          * layout is whatever the previous present of *this image* left behind
          * (PRESENT_SRC, or UNDEFINED before its first present). */
-        barrier_to_color_attachment(pf->cmd, s->images[image_index], s->image_layouts[image_index],
-                                    false, s->device->graphics_family);
-        swapchain_to_transfer_dst(pf->cmd, s->images[image_index]);
+        const VkPipelineStageFlags2 stage = swapchain_acquire_stage(s);
+        content_barrier(pf->cmd, s->images[image_index], stage, 0, stage,
+                        VK_ACCESS_2_TRANSFER_WRITE_BIT, s->image_layouts[image_index],
+                        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
         s->image_layouts[image_index] = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    } else if (!s->offscreen) {
+        const VkPipelineStageFlags2 stage = swapchain_acquire_stage(s);
+        content_barrier(pf->cmd, s->images[image_index], stage, 0, stage,
+                        VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT |
+                            VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                        s->image_layouts[image_index], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        s->image_layouts[image_index] = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     } else {
         barrier_to_color_attachment(pf->cmd, s->images[image_index], s->image_layouts[image_index],
                                     s->image_foreign_owned[image_index],
@@ -978,7 +987,7 @@ acquired:
     /* ADR-0147: the plan recycles this slot's secondaries. The fence wait
      * for `slot` above already guarantees nothing the previous plan
      * recorded is still executing. */
-    optics_gfx_plan_reset(&s->frame_slot.plan, &s->frame_slot.render_plan, s->device, pf->pool);
+    optics_gfx_plan_reset(&s->frame_slot.plan, &s->frame_slot.render_plan, s->device, pf);
     optics_gfx_render_target render_target = {
         .width = s->extent.width,
         .height = s->extent.height,
@@ -1509,7 +1518,7 @@ optics_gfx_result optics_gfx_frame_submit(optics_gfx_frame *f) {
     VkSemaphoreSubmitInfo window_wait = {
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
         .semaphore = pf->image_acquired,
-        .stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+        .stageMask = swapchain_acquire_stage(s),
     };
     uint32_t foreign_wait_count = foreign_images_build_waits(pf, 1);
     const VkSemaphoreSubmitInfo *waits = &window_wait;
@@ -1675,8 +1684,10 @@ optics_gfx_result optics_gfx_frame_present(optics_gfx_frame *f) {
     if (vr == VK_ERROR_OUT_OF_DATE_KHR || vr == VK_SUBOPTIMAL_KHR)
         return OPTICS_GFX_ERROR_SURFACE_LOST;
     if (vr != VK_SUCCESS) {
-        OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkQueuePresentKHR failed", vr);
-        return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+        const optics_gfx_result r = vr == VK_ERROR_DEVICE_LOST ? OPTICS_GFX_ERROR_DEVICE_LOST
+                                                               : OPTICS_GFX_ERROR_BACKEND_FAILURE;
+        OPTICS_GFX_FAIL_VK(r, "vkQueuePresentKHR failed", vr);
+        return r;
     }
     s->presented_epoch = f->epoch;
     return OPTICS_GFX_OK;

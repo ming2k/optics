@@ -1850,39 +1850,33 @@ static DWORD WINAPI win32_presenter_thread_main(LPVOID arg) {
                 present_state = (optics_window_present_state){};
             }
 
+            /* The packet's damage is recorded in the surface's ledger at begin
+             * (ADR-0205). DWM composites from a fresh flip-chain buffer per
+             * frame, so the whole buffer must reach the DWM even for a scoped
+             * frame; gfx's present-time content copy does exactly that,
+             * restricted to the history the acquired image missed. */
+            optics_window_frame_damage dmg = optics_window_present_damage(&present_state, pkt);
             optics_gfx_frame *frame = nullptr;
-            optics_gfx_result r = optics_gfx_surface_begin_frame(ctx->surface, nullptr, &frame);
+            optics_gfx_result r = optics_window_frame_begin(ctx->surface, &dmg, &frame);
             if (r == OPTICS_GFX_ERROR_SURFACE_LOST && target_w > 0 && target_h > 0) {
                 if (optics_gfx_surface_resize(ctx->surface, target_w, target_h) == OPTICS_GFX_OK) {
                     present_state = (optics_window_present_state){};
-                    r = optics_gfx_surface_begin_frame(ctx->surface, nullptr, &frame);
+                    dmg = optics_window_present_damage(&present_state, pkt);
+                    r = optics_window_frame_begin(ctx->surface, &dmg, &frame);
                 }
             }
             if (r == OPTICS_GFX_OK) {
                 optics_gfx_color theme_clear = pkt->clear_color;
                 optics_gfx_color *pass_clear = pkt->has_clear ? &theme_clear : nullptr;
 
-                /* The packet's damage set travels to the pass unchanged
-                 * (ADR-0149). DWM composites from a fresh flip-chain buffer per
-                 * frame, so the whole buffer must reach the DWM even for a
-                 * scoped frame; gfx's present-time content copy does exactly
-                 * that, restricted to what this frame wrote. */
-                optics_window_frame_damage dmg = optics_window_frame_packet_damage(pkt);
-                if (optics_window_present_needs_full(&present_state, pkt)) {
-                    dmg.full = true;
-                    dmg.count = 0;
-                }
-
+                /* The set travels to the pass as a set (ADR-0149). */
+                const optics_window_pass_scope scope = optics_window_frame_pass_scope(frame);
                 optics_gfx_canvas_pass_desc pass_desc = {
                     .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                     .frame = frame,
                     .clear_color = pass_clear,
-                    .damage =
-                        {
-                            .rects = dmg.full ? nullptr : dmg.rects,
-                            .count = dmg.full ? 0 : dmg.count,
-                        },
-                    .clear_extent = dmg.full,
+                    .damage = {.rects = scope.rects, .count = scope.count},
+                    .clear_extent = scope.full,
                 };
 
                 bool drew = false;
@@ -2421,8 +2415,27 @@ int optics_window_run_win32(const optics_window_opts *cfg) {
                 continue;
             }
 
+            optics_gfx_surface_info info;
+            optics_gfx_surface_get_info(surface, &info);
+
+            /* Clear to the current theme's body background. */
+            optics_gfx_color clear = pl.ui_frame.clear_color;
+            optics_gfx_color *pass_clear = cfg->no_clear ? nullptr : &clear;
+
+            /* Damage for this frame, recorded in the surface's ledger at begin
+             * (ADR-0205). A host with opaque canvas content (or a forced
+             * repaint) records the full extent — its own content is not
+             * something ui can localise. */
+            optics_window_frame_damage dmg = {.full = true};
+            const bool clear_changed =
+                !cfg->no_clear && (!has_presented_clear || clear != last_presented_clear);
+            if (!surface_forced && !has_host_content && !clear_changed)
+                dmg = optics_window_frame_ui_damage(ui, pl.scale, (int32_t)info.width,
+                                                    (int32_t)info.height,
+                                                    /*force_full=*/false);
+
             optics_gfx_frame *frame = nullptr;
-            optics_gfx_result r = optics_gfx_surface_begin_frame(surface, nullptr, &frame);
+            optics_gfx_result r = optics_window_frame_begin(surface, &dmg, &frame);
             if (r == OPTICS_GFX_ERROR_SURFACE_LOST) {
                 (void)optics_gfx_surface_resize(surface,
                                                 (uint32_t)lroundf((float)pl.width * pl.scale),
@@ -2439,46 +2452,22 @@ int optics_window_run_win32(const optics_window_opts *cfg) {
             if (r != OPTICS_GFX_OK)
                 break;
 
-            optics_gfx_surface_info info;
-            optics_gfx_surface_get_info(surface, &info);
-
             if (cfg->prepare)
                 cfg->prepare(frame, canvas, device, pl.scale, cfg->user);
 
-            /* Clear to the current theme's body background; recorded host
-             * content draws *under* ui's chrome. */
-            optics_gfx_color clear = pl.ui_frame.clear_color;
-            optics_gfx_color *pass_clear = cfg->no_clear ? nullptr : &clear;
+            /* Recorded host content draws *under* ui's chrome. */
             bool drew = false;
             optics_window_ui_snapshot *snapshot = nullptr;
             optics_gfx_display_list *host_list = optics_window_record_host_canvas(cfg, pl.scale);
 
-            /* Damage scope for this surface (ADR-0149): the set travels intact to
-             * the pass. A host with opaque canvas content (or a forced repaint)
-             * asks for the full extent instead — its own content is not something
-             * ui can localise. */
-            optics_window_frame_damage dmg = {};
-            const bool clear_changed =
-                !cfg->no_clear && (!has_presented_clear || clear != last_presented_clear);
-            const bool localize = !surface_forced && !has_host_content && !clear_changed;
-            if (localize) {
-                dmg = optics_window_frame_ui_damage(ui, pl.scale, (int32_t)info.width,
-                                                    (int32_t)info.height,
-                                                    /*force_full=*/false);
-            } else {
-                dmg.full = true;
-            }
-
+            /* The set travels to the pass as a set (ADR-0149). */
+            const optics_window_pass_scope scope = optics_window_frame_pass_scope(frame);
             optics_gfx_canvas_pass_desc pass_desc = {
                 .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                 .frame = frame,
                 .clear_color = pass_clear,
-                .damage =
-                    {
-                        .rects = dmg.full ? nullptr : dmg.rects,
-                        .count = dmg.full ? 0 : dmg.count,
-                    },
-                .clear_extent = dmg.full,
+                .damage = {.rects = scope.rects, .count = scope.count},
+                .clear_extent = scope.full,
             };
 
             if (optics_gfx_canvas_begin(canvas, &pass_desc) == OPTICS_GFX_OK) {
@@ -2537,9 +2526,12 @@ int optics_window_run_win32(const optics_window_opts *cfg) {
 
             optics_window__ui_snapshot_release(ui, snapshot);
 
-            if (++frame_no == 1)
+            if (++frame_no == 1) {
+                /* Re-read: begin may have recreated the swapchain. */
+                optics_gfx_surface_get_info(surface, &info);
                 fprintf(stderr, "first frame presented: %dx%d logical, %ux%u device (scale=%.2f)\n",
                         pl.width, pl.height, info.width, info.height, (double)pl.scale);
+            }
         }
 
         if (quiesced) {

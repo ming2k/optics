@@ -23,8 +23,8 @@ void optics_ui__free(optics_ui *ui, void *p) {
         free(p);
     }
 }
-void optics_ui__set_overflow(optics_ui *ui) {
-    ui->overflow = true;
+void optics_ui__flag_overflow(optics_ui *ui, optics_ui_overflow cause) {
+    ui->overflow |= (uint32_t)cause;
 }
 void optics_ui__node_release_cache(optics_ui *ui, optics_ui_node *n) {
     (void)ui;
@@ -47,7 +47,7 @@ int main(void) {
     int before = allocations;
     fail_after = 1; /* node succeeds, hash-table growth fails */
     OT_EXPECT(optics_ui__store_touch(ui, 3) == nullptr);
-    OT_EXPECT(ui->overflow);
+    OT_EXPECT(ui->overflow == OPTICS_UI_OVERFLOW_MEMORY);
     OT_EXPECT(optics_ui__store_find(ui, 3) == nullptr);
     OT_EXPECT(allocations == before);
     OT_EXPECT(ui->store.count == 2);

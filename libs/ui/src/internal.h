@@ -25,13 +25,13 @@
 #define OPTICS_UI_DEFAULT_ARENA_BYTES (1u << 20) /* 1 MiB per-frame arena */
 #define OPTICS_UI_DEFAULT_STORE_CAP 256u         /* initial hash slots    */
 #define OPTICS_UI_LEAVE_GRACE_FRAMES 8u          /* reap delay (ADR-0027) */
-#define OPTICS_UI_ID_STACK_MAX 64u
-#define OPTICS_UI_CONTAINER_STACK_MAX 64u
+#define OPTICS_UI_ID_STACK_MAX OPTICS_UI_ID_DEPTH_MAX
+#define OPTICS_UI_CONTAINER_STACK_MAX OPTICS_UI_CONTAINER_DEPTH_MAX
 #define OPTICS_UI_PASTE_MAX (1024u * 1024u) /* clipboard staging (ADR-0036) */
 #define OPTICS_UI_TRANSIENT_MAX 8u          /* max simultaneously-open transients (ADR-0060) */
-#define OPTICS_UI_STYLE_STACK_MAX 16u       /* style scope stack depth (ADR-0061) */
-#define OPTICS_UI_CLIP_STACK_MAX 8u         /* nested optics_ui_clip_begin depth */
-#define OPTICS_UI_ANNOUNCE_SLOTS 4u         /* live-region ring (ADR-0191) */
+#define OPTICS_UI_STYLE_STACK_MAX OPTICS_UI_STYLE_DEPTH_MAX /* ADR-0061 */
+#define OPTICS_UI_CLIP_STACK_MAX OPTICS_UI_CLIP_DEPTH_MAX   /* nested optics_ui_clip_begin depth */
+#define OPTICS_UI_ANNOUNCE_SLOTS 4u                         /* live-region ring (ADR-0191) */
 
 /* Largest prefix of `s` (length `n`) no longer than `max` bytes that ends on
  * a UTF-8 code point boundary. Every fixed-capacity text copy uses it: a split
@@ -57,6 +57,7 @@ static inline size_t optics_ui__utf8_prefix(const char *s, size_t n, size_t max)
 typedef enum optics_ui_place : uint32_t {
     OPTICS_UI_PLACE_FLOW = 0,
     OPTICS_UI_PLACE_ABS = 1,
+    OPTICS_UI_PLACE_SPLIT = 2, /* hit area centred on the preceding pane's edge */
 } optics_ui_place;
 
 /* ------------------------------------------------------------------ */
@@ -104,6 +105,7 @@ typedef struct optics_ui_draw_cmd {
     float text_size;
     float text_weight;   /* 0 = use theme default */
     int32_t text_family; /* optics_ui_text_family captured at build; 0 = default */
+    bool text_italic;
     /* OPTICS_UI_DRAW_TEXT single-line overflow policy (ADR-0180). ELLIPSIS runs
      * are fitted after layout against `final_rect.w - text_fit_inset`, so the
      * truncation always matches the solved geometry of the frame that paints. */
@@ -114,6 +116,10 @@ typedef struct optics_ui_draw_cmd {
      * edge (end-aligned text). Explicit, because a zero inset cannot be told
      * apart from the leading edge by sign alone (-0.0f < 0 is false). */
     bool text_anchor_end;
+    /* For non-text commands with explicit positive width: `rel.x` is the
+     * inset from the trailing edge (`box.x + box.w - rel.x - w`), allowing a
+     * zero trailing inset that negative-x sign encoding cannot express. */
+    bool anchor_end;
     /* For non-text commands with explicit positive extent (icons, images,
      * indicators): centre along X and/or Y inside the resolved `final_rect`,
      * using `rel.x` / `rel.y` as an optional offset from centre. */
@@ -168,6 +174,12 @@ const optics_ui_icon_desc *optics_ui__icon_desc(const optics_ui *ui, optics_ui_i
 /*  Retained node slot (ADR-0027)                                     */
 /* ------------------------------------------------------------------ */
 
+typedef enum optics_ui_button_join : uint8_t {
+    OPTICS_UI_BUTTON_JOIN_NONE = 0,
+    OPTICS_UI_BUTTON_JOIN_LEFT = 1u << 0,
+    OPTICS_UI_BUTTON_JOIN_RIGHT = 1u << 1,
+} optics_ui_button_join;
+
 struct optics_ui_node {
     optics_ui_id id;
     optics_ui *ui; /* owning context (for optics_ui_node_state) */
@@ -193,9 +205,11 @@ struct optics_ui_node {
     /* layout inputs (per frame) */
     bool is_container;
     bool is_scroll;
+    bool scroll_anchor_end; /* OPTICS_UI_SCROLL_ANCHOR_END (scroll.c) */
     bool is_grid;
     bool is_stack;
     bool wrap;
+    optics_ui_button_join button_join;
     float row_gap;
     /* placement metadata (ADR-0060). FLOW nodes are ordinary flex items and
      * live in OPTICS_UI_BAND_BASE. An ABS node keeps its parent chain and sibling
@@ -367,6 +381,11 @@ typedef struct optics_ui_scroll_state {
     float drag_start_y;      /* cursor.y when drag began */
     float drag_ratio;        /* presented content/track ratio when drag began */
     bool hovering;           /* cursor over the track this frame (hover styling) */
+    /* OPTICS_UI_SCROLL_ANCHOR_END bookkeeping: the offset the last clamp
+     * settled on (anything else is a user move this frame), and whether the
+     * user has scrolled away from the end. Zeroed state = following. */
+    float settled_y;
+    bool end_detached;
 } optics_ui_scroll_state;
 
 /* ------------------------------------------------------------------ */
@@ -505,9 +524,11 @@ struct optics_ui {
     uint64_t identity, next_incarnation;
     optics_ui_scene_snapshot *presented_snapshot;
 
-    optics_ui_input input; /* copy for the frame */
-    bool overflow;         /* arena overflowed this frame */
-    bool duplicate_ids;    /* a parent received the same child id twice */
+    optics_ui_input input;            /* copy for the frame */
+    uint32_t overflow;                /* optics_ui_overflow bits this frame */
+    uint32_t duplicate_count;         /* sibling id collisions this frame */
+    optics_ui_id duplicate_id;        /* first collision's id */
+    optics_ui_id duplicate_parent_id; /* first collision's parent */
     /* A wrap row needed more height than the measure pass gave it, so the frame
      * was solved from a stale height. flex.c sets it during arrange and solve.c
      * drains it by re-running measure+arrange before anything paints (see
@@ -920,9 +941,9 @@ void optics_ui__free_by_device(optics_gfx_device *d, void *ptr);
 void optics_ui__free(optics_ui *ui, void *ptr);
 
 /* overflow (drawlist.c) — the single writer for ui->overflow. Debug builds
- * emit a one-shot stderr warning: overflow drops draw calls, and silent
- * visual corruption must never be the only signal. */
-void optics_ui__set_overflow(optics_ui *ui);
+ * print a one-shot stderr line per cause: an overflow drops work, and
+ * silent degradation hides the bug. */
+void optics_ui__flag_overflow(optics_ui *ui, optics_ui_overflow cause);
 /* Copy `len` bytes of `s` into the per-frame arena, NUL-terminated, so a
  * caller's transient string survives until replay. On arena exhaustion the
  * frame is marked overflowed and "" is returned; a NULL `s` returns NULL. */
@@ -931,9 +952,11 @@ const char *optics_ui__arena_strndup(optics_ui *ui, const char *s, size_t len);
 /* identity (id.c) */
 uint64_t optics_ui__hash(const void *data, size_t len, uint64_t seed);
 optics_ui_id optics_ui__id_top(const optics_ui *ui);
-optics_ui_id optics_ui__gen_widget_id(optics_ui *ui, const char *label);
+optics_ui_id optics_ui__gen_widget_id(optics_ui *ui, const char *key); /* key must be non-empty */
 optics_ui_id optics_ui__gen_container_id(optics_ui *ui, const char *kind);
-size_t optics_ui__label_visible_len(const char *label);
+optics_ui_id optics_ui__gen_id(optics_ui *ui, const char *explicit_id, const char *name,
+                               const char *kind);
+const char *optics_ui__key_label(optics_ui *ui, const char *key); /* visible prefix of a "##" key */
 
 /* store (store.c) */
 optics_gfx_result optics_ui__store_init(optics_ui *ui, uint32_t cap);
@@ -992,7 +1015,6 @@ void optics_ui__open_container_pop(optics_ui *ui);
 
 /* descriptor plumbing (tree.c) — used by the *_ex widget wrappers. */
 void optics_ui__node_box(optics_ui *ui, optics_ui_node *n, const optics_ui_box *box);
-optics_ui_box optics_ui__merge_box(optics_ui_box base, optics_ui_box override);
 void optics_ui__apply_box(optics_ui *ui, optics_ui_box box); /* stage flex/size/disabled/error */
 void optics_ui__set_placeholder(optics_ui *ui, const char *text);
 void optics_ui__tooltip(optics_ui *ui, const char *text); /* anchored to last widget */
@@ -1053,6 +1075,20 @@ optics_ui_style optics_ui__style_effective(optics_ui *ui); /* drains ui->next_st
  * built-in default. The optics_ui__skin_* set is the built-in default table
  * behind optics_ui_default_skin. */
 void optics_ui__skin_emit(optics_ui *ui, optics_ui_node *n, const optics_ui_widget_record *rec);
+
+optics_ui_response optics_ui__button(optics_ui *ui, const optics_ui_button_opts *opts,
+                                     optics_ui_button_join join);
+
+/* True when the widget's skin actually consumes `hover_t`: either the resolved
+ * hover colour is non-transparent, or a caller-installed skin override is active.
+ * Skipping `hover_t` animation otherwise prevents phantom `anim_pending` / GPU
+ * damage frames on every mouse crossing in hover-free minimalist themes. */
+static inline bool optics_ui__tracks_hover(const optics_ui *ui, optics_ui_widget_kind kind,
+                                           const optics_ui_style_resolved *rs) {
+    if ((rs->bg_hover & 0xFF000000u) != 0)
+        return true;
+    return ui->skins[kind] != nullptr || ui->skins_userdata[kind] != nullptr;
+}
 #ifdef OPTICS_UI_DEBUG_BORROWS
 /* ADR-0085: register a caller-borrowed string for this frame. */
 void optics_ui__borrow_register(optics_ui *ui, const char *ptr);
@@ -1168,10 +1204,9 @@ void optics_ui__node_free(optics_ui *ui, optics_ui_node *n);
  * a copy. */
 typedef optics_text_xrange optics_ui_text_xrange;
 
-/* Measure the *visible* portion of a label (everything before "##"). Use
- * this from widgets so the measured advance matches what is painted. */
-optics_ui_text_metrics optics_ui__text_measure_label(optics_ui *ui, const char *label,
-                                                     float size_px, float weight);
+/* Measure `text` literally (labels and keyed widgets pass what they draw). */
+optics_ui_text_metrics optics_ui__text_measure(optics_ui *ui, const char *text, float size_px,
+                                               float weight);
 
 /* Caret geometry (BiDi-correct). caret_x: logical x before byte `byte`;
  * caret_byte: byte nearest local x. */
@@ -1230,6 +1265,8 @@ static inline optics_gfx_rect optics_ui__cmd_rel_rect(optics_gfx_rect box,
         return box;
     if (c->kind != OPTICS_UI_DRAW_TEXT) {
         optics_gfx_rect r = optics_ui__offset_rel(box, c->rel);
+        if (c->anchor_end && c->rel.w > 0.0f)
+            r.x = box.x + box.w - c->rel.x - r.w;
         if (c->center_x)
             r.x = box.x + (box.w - r.w) * 0.5f + c->rel.x;
         if (c->center_y)

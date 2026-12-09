@@ -108,6 +108,7 @@ optics_gfx_shader_deps = files(
   'src/canvas/shaders/canvas_color.slang',
   'src/canvas/shaders/canvas_image_common.slang',
   'src/canvas/shaders/canvas_tile_common.slang',
+  'include/optics/gfx/shaders/optics_gfx_bindless.slang',
   'include/optics/gfx/shaders/optics_gfx_sdf.slang',
   'include/optics/gfx/shaders/optics_gfx_vector_eval.slang',
 )

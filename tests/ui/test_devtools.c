@@ -292,7 +292,7 @@ int main(void) {
     for (uint32_t p = 0; p < OPTICS_UI_DEVTOOLS_PANEL_COUNT; ++p) {
         h.dt.panel = (optics_ui_devtools_panel)p;
         OT_EXPECT(frame(ui, &h, &IN0));
-        OT_EXPECT(!optics_ui_overflowed(ui));
+        OT_EXPECT(optics_ui_test_overflow(ui) == 0);
         OT_EXPECT(optics_ui_root(ui) != nullptr);
     }
 
@@ -398,7 +398,7 @@ int main(void) {
         OT_EXPECT(h.dt.announce_count == 2);
         h.dt.panel = OPTICS_UI_DEVTOOLS_INPUT_A11Y;
         OT_EXPECT(frame(ui, &h, &IN0));
-        OT_EXPECT(!optics_ui_overflowed(ui));
+        OT_EXPECT(optics_ui_test_overflow(ui) == 0);
 
         /* Truncated metrics struct_size is safely ignored without crashing. */
         optics_ui_begin(ui, &IN0);
@@ -407,7 +407,7 @@ int main(void) {
         OT_EXPECT(optics_ui_devtools(
             ui, &(optics_ui_devtools_opts){.state = &h.dt, .metrics = &bad_metrics}));
         optics_ui_test_end(ui);
-        OT_EXPECT(!optics_ui_overflowed(ui));
+        OT_EXPECT(optics_ui_test_overflow(ui) == 0);
     }
 
     /* Docking modes: RIGHT and BOTTOM shrink root viewport (zero occlusion);
@@ -475,6 +475,7 @@ int main(void) {
 
     /* Mid-build stats report the last completed frame's damage count. */
     {
+        optics_ui_set_theme(ui, optics_ui_theme_classic(false));
         optics_ui_input moved = IN0;
         moved.cursor = (optics_gfx_point){50, 15};
         (void)frame(ui, &h, &moved);

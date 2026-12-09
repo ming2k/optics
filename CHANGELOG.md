@@ -13,6 +13,93 @@ pre-1.0 release may break source or binary compatibility, so the SONAME
 carries the full version and a mismatched binary fails to load instead of
 silently reading a different descriptor layout.
 
+## [Unreleased]
+
+### Added
+
+- `text` lays out styled spans: `optics_text_paragraph_opts.spans` partitions a
+  paragraph into `optics_text_span`s that inherit the paragraph style field by
+  field. Spanned lines carry runs in visual order (bidi-correct), each with its
+  span index and a baseline-aligning `y`. `line_gap` adds leading without
+  fixing the line height. Colour changes do not re-lay out text (ADR-0204).
+- `ui` labels take spans (`optics_ui_label_opts.spans`, `optics_ui_text_span`:
+  size, weight, colour, background, family, italic) and wrap as one paragraph.
+  Rust: `Frame::rich_text(&[TextSpan])`.
+- Scroll areas can hold their end: `optics_ui_scroll_opts.anchor =
+  OPTICS_UI_SCROLL_ANCHOR_END` (chat transcripts, logs). Rust:
+  `ScrollBuilder::anchor`, `Frame::scroll_offset`, `Frame::scroll_to`.
+- `optics_ui_stats` reports typed overflow causes (`optics_ui_overflow`) and the
+  first sibling id collision (`duplicate_count`, `duplicate_id`,
+  `duplicate_parent_id`). Rust: `Ui::stats()` with `Stats` / `Overflow`.
+- Rust parity with the C descriptors: `FlexBuilder::{align, self_align, style,
+  tooltip, disabled, error}`, `LayoutOpts` mirrors every layout and box field,
+  `patterns::PopupMenu` exposes `width` / `item_height`, `key::char` for
+  printable shortcuts, and a safe `IconPath` / `VectorIcon` builder with a typed
+  `IconId` plus `Frame::register_icon` (ADR-0203).
+
+### Changed
+
+- Widget identity (ADR-0203): a label keys only an interactive widget (button,
+  checkbox, slider, selectable). Labels, separators, icons, images and id-less
+  fields are positional, so equal text, two separators or two icon-only buttons
+  no longer collide and silently drop a node. `optics_ui_current_id(ui, "")`
+  returns 0.
+- `"##key"` suffixes are interpreted only by keyed widgets; other text
+  containing `"##"` (a Markdown heading, code) is drawn and announced in full.
+- A style- or clip-depth overflow no longer makes the frame unpresentable; only
+  arena exhaustion does.
+
+### Fixed
+
+- Wayland frame pacing traces retain recent events in memory and write them
+  after shutdown, so slow stderr cannot stall frame updates. An unrecoverable
+  frame failure ends the window run with a failure status in both presentation
+  modes. Acquire timeouts keep the frame dirty for retry.
+- An inherited whole-label text span uses the plain label's placement and
+  fitting, including alignment within a fixed or stretched box.
+- Vulkan swapchain layout transitions now share the acquire wait's first-use
+  stage. The canvas enables the required fragment discard capability and
+  preserves its push-constant layout without requesting shader integer-64
+  support for padding.
+- Vulkan blur, backdrop and shadow compute shaders use explicit mip sampling
+  on the baseline device. Custom compute shaders can use
+  `optics_gfx_bindless_sample_level` from the installed bindless header. The
+  Vulkan device also enables non-uniform indexing for bindless storage buffers.
+- The `custom_effect` example reports rendering and output failures with a
+  nonzero exit status and releases resources on every exit path.
+
+- `window` hands the compositor the damage it drew instead of the whole surface
+  (ADR-0205). Every presenter now records its damage in the surface's ledger at
+  frame begin, so the Vulkan present carries it as `VkPresentRegionsKHR`.
+  Before, every frame was recorded as full, and Mesa damaged the whole buffer
+  on every commit, overriding the backend's own per-rectangle
+  `wl_surface_damage_buffer`. The compositor re-composited the whole window on
+  every frame; on a throttled 120 Hz laptop panel that pushed its flips to every
+  second vblank, so optics animated at 60 Hz. The canvas pass is now scoped by
+  gfx's repaint scope, which also covers the history a non-content-backed image
+  missed.
+
+### Breaking (ABI)
+
+- `optics_ui_overflowed` and `optics_ui_has_duplicate_ids` (use
+  `optics_ui_get_stats`). Rust `Ui::overflowed` / `Ui::has_duplicate_ids`
+  (use `Ui::stats`).
+- The outer `box` of `optics_ui_place_opts` and `optics_ui_pressable_opts`:
+  `layout.box` is the container's only box.
+- Rust `patterns::popup_menu` (use `PopupMenu::new(id).show(...)`) and the
+  raw-command `Ui::register_icon(cmds, runs, paint)` (use `VectorIcon`).
+
+### Migration
+
+- `optics_ui_overflowed(ui)` → `optics_ui_get_stats(ui, &s) && s.overflow`;
+  `optics_ui_has_duplicate_ids(ui)` → `s.duplicate_count > 0`.
+- `(optics_ui_place_opts){.box = {.id = "m"}, .layout = {...}}` →
+  `(optics_ui_place_opts){.layout = {.box = {.id = "m"}, ...}}`; the same for
+  `optics_ui_pressable_opts`.
+- Code that found a label by `optics_ui_current_id(ui, text)` gives the label an
+  explicit `box.id`.
+- Rust `LayoutOpts` literals keep compiling; `PlaceOpts` gains no `box`.
+
 ## [0.0.104] - 2026-12-08
 
 ### Added

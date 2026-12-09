@@ -17,6 +17,7 @@ void optics_ui__node_reset_frame(optics_ui_node *n) {
     n->is_scroll = false;
     n->has_frame_clip = false;
     n->is_grid = false;
+    n->button_join = OPTICS_UI_BUTTON_JOIN_NONE;
     n->place = OPTICS_UI_PLACE_FLOW;
     n->band = OPTICS_UI_BAND_BASE;
     n->mode = OPTICS_UI_PLACE_EXACT;
@@ -107,7 +108,7 @@ void *optics_ui_node_state(optics_ui_node *n, size_t bytes, optics_ui_node_relea
      * optics_ui__node_free (reap or optics_ui_release, ADR-0198). */
     void *mem = optics_ui__alloc(n->ui, bytes);
     if (!mem) {
-        optics_ui__set_overflow(n->ui);
+        optics_ui__flag_overflow(n->ui, OPTICS_UI_OVERFLOW_MEMORY);
         return nullptr;
     }
     memset(mem, 0, bytes);

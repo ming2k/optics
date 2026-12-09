@@ -5,30 +5,31 @@
 optics_ui_theme optics_ui_theme_dark(void) {
     optics_ui_theme t = {};
     t.size = sizeof(optics_ui_theme);
-    /* Sleek dark mode (solid colours) */
-    t.color_bg = optics_gfx_color_rgba(0x0e, 0x0e, 0x11, 0xff);     /* deep almost-black */
-    t.color_fg = optics_gfx_color_rgba(0xed, 0xed, 0xf0, 0xff);     /* soft off-white */
-    t.color_accent = optics_gfx_color_rgba(0x25, 0x63, 0xeb, 0xff); /* blue 600, white text 5.2:1 */
+    /* Zen dark mode: soft charcoal-grey canvas (#1e2026) instead of near-black
+     * to reduce halation/eye strain and leave clear tonal headroom both below
+     * (sunken wells) and above (resting controls, hover, active). */
+    t.color_bg = optics_gfx_color_rgba(0x1e, 0x20, 0x26, 0xff); /* soft charcoal canvas */
+    t.color_fg = optics_gfx_color_rgba(0xe6, 0xe8, 0xee, 0xff); /* soft off-white ink */
+    t.color_accent =
+        optics_gfx_color_rgba(0x3d, 0x6e, 0xe0, 0xff); /* calm blue, white text 4.7:1 */
 
-    t.color_border = optics_gfx_color_rgba(0x2a, 0x2a, 0x30, 0xff); /* solid medium dark grey */
-    t.color_hover = optics_gfx_color_rgba(0x1a, 0x1a, 0x20, 0xff);  /* solid dark grey */
-    t.color_active =
-        optics_gfx_color_rgba(0x24, 0x24, 0x2c, 0xff); /* solid slightly lighter dark grey */
+    t.color_border = optics_gfx_color_rgba(0x36, 0x3a, 0x46, 0xff); /* quiet hairline */
+    t.color_hover = 0; /* hover highlight opt-in (see optics_ui_theme_classic) */
+    t.color_active = optics_gfx_color_rgba(0x3e, 0x43, 0x50, 0xff); /* pressed / selected surface */
 
-    t.color_disabled = optics_gfx_color_rgba(0x52, 0x52, 0x5b, 0xff); /* zinc 600 */
-    t.color_error = optics_gfx_color_rgba(0xef, 0x44, 0x44, 0xff);    /* modern red */
-    t.color_success = optics_gfx_color_rgba(0x3f, 0xb9, 0x50, 0xff);
-    t.color_warning = optics_gfx_color_rgba(0xd2, 0x99, 0x22, 0xff);
+    t.color_disabled = optics_gfx_color_rgba(0x7c, 0x84, 0x96, 0xff); /* muted slate */
+    t.color_error = optics_gfx_color_rgba(0xe0, 0x5a, 0x5a, 0xff);    /* restrained crimson */
+    t.color_success = optics_gfx_color_rgba(0x44, 0xb0, 0x72, 0xff);  /* calm sage-emerald */
+    t.color_warning = optics_gfx_color_rgba(0xd4, 0x9a, 0x38, 0xff);  /* warm muted amber */
     t.shadow_overlay = (optics_ui_shadow){
-        .offset_y = 6.0f, .blur = 14.0f, .color = optics_gfx_color_rgba(0, 0, 0, 0x36)};
+        .offset_y = 8.0f, .blur = 20.0f, .color = optics_gfx_color_rgba_premul(0, 0, 0, 0x54)};
 
-    t.color_surface = optics_gfx_color_rgba(0x15, 0x15, 0x1a, 0xff);
+    t.color_surface = optics_gfx_color_rgba(0x2a, 0x2d, 0x36, 0xff);
     /* A borderless design language draws control boundaries with surface
-     * steps, not strokes (ADR-0105): the sunken well has to clear the
-     * resting surface by a visible margin or an unchecked checkbox / an
-     * empty text field becomes an invisible rectangle. */
-    t.color_surface_sunken = optics_gfx_color_rgba(0x08, 0x08, 0x0b, 0xff);
-    t.color_surface_elevated = optics_gfx_color_rgba(0x1c, 0x1c, 0x24, 0xff);
+     * steps, not strokes (ADR-0105): the sunken well sits clearly below the
+     * charcoal canvas so inputs, checkboxes, radios and tracks read at a glance. */
+    t.color_surface_sunken = optics_gfx_color_rgba(0x13, 0x15, 0x1a, 0xff);
+    t.color_surface_elevated = optics_gfx_color_rgba(0x2f, 0x33, 0x3e, 0xff);
 
     t.padding = 12.0f;
     t.gap = 8.0f;
@@ -45,18 +46,20 @@ optics_ui_theme optics_ui_theme_dark(void) {
     t.font_weight = 400.0f;
     t.font_weight_bold = 600.0f;
 
-    /* Scrollbars support alpha correctly, keep them translucent */
+    /* Bare translucent pill thumb, no track gutter. */
     t.scrollbar_width = 6.0f;
     t.scrollbar_radius = 3.0f;
     t.scrollbar_min_thumb_h = 32.0f;
     /* Colors are PREMULTIPLIED (see optics_gfx_color): a translucent white
      * must go through _premul, or its RGB stays 255 and the "subtle" thumb
      * composites as an opaque white slab over the content. */
-    t.color_scrollbar_track = optics_gfx_color_rgba_premul(0xff, 0xff, 0xff, 0x08);
-    t.color_scrollbar_thumb = optics_gfx_color_rgba_premul(0xff, 0xff, 0xff, 0x24);
-    t.color_scrollbar_thumb_hover = optics_gfx_color_rgba_premul(0xff, 0xff, 0xff, 0x40);
-    t.color_scrollbar_thumb_active = optics_gfx_color_rgba_premul(0xff, 0xff, 0xff, 0x66);
-    t.color_slider_track = t.color_surface_sunken;
+    t.color_scrollbar_track = 0;
+    t.color_scrollbar_thumb = optics_gfx_color_rgba_premul(0xff, 0xff, 0xff, 0x22);
+    t.color_scrollbar_thumb_hover = optics_gfx_color_rgba_premul(0xff, 0xff, 0xff, 0x3d);
+    t.color_scrollbar_thumb_active = optics_gfx_color_rgba_premul(0xff, 0xff, 0xff, 0x5c);
+    /* Thin tracks (sliders, progress bars, off-switches) lift above the dark
+     * canvas instead of sinking toward black, where sRGB headroom is exhausted. */
+    t.color_slider_track = optics_gfx_color_rgba(0x36, 0x3b, 0x47, 0xff);
     t.color_slider_fill = t.color_accent;
     t.color_slider_knob = t.color_fg;
     t.slider_track_thickness = 6.0f;
@@ -68,25 +71,28 @@ optics_ui_theme optics_ui_theme_dark(void) {
 optics_ui_theme optics_ui_theme_default(void) {
     optics_ui_theme t = {};
     t.size = sizeof(optics_ui_theme);
-    /* Clean light mode (solid colours) */
-    t.color_bg = optics_gfx_color_rgba(0xfa, 0xfa, 0xfb, 0xff);
-    t.color_fg = optics_gfx_color_rgba(0x0f, 0x17, 0x2a, 0xff);
-    t.color_accent = optics_gfx_color_rgba(0x25, 0x63, 0xeb, 0xff);
+    /* Zen light mode: clean alabaster canvas with crisp tonal steps for
+     * borderless controls and pure white elevated overlays. */
+    t.color_bg = optics_gfx_color_rgba(0xf8, 0xf9, 0xfb, 0xff);
+    t.color_fg = optics_gfx_color_rgba(0x16, 0x18, 0x1d, 0xff);
+    t.color_accent = optics_gfx_color_rgba(0x3b, 0x6c, 0xe0, 0xff);
 
-    t.color_border = optics_gfx_color_rgba(0xd1, 0xd5, 0xdb, 0xff); /* gray 300 */
-    t.color_hover = optics_gfx_color_rgba(0xf3, 0xf4, 0xf6, 0xff);  /* gray 100 */
-    t.color_active = optics_gfx_color_rgba(0xe5, 0xe7, 0xeb, 0xff); /* gray 200 */
+    t.color_border = optics_gfx_color_rgba(0xd8, 0xdc, 0xe3, 0xff);
+    t.color_hover = 0; /* hover highlight opt-in (see optics_ui_theme_classic) */
+    t.color_active = optics_gfx_color_rgba(0xd6, 0xda, 0xe3, 0xff);
 
-    t.color_disabled = optics_gfx_color_rgba(0x94, 0xa3, 0xb8, 0xff);
-    t.color_error = optics_gfx_color_rgba(0xdc, 0x26, 0x26, 0xff);
-    t.color_success = optics_gfx_color_rgba(0x16, 0xa3, 0x4a, 0xff);
-    t.color_warning = optics_gfx_color_rgba(0xb4, 0x53, 0x09, 0xff);
-    t.shadow_overlay = (optics_ui_shadow){
-        .offset_y = 6.0f, .blur = 14.0f, .color = optics_gfx_color_rgba(0, 0, 0, 0x36)};
+    t.color_disabled = optics_gfx_color_rgba(0x8a, 0x92, 0xa1, 0xff);
+    t.color_error = optics_gfx_color_rgba(0xcc, 0x3d, 0x3d, 0xff);
+    t.color_success = optics_gfx_color_rgba(0x2c, 0x8c, 0x56, 0xff);
+    t.color_warning = optics_gfx_color_rgba(0xb8, 0x7a, 0x1a, 0xff);
+    t.shadow_overlay =
+        (optics_ui_shadow){.offset_y = 8.0f,
+                           .blur = 20.0f,
+                           .color = optics_gfx_color_rgba_premul(0x0f, 0x17, 0x2a, 0x24)};
 
-    t.color_surface = optics_gfx_color_rgba(0xff, 0xff, 0xff, 0xff);
-    /* See the dark theme note: the well must read against the surface. */
-    t.color_surface_sunken = optics_gfx_color_rgba(0xee, 0xf1, 0xf5, 0xff);
+    t.color_surface = optics_gfx_color_rgba(0xec, 0xee, 0xf3, 0xff);
+    /* See the dark theme note: the well must read against the canvas. */
+    t.color_surface_sunken = optics_gfx_color_rgba(0xe7, 0xea, 0xf0, 0xff);
     t.color_surface_elevated = optics_gfx_color_rgba(0xff, 0xff, 0xff, 0xff);
 
     t.padding = 12.0f;
@@ -107,11 +113,11 @@ optics_ui_theme optics_ui_theme_default(void) {
     t.scrollbar_width = 6.0f;
     t.scrollbar_radius = 3.0f;
     t.scrollbar_min_thumb_h = 32.0f;
-    t.color_scrollbar_track = optics_gfx_color_rgba_premul(0x00, 0x00, 0x00, 0x06);
-    t.color_scrollbar_thumb = optics_gfx_color_rgba_premul(0x00, 0x00, 0x00, 0x1c);
-    t.color_scrollbar_thumb_hover = optics_gfx_color_rgba_premul(0x00, 0x00, 0x00, 0x33);
-    t.color_scrollbar_thumb_active = optics_gfx_color_rgba_premul(0x00, 0x00, 0x00, 0x4a);
-    t.color_slider_track = t.color_surface_sunken;
+    t.color_scrollbar_track = 0;
+    t.color_scrollbar_thumb = optics_gfx_color_rgba_premul(0x16, 0x18, 0x1d, 0x20);
+    t.color_scrollbar_thumb_hover = optics_gfx_color_rgba_premul(0x16, 0x18, 0x1d, 0x38);
+    t.color_scrollbar_thumb_active = optics_gfx_color_rgba_premul(0x16, 0x18, 0x1d, 0x52);
+    t.color_slider_track = optics_gfx_color_rgba(0xd8, 0xdc, 0xe6, 0xff);
     t.color_slider_fill = t.color_accent;
     t.color_slider_knob = t.color_fg;
     t.slider_track_thickness = 6.0f;
@@ -122,6 +128,9 @@ optics_ui_theme optics_ui_theme_default(void) {
 
 optics_ui_theme optics_ui_theme_classic(bool dark) {
     optics_ui_theme t = dark ? optics_ui_theme_dark() : optics_ui_theme_default();
+    t.color_hover = dark ? optics_gfx_color_rgba(0x34, 0x38, 0x43, 0xff)
+                         : optics_gfx_color_rgba(0xe2, 0xe5, 0xec, 0xff);
     t.border_width = 1.0f;
+    t.focus_ring_width = 1.5f;
     return t;
 }

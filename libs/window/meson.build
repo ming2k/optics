@@ -86,7 +86,7 @@ if host_system == 'linux'
   vulkan_dep    = dependency('vulkan',         required : false)
 
   if wl_client_dep.found() and xkb_dep.found() and vulkan_dep.found()
-    window_sources += files('src/app_wayland.c', 'src/wayland_data.c')
+    window_sources += files('src/app_wayland.c', 'src/wayland_data.c', 'src/wayland_pace_trace.c')
     window_extra_deps += [wl_client_dep, xkb_dep, vulkan_dep]
     window_c_args += '-DOPTICS_WINDOW_BACKEND_WAYLAND=1'
 

@@ -10,8 +10,7 @@ optics_ui_response optics_ui_separator(optics_ui *ui, const optics_ui_separator_
     optics_ui__apply_box(ui, opts->box);
     optics_ui_style eff = optics_ui__style_effective(ui);
     optics_ui_style_resolved rs = optics_ui__style_resolve(ui, &eff, &ui->theme, 0);
-    optics_ui_id id = opts->box.id ? optics_ui__gen_widget_id(ui, opts->box.id)
-                                   : optics_ui__gen_widget_id(ui, "##sep");
+    optics_ui_id id = optics_ui__gen_id(ui, opts->box.id, nullptr, "separator");
     optics_ui_node *n = optics_ui__store_touch(ui, id);
     if (!n)
         return (optics_ui_response){};

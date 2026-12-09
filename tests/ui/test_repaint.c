@@ -17,20 +17,18 @@ static const optics_ui_input WIDE_IN = {.display_size = {900, 400}, .dt_seconds 
 /* Two placed bands at opposite edges: the shape of a status strip plus a dock.
  * Their union is the whole viewport, which is why they must stay separate. */
 static const optics_ui_place_opts TOP_BAND = {
-    .box = {.id = "top-band"},
     .band = OPTICS_UI_BAND_CHROME,
     .mode = OPTICS_UI_PLACE_EXACT,
     .rect = {0, 0, 400, 24},
-    .layout = {.box = {.min_width = 400, .min_height = 24}, .padding = {2, 2, 2, 2}},
-};
+    .layout = {.box = {.id = "top-band", .min_width = 400, .min_height = 24},
+               .padding = {2, 2, 2, 2}}};
 
 static const optics_ui_place_opts BOTTOM_BAND = {
-    .box = {.id = "bottom-band"},
     .band = OPTICS_UI_BAND_CHROME,
     .mode = OPTICS_UI_PLACE_EXACT,
     .rect = {0, 160, 400, 40},
-    .layout = {.box = {.min_width = 400, .min_height = 40}, .padding = {2, 2, 2, 2}},
-};
+    .layout = {.box = {.id = "bottom-band", .min_width = 400, .min_height = 40},
+               .padding = {2, 2, 2, 2}}};
 
 static void build_frame(optics_ui *ui, float value) {
     char val_str[32];
@@ -134,13 +132,11 @@ static void test_place_open_close_repaints(void) {
                                  &canvas) == OPTICS_GFX_OK);
 
     const optics_ui_place_opts popup = {
-        .box = {.id = "menu"},
         .band = OPTICS_UI_BAND_POPUP,
         .mode = OPTICS_UI_PLACE_ANCHORED,
         .rect = {10, 10, 50, 20},
         .transient = true,
-        .layout = {.box = {.min_width = 80}, .padding = optics_ui_insets_all(4)},
-    };
+        .layout = {.box = {.id = "menu", .min_width = 80}, .padding = optics_ui_insets_all(4)}};
 
     build_frame(ui, 0.5f);
     render_frame(ui, canvas);
@@ -251,12 +247,11 @@ static void test_placed_band_damage_rect_bounds(void) {
                                  &canvas) == OPTICS_GFX_OK);
 
     const optics_ui_place_opts chrome = {
-        .box = {.id = "dock"},
         .band = OPTICS_UI_BAND_CHROME,
         .mode = OPTICS_UI_PLACE_ANCHORED,
         .rect = {0, 950, 500, 60},
-        .layout = {.box = {.min_width = 500, .min_height = 60}, .padding = optics_ui_insets_all(4)},
-    };
+        .layout = {.box = {.id = "dock", .min_width = 500, .min_height = 60},
+                   .padding = optics_ui_insets_all(4)}};
 
     /* Build first frame and settle */
     optics_ui_begin(ui, &IN0);
@@ -1018,7 +1013,7 @@ static void build_text_frame_unpresented(optics_ui *ui, float dt) {
                                                       .buf = g_field_buf,
                                                       .cap = sizeof g_field_buf});
     optics_ui_end(ui);
-    OT_EXPECT(!optics_ui_overflowed(ui));
+    OT_EXPECT(optics_ui_test_overflow(ui) == 0);
 }
 
 /* Focus the text field by pressing inside it, then settle three frames so
@@ -1244,6 +1239,7 @@ static void check_textfield_blur_border_case(float scale, float border_width, fl
     theme.color_border = 0; /* transparent at rest; accent border only while focused */
     theme.color_accent = optics_gfx_color_rgba_premul(102, 156, 255, 255);
     theme.border_width = border_width;
+    theme.focus_ring_width = 1.5f;
     theme.corner_radius = 8.0f;
     optics_ui_set_theme(ui, theme);
 
@@ -2078,7 +2074,7 @@ static void poison_theme_padding(optics_ui_theme *t, unsigned char fill) {
     size_t gap_end = offsetof(optics_ui_theme, font);
     if (gap_end > gap_start)
         memset(bytes + gap_start, fill, gap_end - gap_start);
-    size_t tail_start = offsetof(optics_ui_theme, shadow_overlay) + sizeof(t->shadow_overlay);
+    size_t tail_start = offsetof(optics_ui_theme, focus_ring_width) + sizeof(t->focus_ring_width);
     if (sizeof(*t) > tail_start)
         memset(bytes + tail_start, fill, sizeof(*t) - tail_start);
 }

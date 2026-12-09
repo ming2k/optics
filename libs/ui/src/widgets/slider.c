@@ -83,8 +83,10 @@ optics_ui_response optics_ui_slider(optics_ui *ui, const optics_ui_slider_opts *
     optics_ui_style eff = optics_ui__style_effective(ui);
     float padding = optics_ui__style_padding(&eff, t);
     const char *label = opts->label ? opts->label : "";
-    optics_ui_id id = opts->box.id ? optics_ui__gen_widget_id(ui, opts->box.id)
-                                   : optics_ui__gen_widget_id(ui, label);
+    optics_ui_id id = optics_ui__gen_id(ui, opts->box.id, label, "slider");
+    /* The whole label keyed the id; only its visible prefix is drawn,
+     * measured and announced (ADR-0026 "##key" suffix). */
+    label = optics_ui__key_label(ui, label);
     optics_ui_node *n = optics_ui__store_touch(ui, id);
     if (!n)
         return (optics_ui_response){};
@@ -108,8 +110,13 @@ optics_ui_response optics_ui_slider(optics_ui *ui, const optics_ui_slider_opts *
     optics_ui_response r = optics_ui__interact(ui, n, true, true, disabled);
 
     float dt = ui->input.dt_seconds;
+    optics_ui_style_resolved rs = optics_ui__style_resolve(ui, &eff, t, r.state);
     bool reveal_knob = !disabled && (r.hovered || r.focused || r.pressed);
-    n->hover_t = optics_ui__approach(ui, n->hover_t, reveal_knob ? 1.0f : 0.0f, dt, 12.0f);
+    if (optics_ui__tracks_hover(ui, OPTICS_UI_WIDGET_SLIDER, &rs)) {
+        n->hover_t = optics_ui__approach(ui, n->hover_t, reveal_knob ? 1.0f : 0.0f, dt, 12.0f);
+    } else {
+        n->hover_t = 0.0f;
+    }
 
     float min = opts->min;
     float max = opts->max > min ? opts->max : min + 1.0f;
@@ -121,15 +128,18 @@ optics_ui_response optics_ui_slider(optics_ui *ui, const optics_ui_slider_opts *
 
     if (!disabled && value) {
         if ((r.pressed || ui->active_id == id) && ui->input.mouse_down[OPTICS_UI_MOUSE_LEFT]) {
+            float axis_pad = (eff.fields & OPTICS_UI_STYLE_PADDING) != 0 ? padding : 0.0f;
+            float knob_extent = t->slider_knob_size;
+            float knob_r = knob_extent * 0.5f;
             float ratio;
             if (is_vert) {
-                float track_h = fmaxf(n->prev_rect.h - 2.0f * padding, 1.0f);
-                float py = ui->input.cursor.y - (n->prev_rect.y + padding);
-                ratio = 1.0f - (py / track_h);
+                float travel = fmaxf(n->prev_rect.h - 2.0f * axis_pad - knob_extent, 1.0f);
+                float py = ui->input.cursor.y - (n->prev_rect.y + axis_pad + knob_r);
+                ratio = 1.0f - (py / travel);
             } else {
-                float track_w = fmaxf(n->prev_rect.w - 2.0f * padding, 1.0f);
-                float px = ui->input.cursor.x - (n->prev_rect.x + padding);
-                ratio = px / track_w;
+                float travel = fmaxf(n->prev_rect.w - 2.0f * axis_pad - knob_extent, 1.0f);
+                float px = ui->input.cursor.x - (n->prev_rect.x + axis_pad + knob_r);
+                ratio = px / travel;
             }
             ratio = ratio < 0.0f ? 0.0f : (ratio > 1.0f ? 1.0f : ratio);
             float target = min + ratio * slider_span(min, max);
@@ -152,7 +162,6 @@ optics_ui_response optics_ui_slider(optics_ui *ui, const optics_ui_slider_opts *
         (r.focused ? OPTICS_UI_A11Y_FOCUSED : 0) | (disabled ? OPTICS_UI_A11Y_DISABLED : 0);
     optics_ui__node_semantics(ui, n, OPTICS_UI_ROLE_SLIDER, label, val_str, sem_flags);
 
-    optics_ui_style_resolved rs = optics_ui__style_resolve(ui, &eff, t, r.state);
     optics_ui__skin_emit(ui, n,
                          &(optics_ui_widget_record){
                              .kind = OPTICS_UI_WIDGET_SLIDER,

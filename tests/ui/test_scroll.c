@@ -156,7 +156,56 @@ static void test_scrollbar_gutter_clips_overflowing_descendants(void) {
     optics_ui_release(ui);
 }
 
+/* One frame of a 200 px END-anchored log holding `rows` 30 px rows. */
+static float anchored_frame(optics_ui *ui, uint32_t rows, float wheel) {
+    optics_ui_input in = IN0;
+    in.cursor = (optics_gfx_point){50, 50};
+    in.scroll_y = wheel;
+    optics_ui_begin(ui, &in);
+    optics_ui_scroll_begin(ui, &(optics_ui_scroll_opts){.box = {.id = "chat", .height = 200},
+                                                        .anchor = OPTICS_UI_SCROLL_ANCHOR_END});
+    for (uint32_t i = 0; i < rows; i++) {
+        optics_ui_column_begin(ui, &(optics_ui_layout_opts){.box = {.height = 30}});
+        optics_ui_close(ui);
+    }
+    optics_ui_scroll_end(ui);
+    optics_ui_test_end(ui);
+    float y = -1.0f;
+    OT_EXPECT(
+        optics_ui_scroll_offset(ui, &(optics_ui_scroll_offset_opts){.id = "chat", .out_y = &y}));
+    return y;
+}
+
+static void test_end_anchor_follows_growth_until_user_scrolls_away(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+
+    /* Content shorter than the view: nothing to follow. */
+    OT_EXPECT(anchored_frame(ui, 3, 0.0f) == 0.0f);
+    /* Growth past the view: a new END-anchored area rests at the end. */
+    float end = anchored_frame(ui, 20, 0.0f);
+    OT_EXPECT(end > 0.0f);
+    /* Each new row keeps it at the (moving) end. */
+    float grown = anchored_frame(ui, 25, 0.0f);
+    OT_EXPECT(grown > end);
+    OT_EXPECT(anchored_frame(ui, 25, 0.0f) == grown); /* steady: no drift */
+
+    /* The user scrolls up: detached, the offset now stays put as rows arrive. */
+    float up = anchored_frame(ui, 25, 2.0f);
+    OT_EXPECT(up < grown);
+    OT_EXPECT(anchored_frame(ui, 30, 0.0f) == up);
+
+    /* Scrolling back down to the end re-attaches and following resumes. */
+    (void)anchored_frame(ui, 30, -1000.0f);
+    float reattached = anchored_frame(ui, 34, 0.0f);
+    OT_EXPECT(reattached > up);
+    OT_EXPECT(anchored_frame(ui, 36, 0.0f) > reattached);
+
+    optics_ui_release(ui);
+}
+
 int main(void) {
+    test_end_anchor_follows_growth_until_user_scrolls_away();
     test_scroll_offset();
     test_precise_scroll_uses_pixel_distance();
     test_programmatic_scroll_is_applied_and_clamped();

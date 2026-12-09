@@ -16,7 +16,10 @@ void optics_ui__link_child(optics_ui *ui, optics_ui_node *n) {
          * disappear: there is only one node to link and one draw list to
          * retain. Surface the caller error for frame diagnostics instead of
          * making a broken list look like a layout-solver failure. */
-        ui->duplicate_ids = true;
+        if (ui->duplicate_count++ == 0) {
+            ui->duplicate_id = n->id;
+            ui->duplicate_parent_id = parent->id;
+        }
         return;
     }
     n->parent = parent;
@@ -67,11 +70,11 @@ void optics_ui__open_container_push(optics_ui *ui, optics_ui_node *n) {
     if (ui->cont_top < OPTICS_UI_CONTAINER_STACK_MAX)
         ui->cont_stack[ui->cont_top++] = n;
     else
-        optics_ui__set_overflow(ui);
+        optics_ui__flag_overflow(ui, OPTICS_UI_OVERFLOW_CONTAINER_STACK);
     if (ui->id_top < OPTICS_UI_ID_STACK_MAX)
         ui->id_stack[ui->id_top++] = n->id; /* children scope under it */
     else
-        optics_ui__set_overflow(ui);
+        optics_ui__flag_overflow(ui, OPTICS_UI_OVERFLOW_ID_STACK);
 }
 
 void optics_ui__open_container_pop(optics_ui *ui) {
@@ -144,9 +147,8 @@ static void container_surface_atoms(const optics_ui_box *box, optics_gfx_color *
 static optics_ui_node *open_flex(optics_ui *ui, optics_ui_axis axis, optics_ui_layout_opts opts) {
     /* Explicit box.id gives the container a stable, label-independent
      * identity; otherwise fall back to the sibling-sequence id. */
-    optics_ui_id id = (opts.box.id && opts.box.id[0])
-                          ? optics_ui__gen_widget_id(ui, opts.box.id)
-                          : optics_ui__gen_container_id(ui, axis == OPTICS_UI_ROW ? "row" : "col");
+    optics_ui_id id =
+        optics_ui__gen_id(ui, opts.box.id, nullptr, axis == OPTICS_UI_ROW ? "row" : "col");
     optics_ui_node *n = optics_ui__store_touch(ui, id);
     if (!n)
         return nullptr;
@@ -202,8 +204,7 @@ void optics_ui_wrap_end(optics_ui *ui) {
 }
 
 static optics_ui_node *open_stack(optics_ui *ui, optics_ui_layout_opts opts) {
-    optics_ui_id id = (opts.box.id && opts.box.id[0]) ? optics_ui__gen_widget_id(ui, opts.box.id)
-                                                      : optics_ui__gen_container_id(ui, "stack");
+    optics_ui_id id = optics_ui__gen_id(ui, opts.box.id, nullptr, "stack");
     optics_ui_node *n = optics_ui__store_touch(ui, id);
     if (!n)
         return nullptr;
@@ -236,8 +237,7 @@ void optics_ui_stack_end(optics_ui *ui) {
 }
 
 static optics_ui_node *open_grid(optics_ui *ui, optics_ui_grid_opts opts) {
-    optics_ui_id id = (opts.box.id && opts.box.id[0]) ? optics_ui__gen_widget_id(ui, opts.box.id)
-                                                      : optics_ui__gen_container_id(ui, "grid");
+    optics_ui_id id = optics_ui__gen_id(ui, opts.box.id, nullptr, "grid");
     optics_ui_node *n = optics_ui__store_touch(ui, id);
     if (!n)
         return nullptr;
@@ -292,7 +292,6 @@ optics_ui_response optics_ui_pressable_begin(optics_ui *ui, const optics_ui_pres
         opts = &default_opts;
 
     optics_ui_layout_opts lopts = opts->layout;
-    lopts.box = optics_ui__merge_box(lopts.box, opts->box);
 
     optics_ui_node *n =
         open_flex(ui, opts->axis == OPTICS_UI_COLUMN ? OPTICS_UI_COLUMN : OPTICS_UI_ROW, lopts);
@@ -367,35 +366,6 @@ void optics_ui_pressable_end(optics_ui *ui) {
         optics_ui_close(ui);
 }
 
-/* Descriptor fields are applied by every node builder. Legacy layout
- * hints remain supported; explicit nonzero descriptor values take precedence. */
-optics_ui_box optics_ui__merge_box(optics_ui_box base, optics_ui_box override) {
-#define OVERRIDE(field)                                                                            \
-    if (override.field)                                                                            \
-    base.field = override.field
-    OVERRIDE(id);
-    OVERRIDE(flex);
-    OVERRIDE(width);
-    OVERRIDE(height);
-    OVERRIDE(min_width);
-    OVERRIDE(max_width);
-    OVERRIDE(min_height);
-    OVERRIDE(max_height);
-    OVERRIDE(col_span);
-    OVERRIDE(row_span);
-    OVERRIDE(grid_col);
-    OVERRIDE(grid_row);
-    OVERRIDE(align);
-    OVERRIDE(cross);
-    OVERRIDE(disabled);
-    OVERRIDE(error);
-    OVERRIDE(tooltip);
-#undef OVERRIDE
-    if (override.style.fields)
-        base.style = override.style;
-    return base;
-}
-
 /* Arm the frame's tooltip and measure the box it will paint.
  *
  * Both parts matter. `active` is what replay keys on, and `painted` is what
@@ -414,8 +384,7 @@ static void optics_ui__tooltip_arm(optics_ui *ui, const char *text, optics_gfx_r
     ui->tooltip.text = optics_ui__arena_strndup(ui, text, strlen(text));
 
     const float size = optics_ui__font_px(ui, ui->theme.font_size * 0.85f);
-    const optics_ui_text_metrics tm =
-        optics_ui__text_measure_label(ui, ui->tooltip.text, size, 0.0f);
+    const optics_ui_text_metrics tm = optics_ui__text_measure(ui, ui->tooltip.text, size, 0.0f);
     ui->tooltip.painted = (optics_gfx_rect){anchor.x, anchor.y + anchor.h + pad,
                                             tm.width + 2.0f * pad, tm.height + 2.0f * pad};
 }

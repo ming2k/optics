@@ -356,11 +356,17 @@ struct optics_text_ctx {
     uint32_t *para_cp_buf;
     uint32_t *para_bo_buf;
     uint8_t *para_lb_buf;
+    uint32_t *para_bt_buf; /* FriBidiCharType per codepoint (spanned layouts) */
+    int8_t *para_lv_buf;   /* FriBidiLevel per codepoint (spanned layouts)    */
     int para_cp_cap;
     optics_text_line *para_line_buf;
     uint32_t para_line_cap;
     optics_text_line_run *para_run_buf;
     uint32_t para_run_cap;
+    void *para_span_buf; /* resolved spans, owned by paragraph.c   */
+    uint32_t para_span_cap;
+    void *para_piece_buf; /* one line's runs before reordering      */
+    uint32_t para_piece_cap;
     void *para_cache; /* opaque to non-paragraph TUs; owned by paragraph.c */
 };
 

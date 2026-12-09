@@ -196,6 +196,23 @@ than an animating one (ADR-0127). Measure CPU alongside either probe with
 
 ### Capturing frames
 
+On Wayland, set `OPTICS_TRACE_PACE=1` to record frame pacing into bounded
+in-memory rings. The backend writes the capture at shutdown to a new
+`/tmp/optics-pace-*` file, or to a new path supplied in `OPTICS_TRACE_PACE_FILE`.
+The path must not exist. While the window is running, trace recording performs
+no file or stderr writes. Each thread retains its newest 16,384 events.
+Its header reports the number of overwritten events and the callback watchdog
+timeout count over the entire capture, including events that left the ring.
+
+Client timestamps (`time_ns`) use `optics_window_now_ns()`. A `present` record
+describes the client call returning, and `presented` carries the separate
+compositor feedback timestamp and flags. Interpret that timestamp using
+`presentation_clock_id` in the header. Join `request` and feedback records
+by their Wayland object ID in event order. IDs can be reused after a feedback
+object completes. The corresponding pulse token connects that request to the
+client callback and present records. Absolute timestamps from `wl_callback.done`
+have an unspecified base.
+
 Some compositors refuse screen-capture protocols. The Wayland backend can
 write what it presents instead:
 

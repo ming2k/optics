@@ -13,8 +13,7 @@ void optics_ui__node_semantics(optics_ui *ui, optics_ui_node *n, optics_ui_role 
     if (!n)
         return;
     n->semantics.role = role;
-    n->semantics.name =
-        name ? optics_ui__arena_strndup(ui, name, optics_ui__label_visible_len(name)) : nullptr;
+    n->semantics.name = name ? optics_ui__arena_strndup(ui, name, strlen(name)) : nullptr;
     n->semantics.value = value ? optics_ui__arena_strndup(ui, value, strlen(value)) : nullptr;
     n->semantics.flags = flags;
 }

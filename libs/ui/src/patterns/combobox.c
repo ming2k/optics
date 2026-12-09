@@ -62,18 +62,16 @@ OPTICS_UI_API optics_ui_combobox_result optics_ui_combobox(optics_ui *ui,
         trig_box.height = optics_ui__control_height(ui, 32.0f);
 
     optics_ui_response trigger = optics_ui_pressable_begin(
-        ui,
-        &(optics_ui_pressable_opts){
-            .box = trig_box,
-            .label = shown,
-            .layout = {.gap = 6.0f,
-                       .padding = optics_ui_insets_xy(10.0f, 5.0f),
-                       .cross = OPTICS_UI_CENTER,
-                       .bg = ui->theme.color_surface_sunken,
-                       .border = ui->theme.color_border,
-                       .border_width = ui->theme.border_width,
-                       .corner_radii = optics_gfx_corner_radii_uniform(ui->theme.corner_radius)},
-        });
+        ui, &(optics_ui_pressable_opts){.label = shown,
+                                        .layout = {.box = trig_box,
+                                                   .gap = 6.0f,
+                                                   .padding = optics_ui_insets_xy(10.0f, 5.0f),
+                                                   .cross = OPTICS_UI_CENTER,
+                                                   .bg = ui->theme.color_surface_sunken,
+                                                   .border = ui->theme.color_border,
+                                                   .border_width = ui->theme.border_width,
+                                                   .corner_radii = optics_gfx_corner_radii_uniform(
+                                                       ui->theme.corner_radius)}});
     /* The trigger is a disclosure: it expands and collapses the list below it,
      * and says which way it currently is (ADR-0035). */
     optics_ui__node_retag(ui, optics_ui__open_container(ui), OPTICS_UI_ROLE_DISCLOSURE, shown,
@@ -148,7 +146,6 @@ OPTICS_UI_API optics_ui_combobox_result optics_ui_combobox(optics_ui *ui,
         if (optics_ui_place_begin(
                 ui,
                 &(optics_ui_place_opts){
-                    .box = {.id = popup_id, .width = popup_w},
                     .band = OPTICS_UI_BAND_POPUP,
                     /* EXACT, not ANCHORED: a zero-height anchor would let
                      * the placement centered-mode put the list on top of
@@ -157,7 +154,7 @@ OPTICS_UI_API optics_ui_combobox_result optics_ui_combobox(optics_ui *ui,
                     .rect = anchor,
                     .transient = true,
                     .interactive = true,
-                    .layout = {.box = {.width = popup_w},
+                    .layout = {.box = {.id = popup_id, .width = popup_w},
                                .bg = ui->theme.color_surface_elevated,
                                .border = ui->theme.color_border,
                                .border_width = ui->theme.border_width,
@@ -165,8 +162,7 @@ OPTICS_UI_API optics_ui_combobox_result optics_ui_combobox(optics_ui *ui,
                                    ui->theme.corner_radius > 0.0f ? ui->theme.corner_radius : 6.0f),
                                .shadow = ui->theme.shadow_overlay,
                                .padding = optics_ui_insets_all(4.0f),
-                               .gap = 2.0f},
-                })) {
+                               .gap = 2.0f}})) {
             optics_ui__node_semantics(ui, optics_ui__open_container(ui), OPTICS_UI_ROLE_MENU,
                                       popup_id, nullptr, 0);
             int32_t picked = -1;
@@ -177,21 +173,20 @@ OPTICS_UI_API optics_ui_combobox_result optics_ui_combobox(optics_ui *ui,
                 const bool hot = st && st->highlight == (int32_t)i;
                 optics_ui_response r = optics_ui_pressable_begin(
                     ui, &(optics_ui_pressable_opts){
-                            .box = {.id = item_id,
-                                    .width = popup_w - 8.0f,
-                                    .height = item_h,
-                                    .disabled = it->disabled},
                             .label = it->label ? it->label : item_id,
                             /* Arrow keys walk the list; Tab does not enter it. */
                             .skip_tab = true,
-                            .layout = {.gap = 6.0f,
+                            .layout = {.box = {.id = item_id,
+                                               .width = popup_w - 8.0f,
+                                               .height = item_h,
+                                               .disabled = it->disabled},
+                                       .gap = 6.0f,
                                        .padding = optics_ui_insets_xy(8.0f, 4.0f),
                                        .bg = (hot && !it->disabled) ? ui->theme.color_hover
                                                                     : (optics_gfx_color){},
                                        .corner_radii =
                                            optics_gfx_corner_radii_uniform(ui->theme.corner_radius),
-                                       .cross = OPTICS_UI_CENTER},
-                        });
+                                       .cross = OPTICS_UI_CENTER}});
                 /* A combobox row is both a menu item and the current choice. */
                 optics_ui__node_retag(ui, optics_ui__open_container(ui), OPTICS_UI_ROLE_MENUITEM,
                                       it->label, sel == (int32_t)i ? OPTICS_UI_A11Y_SELECTED : 0u);

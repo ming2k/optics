@@ -19,6 +19,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <optics/gfx/core.h>
 #include <optics/gfx/math.h>
 #include <optics/window/host.h>
 
@@ -148,6 +149,50 @@ optics_window_frame_packet_damage(const optics_window_frame_packet *pkt);
 [[nodiscard]] optics_window_frame_damage
 optics_window_frame_ui_damage(const optics_window_ui_host *ui, float scale, int32_t width,
                               int32_t height, bool force_full);
+
+/* The packet's damage as the presenter must record it: the packet's own set,
+ * or the full extent when the surface no longer holds the baseline the delta
+ * was computed against (`optics_window_present_needs_full`). */
+[[nodiscard]] optics_window_frame_damage
+optics_window_present_damage(const optics_window_present_state *state,
+                             const optics_window_frame_packet *pkt);
+
+/* The frame-begin descriptor that records `dmg` as the frame's damage in the
+ * surface's ledger (ADR-0205). The ledger is the single damage authority: the
+ * frame's repaint scope, the present-time content copy and the damage the
+ * swapchain present hands the compositor (`VkPresentRegionsKHR`) are all
+ * derived from it. A set that names no rectangle is recorded as full, never as
+ * "nothing changed" (ADR-0149). `dmg` must outlive the begin call. */
+[[nodiscard]] static inline optics_gfx_frame_begin_desc
+optics_window_frame_begin_desc(const optics_window_frame_damage *dmg) {
+    optics_gfx_frame_begin_desc desc = OPTICS_GFX_FRAME_BEGIN_DESC_INIT;
+    if (dmg && !dmg->full && dmg->count > 0) {
+        desc.damage = (optics_gfx_damage){.rects = dmg->rects, .count = dmg->count};
+        desc.damage_full = false;
+    }
+    return desc;
+}
+
+/* Begin the next frame of `surface` with `dmg` recorded (see
+ * `optics_window_frame_begin_desc`). Every window presenter begins its frames
+ * here; `tools/check_library_purity.py` rejects any other
+ * `optics_gfx_surface_begin_frame` call under `libs/window`. */
+[[nodiscard]] optics_gfx_result optics_window_frame_begin(optics_gfx_surface *surface,
+                                                          const optics_window_frame_damage *dmg,
+                                                          optics_gfx_frame **out_frame);
+
+/* The rectangles a canvas pass on `frame` must write: the repaint scope gfx
+ * resolved from the recorded damage and the history the acquired image missed.
+ * `full` selects the whole destination (`count == 0`), to be passed as
+ * `optics_gfx_canvas_pass_desc.clear_extent`. */
+typedef struct optics_window_pass_scope {
+    optics_gfx_rect rects[OPTICS_GFX_DAMAGE_CAPACITY];
+    uint32_t count;
+    bool full;
+} optics_window_pass_scope;
+
+[[nodiscard]] optics_window_pass_scope
+optics_window_frame_pass_scope(const optics_gfx_frame *frame);
 
 /* A classic triple buffer. Three packets, three roles, and one atomic word:
  *

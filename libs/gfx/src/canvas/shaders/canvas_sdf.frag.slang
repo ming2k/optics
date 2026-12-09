@@ -19,10 +19,10 @@ struct PushConstants {
      * reports explicit offsets as zero for pointer fields, while the SPIR-V
      * carries the real offset — explicit padding is the one spelling both
      * reflection and the emitted bytecode agree on (ADR-0199). */
-    uint64_t _pad0;
-    uint64_t _pad1;
-    uint64_t _pad2;
-    uint64_t _pad3;
+    uint2 _pad0;
+    uint2 _pad1;
+    uint2 _pad2;
+    uint2 _pad3;
     SdfInstance* sdf_instances; /* offset 32 */
 };
 

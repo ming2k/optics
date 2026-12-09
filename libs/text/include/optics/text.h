@@ -39,7 +39,7 @@ extern "C" {
 
 #define OPTICS_TEXT_VERSION_MAJOR 0
 #define OPTICS_TEXT_VERSION_MINOR 0
-#define OPTICS_TEXT_VERSION_PATCH 104
+#define OPTICS_TEXT_VERSION_PATCH 105
 
 /* Packed integer version, monotonic — identical layout to OPTICS_GFX_VERSION_NUMBER. */
 #define OPTICS_TEXT_VERSION_NUMBER                                                                 \
@@ -275,24 +275,42 @@ typedef enum optics_text_overflow : uint32_t {
     OPTICS_TEXT_OVERFLOW_ELLIPSIS = 1,
 } optics_text_overflow;
 
+/* One styled stretch of a paragraph (ADR-0204). Spans partition the text in
+ * order: span i covers [span[i-1].byte_end, span[i].byte_end), the first
+ * starts at 0 and the last must end at `len`, on UTF-8 boundaries. A zero
+ * field inherits the paragraph style; `italic` is OR-ed with it. */
+typedef struct optics_text_span {
+    size_t byte_end;
+    optics_text_style style;
+} optics_text_span;
+
 typedef struct optics_text_paragraph_opts {
     const char *utf8;
     size_t len;
-    const optics_text_style *style; /* nullable: engine defaults */
+    const optics_text_style *style; /* nullable: engine defaults; the base of every span */
     float max_width;                /* <= 0 = unconstrained (mandatory breaks only) */
-    float line_height;              /* 0 = font metrics; > 0 = absolute logical px */
+    /* Line box height. 0 = each line's own font metrics (the tallest span on
+     * it) plus `line_gap`; > 0 = absolute logical px for every line. */
+    float line_height;
+    float line_gap; /* extra leading per line, split above and below; ignored with line_height */
     optics_text_align align;
     uint32_t max_lines; /* 0 = unlimited */
     optics_text_overflow overflow;
+    /* Optional styled spans (borrowed for the call). None = one run in `style`. */
+    const optics_text_span *spans;
+    uint32_t span_count;
 } optics_text_paragraph_opts;
 
-/* One stretch of a justified line: consecutive runs are separated by the gap
- * the distribution widened. Non-justified lines carry no runs (run_count == 0)
- * and are drawn as one stretch at the line's `x`. */
+/* One stretch of a line drawn on its own. A line carries runs when it is
+ * justified (consecutive runs separated by the widened gaps) or when the
+ * paragraph has spans (one run per span and bidi level, in visual order).
+ * Otherwise run_count == 0 and the line is one stretch at its `x`. */
 typedef struct optics_text_line_run {
     size_t byte_start; /* inclusive logical byte offset in utf8 */
     size_t byte_end;   /* exclusive logical byte offset in utf8 */
     float x;           /* paragraph-local visual x of this run */
+    float y;           /* run top below the line top: aligns mixed sizes on one baseline */
+    uint32_t span;     /* index into the paragraph's spans; 0 without spans */
 } optics_text_line_run;
 
 /* One resolved visual line box in paragraph-local logical pixels. */
@@ -328,6 +346,10 @@ typedef struct optics_text_paragraph {
     optics_text_line_run *runs;
     uint32_t run_count;
     uint32_t total_runs;
+    /* The spans the layout was built with (borrowed from the opts): caret
+     * queries measure each run in its span's style. */
+    const optics_text_span *spans;
+    uint32_t span_count;
 } optics_text_paragraph;
 
 typedef struct optics_text_paragraph_layout_opts {

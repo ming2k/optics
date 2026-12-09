@@ -273,4 +273,21 @@ optics_window_pacer_tick(optics_window_pacer *p, const optics_window_pace_inputs
     return (wait_ns + 999999LL) / 1000000LL;
 }
 
+/* ---- Pulse-aligned motion coalescing (ADR-0122) ----
+ *
+ * When a compositor display pulse (`wl_surface.frame`) is already in flight
+ * and the loop woke solely from continuous pointer motion (no pulse fired, no
+ * discrete button press/release, key, text, or scroll event, no geometry
+ * change, no due wake or explicit animation request, and not a poll timeout),
+ * defer rebuilding the UI frame until the pulse arrives. The latest pointer
+ * position stays in the accumulator, eliminating wasted 500-1000 Hz mid-frame
+ * UI/a11y rebuilds that contend with vsync delivery. */
+[[nodiscard]] static inline bool
+optics_window_pace_coalesce_motion(bool pulse_pending, bool pulse_fired, bool woke_on_event,
+                                   bool discrete_input, bool geometry_changed, bool host_wake_due,
+                                   bool animation_requested) {
+    return pulse_pending && !pulse_fired && woke_on_event && !discrete_input && !geometry_changed &&
+           !host_wake_due && !animation_requested;
+}
+
 #endif /* OPTICS_WINDOW_DISPLAY_PACER_H */

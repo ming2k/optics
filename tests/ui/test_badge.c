@@ -65,7 +65,7 @@ int main(void) {
                                   .size = 10.0f,
                               });
     optics_ui_test_end(ui);
-    OT_EXPECT(!optics_ui_overflowed(ui));
+    OT_EXPECT(optics_ui_test_overflow(ui) == 0);
 
     /* A caller's own style atom wins over the badge default: an explicit
      * background paints instead of the tone. */

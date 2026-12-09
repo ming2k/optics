@@ -693,7 +693,7 @@ static void panel_elements(optics_ui *ui, const dt_palette *p, optics_ui_devtool
     dt_tree *tree = root ? optics_gfx_arena_alloc(&ui->arena, sizeof *tree) : nullptr;
     if (!tree) {
         if (root)
-            optics_ui__set_overflow(ui);
+            optics_ui__flag_overflow(ui, OPTICS_UI_OVERFLOW_ARENA);
         optics_ui_label(ui, &(optics_ui_label_opts){
                                 .text = root ? "Frame arena exhausted." : "No live root node.",
                                 .box = {.style = {.fields = OPTICS_UI_STYLE_FG, .fg = p->text_dim}},
@@ -931,12 +931,12 @@ static void panel_frame(optics_ui *ui, const dt_palette *p, const optics_ui_devt
                             });
     }
     optics_ui_badge(ui, &(optics_ui_badge_opts){
-                            .text = s.overflowed ? "ARENA OVERFLOW" : "ARENA OK",
-                            .tone = s.overflowed ? p->red : p->green,
+                            .text = s.overflow ? "OVERFLOW" : "NO OVERFLOW",
+                            .tone = s.overflow ? p->red : p->green,
                         });
     optics_ui_badge(ui, &(optics_ui_badge_opts){
-                            .text = s.duplicate_ids ? "DUP IDS" : "IDS UNIQUE",
-                            .tone = s.duplicate_ids ? p->red : p->green,
+                            .text = s.duplicate_count ? "DUP IDS" : "IDS UNIQUE",
+                            .tone = s.duplicate_count ? p->red : p->green,
                         });
     optics_ui_close(ui);
 
@@ -1470,24 +1470,22 @@ OPTICS_UI_API bool optics_ui_devtools(optics_ui *ui, const optics_ui_devtools_op
 
     optics_ui_place_begin(
         ui, &(optics_ui_place_opts){
-                .box = {.id = "panel", .width = panel_rect.w, .height = panel_rect.h},
                 .band = OPTICS_UI_BAND_NOTIFY,
                 .mode = OPTICS_UI_PLACE_EXACT,
                 .rect = panel_rect,
                 .bounds = {0.0f, 0.0f, ui->input.display_size.x, ui->input.display_size.y},
                 .interactive = true,
-                .layout =
-                    {
-                        .padding = optics_ui_insets_all(0.0f),
-                        .gap = 0.0f,
-                        .cross = OPTICS_UI_STRETCH,
-                        .bg = p.surface,
-                        .border = p.border,
-                        .border_width = 1.0f,
-                        .border_edges = border_edge,
-                        .shadow = shadow,
-                    },
-            });
+                .layout = {
+                    .box = {.id = "panel", .width = panel_rect.w, .height = panel_rect.h},
+                    .padding = optics_ui_insets_all(0.0f),
+                    .gap = 0.0f,
+                    .cross = OPTICS_UI_STRETCH,
+                    .bg = p.surface,
+                    .border = p.border,
+                    .border_width = 1.0f,
+                    .border_edges = border_edge,
+                    .shadow = shadow,
+                }});
 
     /* Top Workstation Header Bar. */
     optics_ui_column_begin(ui, &(optics_ui_layout_opts){
