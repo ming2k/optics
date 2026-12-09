@@ -196,7 +196,7 @@ optics_ui_node *optics_ui__store_touch(optics_ui *ui, optics_ui_id id) {
     if (!n) {
         n = optics_ui__alloc(ui, sizeof *n);
         if (!n) {
-            optics_ui__set_overflow(ui);
+            optics_ui__flag_overflow(ui, OPTICS_UI_OVERFLOW_MEMORY);
             return nullptr;
         }
         memset(n, 0, sizeof *n);
@@ -206,7 +206,7 @@ optics_ui_node *optics_ui__store_touch(optics_ui *ui, optics_ui_id id) {
         n->phase = OPTICS_UI_NODE_ENTERING;
         if (!store_insert(ui, n)) {
             optics_ui__free(ui, n);
-            optics_ui__set_overflow(ui);
+            optics_ui__flag_overflow(ui, OPTICS_UI_OVERFLOW_MEMORY);
             return nullptr;
         }
     }

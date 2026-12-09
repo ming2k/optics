@@ -104,6 +104,7 @@ unsafe impl Send for Snapshot {}
 unsafe impl Sync for Snapshot {}
 
 pub mod builders;
+mod icon;
 mod input;
 pub mod motion;
 pub mod patterns;
@@ -112,17 +113,19 @@ mod types;
 pub mod view;
 
 pub use builders::{
-    ButtonBuilder, LabelBuilder, ScrollBuilder, SelectableBuilder, TextEditBuilder, ViewportBuilder,
+    ButtonBuilder, LabelBuilder, ScrollAnchor, ScrollBuilder, SelectableBuilder, TextEditBuilder,
+    TextSpan, ViewportBuilder,
 };
+pub use icon::{IconId, IconPath, VectorIcon};
 pub use input::{Input, KeyEvent, MouseButton, key, mods};
 pub use optics_gfx::CornerRadii;
 pub use patterns::{SegmentedControl, SegmentedItem};
 pub use types::{
     Align, Band, BorderEdges, ButtonVariant, CheckboxAppearance, Color, CursorHint, CursorPolicy,
-    DndDropInfo, FontFamily, Icon, Insets, KeyConvention, LabelOpts, LayoutOpts, PlaceMode,
-    PlaceOpts, Rect, Response, SelectableOpts, Shadow, SkinFn, SliderOpts, Style, StyleResolved,
-    TextEditOpts, TextLine, TextMetrics, TextOverflow, Theme, WidgetContent, WidgetKind,
-    WidgetRecord, WidgetState,
+    DndDropInfo, FontFamily, Icon, Insets, KeyConvention, LabelOpts, LayoutOpts, Overflow,
+    PlaceMode, PlaceOpts, Rect, Response, SelectableOpts, Shadow, SkinFn, SliderOpts, Stats, Style,
+    StyleResolved, TextEditOpts, TextLine, TextMetrics, TextOverflow, Theme, WidgetContent,
+    WidgetKind, WidgetRecord, WidgetState,
 };
 
 /// The retained UI context. Owns the persistent tree, layout, and draw list.
@@ -199,21 +202,15 @@ impl Ui {
         })
     }
 
-    /// Whether the retained store overflowed: an id ring wrapped or the
-    /// node pool filled, so some widgets from earlier frames may have lost
-    /// their retained state. Long-lived hosts can surface this in
-    /// diagnostics; ordinary UIs never hit it.
-    pub fn overflowed(&self) -> bool {
-        // SAFETY: self.raw is live; the call only reads state.
-        unsafe { sys::optics_ui_overflowed(self.raw as *const sys::optics_ui) }
-    }
-
-    /// Whether one parent received the same retained widget id twice in the
-    /// last frame. Repeated data rows should use an explicit widget id or an
-    /// id scope; otherwise ui can only retain one of the duplicate nodes.
-    pub fn has_duplicate_ids(&self) -> bool {
-        // SAFETY: self.raw is live; the call only reads frame diagnostics.
-        unsafe { sys::optics_ui_has_duplicate_ids(self.raw as *const sys::optics_ui) }
+    /// Diagnostics and counters for the frame just built: which fixed
+    /// resources overflowed ([`Overflow`]), the first sibling id collision,
+    /// arena and node-store usage. A correct UI reports
+    /// `stats.overflow.is_empty() && stats.duplicate_count == 0`.
+    pub fn stats(&self) -> Stats {
+        let mut raw = sys::optics_ui_stats::default();
+        // SAFETY: self.raw is live; the call only reads state into `raw`.
+        let _ = unsafe { sys::optics_ui_get_stats(self.raw as *const sys::optics_ui, &mut raw) };
+        Stats::from_raw(raw)
     }
 
     /// Deliver a drag-and-drop payload into the UI at the given position.
@@ -228,41 +225,17 @@ impl Ui {
         unsafe { sys::optics_ui_deliver_drop(self.raw, &opts) };
     }
 
-    /// Register a format-agnostic vector icon on this UI context.
-    ///
-    /// The command stream lives in a 24x24 logical box and is deep-copied into
-    /// context-owned storage. Returns `None` if `cmds` is empty or invalid.
-    pub fn register_icon(
-        &mut self,
-        cmds: &[sys::optics_ui_icon_cmd],
-        runs: &[sys::optics_ui_icon_run],
-        paint: sys::optics_ui_icon_paint,
-    ) -> Option<sys::optics_ui_icon_id> {
-        let desc = sys::optics_ui_icon_desc {
-            cmds: cmds.as_ptr(),
-            count: u32::try_from(cmds.len()).ok()?,
-            runs: if runs.is_empty() {
-                ptr::null()
-            } else {
-                runs.as_ptr()
-            },
-            run_count: u32::try_from(runs.len()).ok()?,
-            paint,
-            _pad: [0; 3],
-        };
-        // SAFETY: self.raw is live; cmds and runs outlive the call and are deep-copied by C.
-        let id = unsafe { sys::optics_ui_icon_register(self.raw, &desc) };
-        if id == sys::optics_ui_icon_id::OPTICS_UI_ICON_NONE {
-            None
-        } else {
-            Some(id)
-        }
+    /// Register a vector icon on this context (deep-copied). Returns `None`
+    /// for an empty icon or when the registry is full.
+    pub fn register_icon(&mut self, icon: &VectorIcon) -> Option<IconId> {
+        icon.register(self.raw)
     }
 
-    /// Unregister a previously registered runtime vector icon on this UI context.
-    pub fn unregister_icon(&mut self, id: sys::optics_ui_icon_id) {
+    /// Unregister a runtime icon; built-in or unknown ids are ignored. Do not
+    /// call it while a frame still draws the icon.
+    pub fn unregister_icon(&mut self, id: impl Into<IconId>) {
         // SAFETY: self.raw is live; C ignores unknown or built-in ids.
-        unsafe { sys::optics_ui_icon_unregister(self.raw, id) };
+        unsafe { sys::optics_ui_icon_unregister(self.raw, id.into().raw()) };
     }
 
     /// Run one immediate-mode frame. The closure receives a [`Frame`] that
@@ -865,6 +838,53 @@ impl<'frame> Frame<'frame> {
         LabelBuilder::new(self, text)
     }
 
+    /// Register a vector icon on this frame's context — the same registry as
+    /// [`Ui::register_icon`], valid during a frame. Register once (e.g. on the
+    /// first frame) and keep the [`IconId`]; registration allocates.
+    pub fn register_icon(&mut self, icon: &VectorIcon) -> Option<IconId> {
+        icon.register(self.ui)
+    }
+
+    /// Fluent builder for a label made of styled spans (ADR-0204): bold,
+    /// italic, monospace code chips, colours and sizes within one paragraph
+    /// that wraps, aligns and ellipsizes like any label.
+    ///
+    /// ```ignore
+    /// f.rich_text(&[TextSpan::new("Run "), TextSpan::new("cargo test").mono(),
+    ///               TextSpan::new(" first").bold()]).wrap(true).show();
+    /// ```
+    pub fn rich_text<'a>(&'a mut self, spans: &[TextSpan<'_>]) -> LabelBuilder<'a, 'frame> {
+        LabelBuilder::rich(self, spans)
+    }
+
+    /// The scroll offset of the area `id` in this scope, or `None` when no
+    /// such area exists yet.
+    pub fn scroll_offset(&self, id: &str) -> Option<(f32, f32)> {
+        let c = cstr(id);
+        let (mut x, mut y) = (0.0f32, 0.0f32);
+        let opts = sys::optics_ui_scroll_offset_opts {
+            id: c.as_ptr(),
+            out_x: &mut x,
+            out_y: &mut y,
+        };
+        // SAFETY: the frame's ui is live; the out pointers outlive the call.
+        unsafe { sys::optics_ui_scroll_offset(self.ui as *const sys::optics_ui, &opts) }
+            .then_some((x, y))
+    }
+
+    /// Move the scroll area `id` in this scope; the next layout clamps the
+    /// offset to its content.
+    pub fn scroll_to(&mut self, id: &str, x: f32, y: f32) {
+        let c = cstr(id);
+        let opts = sys::optics_ui_scroll_to_opts {
+            id: c.as_ptr(),
+            x,
+            y,
+        };
+        // SAFETY: the frame's ui is live for the frame.
+        unsafe { sys::optics_ui_scroll_to(self.ui, &opts) };
+    }
+
     /// Fluent builder for a self-contained action button.
     #[inline]
     pub fn action<'a>(&'a mut self, label: &'a str) -> ButtonBuilder<'a, 'frame> {
@@ -971,16 +991,9 @@ impl<'frame> Frame<'frame> {
         unsafe { sys::optics_ui_grid_at(self.ui, col, row) };
     }
 
-    /// Center `body` on both axes inside a `width` × `height` box.
-    ///
-    /// ui containers align only on the cross axis ([`LayoutOpts::cross`]);
-    /// the main axis always packs from the start, so a bare label inside a
-    /// fixed-size column sits at the top and a bare label inside a fixed-size
-    /// row sits at the left. `centered` supplies the missing half of the
-    /// idiom: a fixed-size row centres the content vertically on its cross
-    /// axis, and a matched pair of flexible spacers shares the remaining
-    /// main-axis space equally around it. Use it for button labels, icons,
-    /// and any fixed-size tile whose content must sit at the optical centre.
+    /// Center `body` on both axes inside a `width` × `height` box: a
+    /// fixed-size row with both [`FlexBuilder::align`] and
+    /// [`FlexBuilder::cross`] set to [`Align::Center`].
     pub fn centered<R>(
         &mut self,
         width: f32,
@@ -990,15 +1003,9 @@ impl<'frame> Frame<'frame> {
         self.row()
             .width(width)
             .height(height)
+            .align(Align::Center)
             .items_center()
-            .show_flat(|frame| {
-                frame.flex(1.0);
-                frame.spacer(0.0);
-                let r = body(frame);
-                frame.flex(1.0);
-                frame.spacer(0.0);
-                r
-            })
+            .show_flat(body)
     }
 
     /// Open a flex container configured via a [`FlexBuilder`].
@@ -1007,18 +1014,19 @@ impl<'frame> Frame<'frame> {
         is_col: bool,
         opts: &LayoutOpts,
         id: Option<(&str, &str)>,
+        tooltip: Option<&str>,
         body: impl FnOnce(&mut Frame) -> R,
     ) -> (Response, R) {
+        let c_tip = tooltip.map(cstr);
         if let Some((id_str, label_str)) = id {
             let id = cstr(id_str);
             let label = cstr(label_str);
+            let mut layout = opts.to_raw();
+            layout.box_.id = id.as_ptr();
+            layout.box_.tooltip = c_tip.as_ref().map_or(std::ptr::null(), |t| t.as_ptr());
             let raw_opts = sys::optics_ui_pressable_opts {
-                box_: sys::optics_ui_box {
-                    id: id.as_ptr(),
-                    ..Default::default()
-                },
+                layout,
                 label: label.as_ptr(),
-                layout: opts.to_raw(),
                 // An interactive column must stay a column: the pressable
                 // used to be row-only, which silently re-laid out every
                 // `column().id(..)` horizontally.
@@ -1035,13 +1043,15 @@ impl<'frame> Frame<'frame> {
             unsafe { sys::optics_ui_pressable_end(self.ui) };
             (response, result)
         } else if is_col {
-            let raw_opts = opts.to_raw();
+            let mut raw_opts = opts.to_raw();
+            raw_opts.box_.tooltip = c_tip.as_ref().map_or(std::ptr::null(), |t| t.as_ptr());
             unsafe { sys::optics_ui_column_begin(self.ui, &raw_opts) };
             let r = body(self);
             unsafe { sys::optics_ui_close(self.ui) };
             (Response::default(), r)
         } else {
-            let raw_opts = opts.to_raw();
+            let mut raw_opts = opts.to_raw();
+            raw_opts.box_.tooltip = c_tip.as_ref().map_or(std::ptr::null(), |t| t.as_ptr());
             unsafe { sys::optics_ui_row_begin(self.ui, &raw_opts) };
             let r = body(self);
             unsafe { sys::optics_ui_close(self.ui) };
@@ -1480,6 +1490,8 @@ impl<'frame> Frame<'frame> {
             align: opts.align.raw(),
             overflow: opts.overflow.raw(),
             justify: opts.justify,
+            spans: std::ptr::null(),
+            span_count: 0,
         };
         unsafe {
             sys::optics_ui_label(self.ui, &raw);
@@ -1590,7 +1602,7 @@ impl<'frame> Frame<'frame> {
     ) -> Option<R> {
         let c = cstr(id);
         let mut raw = opts.to_raw();
-        raw.box_.id = c.as_ptr();
+        raw.layout.box_.id = c.as_ptr();
         let open = unsafe { sys::optics_ui_place_begin(self.ui, &raw) };
         if open {
             let r = body(self);
@@ -2160,6 +2172,7 @@ pub struct FlexBuilder<'a, 'frame> {
     is_col: bool,
     opts: LayoutOpts,
     id: Option<(&'a str, &'a str)>,
+    tooltip: Option<&'a str>,
 }
 
 impl<'a, 'frame> FlexBuilder<'a, 'frame> {
@@ -2169,7 +2182,54 @@ impl<'a, 'frame> FlexBuilder<'a, 'frame> {
             is_col,
             opts: LayoutOpts::new(),
             id: None,
+            tooltip: None,
         }
+    }
+
+    /// Main-axis distribution of the children: `Start` (default) packs them
+    /// first, `Center` centres them, `End` packs them last.
+    #[inline]
+    pub fn align(mut self, align: Align) -> Self {
+        self.opts.align = align;
+        self
+    }
+
+    /// This container's own placement inside its parent, overriding the
+    /// parent's `align` (main axis) and `cross` for this item only.
+    #[inline]
+    pub fn self_align(mut self, main: Option<Align>, cross: Option<Align>) -> Self {
+        self.opts.self_align = main;
+        self.opts.self_cross = cross;
+        self
+    }
+
+    /// Per-call style atoms, e.g. [`Style::with_bg_hover`] /
+    /// [`Style::with_bg_pressed`] for an interactive row's hover feedback.
+    #[inline]
+    pub fn style(mut self, style: Style) -> Self {
+        self.opts.style = style;
+        self
+    }
+
+    /// Hover tooltip for the container.
+    #[inline]
+    pub fn tooltip(mut self, tip: &'a str) -> Self {
+        self.tooltip = Some(tip);
+        self
+    }
+
+    /// Disable the container and everything in it (non-interactive, dimmed).
+    #[inline]
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.opts.disabled = disabled;
+        self
+    }
+
+    /// Validation-error styling.
+    #[inline]
+    pub fn error(mut self, error: bool) -> Self {
+        self.opts.error = error;
+        self
     }
 
     /// Set main-axis gap between children in logical px.
@@ -2368,7 +2428,8 @@ impl<'a, 'frame> FlexBuilder<'a, 'frame> {
     /// Open the container scope, execute `body` with the child frame, and
     /// return a tuple of `(Response, R)`.
     pub fn show<R>(self, body: impl FnOnce(&mut Frame) -> R) -> (Response, R) {
-        self.frame.show_flex(self.is_col, &self.opts, self.id, body)
+        self.frame
+            .show_flex(self.is_col, &self.opts, self.id, self.tooltip, body)
     }
 
     /// Open the container scope, execute `body`, and return only the closure result `R`.

@@ -9,17 +9,15 @@ static const optics_ui_input IN0 = {.display_size = {400, 200}, .dt_seconds = 0.
 
 static optics_ui_response build_pressable(optics_ui *ui) {
     optics_ui_response response = optics_ui_pressable_begin(
-        ui, &(optics_ui_pressable_opts){
-                .box = {.id = "track-7", .width = 240.0f, .height = 76.0f},
-                .label = "Play track",
-                .layout =
-                    {
-                        .gap = 8.0f,
-                        .padding = optics_ui_insets_all(8.0f),
-                        .cross = OPTICS_UI_CENTER,
-                        .corner_radii = optics_gfx_corner_radii_uniform(12.0f),
-                    },
-            });
+        ui,
+        &(optics_ui_pressable_opts){.label = "Play track",
+                                    .layout = {
+                                        .box = {.id = "track-7", .width = 240.0f, .height = 76.0f},
+                                        .gap = 8.0f,
+                                        .padding = optics_ui_insets_all(8.0f),
+                                        .cross = OPTICS_UI_CENTER,
+                                        .corner_radii = optics_gfx_corner_radii_uniform(12.0f),
+                                    }});
     optics_ui_icon(ui, &(optics_ui_icon_opts){.id = OPTICS_UI_ICON_CHEVRON_RIGHT, .size = 24.0f});
     optics_ui_label(ui, &(optics_ui_label_opts){.text = "A track title"});
     optics_ui_pressable_end(ui);
@@ -133,11 +131,9 @@ static void test_column_axis_stacks_children(void) {
 
     for (int pass = 0; pass < 2; pass++) {
         optics_ui_begin(ui, &IN0);
-        optics_ui_pressable_begin(ui, &(optics_ui_pressable_opts){
-                                          .box = {.id = "card"},
-                                          .label = "Album",
-                                          .axis = OPTICS_UI_COLUMN,
-                                      });
+        optics_ui_pressable_begin(
+            ui, &(optics_ui_pressable_opts){
+                    .label = "Album", .axis = OPTICS_UI_COLUMN, .layout = {.box = {.id = "card"}}});
         optics_ui_spacer(ui, 0.0f);
         optics_ui_image(
             ui, &(optics_ui_image_opts){.box = {.id = "art"}, .width = 60.0f, .height = 60.0f});

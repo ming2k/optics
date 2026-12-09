@@ -99,7 +99,7 @@ static uint32_t grid_place_children(optics_ui_node *n) {
 
     /* Phase 1: Explicitly placed children */
     for (optics_ui_node *c = n->first_child; c; c = c->next_sibling) {
-        if (c->place == OPTICS_UI_PLACE_ABS)
+        if (c->place != OPTICS_UI_PLACE_FLOW)
             continue;
         if (c->grid_col > 0 && c->grid_row > 0) {
             uint32_t col = (uint32_t)(c->grid_col - 1);
@@ -121,7 +121,7 @@ static uint32_t grid_place_children(optics_ui_node *n) {
 
     /* Phase 2: Flow / auto-placed children */
     for (optics_ui_node *c = n->first_child; c; c = c->next_sibling) {
-        if (c->place == OPTICS_UI_PLACE_ABS)
+        if (c->place != OPTICS_UI_PLACE_FLOW)
             continue;
         if (c->grid_col > 0 && c->grid_row > 0)
             continue; /* already placed */
@@ -186,7 +186,7 @@ static uint32_t grid_place_children(optics_ui_node *n) {
 
     uint32_t total_rows = 0;
     for (optics_ui_node *c = n->first_child; c; c = c->next_sibling) {
-        if (c->place == OPTICS_UI_PLACE_ABS)
+        if (c->place != OPTICS_UI_PLACE_FLOW)
             continue;
         uint32_t end_r = c->resolved_row + c->resolved_row_span;
         if (end_r > total_rows)
@@ -207,7 +207,7 @@ static void grid_compute_row_heights(const optics_ui_node *n, uint32_t total_row
 
     /* 1-span items first */
     for (const optics_ui_node *c = n->first_child; c; c = c->next_sibling) {
-        if (c->place == OPTICS_UI_PLACE_ABS || c->resolved_row_span != 1)
+        if (c->place != OPTICS_UI_PLACE_FLOW || c->resolved_row_span != 1)
             continue;
         uint32_t r = c->resolved_row;
         if (r < total_rows && c->measured.y > row_h[r])
@@ -216,7 +216,7 @@ static void grid_compute_row_heights(const optics_ui_node *n, uint32_t total_row
 
     /* Multi-span items: distribute deficit */
     for (const optics_ui_node *c = n->first_child; c; c = c->next_sibling) {
-        if (c->place == OPTICS_UI_PLACE_ABS || c->resolved_row_span <= 1)
+        if (c->place != OPTICS_UI_PLACE_FLOW || c->resolved_row_span <= 1)
             continue;
         uint32_t r = c->resolved_row;
         uint32_t span = c->resolved_row_span;
@@ -253,7 +253,7 @@ optics_gfx_point optics_ui__grid_measure(optics_ui_node *n) {
 
     /* 1-span items first */
     for (const optics_ui_node *c = n->first_child; c; c = c->next_sibling) {
-        if (c->place == OPTICS_UI_PLACE_ABS || c->resolved_col_span != 1)
+        if (c->place != OPTICS_UI_PLACE_FLOW || c->resolved_col_span != 1)
             continue;
         uint32_t ci = c->resolved_col;
         if (ci < cols && c->measured.x > col_w[ci])
@@ -261,7 +261,7 @@ optics_gfx_point optics_ui__grid_measure(optics_ui_node *n) {
     }
     /* Multi-span items */
     for (const optics_ui_node *c = n->first_child; c; c = c->next_sibling) {
-        if (c->place == OPTICS_UI_PLACE_ABS || c->resolved_col_span <= 1)
+        if (c->place != OPTICS_UI_PLACE_FLOW || c->resolved_col_span <= 1)
             continue;
         uint32_t ci = c->resolved_col;
         uint32_t span = c->resolved_col_span;
@@ -300,7 +300,7 @@ void optics_ui__grid_arrange(optics_ui_node *n, optics_gfx_rect inner) {
     uint32_t cols = n->grid_columns > 0 ? n->grid_columns : 1;
     uint32_t total_rows = 0;
     for (optics_ui_node *c = n->first_child; c; c = c->next_sibling) {
-        if (c->place == OPTICS_UI_PLACE_ABS)
+        if (c->place != OPTICS_UI_PLACE_FLOW)
             continue;
         uint32_t end_r = c->resolved_row + c->resolved_row_span;
         if (end_r > total_rows)
@@ -334,7 +334,7 @@ void optics_ui__grid_arrange(optics_ui_node *n, optics_gfx_rect inner) {
     }
 
     for (optics_ui_node *c = n->first_child; c; c = c->next_sibling) {
-        if (c->place == OPTICS_UI_PLACE_ABS)
+        if (c->place != OPTICS_UI_PLACE_FLOW)
             continue;
         uint32_t col = c->resolved_col;
         uint32_t row = c->resolved_row;

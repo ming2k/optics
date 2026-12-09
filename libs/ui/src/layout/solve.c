@@ -134,6 +134,26 @@ void optics_ui__arrange_node(optics_ui_node *n, optics_gfx_rect rect) {
     } else {
         optics_ui__flex_arrange(n, inner);
     }
+
+    /* A split handle follows its preceding pane's solved edge. It shares the
+     * ancestor clip and scroll offset of that pane. */
+    const optics_ui_node *pane = nullptr;
+    for (optics_ui_node *child = n->first_child; child; child = child->next_sibling) {
+        if (child->place == OPTICS_UI_PLACE_FLOW) {
+            pane = child;
+        } else if (child->place == OPTICS_UI_PLACE_SPLIT) {
+            child->final_rect = (optics_gfx_rect){};
+            if (pane) {
+                const optics_gfx_rect edge = pane->final_rect;
+                const float w = child->measured.x;
+                const float h = child->measured.y;
+                child->final_rect =
+                    child->axis == OPTICS_UI_ROW
+                        ? (optics_gfx_rect){edge.x + edge.w - w * 0.5f, edge.y, w, edge.h}
+                        : (optics_gfx_rect){edge.x, edge.y + edge.h - h * 0.5f, edge.w, h};
+            }
+        }
+    }
 }
 
 /* ================================================================== */
@@ -161,7 +181,7 @@ static void scroll_clamp_node(optics_ui_node *n) {
          * count toward the scrollable content. */
         optics_ui_node *seed = nullptr;
         for (optics_ui_node *c = n->first_child; c; c = c->next_sibling) {
-            if (c->place != OPTICS_UI_PLACE_ABS) {
+            if (c->place == OPTICS_UI_PLACE_FLOW) {
                 seed = c;
                 break;
             }
@@ -176,7 +196,7 @@ static void scroll_clamp_node(optics_ui_node *n) {
             float max_x = min_x + seed->final_rect.w;
             float max_y = min_y + seed->final_rect.h;
             for (optics_ui_node *c = seed->next_sibling; c; c = c->next_sibling) {
-                if (c->place == OPTICS_UI_PLACE_ABS)
+                if (c->place != OPTICS_UI_PLACE_FLOW)
                     continue;
                 if (c->final_rect.x < min_x)
                     min_x = c->final_rect.x;
@@ -200,8 +220,20 @@ static void scroll_clamp_node(optics_ui_node *n) {
         float max_scroll_x = fmaxf(0.0f, content_w - viewport_w);
         float max_scroll_y = fmaxf(0.0f, content_h - viewport_h);
 
+        optics_ui_scroll_state *ss = (optics_ui_scroll_state *)optics_ui_node_state(
+            n, sizeof(optics_ui_scroll_state), nullptr);
+
         float clamped_x = fmaxf(0.0f, fminf(n->scroll_x, max_scroll_x));
         float clamped_y = fmaxf(0.0f, fminf(n->scroll_y, max_scroll_y));
+        if (ss && n->scroll_anchor_end) {
+            /* An offset that differs from the last settled one was moved by
+             * the user this frame (wheel, drag, scroll_to, focus reveal):
+             * honour it. Otherwise a view resting at the end follows it. */
+            const bool user_moved = n->scroll_y != ss->settled_y;
+            if (!user_moved && !ss->end_detached)
+                clamped_y = max_scroll_y;
+            ss->end_detached = clamped_y < max_scroll_y - 0.5f;
+        }
 
         float dx = n->scroll_x - clamped_x;
         float dy = n->scroll_y - clamped_y;
@@ -218,11 +250,10 @@ static void scroll_clamp_node(optics_ui_node *n) {
          * solved rects and also persists the thumb geometry for next
          * frame's hit-testing. Only the clamped offsets — layout state —
          * are persisted here. */
-        optics_ui_scroll_state *ss = (optics_ui_scroll_state *)optics_ui_node_state(
-            n, sizeof(optics_ui_scroll_state), nullptr);
         if (ss) {
             ss->offset_x = n->scroll_x;
             ss->offset_y = n->scroll_y;
+            ss->settled_y = n->scroll_y;
         }
     }
 

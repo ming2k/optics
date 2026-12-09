@@ -118,7 +118,8 @@ The caller may drop its reference as soon as the call returns.
 Strings take the same frame lifetime by copy rather than by reference:
 widget text and `optics_ui_set_text_context`'s UTF-8 slice are copied into
 the per-frame arena. On arena exhaustion the copy is dropped (the frame
-reports `optics_ui_overflowed`) and is never handed on truncated.
+raises `OPTICS_UI_OVERFLOW_ARENA` in `optics_ui_stats.overflow`) and is never
+handed on truncated.
 
 The references live in an arena-backed ledger, so a steady-state frame
 retains and releases them without touching the heap
@@ -252,6 +253,42 @@ The Rust binding mirrors it as `Frame::target_info()`.
 
 ## ui composition contracts
 
+- **Widget identity** (ADR-0203): an id comes from the explicit `box.id`, else
+  from the label of an interactive widget (button, checkbox, slider,
+  selectable), else from the widget's position among its siblings. Content —
+  labels, separators, icons, images, id-less fields — is positional, so equal
+  text and label-less siblings never collide. Two siblings collide only when
+  they share an explicit id or an interactive label; the later one is dropped
+  and reported. `optics_ui_current_id(ui, "")` is 0: an empty key names nothing.
+- **`"##key"` suffixes** (ADR-0203): only a keyed widget's label is reduced to
+  its visible prefix; all other text — labels, Markdown headings, code — is
+  drawn, measured and announced literally.
+- **Frame diagnostics** (ADR-0203): `optics_ui_get_stats` reports
+  `overflow` (`optics_ui_overflow` bits: `ARENA`, `MEMORY`, `ID_STACK`,
+  `CONTAINER_STACK`, `STYLE_STACK`, `CLIP_STACK`; depth limits
+  `OPTICS_UI_*_DEPTH_MAX`) and the first sibling collision
+  (`duplicate_count`, `duplicate_id`, `duplicate_parent_id`). Only `ARENA`
+  makes a frame unpresentable. Rust: `Ui::stats()`.
+- **Placed and pressable containers** (ADR-0203): `optics_ui_place_opts` and
+  `optics_ui_pressable_opts` carry one box, `layout.box` (identity, size,
+  style). Place ids are ordinary scoped ids: call `optics_ui_place_open` /
+  `close` / `toggle` / `is_open` in the same id scope as `optics_ui_place_begin`.
+- **Main-axis alignment**: `optics_ui_layout_opts.align` distributes children
+  along the main axis (`START` packs first, `CENTER`, `END`); `cross` aligns
+  them across it. Rust: `FlexBuilder::align`, `FlexBuilder::cross`.
+- **Scroll anchoring** (ADR-0203): `optics_ui_scroll_opts.anchor =
+  OPTICS_UI_SCROLL_ANCHOR_END` keeps a view resting at the end on the end as
+  content changes size; a user move detaches it and returning to the end
+  re-attaches. A new area starts at the end. Rust: `ScrollBuilder::anchor`,
+  `Frame::{scroll_offset, scroll_to}`.
+- **Styled text** (ADR-0204): `optics_ui_label_opts.spans` partitions the text
+  into `optics_ui_text_span`s (size, weight, colour, background, family,
+  italic; zero inherits). The label lays out through the paragraph engine,
+  wraps and aligns as one paragraph, and draws each run as its own slice;
+  invalid spans are ignored. `optics_text_paragraph_opts.spans` is the engine
+  contract: runs in visual order with `span`, `x` and baseline-aligning `y`;
+  `line_gap` adds leading without fixing the line height. Rust:
+  `Frame::rich_text(&[TextSpan])`.
 - **Motion**: `optics_ui_spring_critically_damped(stiffness)` constructs a
   spring configuration with damping ratio `1`, and `optics_ui_ease_out_quint(t)`
   evaluates quintic ease-out with `t` clamped to `[0, 1]`.
@@ -415,9 +452,9 @@ differently:
 
 Pre-1.0, fields can be appended directly to a base desc when it makes
 sense. The pre-1.0 SONAME is the **full version string**
-(`liboptics_gfx.so.0.0.104`), not `major.minor`: releases in this line have
+(`liboptics_gfx.so.0.0.105`), not `major.minor`: releases in this line have
 appended descriptor fields and changed pass behavior on patch bumps, so
-`0.0.100` and `0.0.104` do not share a binary contract. A binary built against
+`0.0.104` and `0.0.105` do not share a binary contract. A binary built against
 one release fails to load the other instead of silently reading a smaller
 struct. Recompile against the matching headers when you upgrade.
 

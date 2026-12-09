@@ -18,6 +18,7 @@
 #include <sys/resource.h>
 #endif
 #include <optics/gfx.h>
+#include <optics/gfx/observe.h>
 #include <optics/gfx/vulkan.h>
 
 #include <string.h>
@@ -25,6 +26,16 @@
 #define W 64u
 #define H 64u
 #define BYTES (W * H * 4u)
+
+static uint64_t acquire_count(optics_gfx_device *d, const char *kind) {
+    optics_gfx_observe_counters counters = {};
+    optics_gfx_result r = optics_gfx_observe_read_counters(
+        d,
+        &(optics_gfx_observe_read_counters_opts){
+            .scope = OPTICS_GFX_SCOPE_DEVICE, .kind = kind, .owner = "gfx/core", .out = &counters});
+    OT_EXPECT(r == OPTICS_GFX_OK || r == OPTICS_GFX_ERROR_OUT_OF_RANGE);
+    return counters.acquire_total;
+}
 
 static optics_gfx_image *make_solid(optics_gfx_device *d, uint8_t r, uint8_t g, uint8_t b) {
     uint8_t pixels[4 * 4 * 4];
@@ -58,6 +69,8 @@ int main(void) {
      *     joins the open batch and only the outermost flush submits. --- */
     OT_EXPECT(optics_gfx_uploads_flush(d) == OPTICS_GFX_OK);
     OT_EXPECT(optics_gfx_uploads_begin(nullptr) == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+    const uint64_t pools = acquire_count(d, "vk_cmd");
+    const uint64_t fences = acquire_count(d, "vk_fence");
     OT_EXPECT(optics_gfx_uploads_begin(d) == OPTICS_GFX_OK);
     OT_EXPECT(optics_gfx_uploads_begin(d) == OPTICS_GFX_OK);
     OT_EXPECT(optics_gfx_uploads_flush(d) == OPTICS_GFX_OK);
@@ -65,6 +78,23 @@ int main(void) {
     /* The outermost flush above closed the batch; another flush is a
      * no-op, and a fresh begin opens a new one. */
     OT_EXPECT(optics_gfx_uploads_flush(d) == OPTICS_GFX_OK);
+    OT_EXPECT(acquire_count(d, "vk_cmd") == pools);
+    OT_EXPECT(acquire_count(d, "vk_fence") == fences);
+
+    /* An image with no initial pixels still needs a layout transition. It
+     * records no staging copy, but the outermost flush must submit it. */
+    optics_gfx_image_desc empty_desc = OPTICS_GFX_IMAGE_DESC_INIT;
+    empty_desc.width = empty_desc.height = 4;
+    empty_desc.format = OPTICS_GFX_FORMAT_RGBA8_UNORM;
+    optics_gfx_image *empty_image = nullptr;
+    OT_EXPECT(optics_gfx_uploads_begin(d) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_gfx_uploads_begin(d) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_gfx_image_create(d, &empty_desc, &empty_image) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_gfx_uploads_flush(d) == OPTICS_GFX_OK);
+    OT_EXPECT(acquire_count(d, "vk_fence") == fences);
+    OT_EXPECT(optics_gfx_uploads_flush(d) == OPTICS_GFX_OK);
+    OT_EXPECT(acquire_count(d, "vk_fence") == fences + 1);
+    optics_gfx_image_release(empty_image);
 
     /* Offscreen canvas for pixel assertions. */
     optics_gfx_surface_desc sd = OPTICS_GFX_SURFACE_DESC_INIT;

@@ -31,21 +31,21 @@ impl<'a> SegmentedItem<'a> {
         }
     }
 
-    pub fn icon(icon: optics_ui_sys::optics_ui_icon_id) -> Self {
+    pub fn icon(icon: impl Into<optics_ui_sys::optics_ui_icon_id>) -> Self {
         Self {
             label: None,
-            icon,
+            icon: icon.into(),
             disabled: false,
         }
     }
 
     pub fn icon_text(
-        icon: optics_ui_sys::optics_ui_icon_id,
+        icon: impl Into<optics_ui_sys::optics_ui_icon_id>,
         label: impl Into<Cow<'a, str>>,
     ) -> Self {
         Self {
             label: Some(label.into()),
-            icon,
+            icon: icon.into(),
             disabled: false,
         }
     }

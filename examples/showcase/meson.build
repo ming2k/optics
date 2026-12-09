@@ -11,4 +11,10 @@ if opt_ui
     dependencies : [app_dep, window_dep, ui_dep, m_dep],
     install      : false,
   )
+
+  executable('default_theme',
+    'default_theme/main.c',
+    dependencies : [app_dep, window_dep, ui_dep, m_dep],
+    install      : false,
+  )
 endif

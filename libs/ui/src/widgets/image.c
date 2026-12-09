@@ -12,8 +12,7 @@ optics_ui_response optics_ui_image(optics_ui *ui, const optics_ui_image_opts *op
     ui->next_error = false;
     optics_ui_style eff = optics_ui__style_effective(ui);
 
-    optics_ui_id nid = opts->box.id ? optics_ui__gen_widget_id(ui, opts->box.id)
-                                    : optics_ui__gen_container_id(ui, "image");
+    optics_ui_id nid = optics_ui__gen_id(ui, opts->box.id, nullptr, "image");
     optics_ui_node *n = optics_ui__store_touch(ui, nid);
     if (!n)
         return (optics_ui_response){};

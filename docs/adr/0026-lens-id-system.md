@@ -12,6 +12,7 @@ negative_knowledge: true
 
 - Status: Accepted
 - Date: 2026-07-21
+- Amended: 2026-12-08 by [ADR-0203](0203-identity-rule-typed-frame-diagnostics-and-binding-parity.md) — a label keys only an interactive widget; content and label-less widgets are positional, and the empty-label sentinel is gone.
 - Scope: lens (L2 toolkit). Defines how widgets get stable ids across
   frames.
 

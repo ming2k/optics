@@ -86,7 +86,7 @@ int main(int argc, char **argv) {
 
         optics_ui_test_end(ui);
     }
-    OT_EXPECT(!optics_ui_overflowed(ui));
+    OT_EXPECT(optics_ui_test_overflow(ui) == 0);
 
     /* --- the violation, as a child process ------------------------------- */
     pid_t pid = fork();

@@ -150,7 +150,7 @@ static bool optics_ui__shadow_equal(optics_ui_shadow a, optics_ui_shadow b) {
  * produces spurious mismatches. */
 static bool optics_ui__theme_equal(const optics_ui_theme *a, const optics_ui_theme *b) {
     static_assert(sizeof(optics_ui_theme) -
-                          (offsetof(optics_ui_theme, shadow_overlay) + sizeof(optics_ui_shadow)) <
+                          (offsetof(optics_ui_theme, focus_ring_width) + sizeof(float)) <
                       alignof(optics_ui_theme),
                   "optics_ui__theme_equal must be updated when optics_ui_theme grows");
     return a->size == b->size && a->color_bg == b->color_bg && a->color_fg == b->color_fg &&
@@ -185,7 +185,8 @@ static bool optics_ui__theme_equal(const optics_ui_theme *a, const optics_ui_the
            a->color_slider_fill == b->color_slider_fill &&
            a->color_slider_knob == b->color_slider_knob && a->color_success == b->color_success &&
            a->color_warning == b->color_warning &&
-           optics_ui__shadow_equal(a->shadow_overlay, b->shadow_overlay);
+           optics_ui__shadow_equal(a->shadow_overlay, b->shadow_overlay) &&
+           optics_ui__float_equal(a->focus_ring_width, b->focus_ring_width);
 }
 
 static optics_ui_theme optics_ui__theme_copy_in(const optics_ui_theme *src) {
@@ -436,7 +437,7 @@ void optics_ui_clip_begin(optics_ui *ui, const optics_ui_clip_opts *opts) {
         return;
     if (ui->clip_depth >= OPTICS_UI_CLIP_STACK_MAX) {
         ui->clip_overflow++;
-        optics_ui__set_overflow(ui);
+        optics_ui__flag_overflow(ui, OPTICS_UI_OVERFLOW_CLIP_STACK);
         return;
     }
     ui->clip_stack[ui->clip_depth++] = ui->clip;
@@ -482,12 +483,6 @@ float optics_ui_dt(const optics_ui *ui) {
     return ui ? ui->input.dt_seconds : 0.0f;
 }
 
-bool optics_ui_overflowed(const optics_ui *ui) {
-    return ui && ui->overflow;
-}
-bool optics_ui_has_duplicate_ids(const optics_ui *ui) {
-    return ui && ui->duplicate_ids;
-}
 bool optics_ui_anim_pending(const optics_ui *ui) {
     return ui && ui->anim_pending;
 }
@@ -1049,7 +1044,7 @@ void optics_ui_push_style(optics_ui *ui, optics_ui_style style) {
     if (!ui)
         return;
     if (ui->style_top >= OPTICS_UI_STYLE_STACK_MAX) {
-        optics_ui__set_overflow(ui);
+        optics_ui__flag_overflow(ui, OPTICS_UI_OVERFLOW_STYLE_STACK);
         return;
     }
     ui->style_stack[ui->style_top++] = style;
@@ -1078,8 +1073,10 @@ void optics_ui_begin(optics_ui *ui, const optics_ui_input *input) {
                                    "frame", "ui/core", 0, OPTICS_GFX_SITE_NONE);
     ui->building = true;
     ui->frame++;
-    ui->overflow = false;
-    ui->duplicate_ids = false;
+    ui->overflow = 0;
+    ui->duplicate_count = 0;
+    ui->duplicate_id = 0;
+    ui->duplicate_parent_id = 0;
     ui->anim_pending = false;     /* set true by any eased value still in transit */
     ui->inspect_captured = false; /* the probe captures at most one node per frame */
 #if OPTICS_DEVTOOLS_ENABLED
@@ -1239,6 +1236,14 @@ void optics_ui_end(optics_ui *ui) {
     optics_ui__place_dismiss(ui); /* click-outside + Escape, post-build        */
     optics_ui__focus_tab(ui);     /* Tab / Shift+Tab focus traversal     */
 
+    /* Keep the resize cursor while a drag moves over widgets in either pane. */
+    if (ui->active_id && ui->input.mouse_down[OPTICS_UI_MOUSE_LEFT]) {
+        const optics_ui_node *active = optics_ui__store_find(ui, ui->active_id);
+        if (active && active->place == OPTICS_UI_PLACE_SPLIT && !active->box_disabled)
+            ui->cursor_hint = active->axis == OPTICS_UI_ROW ? OPTICS_UI_CURSOR_RESIZE_EW
+                                                            : OPTICS_UI_CURSOR_RESIZE_NS;
+    }
+
     /* Click outside any focusable widget clears focus. */
     if (ui->input.mouse_pressed[OPTICS_UI_MOUSE_LEFT] && !ui->click_hit_focusable) {
         ui->focused_id = 0;
@@ -1366,8 +1371,10 @@ bool optics_ui_get_stats(const optics_ui *ui, optics_ui_stats *out) {
         .arena_capacity = ui->arena.capacity,
         .style_depth = ui->style_top,
         .open_overlays = ui->open_transient_count,
-        .overflowed = ui->overflow,
-        .duplicate_ids = ui->duplicate_ids,
+        .overflow = ui->overflow,
+        .duplicate_count = ui->duplicate_count,
+        .duplicate_id = ui->duplicate_id,
+        .duplicate_parent_id = ui->duplicate_parent_id,
         .generation = ui->generation,
         .presented_generation = ui->last_presented_generation,
         .pending_announcements = ui->announce_count,

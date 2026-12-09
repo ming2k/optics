@@ -191,7 +191,7 @@ them; the current names are:
 | 0146 | [Composed layers advance in lockstep — synchronized subsurfaces, single present point](0146-composed-layers-advance-in-lockstep.md) | Superseded by [ADR-0190](0190-layer-composition-bounded-layers-and-transient-surfaces.md) |
 | 0147 | [Deferred effect passes — register, require, flush, prune](0147-deferred-effect-passes.md) | Accepted |
 | 0148 | [A distance field owns its derivative — analytic normals, pow-free fields, one evaluation](0148-sdf-derivative-co-location-analytic-normals.md) | Accepted |
-| 0149 | [Damage-scoped frames on a windowed surface — content image and write-epoch history](0149-damage-scoped-windowed-frames.md) | Accepted |
+| 0149 | [Damage-scoped frames on a windowed surface — content image and write-epoch history](0149-damage-scoped-windowed-frames.md) | Accepted (host damage contract amended by [0205](0205-window-presenters-record-damage-in-the-gfx-ledger.md)) |
 | 0150 | [SVG is a document compiler, not a rendering feature — one library owns the format, every consumer links it](0150-svg-vector-document-compiler.md) | Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md) |
 | 0151 | [A caret blink is a phase, not a level — lens owns the clock, the host forwards the edge](0151-caret-blink-is-a-phase-not-a-level.md) | Accepted |
 | 0152 | [An ease must terminate — settled values snap, and a poll cap bounds only what can wake it](0152-an-ease-must-terminate.md) | Accepted |
@@ -242,6 +242,9 @@ them; the current names are:
 | 0197 | [Shader support is three layers — contract, offline compiler, runtime artifact consumer](0197-shader-support-three-layer-contract-and-offline-compiler.md) | Accepted (amends [0182](0182-published-bindless-contract-and-custom-effect-seam.md), [0156](0156-slang-first-shader-architecture.md)) |
 | 0198 | [Retained state has a destructor, and navigation reports the routes it can reach](0198-retained-state-destructors-and-reachable-routes.md) | Accepted (amends [0038](0038-lens-node-state-gc.md), [0188](0188-interaction-patterns-and-navigation-stack.md)) |
 | 0199 | [Shader contracts are complete: vertex inputs, colour outputs, and every layout is tied to the artifact](0199-shader-contract-completion-vertex-output-and-layout-ties.md) | Accepted (amends [0197](0197-shader-support-three-layer-contract-and-offline-compiler.md)) |
-| 0200 | [The recording frame describes its own target](0200-frame-target-info-and-caller-owned-pipeline-starter.md) | Accepted (extends [0149](0149-damage-scoped-frames-and-content-image.md)) |
+| 0200 | [The recording frame describes its own target](0200-frame-target-info-and-caller-owned-pipeline-starter.md) | Accepted (extends [0149](0149-damage-scoped-windowed-frames.md)) |
 | 0201 | [Planar YCbCr and multi-plane dma-buf import](0201-planar-ycbcr-and-multi-plane-dmabuf-import.md) | Accepted |
 | 0202 | [Platform support is a tier CI proves; backends translate, shared code decides](0202-platform-support-tiers-and-thin-backends.md) | Accepted (amends [0056](0056-win32-cocoa-backends-and-moltenvk.md), [0107](0107-iris-pre-lens-event-seam.md), [0195](0195-runtime-devtools-architecture-and-gating.md)) |
+| 0203 | [Widget identity follows meaning, frame diagnostics are typed, and bindings cannot drift](0203-identity-rule-typed-frame-diagnostics-and-binding-parity.md) | Accepted (amends [0026](0026-lens-id-system.md), [0034](0034-lens-text-measurement.md), [0060](0060-lens-single-tree-placement-and-z-bands.md)) |
+| 0204 | [Styled text spans: one paragraph, many styles, runs in visual order](0204-styled-text-spans.md) | Accepted (amends [0186](0186-paragraph-layout-single-line-breaking-authority.md)) |
+| 0205 | [Window presenters record their damage in the gfx ledger; the WSI is the only compositor damage channel](0205-window-presenters-record-damage-in-the-gfx-ledger.md) | Accepted (amends [0149](0149-damage-scoped-windowed-frames.md)) |

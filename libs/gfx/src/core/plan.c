@@ -8,7 +8,7 @@
 #include <string.h>
 
 void optics_gfx_plan_reset(optics_gfx_plan *p, struct optics_gfx_render_plan *render_plan,
-                           struct optics_gfx_device *device, VkCommandPool pool) {
+                           struct optics_gfx_device *device, struct optics_gfx_per_frame *slot) {
     if (!p)
         return;
     if (p->render_plan) {
@@ -27,7 +27,8 @@ void optics_gfx_plan_reset(optics_gfx_plan *p, struct optics_gfx_render_plan *re
     p->render_plan = render_plan;
     p->device = device;
     p->vk_device = device ? device->device : VK_NULL_HANDLE;
-    p->pool = pool;
+    p->slot = slot;
+    p->segments_used = 0;
     p->pass_count = 0;
     p->arena_used = 0;
     p->executed_total = 0;
@@ -254,17 +255,24 @@ static bool plan_build_pass(optics_gfx_plan *p, uint32_t index) {
         (void)plan_build_pass(p, dep);
     }
 
-    if (!p->pool || !p->vk_device)
+    if (!p->slot || !p->slot->pool || !p->vk_device)
         return false;
     if (pass->effect_segment == VK_NULL_HANDLE) {
-        VkCommandBufferAllocateInfo cbai = {
-            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
-            .commandPool = p->pool,
-            .level = VK_COMMAND_BUFFER_LEVEL_SECONDARY,
-            .commandBufferCount = 1,
-        };
-        if (vkAllocateCommandBuffers(p->vk_device, &cbai, &pass->effect_segment) != VK_SUCCESS)
+        if (p->segments_used >= OPTICS_GFX_PLAN_MAX_PASSES)
             return false;
+        VkCommandBuffer *segment = &p->slot->effect_segments[p->segments_used];
+        if (!*segment) {
+            VkCommandBufferAllocateInfo cbai = {
+                .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+                .commandPool = p->slot->pool,
+                .level = VK_COMMAND_BUFFER_LEVEL_SECONDARY,
+                .commandBufferCount = 1,
+            };
+            if (vkAllocateCommandBuffers(p->vk_device, &cbai, segment) != VK_SUCCESS)
+                return false;
+        }
+        pass->effect_segment = *segment;
+        p->segments_used++;
     }
 
     VkCommandBufferInheritanceInfo inherit = {

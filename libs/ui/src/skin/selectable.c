@@ -40,7 +40,18 @@ void optics_ui__skin_selectable(optics_ui *ui, optics_ui_node *n,
      * (a list row is inset by the gap token on every side). */
     float row_inset = rs->gap > 0.0f ? rs->gap : 8.0f;
     float x = floorf(row_inset);
-    optics_gfx_color fg = disabled ? rs->disabled : rs->fg;
+    /* Typographic hierarchy (minimalist default): unselected rows sit one quiet
+     * step below full foreground (~6.3:1 on surface, WCAG AA+) and brighten
+     * smoothly on hover/selection so the active item leads without extra chrome.
+     * An explicit OPTICS_UI_STYLE_FG override is honoured verbatim. */
+    optics_gfx_color fg;
+    if (disabled) {
+        fg = rs->disabled;
+    } else if (selected || (rec->style_fields & OPTICS_UI_STYLE_FG) != 0) {
+        fg = rs->fg;
+    } else {
+        fg = optics_ui__lerp_color(ui->theme.color_bg, rs->fg, 0.72f + 0.28f * rec->hover_t);
+    }
     if (has_icon) {
         optics_ui__drawlist_push(ui, n,
                                  (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_ICON,

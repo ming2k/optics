@@ -43,8 +43,8 @@ impl<'a> MenuItem<'a> {
         }
     }
 
-    pub fn icon(mut self, icon: optics_ui_sys::optics_ui_icon_id) -> Self {
-        self.icon = icon;
+    pub fn icon(mut self, icon: impl Into<optics_ui_sys::optics_ui_icon_id>) -> Self {
+        self.icon = icon.into();
         self
     }
 
@@ -68,13 +68,50 @@ thread_local! {
     static ITEMS: RefCell<Vec<optics_ui_sys::optics_ui_menu_item>> = const { RefCell::new(Vec::new()) };
 }
 
-pub fn popup_menu(
+/// Builder for an anchored popup menu (`optics_ui_popup_menu`): opens and
+/// closes like any place, by its id (`Frame::place_toggle`), in the same id
+/// scope as the `show` call.
+#[derive(Clone, Debug)]
+pub struct PopupMenu<'a> {
+    id: &'a str,
+    width: f32,
+    item_height: f32,
+}
+
+impl<'a> PopupMenu<'a> {
+    pub fn new(id: &'a str) -> Self {
+        Self {
+            id,
+            width: 0.0,
+            item_height: 0.0,
+        }
+    }
+
+    /// Menu width in logical px (`0.0` = the 180 px default).
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = width;
+        self
+    }
+
+    /// Row height in logical px (`0.0` = the 28 px default).
+    pub fn item_height(mut self, height: f32) -> Self {
+        self.item_height = height;
+        self
+    }
+
+    /// Draw the menu if open; returns the activated item's index.
+    pub fn show(&self, frame: &mut Frame, anchor: Rect, items: &[MenuItem<'_>]) -> Option<usize> {
+        show_menu(frame, self, anchor, items)
+    }
+}
+
+fn show_menu(
     frame: &mut Frame,
-    menu_id: &str,
+    menu: &PopupMenu<'_>,
     anchor: Rect,
     items: &[MenuItem<'_>],
 ) -> Option<usize> {
-    let id_c = cstr(menu_id);
+    let id_c = cstr(menu.id);
 
     let mut labels = LABELS.with(RefCell::take);
     labels.clear();
@@ -112,8 +149,16 @@ pub fn popup_menu(
         anchor: anchor.to_raw(),
         items: raw_items.as_ptr(),
         item_count: u32::try_from(raw_items.len()).unwrap_or(0),
-        width: 180.0,
-        item_height: 28.0,
+        width: if menu.width.is_finite() && menu.width > 0.0 {
+            menu.width
+        } else {
+            0.0
+        },
+        item_height: if menu.item_height.is_finite() && menu.item_height > 0.0 {
+            menu.item_height
+        } else {
+            0.0
+        },
     };
 
     // SAFETY: `frame` is a live frame; every pointer in `raw_opts` outlives the

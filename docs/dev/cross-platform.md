@@ -23,11 +23,10 @@ release notes use these names; a platform moves up only when its gate is green.
 |---|---|---|---|---|
 | **Builds** | native compile; `unit`, `e2e`, `lint` suites | ✅ `ci.yml` | ✅ `ci-cross.yml` `windows` | ✅ `ci-cross.yml` `macos` |
 | **Renders** | + `integration` suite (GPU canvas vs CPU oracle) on that OS, `OPTICS_TEST_REQUIRE_GPU=1` | ✅ lavapipe | ✅ lavapipe (`windows`) | — needs a job with a Metal device MoltenVK can drive |
-| **Conforms** | + backend conformance in a real window on that OS | — | — | — |
+| **Conforms** | + backend conformance in a real window on that OS | `ci.yml` uses Sway and native pointer input | `ci-cross.yml` uses a Win32 window and injects native window messages | — interactive session with Metal pending |
 
-No platform is at **Conforms** yet: no CI job drives a real backend window,
-injects native input and checks the events and pixels that come out. That
-suite is the next gate on every platform, Linux included.
+The Conforms jobs verify window lifecycle, input delivery, and presented
+pixels. Hardware and driver qualification is a separate release check.
 
 What each tier does *not* prove: lavapipe is not a hardware driver, so
 **Renders** says nothing about NVIDIA/AMD/Intel/Apple driver behaviour, and
@@ -65,9 +64,12 @@ HIToolbox). A wrong number fails the build of the backend it would break.
 ## Platform requirements
 
 - **All platforms**: a Vulkan 1.3 implementation with `dynamicRendering`,
-  `synchronization2`, `timelineSemaphore`, `bufferDeviceAddress`,
-  `shaderDrawParameters`, and full descriptor indexing (these are hard requirements, checked at device
-  creation).
+  `synchronization2`, `shaderDemoteToHelperInvocation`, `timelineSemaphore`,
+  `bufferDeviceAddress`, `hostQueryReset`, `shaderDrawParameters`, and the
+  required bindless descriptor indexing features. The device checks runtime
+  descriptor arrays, partially bound and variable descriptor counts, update after
+  bind, and non-uniform indexing of sampled images, storage images and storage
+  buffers before creating a logical device.
 - **Windows**: clang-cl ≥ 19, MinGW GCC ≥ 15, or any compiler with C23
   `#embed`. There is no fallback: `#embed` is the only way shader bytecode
   enters a binary (ADR-0173), and `meson.build` rejects a toolchain without it

@@ -16,7 +16,7 @@ static void test_tooltip_no_hover_no_crash(void) {
     optics_ui_button(ui, &(optics_ui_button_opts){.label = "btn", .box = {.tooltip = "Tip text"}});
     optics_ui_test_end(ui);
 
-    OT_EXPECT(optics_ui_overflowed(ui) == false);
+    OT_EXPECT(optics_ui_test_overflow(ui) == 0);
     optics_ui_release(ui);
 }
 
@@ -38,7 +38,7 @@ static void test_tooltip_hover_does_not_crash(void) {
 
     OT_EXPECT(ui->tooltip.active);
     OT_EXPECT(strcmp(ui->tooltip.text, "Hovered!") == 0);
-    OT_EXPECT(optics_ui_overflowed(ui) == false);
+    OT_EXPECT(optics_ui_test_overflow(ui) == 0);
     optics_ui_release(ui);
 }
 
@@ -65,7 +65,7 @@ static void test_tooltip_long_text_is_copied_whole(void) {
     OT_EXPECT(ui->tooltip.active);
     OT_EXPECT(strlen(ui->tooltip.text) == sizeof tip - 1);
     OT_EXPECT(ui->tooltip.text[0] == 'x' && ui->tooltip.text[sizeof tip - 2] == 'x');
-    OT_EXPECT(optics_ui_overflowed(ui) == false);
+    OT_EXPECT(optics_ui_test_overflow(ui) == 0);
     optics_ui_release(ui);
 }
 
@@ -117,7 +117,7 @@ static void test_tooltip_render_path(void) {
     OT_EXPECT(lit_pixels > 0);
 
     optics_gfx_canvas_release(canvas);
-    OT_EXPECT(optics_ui_overflowed(ui) == false);
+    OT_EXPECT(optics_ui_test_overflow(ui) == 0);
     optics_ui_release(ui);
 }
 

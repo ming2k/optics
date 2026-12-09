@@ -130,11 +130,16 @@ static void wp_stage_surface_geometry(wp_platform *pl, const optics_window_surfa
  * inside optics_gfx_frame_present). The geometry is reconciled against the
  * swapchain extent actually acquired, so a recreation that did not land at the
  * wanted size still commits legal state. Serialised against the other thread
- * through surface_mutex. Called by whichever thread presents. */
+ * through surface_mutex. Called by whichever thread presents.
+ *
+ * Damage is not sent here. The WSI owns the surface's buffer commits and
+ * damages it from the present's `VkPresentRegionsKHR`, which gfx derives from
+ * the frame's damage ledger (ADR-0205); without regions it damages the whole
+ * buffer. A `wl_surface_damage_buffer` from this side can only add to that,
+ * never narrow it. */
 static optics_gfx_result wp_present_frame(wp_platform *pl, optics_gfx_surface *surface,
                                           optics_gfx_frame *frame,
-                                          optics_window_surface_geometry want,
-                                          const optics_window_frame_damage *dmg) {
+                                          optics_window_surface_geometry want) {
     optics_gfx_surface_info info = {};
     optics_gfx_surface_get_info(surface, &info);
     const optics_window_surface_geometry g =
@@ -143,15 +148,6 @@ static optics_gfx_result wp_present_frame(wp_platform *pl, optics_gfx_surface *s
     if (pl->has_surface_mutex)
         pthread_mutex_lock(&pl->surface_mutex);
     wp_stage_surface_geometry(pl, &g);
-    if (dmg->full) {
-        wl_surface_damage_buffer(pl->surface, 0, 0, INT32_MAX, INT32_MAX);
-    } else {
-        for (uint32_t i = 0; i < dmg->count; i++) {
-            wl_surface_damage_buffer(pl->surface, (int32_t)dmg->rects[i].x,
-                                     (int32_t)dmg->rects[i].y, (int32_t)ceilf(dmg->rects[i].w),
-                                     (int32_t)ceilf(dmg->rects[i].h));
-        }
-    }
     const optics_gfx_result r = optics_gfx_frame_present(frame);
     if (r == OPTICS_GFX_OK) {
         pl->geometry_committed = g;
@@ -1764,6 +1760,16 @@ static const struct wl_surface_listener surface_listener = {
 /*  Registry                                                           */
 /* ------------------------------------------------------------------ */
 
+static void presentation_clock(void *data, struct wp_presentation *presentation, uint32_t id) {
+    (void)presentation;
+    wp_platform *pl = data;
+    pl->presentation_clock_id = id;
+}
+
+static const struct wp_presentation_listener presentation_listener = {
+    .clock_id = presentation_clock,
+};
+
 static void reg_global(void *data, struct wl_registry *reg, uint32_t name, const char *iface,
                        uint32_t version) {
     wp_platform *pl = data;
@@ -1835,6 +1841,8 @@ static void reg_global(void *data, struct wl_registry *reg, uint32_t name, const
          * paces from wl_surface.frame, and the refresh rate comes from
          * wl_output.mode instead (ADR-0122). */
         pl->presentation = wl_registry_bind(reg, name, &wp_presentation_interface, 1);
+        if (pl->presentation)
+            wp_presentation_add_listener(pl->presentation, &presentation_listener, pl);
     } else if (strcmp(iface, wl_subcompositor_interface.name) == 0) {
         /* wl_subcompositor (core Wayland): enables hardware subsurface overlay
          * plane composition between host canvas and UI chrome (ADR-0123). */
@@ -2040,9 +2048,19 @@ static void wp_wakeup_kick(void *user) {
 
 static bool pump_events(wp_platform *pl, int timeout_ms) {
     struct wl_display *d = pl->display;
-    while (wl_display_prepare_read(d) != 0)
-        wl_display_dispatch_pending(d);
-    wl_display_flush(d);
+    bool dispatched = false;
+    while (wl_display_prepare_read(d) != 0) {
+        const int pending = wl_display_dispatch_pending(d);
+        if (pending < 0)
+            return false;
+        dispatched |= pending > 0;
+    }
+    const int flushed = wl_display_flush(d);
+    const bool write_pending = flushed < 0 && errno == EAGAIN;
+    if (flushed < 0 && !write_pending) {
+        wl_display_cancel_read(d);
+        return dispatched;
+    }
 
     /* Poll the Wayland display fd, the wakeup eventfd, the key-repeat
      * timerfd, and (if active) the AT-SPI bus fd together so we wake up on
@@ -2058,7 +2076,10 @@ static bool pump_events(wp_platform *pl, int timeout_ms) {
     struct pollfd pfds[4];
     int n = 1;
     int wakeup_idx = -1, a11y_idx = -1, repeat_idx = -1;
-    pfds[0] = (struct pollfd){.fd = wl_display_get_fd(d), .events = POLLIN};
+    pfds[0] = (struct pollfd){
+        .fd = wl_display_get_fd(d),
+        .events = POLLIN | (write_pending ? POLLOUT : 0),
+    };
     if (pl->wakeup_fd >= 0) {
         wakeup_idx = n;
         pfds[n] = (struct pollfd){.fd = pl->wakeup_fd, .events = POLLIN};
@@ -2081,12 +2102,16 @@ static bool pump_events(wp_platform *pl, int timeout_ms) {
             n++;
         }
     }
-    int pr = poll(pfds, n, timeout_ms);
+    /* A callback already dispatched from the default queue may have granted
+     * this frame. Give it to the loop without sleeping for another event. */
+    int pr = poll(pfds, n, dispatched ? 0 : timeout_ms);
     if (pr > 0) {
-        if (pfds[0].revents & POLLIN)
+        if (pfds[0].revents & (POLLIN | POLLHUP | POLLERR))
             wl_display_read_events(d);
         else
             wl_display_cancel_read(d);
+        if (pfds[0].revents & POLLOUT)
+            (void)wl_display_flush(d);
         /* Cross-thread wakeup: a subsystem (colour-scheme watcher) posted
          * a callback from its own thread. Drain the eventfd counter, then
          * run the queued callbacks on this thread. */
@@ -2118,22 +2143,31 @@ static bool pump_events(wp_platform *pl, int timeout_ms) {
         wl_display_cancel_read(d);
     }
 
-    wl_display_dispatch_pending(d);
-    return pr > 0;
+    const int pending = wl_display_dispatch_pending(d);
+    return dispatched || pr > 0 || pending > 0;
 }
 
 /* ------------------------------------------------------------------ */
 /*  Display pacing (ADR-0122)                                          */
 /* ------------------------------------------------------------------ */
 
+enum { WP_FRAME_CALLBACK_TIMEOUT_MS = 200 };
+
 /* wl_surface.frame — the compositor granting us the next frame. This is the
  * clock the whole loop runs on: we do not decide when to draw, the display
- * does. `time` is the compositor's frame timestamp in the same CLOCK_MONOTONIC
- * domain, and is what animations are evaluated against (INV-PACE-04). */
+ * does. Wayland leaves the callback timestamp's base unspecified. */
 static void frame_cb_done(void *data, struct wl_callback *cb, uint32_t time) {
     wp_platform *pl = data;
+    if (pl->pace_trace)
+        wp_pace_trace_add(pl->pace_trace, (wp_pace_trace_sample){
+                                              .event = WP_PACE_TRACE_CALLBACK,
+                                              .now_ns = optics_window_now_ns(),
+                                              .pulse_token = pl->pulse_token,
+                                              .callback_ms = time,
+                                          });
     pl->frame_cb_fired = true;
     pl->frame_cb_pending = false;
+    pl->frame_cb_deadline_ns = 0;
     pl->frame_cb_time_ns = (int64_t)time * 1000000LL;
     if (pl->frame_cb == cb)
         pl->frame_cb = nullptr;
@@ -2141,28 +2175,50 @@ static void frame_cb_done(void *data, struct wl_callback *cb, uint32_t time) {
 }
 static const struct wl_callback_listener frame_cb_listener = {.done = frame_cb_done};
 
-/* wp_presentation_feedback — what actually happened to a frame after we
- * handed it over. Two uses: learn the real refresh interval (so 120/144 Hz
- * displays are not clamped to 60 Hz, INV-PACE-02), and expose dropped frames.
- * Only the presented/discarded lifecycle matters here; the timestamps are
- * currently fed to the pacer's refresh discovery only. */
+static void wp_release_feedback(wp_platform *pl, struct wp_presentation_feedback *fb) {
+    for (size_t i = 0; i < WP_MAX_PENDING_PRESENTATION_FEEDBACK; ++i) {
+        if (pl->pending_feedback[i] == fb) {
+            pl->pending_feedback[i] = nullptr;
+            break;
+        }
+    }
+    wp_presentation_feedback_destroy(fb);
+}
+
+/* The pacer learns the refresh interval from feedback. Diagnostics preserve
+ * the raw compositor timestamp and the advertised clock ID. */
 static void feedback_presented(void *data, struct wp_presentation_feedback *fb, uint32_t tv_sec_hi,
                                uint32_t tv_sec_lo, uint32_t tv_nsec, uint32_t refresh,
                                uint32_t seq_hi, uint32_t seq_lo, uint32_t flags) {
-    (void)tv_sec_hi;
-    (void)tv_sec_lo;
-    (void)tv_nsec;
-    (void)seq_hi;
-    (void)seq_lo;
-    (void)flags;
     wp_platform *pl = data;
+    if (pl->pace_trace)
+        wp_pace_trace_add(pl->pace_trace,
+                          (wp_pace_trace_sample){
+                              .event = WP_PACE_TRACE_PRESENTED,
+                              .now_ns = optics_window_now_ns(),
+                              .presented =
+                                  {
+                                      .id = wl_proxy_get_id((struct wl_proxy *)fb),
+                                      .flags = flags,
+                                      .refresh_ns = refresh,
+                                      .nanoseconds = tv_nsec,
+                                      .seconds = ((uint64_t)tv_sec_hi << 32) | tv_sec_lo,
+                                      .sequence = ((uint64_t)seq_hi << 32) | seq_lo,
+                                  },
+                          });
     if (refresh > 0)
         pl->refresh_ns = (int64_t)refresh;
-    wp_presentation_feedback_destroy(fb);
+    wp_release_feedback(pl, fb);
 }
 static void feedback_discarded(void *data, struct wp_presentation_feedback *fb) {
-    (void)data;
-    wp_presentation_feedback_destroy(fb);
+    wp_platform *pl = data;
+    if (pl->pace_trace)
+        wp_pace_trace_add(pl->pace_trace, (wp_pace_trace_sample){
+                                              .event = WP_PACE_TRACE_DISCARDED,
+                                              .now_ns = optics_window_now_ns(),
+                                              .feedback_id = wl_proxy_get_id((struct wl_proxy *)fb),
+                                          });
+    wp_release_feedback(pl, fb);
 }
 /* sync_output precedes presented/discarded for every feedback object, and the
  * compositor sends it unconditionally — even when the client never bound the
@@ -2190,15 +2246,33 @@ static void wp_request_pulse(wp_platform *pl) {
     if (pl->frame_cb_pending || !pl->surface)
         return;
     struct wl_callback *cb = wl_surface_frame(pl->surface);
+    if (!cb)
+        return;
     wl_callback_add_listener(cb, &frame_cb_listener, pl);
     pl->frame_cb = cb;
     pl->frame_cb_pending = true;
+    pl->frame_cb_deadline_ns =
+        optics_window_now_ns() + WP_FRAME_CALLBACK_TIMEOUT_MS * INT64_C(1000000);
     pl->pulse_token++;
-    if (pl->presentation) {
-        struct wp_presentation_feedback *fb =
-            wp_presentation_feedback(pl->presentation, pl->surface);
+    struct wp_presentation_feedback *fb =
+        pl->presentation ? wp_presentation_feedback(pl->presentation, pl->surface) : nullptr;
+    if (fb) {
+        /* Diagnostic feedback may outlive the pulse that requested it. A
+         * failed buffer commit can strand it until the window is destroyed. */
+        const size_t slot = pl->next_feedback_slot++ % WP_MAX_PENDING_PRESENTATION_FEEDBACK;
+        if (pl->pending_feedback[slot])
+            wp_presentation_feedback_destroy(pl->pending_feedback[slot]);
+        pl->pending_feedback[slot] = fb;
         wp_presentation_feedback_add_listener(fb, &feedback_listener, pl);
     }
+    if (pl->pace_trace)
+        wp_pace_trace_add(pl->pace_trace,
+                          (wp_pace_trace_sample){
+                              .event = WP_PACE_TRACE_REQUEST,
+                              .now_ns = optics_window_now_ns(),
+                              .pulse_token = pl->pulse_token,
+                              .feedback_id = fb ? wl_proxy_get_id((struct wl_proxy *)fb) : 0,
+                          });
 }
 
 /* Drop an outstanding grant (quiescence, teardown). The compositor will simply
@@ -2209,6 +2283,7 @@ static void wp_cancel_pulse(wp_platform *pl) {
         pl->frame_cb = nullptr;
     }
     pl->frame_cb_pending = false;
+    pl->frame_cb_deadline_ns = 0;
 }
 
 /* True if the input accumulator holds genuine user activity (pointer motion,
@@ -2217,15 +2292,25 @@ static void wp_cancel_pulse(wp_platform *pl) {
  * so this stays false when the user is idle — which is what lets the loop drop
  * to a low idle frame rate. `*pcx`/`*pcy` carry the previous cursor position so
  * motion can be detected; they are updated in place. */
+static bool acc_has_discrete_input(const wp_platform *pl) {
+    if (pl->acc.key_count != 0 || pl->acc.text[0] != '\0' || pl->acc.preedit[0] != '\0' ||
+        pl->acc.scroll_x != 0.0 || pl->acc.scroll_y != 0.0 || pl->acc.scroll_px_x != 0.0 ||
+        pl->acc.scroll_px_y != 0.0)
+        return true;
+    for (int i = 0; i < OPTICS_WINDOW_BUTTON_COUNT; i++) {
+        if (pl->acc.pressed[i] || pl->acc.released[i])
+            return true;
+    }
+    return false;
+}
+
 static bool acc_has_user_input(wp_platform *pl, double *pcx, double *pcy) {
     bool moved = (pl->acc.cx != *pcx) || (pl->acc.cy != *pcy);
     *pcx = pl->acc.cx;
     *pcy = pl->acc.cy;
-    bool edge = pl->acc.key_count != 0 || pl->acc.text[0] != '\0' || pl->acc.preedit[0] != '\0' ||
-                pl->acc.scroll_x != 0.0 || pl->acc.scroll_y != 0.0 || pl->acc.scroll_px_x != 0.0 ||
-                pl->acc.scroll_px_y != 0.0;
+    bool edge = acc_has_discrete_input(pl);
     for (int i = 0; i < OPTICS_WINDOW_BUTTON_COUNT; i++)
-        edge = edge || pl->acc.pressed[i] || pl->acc.released[i] || pl->acc.down[i];
+        edge = edge || pl->acc.down[i];
     return moved || edge;
 }
 
@@ -2343,16 +2428,32 @@ typedef struct wp_present_context {
     optics_gfx_surface *surface;
     optics_gfx_canvas *canvas;
     const optics_window_opts *cfg;
+    wp_pace_trace *trace;
 } wp_present_context;
 
-/* Main-thread callback posted by the presenter thread when a present fails
+static void wp_trace_present(wp_pace_trace *trace, uint64_t token, int64_t start, int64_t acquired,
+                             int64_t recorded, int64_t submitted, optics_gfx_result result) {
+    const int64_t now = optics_window_now_ns();
+    wp_pace_trace_add(trace, (wp_pace_trace_sample){
+                                 .event = WP_PACE_TRACE_PRESENT,
+                                 .now_ns = now,
+                                 .pulse_token = token,
+                                 .present =
+                                     {
+                                         .acquire_ns = acquired - start,
+                                         .record_ns = recorded - acquired,
+                                         .submit_ns = submitted - recorded,
+                                         .present_ns = now - submitted,
+                                         .result = result,
+                                     },
+                             });
+}
+
+/* Main-thread handling of a retry signalled by the presenter when a present fails
  * (e.g. SURFACE_LOST) so the wl_surface.frame grant that commit carried is not
  * left stranded. Only that exact grant is dropped, and only if no later packet
  * has committed it meanwhile (optics_window_pulse_abort_applies). */
-static void wp_presenter_on_present_aborted(void *user) {
-    wp_platform *pl = user;
-    if (!pl || !pl->running)
-        return;
+static void wp_presenter_on_present_aborted(wp_platform *pl) {
     pthread_mutex_lock(&pl->surface_mutex);
     const uint64_t aborted = atomic_load_explicit(&pl->pulse_aborted_token, memory_order_acquire);
     const uint64_t committed =
@@ -2366,6 +2467,7 @@ static void wp_presenter_on_present_aborted(void *user) {
 static void *wp_presenter_thread_main(void *arg) {
     wp_present_context *ctx = arg;
     wp_platform *pl = ctx->pl;
+    wp_pace_trace *trace = ctx->trace;
 
 #if defined(__linux__)
     /* Name thread for diagnostic observability */
@@ -2381,20 +2483,16 @@ static void *wp_presenter_thread_main(void *arg) {
     optics_window_present_state present_state = {};
 
     while (atomic_load_explicit(&pl->presenter_running, memory_order_acquire)) {
-        struct timespec ts;
-        clock_gettime(CLOCK_REALTIME, &ts);
-        long long wait_timeout_ns =
-            (pl->refresh_ns > 0) ? (long long)(pl->refresh_ns * 1.5) : 40000000LL;
-        if (wait_timeout_ns < 10000000LL)
-            wait_timeout_ns = 10000000LL;
-        if (wait_timeout_ns > 50000000LL)
-            wait_timeout_ns = 50000000LL;
-        ts.tv_nsec += (long)wait_timeout_ns;
-        if (ts.tv_nsec >= 1000000000) {
-            ts.tv_sec += 1;
-            ts.tv_nsec -= 1000000000;
+        /* Publication and shutdown both post. The presenter never needs to
+         * sample the event thread's refresh rate or wake on its own. */
+        if (sem_wait(&pl->present_sem) != 0) {
+            if (errno == EINTR)
+                continue;
+            atomic_store_explicit(&pl->presenter_error, OPTICS_GFX_ERROR_BACKEND_FAILURE,
+                                  memory_order_release);
+            wp_wakeup_kick(pl);
+            return nullptr;
         }
-        (void)sem_timedwait(&pl->present_sem, &ts);
 
         if (!atomic_load_explicit(&pl->presenter_running, memory_order_acquire))
             break;
@@ -2415,94 +2513,100 @@ static void *wp_presenter_thread_main(void *arg) {
             const uint32_t target_h = want.buffer_h;
             optics_gfx_surface_info sinfo;
             optics_gfx_surface_get_info(target_surface, &sinfo);
+            optics_gfx_result r = OPTICS_GFX_OK;
             if (target_w > 0 && target_h > 0 &&
                 (sinfo.width != target_w || sinfo.height != target_h)) {
-                (void)optics_gfx_surface_resize(target_surface, target_w, target_h);
+                r = optics_gfx_surface_resize(target_surface, target_w, target_h);
                 present_state = (optics_window_present_state){};
             }
 
-            bool presented = false;
+            const int64_t pt0 = trace ? optics_window_now_ns() : 0;
+            /* The packet's damage is recorded in the surface's ledger at begin
+             * (ADR-0205); the pass scope and the compositor damage both come
+             * back out of it, so neither can disagree with what was drawn. */
+            optics_window_frame_damage dmg = optics_window_present_damage(&present_state, pkt);
             optics_gfx_frame *frame = nullptr;
-            optics_gfx_result r = optics_gfx_surface_begin_frame(target_surface, nullptr, &frame);
+            if (r == OPTICS_GFX_OK)
+                r = optics_window_frame_begin(target_surface, &dmg, &frame);
             if (r == OPTICS_GFX_ERROR_SURFACE_LOST && target_w > 0 && target_h > 0) {
-                if (optics_gfx_surface_resize(target_surface, target_w, target_h) ==
-                    OPTICS_GFX_OK) {
+                r = optics_gfx_surface_resize(target_surface, target_w, target_h);
+                if (r == OPTICS_GFX_OK) {
                     present_state = (optics_window_present_state){};
-                    r = optics_gfx_surface_begin_frame(target_surface, nullptr, &frame);
+                    dmg = optics_window_present_damage(&present_state, pkt);
+                    r = optics_window_frame_begin(target_surface, &dmg, &frame);
                 }
             }
+            const int64_t pt_begin = trace ? optics_window_now_ns() : 0;
             if (r == OPTICS_GFX_OK) {
                 optics_gfx_color theme_clear = pkt->clear_color;
                 optics_gfx_color *pass_clear = pkt->has_clear ? &theme_clear : nullptr;
 
-                /* The packet's damage set travels to the pass unchanged
-                 * (ADR-0149): the canvas scissors each rectangle, so collapsing
-                 * it to a box here — the shape this call site used to have —
-                 * would repaint every widget between two distant bands. If an
-                 * intermediate packet was superseded, a previous present failed,
-                 * or the clear colour changed, the persistent surface no longer
-                 * matches the baseline this packet's delta was computed against. */
-                optics_window_frame_damage dmg = optics_window_frame_packet_damage(pkt);
-                if (optics_window_present_needs_full(&present_state, pkt)) {
-                    dmg.full = true;
-                    dmg.count = 0;
-                }
-
+                /* The set travels to the pass as a set (ADR-0149): the canvas
+                 * scissors each rectangle, so a box would repaint every widget
+                 * between two distant bands. */
+                const optics_window_pass_scope scope = optics_window_frame_pass_scope(frame);
                 optics_gfx_canvas_pass_desc pass_desc = {
                     .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                     .frame = frame,
                     .clear_color = pass_clear,
-                    .damage =
-                        {
-                            .rects = dmg.full ? nullptr : dmg.rects,
-                            .count = dmg.full ? 0 : dmg.count,
-                        },
-                    .clear_extent = dmg.full,
+                    .damage = {.rects = scope.rects, .count = scope.count},
+                    .clear_extent = scope.full,
                 };
 
-                bool drew = false;
-                if (optics_gfx_canvas_begin(target_canvas, &pass_desc) == OPTICS_GFX_OK) {
-                    if (pkt->host_list) {
-                        (void)optics_gfx_canvas_submit_display_list(
+                r = optics_gfx_canvas_begin(target_canvas, &pass_desc);
+                if (r == OPTICS_GFX_OK) {
+                    if (pkt->host_list)
+                        r = optics_gfx_canvas_submit_display_list(
                             target_canvas,
                             &(optics_gfx_canvas_submit_display_list_opts){.list = pkt->host_list});
-                        drew = true;
-                    }
-                    if (pkt->snapshot) {
-                        drew = (optics_window__ui_snapshot_submit(
-                                    ctx->cfg->ui, pkt->snapshot, target_canvas) == OPTICS_GFX_OK) ||
-                               drew;
-                    }
-                    (void)optics_gfx_canvas_end(target_canvas);
+                    if (r == OPTICS_GFX_OK && pkt->snapshot)
+                        r = optics_window__ui_snapshot_submit(ctx->cfg->ui, pkt->snapshot,
+                                                              target_canvas);
+                    const optics_gfx_result end = optics_gfx_canvas_end(target_canvas);
+                    if (r == OPTICS_GFX_OK)
+                        r = end;
                 }
+                const int64_t pt_draw = trace ? optics_window_now_ns() : 0;
 
                 optics_window__capture_job capture_job = {};
-                if (drew)
+                if (r == OPTICS_GFX_OK) {
                     optics_window__capture_arm(target_surface, frame, &capture_job);
-                if (drew && optics_gfx_frame_submit(frame) == OPTICS_GFX_OK) {
+                    r = optics_gfx_frame_submit(frame);
+                }
+                if (r == OPTICS_GFX_OK) {
+                    const int64_t pt_submit = trace ? optics_window_now_ns() : 0;
                     /* Buffer, its surface geometry, damage and the frame
                      * callback the UI thread armed land in one commit. */
-                    const optics_gfx_result pr =
-                        wp_present_frame(pl, target_surface, frame, want, &dmg);
-                    if (pr == OPTICS_GFX_OK) {
-                        presented = true;
+                    r = wp_present_frame(pl, target_surface, frame, want);
+                    if (trace)
+                        wp_trace_present(trace, pkt->pulse_token, pt0, pt_begin, pt_draw, pt_submit,
+                                         r);
+                    if (r == OPTICS_GFX_OK) {
                         optics_window__capture_write(target_surface, &capture_job);
-                    } else if (pr == OPTICS_GFX_ERROR_SURFACE_LOST && target_w > 0 &&
-                               target_h > 0) {
-                        (void)optics_gfx_surface_resize(target_surface, target_w, target_h);
+                    } else if (r == OPTICS_GFX_ERROR_SURFACE_LOST && target_w > 0 && target_h > 0) {
+                        const optics_gfx_result resized =
+                            optics_gfx_surface_resize(target_surface, target_w, target_h);
+                        if (resized != OPTICS_GFX_OK)
+                            r = resized;
                         present_state = (optics_window_present_state){};
                     }
                 }
             }
-            if (presented) {
+            if (r == OPTICS_GFX_OK) {
                 optics_window_present_record(&present_state, pkt);
                 if (pkt->pulse_token)
                     atomic_store_explicit(&pl->pulse_committed_token, pkt->pulse_token,
                                           memory_order_release);
-            } else if (pkt->pulse_token) {
-                atomic_store_explicit(&pl->pulse_aborted_token, pkt->pulse_token,
-                                      memory_order_release);
-                (void)optics_window_platform_wakeup_post(wp_presenter_on_present_aborted, pl);
+            } else if (r == OPTICS_GFX_ERROR_TIMEOUT || r == OPTICS_GFX_ERROR_SURFACE_LOST) {
+                if (pkt->pulse_token)
+                    atomic_store_explicit(&pl->pulse_aborted_token, pkt->pulse_token,
+                                          memory_order_release);
+                atomic_store_explicit(&pl->presenter_retry, true, memory_order_release);
+                wp_wakeup_kick(pl);
+            } else {
+                atomic_store_explicit(&pl->presenter_error, r, memory_order_release);
+                wp_wakeup_kick(pl);
+                return nullptr;
             }
         }
     }
@@ -2524,6 +2628,8 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
     const optics_window_ui_host *ui = nullptr; /* set once the UI host started */
     bool ui_started = false;
     bool host_started = false;
+    wp_pace_trace *present_trace = nullptr;
+    const char *trace_path = nullptr;
     int rc = 1; /* pessimistic; set to 0 only on success */
 
     wp_platform pl = {
@@ -2538,6 +2644,7 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
         .a11y_fd = -1, /* so the cleanup guards are correct even if
                         * we fail before the bridge is started */
         .wakeup_fd = -1,
+        .presentation_clock_id = -1,
         .repeat_fd = -1,
         .repeat_rate = 25,
         .repeat_delay = 250,
@@ -2748,12 +2855,20 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
     }
     host_started = true;
 
+    const char *trace_env = getenv("OPTICS_TRACE_PACE");
+    if (trace_env && strcmp(trace_env, "1") == 0) {
+        trace_path = getenv("OPTICS_TRACE_PACE_FILE");
+        pl.pace_trace = calloc(1, sizeof *pl.pace_trace);
+        if (!cfg->prepare)
+            present_trace = calloc(1, sizeof *present_trace);
+    }
     wp_present_context pctx = {
         .pl = &pl,
         .device = device,
         .surface = surface,
         .canvas = canvas,
         .cfg = cfg,
+        .trace = present_trace,
     };
 
     /* Decoupled Presentation Engine (ADR-0124): launch the dedicated
@@ -2764,14 +2879,19 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
         optics_window_mailbox_init(&pl.mailbox, cfg->ui);
         if (pthread_mutex_init(&pl.surface_mutex, nullptr) == 0) {
             pl.has_surface_mutex = true;
-            sem_init(&pl.present_sem, 0, 0);
             atomic_init(&pl.presenter_running, true);
+            atomic_init(&pl.presenter_retry, false);
+            atomic_init(&pl.presenter_error, OPTICS_GFX_OK);
             atomic_init(&pl.pulse_committed_token, 0);
             atomic_init(&pl.pulse_aborted_token, 0);
-            if (pthread_create(&pl.present_thread, nullptr, wp_presenter_thread_main, &pctx) == 0) {
-                pl.has_presenter_thread = true;
-            } else {
-                sem_destroy(&pl.present_sem);
+            if (sem_init(&pl.present_sem, 0, 0) == 0) {
+                if (pthread_create(&pl.present_thread, nullptr, wp_presenter_thread_main, &pctx) ==
+                    0)
+                    pl.has_presenter_thread = true;
+                else
+                    sem_destroy(&pl.present_sem);
+            }
+            if (!pl.has_presenter_thread) {
                 pthread_mutex_destroy(&pl.surface_mutex);
                 pl.has_surface_mutex = false;
                 optics_window_mailbox_destroy(&pl.mailbox);
@@ -2870,6 +2990,10 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
     if (pl.a11y_running)
         pl.a11y_fd = optics_window_a11y__fd();
 
+    const bool trace_pace = pl.pace_trace != nullptr;
+    uint32_t coalesced_motions = 0;
+    bool pulse_from_paint = false;
+
     while (pl.running) {
         /* --- 1. Sleep until the display grants a frame, or something -----
          * external needs us (input, a wakeup-seam callback, an a11y event).
@@ -2877,54 +3001,69 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
          * here from render timestamps, and never 0 while a frame is pending.
          * The cap keeps the sd-bus fd's poll mask fresh while we wait on a
          * pulse that arrives on the display fd anyway. */
-        /* Absolute ceilings, not a budget to spend.
-         *
-         * Two different reasons to bound a poll, and conflating them cost the
-         * client its idle quiet:
-         *
-         *   - **Quiesced**: no frame is pending at all, so block until real
-         *     input. The cap exists only so the sd-bus fd's mask stays fresh.
-         *   - **Pulse-subscribed**: a frame *is* pending and the compositor's
-         *     `wl_surface.frame` will wake us. The cap bounds how long we are
-         *     willing to wait before re-checking that the subscription is still
-         *     live.
-         *
-         * A timer-driven tick is neither. Nothing is going to wake us early, so
-         * clamping its deadline to the pulse cap did not add resilience, it just
-         * split the deadline: a pacer asking for 250 ms slept 200, then ~50,
-         * then ~1, waking three times to reach one tick. That is where the
-         * measured ~24 wakeups/second came from on a window with zero pending
-         * work. `POLL_CAP_MS` therefore applies only when a pulse is actually
-         * outstanding. */
-        const int POLL_CAP_MS = 200;
-        const bool pulse_outstanding = pl.frame_cb_pending;
-        int timeout_ms;
-        if (quiesced)
-            timeout_ms = POLL_CAP_MS;
-        else if (wait_ns <= 0)
-            /* A frame is already due (this is the seeded first iteration, or
-             * a decision taken after a wake): drain and draw now instead of
-             * introducing a poll's worth of latency on startup. */
-            timeout_ms = 0;
-        else {
-            long long ms = wait_ns / 1000000LL;
-            if (ms < 1)
-                ms = 1; /* hard floor: poll(0) here is the spin we removed */
-            if (pulse_outstanding && ms > POLL_CAP_MS)
-                ms = POLL_CAP_MS;
-            timeout_ms = (int)ms;
+        /* Quiescent polling refreshes the sd-bus mask. Host timers and the
+         * outstanding grant have independent deadlines. A host timer or an
+         * interrupted poll cannot expire a grant early. */
+        int64_t budget_ns = quiesced ? pacer.poll_cap_ns : wait_ns;
+        if (pl.frame_cb_deadline_ns > 0 || pl.wake_deadline_ns > 0) {
+            const int64_t poll_start = optics_window_now_ns();
+            budget_ns = optics_window_wake_clamp(pl.frame_cb_deadline_ns, poll_start, budget_ns);
+            budget_ns = optics_window_wake_clamp(pl.wake_deadline_ns, poll_start, budget_ns);
         }
-        if (pl.wake_deadline_ns > 0)
-            timeout_ms = (int)optics_window_wake_ns_to_ms_ceil(optics_window_wake_clamp(
-                pl.wake_deadline_ns, optics_window_now_ns(), (int64_t)timeout_ms * 1000000LL));
+        const int timeout_ms = (int)optics_window_wake_ns_to_ms_ceil(budget_ns);
         bool woke_on_event = pump_events(&pl, timeout_ms);
+        if (wl_display_get_error(pl.display) != 0 ||
+            (pl.has_presenter_thread &&
+             atomic_load_explicit(&pl.presenter_error, memory_order_acquire) != OPTICS_GFX_OK))
+            goto fail;
+        if (!pl.running)
+            break;
+        if (pl.has_presenter_thread &&
+            atomic_exchange_explicit(&pl.presenter_retry, false, memory_order_acquire)) {
+            wp_presenter_on_present_aborted(&pl);
+            surface_needs_paint = true;
+            quiesced = false;
+            if (!pl.frame_cb_pending)
+                pulse_from_paint = false;
+        }
         /* --- 2. Classify what woke us ---------------------------------- */
         bool pulse_fired = pl.frame_cb_fired;
         long long pulse_time = pl.frame_cb_time_ns;
         pl.frame_cb_fired = false;
+        if (pulse_fired)
+            pulse_from_paint = false;
 
         long long now = optics_window_now_ns();
         const bool host_wake_due = optics_window_wake_take_due(&pl.wake_deadline_ns, now);
+
+        /* An unacknowledged request can survive early wakes. Cancel only
+         * when this request's own watchdog expires. */
+        if (optics_window_wake_take_due(&pl.frame_cb_deadline_ns, now)) {
+            if (trace_pace)
+                wp_pace_trace_add(pl.pace_trace, (wp_pace_trace_sample){
+                                                     .event = WP_PACE_TRACE_TIMEOUT,
+                                                     .now_ns = now,
+                                                     .pulse_token = pl.pulse_token,
+                                                     .timeout_ms = WP_FRAME_CALLBACK_TIMEOUT_MS,
+                                                 });
+            wp_cancel_pulse(&pl);
+            pulse_from_paint = false;
+        }
+
+        /* Coalesce continuous pointer motion (including during drags) while a
+         * compositor pulse is already in flight: keep the latest coordinates in
+         * pl.acc and wait for the vsync pulse instead of burning 500-1000 Hz
+         * mid-frame UI rebuilds that the pacer would immediately skip. */
+        const bool geometry_changed =
+            pl.resized || (pl.pending_scale > 0.0f && pl.pending_scale != pl.scale);
+        if (optics_window_pace_coalesce_motion(pl.frame_cb_pending, pulse_fired, woke_on_event,
+                                               acc_has_discrete_input(&pl), geometry_changed,
+                                               host_wake_due, pl.animation_frame_requested)) {
+            if (trace_pace)
+                coalesced_motions++;
+            continue;
+        }
+
         bool input_active = acc_has_user_input(&pl, &prev_cx, &prev_cy);
 
         /* --- 3. Anything to do this iteration? -------------------------
@@ -2979,7 +3118,8 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
              * fallback, resize synchronously on the main thread. */
             if (!pl.has_presenter_thread) {
                 const optics_window_surface_geometry g = wp_current_geometry(&pl);
-                (void)optics_gfx_surface_resize(surface, g.buffer_w, g.buffer_h);
+                if (optics_gfx_surface_resize(surface, g.buffer_w, g.buffer_h) != OPTICS_GFX_OK)
+                    goto fail;
             }
             pl.resized = false;
             resized_this_frame = true;
@@ -3016,12 +3156,13 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
         if (cfg->log_raw)
             log_raw(&in);
 
+        const int64_t build_t0 = trace_pace ? optics_window_now_ns() : 0;
         optics_window__ui_frame(ui, &in, &pl.ui_frame);
+        const int64_t build_ns = trace_pace ? (optics_window_now_ns() - build_t0) : 0;
 
-        /* Push the live semantic tree to the accessibility bridge so screen
-         * readers see the current widget names / roles / focus. No-op
-         * when the bridge isn't running or when inactive (ADR-0103). */
-        if (pl.a11y_running && ui)
+        /* Push the live semantic tree to the accessibility bridge only when the
+         * UI tree actually changed (ADR-0103). No-op when inactive. */
+        if (pl.a11y_running && ui && (pl.ui_frame.damaged || resized_this_frame))
             (void)optics_window_a11y_update(ui);
 
         /* Cursor: an explicit host optics_window_set_cursor pins the cursor; while
@@ -3058,12 +3199,19 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
             pl.animation_frame_requested = false;
         }
 
+        /* A buffer-less `grace` pulse (`!pulse_from_paint`) exists only to keep
+         * the idle pulse train warm; it must never hold back a fresh `chrome_damaged`
+         * frame (such as clicking a tab or button) from presenting immediately in
+         * non-blocking MAILBOX mode. */
+        const bool effective_pulse_pending =
+            pl.frame_cb_pending && (pulse_from_paint || !chrome_damaged);
+
         optics_window_pace_inputs pace_in = {
             .now_ns = now,
             .pulse_time_ns = pulse_time,
             .refresh_ns = pl.refresh_ns,
             .pulse_fired = pulse_fired,
-            .pulse_pending = pl.frame_cb_pending,
+            .pulse_pending = effective_pulse_pending,
             .have_pulse_source = true,
             .time_source = OPTICS_WINDOW_TIME_COMPOSITOR,
             .input_active = input_active,
@@ -3088,6 +3236,21 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
 
         /* --- 7. Act ---------------------------------------------------- */
         if (d.action == OPTICS_WINDOW_PACE_PAINT) {
+            if (trace_pace) {
+                wp_pace_trace_add(pl.pace_trace, (wp_pace_trace_sample){
+                                                     .event = WP_PACE_TRACE_PAINT,
+                                                     .now_ns = optics_window_now_ns(),
+                                                     .pulse_token = pl.pulse_token,
+                                                     .paint =
+                                                         {
+                                                             .build_ns = build_ns,
+                                                             .refresh_ns = pl.refresh_ns,
+                                                             .coalesced = coalesced_motions,
+                                                             .callback = pulse_fired,
+                                                         },
+                                                 });
+                coalesced_motions = 0;
+            }
             surface_needs_paint = true;
 
             if (pl.has_presenter_thread) {
@@ -3128,8 +3291,12 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
                          * optics_gfx_frame_present commits buffer + damage +
                          * frame callback atomically in one compositor commit. */
                         pthread_mutex_lock(&pl.surface_mutex);
-                        if (d.request_pulse)
+                        if (d.request_pulse) {
+                            if (pl.frame_cb_pending && !pulse_from_paint)
+                                wp_cancel_pulse(&pl);
                             wp_request_pulse(&pl);
+                            pulse_from_paint = pl.frame_cb_pending;
+                        }
                         /* The commit of this packet delivers whichever grant is
                          * outstanding, including one an earlier, coalesced or
                          * failed packet requested. */
@@ -3164,14 +3331,36 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
              * atomically */
 
             /* Single Surface Pass (for pure UI applications or fallback) */
+            optics_gfx_surface_info info;
+            optics_gfx_surface_get_info(surface, &info);
+
+            /* Clear to the current theme's body background so empty areas
+             * (e.g. short content in a tall window) don't show a hard-coded
+             * dark color in light mode. */
+            optics_gfx_color clear = pl.ui_frame.clear_color;
+            optics_gfx_color *pass_clear = cfg->no_clear ? nullptr : &clear;
+
+            /* Damage for this frame, recorded in the surface's ledger at begin
+             * (ADR-0205). A host with opaque canvas content (or a forced
+             * repaint) records the full extent, because its own content is not
+             * something ui can localise. */
+            optics_window_frame_damage dmg = {.full = true};
+            const bool clear_changed =
+                !cfg->no_clear && (!has_presented_clear || clear != last_presented_clear);
+            if (!surface_forced && !has_host_content && !clear_changed)
+                dmg = optics_window_frame_ui_damage(ui, pl.scale, (int32_t)info.width,
+                                                    (int32_t)info.height, /*force_full=*/false);
+
+            const int64_t pt0 = trace_pace ? optics_window_now_ns() : 0;
             optics_gfx_frame *frame = nullptr;
-            optics_gfx_result r = optics_gfx_surface_begin_frame(surface, nullptr, &frame);
+            optics_gfx_result r = optics_window_frame_begin(surface, &dmg, &frame);
             if (r == OPTICS_GFX_ERROR_SURFACE_LOST) {
                 const optics_window_surface_geometry g = wp_current_geometry(&pl);
-                (void)optics_gfx_surface_resize(surface, g.buffer_w, g.buffer_h);
+                if (optics_gfx_surface_resize(surface, g.buffer_w, g.buffer_h) != OPTICS_GFX_OK)
+                    goto fail;
                 continue;
             }
-            if (r == OPTICS_GFX_ERROR_INVALID_STATE)
+            if (r == OPTICS_GFX_ERROR_INVALID_STATE && (info.width == 0 || info.height == 0))
                 continue;
             /* Acquire timeout (display asleep or surface occluded): not an
              * error — no swapchain image was consumed, so skip this frame and
@@ -3179,52 +3368,27 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
             if (r == OPTICS_GFX_ERROR_TIMEOUT)
                 continue;
             if (r != OPTICS_GFX_OK)
-                break;
+                goto fail;
 
-            optics_gfx_surface_info info;
-            optics_gfx_surface_get_info(surface, &info);
-
+            const int64_t pt_begin = trace_pace ? optics_window_now_ns() : 0;
             if (cfg->prepare)
                 cfg->prepare(frame, canvas, device, pl.scale, cfg->user);
 
-            /* Clear to the current theme's body background so empty areas
-             * (e.g. short content in a tall window) don't show a hard-coded
-             * dark color in light mode. Recorded host content draws *under*
-             * ui's chrome: the display list is submitted before snapshot
-             * publication so the host's document surface lands first and
-             * ui's widget layer composites on top. */
-            optics_gfx_color clear = pl.ui_frame.clear_color;
-            optics_gfx_color *pass_clear = cfg->no_clear ? nullptr : &clear;
+            /* Recorded host content draws *under* ui's chrome: the display list
+             * is submitted before snapshot publication so the host's document
+             * surface lands first and ui's widget layer composites on top. */
             bool drew = false;
             optics_window_ui_snapshot *snapshot = nullptr;
             optics_gfx_display_list *host_list = optics_window_record_host_canvas(cfg, pl.scale);
 
-            /* Damage scope for this surface (ADR-0149). The set travels intact to
-             * the pass and to the compositor: the canvas scissors each rectangle
-             * and the commit damages exactly those rectangles. A host with opaque
-             * canvas content (or a forced repaint) asks for the full extent
-             * instead, because its own content is not something ui can localise. */
-            optics_window_frame_damage dmg = {};
-            const bool clear_changed =
-                !cfg->no_clear && (!has_presented_clear || clear != last_presented_clear);
-            const bool localize = !surface_forced && !has_host_content && !clear_changed;
-            if (localize) {
-                dmg = optics_window_frame_ui_damage(ui, pl.scale, (int32_t)info.width,
-                                                    (int32_t)info.height, /*force_full=*/false);
-            } else {
-                dmg.full = true;
-            }
-
+            /* The set travels to the pass as a set (ADR-0149). */
+            const optics_window_pass_scope scope = optics_window_frame_pass_scope(frame);
             optics_gfx_canvas_pass_desc pass_desc = {
                 .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                 .frame = frame,
                 .clear_color = pass_clear,
-                .damage =
-                    {
-                        .rects = dmg.full ? nullptr : dmg.rects,
-                        .count = dmg.full ? 0 : dmg.count,
-                    },
-                .clear_extent = dmg.full,
+                .damage = {.rects = scope.rects, .count = scope.count},
+                .clear_extent = scope.full,
             };
 
             if (optics_gfx_canvas_begin(canvas, &pass_desc) == OPTICS_GFX_OK) {
@@ -3253,6 +3417,7 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
             }
             optics_window__capture_job capture_job = {};
             optics_window__capture_arm(surface, frame, &capture_job);
+            const int64_t pt_draw = trace_pace ? optics_window_now_ns() : 0;
             if (optics_gfx_frame_submit(frame) != OPTICS_GFX_OK) {
                 optics_window__ui_snapshot_release(ui, snapshot);
                 goto fail;
@@ -3264,10 +3429,14 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
              * subscription can never be stranded without its commit. */
             if (d.request_pulse)
                 wp_request_pulse(&pl);
-            /* Buffer, its surface geometry, and exactly the regions the pass
-             * wrote (or the whole buffer) land in one commit. */
+            /* Buffer, its surface geometry, and the damage the WSI derives
+             * from the frame's ledger land in one commit. */
             const optics_window_surface_geometry frame_geometry = wp_current_geometry(&pl);
-            r = wp_present_frame(&pl, surface, frame, frame_geometry, &dmg);
+            const int64_t pt_submit = trace_pace ? optics_window_now_ns() : 0;
+            r = wp_present_frame(&pl, surface, frame, frame_geometry);
+            if (trace_pace)
+                wp_trace_present(pl.pace_trace, pl.frame_cb_pending ? pl.pulse_token : 0, pt0,
+                                 pt_begin, pt_draw, pt_submit, r);
             if (r == OPTICS_GFX_OK)
                 optics_window__capture_write(surface, &capture_job);
             if (r == OPTICS_GFX_ERROR_SURFACE_LOST) {
@@ -3275,8 +3444,12 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
                  * will never be answered: drop it or the loop would wait for
                  * a pulse forever. */
                 wp_cancel_pulse(&pl);
-                (void)optics_gfx_surface_resize(surface, frame_geometry.buffer_w,
-                                                frame_geometry.buffer_h);
+                const optics_gfx_result resized = optics_gfx_surface_resize(
+                    surface, frame_geometry.buffer_w, frame_geometry.buffer_h);
+                if (resized != OPTICS_GFX_OK) {
+                    optics_window__ui_snapshot_release(ui, snapshot);
+                    goto fail;
+                }
                 has_presented_clear = false;
             } else if (r != OPTICS_GFX_OK) {
                 optics_window__ui_snapshot_release(ui, snapshot);
@@ -3296,9 +3469,12 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
             }
             optics_window__ui_snapshot_release(ui, snapshot);
 
-            if (++frame_no == 1)
+            if (++frame_no == 1) {
+                /* Re-read: begin may have recreated the swapchain. */
+                optics_gfx_surface_get_info(surface, &info);
                 fprintf(stderr, "first frame presented: %dx%d logical, %ux%u device (scale=%.2f)\n",
                         pl.width, pl.height, info.width, info.height, pl.scale);
+            }
         } else if (d.request_pulse && !pl.frame_cb_pending) {
             /* Render-less cycle that must nevertheless keep the display
              * cadence alive (zero-render skip / static host): arm the next
@@ -3310,10 +3486,14 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
             if (pl.has_surface_mutex)
                 pthread_mutex_lock(&pl.surface_mutex);
             wp_request_pulse(&pl);
+            pulse_from_paint = false;
             wp_commit_without_buffer(&pl);
+            wl_display_flush(pl.display);
             if (pl.has_surface_mutex)
                 pthread_mutex_unlock(&pl.surface_mutex);
         }
+        if (d.action != OPTICS_WINDOW_PACE_PAINT)
+            coalesced_motions = 0;
 
         /* Fully quiescent now: release the pulse subscription and let the
          * next iteration block in poll() until real input wakes it. The text
@@ -3322,6 +3502,7 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
          * shape reallocates what it needs. */
         if (quiesced) {
             wp_cancel_pulse(&pl);
+            pulse_from_paint = false;
             optics_window__ui_quiesce(ui);
         }
     }
@@ -3330,6 +3511,22 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
 
     /* --- Cleanup (shared by the success path and every `goto fail`) --- */
 fail:
+    /* Finish using the host and wakeup fd before their owners tear down. */
+    if (pl.has_presenter_thread) {
+        atomic_store_explicit(&pl.presenter_running, false, memory_order_release);
+        sem_post(&pl.present_sem);
+        pthread_join(pl.present_thread, nullptr);
+        if (atomic_load_explicit(&pl.presenter_error, memory_order_acquire) != OPTICS_GFX_OK)
+            rc = 1;
+        sem_destroy(&pl.present_sem);
+        optics_window_mailbox_destroy(&pl.mailbox);
+        pl.has_presenter_thread = false;
+    }
+    if (pl.has_surface_mutex) {
+        pthread_mutex_destroy(&pl.surface_mutex);
+        pl.has_surface_mutex = false;
+    }
+
     /* Let the host release every resource created from window's borrowed
      * device before that device, the ui context, or the canvas disappears.
      * Keep the active platform published during the callback so thread-affine
@@ -3346,20 +3543,6 @@ fail:
      * from escaping every return path. */
     g_active_pl = nullptr;
     tablet_host_bridge.user = nullptr;
-
-    /* Stop decoupled presenter thread before teardown (ADR-0124, INV-THREAD-04) */
-    if (pl.has_presenter_thread) {
-        atomic_store_explicit(&pl.presenter_running, false, memory_order_release);
-        sem_post(&pl.present_sem);
-        pthread_join(pl.present_thread, nullptr);
-        sem_destroy(&pl.present_sem);
-        optics_window_mailbox_destroy(&pl.mailbox);
-        pl.has_presenter_thread = false;
-    }
-    if (pl.has_surface_mutex) {
-        pthread_mutex_destroy(&pl.surface_mutex);
-        pl.has_surface_mutex = false;
-    }
 
     /* GPU side first: let in-flight work finish before tearing down objects.
      * gfx/ui calls are guarded so an early failure (before a resource
@@ -3472,6 +3655,9 @@ fail:
      * before the surface goes away, and release the presentation-time proxy.
      * An unanswered wl_surface.frame is simply never answered. */
     wp_cancel_pulse(&pl);
+    for (size_t i = 0; i < WP_MAX_PENDING_PRESENTATION_FEEDBACK; ++i)
+        if (pl.pending_feedback[i])
+            wp_presentation_feedback_destroy(pl.pending_feedback[i]);
     if (pl.presentation)
         wp_presentation_destroy(pl.presentation);
     if (pl.surface) {
@@ -3522,7 +3708,8 @@ fail:
     if (pl.registry)
         wl_registry_destroy(pl.registry);
     if (pl.display) {
-        wl_display_roundtrip(pl.display); /* let the compositor process destroys */
+        /* A disconnected or stalled compositor must not hold shutdown open. */
+        (void)wl_display_flush(pl.display);
         /* wl_display_disconnect closes the fd it owns; record the release
          * first so the row balances rather than leaking a permanent +1. */
         optics_window_fd_release_record("fd_display"); /* wl_display_disconnect owns the fd */
@@ -3535,5 +3722,8 @@ fail:
      * prose comment about "or it leaks". Emitted last: the device is already
      * gone, and the process ledger is the only ledger that survives it. */
     optics_gfx_observe_report_emit_process();
+    wp_pace_trace_dump(trace_path, pl.pace_trace, present_trace, pl.presentation_clock_id);
+    free(present_trace);
+    free(pl.pace_trace);
     return rc;
 }

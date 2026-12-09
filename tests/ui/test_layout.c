@@ -7,6 +7,7 @@
 
 #include "optics_test.h"
 #include "ui_test.h"
+#include <math.h>
 #include <optics/ui.h>
 
 static float btn_w(optics_ui *ui, const char *s) {
@@ -19,7 +20,7 @@ static float btn_w(optics_ui *ui, const char *s) {
 static float btn_h(optics_ui *ui, const char *s) {
     (void)s;
     optics_ui_theme theme = optics_ui_get_theme(ui);
-    return theme.font_size + 2.0f * theme.padding;
+    return theme.font_size + 2.0f * roundf(theme.padding * 0.65f);
 }
 
 static void test_row_packs_children(void) {

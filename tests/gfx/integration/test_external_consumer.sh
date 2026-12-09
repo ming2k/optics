@@ -93,7 +93,7 @@ void main(uint3 id : SV_DispatchThreadID)
     if (id.x >= pc.width || id.y >= pc.height)
         return;
     float2 uv = (float2(id.xy) + 0.5f) / float2(float(pc.width), float(pc.height));
-    float4 c = optics_gfx_bindless_sample(pc.input_handle, pc.sampler_handle, uv);
+    float4 c = optics_gfx_bindless_sample_level(pc.input_handle, pc.sampler_handle, uv, 0.0f);
     optics_gfx_bindless_store(pc.output_handle, int2(id.xy), c * pc.gain);
 }
 SLANG

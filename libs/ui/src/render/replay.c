@@ -32,8 +32,8 @@ typedef struct snapshot_node {
     optics_ui_semantics semantics;
     optics_ui_band band;
     uint32_t band_order;
-    bool overlay, hit_transparent;
-    size_t next_overlay;
+    bool split_handle, hit_transparent;
+    size_t next_occluder;
 } snapshot_node;
 
 struct optics_ui_scene_snapshot {
@@ -57,7 +57,7 @@ struct optics_ui_scene_snapshot {
     optics_gfx_color bg_color;
     uint64_t owner_identity;
     snapshot_node *nodes;
-    size_t node_count, overlay_head;
+    size_t node_count, occluder_head;
 };
 
 static optics_gfx_result capture_metadata(optics_ui *ui, optics_ui_scene_snapshot *snapshot);
@@ -499,14 +499,14 @@ optics_gfx_result optics_ui__compile_commands(optics_ui *ui, optics_gfx_encoder 
              * these pixels: the centered/edge-aligned sentinels in `rel` mean the
              * run is not at the command's corner. */
             if (ui->text && c->text && c->text[0]) {
-                const char *end = strstr(c->text, "##");
-                size_t vlen = end ? (size_t)(end - c->text) : strlen(c->text);
+                const size_t vlen = strlen(c->text);
                 if (vlen) {
                     const optics_text_style style = {
                         .size_px = c->text_size,
                         .weight = c->text_weight,
                         .color = c->color,
                         .family = (optics_text_family)c->text_family,
+                        .italic = c->text_italic,
                     };
                     /* Positioned from the advance the widget recorded: replay
                      * and the damage walk must agree on these pixels without
@@ -655,7 +655,10 @@ static optics_gfx_result optics_ui__compile_node(optics_ui *ui, optics_gfx_encod
 
 static optics_gfx_result compile_visuals(optics_ui *ui, optics_gfx_display_list **out_list) {
     *out_list = nullptr;
-    if (ui->overflow)
+    /* Only an exhausted arena leaves the frame's draw data incomplete. The
+     * depth limits drop a push but keep every recorded command intact, so a
+     * too-deep style or clip scope must not make the frame unpresentable. */
+    if (ui->overflow & OPTICS_UI_OVERFLOW_ARENA)
         return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
     size_t arena_mark = ui->arena.used;
     optics_gfx_encoder *enc = nullptr;
@@ -823,7 +826,7 @@ optics_gfx_result optics_ui_snapshot_create(optics_ui *ui,
     atomic_init(&s->ref_count, 1u);
     s->device = optics_gfx_device_retain(ui->device);
     s->owner_identity = ui->identity;
-    s->overlay_head = SIZE_MAX;
+    s->occluder_head = SIZE_MAX;
     /* Capture the phase this snapshot paints (ADR-0151). Taken here rather
      * than read back from the context at activation: the context may have
      * advanced its clock (and built a newer snapshot) by the time this one is
@@ -919,8 +922,9 @@ static optics_gfx_result capture_node(optics_ui *ui, optics_ui_scene_snapshot *s
         .semantic_parent = semantic_parent,
         .band = band,
         .band_order = order,
-        .overlay = n->place == OPTICS_UI_PLACE_ABS,
-        .hit_transparent = hit_transparent,
+        .split_handle = n->place == OPTICS_UI_PLACE_SPLIT,
+        .hit_transparent =
+            hit_transparent || (n->place == OPTICS_UI_PLACE_SPLIT && n->box_disabled),
         .semantics = {.role = n->semantics.role, .flags = n->semantics.flags},
     };
     if (n->is_scroll) {
@@ -939,9 +943,9 @@ static optics_gfx_result capture_node(optics_ui *ui, optics_ui_scene_snapshot *s
             };
         }
     }
-    if (entry->overlay) {
-        entry->next_overlay = s->overlay_head;
-        s->overlay_head = s->node_count - 1;
+    if (!entry->hit_transparent && (n->place == OPTICS_UI_PLACE_ABS || entry->split_handle)) {
+        entry->next_occluder = s->occluder_head;
+        s->occluder_head = s->node_count - 1;
     }
     if (n->semantics.name) {
         entry->semantics.name = strdup(n->semantics.name); // RAW_ALLOC_OK(paired-platform)
@@ -1093,21 +1097,28 @@ static unsigned band_rank(optics_ui_band band) {
     return band == OPTICS_UI_BAND_BACKDROP ? 0 : band == OPTICS_UI_BAND_BASE ? 1 : (unsigned)band;
 }
 
+/* Within one placement band/order, split handles take pointer priority over
+ * the two panes they overlap. Capture order breaks ties within the snapshot. */
+static bool hit_above(const snapshot_node *a, const snapshot_node *b) {
+    if (a->band != b->band)
+        return band_rank(a->band) > band_rank(b->band);
+    if (a->band_order != b->band_order)
+        return a->band_order > b->band_order;
+    if (a->split_handle != b->split_handle)
+        return a->split_handle;
+    return a > b;
+}
+
 bool optics_ui__widget_occluded(const optics_ui *ui, const optics_ui_node *n) {
     const snapshot_node *entry = presented_node(n);
     if (!entry || entry->hit_transparent)
         return true;
     const optics_ui_scene_snapshot *s = ui->presented_snapshot;
-    for (size_t i = s->overlay_head; i != SIZE_MAX; i = s->nodes[i].next_overlay) {
+    for (size_t i = s->occluder_head; i != SIZE_MAX; i = s->nodes[i].next_occluder) {
         const snapshot_node *above = &s->nodes[i];
-        if (!above->overlay || above->hit_transparent)
-            continue;
-        if (band_rank(above->band) > band_rank(entry->band) ||
-            (above->band == entry->band && above->band_order > entry->band_order)) {
-            if (optics_ui__point_in(ui->input.cursor, above->bounds) &&
-                optics_ui__point_in(ui->input.cursor, above->clip))
-                return true;
-        }
+        if (hit_above(above, entry) && optics_ui__point_in(ui->input.cursor, above->bounds) &&
+            optics_ui__point_in(ui->input.cursor, above->clip))
+            return true;
     }
     return false;
 }
@@ -1128,30 +1139,15 @@ optics_ui_node *optics_ui_node_at(optics_ui *ui, optics_gfx_point p) {
         return nullptr;
     const optics_ui_scene_snapshot *s = ui->presented_snapshot;
 
-    /* The snapshot is captured in tree pre-order, and an ABS node carries its
-     * own band and bucket order. Paint order is therefore (band rank, band
-     * order, capture index): within one bucket, a later capture is a child or
-     * a later sibling, i.e. painted after. */
-    size_t best = SIZE_MAX;
-    unsigned best_band = 0;
-    uint32_t best_order = 0;
+    const snapshot_node *best = nullptr;
     for (size_t i = 0; i < s->node_count; ++i) {
         const snapshot_node *e = &s->nodes[i];
         if (e->hit_transparent)
             continue;
         if (!optics_ui__point_in(p, e->bounds) || !optics_ui__point_in(p, e->clip))
             continue;
-        const unsigned rank = band_rank(e->band);
-        const bool better = best == SIZE_MAX || rank > best_band ||
-                            (rank == best_band && (e->band_order > best_order ||
-                                                   (e->band_order == best_order && i > best)));
-        if (better) {
-            best = i;
-            best_band = rank;
-            best_order = e->band_order;
-        }
+        if (!best || hit_above(e, best))
+            best = e;
     }
-    if (best == SIZE_MAX)
-        return nullptr;
-    return optics_ui__store_find(ui, s->nodes[best].id);
+    return best ? optics_ui__store_find(ui, best->id) : nullptr;
 }

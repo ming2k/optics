@@ -3,6 +3,7 @@
 #include "../internal.h"
 #include <optics/ui/patterns.h>
 
+#include <math.h>
 #include <stdio.h>
 
 bool optics_ui_segmented_control(optics_ui *ui, const optics_ui_segmented_opts *opts) {
@@ -22,15 +23,18 @@ bool optics_ui_segmented_control(optics_ui *ui, const optics_ui_segmented_opts *
     const float h = (opts && opts->height > 0.0f)
                         ? opts->height
                         : optics_ui__control_height(ui, compact ? 30.0f : 34.0f);
-    const float track_pad = 2.0f;
     const float radius = compact ? 6.0f : 8.0f;
-    const float inner_radius = radius > track_pad ? radius - track_pad : radius;
     const float seg_pad = compact ? 6.0f : 8.0f;
     const float border_w = ui->theme.border_width;
+    const optics_gfx_color border_color = ui->theme.color_border;
+    const bool outlined = isfinite(border_w) && border_w > 0.0f && (border_color >> 24) != 0;
+    const float well_spacing = 2.0f;
+    /* The frame stroke is centred on the grid bounds. Its inner half is
+     * the entire inset for joined segments. */
+    const float track_pad = outlined ? border_w * 0.5f : well_spacing;
+    const float inner_radius = fmaxf(0.0f, radius - track_pad);
 
-    /* Base theme colors */
-    optics_gfx_color bg = (border_w > 0.0f) ? ui->theme.color_bg : ui->theme.color_surface_sunken;
-    optics_gfx_color border_color = ui->theme.color_border;
+    optics_gfx_color bg = border_w > 0.0f ? ui->theme.color_bg : ui->theme.color_surface_sunken;
 
     /* Outer equal-track grid (ADR-0194): guarantees flush-fitted, equal-width
      * segments both when stretched by a parent column (sidebar) and when
@@ -44,14 +48,14 @@ bool optics_ui_segmented_control(optics_ui *ui, const optics_ui_segmented_opts *
                 .height = h,
             },
         .columns = (int)item_count,
-        .col_gap = track_pad,
+        .col_gap = outlined ? 0.0f : well_spacing,
         .padding = optics_ui_insets_all(track_pad),
         .align = OPTICS_UI_STRETCH,
         .cross = OPTICS_UI_STRETCH,
         .corner_radii = optics_gfx_corner_radii_uniform(radius),
-        .border_width = border_w,
+        .border_width = outlined ? border_w : 0.0f,
         .bg = bg,
-        .border = (border_w > 0.0f) ? border_color : 0,
+        .border = outlined ? border_color : 0,
     };
 
     optics_ui_grid_begin(ui, &grid_opts);
@@ -86,7 +90,15 @@ bool optics_ui_segmented_control(optics_ui *ui, const optics_ui_segmented_opts *
             btn.box.min_width = opts->min_item_width;
         }
 
-        optics_ui_response resp = optics_ui_button(ui, &btn);
+        optics_ui_button_join join = OPTICS_UI_BUTTON_JOIN_NONE;
+        if (outlined) {
+            btn.box.style.fields |= OPTICS_UI_STYLE_BORDER_WIDTH;
+            if (i > 0)
+                join |= OPTICS_UI_BUTTON_JOIN_LEFT;
+            if (i + 1 < item_count)
+                join |= OPTICS_UI_BUTTON_JOIN_RIGHT;
+        }
+        optics_ui_response resp = optics_ui__button(ui, &btn, join);
 
         if (!item->disabled && resp.clicked && !is_selected) {
             *selected_index = i;

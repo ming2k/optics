@@ -1,8 +1,8 @@
 /* seam.c — ui's thin seam over the shared glyph engine.
  *
- * These helpers take a ui (routing to ui->text), apply ui's label
- * conventions (the visible prefix before a "##" id suffix), and convert
- * between ui and glyph metric types. All shaping, layout, caret
+ * These helpers take a ui (routing to ui->text) and convert between ui and
+ * glyph metric types. Text is always literal: a keyed widget reduces its
+ * "##" label to the visible prefix before it reaches here (ADR-0203). All shaping, layout, caret
  * mapping, and the monospace fallback live in glyph; ui->text is always
  * usable (it degrades internally), so there is no backend branching here. */
 
@@ -28,19 +28,15 @@ optics_ui_text_metrics optics_ui_text_measure(optics_ui *ui,
         &(optics_text_measure_opts){.utf8 = opts->utf8, .len = strlen(opts->utf8), .style = &s}));
 }
 
-/* Measure the visible prefix of a label (everything before "##"). glyph
- * takes (ptr, len), so the prefix is passed directly without copying. */
-optics_ui_text_metrics optics_ui__text_measure_label(optics_ui *ui, const char *label,
-                                                     float size_px, float weight) {
-    if (!label)
-        return (optics_ui_text_metrics){};
-    size_t vlen = optics_ui__label_visible_len(label);
-    if (vlen == 0)
+/* Measure `text` literally with the frame's family. */
+optics_ui_text_metrics optics_ui__text_measure(optics_ui *ui, const char *text, float size_px,
+                                               float weight) {
+    if (!text || !text[0])
         return (optics_ui_text_metrics){};
     optics_text_style s = style_of(ui, size_px, weight);
-    return to_fx(
-        optics_text_measure(ui ? ui->text : nullptr,
-                            &(optics_text_measure_opts){.utf8 = label, .len = vlen, .style = &s}));
+    return to_fx(optics_text_measure(
+        ui ? ui->text : nullptr,
+        &(optics_text_measure_opts){.utf8 = text, .len = strlen(text), .style = &s}));
 }
 
 float optics_ui__text_caret_x(optics_ui *ui, const char *utf8, size_t byte, float size_px,
@@ -155,7 +151,7 @@ const char *optics_ui__ellipsize_to_arena(optics_ui *ui, const optics_text_style
 
     char *buf = optics_gfx_arena_alloc(&ui->arena, cut + ell_len + 1u);
     if (!buf) {
-        optics_ui__set_overflow(ui);
+        optics_ui__flag_overflow(ui, OPTICS_UI_OVERFLOW_ARENA);
         *out_advance = full.width;
         return utf8;
     }
@@ -187,7 +183,7 @@ void optics_ui__text_fit_resolve(optics_ui *ui) {
         if (c->kind != OPTICS_UI_DRAW_TEXT || !c->text || !c->text[0])
             continue;
         const float avail = n->final_rect.w - c->text_fit_inset;
-        const size_t vlen = optics_ui__label_visible_len(c->text);
+        const size_t vlen = strlen(c->text);
         if (vlen == 0)
             continue;
         const optics_text_style style = {

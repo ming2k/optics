@@ -1,12 +1,4 @@
-/* split_pane.c — interactive split divider pattern (ADR-0188).
- *
- * The handle is a pressable hit strip `handle_width + 2 * hit_expand` thick
- * with the visible hairline centred in it, so a 1px seam is still easy to
- * grab. Dragging is relative: the pane keeps the size it had at press plus the
- * cursor travel since, which holds wherever the panes sit in the window.
- * Focused, it follows the WAI-ARIA window-splitter pattern: the arrow keys
- * along its axis move it by OPTICS_UI_SPLIT_KEY_STEP, Home/End jump to the
- * limits. */
+/* split_pane.c — interactive pane boundary (ADR-0188). */
 
 #include "../internal.h"
 #include <optics/ui/patterns.h>
@@ -32,27 +24,47 @@ bool optics_ui_split_handle(optics_ui *ui, const char *id, float *size,
     const float strip = line + 2.0f * slop;
 
     optics_ui_push_id(ui, id ? id : "split");
-    const optics_ui_response r = optics_ui_pressable_begin(
-        ui, &(optics_ui_pressable_opts){
-                .box = side_by_side ? (optics_ui_box){.id = "split_hit", .width = strip}
-                                    : (optics_ui_box){.id = "split_hit", .height = strip},
-                .label = "Resize",
-                .layout =
-                    {
-                        .align = OPTICS_UI_CENTER,
-                        .cross = side_by_side ? OPTICS_UI_STRETCH : OPTICS_UI_CENTER,
-                    },
-            });
-    optics_ui_node *hit = optics_ui__open_container(ui);
-    split_drag *drag = hit ? optics_ui_node_state(hit, sizeof(split_drag), nullptr) : nullptr;
+    const optics_ui_id hit_id = optics_ui__gen_widget_id(ui, "split_hit");
+    optics_ui_pop_id(ui);
+    optics_ui_node *hit = optics_ui__store_touch(ui, hit_id);
+    if (!hit)
+        return false;
 
-    (void)optics_ui_separator(ui,
-                              &(optics_ui_separator_opts){
-                                  .box = {.id = "split_bar", .flex = side_by_side ? 0.0f : 1.0f},
-                                  .axis = side_by_side ? OPTICS_UI_COLUMN : OPTICS_UI_ROW,
-                                  .thickness = line,
-                              });
+    optics_ui__link_child(ui, hit);
+    hit->place = OPTICS_UI_PLACE_SPLIT;
+    hit->axis = side_by_side ? OPTICS_UI_ROW : OPTICS_UI_COLUMN;
+    hit->fixed_w = side_by_side ? strip : 0.0f;
+    hit->fixed_h = side_by_side ? 0.0f : strip;
+    bool disabled = false;
+    for (const optics_ui_node *parent = hit->parent; parent; parent = parent->parent)
+        disabled = disabled || parent->box_disabled;
+    hit->box_disabled = disabled;
+    const optics_ui_response r = optics_ui__interact(ui, hit, true, true, disabled);
+    ui->last_response = r;
+    optics_ui__node_semantics(ui, hit, OPTICS_UI_ROLE_BUTTON, "Resize", nullptr,
+                              (r.focused ? OPTICS_UI_A11Y_FOCUSED : 0) |
+                                  (disabled ? OPTICS_UI_A11Y_DISABLED : 0));
+    split_drag *drag = optics_ui_node_state(hit, sizeof(split_drag), nullptr);
 
+    const optics_ui_style scope = optics_ui__style_scope_merged(ui);
+    const bool focus_visible = (r.state & OPTICS_UI_STATE_FOCUS_VISIBLE) != 0;
+    optics_gfx_color color = (scope.fields & OPTICS_UI_STYLE_BORDER) ? scope.border : 0;
+    if (focus_visible)
+        color = (scope.fields & OPTICS_UI_STYLE_ACCENT) ? scope.accent : ui->theme.color_accent;
+    if ((color >> 24) != 0) {
+        /* Keep the optional stroke inside the preceding pane's edge. */
+        const float offset = -line * 0.5f;
+        const optics_gfx_rect rect = side_by_side ? (optics_gfx_rect){offset, 0, line, 0}
+                                                  : (optics_gfx_rect){0, offset, 0, line};
+        optics_ui__drawlist_push(ui, hit,
+                                 (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_RECT,
+                                                      .rel = rect,
+                                                      .color = color,
+                                                      .center_x = side_by_side,
+                                                      .center_y = !side_by_side});
+    }
+
+    const float previous_size = *size;
     const float cursor = side_by_side ? ui->input.cursor.x : ui->input.cursor.y;
     bool changed = false;
     if (drag && r.pressed) {
@@ -97,7 +109,20 @@ bool optics_ui_split_handle(optics_ui *ui, const char *id, float *size,
     if (r.hovered || r.pressed)
         ui->cursor_hint = side_by_side ? OPTICS_UI_CURSOR_RESIZE_EW : OPTICS_UI_CURSOR_RESIZE_NS;
 
-    optics_ui_pressable_end(ui);
-    optics_ui_pop_id(ui);
+    if (changed) {
+        /* The caller already built the leading pane. Update its authored
+         * extent for this solve when it was set directly from size. */
+        optics_ui_node *pane = nullptr;
+        for (optics_ui_node *child = hit->parent ? hit->parent->first_child : nullptr;
+             child && child != hit; child = child->next_sibling)
+            if (child->place == OPTICS_UI_PLACE_FLOW)
+                pane = child;
+        if (pane) {
+            float *extent = side_by_side ? &pane->fixed_w : &pane->fixed_h;
+            if (*extent == previous_size)
+                *extent = *size;
+        }
+        ui->anim_pending = true;
+    }
     return changed;
 }

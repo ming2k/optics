@@ -241,8 +241,16 @@ static void test_minimalist_theme_defaults_and_borders(void) {
 
     OT_EXPECT_NEAR(def.border_width, 0.0f, 0.0f);
     OT_EXPECT_NEAR(dark.border_width, 0.0f, 0.0f);
+    OT_EXPECT_NEAR(def.focus_ring_width, 0.0f, 0.0f);
+    OT_EXPECT_NEAR(dark.focus_ring_width, 0.0f, 0.0f);
+    OT_EXPECT(def.color_hover == 0);
+    OT_EXPECT(dark.color_hover == 0);
     OT_EXPECT_NEAR(classic_light.border_width, 1.0f, 0.0f);
     OT_EXPECT_NEAR(classic_dark.border_width, 1.0f, 0.0f);
+    OT_EXPECT(classic_light.focus_ring_width > 0.0f);
+    OT_EXPECT(classic_dark.focus_ring_width > 0.0f);
+    OT_EXPECT(classic_light.color_hover != 0);
+    OT_EXPECT(classic_dark.color_hover != 0);
 
     /* Semantic surface tokens (ADR-0105) */
     OT_EXPECT(def.color_surface != 0);
@@ -295,8 +303,10 @@ static void test_minimalist_theme_defaults_and_borders(void) {
 
     OT_EXPECT(n_btn != nullptr);
     OT_EXPECT(!has_border_cmd(n_btn));
+    /* Glyph-sized selection indicators (unchecked checkbox / radio) keep a
+     * legible control outline even when theme.border_width == 0 (WCAG 1.4.11). */
     OT_EXPECT(n_chk != nullptr);
-    OT_EXPECT(!has_border_cmd(n_chk));
+    OT_EXPECT(has_border_cmd(n_chk));
     OT_EXPECT(n_tf != nullptr);
     OT_EXPECT(!has_border_cmd(n_tf));
 
@@ -317,8 +327,21 @@ static void test_minimalist_theme_defaults_and_borders(void) {
     OT_EXPECT(n_chk != nullptr && has_border_cmd(n_chk));
     OT_EXPECT(n_tf != nullptr && has_border_cmd(n_tf));
 
-    /* Frame 3: default theme with focused textedit -> emits focus outline */
+    /* Frame 3: default minimalist theme with focused textedit -> no focus ring by default */
     optics_ui_set_theme(ui, dark);
+    optics_ui_set_focus(ui, optics_ui_current_id(ui, "tf1"));
+    optics_ui_begin(ui, &in);
+    optics_ui_textedit(ui, &(optics_ui_textedit_opts){
+                               .box = {.id = "tf1"}, .buf = text_buf, .cap = sizeof text_buf});
+    optics_ui_test_end(ui);
+
+    n_tf = optics_ui_find(ui, optics_ui_current_id(ui, "tf1"));
+    OT_EXPECT(n_tf != nullptr && !has_border_cmd(n_tf));
+
+    /* Frame 4: opt-in focus ring -> emits focus outline on focused textedit */
+    optics_ui_theme ringed = dark;
+    ringed.focus_ring_width = 1.5f;
+    optics_ui_set_theme(ui, ringed);
     optics_ui_set_focus(ui, optics_ui_current_id(ui, "tf1"));
     optics_ui_begin(ui, &in);
     optics_ui_textedit(ui, &(optics_ui_textedit_opts){

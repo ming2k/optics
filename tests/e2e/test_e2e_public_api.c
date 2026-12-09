@@ -48,7 +48,8 @@ int main(void) {
     optics_ui_label(ui, &(optics_ui_label_opts){.text = "optics"});
     optics_ui_button(ui, &(optics_ui_button_opts){.label = "OK"});
     optics_ui_end(ui);
-    OT_EXPECT(!optics_ui_overflowed(ui));
+    optics_ui_stats stats = {};
+    OT_EXPECT(optics_ui_get_stats(ui, &stats) && stats.overflow == 0);
 
     optics_ui_scene_snapshot *snapshot = nullptr;
     OT_REQUIRE(optics_ui_snapshot_create(ui, &snapshot) == OPTICS_GFX_OK);

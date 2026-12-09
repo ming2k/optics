@@ -39,3 +39,9 @@ test_text_paragraph = executable('test_text_paragraph',
   dependencies : [text_test_dep],
 )
 test('text_paragraph', test_text_paragraph, suite : 'unit')
+
+test_text_spans = executable('test_text_spans',
+  'test_text_spans.c',
+  dependencies : [text_test_dep],
+)
+test('text_spans', test_text_spans, suite : 'unit')

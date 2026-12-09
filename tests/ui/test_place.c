@@ -19,7 +19,7 @@ static const optics_ui_place_opts POPUP_AT_ZERO = {
 static optics_ui_place_opts anchored(const char *id, optics_gfx_rect anchor, float pad,
                                      float min_width) {
     optics_ui_place_opts o = POPUP_AT_ZERO;
-    o.box.id = id;
+    o.layout.box.id = id;
     o.rect = anchor;
     o.layout.padding = optics_ui_insets_all(pad);
     o.layout.box.min_width = min_width;
@@ -258,11 +258,11 @@ static void test_centered_on_display(void) {
 
     optics_ui_begin(ui, &ZERO_IN);
     optics_ui_place_open(ui, "m");
-    if (optics_ui_place_begin(ui, &(optics_ui_place_opts){.box = {.id = "m"},
-                                                          .band = OPTICS_UI_BAND_MODAL,
-                                                          .mode = OPTICS_UI_PLACE_CENTERED,
-                                                          .layout = {.box = {.min_width = 200}},
-                                                          .transient = true})) {
+    if (optics_ui_place_begin(
+            ui, &(optics_ui_place_opts){.band = OPTICS_UI_BAND_MODAL,
+                                        .mode = OPTICS_UI_PLACE_CENTERED,
+                                        .layout = {.box = {.id = "m", .min_width = 200}},
+                                        .transient = true})) {
         optics_ui_label(ui, &(optics_ui_label_opts){.text = "body"});
         optics_ui_place_end(ui);
     }
@@ -321,19 +321,16 @@ static void test_placed_per_corner_radii_renders_and_damages(void) {
                                  &canvas) == OPTICS_GFX_OK);
 
     optics_ui_input in = {.display_size = {64, 64}, .dt_seconds = 0.016f};
-    optics_ui_place_opts opts = {
-        .box = {.id = "corner"},
-        .band = OPTICS_UI_BAND_CHROME,
-        .mode = OPTICS_UI_PLACE_EXACT,
-        .rect = {0, 0, 22, 22},
-        .transient = false,
-        .layout =
-            {
-                .bg = optics_gfx_color_rgba_premul(255, 255, 255, 255),
-                .corner_radii = optics_gfx_corner_radii_all(0, 0, 22, 0),
-                .corner_curvature = 0.6f,
-            },
-    };
+    optics_ui_place_opts opts = {.band = OPTICS_UI_BAND_CHROME,
+                                 .mode = OPTICS_UI_PLACE_EXACT,
+                                 .rect = {0, 0, 22, 22},
+                                 .transient = false,
+                                 .layout = {
+                                     .box = {.id = "corner"},
+                                     .bg = optics_gfx_color_rgba_premul(255, 255, 255, 255),
+                                     .corner_radii = optics_gfx_corner_radii_all(0, 0, 22, 0),
+                                     .corner_curvature = 0.6f,
+                                 }};
 
     optics_ui_begin(ui, &in);
     if (optics_ui_place_begin(ui, &opts))

@@ -116,25 +116,35 @@ static optics_gfx_image *make_image(optics_gfx_device *d, optics_gfx_image_usage
     return img;
 }
 
-static int write_ppm(const char *path, const uint8_t *px, uint32_t w, uint32_t h) {
+static bool write_ppm(const char *path, const uint8_t *px, uint32_t w, uint32_t h) {
     FILE *f = fopen(path, "wb");
     if (!f)
-        return 0;
-    fprintf(f, "P6\n%u %u\n255\n", w, h);
-    for (uint32_t y = 0; y < h; ++y) {
+        return false;
+    bool written = fprintf(f, "P6\n%u %u\n255\n", w, h) >= 0;
+    for (uint32_t y = 0; written && y < h; ++y) {
         for (uint32_t x = 0; x < w; ++x) {
             const uint8_t *p = px + ((size_t)y * w + x) * 4u;
-            fputc(p[0], f); /* RGBA8_unorm is straight alpha on this path */
-            fputc(p[1], f);
-            fputc(p[2], f);
+            if (fwrite(p, 1, 3, f) != 3) {
+                written = false;
+                break;
+            }
         }
     }
-    fclose(f);
-    return 1;
+    return fclose(f) == 0 && written;
 }
 
 int main(int argc, char **argv) {
     const char *out_path = argc > 1 ? argv[1] : "custom_effect.ppm";
+    int status = EXIT_FAILURE;
+    optics_gfx_device *device = nullptr;
+    optics_gfx_surface *surface = nullptr;
+    optics_gfx_canvas *canvas = nullptr;
+    optics_gfx_image *capture = nullptr;
+    optics_gfx_image *effect_out = nullptr;
+    optics_gfx_blur_filter *blur = nullptr;
+    optics_gfx_shader_module *module = nullptr;
+    optics_gfx_compute_pipeline *pipeline = nullptr;
+    uint8_t *px = nullptr;
 
     optics_gfx_device_desc ddesc = {
         .type = OPTICS_GFX_TYPE_DEVICE_DESC,
@@ -143,56 +153,50 @@ int main(int argc, char **argv) {
         .headless = true,
         .frames_in_flight = 1,
     };
-    optics_gfx_device *device = nullptr;
     optics_gfx_result r = optics_gfx_device_create(&ddesc, &device);
     if (r != OPTICS_GFX_OK) {
-        optics_gfx_error_info ei;
-        optics_gfx_get_last_error(&ei);
-        fprintf(stderr, "device_create -> %s\n  %s\n", optics_gfx_result_string(r),
-                ei.message ? ei.message : "(no info)");
-        return 1;
+        report("device_create", r);
+        goto cleanup;
     }
 
     /* Readback needs a non-exportable offscreen surface, which is an
      * extension descriptor rather than a field (optics_gfx_surface_readback_desc). */
     optics_gfx_surface_readback_desc readback = OPTICS_GFX_SURFACE_READBACK_DESC_INIT;
     readback.require_readback = true;
-    optics_gfx_surface *surface = nullptr;
     r = optics_gfx_surface_create(
         device,
         &(optics_gfx_surface_desc){
             .type = OPTICS_GFX_TYPE_SURFACE_DESC, .next = &readback, .width = W, .height = H},
         &surface);
     if (r != OPTICS_GFX_OK) {
-        fprintf(stderr, "surface_create -> %s\n", optics_gfx_result_string(r));
-        optics_gfx_device_release(device);
-        return 1;
+        report("surface_create", r);
+        goto cleanup;
     }
 
-    optics_gfx_canvas *canvas = nullptr;
     r = optics_gfx_canvas_create(
         &(optics_gfx_canvas_desc){.type = OPTICS_GFX_TYPE_CANVAS_DESC, .surface = surface},
         &canvas);
     if (r != OPTICS_GFX_OK) {
-        fprintf(stderr, "canvas_create -> %s\n", optics_gfx_result_string(r));
-        optics_gfx_surface_release(surface);
-        optics_gfx_device_release(device);
-        return 1;
+        report("canvas_create", r);
+        goto cleanup;
     }
 
     /* 1. Backdrop capture target, and the blur that prepares it. */
-    optics_gfx_image *capture = make_image(device, OPTICS_GFX_IMAGE_USAGE_RENDER_TARGET);
-    optics_gfx_image *effect_out = make_image(device, OPTICS_GFX_IMAGE_USAGE_COMPUTE_WRITE);
-    optics_gfx_blur_filter *blur = nullptr;
-    if (!capture || !effect_out || optics_gfx_blur_filter_create(device, &blur) != OPTICS_GFX_OK) {
-        fprintf(stderr, "failed to allocate the effect chain\n");
+    capture = make_image(device, OPTICS_GFX_IMAGE_USAGE_RENDER_TARGET);
+    if (!capture)
+        goto cleanup;
+    effect_out = make_image(device, OPTICS_GFX_IMAGE_USAGE_COMPUTE_WRITE);
+    if (!effect_out)
+        goto cleanup;
+    r = optics_gfx_blur_filter_create(device, &blur);
+    if (r != OPTICS_GFX_OK) {
+        report("blur_filter_create", r);
         goto cleanup;
     }
 
     /* 2. Your shader module, then your pipeline. The module is the bytecode plus
      *    everything optics-sc reflected from it; CUSTOM_EFFECT_COMP_MODULE_DESC
      *    is that description as a constant, so nothing here is re-typed. */
-    optics_gfx_shader_module *module = nullptr;
     r = optics_gfx_shader_module_create(
         &(optics_gfx_shader_module_desc)CUSTOM_EFFECT_COMP_MODULE_DESC, &module);
     if (r != OPTICS_GFX_OK) {
@@ -200,7 +204,6 @@ int main(int argc, char **argv) {
         goto cleanup;
     }
 
-    optics_gfx_compute_pipeline *pipeline = nullptr;
     r = optics_gfx_compute_pipeline_create(device,
                                            &(optics_gfx_compute_pipeline_desc){
                                                .type = OPTICS_GFX_TYPE_COMPUTE_PIPELINE_DESC,
@@ -208,10 +211,7 @@ int main(int argc, char **argv) {
                                            },
                                            &pipeline);
     if (r != OPTICS_GFX_OK) {
-        optics_gfx_error_info ei;
-        optics_gfx_get_last_error(&ei);
-        fprintf(stderr, "compute_pipeline_create -> %s\n  %s\n", optics_gfx_result_string(r),
-                ei.message ? ei.message : "(no info)");
+        report("compute_pipeline_create", r);
         goto cleanup;
     }
 
@@ -222,8 +222,6 @@ int main(int argc, char **argv) {
     r = optics_gfx_surface_begin_frame(surface, nullptr, &frame);
     if (r != OPTICS_GFX_OK) {
         report("begin_frame", r);
-        optics_gfx_compute_pipeline_release(pipeline);
-        optics_gfx_shader_module_release(module);
         goto cleanup;
     }
 
@@ -240,18 +238,22 @@ int main(int argc, char **argv) {
                 .clear_color = &bg});
         if (r != OPTICS_GFX_OK) {
             report("canvas_begin(capture)", r);
-        } else {
-            for (int i = 0; i < 6; ++i) {
-                float x = 30.0f + (float)i * 74.0f;
-                optics_gfx_brush b = optics_gfx_brush_solid(optics_gfx_color_rgba_premul(
-                    (uint8_t)(40 + i * 30), (uint8_t)(200 - i * 20), (uint8_t)(120 + i * 18), 255));
-                optics_gfx_geometry g = optics_gfx_geom_rrect(
-                    (optics_gfx_rect){x, 60.0f + (float)(i % 3) * 70.0f, 60.0f, 60.0f},
-                    optics_gfx_corner_radii_uniform(14.0f), 0.0f);
-                optics_gfx_canvas_draw_geometry(
-                    canvas, &(optics_gfx_canvas_draw_geometry_opts){.geom = &g, .brush = &b});
-            }
-            (void)optics_gfx_canvas_end(canvas);
+            goto cleanup;
+        }
+        for (int i = 0; i < 6; ++i) {
+            float x = 30.0f + (float)i * 74.0f;
+            optics_gfx_brush b = optics_gfx_brush_solid(optics_gfx_color_rgba_premul(
+                (uint8_t)(40 + i * 30), (uint8_t)(200 - i * 20), (uint8_t)(120 + i * 18), 255));
+            optics_gfx_geometry g = optics_gfx_geom_rrect(
+                (optics_gfx_rect){x, 60.0f + (float)(i % 3) * 70.0f, 60.0f, 60.0f},
+                optics_gfx_corner_radii_uniform(14.0f), 0.0f);
+            optics_gfx_canvas_draw_geometry(
+                canvas, &(optics_gfx_canvas_draw_geometry_opts){.geom = &g, .brush = &b});
+        }
+        r = optics_gfx_canvas_end(canvas);
+        if (r != OPTICS_GFX_OK) {
+            report("canvas_end(capture)", r);
+            goto cleanup;
         }
     }
 
@@ -262,14 +264,16 @@ int main(int argc, char **argv) {
     bd.sigma = 8.0f;
     r = optics_gfx_blur_filter_apply(
         blur, &(optics_gfx_blur_filter_apply_opts){.frame = frame, .desc = &bd, .out = &blurred});
-    if (r != OPTICS_GFX_OK)
+    if (r != OPTICS_GFX_OK) {
         report("blur_filter_apply", r);
+        goto cleanup;
+    }
 
     /* 3c. Register your own pass. Naming the blur's output as an input is what
      *     orders the two passes; naming the token is what lets pruning treat
      *     this pass as required by whatever consumes it. */
     optics_gfx_deferred_token *tint_token = nullptr;
-    if (blurred) {
+    {
         custom_push push = {
             .input_handle = (uint32_t)optics_gfx_image_bindless_handle(blurred),
             .sampler_handle = (uint32_t)optics_gfx_device_default_sampler_handle(device),
@@ -298,16 +302,18 @@ int main(int argc, char **argv) {
         pass.outputs[0] = effect_out;
         pass.output_count = 1u;
         r = optics_gfx_frame_register_pass(frame, &pass, &tint_token);
-        if (r != OPTICS_GFX_OK)
+        if (r != OPTICS_GFX_OK) {
             report("frame_register_pass", r);
+            goto cleanup;
+        }
     }
 
     /* 3d. Require it: without this, nothing samples `effect_out` before submit
      *     and the whole chain — blur included — is pruned as dead work. */
-    if (tint_token) {
-        r = optics_gfx_frame_require_pass(frame, tint_token);
-        if (r != OPTICS_GFX_OK)
-            report("frame_require_pass", r);
+    r = optics_gfx_frame_require_pass(frame, tint_token);
+    if (r != OPTICS_GFX_OK) {
+        report("frame_require_pass", r);
+        goto cleanup;
     }
 
     /* 4. Composite to the surface and present. */
@@ -319,45 +325,56 @@ int main(int argc, char **argv) {
                                                    .clear_color = &black});
         if (r != OPTICS_GFX_OK) {
             report("canvas_begin(composite)", r);
-        } else {
-            optics_gfx_canvas_draw_image(canvas, effect_out,
-                                         (optics_gfx_rect){0, 0, (float)W, (float)H}, nullptr);
-            (void)optics_gfx_canvas_end(canvas);
+            goto cleanup;
+        }
+        optics_gfx_canvas_draw_image(canvas, effect_out,
+                                     (optics_gfx_rect){0, 0, (float)W, (float)H}, nullptr);
+        r = optics_gfx_canvas_end(canvas);
+        if (r != OPTICS_GFX_OK) {
+            report("canvas_end(composite)", r);
+            goto cleanup;
         }
     }
 
     r = optics_gfx_frame_submit(frame);
-    if (r != OPTICS_GFX_OK)
+    if (r != OPTICS_GFX_OK) {
         report("frame_submit", r);
-    else {
-        r = optics_gfx_frame_present(frame);
-        if (r != OPTICS_GFX_OK)
-            report("frame_present", r);
+        goto cleanup;
+    }
+    r = optics_gfx_frame_present(frame);
+    if (r != OPTICS_GFX_OK) {
+        report("frame_present", r);
+        goto cleanup;
     }
 
-    uint8_t *px = malloc(BYTES);
-    if (px && optics_gfx_surface_read_pixels(surface, px, BYTES) == OPTICS_GFX_OK) {
-        if (write_ppm(out_path, px, W, H))
-            printf("wrote %s (%ux%u) — capture -> blur -> custom tint pass -> composite\n",
-                   out_path, W, H);
-        else
-            fprintf(stderr, "could not write %s\n", out_path);
-    } else {
-        fprintf(stderr, "surface_read_pixels failed\n");
+    px = malloc(BYTES);
+    if (!px) {
+        fprintf(stderr, "could not allocate readback buffer\n");
+        goto cleanup;
     }
-    free(px);
-
-    optics_gfx_compute_pipeline_release(pipeline);
+    r = optics_gfx_surface_read_pixels(surface, px, BYTES);
+    if (r != OPTICS_GFX_OK) {
+        report("surface_read_pixels", r);
+        goto cleanup;
+    }
+    if (!write_ppm(out_path, px, W, H)) {
+        fprintf(stderr, "could not write %s\n", out_path);
+        goto cleanup;
+    }
+    printf("wrote %s (%ux%u) — capture -> blur -> custom tint pass -> composite\n", out_path, W, H);
+    status = EXIT_SUCCESS;
 
 cleanup:
-    optics_gfx_shader_module_release(module);
-    optics_gfx_blur_filter_release(blur);
-    if (effect_out)
-        optics_gfx_image_release(effect_out);
-    if (capture)
-        optics_gfx_image_release(capture);
+    free(px);
+    /* Releasing the surface ends an unfinished recording or drains a
+     * submitted frame before its borrowed resources are released. */
     optics_gfx_canvas_release(canvas);
     optics_gfx_surface_release(surface);
+    optics_gfx_compute_pipeline_release(pipeline);
+    optics_gfx_shader_module_release(module);
+    optics_gfx_blur_filter_release(blur);
+    optics_gfx_image_release(effect_out);
+    optics_gfx_image_release(capture);
     optics_gfx_device_release(device);
-    return 0;
+    return status;
 }

@@ -53,6 +53,9 @@ events = ["down", "up", "motion", "frame", "cancel", "shape", "orientation"]
 [interface.wp_fractional_scale_v1]
 events = ["preferred_scale"]
 
+[interface.wp_presentation]
+events = ["clock_id"]
+
 [interface.wp_presentation_feedback]
 events = ["sync_output", "presented", "discarded"]
 

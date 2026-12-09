@@ -633,6 +633,11 @@ impl Theme {
         self
     }
 
+    pub fn with_focus_ring_width(mut self, width: f32) -> Theme {
+        self.0.focus_ring_width = width;
+        self
+    }
+
     pub fn bg(&self) -> Color {
         Color::from_raw(self.0.color_bg)
     }
@@ -695,6 +700,10 @@ impl Theme {
 
     pub fn border_width(&self) -> f32 {
         self.0.border_width
+    }
+
+    pub fn focus_ring_width(&self) -> f32 {
+        self.0.focus_ring_width
     }
 
     pub fn padding(&self) -> f32 {
@@ -1084,14 +1093,43 @@ impl TextOverflow {
     }
 }
 
-/// General layout configuration for flex containers.
-#[derive(Debug, Clone, Copy, Default)]
+/// General layout configuration for containers: the Rust mirror of
+/// `optics_ui_layout_opts` together with its `optics_ui_box`, flattened.
+///
+/// Every C field is mirrored except the two borrowed strings (`box.id`,
+/// `box.tooltip`), which builders pass alongside. The conversion to C is an
+/// exhaustive struct literal, so a field added to either C struct fails the
+/// Rust build instead of being dropped silently (ADR-0203).
+#[derive(Debug, Clone, Copy)]
 pub struct LayoutOpts {
+    // ---- optics_ui_box: geometry, constraints, item overrides, style ----
     pub flex: f32,
     pub width: f32,
     pub height: f32,
+    pub min_width: f32,
+    pub max_width: f32,
+    pub min_height: f32,
+    pub max_height: f32,
+    pub col_span: i32,
+    pub row_span: i32,
+    pub grid_col: i32,
+    pub grid_row: i32,
+    /// This container's own main-axis placement inside its parent
+    /// (`None` = the parent's `align`).
+    pub self_align: Option<Align>,
+    /// This container's own cross-axis placement inside its parent
+    /// (`None` = the parent's `cross`).
+    pub self_cross: Option<Align>,
+    pub disabled: bool,
+    pub error: bool,
+    /// Per-call style atoms (hover / pressed backgrounds, outline, …).
+    pub style: Style,
+    // ---- optics_ui_layout_opts: the container itself ----
     pub gap: f32,
     pub padding: Insets,
+    /// Main-axis distribution of the children (`Start` packs them first).
+    pub align: Align,
+    /// Cross-axis alignment of the children (`Stretch` fills).
     pub cross: Align,
     pub bg: Color,
     /// Per-corner radii in clockwise order (`tl, tr, br, bl`). Zero means sharp corners.
@@ -1102,16 +1140,55 @@ pub struct LayoutOpts {
     pub border_width: f32,
     pub border_edges: BorderEdges,
     pub shadow: Shadow,
-    pub min_width: f32,
-    pub max_width: f32,
-    pub min_height: f32,
-    pub max_height: f32,
-    pub col_span: i32,
-    pub row_span: i32,
-    pub grid_col: i32,
-    pub grid_row: i32,
     pub wrap: bool,
     pub row_gap: f32,
+}
+
+impl Default for LayoutOpts {
+    /// Children pack from the start and stretch across the cross axis.
+    fn default() -> Self {
+        Self {
+            flex: 0.0,
+            width: 0.0,
+            height: 0.0,
+            min_width: 0.0,
+            max_width: 0.0,
+            min_height: 0.0,
+            max_height: 0.0,
+            col_span: 0,
+            row_span: 0,
+            grid_col: 0,
+            grid_row: 0,
+            self_align: None,
+            self_cross: None,
+            disabled: false,
+            error: false,
+            style: Style::default(),
+            gap: 0.0,
+            padding: Insets::ZERO,
+            align: Align::Start,
+            cross: Align::Stretch,
+            bg: Color::TRANSPARENT,
+            corner_radii: optics_gfx::CornerRadii::default(),
+            corner_curvature: 0.0,
+            border: Color::TRANSPARENT,
+            border_width: 0.0,
+            border_edges: BorderEdges::NONE,
+            shadow: Shadow::NONE,
+            wrap: false,
+            row_gap: 0.0,
+        }
+    }
+}
+
+fn finite_pos(v: f32) -> f32 {
+    if v.is_finite() && v > 0.0 { v } else { 0.0 }
+}
+
+/// An item override: `START` is the C "inherit" sentinel, so `Start` cannot
+/// be requested explicitly as an override and maps to inherit as well.
+fn align_override(a: Option<Align>) -> sys::optics_ui_align {
+    a.map_or(sys::optics_ui_align::OPTICS_UI_START, Align::raw)
 }
 
 impl LayoutOpts {
@@ -1119,25 +1196,37 @@ impl LayoutOpts {
         Self::default()
     }
 
+    /// The `optics_ui_box` part; `id` and `tooltip` are left null for the
+    /// builder to fill.
+    pub(crate) fn box_raw(&self) -> sys::optics_ui_box {
+        sys::optics_ui_box {
+            id: std::ptr::null(),
+            flex: finite_pos(self.flex),
+            width: finite_pos(self.width),
+            height: finite_pos(self.height),
+            min_width: finite_pos(self.min_width),
+            min_height: finite_pos(self.min_height),
+            max_width: finite_pos(self.max_width),
+            max_height: finite_pos(self.max_height),
+            col_span: self.col_span.max(0),
+            row_span: self.row_span.max(0),
+            grid_col: self.grid_col.max(0),
+            grid_row: self.grid_row.max(0),
+            align: align_override(self.self_align),
+            cross: align_override(self.self_cross),
+            disabled: self.disabled,
+            error: self.error,
+            tooltip: std::ptr::null(),
+            style: self.style.raw(),
+        }
+    }
+
     pub(crate) fn to_raw(self) -> sys::optics_ui_layout_opts {
-        let mut b: sys::optics_ui_box = unsafe { std::mem::zeroed() };
-        let finite_pos = |v: f32| if v.is_finite() && v > 0.0 { v } else { 0.0 };
-        b.flex = finite_pos(self.flex);
-        b.width = finite_pos(self.width);
-        b.height = finite_pos(self.height);
-        b.min_width = finite_pos(self.min_width);
-        b.max_width = finite_pos(self.max_width);
-        b.min_height = finite_pos(self.min_height);
-        b.max_height = finite_pos(self.max_height);
-        b.col_span = self.col_span.max(0);
-        b.row_span = self.row_span.max(0);
-        b.grid_col = self.grid_col.max(0);
-        b.grid_row = self.grid_row.max(0);
         sys::optics_ui_layout_opts {
-            box_: b,
+            box_: self.box_raw(),
             gap: finite_pos(self.gap),
             padding: self.padding.to_raw(),
-            align: sys::optics_ui_align::OPTICS_UI_START,
+            align: self.align.raw(),
             cross: self.cross.raw(),
             bg: self.bg.raw(),
             corner_radii: raw_corner_radii(self.corner_radii),
@@ -1152,29 +1241,30 @@ impl LayoutOpts {
     }
 }
 
-/// Placement options for absolute overlays.
+/// Placement options for absolute overlays: the Rust mirror of
+/// `optics_ui_place_opts`. The placed container's geometry and style live in
+/// `layout` like any container's; its id is passed to [`crate::Frame::place`].
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PlaceOpts {
+    pub layout: LayoutOpts,
     pub band: Band,
     pub mode: PlaceMode,
     pub rect: Rect,
     pub bounds: Rect,
     pub transient: bool,
     pub interactive: bool,
-    pub layout: LayoutOpts,
 }
 
 impl PlaceOpts {
     pub(crate) fn to_raw(self) -> sys::optics_ui_place_opts {
         sys::optics_ui_place_opts {
+            layout: self.layout.to_raw(),
             band: self.band.raw(),
             mode: self.mode.raw(),
             rect: self.rect.to_raw(),
             bounds: self.bounds.to_raw(),
             transient: self.transient,
             interactive: self.interactive,
-            layout: self.layout.to_raw(),
-            box_: unsafe { std::mem::zeroed() },
         }
     }
 }
@@ -1270,4 +1360,118 @@ pub struct TextEditOpts<'a> {
     pub leading_icon: Option<sys::optics_ui_icon_id>,
     /// Adornment box size; `<= 0.0` uses the resolved icon-size token.
     pub leading_icon_size: f32,
+}
+
+/// Fixed-capacity resources a frame can exhaust (`optics_ui_overflow`). When
+/// one runs out, the work that did not fit is dropped and its bit is raised.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct Overflow(pub u32);
+
+impl Overflow {
+    pub const NONE: Self = Self(0);
+    /// Per-frame arena: draw commands, strings or text lines were dropped.
+    pub const ARENA: Self = Self(sys::optics_ui_overflow::OPTICS_UI_OVERFLOW_ARENA as u32);
+    /// The persistent allocator failed: a node or exit snapshot was not retained.
+    pub const MEMORY: Self = Self(sys::optics_ui_overflow::OPTICS_UI_OVERFLOW_MEMORY as u32);
+    /// Id scopes nested deeper than the id stack.
+    pub const ID_STACK: Self = Self(sys::optics_ui_overflow::OPTICS_UI_OVERFLOW_ID_STACK as u32);
+    /// Containers nested deeper than the container stack.
+    pub const CONTAINER_STACK: Self =
+        Self(sys::optics_ui_overflow::OPTICS_UI_OVERFLOW_CONTAINER_STACK as u32);
+    /// Style scopes nested deeper than the style stack.
+    pub const STYLE_STACK: Self =
+        Self(sys::optics_ui_overflow::OPTICS_UI_OVERFLOW_STYLE_STACK as u32);
+    /// Clip scopes nested deeper than the clip stack.
+    pub const CLIP_STACK: Self =
+        Self(sys::optics_ui_overflow::OPTICS_UI_OVERFLOW_CLIP_STACK as u32);
+
+    #[inline]
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    #[inline]
+    pub const fn contains(self, other: Self) -> bool {
+        self.0 & other.0 == other.0
+    }
+}
+
+/// Diagnostics and counters for the frame just built (`optics_ui_stats`).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Stats {
+    pub live_nodes: u32,
+    pub node_capacity: u32,
+    pub damage_rects: u32,
+    pub arena_used: usize,
+    pub arena_capacity: usize,
+    pub style_depth: u32,
+    pub open_overlays: u32,
+    /// Resources the frame exhausted.
+    pub overflow: Overflow,
+    /// Sibling id collisions; each dropped the later widget. Two siblings
+    /// collide only when they share an explicit id or an interactive
+    /// widget's label (ADR-0203).
+    pub duplicate_count: u32,
+    /// The first collision's id (`Ui::find`-able: the surviving node) and
+    /// its parent's id; 0 when there was none.
+    pub duplicate_id: u64,
+    pub duplicate_parent_id: u64,
+    pub generation: u64,
+    pub presented_generation: u64,
+    pub pending_announcements: u32,
+    pub focused_id: u64,
+    pub active_id: u64,
+    pub text_glyphs: u32,
+    pub text_atlas_pages: u32,
+    pub text_atlas_uploads: u64,
+}
+
+impl Stats {
+    /// Exhaustive destructuring: a field added to `optics_ui_stats` fails
+    /// the build here until it is mirrored.
+    pub(crate) fn from_raw(raw: sys::optics_ui_stats) -> Self {
+        let sys::optics_ui_stats {
+            struct_size: _,
+            live_nodes,
+            node_capacity,
+            damage_rects,
+            arena_used,
+            arena_capacity,
+            style_depth,
+            open_overlays,
+            overflow,
+            duplicate_count,
+            duplicate_id,
+            duplicate_parent_id,
+            generation,
+            presented_generation,
+            pending_announcements,
+            focused_id,
+            active_id,
+            text_glyphs,
+            text_atlas_pages,
+            text_atlas_uploads,
+        } = raw;
+        Self {
+            live_nodes,
+            node_capacity,
+            damage_rects,
+            arena_used,
+            arena_capacity,
+            style_depth,
+            open_overlays,
+            overflow: Overflow(overflow),
+            duplicate_count,
+            duplicate_id,
+            duplicate_parent_id,
+            generation,
+            presented_generation,
+            pending_announcements,
+            focused_id,
+            active_id,
+            text_glyphs,
+            text_atlas_pages,
+            text_atlas_uploads,
+        }
+    }
 }

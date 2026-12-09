@@ -386,6 +386,53 @@ static void test_present_continuity_guards_supersede_and_clear_flip(void) {
     OT_EXPECT(!optics_window_present_needs_full(&st, &p6));
 }
 
+/* ADR-0205: the presenter's damage is what the surface's ledger records. The
+ * descriptor carries the set, never a box and never "nothing"; a superseded
+ * baseline records the full extent. */
+static void test_present_damage_reaches_the_ledger_descriptor(void) {
+    optics_window_frame_packet pkt = {
+        .sequence = 2,
+        .scale = 2.0f,
+        .width = 500,
+        .height = 500,
+        .damage = {{10, 20, 100, 200}, {300, 400, 50, 60}},
+        .damage_count = 2,
+    };
+    optics_window_present_state state = {.last_sequence = 1, .has_presented = true};
+
+    optics_window_frame_damage dmg = optics_window_present_damage(&state, &pkt);
+    OT_EXPECT(!dmg.full);
+    OT_EXPECT(dmg.count == 2);
+    optics_gfx_frame_begin_desc desc = optics_window_frame_begin_desc(&dmg);
+    OT_EXPECT(desc.type == OPTICS_GFX_TYPE_FRAME_BEGIN_DESC);
+    OT_EXPECT(!desc.damage_full);
+    OT_EXPECT(desc.damage.count == 2);
+    OT_EXPECT(desc.damage.rects == dmg.rects);
+    OT_EXPECT(desc.damage.rects[0].x == 20.0f && desc.damage.rects[0].w == 200.0f);
+    OT_EXPECT(desc.damage.rects[1].x == 600.0f && desc.damage.rects[1].h == 120.0f);
+
+    /* A skipped packet breaks the baseline: the whole extent is recorded. */
+    pkt.sequence = 3;
+    dmg = optics_window_present_damage(&state, &pkt);
+    OT_EXPECT(dmg.full);
+    desc = optics_window_frame_begin_desc(&dmg);
+    OT_EXPECT(desc.damage_full);
+    OT_EXPECT(desc.damage.count == 0);
+
+    /* Never-presented surface: full. */
+    pkt.sequence = 2;
+    state = (optics_window_present_state){};
+    OT_EXPECT(optics_window_present_damage(&state, &pkt).full);
+
+    /* A set naming no rectangle is recorded as full, never as "no change". */
+    const optics_window_frame_damage empty = {};
+    desc = optics_window_frame_begin_desc(&empty);
+    OT_EXPECT(desc.damage_full);
+    OT_EXPECT(desc.damage.count == 0);
+    desc = optics_window_frame_begin_desc(nullptr);
+    OT_EXPECT(desc.damage_full);
+}
+
 int main(void) {
     test_pulse_abort_targets_only_the_stranded_grant();
     test_present_continuity_guards_supersede_and_clear_flip();
@@ -394,6 +441,7 @@ int main(void) {
     test_fast_producer_supersede();
     test_snapshot_handoff_lifecycle();
     test_host_list_forces_full_damage();
+    test_present_damage_reaches_the_ledger_descriptor();
     test_no_packet_is_ever_lost();
     test_multithreaded_stress();
     return OT_REPORT();

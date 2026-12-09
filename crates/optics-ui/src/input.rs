@@ -297,9 +297,20 @@ pub mod mods {
     pub const SUPER: u32 = super::sys::OPTICS_UI_MOD_SUPER;
 }
 
-/// Portable key sentinels for [`Input::push_key`], mirroring `OPTICS_UI_KEY_*`.
-/// Platform codes outside this range pass through untouched.
+/// Key codes carried by [`KeyEvent::key`] and [`Input::push_key`].
+///
+/// Non-printing keys use the portable sentinels below (`OPTICS_UI_KEY_*`).
+/// Printable ASCII arrives as its own *unshifted* codepoint on every
+/// platform — `'a'` (not `'A'`) for the A key, `','` for comma — so
+/// shortcuts match with [`key::char`]: `ev.key == key::char('k')`.
+/// Non-ASCII text never arrives as a key event, only through text input.
 pub mod key {
+    /// The key code of a printable ASCII key, as the window backends deliver
+    /// it: the unshifted codepoint, so letters are lowercase.
+    pub const fn char(c: char) -> i32 {
+        c.to_ascii_lowercase() as i32
+    }
+
     pub const ESCAPE: i32 = super::sys::OPTICS_UI_KEY_ESCAPE as i32;
     pub const TAB: i32 = super::sys::OPTICS_UI_KEY_TAB as i32;
     pub const RETURN: i32 = super::sys::OPTICS_UI_KEY_RETURN as i32;

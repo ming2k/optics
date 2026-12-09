@@ -41,6 +41,8 @@ impl DeviceFeatures {
     pub const NONE: Self = Self(0);
     pub const DMABUF: Self = Self(sys::OPTICS_GFX_DEVICE_FEATURE_DMABUF as u64);
     pub const DMABUF_SYNC_FILE: Self = Self(sys::OPTICS_GFX_DEVICE_FEATURE_DMABUF_SYNC_FILE as u64);
+    pub const HIGH_PRIORITY_QUEUE: Self =
+        Self(sys::OPTICS_GFX_DEVICE_FEATURE_HIGH_PRIORITY_QUEUE as u64);
 
     pub const fn bits(self) -> u64 {
         self.0
@@ -66,6 +68,24 @@ impl std::ops::BitOr for DeviceFeatures {
 impl std::ops::BitOrAssign for DeviceFeatures {
     fn bitor_assign(&mut self, rhs: Self) {
         self.0 |= rhs.0;
+    }
+}
+
+/// Effective global priority granted to the logical device's graphics queue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum QueueGlobalPriority {
+    Medium,
+    High,
+    Realtime,
+}
+
+impl std::fmt::Display for QueueGlobalPriority {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Medium => f.write_str("medium"),
+            Self::High => f.write_str("high"),
+            Self::Realtime => f.write_str("realtime"),
+        }
     }
 }
 
@@ -252,6 +272,21 @@ impl Device {
     /// Semantic capabilities enabled on this logical device.
     pub fn enabled_features(&self) -> DeviceFeatures {
         DeviceFeatures(unsafe { sys::optics_gfx_device_enabled_features(self.raw) })
+    }
+
+    /// Effective global priority granted to the graphics queue by the Vulkan
+    /// driver. Reflects what `vkCreateDevice` actually granted, never merely
+    /// what was requested.
+    pub fn queue_global_priority(&self) -> QueueGlobalPriority {
+        match unsafe { sys::optics_gfx_device_queue_global_priority(self.raw) } {
+            sys::optics_gfx_queue_global_priority::OPTICS_GFX_QUEUE_GLOBAL_PRIORITY_REALTIME => {
+                QueueGlobalPriority::Realtime
+            }
+            sys::optics_gfx_queue_global_priority::OPTICS_GFX_QUEUE_GLOBAL_PRIORITY_HIGH => {
+                QueueGlobalPriority::High
+            }
+            _ => QueueGlobalPriority::Medium,
+        }
     }
 
     /// DRM primary/render identities reported by the selected Vulkan physical

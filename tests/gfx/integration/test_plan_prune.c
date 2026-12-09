@@ -41,6 +41,11 @@ static void dummy_pass_record(void *params, VkCommandBuffer cmd) {
     (void)cmd;
 }
 
+static void remember_segment(void *params, VkCommandBuffer cmd) {
+    VkCommandBuffer *destination = *(VkCommandBuffer **)params;
+    *destination = cmd;
+}
+
 int main(void) {
     /* Request the pass-label capability: without it the label path is
      * legitimately suppressed and the final assertion cannot observe
@@ -52,6 +57,7 @@ int main(void) {
     };
     optics_gfx_device_desc dd = OPTICS_GFX_DEVICE_DESC_INIT;
     dd.headless = true;
+    dd.frames_in_flight = 2;
     dd.next = &observe;
     optics_gfx_device *d = nullptr;
     if (optics_gfx_device_create(&dd, &d) != OPTICS_GFX_OK) {
@@ -600,25 +606,49 @@ int main(void) {
 
     /* ---- 13. High-Frequency 1000-Frame Stress & Zero-Leak Endurance ---- */
     {
+        VkCommandBuffer first[2][2] = {};
         for (uint32_t rep = 0; rep < 1000u; ++rep) {
             optics_gfx_frame *frame = nullptr;
             OT_EXPECT(optics_gfx_surface_begin_frame(s, nullptr, &frame) == OPTICS_GFX_OK);
-
-            optics_gfx_deferred_token *tok = nullptr;
-            optics_gfx_deferred_pass_desc desc = OPTICS_GFX_DEFERRED_PASS_DESC_INIT;
-            desc.record = dummy_pass_record;
-            desc.output_count = 1u;
-            desc.outputs[0] = target;
-            OT_EXPECT(optics_gfx_frame_register_pass(frame, &desc, &tok) == OPTICS_GFX_OK);
-
-            if (rep % 2 == 0) {
-                OT_EXPECT(optics_gfx_frame_require_pass(frame, tok) == OPTICS_GFX_OK);
+            const uint32_t slot = optics_gfx_frame_index(frame);
+            OT_EXPECT(slot < 2u);
+            const uint32_t required = rep % 3u;
+            VkCommandBuffer recorded[2] = {};
+            for (uint32_t i = 0; i < 2u; ++i) {
+                VkCommandBuffer *destination = &recorded[i];
+                optics_gfx_deferred_token *tok = nullptr;
+                optics_gfx_deferred_pass_desc desc = OPTICS_GFX_DEFERRED_PASS_DESC_INIT;
+                desc.record = remember_segment;
+                desc.params = &destination;
+                desc.params_size = sizeof(destination);
+                desc.output_count = 1u;
+                desc.outputs[0] = target;
+                OT_EXPECT(optics_gfx_frame_register_pass(frame, &desc, &tok) == OPTICS_GFX_OK);
+                if (i < required)
+                    OT_EXPECT(optics_gfx_frame_require_pass(frame, tok) == OPTICS_GFX_OK);
             }
-            /* Otherwise left unrequired to be pruned */
-
             OT_EXPECT(optics_gfx_frame_submit(frame) == OPTICS_GFX_OK);
+            for (uint32_t i = 0; i < 2u; ++i) {
+                if (i < required) {
+                    OT_EXPECT(recorded[i] != VK_NULL_HANDLE);
+                    if (slot < 2u) {
+                        if (first[slot][i] == VK_NULL_HANDLE)
+                            first[slot][i] = recorded[i];
+                        OT_EXPECT(recorded[i] == first[slot][i]);
+                    }
+                } else {
+                    OT_EXPECT(recorded[i] == VK_NULL_HANDLE);
+                }
+            }
             OT_EXPECT(optics_gfx_frame_present(frame) == OPTICS_GFX_OK);
         }
+        for (uint32_t slot = 0; slot < 2u; ++slot) {
+            OT_EXPECT(first[slot][0] && first[slot][1]);
+            OT_EXPECT(first[slot][0] != first[slot][1]);
+        }
+        for (uint32_t i = 0; i < 2u; ++i)
+            for (uint32_t j = 0; j < 2u; ++j)
+                OT_EXPECT(first[0][i] != first[1][j]);
     }
 
     free(px);

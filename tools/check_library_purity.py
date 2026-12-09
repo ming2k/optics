@@ -17,6 +17,15 @@
    embeds the `.spv` next to it (ADR-0197). A source file that embeds a `.spv`
    itself has re-created the boilerplate the tool exists to delete.
 
+6. Window presenters describe their damage to gfx (ADR-0205). Under
+   `libs/window`, a frame begins only through `optics_window_frame_begin`
+   (`frame_mailbox.c`), which records the presenter's damage in the surface's
+   ledger; a direct `optics_gfx_surface_begin_frame` records every frame as
+   full and the compositor receives whole-surface damage. And no window
+   source damages a `wl_surface` itself: the Vulkan WSI owns the swapchain
+   surface's commits and damages it from `VkPresentRegionsKHR`, so a second
+   channel can only widen what the compositor repaints.
+
 Comments and string/character literals are stripped before matching so a
 comment that *describes* the rule cannot fail the rule.
 
@@ -80,6 +89,14 @@ RETIRED_MOTION_RE = re.compile(
 # text, where the operand is already blanked: what remains is a real `#embed`
 # directive, while prose that merely names one is a comment and cannot match.
 HAND_EMBED_RE = re.compile(r'^\s*#\s*embed\b', re.MULTILINE)
+
+# Rule 6 (ADR-0205). The begin-frame call is matched as a call, so the
+# descriptor type `optics_gfx_frame_begin_desc` and prose naming the function
+# (stripped anyway) cannot fail the rule.
+WINDOW_BEGIN_FRAME_RE = re.compile(r"(?<![A-Za-z0-9_])optics_gfx_surface_begin_frame\s*\(")
+WINDOW_BEGIN_FRAME_OWNER = Path("libs/window/src/frame_mailbox.c")
+WSI_SURFACE_DAMAGE_RE = re.compile(r"(?<![A-Za-z0-9_])wl_surface_damage(?:_buffer)?\s*\(")
+WINDOW_SUFFIXES = {".c", ".h", ".m"}
 
 PUBLIC_SYMBOL_DECL_RE = re.compile(
     r"\bOPTICS_[A-Z]+_(?:API|INLINE)\b[^;{]*?\boptics_[a-z]+_[a-z0-9_]+\s*\("
@@ -256,6 +273,25 @@ def check_tree() -> list[str]:
             "references retired top-level motion library (use <optics/ui/motion.h>)",
         )
 
+    window_sources = sorted(
+        p for p in (ROOT / "libs" / "window").rglob("*")
+        if p.is_file() and p.suffix in WINDOW_SUFFIXES
+    )
+    for path in window_sources:
+        if path.relative_to(ROOT) != WINDOW_BEGIN_FRAME_OWNER:
+            errors += check_file(
+                path,
+                WINDOW_BEGIN_FRAME_RE,
+                "window presenter begins a frame without recording its damage: "
+                "use optics_window_frame_begin (ADR-0205)",
+            )
+        errors += check_file(
+            path,
+            WSI_SURFACE_DAMAGE_RE,
+            "window source damages a wl_surface: the Vulkan WSI owns swapchain-surface "
+            "damage via VkPresentRegionsKHR (ADR-0205)",
+        )
+
     for forbidden_mod in FORBIDDEN_LIB_DIRS:
         if (ROOT / "libs" / forbidden_mod).exists():
             errors.append(
@@ -353,6 +389,33 @@ def self_test() -> list[str]:
     if MATERIAL_RE.search(strip_comments_and_literals(literal)):
         errors.append("a string literal naming a retired material must not fail the rule")
 
+    # Rule 6 matchers (ADR-0205): the call shapes a presenter would write, and
+    # the neighbouring identifiers that must stay legal.
+    for text in (
+        "optics_gfx_surface_begin_frame(surface, nullptr, &frame);",
+        "r = optics_gfx_surface_begin_frame (s, &desc, &f);",
+    ):
+        if not WINDOW_BEGIN_FRAME_RE.search(text):
+            errors.append(f"WINDOW_BEGIN_FRAME_RE misses {text!r}")
+    for text in (
+        "optics_window_frame_begin(surface, &dmg, &frame);",
+        "optics_gfx_frame_begin_desc desc = OPTICS_GFX_FRAME_BEGIN_DESC_INIT;",
+        "my_optics_gfx_surface_begin_frame(s);",
+    ):
+        if WINDOW_BEGIN_FRAME_RE.search(text):
+            errors.append(f"WINDOW_BEGIN_FRAME_RE over-matches {text!r}")
+    for text in (
+        "wl_surface_damage_buffer(pl->surface, 0, 0, INT32_MAX, INT32_MAX);",
+        "wl_surface_damage(surface, x, y, w, h);",
+    ):
+        if not WSI_SURFACE_DAMAGE_RE.search(text):
+            errors.append(f"WSI_SURFACE_DAMAGE_RE misses {text!r}")
+    for text in ("wl_surface_commit(pl->surface);", "wl_surface_damage_count = 0;"):
+        if WSI_SURFACE_DAMAGE_RE.search(text):
+            errors.append(f"WSI_SURFACE_DAMAGE_RE over-matches {text!r}")
+    if not (ROOT / WINDOW_BEGIN_FRAME_OWNER).is_file():
+        errors.append(f"{WINDOW_BEGIN_FRAME_OWNER} (the begin-frame owner) does not exist")
+
     # The gate must actually read shader sources, since that is where a
     # branded material's algorithm lives.
     if ".slang" not in BOUNDARY_SUFFIXES:
@@ -369,8 +432,8 @@ def main() -> int:
                 sys.stderr.write(f"  - {error}\n")
             return 1
         print(
-            "library purity self-test ok: every branded-material spelling is rejected, "
-            "prose and unrelated identifiers are not"
+            "library purity self-test ok: every branded-material spelling and window "
+            "damage bypass is rejected, prose and unrelated identifiers are not"
         )
         return 0
 
@@ -385,7 +448,7 @@ def main() -> int:
     print(
         "library purity ok: no stdout in libs, no branded materials or retired top-level "
         "libraries, all public headers installed with extern \"C\" guards, no hand-written "
-        "#embed outside generated shader headers"
+        "#embed outside generated shader headers, window frames record their damage"
     )
     return 0
 

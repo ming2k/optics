@@ -13,7 +13,7 @@ static void tab_push(optics_ui *ui, optics_ui_id id) {
             nc = nc * 2;
         optics_ui_id *na = optics_gfx_arena_alloc(&ui->arena, nc * sizeof *na);
         if (!na) {
-            optics_ui__set_overflow(ui);
+            optics_ui__flag_overflow(ui, OPTICS_UI_OVERFLOW_ARENA);
             return;
         }
         if (ui->tab_order)

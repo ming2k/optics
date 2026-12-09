@@ -29,10 +29,8 @@ PushConstants pc;
 
 float4 sample_input(uint32_t image_handle, uint32_t sampler_handle, float2 uv, float2 uv_min, float2 uv_max)
 {
-    return optics_gfx_bindless_sampled[NonUniformResourceIndex(image_handle)].Sample(
-        optics_gfx_bindless_samplers[NonUniformResourceIndex(sampler_handle)],
-        clamp(uv, uv_min, uv_max)
-    );
+    return optics_gfx_bindless_sample_level(image_handle, sampler_handle, clamp(uv, uv_min, uv_max),
+                                           0.0f);
 }
 
 [shader("compute")]
@@ -44,8 +42,8 @@ void main(uint3 dispatchID : SV_DispatchThreadID)
     uint2 p = local + uint2(pc.origin_x, pc.origin_y);
     if (p.x >= pc.output_width || p.y >= pc.output_height) return;
 
-    uint32_t ih = pc.in_handle      & OPTICS_GFX_BINDLESS_SLOT_MASK;
-    uint32_t sh = pc.sampler_handle & OPTICS_GFX_BINDLESS_SLOT_MASK;
+    uint32_t ih = pc.in_handle;
+    uint32_t sh = pc.sampler_handle;
     uint32_t oh = pc.out_handle     & OPTICS_GFX_BINDLESS_SLOT_MASK;
 
     float2 inv_out = 1.0f / float2(float(pc.output_width), float(pc.output_height));

@@ -118,7 +118,7 @@ static void capture_failure_is_not_partial_success(void) {
     optics_ui_icon(ui, &(optics_ui_icon_opts){.id = OPTICS_UI_ICON_CHEVRON_RIGHT, .size = 24});
     optics_ui_end(ui);
     /* Inject a compile failure through the canonical "frame could not be
-     * compiled" flag (optics_ui__set_overflow), which is what arena exhaustion
+     * compiled" flag (optics_ui__flag_overflow), which is what arena exhaustion
      * ultimately surfaces as to compile_visuals. Icons no longer allocate from
      * the frame arena themselves — ADR-0112 bakes their coverage masks once
      * into a heap-backed device-resolution cache — so exhausting the arena

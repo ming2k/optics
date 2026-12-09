@@ -10,7 +10,7 @@ struct GradStop {
 };
 
 struct PushConstants {
-    uint64_t verts;
+    uint2    verts;
     float2   inv_window_size;
     float2   _pad0;
     uint32_t kind;

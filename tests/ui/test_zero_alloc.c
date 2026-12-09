@@ -16,6 +16,7 @@
  */
 
 #include "optics_test.h"
+#include "ui_test.h"
 #include <optics/ui.h>
 #include <optics/ui/devtools.h>
 #include <optics/ui/patterns.h>
@@ -136,6 +137,21 @@ static void build(optics_ui *ui, state *st) {
                                   .wrap = true,
                                   .justify = true,
                               });
+    /* ADR-0204: a wrapped label with styled spans (bold, code chip, accent)
+     * reaches the same paragraph cache; its steady state allocates nothing. */
+    static const char rich_text[] = "Run cargo test before you ship the change";
+    static const optics_ui_text_span rich_spans[] = {
+        {.byte_end = 4},
+        {.byte_end = 14, .family = OPTICS_UI_TEXT_FAMILY_MONO, .background = 0x20000000u},
+        {.byte_end = 26},
+        {.byte_end = 30, .weight = 700.0f, .color = 0xFF3366FFu},
+        {.byte_end = sizeof rich_text - 1},
+    };
+    (void)optics_ui_label(ui, &(optics_ui_label_opts){.box = {.id = "rich", .max_width = 160},
+                                                      .text = rich_text,
+                                                      .wrap = true,
+                                                      .spans = rich_spans,
+                                                      .span_count = 5});
     static const optics_ui_combobox_item combo_items[2] = {{.label = "One"}, {.label = "Two"}};
     static int32_t combo_choice = 0;
     /* Indented past the synthetic pointer's x=40 so the click walk never opens
@@ -246,7 +262,7 @@ int main(void) {
         optics_ui_end(ui);
         atomic_store(&g_counting, false);
 
-        OT_EXPECT(!optics_ui_overflowed(ui));
+        OT_EXPECT(optics_ui_test_overflow(ui) == 0);
 
         /* Publication is not the frame walk: a snapshot owns its captured
          * visuals and may allocate. It still has to happen, because input

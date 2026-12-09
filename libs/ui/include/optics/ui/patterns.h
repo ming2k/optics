@@ -129,17 +129,18 @@ typedef struct optics_ui_split_opts {
     optics_ui_axis axis;
     float min_size;     /* Minimum pane size; <= 0 = 120 */
     float max_size;     /* Maximum pane size; <= min_size = 600 */
-    float handle_width; /* Visible line thickness; <= 0 = 1 */
-    float hit_expand;   /* Grab margin on each side of the line; <= 0 = 3 */
+    float handle_width; /* Base hit width and optional stroke thickness; <= 0 = 1 */
+    float hit_expand;   /* Extra hit width on each side of the boundary; <= 0 = 3 */
 } optics_ui_split_opts;
 
-/* Render an interactive divider between the pane before it and the pane after
- * it. `size` is the in-out extent of the pane BEFORE the handle (its width for
- * ROW, its height for COLUMN): dragging the handle by d pixels changes it by d,
- * clamped to [min_size, max_size]. The handle occupies handle_width +
- * 2 * hit_expand along the axis. It is a Tab stop; while focused, the arrow
- * keys along its axis move it 8px and Home/End jump to the limits. Returns
- * true when `size` changed. */
+/* Add a resize target centred on the trailing edge of the preceding pane.
+ * The handle takes no layout space. Its hit width is handle_width +
+ * 2 * hit_expand, and pointer hover and dragging use the resize cursor.
+ * A scoped BORDER colour can paint a persistent stroke at the edge.
+ * `size` is the in-out width (ROW) or height (COLUMN) of the preceding pane.
+ * The pointer delta is applied to that size and clamped to the given limits.
+ * The handle is a Tab stop. The arrow keys along its axis move it by 8px,
+ * and Home/End jump to the limits. Returns true when `size` changes. */
 OPTICS_UI_API bool optics_ui_split_handle(optics_ui *ui, const char *id, float *size,
                                           const optics_ui_split_opts *opts);
 

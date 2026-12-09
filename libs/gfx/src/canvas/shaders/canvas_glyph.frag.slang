@@ -5,7 +5,7 @@
 #include "optics_gfx_bindless.slang"
 
 struct PushConstants {
-    uint64_t verts_address;
+    uint2    verts_address;
     float2   inv_window_size;
     float2   _pad0;
     uint32_t kind;
@@ -14,7 +14,7 @@ struct PushConstants {
     float2   grad_to;
     float    grad_radius;
     float    _pad1;
-    uint64_t stops[8];
+    uint2    stops[8];
     uint32_t image_handle;
     uint32_t sampler_handle;
     float4   image_dst;

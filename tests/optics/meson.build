@@ -116,13 +116,22 @@ test(
   timeout : 30,
 )
 
-# The published shader seam is the seam a consumer actually gets: compile and
-# link a shader against a *staged install* only, using `pkg-config
-# optics-gfx-shaders` and the installed `optics-sc` (ADR-0197).
+# Exercise the consumer through the configured build's pkg-config metadata.
+# The same script also runs against the staged install in release CI (ADR-0197).
+shader_consumer_compiler = cc.cmd_array()
+shader_consumer_sanitizers = ','.join(san_opts)
+if shader_consumer_sanitizers != '' and shader_consumer_sanitizers != 'none'
+  shader_consumer_compiler += ['-fsanitize=' + shader_consumer_sanitizers]
+endif
+
 test(
   'shader_external_consumer',
   find_program('bash'),
   args : [files('../../tests/gfx/integration/test_external_consumer.sh'), '--uninstalled'],
+  env : {
+    'OPTICS_BUILD_DIR' : meson.project_build_root(),
+    'CC' : ' '.join(shader_consumer_compiler),
+  },
   workdir : meson.project_build_root(),
   suite : 'tooling',
   timeout : 180,

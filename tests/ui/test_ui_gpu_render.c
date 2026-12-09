@@ -210,7 +210,7 @@ int main(void) {
         optics_ui_begin(ui, &base_in);
         build_scene(ui, &st);
         optics_ui_test_end(ui);
-        OT_EXPECT(!optics_ui_overflowed(ui));
+        OT_EXPECT(optics_ui_test_overflow(ui) == 0);
     }
 
     optics_ui_scene_snapshot *snap1 = nullptr;

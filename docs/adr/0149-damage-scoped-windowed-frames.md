@@ -243,6 +243,14 @@ the whole buffer: the set they damage is derived from the same resolution the pa
 used, so the compositor never re-reads a band the frame left alone and never
 misses one it touched.
 
+> **Amended by [ADR-0205](0205-window-presenters-record-damage-in-the-gfx-ledger.md).**
+> The host paths passed the set to the pass but began every frame with a null
+> descriptor, so the ledger recorded each frame as full and the WSI damaged the
+> whole buffer, overriding the Wayland paths' per-rectangle damage. Hosts now
+> record the set at begin through `optics_window_frame_begin`, scope the pass
+> from gfx's repaint scope, and leave compositor damage to the WSI's
+> `VkPresentRegionsKHR`; no window source damages a `wl_surface`.
+
 A host with opaque canvas content (`has_custom_paint`) or a forced repaint asks
 for the full extent, because its own content is not something lens can localise.
 

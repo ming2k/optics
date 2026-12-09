@@ -368,15 +368,13 @@ optics_ui_datagrid_action optics_ui_datagrid(optics_ui *ui, const optics_ui_data
 
         optics_ui_response row_resp = optics_ui_pressable_begin(
             ui, &(optics_ui_pressable_opts){
-                    .box = {.id = row_id, .width = total_table_w, .height = row_h},
                     .label = row_name,
                     .skip_tab = !(body_owns_stop && tab_row == (int32_t)r),
-                    .layout =
-                        {
-                            .bg = row_bg,
-                            .cross = OPTICS_UI_CENTER,
-                        },
-                });
+                    .layout = {
+                        .box = {.id = row_id, .width = total_table_w, .height = row_h},
+                        .bg = row_bg,
+                        .cross = OPTICS_UI_CENTER,
+                    }});
         optics_ui_node *body_node = optics_ui__open_container(ui);
         if (row_resp.focused)
             focused_node = row_resp.id;

@@ -83,6 +83,23 @@ static void make_capture_path(char *out, size_t cap, const char *suffix) {
     snprintf(out, cap, "%s/optics_window_conformance.ppm%s", dir, suffix);
 }
 
+#if defined(__linux__)
+static bool trace_has_paint_and_present(const char *path) {
+    FILE *capture = fopen(path, "r");
+    if (!capture)
+        return false;
+    char line[256];
+    bool painted = false, presented = false;
+    while (fgets(line, sizeof line, capture)) {
+        painted |= strstr(line, " paint build_ns=") != nullptr;
+        presented |= strstr(line, " present acquire_ns=") != nullptr &&
+                     strstr(line, " result=0\n") != nullptr;
+    }
+    fclose(capture);
+    return painted && presented;
+}
+#endif
+
 static bool pixel_near(unsigned char got, unsigned char want) {
     int diff = (int)got - (int)want;
     return diff >= -3 && diff <= 3;
@@ -384,6 +401,14 @@ int main(void) {
     optics_test_setenv("OPTICS_WINDOW_CAPTURE", st.capture_path);
     optics_test_setenv("OPTICS_WINDOW_CAPTURE_INTERVAL_MS", "1");
 
+#if defined(__linux__)
+    char trace_path[1024];
+    make_capture_path(trace_path, sizeof trace_path, ".pace");
+    (void)remove(trace_path);
+    optics_test_setenv("OPTICS_TRACE_PACE", "1");
+    optics_test_setenv("OPTICS_TRACE_PACE_FILE", trace_path);
+#endif
+
 #ifdef _WIN32
     HANDLE thread = CreateThread(nullptr, 0, driver_thread_proc, &st, 0, nullptr);
     OT_REQUIRE(thread != nullptr);
@@ -414,6 +439,11 @@ int main(void) {
 
     (void)remove(st.capture_path);
     (void)remove(st.capture_tmp);
+
+#if defined(__linux__)
+    OT_EXPECT(trace_has_paint_and_present(trace_path));
+    (void)remove(trace_path);
+#endif
 
     OT_EXPECT(rc == 0);
     OT_EXPECT(atomic_load_explicit(&st.started, memory_order_acquire));

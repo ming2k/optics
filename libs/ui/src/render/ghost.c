@@ -17,7 +17,7 @@ static void free_snapshot(optics_ui *ui, optics_ui_ghost_node *g);
 static optics_ui_ghost_node *snapshot_node(optics_ui *ui, optics_ui_node *n) {
     optics_ui_ghost_node *g = optics_ui__alloc(ui, sizeof *g);
     if (!g) {
-        optics_ui__set_overflow(ui);
+        optics_ui__flag_overflow(ui, OPTICS_UI_OVERFLOW_MEMORY);
         return nullptr;
     }
     memset(g, 0, sizeof *g);
@@ -36,7 +36,7 @@ static optics_ui_ghost_node *snapshot_node(optics_ui *ui, optics_ui_node *n) {
         g->cmds = optics_ui__alloc(ui, (size_t)n->cmd_count * sizeof *g->cmds);
         if (!g->cmds) {
             optics_ui__free(ui, g);
-            optics_ui__set_overflow(ui);
+            optics_ui__flag_overflow(ui, OPTICS_UI_OVERFLOW_MEMORY);
             return nullptr;
         }
         for (uint32_t i = 0; i < n->cmd_count; i++) {
@@ -57,7 +57,7 @@ static optics_ui_ghost_node *snapshot_node(optics_ui *ui, optics_ui_node *n) {
                 } else {
                     g->cmds[i].cmd.text = nullptr;
                     free_snapshot(ui, g);
-                    optics_ui__set_overflow(ui);
+                    optics_ui__flag_overflow(ui, OPTICS_UI_OVERFLOW_MEMORY);
                     return nullptr;
                 }
             }
@@ -74,7 +74,7 @@ static optics_ui_ghost_node *snapshot_node(optics_ui *ui, optics_ui_node *n) {
         optics_ui_ghost_node *cg = snapshot_node(ui, c);
         if (!cg) {
             free_snapshot(ui, g);
-            optics_ui__set_overflow(ui);
+            optics_ui__flag_overflow(ui, OPTICS_UI_OVERFLOW_MEMORY);
             return nullptr;
         }
         *next = cg;
@@ -165,7 +165,7 @@ void optics_ui__ghost_capture(optics_ui *ui) {
 
         optics_ui_ghost *gh = optics_ui__alloc(ui, sizeof *gh);
         if (!gh) {
-            optics_ui__set_overflow(ui);
+            optics_ui__flag_overflow(ui, OPTICS_UI_OVERFLOW_MEMORY);
             continue;
         }
         memset(gh, 0, sizeof *gh);

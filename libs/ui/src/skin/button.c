@@ -38,12 +38,15 @@ void optics_ui__skin_button(optics_ui *ui, optics_ui_node *n, const optics_ui_wi
     float w = rec->bounds.w;
     float h = rec->bounds.h;
 
+    const bool hover_enabled = (rs->bg_hover & 0xFF000000u) != 0;
+
     /* Variant: LINK */
     if (rec->content.variant == OPTICS_UI_BUTTON_LINK) {
         float tm_h = rec->content.text.height;
-        optics_gfx_color fg = disabled ? optics_ui__lerp_color(rs->fg, ui->theme.color_bg,
-                                                               OPTICS_UI_BUTTON_DISABLED_TEXT)
-                                       : (rec->hover_t > 0.001f ? rs->accent : rs->fg);
+        optics_gfx_color fg =
+            disabled
+                ? optics_ui__lerp_color(rs->fg, ui->theme.color_bg, OPTICS_UI_BUTTON_DISABLED_TEXT)
+                : (hover_enabled && rec->hover_t > 0.001f ? rs->accent : rs->fg);
 
         if (rec->content.label && rec->content.label[0]) {
             optics_ui__drawlist_push(ui, n,
@@ -56,7 +59,7 @@ void optics_ui__skin_button(optics_ui *ui, optics_ui_node *n, const optics_ui_wi
                                          .text_height = tm_h,
                                          .text_size = rs->font_size,
                                      });
-            if (rec->hover_t > 0.001f && !disabled) {
+            if (hover_enabled && rec->hover_t > 0.001f && !disabled) {
                 optics_gfx_color line_col = optics_ui__lerp_color(0, rs->accent, rec->hover_t);
                 optics_ui__drawlist_push(
                     ui, n,
@@ -72,16 +75,26 @@ void optics_ui__skin_button(optics_ui *ui, optics_ui_node *n, const optics_ui_wi
         return;
     }
 
-    /* Variant: SUBTLE, PRIMARY, DEFAULT background resolution */
+    /* Variant: SUBTLE, PRIMARY, DEFAULT background resolution.
+     * In a borderless design language (ADR-0105), a default button rests on
+     * `theme.color_surface` unless the caller supplies an explicit BG atom
+     * (ADR-0196, including alpha 0 for transparent). Painting `color_bg`
+     * would leave a resting button invisible against the window canvas. */
+    const optics_gfx_color rest_bg =
+        (rec->style_fields & OPTICS_UI_STYLE_BG) != 0 ? rs->bg : ui->theme.color_surface;
     optics_gfx_color bg;
     if (disabled) {
-        /* Quiet, not absent: the disabled surface is the control's own
-         * resting colour tinted toward color_disabled. Filling it with
-         * color_disabled outright paints a slab as bright as an enabled
-         * control on a dark theme. */
-        bg = (rs->bg & 0xFF000000u) != 0
-                 ? optics_ui__lerp_color(rs->bg, rs->disabled, OPTICS_UI_BUTTON_DISABLED_FILL)
-                 : 0;
+        /* Quiet, not absent: the disabled surface recedes gently toward the
+         * canvas so it stays legible without competing with enabled controls. */
+        if (rec->content.variant == OPTICS_UI_BUTTON_SUBTLE) {
+            bg = 0;
+        } else if (rec->content.variant == OPTICS_UI_BUTTON_PRIMARY) {
+            bg = optics_ui__lerp_color(rs->accent, ui->theme.color_bg, 0.55f);
+        } else {
+            bg = (rest_bg & 0xFF000000u) != 0
+                     ? optics_ui__lerp_color(rest_bg, ui->theme.color_bg, 0.65f)
+                     : 0;
+        }
     } else if (rec->content.variant == OPTICS_UI_BUTTON_PRIMARY) {
         /* Primary states ride the ACCENT, never the ambient background: a
          * focused/accent control that turns grey when pressed (or when a
@@ -90,13 +103,14 @@ void optics_ui__skin_button(optics_ui *ui, optics_ui_node *n, const optics_ui_wi
          * accent: the primary fill already says "chosen", and wearing the
          * press tint permanently washes the accent out toward color_fg. */
         bg = pressed ? optics_ui__lerp_color(rs->accent, rs->fg, OPTICS_UI_STYLE_PRESSED_DEPTH)
-                     : (rec->hover_t > 0.001f
+                     : (hover_enabled && rec->hover_t > 0.001f
                             ? optics_ui__lerp_color(rs->accent, rs->fg, OPTICS_UI_STYLE_HOVER_LIFT)
                             : rs->accent);
     } else if (rec->content.variant == OPTICS_UI_BUTTON_SUBTLE) {
         bg = active ? rs->bg_pressed : optics_ui__lerp_color(0, rs->bg_hover, rec->hover_t);
     } else {
-        bg = active ? rs->bg_pressed : optics_ui__lerp_color(rs->bg, rs->bg_hover, rec->hover_t);
+        optics_gfx_color hover_target = hover_enabled ? rs->bg_hover : rest_bg;
+        bg = active ? rs->bg_pressed : optics_ui__lerp_color(rest_bg, hover_target, rec->hover_t);
     }
 
     /* Background and border */
@@ -108,6 +122,10 @@ void optics_ui__skin_button(optics_ui *ui, optics_ui_node *n, const optics_ui_wi
             btn_radius = max_r;
         }
     }
+    const float left_radius = (n->button_join & OPTICS_UI_BUTTON_JOIN_LEFT) ? 0.0f : btn_radius;
+    const float right_radius = (n->button_join & OPTICS_UI_BUTTON_JOIN_RIGHT) ? 0.0f : btn_radius;
+    const optics_gfx_corner_radii radii =
+        optics_gfx_corner_radii_all(left_radius, right_radius, right_radius, left_radius);
 
     if ((bg & 0xFF000000u) != 0) {
         /* Fill the arranged node box (`rel.w == rel.h == 0`), not the build-time
@@ -118,7 +136,7 @@ void optics_ui__skin_button(optics_ui *ui, optics_ui_node *n, const optics_ui_wi
                                      .kind = OPTICS_UI_DRAW_RECT,
                                      .rel = {0, 0, 0, 0},
                                      .color = bg,
-                                     .corner_radii = optics_gfx_corner_radii_uniform(btn_radius),
+                                     .corner_radii = radii,
                                  });
     }
 
@@ -130,7 +148,7 @@ void optics_ui__skin_button(optics_ui *ui, optics_ui_node *n, const optics_ui_wi
                                      .rel = {0, 0, 0, 0},
                                      .color = rs->border,
                                      .width = rs->border_width,
-                                     .corner_radii = optics_gfx_corner_radii_uniform(btn_radius),
+                                     .corner_radii = radii,
                                  });
     }
 

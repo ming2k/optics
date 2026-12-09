@@ -71,7 +71,9 @@ meson compile -C build
 
 ## Platforms
 
-Optics targets three desktop platforms from one codebase. Linux/Wayland is built, tested, and run interactively during development. CI also builds Windows and macOS and runs the headless test layers there; the Win32 and Cocoa windowing backends have no automated windowed coverage.
+Optics targets three desktop platforms from one codebase. CI runs real-window
+conformance on Wayland and Win32 and runs the headless test layers on macOS.
+See the [cross-platform verification matrix](docs/dev/cross-platform.md#support-tiers).
 
 | Platform | Windowing Backend | Graphics Backend | Font Discovery |
 | :--- | :--- | :--- | :--- |

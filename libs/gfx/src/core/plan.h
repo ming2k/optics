@@ -44,6 +44,7 @@
 #include "render_plan.h"
 
 struct optics_gfx_image;
+struct optics_gfx_per_frame;
 
 /* Deferred passes one frame can hold. Effects compose in ones and twos per
  * surface (a backdrop capture blur, then a custom effect that samples it); the
@@ -102,7 +103,8 @@ typedef struct optics_gfx_plan {
 
     struct optics_gfx_device *device; /* for debug labels; not retained */
     VkDevice vk_device;
-    VkCommandPool pool; /* the frame slot's pool, already reset this frame */
+    struct optics_gfx_per_frame *slot;
+    uint32_t segments_used;
 
     alignas(16) unsigned char arena[OPTICS_GFX_PLAN_ARENA_BYTES];
     size_t arena_used;
@@ -115,7 +117,7 @@ typedef struct optics_gfx_plan {
  * begin_frame after that slot's fence was waited and its pool reset, so no
  * secondary the previous plan allocated is still executing. */
 void optics_gfx_plan_reset(optics_gfx_plan *p, struct optics_gfx_render_plan *render_plan,
-                           struct optics_gfx_device *device, VkCommandPool pool);
+                           struct optics_gfx_device *device, struct optics_gfx_per_frame *slot);
 
 /* Copy pass parameters out of caller stack memory into the plan's arena.
  * Returns nullptr when the arena is exhausted, so the caller can fall back

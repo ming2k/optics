@@ -136,6 +136,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_device_log` | Emit a printf-style diagnostic through a device's logger (if any). |
 | `optics_gfx_device_create` |  |
 | `optics_gfx_device_enabled_features` | Semantic capabilities enabled on the logical device. |
+| `optics_gfx_device_queue_global_priority` | Effective global priority granted to the logical device's graphics queue (VK_KHR_global_priority / VK_EXT_global_priority). |
 | `optics_gfx_device_get_limits` | Fill `out` with the device's limits. |
 | `optics_gfx_device_get_drm_identity` | Returns the DRM primary/render identities of the selected Vulkan physical device. |
 | `optics_gfx_device_retain` |  |
@@ -638,8 +639,6 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_snapshot_accessibility_walk` |  |
 | `optics_ui_last_presented_generation` |  |
 | `optics_ui_snapshot_display_list` | Borrowed immutable list, valid while the snapshot is retained. |
-| `optics_ui_overflowed` | True if the per-frame arena overflowed during the frame just built. |
-| `optics_ui_has_duplicate_ids` | True if the same widget id was linked more than once under one parent in the frame just built. |
 | `optics_ui_anim_pending` | True if an eased value (hover/active fade, …) was still in transit during the frame just built. |
 | `optics_ui_frame_needs_repaint` | True if the frame just built would paint anything different from what is already on screen: base-tree or placed-subtree damage (geometry, draw lists, lifecycle), an appearing/disappearing transient node or tooltip, an eased value still in transit, or the caret's blink phase *flipping* against the phase that is actually presented. |
 | `optics_ui_damage_rects` | Returns the number of rectangles written. |
@@ -787,7 +786,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_segmented_control` | Render a segmented control. |
 | `optics_ui_virtual_grid_calc` | Compute exact virtual grid metrics for a given available width & scroll offset. |
 | `optics_ui_tab_strip` |  |
-| `optics_ui_split_handle` | Render an interactive divider between the pane before it and the pane after it. |
+| `optics_ui_split_handle` | Add a resize target centred on the trailing edge of the preceding pane. |
 | `optics_ui_datagrid` | Render an interactive data grid with virtualized rows, column resizing, and header sorting. |
 | `optics_ui_tree_view` | Render a tree of `items` (pre-order, each with its depth). |
 | `optics_ui_popup_menu` | Render an anchored popup menu in OPTICS_UI_BAND_POPUP with auto-flip and transient dismissal. |

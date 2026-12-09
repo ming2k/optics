@@ -68,7 +68,7 @@ int main(void) {
     optics_ui_selectable(
         ui, &(optics_ui_selectable_opts){.icon = stroke, .label = "row", .selected = false});
     optics_ui_test_end(ui);
-    OT_EXPECT(!optics_ui_overflowed(ui));
+    OT_EXPECT(optics_ui_test_overflow(ui) == 0);
 
     optics_ui_node *child = optics_ui_node_first_child(optics_ui_root(ui));
     OT_EXPECT(has_icon_cmd(child, stroke));
@@ -92,7 +92,7 @@ int main(void) {
     optics_ui_icon(ui, &(optics_ui_icon_opts){.id = OPTICS_UI_ICON_NONE, .size = 16.0f});
     optics_ui_icon(ui, &(optics_ui_icon_opts){.id = fill, .size = 16.0f});
     optics_ui_test_end(ui);
-    OT_EXPECT(!optics_ui_overflowed(ui));
+    OT_EXPECT(optics_ui_test_overflow(ui) == 0);
     OT_EXPECT(optics_ui_node_first_child(optics_ui_root(ui)) == nullptr);
 
     /* Flood the per-frame arena */
@@ -100,7 +100,7 @@ int main(void) {
     for (int i = 0; i < 8000; i++)
         optics_ui_icon(ui, &(optics_ui_icon_opts){.id = stroke, .size = 16.0f});
     optics_ui_test_end(ui);
-    OT_EXPECT(optics_ui_overflowed(ui));
+    OT_EXPECT(optics_ui_test_overflow(ui) == OPTICS_UI_OVERFLOW_ARENA);
 
     optics_ui_release(ui);
 

@@ -92,10 +92,14 @@ void main(uint3 id : SV_DispatchThreadID)
         return;
 
     float2 uv = (float2(id.xy) + 0.5f) / float2(float(pc.width), float(pc.height));
-    float4 src = optics_gfx_bindless_sample(pc.input_handle, pc.sampler_handle, uv);
+    float4 src = optics_gfx_bindless_sample_level(pc.input_handle, pc.sampler_handle, uv, 0.0f);
     optics_gfx_bindless_store(pc.output_handle, int2(id.xy), src * pc.strength);
 }
 ```
+
+Use an explicit mip level in compute shaders. The example samples level 0
+because the effect inputs are single-mip images. Fragment shaders can use
+`optics_gfx_bindless_sample` for implicit derivative-based filtering.
 
 The header also gives you `optics_gfx_bindless_fetch`,
 `optics_gfx_bindless_slot`, and `optics_gfx_bindless_binding`. Two more installed

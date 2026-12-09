@@ -1,8 +1,14 @@
 /* button.c — unified button widget */
 
 #include "../internal.h"
+#include <math.h>
 
 optics_ui_response optics_ui_button(optics_ui *ui, const optics_ui_button_opts *opts) {
+    return optics_ui__button(ui, opts, OPTICS_UI_BUTTON_JOIN_NONE);
+}
+
+optics_ui_response optics_ui__button(optics_ui *ui, const optics_ui_button_opts *opts,
+                                     optics_ui_button_join join) {
     optics_ui_button_opts default_opts = {};
     if (!opts)
         opts = &default_opts;
@@ -17,8 +23,10 @@ optics_ui_response optics_ui_button(optics_ui *ui, const optics_ui_button_opts *
 
     optics_ui_style eff = optics_ui__style_effective(ui);
     const char *label = opts->label ? opts->label : "";
-    optics_ui_id id = opts->box.id ? optics_ui__gen_widget_id(ui, opts->box.id)
-                                   : optics_ui__gen_widget_id(ui, label);
+    optics_ui_id id = optics_ui__gen_id(ui, opts->box.id, label, "button");
+    /* The whole label keyed the id; only its visible prefix is drawn,
+     * measured and announced (ADR-0026 "##key" suffix). */
+    label = optics_ui__key_label(ui, label);
     optics_ui_node *n = optics_ui__store_touch(ui, id);
     if (!n)
         return (optics_ui_response){};
@@ -26,12 +34,13 @@ optics_ui_response optics_ui_button(optics_ui *ui, const optics_ui_button_opts *
     optics_ui__link_child(ui, n);
     optics_ui__node_box(ui, n, &opts->box);
     n->is_container = false;
+    n->button_join = join;
 
     float font_size = optics_ui__style_font_size(ui, &eff, t);
     float padding = optics_ui__style_padding(&eff, t);
     optics_ui_text_metrics tm = {};
     if (label[0])
-        tm = optics_ui__text_measure_label(ui, label, font_size, 0.0f);
+        tm = optics_ui__text_measure(ui, label, font_size, 0.0f);
 
     float glyph_size = font_size;
     bool has_icon = optics_ui__icon_valid(ui, opts->icon);
@@ -60,7 +69,11 @@ optics_ui_response optics_ui_button(optics_ui *ui, const optics_ui_button_opts *
         if (opts->variant == OPTICS_UI_BUTTON_LINK) {
             h = tm.height + 4.0f;
         } else {
-            h = font_size + 2.0f * padding;
+            /* Asymmetric control inset: horizontal padding keeps breathing room
+             * around the label while vertical inset aligns buttons with single-line
+             * inputs and selectable rows (~30px at default 14px font). */
+            float pad_v = roundf(padding * 0.65f);
+            h = font_size + 2.0f * pad_v;
         }
     }
     n->measured = (optics_gfx_point){w, h};
@@ -78,17 +91,21 @@ optics_ui_response optics_ui_button(optics_ui *ui, const optics_ui_button_opts *
         (opts->variant == OPTICS_UI_BUTTON_LINK) ? OPTICS_UI_ROLE_LINK : OPTICS_UI_ROLE_BUTTON;
     optics_ui__node_semantics(ui, n, role, label, nullptr, sem_flags);
 
+    optics_ui_style_resolved rs = optics_ui__style_resolve(ui, &eff, t, r.state);
+
     float dt = ui->input.dt_seconds;
     if (!disabled) {
-        n->hover_t = optics_ui__approach(
-            ui, n->hover_t,
-            (r.hovered || (opts->variant == OPTICS_UI_BUTTON_LINK && r.focused)) ? 1.0f : 0.0f, dt,
-            12.0f);
+        if (optics_ui__tracks_hover(ui, OPTICS_UI_WIDGET_BUTTON, &rs)) {
+            n->hover_t = optics_ui__approach(
+                ui, n->hover_t,
+                (r.hovered || (opts->variant == OPTICS_UI_BUTTON_LINK && r.focused)) ? 1.0f : 0.0f,
+                dt, 12.0f);
+        } else {
+            n->hover_t = 0.0f;
+        }
         n->active_t = optics_ui__approach(
             ui, n->active_t, (ui->active_id == id || opts->active) ? 1.0f : 0.0f, dt, 18.0f);
     }
-
-    optics_ui_style_resolved rs = optics_ui__style_resolve(ui, &eff, t, r.state);
 
     optics_ui__skin_emit(ui, n,
                          &(optics_ui_widget_record){

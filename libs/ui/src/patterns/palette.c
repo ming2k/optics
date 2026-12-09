@@ -152,12 +152,11 @@ OPTICS_UI_API optics_ui_palette_result optics_ui_palette(optics_ui *ui,
 
     if (optics_ui_place_begin(
             ui, &(optics_ui_place_opts){
-                    .box = {.id = "panel", .width = width},
                     .band = OPTICS_UI_BAND_MODAL,
                     .mode = OPTICS_UI_PLACE_EXACT,
                     .rect = panel,
                     .interactive = true,
-                    .layout = {.box = {.id = "panel_body", .flex = 1.0f},
+                    .layout = {.box = {.id = "panel", .width = width, .flex = 1.0f},
                                .gap = 6.0f,
                                .padding = optics_ui_insets_all(10.0f),
                                .bg = ui->theme.color_surface_elevated,
@@ -165,8 +164,7 @@ OPTICS_UI_API optics_ui_palette_result optics_ui_palette(optics_ui *ui,
                                .border_width = ui->theme.border_width,
                                .corner_radii = optics_gfx_corner_radii_uniform(
                                    ui->theme.corner_radius > 0.0f ? ui->theme.corner_radius : 8.0f),
-                               .shadow = ui->theme.shadow_overlay},
-                })) {
+                               .shadow = ui->theme.shadow_overlay}})) {
         /* A modal search surface is a dialog (ADR-0035): focus is trapped in it
          * (modal_tab_lo/hi above) and assistive technology should announce it as
          * one, not as an anonymous panel. */
@@ -223,21 +221,20 @@ OPTICS_UI_API optics_ui_palette_result optics_ui_palette(optics_ui *ui,
                 const bool hot = st && st->highlight == ci;
                 optics_ui_response r = optics_ui_pressable_begin(
                     ui, &(optics_ui_pressable_opts){
-                            .box = {.id = row_id,
-                                    .width = width - 24.0f,
-                                    .height = row_h,
-                                    .disabled = cmd->disabled},
                             .label = cmd->label ? cmd->label : row_id,
                             /* The list is arrow-key driven; Tab stays on the query. */
                             .skip_tab = true,
-                            .layout = {.gap = 8.0f,
+                            .layout = {.box = {.id = row_id,
+                                               .width = width - 24.0f,
+                                               .height = row_h,
+                                               .disabled = cmd->disabled},
+                                       .gap = 8.0f,
                                        .padding = optics_ui_insets_xy(10.0f, 4.0f),
                                        .bg = (hot && !cmd->disabled) ? ui->theme.color_hover
                                                                      : (optics_gfx_color){},
                                        .corner_radii =
                                            optics_gfx_corner_radii_uniform(ui->theme.corner_radius),
-                                       .cross = OPTICS_UI_CENTER},
-                        });
+                                       .cross = OPTICS_UI_CENTER}});
                 if (r.hovered && st && !cmd->disabled)
                     st->highlight = ci;
                 if (cmd->icon != OPTICS_UI_ICON_NONE)

@@ -67,7 +67,7 @@ int main(void) {
      * label/value_text is announced instead of the percentage. */
     optics_ui_begin(ui, &IN0);
     (void)optics_ui_progress(ui, &(optics_ui_progress_opts){
-                                     .box = {.id = "p"},
+                                     .box = {.id = "p", .width = 200.0f},
                                      .value = 2.0f,
                                      .label = "Upload",
                                      .value_text = "done",
@@ -91,7 +91,7 @@ int main(void) {
 
     optics_ui_begin(ui, &IN0);
     (void)optics_ui_progress(ui, &(optics_ui_progress_opts){
-                                     .box = {.id = "p"},
+                                     .box = {.id = "p", .width = 200.0f},
                                      .value = -3.0f,
                                  });
     optics_ui_test_end(ui);
@@ -145,6 +145,36 @@ int main(void) {
             if (busy->cmds[i].kind == OPTICS_UI_DRAW_RECT && busy->cmds[i].rel.w < 199.0f)
                 x1 = busy->cmds[i].rel.x;
         OT_EXPECT(x1 > x0);
+    }
+
+    /* Stretched column: default width stretches to fill the container. */
+    {
+        optics_ui_id sid = 0;
+        for (int f = 0; f < 2; f++) {
+            optics_ui_begin(ui, &IN0);
+            optics_ui_column_begin(
+                ui, &(optics_ui_layout_opts){.box = {.width = 360.0f}, .cross = OPTICS_UI_STRETCH});
+            sid = optics_ui_progress(ui,
+                                     &(optics_ui_progress_opts){
+                                         .box = {.id = "stretched"},
+                                         .value = 0.5f,
+                                     })
+                      .id;
+            optics_ui_close(ui);
+            optics_ui_test_end(ui);
+        }
+        const optics_ui_node *sn = optics_ui_find(ui, sid);
+        OT_REQUIRE(sn != nullptr);
+        OT_EXPECT_NEAR(sn->final_rect.w, 360.0f, 0.01f);
+        float rect_ws[4] = {};
+        int rect_n = 0;
+        for (uint32_t i = 0; i < sn->cmd_count && rect_n < 4; i++) {
+            if (sn->cmds[i].kind == OPTICS_UI_DRAW_RECT)
+                rect_ws[rect_n++] = sn->cmds[i].rel.w;
+        }
+        OT_REQUIRE(rect_n == 2);
+        OT_EXPECT_NEAR(rect_ws[0], 360.0f, 0.01f);
+        OT_EXPECT_NEAR(rect_ws[1], 180.0f, 0.01f);
     }
 
     /* Null context is inert. */

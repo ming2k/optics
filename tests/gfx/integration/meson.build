@@ -273,9 +273,24 @@ test('compute_golden', test_compute_golden, suite : 'integration')
 test_validation = executable('test_validation',
   'test_validation.c',
   fill_pattern_spv,
+  bindless_contract_spv,
+  optics_gfx_spv['effect_backdrop.comp.spv'],
+  optics_gfx_spv['effect_backdrop_16f.comp.spv'],
+  optics_gfx_spv['effect_blur.comp.spv'],
+  optics_gfx_spv['effect_blur_16f.comp.spv'],
+  optics_gfx_spv['effect_shadow.comp.spv'],
+  optics_gfx_spv['effect_shadow_16f.comp.spv'],
   dependencies : [optics_gfx_test_support_dep],
 )
 test('validation', test_validation, suite : 'integration', timeout : 30)
+
+if get_option('examples') and not meson.is_cross_build()
+  test('custom_effect_smoke', find_program('python3', native : true),
+    args : [files('test_custom_effect.py'), custom_effect_exe],
+    suite : 'integration',
+    timeout : 60,
+  )
+endif
 
 test_soak = executable('test_soak',
   'test_soak.c',

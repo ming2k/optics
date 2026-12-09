@@ -613,7 +613,34 @@ static void test_time_source_is_named(void) {
     OT_EXPECT(d.sim_time_ns == 2000000);
 }
 
+/* Motion events arriving while a compositor pulse is already pending must
+ * coalesce instead of forcing mid-frame UI/a11y rebuilds, whereas discrete
+ * inputs, geometry changes, poll timeouts, or the pulse itself must run. */
+static void test_motion_coalescing_while_pulse_pending(void) {
+    /* Pure pointer motion with a pulse in flight -> coalesce. */
+    OT_EXPECT(optics_window_pace_coalesce_motion(
+        /*pulse_pending=*/true, /*pulse_fired=*/false, /*woke_on_event=*/true,
+        /*discrete_input=*/false, /*geometry_changed=*/false, /*host_wake_due=*/false,
+        /*animation_requested=*/false));
+
+    /* Pulse arrived -> must build and present. */
+    OT_EXPECT(!optics_window_pace_coalesce_motion(true, true, true, false, false, false, false));
+    /* No pulse in flight -> must build immediately. */
+    OT_EXPECT(!optics_window_pace_coalesce_motion(false, false, true, false, false, false, false));
+    /* Poll timed out (stale pulse recovery) -> must not coalesce. */
+    OT_EXPECT(!optics_window_pace_coalesce_motion(true, false, false, false, false, false, false));
+    /* Discrete input (click/key/scroll) -> must not coalesce. */
+    OT_EXPECT(!optics_window_pace_coalesce_motion(true, false, true, true, false, false, false));
+    /* Resize / scale change -> must not coalesce. */
+    OT_EXPECT(!optics_window_pace_coalesce_motion(true, false, true, false, true, false, false));
+    /* Host wake deadline due -> must not coalesce. */
+    OT_EXPECT(!optics_window_pace_coalesce_motion(true, false, true, false, false, true, false));
+    /* Explicit animation request -> must not coalesce. */
+    OT_EXPECT(!optics_window_pace_coalesce_motion(true, false, true, false, false, false, true));
+}
+
 int main(void) {
+    test_motion_coalescing_while_pulse_pending();
     test_time_source_is_named();
     test_host_wake_deadline();
     test_refresh_configuration();

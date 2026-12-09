@@ -11,23 +11,19 @@
 static const optics_ui_input IN0 = {.display_size = {400, 300}, .dt_seconds = 0.016f};
 
 static optics_ui_place_opts card_opts(optics_gfx_rect rect) {
-    return (optics_ui_place_opts){
-        .box = {.id = "hover-card"},
-        .band = OPTICS_UI_BAND_POPUP,
-        .mode = OPTICS_UI_PLACE_EXACT,
-        .rect = rect,
-        .layout =
-            {
-                .box = {.min_width = 260.0f},
-                .padding = optics_ui_insets_all(10.0f),
-                .gap = 4.0f,
-                .bg = 0xFA20202Cu,
-                .border = 0x12FFFFFFu,
-                .border_width = 1.0f,
-                .corner_radii = optics_gfx_corner_radii_uniform(12.0f),
-                .cross = OPTICS_UI_STRETCH,
-            },
-    };
+    return (optics_ui_place_opts){.band = OPTICS_UI_BAND_POPUP,
+                                  .mode = OPTICS_UI_PLACE_EXACT,
+                                  .rect = rect,
+                                  .layout = {
+                                      .box = {.id = "hover-card", .min_width = 260.0f},
+                                      .padding = optics_ui_insets_all(10.0f),
+                                      .gap = 4.0f,
+                                      .bg = 0xFA20202Cu,
+                                      .border = 0x12FFFFFFu,
+                                      .border_width = 1.0f,
+                                      .corner_radii = optics_gfx_corner_radii_uniform(12.0f),
+                                      .cross = OPTICS_UI_STRETCH,
+                                  }};
 }
 
 static void test_popup_card_occludes_base_widget(void) {
@@ -68,15 +64,13 @@ static void test_popup_card_occludes_base_widget(void) {
 }
 
 static optics_ui_place_opts popup_at(const char *id, optics_gfx_rect rect) {
-    return (optics_ui_place_opts){
-        .box = {.id = id},
-        .band = OPTICS_UI_BAND_POPUP,
-        .mode = OPTICS_UI_PLACE_EXACT,
-        .rect = rect,
-        .layout = {.padding = optics_ui_insets_all(8.0f),
-                   .bg = 0xFF202020u,
-                   .cross = OPTICS_UI_STRETCH},
-    };
+    return (optics_ui_place_opts){.band = OPTICS_UI_BAND_POPUP,
+                                  .mode = OPTICS_UI_PLACE_EXACT,
+                                  .rect = rect,
+                                  .layout = {.box = {.id = id},
+                                             .padding = optics_ui_insets_all(8.0f),
+                                             .bg = 0xFF202020u,
+                                             .cross = OPTICS_UI_STRETCH}};
 }
 
 static void test_later_popup_occludes_earlier_same_band(void) {

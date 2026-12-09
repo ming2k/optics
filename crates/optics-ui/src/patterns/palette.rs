@@ -28,8 +28,8 @@ impl PaletteCommand {
         self
     }
 
-    pub fn icon(mut self, icon: sys::optics_ui_icon_id) -> Self {
-        self.icon = icon;
+    pub fn icon(mut self, icon: impl Into<optics_ui_sys::optics_ui_icon_id>) -> Self {
+        self.icon = icon.into();
         self
     }
 

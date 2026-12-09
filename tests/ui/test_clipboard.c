@@ -270,7 +270,7 @@ static void test_host_set_text_context_arena_exhaustion(void) {
     OT_EXPECT(tc.utf8 == nullptr);
     OT_EXPECT(tc.len == 0 && tc.cursor == 0);
     optics_ui_end(ui);
-    OT_EXPECT(optics_ui_overflowed(ui));
+    OT_EXPECT(optics_ui_test_overflow(ui) == OPTICS_UI_OVERFLOW_ARENA);
     optics_ui_release(ui);
 }
 

@@ -48,6 +48,7 @@
 #include "surface_geometry.h"
 #include "ui_host.h"
 #include "viewporter-client-protocol.h"
+#include "wayland_pace_trace.h"
 #include "xdg-activation-v1-client-protocol.h"
 #include <linux/input-event-codes.h> /* BTN_LEFT / BTN_RIGHT / BTN_MIDDLE — Linux-only, this file only */
 #include <sched.h>
@@ -111,6 +112,7 @@ static_assert(sizeof((wp_accum *)0)->preedit == sizeof((optics_window_input *)0)
 
 /* One wl_output binding so we can read its scale. */
 #define WP_MAX_OUTPUTS 8
+enum { WP_MAX_PENDING_PRESENTATION_FEEDBACK = 16 };
 typedef struct wp_output {
     struct wl_output *wl;
     uint32_t name; /* registry global name (for global_remove) */
@@ -334,8 +336,13 @@ typedef struct wp_platform {
      * the pacer then falls back to its "refresh rate not learned yet" period
      * rather than a hardcoded 60 Hz target. */
     struct wp_presentation *presentation;
+    struct wp_presentation_feedback *pending_feedback[WP_MAX_PENDING_PRESENTATION_FEEDBACK];
+    uint32_t next_feedback_slot;
+    int64_t presentation_clock_id;
+    wp_pace_trace *pace_trace;    /* main-thread writes */
     struct wl_callback *frame_cb; /* outstanding wl_surface.frame, or NULL  */
     bool frame_cb_pending;        /* requested, not yet fired              */
+    int64_t frame_cb_deadline_ns; /* main-thread watchdog on the request */
     uint64_t pulse_token;         /* main thread: token of the newest frame_cb (monotonic) */
     _Atomic(uint64_t) pulse_committed_token; /* presenter: newest token committed */
     _Atomic(uint64_t) pulse_aborted_token;   /* presenter: token a failed present stranded */
@@ -350,6 +357,8 @@ typedef struct wp_platform {
     bool has_surface_mutex;
     sem_t present_sem;
     _Atomic(bool) presenter_running;
+    _Atomic(bool) presenter_retry;
+    _Atomic(optics_gfx_result) presenter_error;
     bool has_presenter_thread;
 
     wp_accum acc;

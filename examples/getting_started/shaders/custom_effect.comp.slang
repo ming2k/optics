@@ -33,7 +33,7 @@ void main(uint3 id : SV_DispatchThreadID)
         return;
 
     float2 uv = (float2(id.xy) + 0.5f) / float2(float(pc.width), float(pc.height));
-    float4 src = optics_gfx_bindless_sample(pc.input_handle, pc.sampler_handle, uv);
+    float4 src = optics_gfx_bindless_sample_level(pc.input_handle, pc.sampler_handle, uv, 0.0f);
 
     /* Straight-alpha tint: keep the capture's premultiplied RGB, tint the
      * luminance, restore alpha. Alpha stays premultiplied in the output so a

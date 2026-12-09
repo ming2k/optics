@@ -8,7 +8,7 @@
 use crate::types::{clamp_curvature, raw_corner_radii};
 use crate::{
     Align, BorderEdges, ButtonVariant, CSTR_INLINE, Color, CornerRadii, CursorHint, CursorPolicy,
-    Frame, NulTerminated, Response, Style, TextBuf, TextOverflow, cstr,
+    FontFamily, Frame, NulTerminated, Response, Style, TextBuf, TextOverflow, cstr,
 };
 use optics_ui_sys as sys;
 
@@ -34,10 +34,71 @@ fn fill_box(
     }
 }
 
-/// Fluent builder for `optics_ui_label`.
+/// One styled piece of rich text (ADR-0204): its text and how it differs
+/// from the label it belongs to. Unset fields inherit the label's style.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TextSpan<'a> {
+    pub text: &'a str,
+    /// Logical px; `0.0` = the label's size.
+    pub size: f32,
+    /// CSS weight; `0.0` = the label's weight.
+    pub weight: f32,
+    /// `TRANSPARENT` = the label's foreground.
+    pub color: Color,
+    /// Fill behind the run's line box (code chips, highlights); `TRANSPARENT` = none.
+    pub background: Color,
+    /// `None` = the frame's family.
+    pub family: Option<FontFamily>,
+    pub italic: bool,
+}
+
+impl<'a> TextSpan<'a> {
+    pub fn new(text: &'a str) -> Self {
+        Self {
+            text,
+            ..Self::default()
+        }
+    }
+    pub fn bold(mut self) -> Self {
+        self.weight = 700.0;
+        self
+    }
+    pub fn weight(mut self, weight: f32) -> Self {
+        self.weight = weight;
+        self
+    }
+    pub fn italic(mut self) -> Self {
+        self.italic = true;
+        self
+    }
+    pub fn mono(mut self) -> Self {
+        self.family = Some(FontFamily::Mono);
+        self
+    }
+    pub fn family(mut self, family: FontFamily) -> Self {
+        self.family = Some(family);
+        self
+    }
+    pub fn size(mut self, px: f32) -> Self {
+        self.size = px;
+        self
+    }
+    pub fn color(mut self, color: Color) -> Self {
+        self.color = color;
+        self
+    }
+    pub fn background(mut self, color: Color) -> Self {
+        self.background = color;
+        self
+    }
+}
+
+/// Fluent builder for `optics_ui_label`: plain text from
+/// [`Frame::text`], or styled spans from [`Frame::rich_text`].
 pub struct LabelBuilder<'a, 'frame> {
     frame: &'a mut Frame<'frame>,
-    text: &'a str,
+    text: std::borrow::Cow<'a, str>,
+    spans: Vec<sys::optics_ui_text_span>,
     id: Option<&'a str>,
     style: Option<Style>,
     box_: sys::optics_ui_box,
@@ -51,9 +112,40 @@ pub struct LabelBuilder<'a, 'frame> {
 
 impl<'a, 'frame> LabelBuilder<'a, 'frame> {
     pub(crate) fn new(frame: &'a mut Frame<'frame>, text: &'a str) -> Self {
+        Self::with_text(frame, std::borrow::Cow::Borrowed(text), Vec::new())
+    }
+
+    /// Concatenate `spans` into one text with a span table over it.
+    pub(crate) fn rich(frame: &'a mut Frame<'frame>, spans: &[TextSpan<'_>]) -> Self {
+        let mut text = String::with_capacity(spans.iter().map(|s| s.text.len()).sum());
+        let mut table = Vec::with_capacity(spans.len());
+        for span in spans {
+            text.push_str(span.text);
+            table.push(sys::optics_ui_text_span {
+                byte_end: text.len(),
+                size: finite_pos(span.size),
+                weight: finite_pos(span.weight),
+                color: span.color.raw(),
+                background: span.background.raw(),
+                family: span.family.map_or(
+                    sys::optics_ui_text_family::OPTICS_UI_TEXT_FAMILY_DEFAULT,
+                    FontFamily::raw,
+                ),
+                italic: span.italic,
+            });
+        }
+        Self::with_text(frame, std::borrow::Cow::Owned(text), table)
+    }
+
+    fn with_text(
+        frame: &'a mut Frame<'frame>,
+        text: std::borrow::Cow<'a, str>,
+        spans: Vec<sys::optics_ui_text_span>,
+    ) -> Self {
         Self {
             frame,
             text,
+            spans,
             id: None,
             style: None,
             box_: sys::optics_ui_box::default(),
@@ -146,7 +238,7 @@ impl<'a, 'frame> LabelBuilder<'a, 'frame> {
     }
 
     pub fn show(mut self) -> Response {
-        let c_text = cstr(self.text);
+        let c_text = cstr(&self.text);
         let c_id = self.id.map(cstr);
         fill_box(&mut self.box_, &c_id, &None, self.style);
         let opts = sys::optics_ui_label_opts {
@@ -158,6 +250,12 @@ impl<'a, 'frame> LabelBuilder<'a, 'frame> {
             align: self.align.raw(),
             overflow: self.overflow.raw(),
             justify: self.justify,
+            spans: if self.spans.is_empty() {
+                std::ptr::null()
+            } else {
+                self.spans.as_ptr()
+            },
+            span_count: u32::try_from(self.spans.len()).unwrap_or(0),
         };
         Response::from_raw(unsafe { sys::optics_ui_label(self.frame.as_raw(), &opts) })
     }
@@ -497,8 +595,8 @@ impl<'a, 'frame> TextEditBuilder<'a, 'frame> {
     /// selection, scroll and IME geometry all start after it; `size <= 0.0`
     /// uses the resolved icon-size token.
     #[inline]
-    pub fn leading(mut self, icon: sys::optics_ui_icon_id, size: f32) -> Self {
-        self.leading_icon = icon;
+    pub fn leading(mut self, icon: impl Into<sys::optics_ui_icon_id>, size: f32) -> Self {
+        self.leading_icon = icon.into();
         self.leading_icon_size = size;
         self
     }
@@ -769,12 +867,26 @@ impl<'a, 'frame> ViewportBuilder<'a, 'frame> {
     }
 }
 
+/// Which edge a scroll area holds while its content changes size
+/// (`optics_ui_scroll_anchor`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ScrollAnchor {
+    /// The offset stays put; growth appears below the fold.
+    #[default]
+    Start,
+    /// While resting at the end the view follows it as content grows (chat
+    /// transcripts, logs). Scrolling away detaches; scrolling back to the
+    /// end re-attaches. A new area starts at the end.
+    End,
+}
+
 /// Fluent builder for `optics_ui_scroll_begin/end`.
 pub struct ScrollBuilder<'a, 'frame> {
     frame: &'a mut Frame<'frame>,
     id: &'a str,
     box_: sys::optics_ui_box,
     autohide: bool,
+    anchor: ScrollAnchor,
 }
 
 impl<'a, 'frame> ScrollBuilder<'a, 'frame> {
@@ -784,6 +896,7 @@ impl<'a, 'frame> ScrollBuilder<'a, 'frame> {
             id,
             box_: sys::optics_ui_box::default(),
             autohide: false,
+            anchor: ScrollAnchor::Start,
         }
     }
 
@@ -811,12 +924,23 @@ impl<'a, 'frame> ScrollBuilder<'a, 'frame> {
         self
     }
 
+    /// Keep the view on an edge as content changes size; see [`ScrollAnchor`].
+    #[inline]
+    pub fn anchor(mut self, anchor: ScrollAnchor) -> Self {
+        self.anchor = anchor;
+        self
+    }
+
     pub fn show<R>(mut self, body: impl FnOnce(&mut Frame) -> R) -> R {
         let c_id = cstr(self.id);
         self.box_.id = c_id.as_ptr();
         let opts = sys::optics_ui_scroll_opts {
             box_: self.box_,
             autohide: self.autohide,
+            anchor: match self.anchor {
+                ScrollAnchor::Start => sys::optics_ui_scroll_anchor::OPTICS_UI_SCROLL_ANCHOR_START,
+                ScrollAnchor::End => sys::optics_ui_scroll_anchor::OPTICS_UI_SCROLL_ANCHOR_END,
+            },
         };
         unsafe { sys::optics_ui_scroll_begin(self.frame.as_raw(), &opts) };
         let r = body(self.frame);

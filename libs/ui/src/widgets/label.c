@@ -12,7 +12,7 @@ static void push_line_slice(optics_ui *ui, optics_ui_text_line **lines, int *cou
         int nc = *cap ? *cap * 2 : 8;
         optics_ui_text_line *na = optics_gfx_arena_alloc(&ui->arena, (size_t)nc * sizeof *na);
         if (!na) {
-            optics_ui__set_overflow(ui);
+            optics_ui__flag_overflow(ui, OPTICS_UI_OVERFLOW_ARENA);
             return;
         }
         if (*lines)
@@ -23,7 +23,7 @@ static void push_line_slice(optics_ui *ui, optics_ui_text_line **lines, int *cou
     const size_t suffix = ellipsized ? 3u : 0u;
     char *line = optics_gfx_arena_alloc(&ui->arena, len + suffix + 1u);
     if (!line) {
-        optics_ui__set_overflow(ui);
+        optics_ui__flag_overflow(ui, OPTICS_UI_OVERFLOW_ARENA);
         return;
     }
     if (len > 0)
@@ -61,6 +61,161 @@ static float measure_slice(optics_ui *ui, const char *text, size_t start, size_t
         .width;
 }
 
+/* Lay out a label with styled spans through the paragraph engine and emit one
+ * slice per run (ADR-0204). `max_width` <= 0 lays out unconstrained. Returns
+ * the content extent. Slices match plain wrapped labels: drawn from the line
+ * top with the inter-line gap below, so one-span text looks identical. */
+typedef struct spanned_layout {
+    optics_ui_text_line *lines;
+    int line_count;
+    float width;
+    float height;
+} spanned_layout;
+
+static spanned_layout layout_spanned(optics_ui *ui, const optics_ui_label_opts *opts,
+                                     const char *text, float size, float padding, float max_width,
+                                     optics_text_align align, bool ellipsis, bool emit) {
+    spanned_layout out = {};
+    const size_t len = strlen(text);
+    const uint32_t ns = opts->span_count;
+    optics_text_span *spans = optics_gfx_arena_alloc(&ui->arena, (size_t)ns * sizeof *spans);
+    if (!spans) {
+        optics_ui__flag_overflow(ui, OPTICS_UI_OVERFLOW_ARENA);
+        return out;
+    }
+    for (uint32_t i = 0; i < ns; i++) {
+        const optics_ui_text_span *s = &opts->spans[i];
+        spans[i] = (optics_text_span){
+            .byte_end = s->byte_end,
+            .style = {.size_px = s->size > 0.0f ? optics_ui__font_px(ui, s->size) : 0.0f,
+                      .weight = s->weight > 0.0f ? s->weight : 0.0f,
+                      .family = (optics_text_family)s->family,
+                      .italic = s->italic},
+        };
+    }
+    const optics_text_style base = {
+        .size_px = size, .weight = opts->weight, .family = (optics_text_family)ui->text_family};
+    const float line_gap = fmaxf(size * 0.25f, 2.0f);
+
+    optics_text_line stack_lines[32];
+    optics_text_line_run stack_runs[64];
+    optics_text_paragraph para = {};
+    optics_text_paragraph_layout_opts lopts = {
+        .paragraph = {.utf8 = text,
+                      .len = len,
+                      .style = &base,
+                      .max_width = max_width,
+                      .line_gap = line_gap,
+                      .align = align,
+                      .max_lines = ellipsis ? 1u : 0u,
+                      .overflow =
+                          ellipsis ? OPTICS_TEXT_OVERFLOW_ELLIPSIS : OPTICS_TEXT_OVERFLOW_CLIP,
+                      .spans = spans,
+                      .span_count = ns},
+        .lines = stack_lines,
+        .line_capacity = 32,
+        .runs = stack_runs,
+        .run_capacity = 64,
+    };
+    if (optics_text_paragraph_layout(ui->text, &lopts, &para) != OPTICS_GFX_OK)
+        return out; /* invalid spans: the label draws nothing */
+    if (emit && (para.total_lines > para.line_count || para.total_runs > para.run_count)) {
+        optics_text_line *al =
+            optics_gfx_arena_alloc(&ui->arena, (size_t)para.total_lines * sizeof *al);
+        optics_text_line_run *ar =
+            optics_gfx_arena_alloc(&ui->arena, (size_t)para.total_runs * sizeof *ar);
+        if (!al || !ar) {
+            optics_ui__flag_overflow(ui, OPTICS_UI_OVERFLOW_ARENA);
+            return out;
+        }
+        lopts.lines = al;
+        lopts.line_capacity = para.total_lines;
+        lopts.runs = ar;
+        lopts.run_capacity = para.total_runs;
+        (void)optics_text_paragraph_layout(ui->text, &lopts, &para);
+    }
+    out.width = para.width;
+    out.height = para.total_lines > 0 ? para.height - line_gap : 0.0f;
+    if (!emit)
+        return out;
+
+    int cap = 0;
+    for (uint32_t i = 0; i < para.line_count; i++) {
+        const optics_text_line *L = &para.lines[i];
+        float last_x = -1.0f;
+        uint32_t last = UINT32_MAX; /* the visually last run carries an ellipsis */
+        for (uint32_t r = 0; r < L->run_count; r++)
+            if (para.runs[L->first_run + r].x >= last_x) {
+                last_x = para.runs[L->first_run + r].x;
+                last = r;
+            }
+        for (uint32_t r = 0; r < L->run_count; r++) {
+            const optics_text_line_run *R = &para.runs[L->first_run + r];
+            const optics_ui_text_span *us = &opts->spans[R->span];
+            const optics_text_span *ts = &spans[R->span];
+            const optics_text_style st = {
+                .size_px = ts->style.size_px > 0.0f ? ts->style.size_px : size,
+                .weight = ts->style.weight > 0.0f ? ts->style.weight : opts->weight,
+                .family = ts->style.family != OPTICS_TEXT_FAMILY_DEFAULT
+                              ? ts->style.family
+                              : (optics_text_family)ui->text_family,
+                .italic = ts->style.italic};
+            const bool ell = L->ellipsized && r == last;
+            const size_t n = R->byte_end - R->byte_start;
+            float adv =
+                optics_text_measure(ui->text,
+                                    &(optics_text_measure_opts){
+                                        .utf8 = text + R->byte_start, .len = n, .style = &st})
+                    .width;
+            if (ell)
+                adv += optics_text_measure(ui->text,
+                                           &(optics_text_measure_opts){
+                                               .utf8 = "\xe2\x80\xa6", .len = 3, .style = &st})
+                           .width;
+            const int before = out.line_count;
+            push_line_slice(ui, &out.lines, &out.line_count, &cap, text + R->byte_start, n, ell,
+                            padding + R->x, padding + L->y, adv, L->height - line_gap,
+                            L->baseline - line_gap * 0.5f);
+            if (out.line_count > before) {
+                optics_ui_text_line *slice = &out.lines[out.line_count - 1];
+                slice->rise = R->y - line_gap * 0.5f;
+                slice->size = ts->style.size_px;
+                slice->weight = ts->style.weight;
+                slice->color = us->color;
+                slice->background = us->background;
+                slice->family = us->family;
+                slice->italic = us->italic;
+            }
+        }
+    }
+    return out;
+}
+
+/* An inherited whole-label span is plain text. Use the same placement and
+ * fitting against the solved box, including alignment after parent layout. */
+static bool label_has_styled_spans(const optics_ui_label_opts *opts, const char *text) {
+    if (!opts->spans || opts->span_count == 0)
+        return false;
+    if (opts->span_count == 1) {
+        const optics_ui_text_span *span = opts->spans;
+        if (span->size <= 0.0f && span->weight <= 0.0f &&
+            span->family == OPTICS_UI_TEXT_FAMILY_DEFAULT && !span->italic && !span->color &&
+            !span->background)
+            return false;
+    }
+    /* Spans must partition the text on UTF-8 boundaries. Invalid spans
+     * fall back to the plain label. */
+    const size_t len = strlen(text);
+    size_t prev = 0;
+    for (uint32_t i = 0; i < opts->span_count; i++) {
+        const size_t end = opts->spans[i].byte_end;
+        if (end < prev || end > len || (end < len && ((unsigned char)text[end] & 0xC0u) == 0x80u))
+            return false;
+        prev = end;
+    }
+    return prev == len;
+}
+
 optics_ui_response optics_ui_label(optics_ui *ui, const optics_ui_label_opts *opts) {
     optics_ui_label_opts default_opts = {};
     if (!opts)
@@ -81,8 +236,7 @@ optics_ui_response optics_ui_label(optics_ui *ui, const optics_ui_label_opts *op
     if (!(eff.fields & OPTICS_UI_STYLE_PADDING))
         rs.padding = 0.0f;
 
-    optics_ui_id id = opts->box.id ? optics_ui__gen_widget_id(ui, opts->box.id)
-                                   : optics_ui__gen_widget_id(ui, text);
+    optics_ui_id id = optics_ui__gen_id(ui, opts->box.id, nullptr, "label");
     optics_ui_node *n = optics_ui__store_touch(ui, id);
     if (!n)
         return (optics_ui_response){};
@@ -91,7 +245,15 @@ optics_ui_response optics_ui_label(optics_ui *ui, const optics_ui_label_opts *op
     optics_ui__node_box(ui, n, &opts->box);
     n->is_container = false;
 
-    optics_ui_text_metrics intrinsic = optics_ui__text_measure_label(ui, text, size, opts->weight);
+    const bool spanned = label_has_styled_spans(opts, text);
+    optics_ui_text_metrics intrinsic = {};
+    if (spanned) {
+        const spanned_layout probe =
+            layout_spanned(ui, opts, text, size, 0.0f, 0.0f, OPTICS_TEXT_ALIGN_START, false, false);
+        intrinsic = (optics_ui_text_metrics){.width = probe.width, .height = probe.height};
+    } else {
+        intrinsic = optics_ui__text_measure(ui, text, size, opts->weight);
+    }
     float max_w = opts->box.max_width;
     /* ELLIPSIS is a single-line policy: a max_width caps the line instead of
      * wrapping it, and the run is fitted to the solved box after layout. */
@@ -104,7 +266,20 @@ optics_ui_response optics_ui_label(optics_ui *ui, const optics_ui_label_opts *op
     optics_ui_text_line *lines = nullptr;
     int line_count = 0;
 
-    if (wrap && max_w > 0.0f) {
+    if (spanned) {
+        const bool wraps = wrap && max_w > 0.0f;
+        w = n->fixed_w > 0.0f ? n->fixed_w : intrinsic.width + 2.0f * padding;
+        if (max_w > 0.0f && w > max_w)
+            w = max_w;
+        const bool fits = !(max_w > 0.0f) || intrinsic.width + 2.0f * padding <= w;
+        const float content_width = fmaxf(w - 2.0f * padding, 1.0f);
+        const spanned_layout laid = layout_spanned(
+            ui, opts, text, size, padding, wraps || (ellipsis && !fits) ? content_width : 0.0f,
+            to_text_align(opts->align, justify), ellipsis && !wraps && !fits, true);
+        lines = laid.lines;
+        line_count = laid.line_count;
+        h = n->fixed_h > 0.0f ? n->fixed_h : laid.height + 2.0f * padding;
+    } else if (wrap && max_w > 0.0f) {
         float requested_width = max_w;
         w = n->fixed_w > 0.0f ? n->fixed_w
                               : fminf(intrinsic.width + 2.0f * padding, requested_width);
@@ -152,7 +327,7 @@ optics_ui_response optics_ui_label(optics_ui *ui, const optics_ui_label_opts *op
                 lopts.run_capacity = para.total_runs;
                 (void)optics_text_paragraph_layout(ui->text, &lopts, &para);
             } else {
-                optics_ui__set_overflow(ui);
+                optics_ui__flag_overflow(ui, OPTICS_UI_OVERFLOW_ARENA);
             }
         }
 

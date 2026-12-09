@@ -267,18 +267,16 @@ optics_ui_tree_action optics_ui_tree_view(optics_ui *ui, const optics_ui_tree_op
         const bool is_tab_row = cur < count ? i == cur : !tab_row_set;
         const bool highlighted = item->selected || i == cur;
         const optics_ui_response row = optics_ui_pressable_begin(
-            ui, &(optics_ui_pressable_opts){
-                    .box = {.id = row_id, .height = row_h},
-                    .label = item->label ? item->label : "",
-                    .skip_tab = !is_tab_row,
-                    .layout =
-                        {
-                            .gap = 4.0f,
-                            .padding = {.left = pad_x, .right = 6.0f},
-                            .bg = highlighted ? selected_bg : (optics_gfx_color){},
-                            .cross = OPTICS_UI_CENTER,
-                        },
-                });
+            ui,
+            &(optics_ui_pressable_opts){.label = item->label ? item->label : "",
+                                        .skip_tab = !is_tab_row,
+                                        .layout = {
+                                            .box = {.id = row_id, .height = row_h},
+                                            .gap = 4.0f,
+                                            .padding = {.left = pad_x, .right = 6.0f},
+                                            .bg = highlighted ? selected_bg : (optics_gfx_color){},
+                                            .cross = OPTICS_UI_CENTER,
+                                        }});
         if (is_tab_row) {
             tab_row_set = true;
             tab_row_id = row.id;

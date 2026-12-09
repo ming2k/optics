@@ -73,8 +73,8 @@ static void frame(session *s, optics_ui_input input) {
     build(s);
     optics_ui_test_end(s->ui);
     s->frames++;
-    OT_EXPECT(!optics_ui_overflowed(s->ui));
-    OT_EXPECT(!optics_ui_has_duplicate_ids(s->ui));
+    OT_EXPECT(optics_ui_test_overflow(s->ui) == 0);
+    OT_EXPECT(optics_ui_test_duplicates(s->ui) == 0);
 }
 
 static optics_gfx_point centre_of(session *s, optics_ui_id id) {

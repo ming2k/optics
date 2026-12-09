@@ -80,16 +80,14 @@ OPTICS_UI_API uint32_t optics_ui_toast(optics_ui *ui, const optics_ui_toast_opts
     };
 
     optics_ui_push_id(ui, opts->id ? opts->id : "toasts");
-    if (!optics_ui_place_begin(ui, &(optics_ui_place_opts){
-                                       .box = {.id = "stack"},
-                                       .band = OPTICS_UI_BAND_NOTIFY,
-                                       .mode = OPTICS_UI_PLACE_EXACT,
-                                       .rect = dock,
-                                       .interactive = true,
-                                       .layout = {.box = {.id = "stack_body", .flex = 1.0f},
-                                                  .gap = TOAST_GAP,
-                                                  .cross = OPTICS_UI_STRETCH},
-                                   })) {
+    if (!optics_ui_place_begin(
+            ui, &(optics_ui_place_opts){.band = OPTICS_UI_BAND_NOTIFY,
+                                        .mode = OPTICS_UI_PLACE_EXACT,
+                                        .rect = dock,
+                                        .interactive = true,
+                                        .layout = {.box = {.id = "stack", .flex = 1.0f},
+                                                   .gap = TOAST_GAP,
+                                                   .cross = OPTICS_UI_STRETCH}})) {
         optics_ui_pop_id(ui);
         return q->count;
     }

@@ -20,8 +20,8 @@ impl TabItem {
         }
     }
 
-    pub fn icon(mut self, icon: optics_ui_sys::optics_ui_icon_id) -> Self {
-        self.icon = icon;
+    pub fn icon(mut self, icon: impl Into<optics_ui_sys::optics_ui_icon_id>) -> Self {
+        self.icon = icon.into();
         self
     }
 
@@ -94,13 +94,13 @@ impl TabStrip {
         self
     }
 
-    pub fn close_icon(mut self, icon: optics_ui_sys::optics_ui_icon_id) -> Self {
-        self.close_icon = icon;
+    pub fn close_icon(mut self, icon: impl Into<optics_ui_sys::optics_ui_icon_id>) -> Self {
+        self.close_icon = icon.into();
         self
     }
 
-    pub fn new_icon(mut self, icon: optics_ui_sys::optics_ui_icon_id) -> Self {
-        self.new_icon = icon;
+    pub fn new_icon(mut self, icon: impl Into<optics_ui_sys::optics_ui_icon_id>) -> Self {
+        self.new_icon = icon.into();
         self
     }
 

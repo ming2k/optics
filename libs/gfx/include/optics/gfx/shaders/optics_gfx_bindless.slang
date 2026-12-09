@@ -16,13 +16,17 @@
  *         uint32_t input_handle;
  *         uint32_t sampler_handle;
  *         uint32_t output_handle;
+ *         uint32_t width;
+ *         uint32_t height;
  *     } pc;
  *
  *     [shader("compute")] [numthreads(8, 8, 1)]
  *     void main(uint3 id : SV_DispatchThreadID)
  *     {
- *         float4 c = optics_gfx_bindless_sample(pc.input_handle, pc.sampler_handle,
- *                                               float2(id.xy) + 0.5f);
+ *         if (id.x >= pc.width || id.y >= pc.height)
+ *             return;
+ *         float2 uv = (float2(id.xy) + 0.5f) / float2(pc.width, pc.height);
+ *         float4 c = optics_gfx_bindless_sample_level(pc.input_handle, pc.sampler_handle, uv, 0.0f);
  *         optics_gfx_bindless_store(pc.output_handle, int2(id.xy), c);
  *     }
  *
@@ -87,8 +91,7 @@ uint32_t optics_gfx_bindless_binding(uint32_t handle)
     return handle >> OPTICS_GFX_BINDLESS_SLOT_SHIFT;
 }
 
-/* Sample the image named by `image_handle` through `sampler_handle` at `uv`
- * (normalised [0,1] texture space, not pixel space). */
+/* Sample at normalised UV with the fragment shader's implicit derivatives. */
 float4 optics_gfx_bindless_sample(uint32_t image_handle, uint32_t sampler_handle, float2 uv)
 {
     return optics_gfx_bindless_sampled[NonUniformResourceIndex(
@@ -96,6 +99,18 @@ float4 optics_gfx_bindless_sample(uint32_t image_handle, uint32_t sampler_handle
         .Sample(optics_gfx_bindless_samplers[NonUniformResourceIndex(
                                                 optics_gfx_bindless_slot(sampler_handle))],
                 uv);
+}
+
+/* Sample at normalised UV and an explicit mip level. This also works in compute
+ * shaders on the baseline device, which enables no compute derivative feature. */
+float4 optics_gfx_bindless_sample_level(uint32_t image_handle, uint32_t sampler_handle,
+                                        float2 uv, float lod)
+{
+    return optics_gfx_bindless_sampled[NonUniformResourceIndex(
+                                           optics_gfx_bindless_slot(image_handle))]
+        .SampleLevel(optics_gfx_bindless_samplers[NonUniformResourceIndex(
+                                                     optics_gfx_bindless_slot(sampler_handle))],
+                     uv, lod);
 }
 
 /* Fetch without filtering: `pixel` is an integer texel coordinate. */

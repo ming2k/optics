@@ -104,21 +104,20 @@ static void test_band_overflow_is_flagged(void) {
     optics_ui_begin(ui, &IN0);
     for (int i = 0; i < 17; i++) {
         optics_ui_push_id_int(ui, i);
-        if (optics_ui_place_begin(ui,
-                                  &(optics_ui_place_opts){.box = {.id = "panel"},
-                                                          .band = OPTICS_UI_BAND_CHROME,
-                                                          .mode = OPTICS_UI_PLACE_EXACT,
-                                                          .rect = {(float)(i * 20), 0, 10, 10}}))
+        if (optics_ui_place_begin(ui, &(optics_ui_place_opts){.band = OPTICS_UI_BAND_CHROME,
+                                                              .mode = OPTICS_UI_PLACE_EXACT,
+                                                              .rect = {(float)(i * 20), 0, 10, 10},
+                                                              .layout = {.box = {.id = "panel"}}}))
             optics_ui_place_end(ui);
         optics_ui_pop_id(ui);
     }
     optics_ui_test_end(ui);
-    OT_EXPECT(!optics_ui_overflowed(ui)); /* first frame: buckets are fine */
+    OT_EXPECT(optics_ui_test_overflow(ui) == 0); /* first frame: buckets are fine */
 
     optics_ui_begin(ui, &IN0);
     optics_ui_label(ui, &(optics_ui_label_opts){.text = "idle"});
     optics_ui_test_end(ui);
-    OT_EXPECT(!optics_ui_overflowed(ui)); /* owned snapshots preserve all 17 overlays */
+    OT_EXPECT(optics_ui_test_overflow(ui) == 0); /* owned snapshots preserve all 17 overlays */
 
     optics_ui_release(ui);
 }
@@ -143,7 +142,7 @@ static void test_key_count_clamped(void) {
     bool clicked = optics_ui_button(ui, &(optics_ui_button_opts){.label = "OK"}).clicked;
     optics_ui_test_end(ui);
     OT_EXPECT(clicked); /* index 3 is inside the clamped range */
-    OT_EXPECT(!optics_ui_overflowed(ui));
+    OT_EXPECT(optics_ui_test_overflow(ui) == 0);
 
     optics_ui_release(ui);
 }
@@ -292,7 +291,7 @@ static void test_grace_reentry_not_interactive(void) {
     optics_ui_release(ui);
 }
 
-/* ---- C6: empty-label ids unify --------------------------------------- */
+/* ---- C6: empty labels are positional (ADR-0203) ----------------------- */
 
 static void test_empty_label_current_id_matches(void) {
     optics_ui *ui = nullptr;
@@ -300,10 +299,13 @@ static void test_empty_label_current_id_matches(void) {
 
     optics_ui_begin(ui, &IN0);
     optics_ui_button(ui, &(optics_ui_button_opts){.label = ""});
+    optics_ui_button(ui, &(optics_ui_button_opts){.label = ""});
     optics_ui_test_end(ui);
-    /* optics_ui_current_id with an empty label must resolve the node the build
-     * produced (the sentinel hash), not the raw scope id. */
-    OT_EXPECT(optics_ui_find(ui, optics_ui_current_id(ui, "")) != nullptr);
+    /* Two empty-label buttons are two nodes; neither steals the container
+     * (the root keeps its own node) and an empty key names nothing. */
+    OT_EXPECT(optics_ui_node_child_count(optics_ui_root(ui)) == 2);
+    OT_EXPECT(optics_ui_test_duplicates(ui) == 0);
+    OT_EXPECT(optics_ui_current_id(ui, "") == 0);
 
     optics_ui_release(ui);
 }

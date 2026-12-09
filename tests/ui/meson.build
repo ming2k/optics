@@ -86,6 +86,14 @@ test_style_cascade = executable('test_style_cascade',
 )
 test('style_cascade', test_style_cascade, suite : 'unit')
 
+test_rich_label = executable('test_rich_label',
+  'test_rich_label.c',
+  '../../libs/ui/src/style/style.c',
+  dependencies        : [ui_dep, m_dep, optics_test_dep],
+  include_directories : ui_inc,
+)
+test('rich_label', test_rich_label, suite : 'unit')
+
 # ADR-0084 borrow-checker self-test. The registry accessors are hidden
 # symbols, so this test links borrow.c directly (same direct-link
 # pattern as test_icon_runtime_content); the live registry in the

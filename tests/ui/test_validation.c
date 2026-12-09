@@ -48,7 +48,7 @@ static void test_textfield_error_reaches_skin(void) {
     OT_EXPECT(g_saw_any);   /* the skin override fired */
     OT_EXPECT(g_saw_error); /* tf1's record carried error = true */
     OT_EXPECT(g_saw_clean); /* tf2's record carried error = false */
-    OT_EXPECT(!optics_ui_overflowed(ui));
+    OT_EXPECT(optics_ui_test_overflow(ui) == 0);
 
     optics_ui_set_skin(ui, OPTICS_UI_WIDGET_TEXTEDIT, nullptr); /* restore */
     optics_ui_release(ui);
@@ -68,7 +68,7 @@ static void test_slider_error_reaches_skin(void) {
 
     OT_EXPECT(g_saw_any);
     OT_EXPECT(g_saw_error);
-    OT_EXPECT(!optics_ui_overflowed(ui));
+    OT_EXPECT(optics_ui_test_overflow(ui) == 0);
 
     optics_ui_set_skin(ui, OPTICS_UI_WIDGET_SLIDER, nullptr);
     optics_ui_release(ui);

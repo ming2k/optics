@@ -25,7 +25,7 @@ static void optics_ui__skin_scrollbar(optics_ui *ui, optics_ui_node *n) {
      * large single-frame delta flings every child past the viewport edge). */
     optics_ui_node *seed = nullptr;
     for (optics_ui_node *c = n->first_child; c; c = c->next_sibling) {
-        if (c->place != OPTICS_UI_PLACE_ABS) {
+        if (c->place == OPTICS_UI_PLACE_FLOW) {
             seed = c;
             break;
         }
@@ -42,7 +42,7 @@ static void optics_ui__skin_scrollbar(optics_ui *ui, optics_ui_node *n) {
     float max_x = min_x + seed->final_rect.w;
     float max_y = min_y + seed->final_rect.h;
     for (optics_ui_node *c = seed->next_sibling; c; c = c->next_sibling) {
-        if (c->place == OPTICS_UI_PLACE_ABS)
+        if (c->place != OPTICS_UI_PLACE_FLOW)
             continue;
         optics_gfx_rect r = c->final_rect;
         if (r.x < min_x)

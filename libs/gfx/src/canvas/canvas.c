@@ -1201,6 +1201,15 @@ static bool canvas_sdf_similarity(const optics_gfx_canvas *c) {
     return fabsf(s0 - s1) <= 1e-6f * s0 && fabsf(dot) <= 1e-6f * s0;
 }
 
+static void sdf_quad(optics_gfx_canvas_vertex v[6], float x0, float y0, float x1, float y1,
+                     optics_gfx_color color) {
+    const optics_gfx_canvas_vertex quad[6] = {
+        {{x0, y0}, color, 0}, {{x1, y0}, color, 0}, {{x1, y1}, color, 0},
+        {{x0, y0}, color, 0}, {{x1, y1}, color, 0}, {{x0, y1}, color, 0},
+    };
+    memcpy(v, quad, sizeof quad);
+}
+
 /* Draw a rounded rect / squircle (or, with stroke_hw > 0, its ring border)
  * through the SDF pipeline: resolution-independent analytic AA. The shape is
  * evaluated in its OWN space (translation away), with the fragment mapped back
@@ -1259,19 +1268,6 @@ static void draw_sdf_shape(optics_gfx_canvas *c, optics_gfx_rect r, optics_gfx_c
             maxy = sp.y;
     }
 
-    optics_gfx_canvas_vertex v[6];
-    const optics_gfx_point quad[6] = {
-        {minx - fringe, miny - fringe}, {maxx + fringe, miny - fringe},
-        {maxx + fringe, maxy + fringe}, {minx - fringe, miny - fringe},
-        {maxx + fringe, maxy + fringe}, {minx - fringe, maxy + fringe},
-    };
-    for (int i = 0; i < 6; ++i) {
-        v[i].pos[0] = quad[i].x;
-        v[i].pos[1] = quad[i].y;
-        v[i].color = color;
-        v[i]._pad = 0;
-    }
-
     optics_gfx_canvas_push pc;
     build_push(c, nullptr, &pc);
     pc.sdf.inv[0] = tx.m[3] / det;
@@ -1292,6 +1288,29 @@ static void draw_sdf_shape(optics_gfx_canvas *c, optics_gfx_rect r, optics_gfx_c
 
     /* Solid SRC_OVER analytical draws always blend with SRC_OVER. */
     c->pending_blend = OPTICS_GFX_BLEND_SRC_OVER;
+    optics_gfx_canvas_vertex v[24];
+    const float x0 = minx - fringe, y0 = miny - fringe;
+    const float x1 = maxx + fringe, y1 = maxy + fringe;
+    if (hw > 0.0f && tx.m[1] == 0.0f && tx.m[2] == 0.0f) {
+        /* Past the largest corner radius the field reduces to the box
+         * interior distance. Inset by the stroke and AA as well so the
+         * omitted rectangle has zero coverage. The bands share exact edges
+         * and use the original field, including fractional-scale AA. */
+        const float radius = fmaxf(fmaxf(cr.tl, cr.tr), fmaxf(cr.br, cr.bl));
+        const float scale = fmaxf(s, fabsf(tx.m[3]));
+        const float inset = (radius + hw + fmaxf(pc.sdf.aa, 1e-4f)) * scale + 1.0f;
+        const float left = minx + inset, top = miny + inset;
+        const float right = maxx - inset, bottom = maxy - inset;
+        if (left < right && top < bottom) {
+            sdf_quad(&v[0], x0, y0, x1, top, color);
+            sdf_quad(&v[6], x0, top, left, bottom, color);
+            sdf_quad(&v[12], right, top, x1, bottom, color);
+            sdf_quad(&v[18], x0, bottom, x1, y1, color);
+            canvas_emit(c, CANVAS_PIPE_SDF, &pc, v, 24);
+            return;
+        }
+    }
+    sdf_quad(v, x0, y0, x1, y1, color);
     canvas_emit(c, CANVAS_PIPE_SDF, &pc, v, 6);
 }
 

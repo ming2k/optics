@@ -23,9 +23,7 @@ optics_ui_response optics_ui_viewport(optics_ui *ui, const optics_ui_viewport_op
     ui->next_disabled = false;
     ui->next_error = false;
 
-    optics_ui_id id = (opts->box.id && opts->box.id[0])
-                          ? optics_ui__gen_widget_id(ui, opts->box.id)
-                          : optics_ui__gen_container_id(ui, "viewport");
+    optics_ui_id id = optics_ui__gen_id(ui, opts->box.id, nullptr, "viewport");
     optics_ui_node *n = optics_ui__store_touch(ui, id);
     if (!n)
         return (optics_ui_response){};
