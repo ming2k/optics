@@ -15,6 +15,12 @@ test_text_render_pipeline = executable('test_text_render_pipeline',
 )
 test('text_render_pipeline', test_text_render_pipeline, suite : 'integration')
 
+test_text_subpixel_outlines = executable('test_text_subpixel_outlines',
+  'test_text_subpixel_outlines.c',
+  dependencies : [text_test_dep] + text_backend_deps,
+)
+test('text_subpixel_outlines', test_text_subpixel_outlines, suite : 'integration')
+
 # Long-session text soak: drives the glyph cache past its live ceiling and
 # replays resident working sets, asserting the diagnostic counters (evictions,
 # hits vs misses, atlas pages/clears) stay in their documented steady states.

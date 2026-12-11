@@ -49,6 +49,8 @@ typedef struct optics_window_frame_packet {
      * and monotonic, so the presenter can report which grant a failed present
      * stranded (see optics_window_pulse_abort_applies). */
     uint64_t pulse_token;
+    /* Elapsed UI-thread host display-list recording for this packet (Wayland pace trace). */
+    int64_t host_record_ns;
 } optics_window_frame_packet;
 
 /* Decide whether a present failure reported for display grant `aborted` must

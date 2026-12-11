@@ -15,6 +15,36 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+### Added
+
+- Wayland pacing traces can stream numbered, nonblocking datagrams to an
+  external collector (`OPTICS_TRACE_PACE_FD` via
+  `tools/probes/capture_wayland_pace.py`, with optional `--duration`) so events
+  survive interrupted runs, and record `decision`, `acquire`, and per-frame
+  `host_record_ns` timings.
+- `default_theme` accepts `--pace-label` to drive a continuous small-region
+  sidebar counter across scrolling and page switches for Wayland pacing
+  qualification.
+
+### Changed
+
+- `gfx` Vulkan partial-paint passes clear only the disjoint damage rectangles
+  and clip root-pass draws to each intersecting damage rectangle instead of
+  shading untouched gaps between bands.
+- `gfx` Vulkan device-addressable buffer pools start at 1 MiB and grow
+  progressively toward the standard block size to reduce cold residency
+  overhead for small scratch allocations.
+- `text` caches bounded hinted FreeType outlines for fractional subpixel glyph
+  positions so new horizontal phases rasterise without re-running font hinting;
+  cached outlines are freed on `optics_text_compact` and context release.
+
+### Fixed
+
+- Wayland display pacing distinguishes bufferless keepalive frame callbacks
+  from callbacks attached to real painted frames, allowing new host animation
+  or UI damage to replace an idle grant immediately while keeping active
+  frames paced in lockstep.
+
 ## [0.0.105] - 2026-12-10
 
 ### Added

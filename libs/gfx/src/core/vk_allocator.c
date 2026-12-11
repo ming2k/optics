@@ -459,6 +459,7 @@ optics_gfx_result optics_gfx_vk_allocate(optics_gfx_device *d, VkMemoryRequireme
     /* Find or create a block matching (memory_type, is_image_pool, dev_addr). */
     optics_gfx_vk_block *target = nullptr;
     VkDeviceSize chosen_offset = 0;
+    VkDeviceSize largest_block = 0;
     for (optics_gfx_vk_block *b = a->blocks; b; b = b->next) {
         if (b->memory_type != mt)
             continue;
@@ -475,10 +476,19 @@ optics_gfx_result optics_gfx_vk_allocate(optics_gfx_device *d, VkMemoryRequireme
             target = b;
             break;
         }
+        if (b->size > largest_block)
+            largest_block = b->size;
     }
 
     if (!target) {
-        VkDeviceSize block_size = size > OPTICS_GFX_VK_BLOCK_SIZE ? size : OPTICS_GFX_VK_BLOCK_SIZE;
+        /* The driver can make a whole block resident on submit. Start small
+         * for addressable buffers such as canvas tile scratch and grow with
+         * each pool's demand up to the usual block size. */
+        VkDeviceSize block_size = OPTICS_GFX_VK_BLOCK_SIZE;
+        if (wants_device_address && largest_block < OPTICS_GFX_VK_BLOCK_SIZE / 2)
+            block_size = largest_block ? largest_block * 2 : 1024 * 1024;
+        if (size > block_size)
+            block_size = size;
         /* If the memory type is host-visible at all, map the entire
          * block upfront — `vkMapMemory` can only be called once per
          * VkDeviceMemory, so we centralise the mapping here and avoid

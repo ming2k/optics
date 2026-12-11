@@ -109,11 +109,13 @@ typedef struct optics_window_pace_inputs {
     /* A compositor pulse was consumed this iteration. */
     bool pulse_fired;
 
-    /* A pulse subscription is outstanding (requested, not yet fired). This is
-     * what keeps the cadence in lockstep: while one is pending the pacer
-     * refuses to draw even if some unrelated event woke the loop, so a burst
-     * of wakeups cannot publish two frames into the same refresh interval. */
+    /* A pulse subscription is outstanding (requested, not yet fired). A
+     * subscription attached to real content keeps subsequent paints in lockstep. */
     bool pulse_pending;
+
+    /* The outstanding subscription was committed with no new buffer. A host
+     * redraw or UI damage can replace this idle grant with the first real frame. */
+    bool pulse_without_buffer;
 
     /* This backend can deliver pulses. False makes the pacer substitute a
      * display-aligned timer, which preserves the no-spin invariant. */

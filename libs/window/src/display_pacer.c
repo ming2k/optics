@@ -125,9 +125,10 @@ optics_window_pace_decision optics_window_pacer_tick(optics_window_pacer *p,
          * `last_render_ns + period` arithmetic — and the past-deadline spin it
          * caused — does not exist on this path. */
         p->idle_armed = false;
-        /* Draw only on an actual grant, or when no grant is outstanding (the
-         * first commit is what makes the compositor start pulsing). */
-        bool may_draw = in->pulse_fired || !in->pulse_pending;
+        /* A real paint already in flight keeps its grant. A bufferless
+         * keepalive can yield to the first frame of newly requested content. */
+        bool restart = in->pulse_without_buffer && (animating || in->chrome_damaged);
+        bool may_draw = in->pulse_fired || !in->pulse_pending || restart;
         bool draw = may_draw && paint;
         if (draw)
             p->animating = false; /* the owed frame is being produced */

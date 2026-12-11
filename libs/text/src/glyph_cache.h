@@ -93,6 +93,15 @@ typedef struct glyph_entry {
 
 typedef struct glyph_cache glyph_cache;
 
+static inline uint32_t glyph_hash(int face_id, uint32_t gid, uint32_t rpx, uint8_t phase) {
+    uint32_t h = (uint32_t)face_id * 2654435761u;
+    h ^= gid * 2246822519u;
+    h ^= rpx * 3266489917u;
+    h ^= (uint32_t)phase * 668265263u;
+    h ^= h >> 16;
+    return h;
+}
+
 /* Lifecycle. `init_cap` is rounded down to a power of two no smaller
  * than 16 and no larger than `max_cap`. `max_cap` is the hard ceiling
  * at which put() starts evicting; it must be a power of two.

@@ -91,9 +91,11 @@ static bool trace_has_paint_and_present(const char *path) {
     char line[256];
     bool painted = false, presented = false;
     while (fgets(line, sizeof line, capture)) {
+        const char *host = strstr(line, " host_record_ns=");
         painted |= strstr(line, " paint build_ns=") != nullptr;
         presented |= strstr(line, " present acquire_ns=") != nullptr &&
-                     strstr(line, " result=0\n") != nullptr;
+                     strstr(line, " result=0\n") != nullptr && host &&
+                     strtoll(host + strlen(" host_record_ns="), nullptr, 10) > 0;
     }
     fclose(capture);
     return painted && presented;

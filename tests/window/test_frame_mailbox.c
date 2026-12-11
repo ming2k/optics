@@ -110,17 +110,41 @@ static void test_fast_producer_supersede(void) {
     /* UI thread publishes three frames in a burst before compositor wakes */
     optics_window_frame_packet *p1 = optics_window_mailbox_acquire(&mb);
     OT_EXPECT(p1 != nullptr);
+    p1->damage[0] = (optics_gfx_rect){1, 2, 3, 4};
+    p1->damage_count = 1;
+    p1->force_paint = true;
+    p1->has_clear = true;
     p1->scale = 1.0f;
+    p1->width = 640;
+    p1->height = 480;
+    p1->fractional_viewport = true;
+    p1->pulse_token = 42;
+    p1->host_record_ns = 3000;
     optics_window_mailbox_publish(&mb, p1);
 
     optics_window_frame_packet *p2 = optics_window_mailbox_acquire(&mb);
     OT_EXPECT(p2 != nullptr);
     p2->scale = 2.0f;
+    p2->host_record_ns = 2000;
     optics_window_mailbox_publish(&mb, p2);
 
     optics_window_frame_packet *p3 = optics_window_mailbox_acquire(&mb);
     OT_EXPECT(p3 != nullptr);
+    /* Recycled packet slots must be completely clean — no stale fields from
+     * superseded frames (p1 returned to back when p2 superseded it). */
+    OT_EXPECT(p3->snapshot == nullptr);
+    OT_EXPECT(p3->host_list == nullptr);
+    OT_EXPECT(p3->sequence == 0);
+    OT_EXPECT(p3->damage_count == 0);
+    OT_EXPECT(!p3->force_paint);
+    OT_EXPECT(!p3->has_clear);
+    OT_EXPECT(p3->scale == 0.0f);
+    OT_EXPECT(p3->width == 0 && p3->height == 0);
+    OT_EXPECT(!p3->fractional_viewport);
+    OT_EXPECT(p3->pulse_token == 0);
+    OT_EXPECT(p3->host_record_ns == 0);
     p3->scale = 3.0f;
+    p3->host_record_ns = 1000;
     optics_window_mailbox_publish(&mb, p3);
 
     /* Compositor claims: must get the newest frame (p3) */
@@ -128,6 +152,7 @@ static void test_fast_producer_supersede(void) {
     OT_EXPECT(claimed != nullptr);
     OT_EXPECT(claimed->sequence == 3);
     OT_EXPECT(claimed->scale == 3.0f);
+    OT_EXPECT(claimed->host_record_ns == 1000);
     optics_window_mailbox_destroy(&mb);
 }
 

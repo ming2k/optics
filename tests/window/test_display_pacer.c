@@ -639,7 +639,43 @@ static void test_motion_coalescing_while_pulse_pending(void) {
     OT_EXPECT(!optics_window_pace_coalesce_motion(true, false, true, false, false, false, true));
 }
 
+static void test_canvas_redraw_replaces_only_a_bufferless_grant(void) {
+    optics_window_pacer pacer;
+    optics_window_pacer_init(&pacer);
+    optics_window_pace_inputs in = base_inputs(HZ120_NS);
+    in.has_host_content = true;
+    in.host_static = true;
+    in.input_active = true;
+    in.pulse_pending = true;
+    in.pulse_without_buffer = true;
+    optics_window_pace_decision d = optics_window_pacer_tick(&pacer, &in);
+    OT_EXPECT(d.action == OPTICS_WINDOW_PACE_SKIP);
+
+    in.now_ns++;
+    in.host_animating = true;
+    in.host_skip_render = true;
+    d = optics_window_pacer_tick(&pacer, &in);
+    OT_EXPECT(d.action == OPTICS_WINDOW_PACE_SKIP);
+    in.host_skip_render = false;
+    in.now_ns++;
+    d = optics_window_pacer_tick(&pacer, &in);
+    OT_EXPECT(d.action == OPTICS_WINDOW_PACE_PAINT && d.request_pulse);
+
+    /* Input keeps arriving after this paint was published. Its real buffer
+     * owns the grant until the compositor acknowledges it. */
+    in.pulse_without_buffer = false;
+    in.now_ns++;
+    d = optics_window_pacer_tick(&pacer, &in);
+    OT_EXPECT(d.action == OPTICS_WINDOW_PACE_SKIP && d.wait_timeout_ns > 0);
+    in.pulse_fired = true;
+    in.pulse_pending = false;
+    in.now_ns += HZ120_NS;
+    d = optics_window_pacer_tick(&pacer, &in);
+    OT_EXPECT(d.action == OPTICS_WINDOW_PACE_PAINT);
+}
+
 int main(void) {
+    test_canvas_redraw_replaces_only_a_bufferless_grant();
     test_motion_coalescing_while_pulse_pending();
     test_time_source_is_named();
     test_host_wake_deadline();

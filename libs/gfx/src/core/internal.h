@@ -576,8 +576,8 @@ struct optics_gfx_device {
      * recycled pool costs a vkResetCommandPool on the next frame's
      * sweep, which measured as a top CPU consumer on the frame path. */
     uint32_t upload_batch_depth;
-    VkCommandPool upload_batch_pool;               /* VK_NULL_HANDLE when no batch ever opened */
-    VkCommandBuffer upload_batch_cmd;              /* recording while open */
+    VkCommandPool upload_batch_pool;               /* acquired on first recorded work */
+    VkCommandBuffer upload_batch_cmd;              /* null for an empty scope */
     optics_gfx_staging_buf *upload_batch_stagings; /* checked-out list, `next` chained */
 
     /* Deferred upload retirement. Every one-shot upload submission parks
