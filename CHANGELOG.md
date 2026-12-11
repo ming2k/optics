@@ -15,6 +15,8 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.106] - 2026-12-11
+
 ### Added
 
 - Wayland pacing traces can stream numbered, nonblocking datagrams to an
