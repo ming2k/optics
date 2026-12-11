@@ -134,14 +134,14 @@ optics_window_pass_scope optics_window_frame_pass_scope(const optics_gfx_frame *
 #define OPTICS_WINDOW_MAILBOX_FRESH 0x80000000u
 #define OPTICS_WINDOW_MAILBOX_INDEX 0x3u
 
-/* Drop the references a packet holds. Runs on whichever thread owns the
- * packet at the time; in practice the UI thread (acquire) or teardown. */
+/* Drop the references a packet holds and reset every field so a recycled slot
+ * can never leak stale metadata into the next frame. Runs on whichever thread
+ * owns the packet at the time; in practice the UI thread (acquire) or teardown. */
 static void packet_clear(optics_window_frame_mailbox *mb, optics_window_frame_packet *pkt) {
     optics_window__ui_snapshot_release(mb->ui, pkt->snapshot);
-    pkt->snapshot = nullptr;
     if (pkt->host_list)
         optics_gfx_display_list_release(pkt->host_list);
-    pkt->host_list = nullptr;
+    *pkt = (optics_window_frame_packet){};
 }
 
 void optics_window_mailbox_init(optics_window_frame_mailbox *mb, const optics_window_ui_host *ui) {

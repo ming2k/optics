@@ -130,6 +130,44 @@ int main(void) {
         OT_SKIP("no Vulkan device");
     }
 
+    /* Cold canvas tile scratch and subsequent slots use the same addressable
+     * buffer pool. Bound the first reservation, then keep the buffers alive
+     * together so the test also exercises growth instead of slot reuse. */
+    {
+        enum { COUNT = 40, MIB = 1024 * 1024 };
+        optics_gfx_buffer *buffers[COUNT] = {};
+        optics_gfx_buffer_desc desc = OPTICS_GFX_BUFFER_DESC_INIT;
+        desc.size = 64 * 1024;
+        desc.usage = OPTICS_GFX_BUFFER_USAGE_STORAGE | OPTICS_GFX_BUFFER_USAGE_TRANSFER_DST;
+        desc.location = OPTICS_GFX_BUFFER_GPU_LOCAL;
+        desc.device_address = true;
+
+        optics_gfx_memory_stats before, first, full;
+        optics_gfx_device_memory_stats(d, &before);
+        OT_EXPECT(optics_gfx_buffer_create(d, &desc, &buffers[0]) == OPTICS_GFX_OK);
+        optics_gfx_device_memory_stats(d, &first);
+        uint64_t unit = first.bytes_in_use - before.bytes_in_use;
+        OT_EXPECT(unit >= desc.size);
+        OT_EXPECT(first.bytes_reserved <= before.bytes_reserved + MIB + unit);
+        for (int i = 1; i < COUNT; ++i)
+            OT_EXPECT(optics_gfx_buffer_create(d, &desc, &buffers[i]) == OPTICS_GFX_OK);
+        optics_gfx_device_memory_stats(d, &full);
+        OT_EXPECT(full.live_allocations == before.live_allocations + COUNT);
+        OT_EXPECT(full.bytes_reserved <= before.bytes_reserved + 2 * COUNT * unit + MIB);
+        if (unit == desc.size)
+            OT_EXPECT(full.live_blocks <= before.live_blocks + 2);
+        /* This single request also exceeds the next 4 MiB growth step. */
+        desc.size = 5 * MIB;
+        optics_gfx_buffer *large = nullptr;
+        OT_EXPECT(optics_gfx_buffer_create(d, &desc, &large) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_buffer_device_address(large) != 0);
+        optics_gfx_buffer_release(large);
+        for (int i = 0; i < COUNT; ++i) {
+            OT_EXPECT(optics_gfx_buffer_device_address(buffers[i]) != 0);
+            optics_gfx_buffer_release(buffers[i]);
+        }
+    }
+
     /* --- concurrent first-use publication of the canvas module state --- */
     {
         enum { N_THREADS = 4 };

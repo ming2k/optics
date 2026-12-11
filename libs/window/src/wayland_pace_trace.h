@@ -1,6 +1,8 @@
 #ifndef OPTICS_WINDOW_WAYLAND_PACE_TRACE_H
 #define OPTICS_WINDOW_WAYLAND_PACE_TRACE_H
 
+#include "display_pacer.h"
+
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -12,6 +14,8 @@ typedef enum wp_pace_trace_event : uint32_t {
     WP_PACE_TRACE_PRESENT,
     WP_PACE_TRACE_PRESENTED,
     WP_PACE_TRACE_DISCARDED,
+    WP_PACE_TRACE_DECISION,
+    WP_PACE_TRACE_ACQUIRE,
 } wp_pace_trace_event;
 
 typedef struct wp_pace_trace_sample {
@@ -23,6 +27,12 @@ typedef struct wp_pace_trace_sample {
         uint32_t callback_ms;
         int timeout_ms;
         struct {
+            optics_window_pace_action action;
+            bool request, pending, fired, damaged, forced, host_animation, ui_animation;
+            bool host_skip, host_static, has_content, input, caret, pulse_without_buffer;
+            int64_t build_ns;
+        } decision;
+        struct {
             int64_t build_ns;
             int64_t refresh_ns;
             uint32_t coalesced;
@@ -33,6 +43,7 @@ typedef struct wp_pace_trace_sample {
             int64_t record_ns;
             int64_t submit_ns;
             int64_t present_ns;
+            int64_t host_record_ns;
             uint32_t result;
         } present;
         struct {
@@ -53,14 +64,23 @@ enum { WP_PACE_TRACE_CAPACITY = 16384 };
 typedef struct wp_pace_trace {
     uint64_t count;
     uint64_t callback_timeouts;
+    int stream_fd_plus_one;
+    const char *stream_name;
+    uint64_t stream_dropped;
     wp_pace_trace_sample samples[WP_PACE_TRACE_CAPACITY];
 } wp_pace_trace;
+
+/* Optional independent reader on a connected Unix datagram socket. */
+int wp_pace_trace_connect(const char *inherited_fd, int64_t clock_id);
+void wp_pace_trace_send(wp_pace_trace *trace, const wp_pace_trace_sample *sample);
 
 static inline void wp_pace_trace_add(wp_pace_trace *trace, wp_pace_trace_sample sample) {
     if (sample.event == WP_PACE_TRACE_TIMEOUT)
         trace->callback_timeouts++;
     trace->samples[trace->count % WP_PACE_TRACE_CAPACITY] = sample;
     trace->count++;
+    if (trace->stream_fd_plus_one)
+        wp_pace_trace_send(trace, &sample);
 }
 
 void wp_pace_trace_dump(const char *path, const wp_pace_trace *main_trace,

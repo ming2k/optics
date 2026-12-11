@@ -12,8 +12,10 @@
 #include <optics/app.h>
 #include <optics/ui.h>
 #include <optics/ui/patterns.h>
+#include <optics/window.h>
 
 #include <ctype.h>
+#include <inttypes.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -49,6 +51,9 @@ static const nav_page PAGES[PAGE_COUNT] = {
 };
 
 typedef struct settings_state {
+    bool pace_label;
+    uint64_t label_updates;
+    uint32_t last_label_page;
     uint32_t page;
     float sidebar_width;
     char search[128];
@@ -550,6 +555,20 @@ static void build(optics_ui *ui, const optics_ui_input *in, void *user) {
     optics_ui_close(ui);
     optics_ui_scroll_end(ui);
 
+    /* Keep the small-region workload visible across page changes and scrolling.
+     * Its sequence changes on every build, including extra input wakes. */
+    if (s->pace_label) {
+        char label[32];
+        snprintf(label, sizeof label, "Update %08" PRIu64, ++s->label_updates);
+        optics_ui_label(ui, &(optics_ui_label_opts){.text = label});
+        optics_window_request_animation_frame();
+        if (s->page != s->last_label_page) {
+            fprintf(stderr, "pace label page=%u updates=%" PRIu64 " time_ns=%" PRId64 "\n", s->page,
+                    s->label_updates, (int64_t)optics_window_now_ns());
+            s->last_label_page = s->page;
+        }
+    }
+
     /* Sidebar footer */
     optics_ui_row_begin(ui, &(optics_ui_layout_opts){.gap = 8.0f, .cross = OPTICS_UI_CENTER});
     optics_ui_badge(ui, &(optics_ui_badge_opts){.text = preset_name(s->preset), .quiet = true});
@@ -608,8 +627,10 @@ static void build(optics_ui *ui, const optics_ui_input *in, void *user) {
     optics_ui_close(ui); /* root two-pane row */
 }
 
-int main(void) {
+int main(int argc, char **argv) {
     settings_state state = {
+        .pace_label = argc == 2 && strcmp(argv[1], "--pace-label") == 0,
+        .last_label_page = UINT32_MAX,
         .page = PAGE_GENERAL,
         .sidebar_width = 232.0f,
         .preset = PRESET_ZEN_DARK,
@@ -625,7 +646,7 @@ int main(void) {
         .notify_sync = true,
     };
 
-    return optics_app_run(&(optics_app_opts){
+    const int status = optics_app_run(&(optics_app_opts){
         .title = "Optics — Settings (Default Theme)",
         .app_id = "org.optics.showcase.default-theme",
         .width = 920,
@@ -634,4 +655,7 @@ int main(void) {
         .user = &state,
         .devtools = OPTICS_APP_DEVTOOLS_ON, /* Ctrl+Shift+I / Cmd+Option+I (ADR-0195) */
     });
+    if (state.pace_label)
+        fprintf(stderr, "pace label updates=%" PRIu64 "\n", state.label_updates);
+    return status;
 }

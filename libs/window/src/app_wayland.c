@@ -2286,6 +2286,13 @@ static void wp_cancel_pulse(wp_platform *pl) {
     pl->frame_cb_deadline_ns = 0;
 }
 
+static void wp_arm_paint_pulse(wp_platform *pl, bool *pulse_from_paint) {
+    if (pl->frame_cb_pending && !*pulse_from_paint)
+        wp_cancel_pulse(pl);
+    wp_request_pulse(pl);
+    *pulse_from_paint = pl->frame_cb_pending;
+}
+
 /* True if the input accumulator holds genuine user activity (pointer motion,
  * buttons, scroll, keys, or text/IME) since the last check. Frame-callback and
  * buffer-release traffic from our own present does NOT touch the accumulator,
@@ -2431,8 +2438,42 @@ typedef struct wp_present_context {
     wp_pace_trace *trace;
 } wp_present_context;
 
+static void wp_trace_decision(wp_pace_trace *trace, uint64_t token,
+                              const optics_window_pace_inputs *in,
+                              const optics_window_pace_decision *d, int64_t build_ns) {
+    wp_pace_trace_add(
+        trace, (wp_pace_trace_sample){.event = WP_PACE_TRACE_DECISION,
+                                      .now_ns = optics_window_now_ns(),
+                                      .pulse_token = token,
+                                      .decision = {.action = d->action,
+                                                   .request = d->request_pulse,
+                                                   .pending = in->pulse_pending,
+                                                   .fired = in->pulse_fired,
+                                                   .damaged = in->chrome_damaged,
+                                                   .forced = in->surface_needs_paint,
+                                                   .host_animation = in->host_animating,
+                                                   .ui_animation = in->ui_animating,
+                                                   .host_skip = in->host_skip_render,
+                                                   .host_static = in->host_static,
+                                                   .has_content = in->has_host_content,
+                                                   .input = in->input_active,
+                                                   .caret = in->caret_ticking,
+                                                   .pulse_without_buffer = in->pulse_without_buffer,
+                                                   .build_ns = build_ns}});
+}
+
+static optics_gfx_display_list *wp_record_host(const optics_window_opts *cfg, float scale,
+                                               bool trace, int64_t *elapsed_ns) {
+    const bool measure = trace && cfg->record;
+    const int64_t start = measure ? optics_window_now_ns() : 0;
+    optics_gfx_display_list *list = optics_window_record_host_canvas(cfg, scale);
+    *elapsed_ns = measure ? optics_window_now_ns() - start : 0;
+    return list;
+}
+
 static void wp_trace_present(wp_pace_trace *trace, uint64_t token, int64_t start, int64_t acquired,
-                             int64_t recorded, int64_t submitted, optics_gfx_result result) {
+                             int64_t recorded, int64_t submitted, optics_gfx_result result,
+                             int64_t host_record_ns) {
     const int64_t now = optics_window_now_ns();
     wp_pace_trace_add(trace, (wp_pace_trace_sample){
                                  .event = WP_PACE_TRACE_PRESENT,
@@ -2445,6 +2486,7 @@ static void wp_trace_present(wp_pace_trace *trace, uint64_t token, int64_t start
                                          .submit_ns = submitted - recorded,
                                          .present_ns = now - submitted,
                                          .result = result,
+                                         .host_record_ns = host_record_ns,
                                      },
                              });
 }
@@ -2521,6 +2563,10 @@ static void *wp_presenter_thread_main(void *arg) {
             }
 
             const int64_t pt0 = trace ? optics_window_now_ns() : 0;
+            if (trace)
+                wp_pace_trace_add(trace, (wp_pace_trace_sample){.event = WP_PACE_TRACE_ACQUIRE,
+                                                                .now_ns = pt0,
+                                                                .pulse_token = pkt->pulse_token});
             /* The packet's damage is recorded in the surface's ledger at begin
              * (ADR-0205); the pass scope and the compositor damage both come
              * back out of it, so neither can disagree with what was drawn. */
@@ -2537,6 +2583,9 @@ static void *wp_presenter_thread_main(void *arg) {
                 }
             }
             const int64_t pt_begin = trace ? optics_window_now_ns() : 0;
+            if (trace && r != OPTICS_GFX_OK)
+                wp_trace_present(trace, pkt->pulse_token, pt0, pt_begin, pt_begin, pt_begin, r,
+                                 pkt->host_record_ns);
             if (r == OPTICS_GFX_OK) {
                 optics_gfx_color theme_clear = pkt->clear_color;
                 optics_gfx_color *pass_clear = pkt->has_clear ? &theme_clear : nullptr;
@@ -2580,7 +2629,7 @@ static void *wp_presenter_thread_main(void *arg) {
                     r = wp_present_frame(pl, target_surface, frame, want);
                     if (trace)
                         wp_trace_present(trace, pkt->pulse_token, pt0, pt_begin, pt_draw, pt_submit,
-                                         r);
+                                         r, pkt->host_record_ns);
                     if (r == OPTICS_GFX_OK) {
                         optics_window__capture_write(target_surface, &capture_job);
                     } else if (r == OPTICS_GFX_ERROR_SURFACE_LOST && target_w > 0 && target_h > 0) {
@@ -2630,6 +2679,7 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
     bool host_started = false;
     wp_pace_trace *present_trace = nullptr;
     const char *trace_path = nullptr;
+    int trace_fd = -1;
     int rc = 1; /* pessimistic; set to 0 only on success */
 
     wp_platform pl = {
@@ -2861,6 +2911,15 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
         pl.pace_trace = calloc(1, sizeof *pl.pace_trace);
         if (!cfg->prepare)
             present_trace = calloc(1, sizeof *present_trace);
+        trace_fd = wp_pace_trace_connect(getenv("OPTICS_TRACE_PACE_FD"), pl.presentation_clock_id);
+        if (pl.pace_trace) {
+            pl.pace_trace->stream_fd_plus_one = trace_fd + 1;
+            pl.pace_trace->stream_name = "main";
+        }
+        if (present_trace) {
+            present_trace->stream_fd_plus_one = trace_fd + 1;
+            present_trace->stream_name = "presenter";
+        }
     }
     wp_present_context pctx = {
         .pl = &pl,
@@ -3079,8 +3138,11 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
                 .time_source = OPTICS_WINDOW_TIME_COMPOSITOR,
                 .has_host_content = has_host_content,
                 .pulse_pending = pl.frame_cb_pending,
+                .pulse_without_buffer = pl.frame_cb_pending && !pulse_from_paint,
             };
             optics_window_pace_decision idle_d = optics_window_pacer_tick(&pacer, &idle_in);
+            if (trace_pace)
+                wp_trace_decision(pl.pace_trace, pl.pulse_token, &idle_in, &idle_d, 0);
             quiesced = idle_d.action == OPTICS_WINDOW_PACE_QUIESCE;
             wait_ns = idle_d.wait_timeout_ns;
             if (quiesced)
@@ -3199,19 +3261,13 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
             pl.animation_frame_requested = false;
         }
 
-        /* A buffer-less `grace` pulse (`!pulse_from_paint`) exists only to keep
-         * the idle pulse train warm; it must never hold back a fresh `chrome_damaged`
-         * frame (such as clicking a tab or button) from presenting immediately in
-         * non-blocking MAILBOX mode. */
-        const bool effective_pulse_pending =
-            pl.frame_cb_pending && (pulse_from_paint || !chrome_damaged);
-
         optics_window_pace_inputs pace_in = {
             .now_ns = now,
             .pulse_time_ns = pulse_time,
             .refresh_ns = pl.refresh_ns,
             .pulse_fired = pulse_fired,
-            .pulse_pending = effective_pulse_pending,
+            .pulse_pending = pl.frame_cb_pending,
+            .pulse_without_buffer = pl.frame_cb_pending && !pulse_from_paint,
             .have_pulse_source = true,
             .time_source = OPTICS_WINDOW_TIME_COMPOSITOR,
             .input_active = input_active,
@@ -3231,6 +3287,8 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
         pl.record_static = false;
 
         optics_window_pace_decision d = optics_window_pacer_tick(&pacer, &pace_in);
+        if (trace_pace)
+            wp_trace_decision(pl.pace_trace, pl.pulse_token, &pace_in, &d, build_ns);
         quiesced = d.action == OPTICS_WINDOW_PACE_QUIESCE;
         wait_ns = d.wait_timeout_ns;
 
@@ -3257,8 +3315,9 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
                 /* Decoupled Presentation Engine (ADR-0124 & ADR-0127): hand off immutable snapshot
                  * and optional host recorded display list to dedicated presentation worker thread.
                  */
+                int64_t host_record_ns;
                 optics_gfx_display_list *host_list =
-                    optics_window_record_host_canvas(cfg, pl.scale);
+                    wp_record_host(cfg, pl.scale, trace_pace, &host_record_ns);
 
                 optics_window_ui_snapshot *snapshot = nullptr;
                 if (optics_window__ui_snapshot_create(ui, &snapshot) == OPTICS_GFX_OK ||
@@ -3267,6 +3326,7 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
                     if (pkt) {
                         pkt->snapshot = snapshot;
                         pkt->host_list = host_list;
+                        pkt->host_record_ns = host_record_ns;
                         /* Resolve the frame's damage set on the UI thread: the
                          * presentation thread must not re-query ui, and the set
                          * has to travel with the snapshot it describes. Hosts
@@ -3291,12 +3351,8 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
                          * optics_gfx_frame_present commits buffer + damage +
                          * frame callback atomically in one compositor commit. */
                         pthread_mutex_lock(&pl.surface_mutex);
-                        if (d.request_pulse) {
-                            if (pl.frame_cb_pending && !pulse_from_paint)
-                                wp_cancel_pulse(&pl);
-                            wp_request_pulse(&pl);
-                            pulse_from_paint = pl.frame_cb_pending;
-                        }
+                        if (d.request_pulse)
+                            wp_arm_paint_pulse(&pl, &pulse_from_paint);
                         /* The commit of this packet delivers whichever grant is
                          * outstanding, including one an earlier, coalesced or
                          * failed packet requested. */
@@ -3352,8 +3408,18 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
                                                     (int32_t)info.height, /*force_full=*/false);
 
             const int64_t pt0 = trace_pace ? optics_window_now_ns() : 0;
+            if (trace_pace)
+                wp_pace_trace_add(pl.pace_trace,
+                                  (wp_pace_trace_sample){.event = WP_PACE_TRACE_ACQUIRE,
+                                                         .now_ns = pt0,
+                                                         .pulse_token = pl.pulse_token});
             optics_gfx_frame *frame = nullptr;
             optics_gfx_result r = optics_window_frame_begin(surface, &dmg, &frame);
+            if (trace_pace && r != OPTICS_GFX_OK) {
+                const int64_t finished = optics_window_now_ns();
+                wp_trace_present(pl.pace_trace, pl.pulse_token, pt0, finished, finished, finished,
+                                 r, 0);
+            }
             if (r == OPTICS_GFX_ERROR_SURFACE_LOST) {
                 const optics_window_surface_geometry g = wp_current_geometry(&pl);
                 if (optics_gfx_surface_resize(surface, g.buffer_w, g.buffer_h) != OPTICS_GFX_OK)
@@ -3379,7 +3445,9 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
              * surface lands first and ui's widget layer composites on top. */
             bool drew = false;
             optics_window_ui_snapshot *snapshot = nullptr;
-            optics_gfx_display_list *host_list = optics_window_record_host_canvas(cfg, pl.scale);
+            int64_t host_record_ns;
+            optics_gfx_display_list *host_list =
+                wp_record_host(cfg, pl.scale, trace_pace, &host_record_ns);
 
             /* The set travels to the pass as a set (ADR-0149). */
             const optics_window_pass_scope scope = optics_window_frame_pass_scope(frame);
@@ -3428,7 +3496,7 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
              * By this point every abort path above is behind us, so a
              * subscription can never be stranded without its commit. */
             if (d.request_pulse)
-                wp_request_pulse(&pl);
+                wp_arm_paint_pulse(&pl, &pulse_from_paint);
             /* Buffer, its surface geometry, and the damage the WSI derives
              * from the frame's ledger land in one commit. */
             const optics_window_surface_geometry frame_geometry = wp_current_geometry(&pl);
@@ -3436,7 +3504,7 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
             r = wp_present_frame(&pl, surface, frame, frame_geometry);
             if (trace_pace)
                 wp_trace_present(pl.pace_trace, pl.frame_cb_pending ? pl.pulse_token : 0, pt0,
-                                 pt_begin, pt_draw, pt_submit, r);
+                                 pt_begin, pt_draw, pt_submit, r, host_record_ns);
             if (r == OPTICS_GFX_OK)
                 optics_window__capture_write(surface, &capture_job);
             if (r == OPTICS_GFX_ERROR_SURFACE_LOST) {
@@ -3723,6 +3791,8 @@ fail:
      * gone, and the process ledger is the only ledger that survives it. */
     optics_gfx_observe_report_emit_process();
     wp_pace_trace_dump(trace_path, pl.pace_trace, present_trace, pl.presentation_clock_id);
+    if (trace_fd >= 0)
+        close(trace_fd);
     free(present_trace);
     free(pl.pace_trace);
     return rc;

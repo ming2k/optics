@@ -20,6 +20,7 @@
 
 #include <ft2build.h>
 #include FT_FREETYPE_H
+#include FT_GLYPH_H
 #include FT_OUTLINE_H
 #include FT_SIZES_H
 
@@ -114,6 +115,17 @@ void txt_logf(optics_text_ctx *t, optics_gfx_log_level level, const char *fmt, .
  * process rather than the layout, and callers should chunk the input. */
 #define TXT_MAX_INPUT_BYTES (1u << 30)
 #define TXT_SUBPIXEL_PHASES 4 /* horizontal subpixel positions */
+
+/* Only small hinted outlines used at fractional positions are retained.
+ * Together these caps bound the FreeType-owned point and contour arrays. */
+#define TXT_OUTLINE_SLOTS 128
+#define TXT_OUTLINE_MAX_POINTS 256
+typedef struct txt_hinted_outline {
+    FT_Glyph glyph;
+    int face_id;
+    uint32_t gid;
+    uint32_t rpx;
+} txt_hinted_outline;
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */
@@ -267,6 +279,7 @@ struct optics_text_ctx {
      * dead entries were invalidated in atlas.c without decrementing
      * the count, so the table reported permanent saturation. */
     glyph_cache *cache;
+    txt_hinted_outline outlines[TXT_OUTLINE_SLOTS];
 
     /* Multi-page GPU atlas. Page 0 is created lazily on first use exactly
      * as the single image was; pages 1..n appear only when page n-1 is
@@ -664,8 +677,9 @@ int txt_find_face_for_char(optics_text_ctx *t, int slot_idx, uint32_t cp);
 /* atlas.c */
 bool txt_atlas_init(optics_text_ctx *t);
 void txt_atlas_destroy(optics_text_ctx *t);
+void txt_clear_hinted_outlines(optics_text_ctx *t);
 glyph_entry *txt_glyph_get(optics_text_ctx *t, int face_id, uint32_t gid, uint32_t rpx,
-                           uint8_t phase);
+                           uint8_t phase, bool subpixel);
 /* Mark a region of the CPU-side atlas pixels as modified (cache-miss
  * blit path). The region is uploaded to the GPU atlas image in one
  * batch by txt_atlas_flush(), avoiding a per-glyph GPU submit. */

@@ -247,6 +247,237 @@ int main(void) {
         }
     }
 
+    /* Full-extent draws inside a disjoint multi-rect damage pass must replay
+     * once per intersecting disjoint band rather than shading the untouched gap
+     * between them, while per-area clear and alpha blending stay exact on both
+     * bands and leave the middle band untouched. */
+    {
+        for (uint32_t i = 0; i < info.image_count; ++i) {
+            OT_EXPECT(optics_gfx_surface_begin_frame(s, nullptr, &f) == OPTICS_GFX_OK);
+            OT_EXPECT(optics_gfx_canvas_begin(canvas, &(optics_gfx_canvas_pass_desc){
+                                                          .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
+                                                          .frame = f,
+                                                          .clear_color = &green,
+                                                      }) == OPTICS_GFX_OK);
+            OT_EXPECT(optics_gfx_canvas_end(canvas) == OPTICS_GFX_OK);
+            OT_EXPECT(optics_gfx_frame_submit(f) == OPTICS_GFX_OK);
+            OT_EXPECT(optics_gfx_frame_present(f) == OPTICS_GFX_OK);
+        }
+
+        const optics_gfx_color black = optics_gfx_color_rgba(0, 0, 0, 255);
+        const optics_gfx_color half_blue = optics_gfx_color_rgba(0, 0, 255, 128);
+        const uint64_t draws_before = optics_gfx_canvas_recorded_draws(canvas);
+        OT_EXPECT(optics_gfx_surface_begin_frame(s, nullptr, &f) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_canvas_begin(
+                      canvas, &(optics_gfx_canvas_pass_desc){
+                                  .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
+                                  .frame = f,
+                                  .clear_color = &black,
+                                  .damage = (optics_gfx_damage){.rects = bands, .count = 2},
+                              }) == OPTICS_GFX_OK);
+        /* One full-surface semi-transparent draw straddles both disjoint bands:
+         * splitting across pairwise-disjoint bands emits 2 scissored main draws
+         * (plus 2 encode blits = 4) and never double-blends any pixel. */
+        optics_gfx_canvas_fill_rect_color(canvas, (optics_gfx_rect){0, 0, (float)W, (float)H},
+                                          half_blue);
+        OT_EXPECT(optics_gfx_canvas_end(canvas) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_frame_submit(f) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_frame_present(f) == OPTICS_GFX_OK);
+
+        OT_EXPECT(optics_gfx_canvas_recorded_draws(canvas) - draws_before == 4);
+        memset(px, 0xCD, BYTES);
+        OT_EXPECT(optics_gfx_surface_read_pixels(s, px, BYTES) == OPTICS_GFX_OK);
+        const uint8_t *top = px_at(px, W / 2, TOP_Y + BAND_H / 2);
+        const uint8_t *mid = px_at(px, W / 2, H / 2);
+        const uint8_t *bottom = px_at(px, W / 2, BOT_Y + BAND_H / 2);
+        /* Linear-space 50% blue over black encodes around sRGB ~188; verify
+         * both bands match each other and neither was double-blended or missed. */
+        OT_EXPECT(top[0] < 5 && top[1] < 5 && top[2] > 160 && top[2] < 210 && top[3] > 250);
+        OT_EXPECT(near_ch(bottom[0], top[0], 2) && near_ch(bottom[1], top[1], 2) &&
+                  near_ch(bottom[2], top[2], 2) && bottom[3] > 250);
+        OT_EXPECT(is_green(mid));
+
+        /* A draw clipped to a single band inside the same two-band pass must
+         * not be duplicated onto the other band: 1 main draw + 2 encode blits. */
+        const uint64_t clip_draws_before = optics_gfx_canvas_recorded_draws(canvas);
+        OT_EXPECT(optics_gfx_surface_begin_frame(s, nullptr, &f) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_canvas_begin(
+                      canvas, &(optics_gfx_canvas_pass_desc){
+                                  .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
+                                  .frame = f,
+                                  .clear_color = &black,
+                                  .damage = (optics_gfx_damage){.rects = bands, .count = 2},
+                              }) == OPTICS_GFX_OK);
+        optics_gfx_canvas_save(canvas);
+        optics_gfx_canvas_clip_rect(canvas, bands[0]);
+        optics_gfx_canvas_fill_rect_color(canvas, (optics_gfx_rect){0, 0, (float)W, (float)H}, red);
+        optics_gfx_canvas_restore(canvas);
+        OT_EXPECT(optics_gfx_canvas_end(canvas) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_frame_submit(f) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_frame_present(f) == OPTICS_GFX_OK);
+
+        OT_EXPECT(optics_gfx_canvas_recorded_draws(canvas) - clip_draws_before == 3);
+        memset(px, 0xCD, BYTES);
+        OT_EXPECT(optics_gfx_surface_read_pixels(s, px, BYTES) == OPTICS_GFX_OK);
+        OT_EXPECT(is_red(px_at(px, W / 2, TOP_Y + BAND_H / 2)));
+        OT_EXPECT(is_green(px_at(px, W / 2, H / 2)));
+        const uint8_t *bot_black = px_at(px, W / 2, BOT_Y + BAND_H / 2);
+        OT_EXPECT(bot_black[0] < 5 && bot_black[1] < 5 && bot_black[2] < 5 && bot_black[3] > 250);
+
+        /* save_layer / restore_layer inside a per-area-cleared disjoint pass
+         * preserves cleared pixels on resume and leaves the middle gap alone. */
+        OT_EXPECT(optics_gfx_surface_begin_frame(s, nullptr, &f) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_canvas_begin(
+                      canvas, &(optics_gfx_canvas_pass_desc){
+                                  .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
+                                  .frame = f,
+                                  .clear_color = &red,
+                                  .damage = (optics_gfx_damage){.rects = bands, .count = 2},
+                              }) == OPTICS_GFX_OK);
+        optics_gfx_rect layer_bounds = {0, 0, (float)W, (float)H};
+        optics_gfx_canvas_save_layer(
+            canvas, &(optics_gfx_canvas_save_layer_opts){.bounds = &layer_bounds, .opacity = 0.5f});
+        optics_gfx_canvas_fill_rect_color(canvas, bands[0], optics_gfx_color_rgba(0, 0, 255, 255));
+        optics_gfx_canvas_restore(canvas);
+        OT_EXPECT(optics_gfx_canvas_end(canvas) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_frame_submit(f) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_frame_present(f) == OPTICS_GFX_OK);
+
+        memset(px, 0xCD, BYTES);
+        OT_EXPECT(optics_gfx_surface_read_pixels(s, px, BYTES) == OPTICS_GFX_OK);
+        const uint8_t *top_blend = px_at(px, W / 2, TOP_Y + BAND_H / 2);
+        OT_EXPECT(top_blend[0] > 160 && top_blend[1] < 5 && top_blend[2] > 160 &&
+                  top_blend[3] > 250);
+        OT_EXPECT(is_green(px_at(px, W / 2, H / 2)));
+        OT_EXPECT(is_red(px_at(px, W / 2, BOT_Y + BAND_H / 2)));
+    }
+
+    /* Far-apart damage regions (like a centered window and a bottom dock) must
+     * update cleanly across both CLEAR and LOAD passes without disturbing the
+     * wide untouched gap between them. */
+    {
+        const uint32_t lw = 256u, lh = 512u;
+        const size_t lbytes = (size_t)lw * lh * 4u;
+        uint8_t *lpx = malloc(lbytes);
+        OT_EXPECT(lpx != nullptr);
+
+        optics_gfx_surface *ls = nullptr;
+        optics_gfx_surface_desc sd = OPTICS_GFX_SURFACE_DESC_INIT;
+        sd.width = lw;
+        sd.height = lh;
+        OT_EXPECT(optics_gfx_surface_create(d, &sd, &ls) == OPTICS_GFX_OK);
+
+        optics_gfx_canvas *lcanvas = nullptr;
+        optics_gfx_canvas_desc cd = OPTICS_GFX_CANVAS_DESC_INIT;
+        cd.surface = ls;
+        OT_EXPECT(optics_gfx_canvas_create(&cd, &lcanvas) == OPTICS_GFX_OK);
+
+        optics_gfx_surface_info linfo;
+        optics_gfx_surface_get_info(ls, &linfo);
+        for (uint32_t i = 0; i < linfo.image_count; ++i) {
+            OT_EXPECT(optics_gfx_surface_begin_frame(ls, nullptr, &f) == OPTICS_GFX_OK);
+            OT_EXPECT(optics_gfx_canvas_begin(lcanvas, &(optics_gfx_canvas_pass_desc){
+                                                           .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
+                                                           .frame = f,
+                                                           .clear_color = &green,
+                                                       }) == OPTICS_GFX_OK);
+            OT_EXPECT(optics_gfx_canvas_end(lcanvas) == OPTICS_GFX_OK);
+            OT_EXPECT(optics_gfx_frame_submit(f) == OPTICS_GFX_OK);
+            OT_EXPECT(optics_gfx_frame_present(f) == OPTICS_GFX_OK);
+        }
+
+        const optics_gfx_rect far_bands[2] = {
+            {32.0f, 16.0f, 192.0f, 32.0f},
+            {32.0f, 448.0f, 192.0f, 32.0f},
+        };
+        const optics_gfx_color black = optics_gfx_color_rgba(0, 0, 0, 255);
+        const optics_gfx_color half_blue = optics_gfx_color_rgba(0, 0, 255, 128);
+        /* 1. CLEAR pass across two tile-separated clusters. */
+        OT_EXPECT(optics_gfx_surface_begin_frame(ls, nullptr, &f) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_canvas_begin(
+                      lcanvas, &(optics_gfx_canvas_pass_desc){
+                                   .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
+                                   .frame = f,
+                                   .clear_color = &black,
+                                   .damage = (optics_gfx_damage){.rects = far_bands, .count = 2},
+                               }) == OPTICS_GFX_OK);
+        optics_gfx_canvas_fill_rect_color(lcanvas, (optics_gfx_rect){0, 0, (float)lw, (float)lh},
+                                          half_blue);
+        OT_EXPECT(optics_gfx_canvas_end(lcanvas) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_frame_submit(f) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_frame_present(f) == OPTICS_GFX_OK);
+
+        OT_EXPECT(optics_gfx_surface_read_pixels(ls, lpx, lbytes) == OPTICS_GFX_OK);
+        const uint8_t *ltop = lpx + (32u * lw + 128u) * 4u;
+        const uint8_t *lmid = lpx + (256u * lw + 128u) * 4u;
+        const uint8_t *lbot = lpx + (464u * lw + 128u) * 4u;
+        OT_EXPECT(ltop[0] < 5 && ltop[1] < 5 && ltop[2] > 160 && ltop[2] < 210 && ltop[3] > 250);
+        OT_EXPECT(near_ch(lbot[0], ltop[0], 2) && near_ch(lbot[1], ltop[1], 2) &&
+                  near_ch(lbot[2], ltop[2], 2) && lbot[3] > 250);
+        OT_EXPECT(is_green(lmid));
+
+        /* 2. LOAD pass (no clear) across the same two tile-separated clusters:
+         * overlays a semi-transparent red rect on the top band only while
+         * preserving the decoded bottom band and untouched middle gap. */
+        OT_EXPECT(optics_gfx_surface_begin_frame(ls, nullptr, &f) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_canvas_begin(
+                      lcanvas, &(optics_gfx_canvas_pass_desc){
+                                   .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
+                                   .frame = f,
+                                   .clear_color = nullptr,
+                                   .damage = (optics_gfx_damage){.rects = far_bands, .count = 2},
+                               }) == OPTICS_GFX_OK);
+        optics_gfx_canvas_fill_rect_color(lcanvas, far_bands[0],
+                                          optics_gfx_color_rgba(255, 0, 0, 128));
+        OT_EXPECT(optics_gfx_canvas_end(lcanvas) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_frame_submit(f) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_frame_present(f) == OPTICS_GFX_OK);
+
+        OT_EXPECT(optics_gfx_surface_read_pixels(ls, lpx, lbytes) == OPTICS_GFX_OK);
+        ltop = lpx + (32u * lw + 128u) * 4u;
+        lmid = lpx + (256u * lw + 128u) * 4u;
+        lbot = lpx + (464u * lw + 128u) * 4u;
+        OT_EXPECT(ltop[0] > 160 && ltop[1] < 5 && ltop[2] > 110 && ltop[3] > 250);
+        OT_EXPECT(lbot[0] < 5 && lbot[1] < 5 && lbot[2] > 160 && lbot[2] < 210 && lbot[3] > 250);
+        OT_EXPECT(is_green(lmid));
+
+        /* 3. Overlapping rectangles confined to one quadrant that overflow
+         * OPTICS_GFX_DAMAGE_CAPACITY during disjoint splitting must degrade
+         * consistently across renderArea, draw scissor, and output encode so
+         * the full surface receives the clear and draw with zero garbage. */
+        optics_gfx_rect dense[OPTICS_GFX_DAMAGE_CAPACITY];
+        for (uint32_t i = 0; i < OPTICS_GFX_DAMAGE_CAPACITY; ++i) {
+            /* Nested/staircase overlapping rectangles inside the top-left
+             * quadrant quickly exceed 64 disjoint fragments when split. */
+            dense[i] = (optics_gfx_rect){(float)(i * 2u), (float)(i * 2u), 32.0f, 32.0f};
+        }
+        OT_EXPECT(optics_gfx_surface_begin_frame(ls, nullptr, &f) == OPTICS_GFX_OK);
+        OT_EXPECT(
+            optics_gfx_canvas_begin(
+                lcanvas, &(optics_gfx_canvas_pass_desc){
+                             .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
+                             .frame = f,
+                             .clear_color = &red,
+                             .damage = (optics_gfx_damage){.rects = dense,
+                                                           .count = OPTICS_GFX_DAMAGE_CAPACITY},
+                         }) == OPTICS_GFX_OK);
+        optics_gfx_canvas_fill_rect_color(lcanvas, (optics_gfx_rect){0, 0, (float)lw, (float)lh},
+                                          optics_gfx_color_rgba(0, 0, 255, 255));
+        OT_EXPECT(optics_gfx_canvas_end(lcanvas) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_frame_submit(f) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_frame_present(f) == OPTICS_GFX_OK);
+
+        OT_EXPECT(optics_gfx_surface_read_pixels(ls, lpx, lbytes) == OPTICS_GFX_OK);
+        const uint8_t *quad_tl = lpx + (8u * lw + 8u) * 4u;
+        const uint8_t *quad_br = lpx + ((lh - 8u) * lw + (lw - 8u)) * 4u;
+        OT_EXPECT(quad_tl[0] < 5 && quad_tl[1] < 5 && quad_tl[2] > 250 && quad_tl[3] > 250);
+        OT_EXPECT(quad_br[0] < 5 && quad_br[1] < 5 && quad_br[2] > 250 && quad_br[3] > 250);
+
+        optics_gfx_canvas_release(lcanvas);
+        optics_gfx_surface_release(ls);
+        free(lpx);
+    }
+
     optics_gfx_canvas_release(canvas);
     optics_gfx_surface_release(s);
     optics_gfx_device_release(d);

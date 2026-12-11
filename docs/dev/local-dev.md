@@ -204,6 +204,16 @@ no file or stderr writes. Each thread retains its newest 16,384 events.
 Its header reports the number of overwritten events and the callback watchdog
 timeout count over the entire capture, including events that left the ring.
 
+In each `present` record, `host_record_ns` measures elapsed time spent building
+the application's display list, including encoder creation and finalization.
+It is zero when the host recording path did not run. On the threaded backend the
+UI thread passes the measurement with the display list actually presented. On
+the single-thread backend this span is included in `record_ns`.
+In a Wayland `decision` record, `pending=1 bufferless=1` indicates an
+outstanding frame callback from a commit that kept the previous buffer. A
+new host redraw can replace that callback. A pending grant attached to a real
+paint keeps subsequent frames paced until the callback fires.
+
 Client timestamps (`time_ns`) use `optics_window_now_ns()`. A `present` record
 describes the client call returning, and `presented` carries the separate
 compositor feedback timestamp and flags. Interpret that timestamp using
@@ -212,6 +222,36 @@ by their Wayland object ID in event order. IDs can be reused after a feedback
 object completes. The corresponding pulse token connects that request to the
 client callback and present records. Absolute timestamps from `wl_callback.done`
 have an unspecified base.
+
+A `decision` record gives the pacer action and the inputs it used, including
+the pending grant, application animation request, UI damage, forced paint,
+and host skip or static declarations. An `acquire` begins a client frame
+attempt. The matching `present` gives the result and elapsed stages.
+A callback-only commit can leave the same pixels on screen.
+
+To retain events when the application is interrupted, launch it through
+the live collector. The window threads send numbered, nonblocking local
+datagrams to the collector. A slow reader can lose samples. Gaps in each
+writer's ordinals and the shutdown trace's `live_dropped` count expose this.
+The output file must be new. Pass `--duration <seconds>` for bounded long
+captures; on `--duration`, `SIGINT`, or `SIGTERM`, the collector terminates the
+application gracefully and drains remaining datagrams before exiting. A bounded
+`--duration` capture exits `0` once a valid pacing header was received and the
+application stops cleanly (including default `SIGTERM` termination), and exits
+non-zero if the application crashes, hangs past the shutdown grace period, or
+emits no pacing header.
+
+```bash
+trace_dir=$(mktemp -d)
+OPTICS_TRACE_PACE_FILE="$trace_dir/shutdown.trace" \
+  python3 tools/probes/capture_wayland_pace.py "$trace_dir/client.live" -- \
+  ./build/examples/showcase/default_theme --pace-label
+```
+
+The showcase's `--pace-label` increments a visible label in the fixed sidebar
+on every build. Each page change reports its update counter, and orderly exit
+reports the total. It stays active when the content pane scrolls or switches
+sections.
 
 Some compositors refuse screen-capture protocols. The Wayland backend can
 write what it presents instead:

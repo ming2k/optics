@@ -196,9 +196,13 @@ typedef struct optics_gfx_vk_canvas {
     /* The active pass's damage scope, copied from the config (ADR-0149). The
      * rect array is borrowed from the caller's descriptor. `out_area` remains
      * the bounding box because the output transform's viewport/scissor is a
-     * single rect; per-rect fidelity is applied by the scissor selector and by
-     * the per-rect encode loop below. */
+     * single rect; per-rect fidelity is applied by the scissor selector, by
+     * per-area clear/draw replay in end_pass, and by the per-rect encode loop. */
     canvas_pass_config active_config;
+    optics_gfx_recti pass_areas[OPTICS_GFX_DAMAGE_CAPACITY];
+    uint32_t pass_area_count;
+    bool pass_clear_per_area;
+    optics_gfx_vec4 pass_clear_color;
 } optics_gfx_vk_canvas;
 
 static inline optics_gfx_vk_canvas *vkc(optics_gfx_canvas *c) {
@@ -635,16 +639,47 @@ static optics_gfx_result vk_begin_pass(const optics_gfx_canvas_backend *self, op
     optics_gfx_surface_get_info(c->surface, &info);
     uint32_t w = target ? target->width : info.width;
     uint32_t h = target ? target->height : info.height;
-    optics_gfx_recti area;
-    if (!canvas_pass_render_bounds(config, w, h, &area)) {
+    /* Keep the config for end_pass (per-rect clear/draw/encode) and for submit
+     * (per-draw scissor). Resolve the pairwise-disjoint damage rectangles once
+     * here and derive `area` from them so LOAD seeding, renderArea, per-area
+     * clear, draw clipping, and output encode always agree — even when
+     * overlapping caller rectangles overflow OPTICS_GFX_DAMAGE_CAPACITY and
+     * degrade to the full extent. */
+    v->active_config = *config;
+    v->pass_area_count =
+        canvas_pass_areas(&v->active_config, w, h, v->pass_areas, OPTICS_GFX_DAMAGE_CAPACITY);
+    if (v->pass_area_count == 0) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
                         "Canvas damage scope names no pixel of the target");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
-    /* Keep the config for end_pass (per-rect encode) and for submit (per-draw
-     * scissor). The rect array is borrowed from the caller's descriptor, which
-     * must outlive the pass by contract. */
-    v->active_config = *config;
+    int32_t min_x = v->pass_areas[0].x;
+    int32_t min_y = v->pass_areas[0].y;
+    int32_t max_x = v->pass_areas[0].x + (int32_t)v->pass_areas[0].w;
+    int32_t max_y = v->pass_areas[0].y + (int32_t)v->pass_areas[0].h;
+    for (uint32_t i = 1; i < v->pass_area_count; ++i) {
+        const int32_t x0 = v->pass_areas[i].x;
+        const int32_t y0 = v->pass_areas[i].y;
+        const int32_t x1 = v->pass_areas[i].x + (int32_t)v->pass_areas[i].w;
+        const int32_t y1 = v->pass_areas[i].y + (int32_t)v->pass_areas[i].h;
+        if (x0 < min_x)
+            min_x = x0;
+        if (y0 < min_y)
+            min_y = y0;
+        if (x1 > max_x)
+            max_x = x1;
+        if (y1 > max_y)
+            max_y = y1;
+    }
+    const optics_gfx_recti area = {min_x, min_y, (uint32_t)(max_x - min_x),
+                                   (uint32_t)(max_y - min_y)};
+    if (v->pass_area_count == 1 && area.x == 0 && area.y == 0 && area.w == w && area.h == h) {
+        /* Degraded or naturally full-extent pass: mark active_config full so
+         * canvas_damage_select never clips draws narrower than pass_areas[0]. */
+        v->active_config.damage.rects = nullptr;
+        v->active_config.damage.count = 0;
+    }
+    v->pass_clear_per_area = false;
     v->color_format =
         target ? optics_gfx_format_to_vk(target->format) : optics_gfx_surface_vk_format(c->surface);
     if (v->color_format == VK_FORMAT_UNDEFINED)
@@ -786,11 +821,8 @@ static optics_gfx_result vk_begin_pass(const optics_gfx_canvas_backend *self, op
             v->out_decode.image_handle = src;
             /* Seed the disjoint damage rectangles (ADR-0149) inside one pass.
              * An empty set means the whole extent, which is the single-rect case. */
-            optics_gfx_recti seed_areas[OPTICS_GFX_DAMAGE_CAPACITY];
-            const uint32_t seed_count =
-                canvas_pass_areas(config, w, h, seed_areas, OPTICS_GFX_DAMAGE_CAPACITY);
-            record_output_blits(c, linear->view, OPTICS_GFX_CANVAS_LINEAR_FORMAT, seed_areas,
-                                seed_count, &v->out_decode);
+            record_output_blits(c, linear->view, OPTICS_GFX_CANVAS_LINEAR_FORMAT, v->pass_areas,
+                                v->pass_area_count, &v->out_decode);
             /* The seed's attachment writes must be visible to the main
              * pass's load-op read of the same image. */
             color_barrier2(
@@ -814,9 +846,26 @@ static optics_gfx_result vk_begin_pass(const optics_gfx_canvas_backend *self, op
     }
 
     /* Single-sample 1x working-space intermediate with continuous analytic AA
-     * (ADR-0116 / ADR-0120). */
+     * (ADR-0116 / ADR-0120). When multiple disjoint damage rectangles leave an
+     * untouched gap inside their bounding box, avoid LOAD_CLEAR over the entire
+     * renderArea and instead clear only the disjoint rectangles with
+     * vkCmdClearAttachments at pass start; end_pass only encodes those areas. */
+    optics_gfx_load_op pass_load_op = OPTICS_GFX_LOAD_LOAD;
+    if (config->clear_color) {
+        uint64_t areas_px = 0;
+        for (uint32_t i = 0; i < v->pass_area_count; ++i)
+            areas_px += (uint64_t)v->pass_areas[i].w * (uint64_t)v->pass_areas[i].h;
+        const uint64_t bbox_px = (uint64_t)area.w * (uint64_t)area.h;
+        if (v->pass_area_count > 1 && areas_px < bbox_px) {
+            pass_load_op = OPTICS_GFX_LOAD_DONT_CARE;
+            v->pass_clear_per_area = true;
+            v->pass_clear_color = cc;
+        } else {
+            pass_load_op = OPTICS_GFX_LOAD_CLEAR;
+        }
+    }
     optics_gfx_pass_attachment att = {
-        .load_op = config->clear_color ? OPTICS_GFX_LOAD_CLEAR : OPTICS_GFX_LOAD_LOAD,
+        .load_op = pass_load_op,
         .store_op = OPTICS_GFX_STORE_STORE,
         .clear_color = cc,
         .view = linear->view,
@@ -1187,7 +1236,27 @@ static void vk_end_pass(const optics_gfx_canvas_backend *self, optics_gfx_canvas
     VkPipeline cur_pipe = VK_NULL_HANDLE;
     begin_replay_pass_state(c, v, cmd, &cur_pipe);
 
+    if (v->pass_clear_per_area && v->pass_area_count > 0) {
+        VkClearAttachment clear_att = {
+            .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+            .colorAttachment = 0,
+            .clearValue = {.color = {{v->pass_clear_color.x, v->pass_clear_color.y,
+                                      v->pass_clear_color.z, v->pass_clear_color.w}}},
+        };
+        VkClearRect clear_rects[OPTICS_GFX_DAMAGE_CAPACITY];
+        for (uint32_t i = 0; i < v->pass_area_count; ++i) {
+            clear_rects[i] = (VkClearRect){
+                .rect = {.offset = {v->pass_areas[i].x, v->pass_areas[i].y},
+                         .extent = {v->pass_areas[i].w, v->pass_areas[i].h}},
+                .baseArrayLayer = 0,
+                .layerCount = 1,
+            };
+        }
+        vkCmdClearAttachments(cmd, 1, &clear_att, v->pass_area_count, clear_rects);
+    }
+
     if (compute_ok) {
+        uint32_t layer_depth = 0;
         for (uint32_t i = 0; i < v->ops_count; ++i) {
             const vk_canvas_op *op = &v->ops[i];
             switch (op->kind) {
@@ -1204,18 +1273,61 @@ static void vk_end_pass(const optics_gfx_canvas_backend *self, optics_gfx_canvas
                     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, op->draw.pipeline);
                     cur_pipe = op->draw.pipeline;
                 }
-                VkRect2D sc = {.offset = {op->draw.scissor.x, op->draw.scissor.y},
-                               .extent = {op->draw.scissor.w, op->draw.scissor.h}};
-                vkCmdSetScissor(cmd, 0, 1, &sc);
                 vkCmdPushConstants(cmd, v->layout,
                                    VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                                    sizeof(push), &push);
+                /* For root-pass draws straddling multiple disjoint damage
+                 * rectangles (e.g. a full-output wallpaper when a window and
+                 * bottom dock damage together), replay once per intersecting
+                 * disjoint rectangle instead of shading the untouched gap that
+                 * end_pass will discard. Pairwise-disjointness preserves exact
+                 * alpha blending with zero pixel overdraw. */
+                if (layer_depth == 0 && v->pass_area_count > 1) {
+                    optics_gfx_recti sub[OPTICS_GFX_DAMAGE_CAPACITY];
+                    uint32_t sub_count = 0;
+                    uint64_t sub_px = 0;
+                    const int32_t sx0 = op->draw.scissor.x;
+                    const int32_t sy0 = op->draw.scissor.y;
+                    const int32_t sx1 = sx0 + (int32_t)op->draw.scissor.w;
+                    const int32_t sy1 = sy0 + (int32_t)op->draw.scissor.h;
+                    for (uint32_t j = 0; j < v->pass_area_count; ++j) {
+                        const optics_gfx_recti a = v->pass_areas[j];
+                        const int32_t x0 = sx0 > a.x ? sx0 : a.x;
+                        const int32_t y0 = sy0 > a.y ? sy0 : a.y;
+                        const int32_t x1 = sx1 < a.x + (int32_t)a.w ? sx1 : a.x + (int32_t)a.w;
+                        const int32_t y1 = sy1 < a.y + (int32_t)a.h ? sy1 : a.y + (int32_t)a.h;
+                        if (x1 > x0 && y1 > y0) {
+                            const uint32_t rw = (uint32_t)(x1 - x0);
+                            const uint32_t rh = (uint32_t)(y1 - y0);
+                            sub[sub_count++] = (optics_gfx_recti){x0, y0, rw, rh};
+                            sub_px += (uint64_t)rw * (uint64_t)rh;
+                        }
+                    }
+                    const uint64_t scissor_px =
+                        (uint64_t)op->draw.scissor.w * (uint64_t)op->draw.scissor.h;
+                    if (sub_count == 0)
+                        break;
+                    if (sub_count == 1 || sub_px < scissor_px) {
+                        for (uint32_t j = 0; j < sub_count; ++j) {
+                            VkRect2D sc = {.offset = {sub[j].x, sub[j].y},
+                                           .extent = {sub[j].w, sub[j].h}};
+                            vkCmdSetScissor(cmd, 0, 1, &sc);
+                            vkCmdDraw(cmd, op->draw.vertex_count, 1, 0, 0);
+                            c->recorded_draws++;
+                        }
+                        break;
+                    }
+                }
+                VkRect2D sc = {.offset = {op->draw.scissor.x, op->draw.scissor.y},
+                               .extent = {op->draw.scissor.w, op->draw.scissor.h}};
+                vkCmdSetScissor(cmd, 0, 1, &sc);
                 vkCmdDraw(cmd, op->draw.vertex_count, 1, 0, 0);
                 c->recorded_draws++;
                 break;
             }
             case VK_OP_SAVE_LAYER: {
                 uint32_t depth = op->layer.depth;
+                ++layer_depth;
                 optics_gfx_frame_end_pass(c->frame);
                 saved_pass[depth] = active_pass;
                 saved_col[depth] = active_col;
@@ -1255,6 +1367,8 @@ static void vk_end_pass(const optics_gfx_canvas_backend *self, optics_gfx_canvas
             }
             case VK_OP_RESTORE_LAYER: {
                 uint32_t depth = op->layer.depth;
+                if (layer_depth > 0)
+                    --layer_depth;
                 optics_gfx_frame_end_pass(c->frame);
                 canvas_owned_image *layer_linear = &v->layers[depth].attachments.linear;
                 color_barrier2(cmd, layer_linear->image,
@@ -1329,11 +1443,8 @@ static void vk_end_pass(const optics_gfx_canvas_backend *self, optics_gfx_canvas
      * "one scissor for the union" scheme produces. A pass that covers its whole
      * destination has exactly one area, so this is one blit as before. */
     {
-        optics_gfx_recti areas[OPTICS_GFX_DAMAGE_CAPACITY];
-        const uint32_t n = canvas_pass_areas(&v->active_config, c->fb_width, c->fb_height, areas,
-                                             OPTICS_GFX_DAMAGE_CAPACITY);
-        record_output_blits(c, t ? t->view : VK_NULL_HANDLE, v->color_format, areas, n,
-                            &v->out_encode);
+        record_output_blits(c, t ? t->view : VK_NULL_HANDLE, v->color_format, v->pass_areas,
+                            v->pass_area_count, &v->out_encode);
     }
 
     if (!t)

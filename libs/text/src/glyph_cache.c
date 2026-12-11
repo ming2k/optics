@@ -66,18 +66,6 @@ struct glyph_cache {
 /*  Hashing + probing                                                  */
 /* ------------------------------------------------------------------ */
 
-static inline uint32_t glyph_hash(int face_id, uint32_t gid, uint32_t rpx, uint8_t phase) {
-    /* Same mixing constants as the previous inline hash — preserved so
-     * an existing working set hashes to the same slots after the
-     * refactor, easing before/after comparisons during review. */
-    uint32_t h = (uint32_t)face_id * 2654435761u;
-    h ^= gid * 2246822519u;
-    h ^= rpx * 3266489917u;
-    h ^= (uint32_t)phase * 668265263u;
-    h ^= h >> 16;
-    return h;
-}
-
 static inline bool key_eq(const glyph_entry *e, int face_id, uint32_t gid, uint32_t rpx,
                           uint8_t phase) {
     return e->face_id == face_id && e->gid == gid && e->rpx == rpx && e->phase == phase;

@@ -70,6 +70,14 @@ if host_machine.system() == 'linux'
     dependencies : optics_test_dep,
   )
   test('test_wayland_pace_trace', exe_pace_trace, suite : 'unit')
+
+  py_win = import('python').find_installation('python3')
+  test('wayland_pace_collector_selftest',
+    py_win,
+    args : ['-B', files('../../tools/probes/capture_wayland_pace.py'), '--self-test'],
+    suite : 'tooling',
+    timeout : 30,
+  )
 endif
 
 # test_a11y_prefs: the public preference API against liboptics_window (query always

@@ -733,7 +733,7 @@ static optics_gfx_result draw_layout_pass(optics_text_ctx *t, optics_gfx_canvas 
             n = 0;
         }
 
-        glyph_entry *e = txt_glyph_get(t, g->face_id, g->gid, L->rpx, (uint8_t)phase);
+        glyph_entry *e = txt_glyph_get(t, g->face_id, g->gid, L->rpx, (uint8_t)phase, g->subpixel);
 
         /* txt_glyph_get may have triggered atlas_clear, which rearranges
          * the atlas wholesale; the quads pending in this batch carry
@@ -1155,6 +1155,7 @@ void optics_text_compact(optics_text_ctx *t) {
      * idle path. */
     if (!t)
         return;
+    txt_clear_hinted_outlines(t);
     txt_free(t, t->layout_buf, "layout");
     t->layout_buf = nullptr;
     t->layout_cap = 0;

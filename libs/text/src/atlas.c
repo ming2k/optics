@@ -81,7 +81,17 @@ bool txt_atlas_init(optics_text_ctx *t) {
     return true;
 }
 
+void txt_clear_hinted_outlines(optics_text_ctx *t) {
+    for (size_t i = 0; i < TXT_OUTLINE_SLOTS; ++i) {
+        if (t->outlines[i].glyph) {
+            FT_Done_Glyph(t->outlines[i].glyph);
+            t->outlines[i].glyph = nullptr;
+        }
+    }
+}
+
 void txt_atlas_destroy(optics_text_ctx *t) {
+    txt_clear_hinted_outlines(t);
     for (uint8_t p = 0; p < TXT_ATLAS_MAX_PAGES; p++) {
         if (t->atlas_pages[p]) {
             optics_gfx_image_release(t->atlas_pages[p]);
@@ -213,29 +223,14 @@ static void atlas_upload_rect(optics_text_ctx *t, uint8_t page, uint32_t x, uint
 /*  Rasterisation                                                      */
 /* ------------------------------------------------------------------ */
 
-/* Load + render `gid` into f->face->glyph at the face's current pixel size,
- * baking the requested horizontal subpixel phase into outline glyphs. */
-static bool raster_glyph(txt_face *f, uint32_t gid, uint8_t phase) {
-    if (FT_Load_Glyph(f->face, gid, FT_LOAD_DEFAULT) != 0)
-        return false;
-
-    FT_GlyphSlot g = f->face->glyph;
-    if (phase && g->format == FT_GLYPH_FORMAT_OUTLINE) {
-        /* phase/PHASES of a pixel, in 26.6 fixed point. */
-        FT_Pos dx = (FT_Pos)phase * 64 / TXT_SUBPIXEL_PHASES;
-        FT_Outline_Translate(&g->outline, dx, 0);
-    }
-    return FT_Render_Glyph(g, FT_RENDER_MODE_NORMAL) == 0;
-}
-
-static void blit_glyph(optics_text_ctx *t, glyph_entry *e, FT_GlyphSlot g) {
-    const uint32_t gw = g->bitmap.width;
-    const uint32_t gh = g->bitmap.rows;
+static void blit_glyph(optics_text_ctx *t, glyph_entry *e, const FT_Bitmap *bitmap) {
+    const uint32_t gw = bitmap->width;
+    const uint32_t gh = bitmap->rows;
     const bool pad_x = (uint32_t)e->atlas_x + gw < ATLAS_W;
     const bool pad_y = (uint32_t)e->atlas_y + gh < ATLAS_H;
     for (uint32_t row = 0; row < gh; row++) {
         uint8_t *dst = t->atlas_pixels + (size_t)(e->atlas_y + row) * ATLAS_W + e->atlas_x;
-        memcpy(dst, g->bitmap.buffer + (ptrdiff_t)row * g->bitmap.pitch, gw);
+        memcpy(dst, bitmap->buffer + (ptrdiff_t)row * bitmap->pitch, gw);
         if (pad_x)
             dst[gw] = 0; /* clear 1px right gutter so adjacent pages/reclaims never bleed */
     }
@@ -441,39 +436,18 @@ optics_gfx_result optics_text_end_batch(optics_text_ctx *t) {
 /*  Public: fetch (rasterising + caching on miss)                      */
 /* ------------------------------------------------------------------ */
 
-glyph_entry *txt_glyph_get(optics_text_ctx *t, int face_id, uint32_t gid, uint32_t rpx,
-                           uint8_t phase) {
-    glyph_entry *hit = glyph_cache_lookup(t->cache, face_id, gid, rpx, phase);
-    if (hit)
-        return hit;
-
-    int slot_idx = face_id >> 8;
-    int face_idx = face_id & 0xFF;
-    if (slot_idx < 0 || slot_idx >= OPTICS_GFX_TEXT_NUM_FAMILIES * TXT_STYLE_SLOTS)
-        return nullptr;
-    txt_face_slot *slot = &t->slots[slot_idx];
-    if (face_idx < 0 || face_idx >= slot->count)
-        return nullptr;
-    txt_face *f = &slot->faces[face_idx];
-    if (!f->valid)
-        return nullptr;
-
-    if (f->face_px != rpx && !txt_face_set_px(f, rpx))
-        return nullptr;
-    if (!raster_glyph(f, gid, phase))
-        return nullptr;
-
-    FT_GlyphSlot g = f->face->glyph;
-    int gw = (int)g->bitmap.width;
-    int gh = (int)g->bitmap.rows;
+static glyph_entry *atlas_store_bitmap(optics_text_ctx *t, int face_id, uint32_t gid, uint32_t rpx,
+                                       uint8_t phase, const FT_Bitmap *bitmap, int left, int top) {
+    int gw = (int)bitmap->width;
+    int gh = (int)bitmap->rows;
 
     glyph_entry *e = glyph_cache_put(t->cache, face_id, gid, rpx, phase);
     if (!e)
         return nullptr;
     e->w = gw;
     e->h = gh;
-    e->left = g->bitmap_left;
-    e->top = g->bitmap_top;
+    e->left = left;
+    e->top = top;
     e->atlas_page = t->atlas_page;
 
     if (gw == 0 || gh == 0) {
@@ -499,8 +473,8 @@ glyph_entry *txt_glyph_get(optics_text_ctx *t, int face_id, uint32_t gid, uint32
                 return nullptr;
             e->w = gw;
             e->h = gh;
-            e->left = g->bitmap_left;
-            e->top = g->bitmap_top;
+            e->left = left;
+            e->top = top;
             e->atlas_page = t->atlas_page;
             if (!atlas_alloc(t, gw, gh, &ax, &ay))
                 return nullptr; /* glyph larger than the entire atlas */
@@ -509,7 +483,7 @@ glyph_entry *txt_glyph_get(optics_text_ctx *t, int face_id, uint32_t gid, uint32
 
     e->atlas_x = ax;
     e->atlas_y = ay;
-    blit_glyph(t, e, g);
+    blit_glyph(t, e, bitmap);
     uint16_t dirty_w =
         (uint16_t)((uint32_t)ax + (uint32_t)gw + ATLAS_PAD <= ATLAS_W ? (uint32_t)gw + ATLAS_PAD
                                                                       : (uint32_t)gw);
@@ -518,4 +492,62 @@ glyph_entry *txt_glyph_get(optics_text_ctx *t, int face_id, uint32_t gid, uint32
                                                                       : (uint32_t)gh);
     txt_atlas_mark_dirty(t, ax, ay, dirty_w, dirty_h);
     return e;
+}
+
+glyph_entry *txt_glyph_get(optics_text_ctx *t, int face_id, uint32_t gid, uint32_t rpx,
+                           uint8_t phase, bool subpixel) {
+    glyph_entry *hit = glyph_cache_lookup(t->cache, face_id, gid, rpx, phase);
+    if (hit)
+        return hit;
+
+    int slot_idx = face_id >> 8;
+    int face_idx = face_id & 0xFF;
+    if (slot_idx < 0 || slot_idx >= OPTICS_GFX_TEXT_NUM_FAMILIES * TXT_STYLE_SLOTS)
+        return nullptr;
+    txt_face_slot *slot = &t->slots[slot_idx];
+    if (face_idx < 0 || face_idx >= slot->count)
+        return nullptr;
+    txt_face *f = &slot->faces[face_idx];
+    if (!f->valid)
+        return nullptr;
+
+    /* Hinting is independent of the horizontal origin. Keep the hinted
+     * outline before translating the slot, so a new phase can rasterise its
+     * own coverage without running the font program again. */
+    txt_hinted_outline *entry = &t->outlines[glyph_hash(face_id, gid, rpx, 0) % TXT_OUTLINE_SLOTS];
+    FT_Vector origin = {.x = (FT_Pos)phase * 64 / TXT_SUBPIXEL_PHASES};
+    if (subpixel && entry->glyph && entry->face_id == face_id && entry->gid == gid &&
+        entry->rpx == rpx) {
+        FT_Glyph image = entry->glyph;
+        if (FT_Glyph_To_Bitmap(&image, FT_RENDER_MODE_NORMAL, &origin, false) == 0) {
+            FT_BitmapGlyph coverage = (FT_BitmapGlyph)image;
+            glyph_entry *result = atlas_store_bitmap(t, face_id, gid, rpx, phase, &coverage->bitmap,
+                                                     coverage->left, coverage->top);
+            FT_Done_Glyph(image);
+            return result;
+        }
+    }
+
+    if (f->face_px != rpx && !txt_face_set_px(f, rpx))
+        return nullptr;
+    if (FT_Load_Glyph(f->face, gid, FT_LOAD_DEFAULT) != 0)
+        return nullptr;
+    FT_GlyphSlot g = f->face->glyph;
+    if (g->format == FT_GLYPH_FORMAT_OUTLINE) {
+        if (subpixel && g->outline.n_points > 0 && g->outline.n_points <= TXT_OUTLINE_MAX_POINTS) {
+            FT_Glyph outline = nullptr;
+            if (FT_Get_Glyph(g, &outline) == 0) {
+                if (entry->glyph)
+                    FT_Done_Glyph(entry->glyph);
+                *entry = (txt_hinted_outline){
+                    .glyph = outline, .face_id = face_id, .gid = gid, .rpx = rpx};
+            }
+        }
+        if (phase)
+            FT_Outline_Translate(&g->outline, origin.x, 0);
+    }
+    if (FT_Render_Glyph(g, FT_RENDER_MODE_NORMAL) != 0)
+        return nullptr;
+    return atlas_store_bitmap(t, face_id, gid, rpx, phase, &g->bitmap, g->bitmap_left,
+                              g->bitmap_top);
 }
