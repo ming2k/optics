@@ -13,6 +13,7 @@
 #include "optics_test.h"
 #include <optics/gfx.h>
 #include <optics/gfx/vulkan.h>
+#include <string.h>
 
 #define W 64u
 #define H 64u
@@ -105,6 +106,77 @@ static optics_gfx_result submit_clear(optics_gfx_surface *s, optics_gfx_canvas *
         return optics_gfx_frame_present(frame);
     optics_gfx_frame_abandon(frame);
     return OPTICS_GFX_OK;
+}
+
+/* Independent pixel oracle. Accumulate the current delta into every image,
+ * then retire only the acquired image. Never feed a repair back as a delta.
+ * The three phases span repeated history wraparound. */
+static void mark_pixels(bool *mask, optics_gfx_rect r) {
+    for (uint32_t y = 0; y < H; y++)
+        for (uint32_t x = 0; x < W; x++)
+            if ((float)x >= r.x && (float)x < r.x + r.w && (float)y >= r.y && (float)y < r.y + r.h)
+                mask[y * W + x] = true;
+}
+
+static void test_repair_union(optics_gfx_surface *s, optics_gfx_canvas *canvas) {
+    bool pending[3][W * H] = {};
+    unsigned hits[3] = {};
+    const optics_gfx_color clear = optics_gfx_color_rgba(0, 0, 0, 255);
+    for (uint32_t step = 0; step < 48; step++) {
+        optics_gfx_rect delta[] = {
+            {0, 0, W, 2}, {0, H - 2, W, 2}, {0, 2, 3, H - 4}, {W - 3, 2, 3, H - 4}};
+        uint32_t n = 4;
+        if (step >= 16) {
+            n = 1;
+            const float x = step < 32 ? (step % 2 ? 4.0f : 48.0f) : (float)(step - 32) * 2.0f;
+            delta[0] = (optics_gfx_rect){x, 12, 10, 9};
+        }
+        optics_gfx_frame_begin_desc begin = OPTICS_GFX_FRAME_BEGIN_DESC_INIT;
+        begin.damage_full = step == 0 || step == 38;
+        begin.damage = (optics_gfx_damage){.rects = delta, .count = n};
+        for (uint32_t i = 0; i < 3; i++) {
+            if (begin.damage_full)
+                memset(pending[i], 1, sizeof pending[i]);
+            else
+                for (uint32_t j = 0; j < n; j++)
+                    mark_pixels(pending[i], delta[j]);
+        }
+        optics_gfx_frame *frame = nullptr;
+        OT_EXPECT(optics_gfx_surface_begin_frame(s, &begin, &frame) == OPTICS_GFX_OK);
+        if (!frame)
+            return;
+        const uint32_t image = optics_gfx_frame_image_index(frame);
+        OT_EXPECT(image < 3);
+        if (image >= 3)
+            return;
+        hits[image]++;
+        optics_gfx_rect rects[OPTICS_GFX_DAMAGE_CAPACITY];
+        uint32_t count = 0;
+        bool full = false;
+        OT_EXPECT(optics_gfx_frame_repaint_scope(frame, &(optics_gfx_frame_repaint_scope_opts){
+                                                            .out_rects = rects,
+                                                            .capacity = OPTICS_GFX_DAMAGE_CAPACITY,
+                                                            .out_count = &count,
+                                                            .out_full = &full}) == OPTICS_GFX_OK);
+        bool actual[W * H] = {};
+        if (full)
+            memset(actual, 1, sizeof actual);
+        for (uint32_t j = 0; j < count; j++)
+            mark_pixels(actual, rects[j]);
+        OT_EXPECT(memcmp(actual, pending[image], sizeof actual) == 0);
+        memset(pending[image], 0, sizeof pending[image]);
+        OT_EXPECT(optics_gfx_canvas_begin(
+                      canvas, &(optics_gfx_canvas_pass_desc){
+                                  .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
+                                  .frame = frame,
+                                  .clear_color = &clear,
+                                  .damage = {.rects = rects, .count = count}}) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_canvas_end(canvas) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_frame_submit(frame) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_frame_present(frame) == OPTICS_GFX_OK);
+    }
+    for (uint32_t i = 0; i < 3; i++)
+        OT_EXPECT(hits[i] > 1);
 }
 
 int main(void) {
@@ -248,6 +320,7 @@ int main(void) {
         OT_EXPECT(optics_gfx_frame_present(frame) == OPTICS_GFX_OK);
     }
 
+    test_repair_union(s, canvas);
     optics_gfx_canvas_release(canvas);
     optics_gfx_surface_release(s);
     optics_gfx_device_release(d);

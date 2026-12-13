@@ -250,6 +250,24 @@ On macOS, `integration` needs a Metal device for MoltenVK; without one, run
 `unit`, `e2e`, and `lint`. Which suites CI runs per platform is the platform's
 support tier ([Cross-platform](cross-platform.md#support-tiers), ADR-0202).
 
+### Regional canvas and image repair
+
+Run `meson test -C build damage_history frame_damage partial_paint` for
+history expiry, the exact region limit, per-image pixel unions and preserved
+contents. The three-image replay covers repeated border strips, alternating
+patches, overlapping motion and full invalidation. It compares the union of
+missed deltas including the current one against the acquired image's scope.
+
+Use `build/tests/gfx/bench/bench_damage` and its `--reverse` order for
+alternating trials without a concurrent build. The 1920 × 1080 offscreen
+canvas always covers 262,144 pixels. Compare near and far for spacing at
+four patches, then far and many for fragmentation at fixed bounds. Zero
+image draws retains clear and output encoding. One adds a cached image.
+The count is logical, before Vulkan scissor replay. Each block warms up for
+12 frames and averages 80 CPU recording intervals and the available GPU
+timestamps. Missing timestamps remain unavailable. Keep timing out of
+correctness assertions.
+
 ## Interpret Failures
 
 | Symptom | Inspect first |

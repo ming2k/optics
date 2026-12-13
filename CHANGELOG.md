@@ -15,6 +15,16 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+### Added
+
+- Add a regional damage benchmark and regression coverage for damage history,
+  rotating image repair, and preservation of unchanged pixels.
+
+### Fixed
+
+- Start the Wayland pacing collector's shutdown self-test clock after the
+  child is ready so slow interpreter startup cannot change the expected signal.
+
 ## [0.0.106] - 2026-12-11
 
 ### Added

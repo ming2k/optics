@@ -1,9 +1,9 @@
-# Benchmarks: CPU-side performance measurements. Registered under the
+# CPU and GPU benchmarks. Registered under the
 # 'bench' suite so `meson test --suite bench` runs only these.
 #
 # Each benchmark is a standalone executable that prints timing results
-# to stdout. They return 0 unconditionally (no pass/fail); CI should
-# parse the output if regression gating is desired.
+# to stdout. Timings never determine success or failure. CI may
+# retain the output for performance comparisons.
 
 bench_helpers_inc = include_directories('.')
 
@@ -53,4 +53,9 @@ bench_frame_loop = executable('bench_frame_loop',
 )
 test('bench_frame_loop', bench_frame_loop, suite : 'bench', is_parallel : false)
 
-
+bench_damage = executable('bench_damage',
+  'bench_damage.c',
+  include_directories : bench_helpers_inc,
+  dependencies : [optics_gfx_test_support_dep],
+)
+test('bench_damage', bench_damage, suite : 'bench', is_parallel : false)
