@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from time import monotonic
 
 _HEADER_PREFIX = b"# optics Wayland pacing "
 _SHUTDOWN_GRACE_SECONDS = 3.0
@@ -62,7 +63,7 @@ def capture(output, command, duration=None, grace=_SHUTDOWN_GRACE_SECONDS):
     duration_triggered = False
     escalated_kill = False
     kill_deadline = None
-    duration_deadline = time.monotonic() + duration if duration is not None else None
+    duration_deadline = monotonic() + duration if duration is not None else None
 
     def _on_signal(signum, _frame):
         nonlocal stop_signal
@@ -109,7 +110,7 @@ def capture(output, command, duration=None, grace=_SHUTDOWN_GRACE_SECONDS):
                 reader.settimeout(0.25)
 
                 while True:
-                    now = time.monotonic()
+                    now = monotonic()
                     if kill_deadline is None and (
                         stop_signal is not None
                         or (duration_deadline is not None and now >= duration_deadline)
@@ -178,6 +179,24 @@ def capture(output, command, duration=None, grace=_SHUTDOWN_GRACE_SECONDS):
 
 
 def _self_test():
+    from unittest.mock import patch
+
+    def bounded_child(output, program):
+        # Arm the test clock once the fixture has installed its signal
+        # disposition and sent the pacing header. A slow interpreter startup
+        # must not turn a graceful exit or SIGKILL into an early SIGTERM.
+        # The real startup bound also catches a child that never reports.
+        start = time.monotonic()
+
+        def fixture_clock():
+            now = time.monotonic()
+            if now - start < 5 and not (output.exists() and output.stat().st_size):
+                return start
+            return now
+
+        with patch(__name__ + ".monotonic", fixture_clock):
+            return capture(output, [py, "-B", "-c", program], duration=0.1, grace=0.5)
+
     script = Path(__file__).resolve()
     py = sys.executable
 
@@ -213,12 +232,7 @@ def _self_test():
             "while True: time.sleep(0.05)\n"
         )
         dur_default = td / "dur_default.live"
-        rc = capture(
-            dur_default,
-            [py, "-B", "-c", default_term_child],
-            duration=0.1,
-            grace=0.5,
-        )
+        rc = bounded_child(dur_default, default_term_child)
         assert rc == 0, f"expected 0 on clean bounded capture, got {rc}"
         text = dur_default.read_text()
         assert "# optics Wayland pacing v1" in text and "ordinal=1" in text
@@ -228,22 +242,17 @@ def _self_test():
             "import os, signal, socket, sys, time\n"
             "s = socket.fromfd(int(os.environ['OPTICS_TRACE_PACE_FD']), "
             "socket.AF_UNIX, socket.SOCK_DGRAM)\n"
-            "s.send(b'# optics Wayland pacing v1 presentation_clock_id=1\\n')\n"
-            "s.send(b'main time_ns=1 pulse=1 acquire begin=1 ordinal=1\\n')\n"
             "stop = False\n"
             "def h(_sig, _f): global stop; stop = True\n"
             "signal.signal(signal.SIGTERM, h)\n"
+            "s.send(b'# optics Wayland pacing v1 presentation_clock_id=1\\n')\n"
+            "s.send(b'main time_ns=1 pulse=1 acquire begin=1 ordinal=1\\n')\n"
             "while not stop: time.sleep(0.01)\n"
             "s.send(b'main time_ns=2 pulse=1 acquire begin=1 ordinal=2\\n')\n"
             "sys.exit(0)\n"
         )
         dur_graceful = td / "dur_graceful.live"
-        rc = capture(
-            dur_graceful,
-            [py, "-B", "-c", graceful_child],
-            duration=0.1,
-            grace=0.5,
-        )
+        rc = bounded_child(dur_graceful, graceful_child)
         assert rc == 0, f"expected 0 on graceful bounded capture, got {rc}"
         text = dur_graceful.read_text()
         assert "ordinal=1" in text and "ordinal=2" in text
@@ -259,12 +268,7 @@ def _self_test():
             "while True: time.sleep(0.05)\n"
         )
         dur_hung = td / "dur_hung.live"
-        rc = capture(
-            dur_hung,
-            [py, "-B", "-c", hung_child],
-            duration=0.05,
-            grace=0.1,
-        )
+        rc = bounded_child(dur_hung, hung_child)
         assert rc == 137, f"expected 137 when child hung past grace, got {rc}"
 
         # 7. External SIGTERM delivered to the collector CLI forwards termination

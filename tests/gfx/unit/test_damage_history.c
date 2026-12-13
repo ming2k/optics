@@ -258,7 +258,28 @@ static void test_overlapping_and_duplicate_rects_are_pairwise_disjoint(void) {
     OT_EXPECT(total_area == 700.0f);
 }
 
+/* A clipped border can repeat for many epochs. Capacity is consumed by
+ * distinct regions, including when a duplicate arrives at the exact limit. */
+static void test_exact_capacity_and_one_more(void) {
+    optics_gfx_damage_history h;
+    optics_gfx_damage_history_reset(&h);
+    enum { cap = OPTICS_GFX_DAMAGE_HISTORY_RECTS };
+    optics_gfx_rect patches[cap];
+    for (uint32_t i = 0; i < cap; i++)
+        patches[i] = rect((float)i * 12.0f, 0);
+    (void)optics_gfx_damage_history_commit(&h, patches, cap, false);
+    (void)optics_gfx_damage_history_commit(&h, patches, cap, false);
+    optics_gfx_rect out[cap];
+    bool full = true;
+    OT_EXPECT(optics_gfx_damage_history_since(&h, 0, out, cap, &full) == cap);
+    OT_EXPECT(!full);
+    (void)commit_band(&h, 20);
+    OT_EXPECT(optics_gfx_damage_history_since(&h, 0, out, cap, &full) == 0);
+    OT_EXPECT(full);
+}
+
 int main(void) {
+    test_exact_capacity_and_one_more();
     test_never_synchronised_is_full();
     test_already_current_copies_nothing();
     test_gap_union();
