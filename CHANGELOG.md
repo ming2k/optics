@@ -15,6 +15,8 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.107] - 2026-12-13
+
 ### Added
 
 - Add a regional damage benchmark and regression coverage for damage history,
