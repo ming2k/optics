@@ -91,7 +91,7 @@ static_assert(sizeof(optics_window_node_id) == sizeof(optics_ui_id),
 
 /* ap_app is declared in host_binding.h. */
 
-static ap_app *g_active_app = nullptr;
+static _Thread_local ap_app *g_active_app = nullptr;
 
 #if OPTICS_DEVTOOLS_ENABLED
 /* The toggle follows ui's key convention (ADR-0202), so it uses the same
@@ -569,4 +569,112 @@ OPTICS_APP_API void optics_app_toggle_devtools(void) {
         optics_window_request_animation_frame();
     }
 #endif
+}
+
+/* ------------------------------------------------------------------ */
+/*  Headless application session                                       */
+/* ------------------------------------------------------------------ */
+
+struct optics_app_headless {
+    optics_app_opts opts;
+    ap_app app;
+    optics_window_ui_host host;
+    optics_window_headless *window;
+};
+
+static optics_window_event_disposition ap_headless_on_event(optics_window_event *ev, void *user) {
+    optics_app_headless *s = user;
+    if (!s || !s->opts.on_event)
+        return OPTICS_WINDOW_EVENT_PASS;
+    ap_app *prev = g_active_app;
+    g_active_app = &s->app;
+    optics_window_event_disposition disp = s->opts.on_event(ev, s->opts.user);
+    g_active_app = prev;
+    return disp;
+}
+
+static void ap_headless_record(optics_gfx_encoder *enc, float scale, void *user) {
+    optics_app_headless *s = user;
+    if (!s || !s->opts.record)
+        return;
+    ap_app *prev = g_active_app;
+    g_active_app = &s->app;
+    s->opts.record(enc, scale, s->opts.user);
+    g_active_app = prev;
+}
+
+static void ap_headless_prepare(optics_gfx_frame *frame, optics_gfx_canvas *canvas,
+                                optics_gfx_device *device, float scale, void *user) {
+    optics_app_headless *s = user;
+    if (!s || !s->opts.prepare)
+        return;
+    ap_app *prev = g_active_app;
+    g_active_app = &s->app;
+    s->opts.prepare(frame, canvas, device, scale, s->opts.user);
+    g_active_app = prev;
+}
+
+OPTICS_APP_API optics_gfx_result optics_app_headless_create(const optics_app_headless_opts *opts,
+                                                            optics_app_headless **out) {
+    if (!opts || !out)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    *out = nullptr;
+
+    optics_app_headless *s = calloc(1u, sizeof *s);
+    if (!s)
+        return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
+
+    s->opts = opts->app;
+    s->host = optics_app__bind(&s->app, &s->opts);
+
+    optics_window_headless_desc wdesc = {
+        .width = s->opts.width,
+        .height = s->opts.height,
+        .scale = opts->scale,
+        .dark = s->opts.dark,
+        .gpu = opts->gpu,
+        .no_clear = s->opts.no_clear,
+        .ui = &s->host,
+        .on_event = s->opts.on_event ? ap_headless_on_event : nullptr,
+        .record = s->opts.record ? ap_headless_record : nullptr,
+        .prepare = s->opts.prepare ? ap_headless_prepare : nullptr,
+        .user = s,
+    };
+
+    ap_app *prev = g_active_app;
+    g_active_app = &s->app;
+    optics_gfx_result res = optics_window_headless_create(&wdesc, &s->window);
+    g_active_app = prev;
+    if (res != OPTICS_GFX_OK) {
+        free(s);
+        return res;
+    }
+
+    *out = s;
+    return OPTICS_GFX_OK;
+}
+
+OPTICS_APP_API void optics_app_headless_destroy(optics_app_headless *s) {
+    if (!s)
+        return;
+    ap_app *prev = g_active_app;
+    g_active_app = &s->app;
+    optics_window_headless_destroy(s->window);
+    g_active_app = prev;
+    free(s);
+}
+
+OPTICS_APP_API optics_gfx_result optics_app_headless_step(optics_app_headless *s,
+                                                          float dt_seconds) {
+    if (!s || !s->window)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    ap_app *prev = g_active_app;
+    g_active_app = &s->app;
+    optics_gfx_result res = optics_window_headless_step(s->window, dt_seconds);
+    g_active_app = prev;
+    return res;
+}
+
+OPTICS_APP_API optics_window_headless *optics_app_headless_window(optics_app_headless *s) {
+    return s ? s->window : nullptr;
 }

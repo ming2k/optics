@@ -35,10 +35,14 @@ static void live_trace_survives_exit(void) {
                                                               .pending = true,
                                                               .host_animation = true,
                                                               .build_ns = 100}});
-        wp_pace_trace_add(
-            &trace, (wp_pace_trace_sample){.event = WP_PACE_TRACE_PRESENT,
-                                           .pulse_token = 8,
-                                           .present = {.record_ns = 17, .host_record_ns = 1234}});
+        wp_pace_trace_add(&trace, (wp_pace_trace_sample){.event = WP_PACE_TRACE_PRESENT,
+                                                         .pulse_token = 8,
+                                                         .present = {.record_ns = 17,
+                                                                     .times = {.surface_lock_ns = 3,
+                                                                               .queue_lock_ns = 5,
+                                                                               .wsi_ns = 7,
+                                                                               .thread_cpu_ns = 8},
+                                                                     .host_record_ns = 1234}});
         _exit(17); /* No shutdown dump. */
     }
     if (child > 0) {
@@ -56,6 +60,8 @@ static void live_trace_survives_exit(void) {
         memset(record, 0, sizeof record);
         OT_EXPECT(recv(pair[0], record, sizeof record - 1, 0) > 0);
         OT_EXPECT(strstr(record, "pulse=8 present acquire_ns=0 record_ns=17 ") != nullptr);
+        OT_EXPECT(strstr(record, "surface_lock_ns=3 queue_lock_ns=5 wsi_ns=7 thread_cpu_ns=8") !=
+                  nullptr);
         OT_EXPECT(strstr(record, "host_record_ns=1234 result=0 ordinal=2") != nullptr);
     }
     // A stopped or closed reader cannot block the producer or affect the ring.

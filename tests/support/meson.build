@@ -30,3 +30,18 @@ gfx_test_dep = declare_dependency(
   include_directories : include_directories('.'),
   dependencies        : [gfx_dep, m_dep, vulkan_dep],
 )
+
+if opt_ui
+  ui_driver_lib = static_library(
+    'optics_ui_driver',
+    'ui_driver.c',
+    dependencies : [optics_dep, m_dep],
+    install      : false,
+  )
+
+  ui_driver_dep = declare_dependency(
+    link_with           : ui_driver_lib,
+    include_directories : include_directories('.'),
+    dependencies        : [optics_dep, m_dep],
+  )
+endif

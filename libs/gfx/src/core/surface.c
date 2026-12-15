@@ -16,6 +16,7 @@
 #include <optics/gfx/dmabuf.h>
 
 #ifdef OPTICS_GFX_HAVE_DMABUF
+#include <fcntl.h>
 #include <unistd.h> /* close() on exported dma-buf / sync fds */
 #endif
 
@@ -789,6 +790,12 @@ static void offscreen_destroy_images(optics_gfx_surface *s) {
     s->last_readback_slot = UINT32_MAX;
     s->last_readback_region = (optics_gfx_readback_region){};
     for (uint32_t i = 0; i < s->image_count; ++i) {
+#ifdef OPTICS_GFX_HAVE_DMABUF
+        if (s->image_memory_fd[i] >= 0) {
+            close(s->image_memory_fd[i]);
+            s->image_memory_fd[i] = -1;
+        }
+#endif
         if (s->image_bindless[i] != OPTICS_GFX_BINDLESS_INVALID)
             optics_gfx_bindless_release(s->device, s->image_bindless[i]);
         if (s->image_views[i])
@@ -1009,6 +1016,10 @@ static optics_gfx_result offscreen_create_images(optics_gfx_surface *s, uint32_t
         return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
     }
     surface_take_image_storage(s, &storage, 0);
+#ifdef OPTICS_GFX_HAVE_DMABUF
+    for (uint32_t i = 0; i < s->frames_in_flight; ++i)
+        s->image_memory_fd[i] = -1;
+#endif
 
     s->extent = (VkExtent2D){w, h};
 
@@ -2232,6 +2243,17 @@ uint32_t optics_gfx_surface_dmabuf_stride(const optics_gfx_surface *s) {
 #ifdef OPTICS_GFX_HAVE_DMABUF
 static optics_gfx_result export_surface_memory_fd(optics_gfx_surface *s, uint32_t slot,
                                                   int *out_fd) {
+    /* The allocation is stable until the ring is destroyed. Only the sync
+     * payload changes per submission. Give each caller its own close-on-exec
+     * descriptor without re-entering the Vulkan memory export path. */
+    if (s->image_memory_fd[slot] >= 0) {
+        *out_fd = fcntl(s->image_memory_fd[slot], F_DUPFD_CLOEXEC, 0);
+        if (*out_fd < 0) {
+            OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_BACKEND_FAILURE, "dma-buf duplication failed");
+            return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+        }
+        return OPTICS_GFX_OK;
+    }
     optics_gfx_device *d = s->device;
     PFN_vkGetMemoryFdKHR pGetMemoryFd =
         (PFN_vkGetMemoryFdKHR)vkGetDeviceProcAddr(d->device, "vkGetMemoryFdKHR");
@@ -2249,6 +2271,9 @@ static optics_gfx_result export_surface_memory_fd(optics_gfx_surface *s, uint32_
         OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkGetMemoryFdKHR failed", vr);
         return OPTICS_GFX_ERROR_BACKEND_FAILURE;
     }
+    /* Caching is optional under descriptor pressure. The original export
+     * remains valid and caller-owned even when duplication fails. */
+    s->image_memory_fd[slot] = fcntl(*out_fd, F_DUPFD_CLOEXEC, 0);
     return OPTICS_GFX_OK;
 }
 

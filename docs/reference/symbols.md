@@ -196,6 +196,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_frame_submit` | Frames follow a strict single-use state machine: begin_frame -> submit -> present (or abandon). |
 | `optics_gfx_frame_present` |  |
 | `optics_gfx_frame_abandon` |  |
+| `optics_gfx_frame_set_present_trace` |  |
 | `optics_gfx_frame_alloc_transient` |  |
 | `optics_gfx_frame_materialize_image` | Materialize a deferred effect output (ADR-0147). |
 | `optics_gfx_frame_plan_stats` | Read the frame's plan counters. |
@@ -533,6 +534,23 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_window_pick_files` | Multi-selection picker. |
 | `optics_window_file_uri_to_path` |  |
 
+### `<optics/window/headless.h>`
+
+| Symbol | Description |
+|--------|-------------|
+| `optics_window_headless_create` | Create and start a headless window session. |
+| `optics_window_headless_destroy` | Stop and destroy a headless window session in strict dependency order (desc->stop -> ui->stop -> GPU idle -> ui->destroy -> gfx teardown). |
+| `optics_window_headless_push_event` | Inject one platform-neutral event through the pre-fold event seam (ADR-0107) and fold surviving payloads into the next frame's optics_window_input. |
+| `optics_window_headless_step` | Advance the session by one deterministic frame of `dt_seconds` (<= 0 uses 1/60 s): folds queued input, builds the UI frame, records host content, submits onto the CPU or Vulkan offscreen canvas, and activates the snapshot. |
+| `optics_window_headless_pixel_size` | Query the current physical pixel dimensions of the backing canvas/surface. |
+| `optics_window_headless_read_pixels` | Copy the most recently presented frame as tightly-packed RGBA8 bytes (width * height * 4 bytes) into `out_rgba`. |
+| `optics_window_headless_is_closed` | True once CLOSE was delivered or optics_window_close() / optics_app_quit() was called during a step. |
+| `optics_window_headless_frame_count` | Number of frames stepped so far. |
+| `optics_window_headless_last_presented` | True when the most recent step produced a presented frame (false when skipped via optics_window_record_mark_static or skip_render). |
+| `optics_window_headless_a11y_walk` | Walk the activated UI snapshot's semantic/accessibility tree. |
+| `optics_window_headless_a11y_activate` | Activate one semantic node (same verb as assistive technology). |
+| `optics_window_headless_a11y_focus` | Move keyboard focus to one semantic node without activating it. |
+
 ### `<optics/window/loop.h>`
 
 | Symbol | Description |
@@ -817,3 +835,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_app_get_geometry` | Query the active application window's logical size. |
 | `optics_app_toggle_devtools` | Toggle runtime DevTools on the active application (ADR-0195). |
 | `optics_app_prefers_dark` | Whether the active application currently resolves to the dark scheme: true when forced dark, otherwise the live system preference (no preference reads as dark). |
+| `optics_app_headless_create` | Create and start a headless application session for `opts` without opening an OS window or connecting to a display server. |
+| `optics_app_headless_destroy` | Stop and destroy a headless application session. |
+| `optics_app_headless_step` | Advance the headless application by one deterministic frame of `dt_seconds` (<= 0 uses 1/60 s), keeping active-application runtime controls bound. |
+| `optics_app_headless_window` | Borrow the underlying headless window session for event injection, pixel readback, close/frame queries, and semantic accessibility tree walks. |

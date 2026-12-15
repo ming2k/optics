@@ -33,6 +33,7 @@
 #include <optics/window/dnd.h>
 #include <optics/window/event.h>
 #include <optics/window/file_dialog.h>
+#include <optics/window/headless.h>
 #include <optics/window/host.h>
 #include <optics/window/loop.h>
 #include <optics/window/state.h>

@@ -17,6 +17,10 @@
 #include "platform_wakeup.h"
 
 OPTICS_WINDOW_API void optics_window_request_animation_frame(void) {
+    if (optics_window_headless__active()) {
+        optics_window_headless__request_animation_frame();
+        return;
+    }
 #if defined(OPTICS_WINDOW_BACKEND_WAYLAND)
     optics_window_request_animation_frame_wayland();
 #elif defined(OPTICS_WINDOW_BACKEND_WIN32)
@@ -27,6 +31,10 @@ OPTICS_WINDOW_API void optics_window_request_animation_frame(void) {
 }
 
 OPTICS_WINDOW_API void optics_window_schedule_wake_ms(uint32_t delay_ms) {
+    if (optics_window_headless__active()) {
+        optics_window_headless__schedule_wake_ms(delay_ms);
+        return;
+    }
 #if defined(OPTICS_WINDOW_BACKEND_WAYLAND)
     optics_window_schedule_wake_ms_wayland(delay_ms);
 #elif defined(OPTICS_WINDOW_BACKEND_WIN32)
@@ -39,6 +47,10 @@ OPTICS_WINDOW_API void optics_window_schedule_wake_ms(uint32_t delay_ms) {
 }
 
 OPTICS_WINDOW_API void optics_window_record_mark_static(void) {
+    if (optics_window_headless__active()) {
+        optics_window_headless__record_mark_static();
+        return;
+    }
 #if defined(OPTICS_WINDOW_BACKEND_WAYLAND)
     optics_window_record_mark_static_wayland();
 #elif defined(OPTICS_WINDOW_BACKEND_WIN32)
@@ -63,6 +75,10 @@ optics_gfx_display_list *optics_window_record_host_canvas(const optics_window_op
 }
 
 OPTICS_WINDOW_API void optics_window_request_frame_skip_render(void) {
+    if (optics_window_headless__active()) {
+        optics_window_headless__request_frame_skip_render();
+        return;
+    }
 #if defined(OPTICS_WINDOW_BACKEND_WAYLAND)
     optics_window_request_frame_skip_render_wayland();
 #elif defined(OPTICS_WINDOW_BACKEND_WIN32)
@@ -74,6 +90,8 @@ OPTICS_WINDOW_API void optics_window_request_frame_skip_render(void) {
 
 OPTICS_WINDOW_API int optics_window_post_to_main_thread(optics_window_main_thread_fn fn,
                                                         void *user) {
+    if (optics_window_headless__post_to_main_thread(fn, user) == 0)
+        return 0;
 #if defined(OPTICS_WINDOW_BACKEND_WAYLAND) || defined(OPTICS_WINDOW_BACKEND_WIN32) ||              \
     defined(OPTICS_WINDOW_BACKEND_COCOA)
     /* The backend wakeup seam (platform_wakeup.h) IS the delivery
@@ -117,6 +135,7 @@ OPTICS_WINDOW_API int optics_window_run(const optics_window_opts *cfg) {
 #if !defined(OPTICS_WINDOW_BACKEND_WAYLAND) && !defined(OPTICS_WINDOW_BACKEND_WIN32) &&            \
     !defined(OPTICS_WINDOW_BACKEND_COCOA)
 #include <optics/window/dnd.h>
+#include <optics/window/state.h>
 
 OPTICS_WINDOW_API int optics_window_dnd_start(const optics_window_dnd_source *source) {
     (void)source;
@@ -128,4 +147,13 @@ OPTICS_WINDOW_API bool optics_window_dnd_is_active(void) {
 }
 
 OPTICS_WINDOW_API void optics_window_dnd_cancel(void) {}
+
+OPTICS_WINDOW_API void optics_window_close(void) {
+    if (optics_window_headless__active())
+        optics_window_headless__close();
+}
+
+OPTICS_WINDOW_API bool optics_window_get_geometry(int32_t *out_width, int32_t *out_height) {
+    return optics_window_headless__get_geometry(out_width, out_height);
+}
 #endif

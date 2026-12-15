@@ -93,8 +93,21 @@ Current E2E scenarios:
 | `e2e_public_api` | Umbrella version lockstep → UI frame → snapshot → CPU pixels |
 | `e2e_interaction_session` | Pointer press/release → checkbox toggle → focused text input → accessibility walk → per-widget pixel diff |
 | `e2e_motion_session` | Analytic spring + hysteresis → multi-frame UI snapshots → monotonic visual motion & reduced-motion byte-identical snap |
+| `e2e_app_driver` | Full `optics_app_headless` lifecycle (`start`/`build`/`record`/`on_event`/`stop`) driven via semantic Playwright-style `ui_driver` (no OS window/compositor): role+name click, checkbox toggle, text commit, `a11y_activate`, shortcut interception, resize + HiDPI 2.0x, per-widget pixel diffs, `optics_app_quit()` |
+| `e2e_perf_invariants` | Layer 1 CI hardware-independent performance invariants across `gfx` (deterministic replay + partial damage isolation), `ui` (steady-state zero-damage, single-leaf localized damage `< 10%`, 500-widget scaling), `window` (static host frame-skip), and `text` (paragraph cache hit rate) |
+| `test_app_headless_gpu` (`integration`) | `optics_app_headless` with `.gpu = true` Vulkan offscreen surface + damage tracking + semantic clicks + GPU RGBA8 readback pixel diff |
 | `e2e_gpu_stack` (`integration`) | Public-API-only full GPU stack: backdrop → Dual-Kawase blur → animated spring + HUD UI + registered vector icon → Vulkan readback |
 | `shader_window_pixels` (`integration`) | The `shader_window` starter's own shader pair → headless frames → readback asserted for per-pixel variation and for `time`/`pointer` reaching the shader (ADR-0200) |
+
+### Headless Semantic Automation (C23 & Rust)
+
+Normal application automation does not require `sway`, a desktop display server, or `.ppm` screenshot files:
+
+- **C23 (`<optics/window/headless.h>`, `<optics/app.h>`, `tests/support/ui_driver.h`)**: `optics_window_headless` and `optics_app_headless` run the production `optics_window_ui_host`, ADR-0107 pre-fold event seam, ADR-0127 host display-list recording, and ADR-0205 damage ledger over either a deterministic CPU canvas (`gpu = false`) or a real Vulkan offscreen surface (`gpu = true`) with direct RGBA8 pixel readback and live semantic accessibility queries (`optics_window_headless_a11y_*`). Tests use `ui_driver` to locate and drive widgets by `(role, name)` rather than brittle hardcoded pixel coordinates.
+- **Rust (`optics_ui::Snapshot::accessibility_nodes`, `optics_app::HeadlessApp`)**: Rust applications and tests drive the exact same headless session via `HeadlessApp::builder(cfg, HeadlessConfig::cpu() | HeadlessConfig::gpu())` with `.find()`, `.click()`, `.type_into()`, `.activate()`, `.resize()`, `.set_scale()`, `.read_pixels()`, and `HeadlessApp::diff_rect()` (covered by `crates/optics-ui/tests/semantic_a11y.rs` and `crates/optics-app/tests/headless_e2e.rs`).
+- **Compositor Conformance (`--suite conformance`)**: Reserved exclusively for real Wayland compositor protocol tests (`sway` + `wl_pointer` + `OPTICS_WINDOW_CAPTURE`).
+
+For the three-layer performance suite (`e2e_perf_invariants`, `bench_suite`, `bench_suite_selftest`, Schema v1 JSON export, and `OPTICS_PERF_BASELINE` regression gating), see [Performance Engineering & Cross-Machine Benchmarking Standard](standards/performance.md).
 
 ## One Harness, One Fixture Layer
 

@@ -1094,6 +1094,7 @@ typedef struct optics_gfx_frame_damage_set {
 } optics_gfx_frame_damage_set;
 
 struct optics_gfx_frame {
+    optics_gfx_present_trace *present_trace;
     optics_gfx_surface *surface; /* not retained — surface owns the frame slot */
     uint32_t slot;               /* 0..frames_in_flight-1; matches per_frame[] */
     optics_gfx_frame_state state;
@@ -1261,6 +1262,9 @@ struct optics_gfx_surface {
      * build a matching zwp_linux_buffer_params. exportable == false for
      * windowed surfaces and when the device lacks the needed extensions. */
     bool offscreen_exportable;
+#ifdef OPTICS_GFX_HAVE_DMABUF
+    int image_memory_fd[OPTICS_GFX_MAX_FRAMES_IN_FLIGHT]; /* owned by the offscreen ring */
+#endif
     /* Surface creation was pinned to CPU readback (optics_gfx_surface_readback_desc):
      * never make its offscreen images dma-buf exportable, so read_pixels
      * always works even on a dma-buf-capable device. */

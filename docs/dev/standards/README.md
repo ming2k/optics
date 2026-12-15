@@ -20,6 +20,7 @@ All engineering standards reside flatly in `docs/dev/standards/`:
 | **[`taxonomy.md`](taxonomy.md)** | **Documentation Taxonomy**: Four-quadrant Diátaxis layout, audience boundaries (public user vs contributor internal), and knowledge lifecycle. |
 | **[`style.md`](style.md)** | **Documentation & Markdown Style**: Canonical hyperlink conventions, relative routing, formatting consistency, and prose guidelines. |
 | **[`workflow.md`](workflow.md)** | **Engineering Workflow & PR Gates**: Review gates, Meson test lanes, code-to-doc synchronization, and pre-release hygiene. |
+| **[`performance.md`](performance.md)** | **Performance & Cross-Machine Benchmarks**: Three-layer performance architecture (Layer 1 CI invariants, Layer 2 ABBA cross-machine metrics & Schema v1 JSON, Layer 3 controlled baseline diffs). |
 | **[`postmortems.md`](postmortems.md)** | **Blameless Incident Postmortems**: Root-cause analysis, timeline reconstruction, detection gap mitigation, and defense-in-depth principles. |
 
 For hands-on testing execution and QA runbooks, see [`docs/dev/testing.md`](../testing.md); the daily contributor loop is covered by [`docs/dev/local-dev.md`](../local-dev.md), and building and running the binaries by hand by [`docs/how-to/build-and-run.md`](../../how-to/build-and-run.md).

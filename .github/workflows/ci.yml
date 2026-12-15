@@ -343,7 +343,7 @@ jobs:
             vulkan-headers vulkan-loader-devel vulkan-validation-layers mesa-vulkan-drivers spirv-tools \
             freetype-devel harfbuzz-devel fontconfig-devel fribidi-devel \
             wayland-devel wayland-protocols-devel libxkbcommon-devel systemd-devel \
-            google-noto-sans-cjk-fonts
+            google-noto-sans-cjk-fonts sway
           python3 -m pip install 'meson>=1.8.0'
 
       - uses: actions/checkout@v4
@@ -373,6 +373,30 @@ jobs:
           icd="$(sh tools/ci/find-lavapipe-icd.sh)"
           export VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd"
           meson test -C build --suite integration --print-errorlogs
+
+      - name: "Perf Suite (Schema v1 cross-machine report)"
+        env:
+          OPTICS_GFX_ALLOW_SOFTWARE_DEVICE: 1
+          OPTICS_PERF_SAMPLES: 20
+          OPTICS_PERF_REPORT_JSON: build/optics-perf-report.json
+        run: |
+          set -euo pipefail
+          icd="$(sh tools/ci/find-lavapipe-icd.sh)"
+          export VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd"
+          ./build/tests/gfx/bench/bench_suite | tee build/optics-perf-summary.txt
+          {
+            echo "## Optics Performance Suite (Schema v1)"
+            echo '```text'
+            cat build/optics-perf-summary.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload performance report artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: optics-perf-report-gcc15
+          path: build/optics-perf-report.json
+          if-no-files-found: error
 
       # Conforms tier (ADR-0202): real Wayland window on headless sway +
       # lavapipe, injecting real wl_pointer motion/click via swaymsg and
@@ -448,6 +472,8 @@ jobs:
         run: |
           icd="$(sh tools/ci/find-lavapipe-icd.sh)"
           export VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd"
+          export OPTICS_GFX_ALLOW_SOFTWARE_DEVICE=1
+          export OPTICS_TEST_REQUIRE_GPU=1
           cargo fmt --all -- --check
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo test --workspace --locked

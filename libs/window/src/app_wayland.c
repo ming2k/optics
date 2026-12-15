@@ -10,6 +10,14 @@
 #include "wayland_internal.h"
 
 #include "frame_capture.h"
+#include <time.h>
+
+static int64_t wp_thread_cpu_ns(void) {
+    struct timespec t = {};
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t) != 0)
+        return -1;
+    return (int64_t)t.tv_sec * INT64_C(1000000000) + t.tv_nsec;
+}
 
 /* The shared keymap's keysym constants are xkbcommon's (ADR-0202). */
 static_assert(OPTICS_WINDOW_XKB_BACKSPACE == XKB_KEY_BackSpace, "keysym BackSpace");
@@ -139,15 +147,24 @@ static void wp_stage_surface_geometry(wp_platform *pl, const optics_window_surfa
  * never narrow it. */
 static optics_gfx_result wp_present_frame(wp_platform *pl, optics_gfx_surface *surface,
                                           optics_gfx_frame *frame,
-                                          optics_window_surface_geometry want) {
+                                          optics_window_surface_geometry want,
+                                          wp_present_times *times) {
+    const int64_t cpu = times ? wp_thread_cpu_ns() : -1;
+    optics_gfx_present_trace trace = {.now_ns = optics_window_now_ns};
     optics_gfx_surface_info info = {};
     optics_gfx_surface_get_info(surface, &info);
     const optics_window_surface_geometry g =
         optics_window_surface_geometry_reconcile(want, info.width, info.height);
 
-    if (pl->has_surface_mutex)
+    if (pl->has_surface_mutex) {
+        const int64_t start = times ? optics_window_now_ns() : 0;
         pthread_mutex_lock(&pl->surface_mutex);
+        if (times)
+            times->surface_lock_ns = optics_window_now_ns() - start;
+    }
     wp_stage_surface_geometry(pl, &g);
+    if (times)
+        optics_gfx_frame_set_present_trace(frame, &trace);
     const optics_gfx_result r = optics_gfx_frame_present(frame);
     if (r == OPTICS_GFX_OK) {
         pl->geometry_committed = g;
@@ -155,6 +172,12 @@ static optics_gfx_result wp_present_frame(wp_platform *pl, optics_gfx_surface *s
     }
     if (pl->has_surface_mutex)
         pthread_mutex_unlock(&pl->surface_mutex);
+    if (times) {
+        const int64_t end = wp_thread_cpu_ns();
+        times->thread_cpu_ns = cpu >= 0 && end >= cpu ? end - cpu : -1;
+        times->queue_lock_ns = trace.queue_lock_ns;
+        times->wsi_ns = trace.wsi_ns;
+    }
     return r;
 }
 
@@ -720,6 +743,10 @@ OPTICS_WINDOW_API void optics_window_focus(void) {
 }
 
 OPTICS_WINDOW_API void optics_window_close(void) {
+    if (optics_window_headless__active()) {
+        optics_window_headless__close();
+        return;
+    }
     wp_platform *pl = g_active_pl;
     if (pl)
         pl->running = false;
@@ -751,6 +778,8 @@ OPTICS_WINDOW_API void optics_window_set_max_size(const optics_window_set_max_si
 }
 
 OPTICS_WINDOW_API bool optics_window_get_geometry(int32_t *out_width, int32_t *out_height) {
+    if (optics_window_headless__active())
+        return optics_window_headless__get_geometry(out_width, out_height);
     wp_platform *pl = g_active_pl;
     if (!pl)
         return false;
@@ -2473,7 +2502,7 @@ static optics_gfx_display_list *wp_record_host(const optics_window_opts *cfg, fl
 
 static void wp_trace_present(wp_pace_trace *trace, uint64_t token, int64_t start, int64_t acquired,
                              int64_t recorded, int64_t submitted, optics_gfx_result result,
-                             int64_t host_record_ns) {
+                             int64_t host_record_ns, wp_present_times times) {
     const int64_t now = optics_window_now_ns();
     wp_pace_trace_add(trace, (wp_pace_trace_sample){
                                  .event = WP_PACE_TRACE_PRESENT,
@@ -2485,6 +2514,7 @@ static void wp_trace_present(wp_pace_trace *trace, uint64_t token, int64_t start
                                          .record_ns = recorded - acquired,
                                          .submit_ns = submitted - recorded,
                                          .present_ns = now - submitted,
+                                         .times = times,
                                          .result = result,
                                          .host_record_ns = host_record_ns,
                                      },
@@ -2512,8 +2542,8 @@ static void *wp_presenter_thread_main(void *arg) {
     wp_pace_trace *trace = ctx->trace;
 
 #if defined(__linux__)
-    /* Name thread for diagnostic observability */
-    (void)pthread_setname_np(pthread_self(), "window-presenter");
+    /* Linux allows 15 bytes plus the terminator. */
+    (void)pthread_setname_np(pthread_self(), "optics-present");
     /* Elevate presentation worker to realtime or high priority so display pacing
      * is not starved by background compilation or user-space compute tasks. */
     struct sched_param sp = {.sched_priority = 10};
@@ -2585,7 +2615,7 @@ static void *wp_presenter_thread_main(void *arg) {
             const int64_t pt_begin = trace ? optics_window_now_ns() : 0;
             if (trace && r != OPTICS_GFX_OK)
                 wp_trace_present(trace, pkt->pulse_token, pt0, pt_begin, pt_begin, pt_begin, r,
-                                 pkt->host_record_ns);
+                                 pkt->host_record_ns, (wp_present_times){});
             if (r == OPTICS_GFX_OK) {
                 optics_gfx_color theme_clear = pkt->clear_color;
                 optics_gfx_color *pass_clear = pkt->has_clear ? &theme_clear : nullptr;
@@ -2626,10 +2656,11 @@ static void *wp_presenter_thread_main(void *arg) {
                     const int64_t pt_submit = trace ? optics_window_now_ns() : 0;
                     /* Buffer, its surface geometry, damage and the frame
                      * callback the UI thread armed land in one commit. */
-                    r = wp_present_frame(pl, target_surface, frame, want);
+                    wp_present_times times = {};
+                    r = wp_present_frame(pl, target_surface, frame, want, trace ? &times : nullptr);
                     if (trace)
                         wp_trace_present(trace, pkt->pulse_token, pt0, pt_begin, pt_draw, pt_submit,
-                                         r, pkt->host_record_ns);
+                                         r, pkt->host_record_ns, times);
                     if (r == OPTICS_GFX_OK) {
                         optics_window__capture_write(target_surface, &capture_job);
                     } else if (r == OPTICS_GFX_ERROR_SURFACE_LOST && target_w > 0 && target_h > 0) {
@@ -3418,7 +3449,7 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
             if (trace_pace && r != OPTICS_GFX_OK) {
                 const int64_t finished = optics_window_now_ns();
                 wp_trace_present(pl.pace_trace, pl.pulse_token, pt0, finished, finished, finished,
-                                 r, 0);
+                                 r, 0, (wp_present_times){});
             }
             if (r == OPTICS_GFX_ERROR_SURFACE_LOST) {
                 const optics_window_surface_geometry g = wp_current_geometry(&pl);
@@ -3501,10 +3532,12 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
              * from the frame's ledger land in one commit. */
             const optics_window_surface_geometry frame_geometry = wp_current_geometry(&pl);
             const int64_t pt_submit = trace_pace ? optics_window_now_ns() : 0;
-            r = wp_present_frame(&pl, surface, frame, frame_geometry);
+            wp_present_times times = {};
+            r = wp_present_frame(&pl, surface, frame, frame_geometry,
+                                 trace_pace ? &times : nullptr);
             if (trace_pace)
                 wp_trace_present(pl.pace_trace, pl.frame_cb_pending ? pl.pulse_token : 0, pt0,
-                                 pt_begin, pt_draw, pt_submit, r, host_record_ns);
+                                 pt_begin, pt_draw, pt_submit, r, host_record_ns, times);
             if (r == OPTICS_GFX_OK)
                 optics_window__capture_write(surface, &capture_job);
             if (r == OPTICS_GFX_ERROR_SURFACE_LOST) {

@@ -53,5 +53,11 @@ lane = "tests/gfx/integration/test_resource_leak.c::lane_effect_filters"
 [kind.optics_gfx_shadow_filter_create]
 lane = "tests/gfx/integration/test_resource_leak.c::lane_effect_filters"
 
+[kind.optics_window_headless_create]
+lane = "tests/e2e/test_e2e_perf_invariants.c::test_window_headless_lifecycle"
+
+[kind.optics_app_headless_create]
+lane = "tests/e2e/test_e2e_perf_invariants.c::test_window_static_frame_skip_invariant"
+
 # Kinds that could not be laned live in leak-exempt.toml with a reason and a
 # replacement reference; the gate resolves both.

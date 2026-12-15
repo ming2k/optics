@@ -29,9 +29,14 @@ static int format_event(char *line, size_t capacity, const wp_pace_trace_sample 
     case WP_PACE_TRACE_PRESENT:
         return snprintf(line, capacity,
                         "present acquire_ns=%" PRId64 " record_ns=%" PRId64 " submit_ns=%" PRId64
-                        " present_ns=%" PRId64 " host_record_ns=%" PRId64 " result=%" PRIu32,
+                        " present_ns=%" PRId64 " surface_lock_ns=%" PRId64 " queue_lock_ns=%" PRId64
+                        " wsi_ns=%" PRId64 " thread_cpu_ns=%" PRId64 " host_record_ns=%" PRId64
+                        " result=%" PRIu32,
                         s->present.acquire_ns, s->present.record_ns, s->present.submit_ns,
-                        s->present.present_ns, s->present.host_record_ns, s->present.result);
+                        s->present.present_ns, s->present.times.surface_lock_ns,
+                        s->present.times.queue_lock_ns, s->present.times.wsi_ns,
+                        s->present.times.thread_cpu_ns, s->present.host_record_ns,
+                        s->present.result);
     case WP_PACE_TRACE_PRESENTED:
         return snprintf(line, capacity,
                         "presented feedback=%" PRIu32 " seconds=%" PRIu64 " nanoseconds=%" PRIu32
