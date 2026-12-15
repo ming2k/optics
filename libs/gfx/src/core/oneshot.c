@@ -288,6 +288,29 @@ static void staging_destroy(optics_gfx_device *d, optics_gfx_staging_buf *sb) {
     optics_gfx_internal_free(d, sb);
 }
 
+/* Pick the best host-visible memory properties supported by the device for a
+ * staging buffer without triggering speculative allocation failures or
+ * polluting last-error state. */
+static VkMemoryPropertyFlags staging_memory_props(const optics_gfx_device *d,
+                                                  VkBufferUsageFlags usage) {
+    const VkMemoryPropertyFlags coherent =
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    if (!(usage & VK_BUFFER_USAGE_TRANSFER_DST_BIT))
+        return coherent;
+    const VkMemoryPropertyFlags cached_coherent = coherent | VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+    const VkMemoryPropertyFlags cached_only =
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+    bool has_cached_only = false;
+    for (uint32_t i = 0; i < d->mem_props.memoryTypeCount; ++i) {
+        VkMemoryPropertyFlags flags = d->mem_props.memoryTypes[i].propertyFlags;
+        if ((flags & cached_coherent) == cached_coherent)
+            return cached_coherent;
+        if ((flags & cached_only) == cached_only)
+            has_cached_only = true;
+    }
+    return has_cached_only ? cached_only : coherent;
+}
+
 optics_gfx_result optics_gfx_vk_staging_acquire(optics_gfx_device *d, VkDeviceSize size,
                                                 VkBufferUsageFlags usage,
                                                 optics_gfx_staging_buf **out) {
@@ -316,9 +339,16 @@ optics_gfx_result optics_gfx_vk_staging_acquire(optics_gfx_device *d, VkDeviceSi
     optics_gfx_staging_buf *sb = optics_gfx_internal_alloc(d, sizeof(*sb));
     if (!sb)
         return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
+    const VkMemoryPropertyFlags props = staging_memory_props(d, usage);
     optics_gfx_result r = optics_gfx_vk_alloc_buffer(
-        d, size, usage, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-        /*wants_device_address=*/false, &sb->buffer, &sb->alloc);
+        d, size, usage, props, /*wants_device_address=*/false, &sb->buffer, &sb->alloc);
+    if (r == OPTICS_GFX_ERROR_UNSUPPORTED &&
+        props != (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) {
+        r = optics_gfx_vk_alloc_buffer(d, size, usage,
+                                       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                           VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                                       /*wants_device_address=*/false, &sb->buffer, &sb->alloc);
+    }
     if (r != OPTICS_GFX_OK) {
         optics_gfx_internal_free(d, sb);
         return r;

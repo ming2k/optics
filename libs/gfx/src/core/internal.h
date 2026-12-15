@@ -250,6 +250,7 @@ typedef struct optics_gfx_vk_alloc {
     VkDeviceSize size;          /* Padded size we reserved. */
     void *mapped;               /* CPU pointer at offset; NULL if not host-visible. */
     optics_gfx_vk_block *block; /* NULL when this is a dedicated allocation. */
+    bool host_coherent;         /* True iff chosen memory type has HOST_COHERENT_BIT. */
 } optics_gfx_vk_alloc;
 
 optics_gfx_result optics_gfx_vk_allocator_init(optics_gfx_device *d);
@@ -1320,8 +1321,12 @@ struct optics_gfx_surface {
      * waits on this slot's fence. */
     uint32_t last_submitted_slot;
     /* Slot whose submission most recently copied into readback_staging, or
-     * UINT32_MAX when no immutable snapshot is available. */
+     * UINT32_MAX when no immutable snapshot is available.
+     * `last_readback_completed` latches once that slot's fence retires so
+     * reusing the slot for a later non-readback frame never makes the
+     * completed capture look pending again. */
     uint32_t last_readback_slot;
+    bool last_readback_completed;
 
     uint32_t frames_in_flight;
     optics_gfx_per_frame frames[OPTICS_GFX_MAX_FRAMES_IN_FLIGHT];

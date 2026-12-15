@@ -529,6 +529,48 @@ int main(void) {
         optics_gfx_surface_release(rs);
     }
 
+    /* --- completed readback stays ready across frame-slot reuse --- */
+    {
+        optics_gfx_surface_desc sd = OPTICS_GFX_SURFACE_DESC_INIT;
+        sd.width = W;
+        sd.height = H;
+        optics_gfx_surface *ss = nullptr;
+        OT_EXPECT(optics_gfx_surface_create(d, &sd, &ss) == OPTICS_GFX_OK);
+        optics_gfx_canvas *sc = nullptr;
+        optics_gfx_canvas_desc cd = OPTICS_GFX_CANVAS_DESC_INIT;
+        cd.surface = ss;
+        OT_EXPECT(optics_gfx_canvas_create(&cd, &sc) == OPTICS_GFX_OK);
+
+        /* Frame 0 requests readback with solid green. */
+        const optics_gfx_color green = optics_gfx_color_rgba(0, 255, 0, 255);
+        const optics_gfx_color blue = optics_gfx_color_rgba(0, 0, 255, 255);
+        OT_EXPECT(render_solid_frame(ss, sc, green, true) == OPTICS_GFX_OK);
+        /* Subsequent frames render solid blue without readback across
+         * > FRAMES_IN_FLIGHT slots so Frame 0's slot fence is waited and reset
+         * by later submits. */
+        for (int i = 0; i < 4; ++i)
+            OT_EXPECT(render_solid_frame(ss, sc, blue, false) == OPTICS_GFX_OK);
+        /* Frame 0's slot already retired inside begin_frame() when reused, so
+         * read_pixels_ready() must report true immediately without waiting on
+         * a newer frame's in-flight fence, and take_readback() must return
+         * valid invalidated green pixels from Frame 0. */
+        bool ready = false;
+        OT_EXPECT(optics_gfx_surface_read_pixels_ready(ss, &ready) == OPTICS_GFX_OK);
+        OT_EXPECT(ready);
+        optics_gfx_readback *rb = nullptr;
+        OT_EXPECT(optics_gfx_surface_take_readback(ss, &rb) == OPTICS_GFX_OK);
+        OT_EXPECT(rb != nullptr);
+        memset(px, 0xAB, BYTES);
+        OT_EXPECT(optics_gfx_readback_read_pixels(rb, px, BYTES) == OPTICS_GFX_OK);
+        OT_EXPECT(px_at(px, W / 2, H / 2)[0] == 0);
+        OT_EXPECT(px_at(px, W / 2, H / 2)[1] == 255);
+        OT_EXPECT(px_at(px, W / 2, H / 2)[2] == 0);
+        optics_gfx_readback_release(rb);
+
+        optics_gfx_canvas_release(sc);
+        optics_gfx_surface_release(ss);
+    }
+
     /* --- readback + dma-buf extensions conflict --- */
     {
         uint64_t linear_modifier = 0; /* DRM_FORMAT_MOD_LINEAR */

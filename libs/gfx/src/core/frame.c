@@ -793,6 +793,8 @@ optics_gfx_result optics_gfx_surface_begin_frame(optics_gfx_surface *s,
      * is FIFO, every batch up to its serial is done. Raise the retire
      * watermark so zombies parked before it are destroyed now. */
     optics_gfx_vk_note_graphics_completed(s->device, pf->submitted_serial);
+    if (s->last_readback_slot == slot)
+        s->last_readback_completed = true;
     foreign_images_clear(s, pf);
 
     /* An unexported payload cannot be signalled again. The slot fence above
@@ -1500,6 +1502,7 @@ optics_gfx_result optics_gfx_frame_submit(optics_gfx_frame *f) {
         s->last_submitted_slot = f->slot;
         if (copy_readback) {
             s->last_readback_slot = f->slot;
+            s->last_readback_completed = false;
             s->last_readback_region = readback_region;
         }
         s->image_layouts[s->current_image] = s->offscreen_exportable
@@ -1571,6 +1574,7 @@ optics_gfx_result optics_gfx_frame_submit(optics_gfx_frame *f) {
     foreign_images_submit_succeeded(pf);
     if (copy_readback) {
         s->last_readback_slot = f->slot;
+        s->last_readback_completed = false;
         s->last_readback_region = readback_region;
     }
     s->image_layouts[s->current_image] = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;

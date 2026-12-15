@@ -788,6 +788,7 @@ static void offscreen_destroy_images(optics_gfx_surface *s) {
         s->readback_staging = nullptr;
     }
     s->last_readback_slot = UINT32_MAX;
+    s->last_readback_completed = false;
     s->last_readback_region = (optics_gfx_readback_region){};
     for (uint32_t i = 0; i < s->image_count; ++i) {
 #ifdef OPTICS_GFX_HAVE_DMABUF
@@ -1325,6 +1326,7 @@ void optics_gfx_surface_destroy_swapchain(optics_gfx_surface *s) {
         s->readback_staging = nullptr;
     }
     s->last_readback_slot = UINT32_MAX;
+    s->last_readback_completed = false;
     s->last_readback_region = (optics_gfx_readback_region){};
     for (uint32_t i = 0; i < s->image_count; ++i) {
         if (s->image_bindless[i] != OPTICS_GFX_BINDLESS_INVALID)
@@ -1481,6 +1483,7 @@ optics_gfx_result optics_gfx_surface_create(optics_gfx_device *device,
     s->hdr_preferred = desc->hdr_preferred;
     s->last_submitted_slot = UINT32_MAX;
     s->last_readback_slot = UINT32_MAX;
+    s->last_readback_completed = false;
     s->presented_epoch = OPTICS_GFX_DAMAGE_EPOCH_NONE;
     s->last_readback_region = (optics_gfx_readback_region){};
     s->frames_in_flight = device->frames_in_flight;
@@ -1793,6 +1796,7 @@ optics_gfx_result optics_gfx_surface_resize(optics_gfx_surface *s, uint32_t w, u
         s->current_frame = 0;
         s->last_submitted_slot = UINT32_MAX; /* old contents are gone */
         s->last_readback_slot = UINT32_MAX;
+        s->last_readback_completed = false;
         s->last_readback_region = (optics_gfx_readback_region){};
         return offscreen_create_images(s, w, h, s->offscreen_allowed_modifiers,
                                        s->offscreen_allowed_modifier_count);
@@ -1859,8 +1863,8 @@ static float half_to_float(uint16_t h) {
 /* Convert raw staging texels into the public RGBA8 readback contract.
  * 10-bit and half-float containers quantize with clamping — readback is
  * a capture/test path, not a precision channel. */
-static void readback_convert_pixels(VkFormat format, const uint8_t *src, uint8_t *dst,
-                                    size_t pixels) {
+static void readback_convert_pixels(VkFormat format, const uint8_t *restrict src,
+                                    uint8_t *restrict dst, size_t pixels) {
     switch (format) {
     case VK_FORMAT_B8G8R8A8_UNORM:
     case VK_FORMAT_B8G8R8A8_SRGB:
@@ -1941,7 +1945,7 @@ static optics_gfx_result ensure_readback_staging(optics_gfx_surface *s, uint32_t
                                       &replacement);
     if (r != OPTICS_GFX_OK)
         return r;
-    if (s->readback_staging && s->last_readback_slot != UINT32_MAX) {
+    if (s->readback_staging && s->last_readback_slot != UINT32_MAX && !s->last_readback_completed) {
         VkResult vr =
             vkWaitForFences(s->device->device, 1, &s->frames[s->last_readback_slot].in_flight,
                             VK_TRUE, OPTICS_GFX_DEFAULT_FRAME_TIMEOUT_NS);
@@ -1963,6 +1967,7 @@ static optics_gfx_result ensure_readback_staging(optics_gfx_surface *s, uint32_t
     if (previous) {
         optics_gfx_vk_staging_release(s->device, previous);
         s->last_readback_slot = UINT32_MAX;
+        s->last_readback_completed = false;
         s->last_readback_region = (optics_gfx_readback_region){};
     }
     return OPTICS_GFX_OK;
@@ -1997,8 +2002,13 @@ optics_gfx_result optics_gfx_surface_read_pixels_ready(optics_gfx_surface *s, bo
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_STATE, "no frame has been captured for readback");
         return OPTICS_GFX_ERROR_INVALID_STATE;
     }
+    if (s->last_readback_completed) {
+        *out_ready = true;
+        return OPTICS_GFX_OK;
+    }
     VkResult vr = vkGetFenceStatus(s->device->device, s->frames[s->last_readback_slot].in_flight);
     if (vr == VK_SUCCESS) {
+        s->last_readback_completed = true;
         *out_ready = true;
         return OPTICS_GFX_OK;
     }
@@ -2029,16 +2039,19 @@ optics_gfx_result optics_gfx_surface_take_readback(optics_gfx_surface *s,
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_STATE, "no captured frame is available to detach");
         return OPTICS_GFX_ERROR_INVALID_STATE;
     }
-    VkResult vr = vkGetFenceStatus(s->device->device, s->frames[s->last_readback_slot].in_flight);
-    if (vr == VK_NOT_READY) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_STATE, "captured frame is not ready");
-        return OPTICS_GFX_ERROR_INVALID_STATE;
-    }
-    if (vr != VK_SUCCESS) {
-        optics_gfx_result r = vr == VK_ERROR_DEVICE_LOST ? OPTICS_GFX_ERROR_DEVICE_LOST
-                                                         : OPTICS_GFX_ERROR_BACKEND_FAILURE;
-        OPTICS_GFX_FAIL_VK(r, "captured frame fence query failed", vr);
-        return r;
+    if (!s->last_readback_completed) {
+        VkResult vr =
+            vkGetFenceStatus(s->device->device, s->frames[s->last_readback_slot].in_flight);
+        if (vr == VK_NOT_READY) {
+            OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_STATE, "captured frame is not ready");
+            return OPTICS_GFX_ERROR_INVALID_STATE;
+        }
+        if (vr != VK_SUCCESS) {
+            optics_gfx_result r = vr == VK_ERROR_DEVICE_LOST ? OPTICS_GFX_ERROR_DEVICE_LOST
+                                                             : OPTICS_GFX_ERROR_BACKEND_FAILURE;
+            OPTICS_GFX_FAIL_VK(r, "captured frame fence query failed", vr);
+            return r;
+        }
     }
 
     optics_gfx_readback *readback = optics_gfx_internal_alloc(s->device, sizeof(*readback));
@@ -2052,8 +2065,28 @@ optics_gfx_result optics_gfx_surface_take_readback(optics_gfx_surface *s,
     };
     s->readback_staging = nullptr;
     s->last_readback_slot = UINT32_MAX;
+    s->last_readback_completed = false;
     s->last_readback_region = (optics_gfx_readback_region){};
     *out = readback;
+    return OPTICS_GFX_OK;
+}
+
+static optics_gfx_result invalidate_readback_staging(optics_gfx_device *d,
+                                                     const optics_gfx_staging_buf *staging) {
+    if (staging->alloc.host_coherent)
+        return OPTICS_GFX_OK;
+    VkMappedMemoryRange range = {
+        .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+        .memory = staging->alloc.memory,
+        .offset = staging->alloc.offset,
+        .size = staging->alloc.block ? staging->alloc.size : VK_WHOLE_SIZE,
+    };
+    VkResult vr = vkInvalidateMappedMemoryRanges(d->device, 1, &range);
+    if (vr != VK_SUCCESS) {
+        OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE,
+                           "vkInvalidateMappedMemoryRanges failed for readback staging", vr);
+        return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+    }
     return OPTICS_GFX_OK;
 }
 
@@ -2074,6 +2107,9 @@ optics_gfx_result optics_gfx_readback_read_pixels(const optics_gfx_readback *rea
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_BACKEND_FAILURE, "readback staging is not mapped");
         return OPTICS_GFX_ERROR_BACKEND_FAILURE;
     }
+    optics_gfx_result inv = invalidate_readback_staging(readback->device, readback->staging);
+    if (inv != OPTICS_GFX_OK)
+        return inv;
     readback_convert_pixels(readback->format, src, dst,
                             (size_t)readback->region.width * readback->region.height);
     return OPTICS_GFX_OK;
@@ -2130,14 +2166,22 @@ optics_gfx_result optics_gfx_surface_read_pixels(optics_gfx_surface *s, void *ds
     }
 
     /* optics_gfx_frame_submit's barrier left the image in TRANSFER_SRC_OPTIMAL;
-     * the fence wait makes that write visible to this copy. */
-    VkResult vr =
-        vkWaitForFences(d->device, 1, &pf->in_flight, VK_TRUE, OPTICS_GFX_DEFAULT_FRAME_TIMEOUT_NS);
-    if (vr == VK_TIMEOUT)
-        return OPTICS_GFX_ERROR_TIMEOUT;
-    if (vr != VK_SUCCESS) {
-        OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "read_pixels fence wait failed", vr);
-        return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+     * the fence wait makes that write visible to this copy. When persistent
+     * staging already retired on an earlier slot reuse, skip waiting on a
+     * newer frame's fence. */
+    VkResult vr = VK_SUCCESS;
+    if (!persistent_staging || !s->last_readback_completed) {
+        vr = vkWaitForFences(d->device, 1, &pf->in_flight, VK_TRUE,
+                             OPTICS_GFX_DEFAULT_FRAME_TIMEOUT_NS);
+        if (vr == VK_TIMEOUT)
+            return OPTICS_GFX_ERROR_TIMEOUT;
+        if (vr != VK_SUCCESS) {
+            OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "read_pixels fence wait failed",
+                               vr);
+            return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+        }
+        if (persistent_staging)
+            s->last_readback_completed = true;
     }
 
     optics_gfx_staging_buf *staging = s->readback_staging;
@@ -2206,6 +2250,9 @@ optics_gfx_result optics_gfx_surface_read_pixels(optics_gfx_surface *s, void *ds
         }
     }
 
+    r = invalidate_readback_staging(d, staging);
+    if (r != OPTICS_GFX_OK)
+        goto out;
     readback_convert_pixels(s->format, staging->alloc.mapped, dst,
                             (size_t)read_width * read_height);
     r = OPTICS_GFX_OK;
