@@ -29,7 +29,8 @@ lookup surfaces for this checkout.
 | `<optics/ui/motion.h>` | Iff `OPTICS_HAVE_UI` | Header-only closed-form spring, easing, and hysteresis vocabulary (included by `<optics/ui.h>`; standalone-includable). |
 | `<optics/ui/devtools.h>` | Iff `OPTICS_HAVE_UI` | Compile-time-gated runtime DevTools drawer (Elements, Rendering, Frame, Input & A11y), zero-damage visual overlays, and versioned host metrics contract (ADR-0195). See [Inspect and Debug a UI](../how-to/inspect-ui.md). |
 | `<optics/window.h>` | Yes | Native window shell, event pump and desktop integration. |
-| `<optics/app.h>` | Iff `OPTICS_HAVE_APP` | Application shell joining `window` and `ui`. |
+| `<optics/window/headless.h>` | Yes | Portable headless window session (`optics_window_headless_*`) for CPU or offscreen Vulkan rendering, event injection, pixel readback, and accessibility tree queries without a display server. |
+| `<optics/app.h>` | Iff `OPTICS_HAVE_APP` | Application shell joining `window` and `ui`, including `optics_app_headless_*` headless sessions. |
 
 `<optics/optics.h>` exposes optional layers only when `optics.pc` supplies the
 matching `-DOPTICS_HAVE_<MODULE>=1` compile definition. Header presence on the
@@ -420,6 +421,41 @@ before the deadline is cleared. The call is thread-affine to
 `optics_window_run` and is a no-op outside an active loop. The same merge,
 clamp and consume rules apply on Wayland, Win32 and Cocoa
 (`libs/window/src/display_pacer.h`).
+
+## Headless sessions
+
+`<optics/window/headless.h>` (`optics_window_headless_*`) and `<optics/app.h>`
+(`optics_app_headless_*`) run the production `optics_window_ui_host`, ADR-0107
+pre-fold event seam, ADR-0127 host display-list recording, and ADR-0205 damage
+ledger without an OS window or display server:
+
+- **Single-descriptor entry points**: `optics_window_headless_create(const optics_window_headless_desc *, ...)`
+  and `optics_app_headless_create(const optics_app_headless_opts *, ...)` open
+  either a deterministic CPU canvas (`gpu = false`, zero Vulkan dependency) or a
+  headless Vulkan offscreen surface (`gpu = true`).
+- **Deterministic stepping & inspection**: callers push platform-neutral
+  `optics_window_event` payloads with `optics_window_headless_push_event()`,
+  advance frames with `optics_window_headless_step()` / `optics_app_headless_step()`,
+  read back tightly-packed RGBA8 pixels via `optics_window_headless_read_pixels()`,
+  and query or drive semantic widgets via `optics_window_headless_a11y_walk()`,
+  `optics_window_headless_a11y_activate()`, and `optics_window_headless_a11y_focus()`.
+- **Thread-local isolation**: active headless app/window hooks
+  (`optics_app_quit`, `optics_app_prefers_dark`, `optics_app_get_geometry`,
+  `optics_app_post`) bind per thread so independent headless sessions can run
+  concurrently without cross-talk.
+- **Rust**: `optics_app::HeadlessApp`, `optics_app::HeadlessConfig`,
+  `optics_app::StartHost::try_optics_gfx_device`, and
+  `optics_ui::Snapshot::accessibility_nodes`.
+
+## Swapchain present tracing
+
+`optics_gfx_frame_set_present_trace(frame, trace)` attaches caller-owned
+`optics_gfx_present_trace` storage to a `SUBMITTED` swapchain frame so
+`optics_gfx_frame_present()` records CPU wall times spent waiting on the Vulkan
+queue lock (`queue_lock_ns`) and inside `vkQueuePresentKHR` (`wsi_ns`) with zero
+clock calls on untraced frames. Passing `nullptr` cancels the trace; the caller
+keeps the storage alive until `optics_gfx_frame_present()` or
+`optics_gfx_frame_abandon()` returns.
 
 ## Tagged descriptors
 

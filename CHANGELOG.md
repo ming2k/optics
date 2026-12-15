@@ -15,6 +15,42 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+### Added
+
+- Portable headless window and application sessions (`<optics/window/headless.h>`
+  and `optics_app_headless_*` in `<optics/app.h>`) supporting both deterministic
+  CPU canvas and offscreen Vulkan GPU surfaces with pre-fold event injection,
+  RGBA8 pixel readback, and semantic accessibility tree inspection/actions
+  without a display server.
+- Rust headless semantic automation bindings (`optics_app::HeadlessApp`,
+  `optics_app::HeadlessConfig`, `optics_app::Application::quit`,
+  `optics_app::StartHost::try_optics_gfx_device`, and
+  `optics_ui::Snapshot::accessibility_nodes` / `A11yRole` / `A11yNode`).
+- Swapchain present-stage timing trace hook (`optics_gfx_present_trace` /
+  `optics_gfx_frame_set_present_trace`) integrated into Wayland pacing traces
+  (`surface_lock_ns`, `queue_lock_ns`, `wsi_ns`, `thread_cpu_ns`).
+- Three-layer cross-machine performance suite (`bench_suite`, `e2e_perf_invariants`,
+  Schema v1 JSON reporting with atomic file replacement, and fail-closed
+  `OPTICS_PERF_BASELINE` comparison) documented in
+  `docs/dev/standards/performance.md`.
+- DMA-BUF offscreen ring integration coverage (`test_dmabuf_ring`).
+
+### Changed
+
+- `gfx` offscreen DMA-BUF memory FDs are cached per ring slot and duplicated on
+  export rather than re-exporting device memory on every frame, and closed
+  cleanly on surface image destruction.
+- Wayland presenter thread name shortened to `optics-present` to fit Linux's
+  15-character `pthread_setname_np` limit.
+
+### Fixed
+
+- Cocoa (`app_cocoa.m`), Win32 (`app_win32.c`), Wayland (`app_wayland.c`), and
+  backend-less window hooks dispatch cleanly to active thread-local headless
+  sessions.
+- `optics_app` active-application context is thread-local so concurrent headless
+  sessions never race on `optics_app_prefers_dark()` or `optics_app_toggle_devtools()`.
+
 ## [0.0.107] - 2026-12-13
 
 ### Added

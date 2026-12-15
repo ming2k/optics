@@ -69,19 +69,19 @@
 #include "display_pacer.h"
 #include "frame_capture.h"
 #include "frame_mailbox.h"
-#include "ui_host.h"
 #include "platform_input.h"
 #include "platform_internal.h"
 #include "platform_keymap.h"
 #include "platform_text.h"
 #include "platform_wakeup.h"
 #include "theme_watch_internal.h"
+#include "ui_host.h"
 
 #include <optics/window/a11y.h>
 #include <optics/window/a11y_prefs.h>
 #include <optics/window/cursor.h>
-#include <optics/window/state.h>
 #include <optics/window/dnd.h>
+#include <optics/window/state.h>
 #include <optics/window/theme.h>
 
 #include <optics/gfx.h>
@@ -108,18 +108,18 @@ static const NSInteger kIrisEventSubtypePaste = 0x4950;  /* 'IP' — clipboard  
 /* ------------------------------------------------------------------ */
 
 typedef struct cp_accum {
-    double cx, cy;                  /* latest cursor, view-local (top-left) */
+    double cx, cy;                            /* latest cursor, view-local (top-left) */
     bool down[OPTICS_WINDOW_BUTTON_COUNT];    /* held state (persists)                */
     bool pressed[OPTICS_WINDOW_BUTTON_COUNT]; /* edges this frame                     */
     bool released[OPTICS_WINDOW_BUTTON_COUNT];
-    double scroll_x, scroll_y;       /* wheel steps this frame               */
-    double scroll_px_x, scroll_px_y; /* precise (trackpad) points this frame */
-    uint32_t mods;                   /* level state (persists)               */
-    char text[256];                  /* committed text this frame; must match
-                                       optics_window_input.text_utf8 (static_assert below) */
-    char preedit[OPTICS_WINDOW_PREEDIT_MAX];  /* IME preedit string (level state)     */
-    uint32_t preedit_cursor;         /* caret byte offset in preedit         */
-    uint32_t preedit_sel_lo;         /* selection byte range in preedit      */
+    double scroll_x, scroll_y;               /* wheel steps this frame               */
+    double scroll_px_x, scroll_px_y;         /* precise (trackpad) points this frame */
+    uint32_t mods;                           /* level state (persists)               */
+    char text[256];                          /* committed text this frame; must match
+                                               optics_window_input.text_utf8 (static_assert below) */
+    char preedit[OPTICS_WINDOW_PREEDIT_MAX]; /* IME preedit string (level state)     */
+    uint32_t preedit_cursor;                 /* caret byte offset in preedit         */
+    uint32_t preedit_sel_lo;                 /* selection byte range in preedit      */
     uint32_t preedit_sel_hi;
     optics_window_key_event keys[OPTICS_WINDOW_INPUT_MAX_KEYS];
     uint32_t key_count;
@@ -223,12 +223,12 @@ void optics_window_request_animation_frame_cocoa(void) {
         pl->animation_frame_requested = true;
 }
 
-
 void optics_window_schedule_wake_ms_cocoa(uint32_t delay_ms) {
     OpticsWindowPlatform *pl = g_active_pl;
     if (!pl)
         return;
-    pl->wake_deadline_ns = optics_window_wake_merge(pl->wake_deadline_ns, optics_window_now_ns(), delay_ms);
+    pl->wake_deadline_ns =
+        optics_window_wake_merge(pl->wake_deadline_ns, optics_window_now_ns(), delay_ms);
 }
 
 void optics_window_record_mark_static_cocoa(void) {
@@ -372,6 +372,10 @@ OPTICS_WINDOW_API void optics_window_focus(void) {
 }
 
 OPTICS_WINDOW_API void optics_window_close(void) {
+    if (optics_window_headless__active()) {
+        optics_window_headless__close();
+        return;
+    }
     OpticsWindowPlatform *pl = g_active_pl;
     if (pl)
         pl->running = false;
@@ -410,6 +414,8 @@ OPTICS_WINDOW_API void optics_window_set_max_size(const optics_window_set_max_si
 }
 
 OPTICS_WINDOW_API bool optics_window_get_geometry(int32_t *out_width, int32_t *out_height) {
+    if (optics_window_headless__active())
+        return optics_window_headless__get_geometry(out_width, out_height);
     OpticsWindowPlatform *pl = g_active_pl;
     if (!pl)
         return false;
@@ -500,7 +506,8 @@ static int mouse_index_from_event(NSEvent *event) {
 /* Reify → run the host seam (event_internal.h) → apply the surviving,
  * possibly host-rewritten event to the accumulator. */
 
-static bool cocoa_emit_pointer(OpticsWindowPlatform *pl, optics_window_event_type type, double x, double y) {
+static bool cocoa_emit_pointer(OpticsWindowPlatform *pl, optics_window_event_type type, double x,
+                               double y) {
     optics_window_event ev = {.type = type, .pointer = {.x = (float)x, .y = (float)y}};
     if (!optics_window__event_seam_emit(&ev))
         return false;
@@ -509,7 +516,8 @@ static bool cocoa_emit_pointer(OpticsWindowPlatform *pl, optics_window_event_typ
     return true;
 }
 
-static bool cocoa_emit_button(OpticsWindowPlatform *pl, double x, double y, int button_index, bool down) {
+static bool cocoa_emit_button(OpticsWindowPlatform *pl, double x, double y, int button_index,
+                              bool down) {
     optics_window_event ev = {
         .type = OPTICS_WINDOW_EVENT_POINTER_BUTTON,
         .button = {.x = (float)x, .y = (float)y, .button = button_index, .pressed = down}};
@@ -530,22 +538,27 @@ static bool cocoa_emit_button(OpticsWindowPlatform *pl, double x, double y, int 
 }
 
 static bool cocoa_emit_scroll(OpticsWindowPlatform *pl, double dx, double dy, bool continuous) {
-    optics_window_event ev = {.type = OPTICS_WINDOW_EVENT_SCROLL,
-                     .scroll = {.dx = (float)dx, .dy = (float)dy, .continuous = continuous}};
+    optics_window_event ev = {
+        .type = OPTICS_WINDOW_EVENT_SCROLL,
+        .scroll = {.dx = (float)dx, .dy = (float)dy, .continuous = continuous}};
     if (!optics_window__event_seam_emit(&ev))
         return false;
     if (ev.scroll.dx != 0.0f)
         optics_window_scroll_accum_delta(&pl->acc.scroll_y, &pl->acc.scroll_px_y, &pl->acc.scroll_x,
-                               &pl->acc.scroll_px_x, 1, (double)ev.scroll.dx, ev.scroll.continuous);
+                                         &pl->acc.scroll_px_x, 1, (double)ev.scroll.dx,
+                                         ev.scroll.continuous);
     if (ev.scroll.dy != 0.0f)
         optics_window_scroll_accum_delta(&pl->acc.scroll_y, &pl->acc.scroll_px_y, &pl->acc.scroll_x,
-                               &pl->acc.scroll_px_x, 0, (double)ev.scroll.dy, ev.scroll.continuous);
+                                         &pl->acc.scroll_px_x, 0, (double)ev.scroll.dy,
+                                         ev.scroll.continuous);
     return true;
 }
 
-static bool cocoa_emit_key(OpticsWindowPlatform *pl, int key, bool pressed, bool repeat, uint32_t mods) {
-    optics_window_event ev = {.type = OPTICS_WINDOW_EVENT_KEY,
-                     .keyboard = {.key = key, .pressed = pressed, .repeat = repeat, .mods = mods}};
+static bool cocoa_emit_key(OpticsWindowPlatform *pl, int key, bool pressed, bool repeat,
+                           uint32_t mods) {
+    optics_window_event ev = {
+        .type = OPTICS_WINDOW_EVENT_KEY,
+        .keyboard = {.key = key, .pressed = pressed, .repeat = repeat, .mods = mods}};
     if (!optics_window__event_seam_emit(&ev))
         return false;
     if (ev.keyboard.key != 0 && pl->acc.key_count < OPTICS_WINDOW_INPUT_MAX_KEYS)
@@ -563,7 +576,8 @@ static bool cocoa_emit_modifiers(OpticsWindowPlatform *pl, uint32_t mods) {
 }
 
 static bool cocoa_emit_text(OpticsWindowPlatform *pl, const char *utf8, size_t n) {
-    optics_window_event ev = {.type = OPTICS_WINDOW_EVENT_TEXT_COMMIT, .text = {.utf8 = utf8, .len = n}};
+    optics_window_event ev = {.type = OPTICS_WINDOW_EVENT_TEXT_COMMIT,
+                              .text = {.utf8 = utf8, .len = n}};
     if (!optics_window__event_seam_emit(&ev))
         return false;
     if (ev.text.utf8 && ev.text.len)
@@ -571,14 +585,14 @@ static bool cocoa_emit_text(OpticsWindowPlatform *pl, const char *utf8, size_t n
     return true;
 }
 
-static bool cocoa_emit_preedit(OpticsWindowPlatform *pl, const char *utf8, uint32_t cursor, uint32_t sel_lo,
-                               uint32_t sel_hi) {
+static bool cocoa_emit_preedit(OpticsWindowPlatform *pl, const char *utf8, uint32_t cursor,
+                               uint32_t sel_lo, uint32_t sel_hi) {
     optics_window_event ev = {.type = OPTICS_WINDOW_EVENT_PREEDIT,
-                     .preedit = {.utf8 = utf8,
-                                 .len = utf8 ? strlen(utf8) : 0,
-                                 .cursor = cursor,
-                                 .sel_lo = sel_lo,
-                                 .sel_hi = sel_hi}};
+                              .preedit = {.utf8 = utf8,
+                                          .len = utf8 ? strlen(utf8) : 0,
+                                          .cursor = cursor,
+                                          .sel_lo = sel_lo,
+                                          .sel_hi = sel_hi}};
     if (!optics_window__event_seam_emit(&ev))
         return false;
     if (ev.preedit.utf8 && ev.preedit.utf8[0]) {
@@ -598,22 +612,25 @@ static bool cocoa_emit_preedit(OpticsWindowPlatform *pl, const char *utf8, uint3
 /* Lifecycle events are observe-only (undroppable). */
 static void cocoa_emit_resize(uint32_t w, uint32_t h) {
     optics_window_event ev = {.type = OPTICS_WINDOW_EVENT_RESIZE,
-                     .flags = OPTICS_WINDOW_EVENT_F_UNDROPPABLE,
-                     .resize = {.width = w, .height = h}};
+                              .flags = OPTICS_WINDOW_EVENT_F_UNDROPPABLE,
+                              .resize = {.width = w, .height = h}};
     (void)optics_window__event_seam_emit(&ev);
 }
 static void cocoa_emit_scale(float scale) {
-    optics_window_event ev = {
-        .type = OPTICS_WINDOW_EVENT_SCALE, .flags = OPTICS_WINDOW_EVENT_F_UNDROPPABLE, .scale = {.scale = scale}};
+    optics_window_event ev = {.type = OPTICS_WINDOW_EVENT_SCALE,
+                              .flags = OPTICS_WINDOW_EVENT_F_UNDROPPABLE,
+                              .scale = {.scale = scale}};
     (void)optics_window__event_seam_emit(&ev);
 }
 static void cocoa_emit_focus(bool focused) {
-    optics_window_event ev = {
-        .type = OPTICS_WINDOW_EVENT_FOCUS, .flags = OPTICS_WINDOW_EVENT_F_UNDROPPABLE, .focus = {.focused = focused}};
+    optics_window_event ev = {.type = OPTICS_WINDOW_EVENT_FOCUS,
+                              .flags = OPTICS_WINDOW_EVENT_F_UNDROPPABLE,
+                              .focus = {.focused = focused}};
     (void)optics_window__event_seam_emit(&ev);
 }
 static void cocoa_emit_close(void) {
-    optics_window_event ev = {.type = OPTICS_WINDOW_EVENT_CLOSE, .flags = OPTICS_WINDOW_EVENT_F_UNDROPPABLE};
+    optics_window_event ev = {.type = OPTICS_WINDOW_EVENT_CLOSE,
+                              .flags = OPTICS_WINDOW_EVENT_F_UNDROPPABLE};
     (void)optics_window__event_seam_emit(&ev);
 }
 
@@ -1431,8 +1448,8 @@ static VkSurfaceKHR create_vk_surface(const optics_gfx_device *device, CALayer *
         .pLayer = (const CAMetalLayer *)layer,
     };
     VkSurfaceKHR vk_surface = VK_NULL_HANDLE;
-    if (vkCreateMetalSurfaceEXT(optics_gfx_device_vk_instance(device), &msci, nullptr, &vk_surface) !=
-        VK_SUCCESS)
+    if (vkCreateMetalSurfaceEXT(optics_gfx_device_vk_instance(device), &msci, nullptr,
+                                &vk_surface) != VK_SUCCESS)
         return VK_NULL_HANDLE;
     return vk_surface;
 }
@@ -1530,12 +1547,15 @@ static void *cocoa_presenter_thread_main(void *arg) {
                 bool drew = false;
                 if (optics_gfx_canvas_begin(ctx->canvas, &pass_desc) == OPTICS_GFX_OK) {
                     if (pkt->host_list) {
-                        (void)optics_gfx_canvas_submit_display_list(ctx->canvas, &(optics_gfx_canvas_submit_display_list_opts){.list = pkt->host_list});
+                        (void)optics_gfx_canvas_submit_display_list(
+                            ctx->canvas,
+                            &(optics_gfx_canvas_submit_display_list_opts){.list = pkt->host_list});
                         drew = true;
                     }
                     if (pkt->snapshot) {
-                        drew =
-                            (optics_window__ui_snapshot_submit(ctx->cfg->ui, pkt->snapshot, ctx->canvas) == OPTICS_GFX_OK) || drew;
+                        drew = (optics_window__ui_snapshot_submit(ctx->cfg->ui, pkt->snapshot,
+                                                                  ctx->canvas) == OPTICS_GFX_OK) ||
+                               drew;
                     }
                     (void)optics_gfx_canvas_end(ctx->canvas);
                 }
@@ -1622,7 +1642,8 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
          * (the theme watcher) can post through it; unregistered on the
          * teardown path. The kick posts an ApplicationDefined event —
          * see the header comment for why not CFRunLoopPerformBlock. */
-        optics_window_platform_wakeup_set_kick(optics_window_cocoa_wakeup_kick, (__bridge void *)pl);
+        optics_window_platform_wakeup_set_kick(optics_window_cocoa_wakeup_kick,
+                                               (__bridge void *)pl);
         wakeup_registered = true;
 
         window = [[NSWindow alloc]
@@ -1639,7 +1660,8 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
         [window setTitle:cfg->title ? [NSString stringWithUTF8String:cfg->title] : @"window"];
         /* cfg->app_id is unused on macOS — the bundle owns the identity. */
 
-        view = [[OpticsWindowView alloc] initWithFrame:NSMakeRect(0, 0, pl->width, pl->height) platform:pl];
+        view = [[OpticsWindowView alloc] initWithFrame:NSMakeRect(0, 0, pl->width, pl->height)
+                                              platform:pl];
         if (!view) {
             fprintf(stderr, "OpticsWindowView creation failed\n");
             goto fail;
@@ -1715,22 +1737,22 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
         }
 
         if (optics_gfx_canvas_create(
-                &(optics_gfx_canvas_desc){.type = OPTICS_GFX_TYPE_CANVAS_DESC, .surface = surface}, &canvas) !=
-            OPTICS_GFX_OK) {
+                &(optics_gfx_canvas_desc){.type = OPTICS_GFX_TYPE_CANVAS_DESC, .surface = surface},
+                &canvas) != OPTICS_GFX_OK) {
             fprintf(stderr, "optics_gfx_canvas_create failed\n");
             goto fail;
         }
 
         if (!optics_window__ui_start(cfg->ui,
-                            &(optics_window_ui_start_info){
-                                .device = device,
-                                .scale = pl->scale,
-                                .dark = cfg->dark || optics_window_system_prefers_dark(),
-                                .services = {.clipboard_set_text = clip_set_text,
-                                             .clipboard_request_text = clip_request_text,
-                                             .start_drag = cocoa_start_drag,
-                                             .user = (__bridge void *)pl},
-                            })) {
+                                     &(optics_window_ui_start_info){
+                                         .device = device,
+                                         .scale = pl->scale,
+                                         .dark = cfg->dark || optics_window_system_prefers_dark(),
+                                         .services = {.clipboard_set_text = clip_set_text,
+                                                      .clipboard_request_text = clip_request_text,
+                                                      .start_drag = cocoa_start_drag,
+                                                      .user = (__bridge void *)pl},
+                                     })) {
             fprintf(stderr, "window UI host start failed\n");
             goto fail;
         }
@@ -1756,7 +1778,8 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
             optics_window_mailbox_init(&pl->mailbox, cfg->ui);
             pl->present_sem = dispatch_semaphore_create(0);
             atomic_init(&pl->presenter_running, true);
-            if (pthread_create(&pl->present_thread, nullptr, cocoa_presenter_thread_main, &pctx) == 0)
+            if (pthread_create(&pl->present_thread, nullptr, cocoa_presenter_thread_main, &pctx) ==
+                0)
                 pl->has_presenter_thread = true;
             else
                 optics_window_mailbox_destroy(&pl->mailbox);
@@ -1810,8 +1833,8 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
          * (theme_watch_internal.h), never the host's public watch slot. */
         pl->theme_watching = false;
         if (!cfg->dark)
-            pl->theme_watching =
-                (optics_window_theme__watch_backend(on_color_scheme_changed, (__bridge void *)pl) == 0);
+            pl->theme_watching = (optics_window_theme__watch_backend(on_color_scheme_changed,
+                                                                     (__bridge void *)pl) == 0);
 
         /* Accessibility preferences (ADR-0075): apply the OS's
          * reduced-motion / high-contrast / text-scale preferences to ui
@@ -1837,8 +1860,8 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
                  * `>= 1 ns` whenever active, preventing busy polling. */
                 /* -1 = wait indefinitely (quiesced), 0 = overdue, else ns. */
                 const int64_t base_wait_ns = quiesced ? -1 : (wait_ns <= 0 ? 0 : wait_ns);
-                const int64_t until_ns =
-                    optics_window_wake_clamp(pl->wake_deadline_ns, optics_window_now_ns(), base_wait_ns);
+                const int64_t until_ns = optics_window_wake_clamp(
+                    pl->wake_deadline_ns, optics_window_now_ns(), base_wait_ns);
                 NSDate *until;
                 if (until_ns < 0)
                     until = [NSDate distantFuture];
@@ -1876,8 +1899,7 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
                 [NSApp updateWindows];
 
                 long long now = optics_window_now_ns();
-                const bool host_wake_due =
-                    optics_window_wake_take_due(&pl->wake_deadline_ns, now);
+                const bool host_wake_due = optics_window_wake_take_due(&pl->wake_deadline_ns, now);
                 bool input_active = acc_has_user_input(pl, &prev_cx, &prev_cy);
 
                 /* Quiescent fast-path: when completely idle with no pending events or
@@ -1922,9 +1944,10 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
                 /* Simulation clock (INV-PACE-04): evaluate animation and physics on
                  * predictable display refresh intervals rather than execution noise. */
                 long long sim_ns = now;
-                float dt = (float)((double)(pl->refresh_ns > 0 ? pl->refresh_ns
-                                                               : OPTICS_WINDOW_PACE_DEFAULT_REFRESH_NS) *
-                                   1e-9);
+                float dt =
+                    (float)((double)(pl->refresh_ns > 0 ? pl->refresh_ns
+                                                        : OPTICS_WINDOW_PACE_DEFAULT_REFRESH_NS) *
+                            1e-9);
                 if (last_sim_ns > 0 && sim_ns > last_sim_ns) {
                     dt = (float)((double)(sim_ns - last_sim_ns) * 1e-9);
                     if (dt > 0.25f)
@@ -1989,12 +2012,14 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
                         /* Decoupled Presentation Engine (ADR-0124 & ADR-0127): hand off immutable
                          * snapshot and optional host recorded display list to dedicated
                          * presentation worker thread. */
-                        optics_gfx_display_list *host_list = optics_window_record_host_canvas(cfg, pl->scale);
+                        optics_gfx_display_list *host_list =
+                            optics_window_record_host_canvas(cfg, pl->scale);
 
                         optics_window_ui_snapshot *snapshot = nullptr;
                         if (optics_window__ui_snapshot_create(ui, &snapshot) == OPTICS_GFX_OK ||
                             host_list != nullptr) {
-                            optics_window_frame_packet *pkt = optics_window_mailbox_acquire(&pl->mailbox);
+                            optics_window_frame_packet *pkt =
+                                optics_window_mailbox_acquire(&pl->mailbox);
                             if (pkt) {
                                 pkt->snapshot = snapshot;
                                 pkt->host_list = host_list;
@@ -2019,7 +2044,8 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
                                 dispatch_semaphore_signal(pl->present_sem);
                                 /* Without a UI layer there is nothing to activate:
                                  * the published host content is the whole frame. */
-                                if (!ui || optics_window__ui_snapshot_activate(ui, snapshot) == OPTICS_GFX_OK) {
+                                if (!ui || optics_window__ui_snapshot_activate(ui, snapshot) ==
+                                               OPTICS_GFX_OK) {
                                     surface_needs_paint = false;
                                 }
                                 if (++frame_no == 1) {
@@ -2079,7 +2105,8 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
                     /* Recorded host content draws *under* ui's chrome. */
                     bool drew = false;
                     optics_window_ui_snapshot *snapshot = nullptr;
-                    optics_gfx_display_list *host_list = optics_window_record_host_canvas(cfg, pl->scale);
+                    optics_gfx_display_list *host_list =
+                        optics_window_record_host_canvas(cfg, pl->scale);
 
                     /* The set travels to the pass as a set (ADR-0149). */
                     const optics_window_pass_scope scope = optics_window_frame_pass_scope(frame);
@@ -2093,14 +2120,19 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
 
                     if (optics_gfx_canvas_begin(canvas, &pass_desc) == OPTICS_GFX_OK) {
                         if (host_list) {
-                            drew = optics_gfx_canvas_submit_display_list(canvas, &(optics_gfx_canvas_submit_display_list_opts){.list = host_list}) == OPTICS_GFX_OK;
+                            drew = optics_gfx_canvas_submit_display_list(
+                                       canvas, &(optics_gfx_canvas_submit_display_list_opts){
+                                                   .list = host_list}) == OPTICS_GFX_OK;
                         }
                         if (!ui) {
                             /* Canvas-only host: the cleared pass plus whatever the host
                              * recorded is the frame. */
                             drew = true;
-                        } else if (optics_window__ui_snapshot_create(ui, &snapshot) == OPTICS_GFX_OK) {
-                            drew = (optics_window__ui_snapshot_submit(ui, snapshot, canvas) == OPTICS_GFX_OK) || drew;
+                        } else if (optics_window__ui_snapshot_create(ui, &snapshot) ==
+                                   OPTICS_GFX_OK) {
+                            drew = (optics_window__ui_snapshot_submit(ui, snapshot, canvas) ==
+                                    OPTICS_GFX_OK) ||
+                                   drew;
                         }
                         if (optics_gfx_canvas_end(canvas) != OPTICS_GFX_OK)
                             drew = false;
@@ -2127,7 +2159,8 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
                         goto fail;
                     } else if (drew) {
                         optics_window__capture_write(surface, &capture_job);
-                        if (ui && optics_window__ui_snapshot_activate(ui, snapshot) != OPTICS_GFX_OK) {
+                        if (ui &&
+                            optics_window__ui_snapshot_activate(ui, snapshot) != OPTICS_GFX_OK) {
                             optics_window__ui_snapshot_release(ui, snapshot);
                             goto fail;
                         }

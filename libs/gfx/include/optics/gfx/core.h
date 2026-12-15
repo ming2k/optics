@@ -1582,6 +1582,18 @@ OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_frame_submit(op
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_frame_present(optics_gfx_frame *f);
 OPTICS_GFX_API void optics_gfx_frame_abandon(optics_gfx_frame *f);
 
+/* Optional CPU wall times for a single submitted swapchain frame. The caller
+ * owns the storage until present or abandon returns. The monotonic clock must
+ * be nonblocking and must not call gfx (it runs under the queue lock).
+ * No clock calls on untraced frames. Passing nullptr cancels the trace. */
+typedef struct optics_gfx_present_trace {
+    int64_t (*now_ns)(void);
+    int64_t queue_lock_ns;
+    int64_t wsi_ns;
+} optics_gfx_present_trace;
+OPTICS_GFX_API void optics_gfx_frame_set_present_trace(optics_gfx_frame *f,
+                                                       optics_gfx_present_trace *trace);
+
 /* Per-frame transient memory — GPU-visible, mapped, recycled after
  * OPTICS_GFX_MAX_FRAMES_IN_FLIGHT frames. Returns aligned pointer + offset
  * relative to the underlying buffer (which lives in <optics/gfx/vulkan.h>).

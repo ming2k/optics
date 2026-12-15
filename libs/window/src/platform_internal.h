@@ -136,6 +136,16 @@
 optics_gfx_display_list *optics_window_record_host_canvas(const optics_window_opts *cfg,
                                                           float scale);
 
+/* Headless — portable, always compiled in (app_headless.c). */
+bool optics_window_headless__active(void);
+void optics_window_headless__close(void);
+bool optics_window_headless__get_geometry(int32_t *out_width, int32_t *out_height);
+void optics_window_headless__request_animation_frame(void);
+void optics_window_headless__schedule_wake_ms(uint32_t delay_ms);
+void optics_window_headless__record_mark_static(void);
+void optics_window_headless__request_frame_skip_render(void);
+int optics_window_headless__post_to_main_thread(optics_window_main_thread_fn fn, void *user);
+
 /* Wayland — implemented by app_wayland.c (Linux). */
 int optics_window_run_wayland(const optics_window_opts *cfg);
 void optics_window_request_animation_frame_wayland(void);

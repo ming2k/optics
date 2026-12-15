@@ -17,6 +17,7 @@ fn main() {
             "window/cursor.h",
             "window/dnd.h",
             "window/event.h",
+            "window/headless.h",
             "window/host.h",
             "window/a11y_prefs.h",
             "window/theme.h",

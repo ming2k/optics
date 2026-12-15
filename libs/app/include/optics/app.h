@@ -142,6 +142,36 @@ OPTICS_APP_API void optics_app_toggle_devtools(void);
  * Returns the system default when no application loop is active. */
 OPTICS_APP_API bool optics_app_prefers_dark(void);
 
+/* ================================================================== */
+/*  Headless Application Session                                      */
+/* ================================================================== */
+
+typedef struct optics_app_headless optics_app_headless;
+
+typedef struct optics_app_headless_opts {
+    optics_app_opts app; /* application options (callbacks, size, theme, devtools) */
+    float scale;         /* device-pixel ratio (<= 0 = 1.0)                       */
+    bool gpu;            /* false = CPU canvas; true = Vulkan offscreen           */
+} optics_app_headless_opts;
+
+/* Create and start a headless application session for `opts` without opening
+ * an OS window or connecting to a display server. */
+[[nodiscard]] OPTICS_APP_API optics_gfx_result
+optics_app_headless_create(const optics_app_headless_opts *opts, optics_app_headless **out);
+
+/* Stop and destroy a headless application session. Safe to call with nullptr. */
+OPTICS_APP_API void optics_app_headless_destroy(optics_app_headless *session);
+
+/* Advance the headless application by one deterministic frame of `dt_seconds`
+ * (<= 0 uses 1/60 s), keeping active-application runtime controls bound. */
+[[nodiscard]] OPTICS_APP_API optics_gfx_result
+optics_app_headless_step(optics_app_headless *session, float dt_seconds);
+
+/* Borrow the underlying headless window session for event injection, pixel
+ * readback, close/frame queries, and semantic accessibility tree walks. */
+[[nodiscard]] OPTICS_APP_API optics_window_headless *
+optics_app_headless_window(optics_app_headless *session);
+
 #ifdef __cplusplus
 }
 #endif

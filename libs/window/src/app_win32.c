@@ -922,6 +922,10 @@ OPTICS_WINDOW_API void optics_window_focus(void) {
 }
 
 OPTICS_WINDOW_API void optics_window_close(void) {
+    if (optics_window_headless__active()) {
+        optics_window_headless__close();
+        return;
+    }
     w32_platform *pl = g_active_pl;
     if (pl)
         pl->running = false;
@@ -952,6 +956,8 @@ OPTICS_WINDOW_API void optics_window_set_max_size(const optics_window_set_max_si
 }
 
 OPTICS_WINDOW_API bool optics_window_get_geometry(int32_t *out_width, int32_t *out_height) {
+    if (optics_window_headless__active())
+        return optics_window_headless__get_geometry(out_width, out_height);
     w32_platform *pl = g_active_pl;
     if (!pl)
         return false;

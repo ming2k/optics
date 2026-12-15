@@ -40,6 +40,18 @@ if opt_ui
   )
   test('e2e_motion_session', test_e2e_motion_session, suite : 'e2e')
 
+  test_e2e_app_driver = executable('test_e2e_app_driver',
+    'test_e2e_app_driver.c',
+    dependencies : [optics_dep, optics_test_dep, ui_driver_dep, m_dep, dependency('threads')],
+  )
+  test('e2e_app_driver', test_e2e_app_driver, suite : 'e2e')
+
+  test_e2e_perf_invariants = executable('test_e2e_perf_invariants',
+    'test_e2e_perf_invariants.c',
+    dependencies : e2e_common_deps,
+  )
+  test('e2e_perf_invariants', test_e2e_perf_invariants, suite : 'e2e')
+
   # Full-stack public-API GPU composition scenario (gfx + text + ui).
   # Uses public headers only, registered under `integration` so GPU-less hosts
   # skip it while Lavapipe CI runs it.

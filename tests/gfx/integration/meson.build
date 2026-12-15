@@ -74,6 +74,10 @@ if host_machine.system() == 'linux'
     dependencies : [optics_gfx_test_support_dep],
   )
   test('dmabuf', test_dmabuf, suite : 'integration')
+  test_dmabuf_ring = executable('test_dmabuf_ring', 'test_dmabuf_ring.c',
+    dependencies : [optics_gfx_test_support_dep],
+  )
+  test('dmabuf_ring', test_dmabuf_ring, suite : 'integration')
 
   # 2-plane YCbCr import asserted on pixels against the BT.709 decode, plus the
   # disjoint (one buffer per plane) path. Producer: memfd + /dev/udmabuf.

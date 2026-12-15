@@ -59,3 +59,13 @@ bench_damage = executable('bench_damage',
   dependencies : [optics_gfx_test_support_dep],
 )
 test('bench_damage', bench_damage, suite : 'bench', is_parallel : false)
+
+if opt_ui
+  bench_suite = executable('bench_suite',
+    'bench_suite.c',
+    include_directories : bench_helpers_inc,
+    dependencies : [optics_dep, optics_gfx_test_support_dep, m_dep],
+  )
+  test('bench_suite', bench_suite, suite : 'bench', is_parallel : false)
+  test('bench_suite_selftest', bench_suite, args : ['--self-test'], suite : 'unit')
+endif

@@ -48,6 +48,9 @@ pub use optics_window as window;
 /// UI types that appear directly in `optics-app` function signatures.
 pub use optics_ui::{CursorHint, Frame, Input, Ui};
 
+pub mod headless;
+pub use headless::{HeadlessApp, HeadlessAppBuilder, HeadlessConfig, HeadlessError};
+
 /// Borrowed handles passed to [`Application::run_with_record`] for decoupled host canvas recording (ADR-0127).
 pub struct RecordHost {
     encoder: *mut sys::optics_gfx_encoder,
@@ -91,12 +94,31 @@ impl StartHost {
     }
 
     /// The `optics_gfx_device*` window owns, as a borrowed (non-owning)
+    /// `optics_gfx::Device`, or `None` when running in CPU-only headless mode
+    /// (`HeadlessConfig::cpu()`).
+    #[must_use]
+    pub fn try_optics_gfx_device(&self) -> Option<optics_gfx::Device> {
+        if self.device.is_null() {
+            None
+        } else {
+            // SAFETY: window handed us a live typed pointer for the callback's duration.
+            Some(unsafe { optics_gfx::Device::borrow_raw(self.device) })
+        }
+    }
+
+    /// The `optics_gfx_device*` window owns, as a borrowed (non-owning)
     /// `optics_gfx::Device`. Borrow it — never open a second device in the same
     /// process.
+    ///
+    /// # Panics
+    ///
+    /// Panics if called in CPU-only headless mode (`HeadlessConfig::cpu()`),
+    /// where no GPU device exists. Use [`Self::try_optics_gfx_device`] when a
+    /// callback may run on CPU headless sessions.
     pub fn optics_gfx_device(&self) -> optics_gfx::Device {
-        // SAFETY: see [`StartHost::optics_gfx_device`]; same contract, the start
-        // callback's device pointer lives until shutdown.
-        unsafe { optics_gfx::Device::borrow_raw(self.device) }
+        self.try_optics_gfx_device().expect(
+            "StartHost::optics_gfx_device called without a GPU device (CPU headless mode); use try_optics_gfx_device()",
+        )
     }
 }
 
@@ -533,6 +555,11 @@ impl Application {
             return Err(RunError::Platform(rc));
         }
         Ok(())
+    }
+
+    /// Request the active application window to close cleanly.
+    pub fn quit() {
+        unsafe { sys::optics_app_quit() };
     }
 
     /// Toggle runtime DevTools on the active application (ADR-0195).

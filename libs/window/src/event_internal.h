@@ -31,6 +31,12 @@ void optics_window__event_seam_configure(optics_window_event_fn fn, void *user);
 /* Release the seam after the backend returns. */
 void optics_window__event_seam_clear(void);
 
+/* Run the seam over one event using caller-owned seam state (used by
+ * per-session headless hosts so multiple concurrent sessions never clobber
+ * each other's callback or sequence counter). */
+[[nodiscard]] bool optics_window__event_seam_emit_with(optics_window_event_fn fn, void *user,
+                                                       uint64_t *sequence, optics_window_event *ev);
+
 /* Run the seam over one event.
  *
  * Stamps ev->sequence, then (when a callback is installed) invokes it in

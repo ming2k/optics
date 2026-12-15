@@ -1619,6 +1619,11 @@ static uint32_t frame_present_rectangles(const optics_gfx_surface *s, VkRectLaye
     return written;
 }
 
+void optics_gfx_frame_set_present_trace(optics_gfx_frame *f, optics_gfx_present_trace *trace) {
+    if (f && f->surface && f->state == OPTICS_GFX_FRAME_STATE_SUBMITTED && !f->surface->offscreen)
+        f->present_trace = trace && trace->now_ns ? trace : nullptr;
+}
+
 optics_gfx_result optics_gfx_frame_present(optics_gfx_frame *f) {
     if (!f || !f->surface || f->state != OPTICS_GFX_FRAME_STATE_SUBMITTED)
         return OPTICS_GFX_ERROR_INVALID_STATE;
@@ -1669,9 +1674,18 @@ optics_gfx_result optics_gfx_frame_present(optics_gfx_frame *f) {
         .pImageIndices = &s->current_image,
     };
     OPTICS_GFX_PROFILE_ZONE(z_vk_present, "gfx.vkQueuePresent");
+    optics_gfx_present_trace *trace = f->present_trace;
+    f->present_trace = nullptr;
+    const int64_t start = trace ? trace->now_ns() : 0;
     optics_gfx_platform_mutex_lock(&s->device->queue_lock);
+    const int64_t locked = trace ? trace->now_ns() : 0;
     VkResult vr = vkQueuePresentKHR(s->device->graphics_queue, &pi);
+    const int64_t returned = trace ? trace->now_ns() : 0;
     optics_gfx_platform_mutex_unlock(&s->device->queue_lock);
+    if (trace) {
+        trace->queue_lock_ns = locked - start;
+        trace->wsi_ns = returned - locked;
+    }
     OPTICS_GFX_PROFILE_ZONE_END(z_vk_present);
 
     s->current_frame = (s->current_frame + 1u) % s->frames_in_flight;
@@ -1696,6 +1710,7 @@ optics_gfx_result optics_gfx_frame_present(optics_gfx_frame *f) {
 void optics_gfx_frame_abandon(optics_gfx_frame *f) {
     if (!f || !f->surface || f->state != OPTICS_GFX_FRAME_STATE_SUBMITTED)
         return;
+    f->present_trace = nullptr;
     optics_gfx_surface *s = f->surface;
     if (!s->offscreen)
         s->needs_recreate = true;

@@ -18,6 +18,13 @@ typedef enum wp_pace_trace_event : uint32_t {
     WP_PACE_TRACE_ACQUIRE,
 } wp_pace_trace_event;
 
+typedef struct wp_present_times {
+    int64_t surface_lock_ns;
+    int64_t queue_lock_ns;
+    int64_t wsi_ns;
+    int64_t thread_cpu_ns;
+} wp_present_times;
+
 typedef struct wp_pace_trace_sample {
     wp_pace_trace_event event;
     int64_t now_ns;
@@ -43,6 +50,7 @@ typedef struct wp_pace_trace_sample {
             int64_t record_ns;
             int64_t submit_ns;
             int64_t present_ns;
+            wp_present_times times;
             int64_t host_record_ns;
             uint32_t result;
         } present;
