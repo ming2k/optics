@@ -96,7 +96,7 @@ meson setup --reconfigure build -Dexamples=true -Dtests=true
 
 ```bash
 meson compile -C build
-meson test -C build --no-suite bench --no-suite fuzz
+meson test -C build
 ```
 
 Run representative binaries from their module directories:

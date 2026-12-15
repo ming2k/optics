@@ -203,9 +203,15 @@ int LLVMFuzzerTestOneInput(const uint8_t *d, size_t s) { (void)d; (void)s; retur
   endif
 endif
 
-# Sanitizer test setup: suppresses known process-lifetime allocations
-# (upstream fontconfig pattern cache) and unifies diagnostic aborts,
-# stack traces, and execution timeouts across all sanitizer suites.
+# Default test setup contract (FIRST + Silent):
+# `meson test -C build` runs only the fast, headless correctness layers and
+# tree gates (unit, integration, e2e, lint, tooling). Slow benchmarks, fuzz
+# harnesses, and real-window compositor conformance tests are excluded by
+# default and run only when explicitly requested via `--suite <name>`.
+# When any sanitizer is enabled, the same exclusions are combined with the
+# sanitizer environment (LSan suppressions, abort-on-error, 4x timeout).
+default_excluded_suites = ['bench', 'fuzz', 'conformance']
+
 san_opts = get_option('b_sanitize')
 if san_opts != 'none' and san_opts != ''
   san_env = environment()
@@ -236,7 +242,14 @@ if san_opts != 'none' and san_opts != ''
   add_test_setup(
     'sanitizer',
     env : san_env,
+    exclude_suites : default_excluded_suites,
     timeout_multiplier : 4,
+    is_default : true,
+  )
+else
+  add_test_setup(
+    'default',
+    exclude_suites : default_excluded_suites,
     is_default : true,
   )
 endif

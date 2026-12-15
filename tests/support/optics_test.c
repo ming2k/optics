@@ -86,6 +86,22 @@ void optics_test_setenv(const char *name, const char *value) {
 #endif
 }
 
+void optics_test_require_conforms(const char *file) {
+    const char *req = getenv("OPTICS_TEST_REQUIRE_CONFORMS");
+    if (!req || !req[0] || strcmp(req, "0") == 0) {
+        optics_test_skip("real-window conformance is opt-in; set OPTICS_TEST_REQUIRE_CONFORMS=1");
+        exit(optics_test_report(file));
+    }
+#if defined(__linux__)
+    const char *wl = getenv("WAYLAND_DISPLAY");
+    if (!wl || !wl[0]) {
+        fprintf(stderr, "FAIL %s: WAYLAND_DISPLAY is unset under OPTICS_TEST_REQUIRE_CONFORMS=1\n",
+                file);
+        exit(1);
+    }
+#endif
+}
+
 void optics_test_skip(const char *reason) {
     g_skipped = true;
     snprintf(g_skip_reason, sizeof g_skip_reason, "%s", reason ? reason : "unspecified");

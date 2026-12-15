@@ -50,12 +50,7 @@ static void stop(optics_gfx_device *device, void *user) {
 
 int main(int argc, char **argv) {
     OT_REQUIRE(argc == 2);
-    const char *display = getenv("WAYLAND_DISPLAY");
-    if (!display || !*display) {
-        const char *require = getenv("OPTICS_TEST_REQUIRE_CONFORMS");
-        OT_REQUIRE(!require || !*require || strcmp(require, "0") == 0);
-        OT_SKIP("no WAYLAND_DISPLAY");
-    }
+    OT_REQUIRE_CONFORMS();
     const bool inline_present = strcmp(argv[1], "inline") == 0;
     OT_REQUIRE(inline_present || strcmp(argv[1], "presenter") == 0);
     unsigned stops = 0;

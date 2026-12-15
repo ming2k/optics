@@ -37,12 +37,12 @@ Use clean release build directories:
 meson setup build-release --buildtype=release \
   -Dexamples=true -Dtests=true
 meson compile -C build-release
-meson test -C build-release --no-suite bench --no-suite fuzz
+meson test -C build-release
 
 meson setup build-release-asan -Dtests=true \
   -Db_sanitize=address,undefined
 meson compile -C build-release-asan
-meson test -C build-release-asan --no-suite bench --no-suite fuzz
+meson test -C build-release-asan
 ```
 
 Point the binding build scripts at `build-release` and run the repository-root
@@ -112,7 +112,7 @@ meson setup build-release --buildtype=release -Dexamples=true -Dtests=true
 meson compile -C build-release
 
 # 2. Automated baseline (see Testing for the layer-by-layer gates)
-meson test -C build-release --no-suite bench --no-suite fuzz
+meson test -C build-release
 
 # 3. Headless run
 ./build-release/examples/getting_started/custom_effect /tmp/custom_effect.ppm

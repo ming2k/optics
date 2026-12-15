@@ -105,7 +105,7 @@ Normal application automation does not require `sway`, a desktop display server,
 
 - **C23 (`<optics/window/headless.h>`, `<optics/app.h>`, `tests/support/ui_driver.h`)**: `optics_window_headless` and `optics_app_headless` run the production `optics_window_ui_host`, ADR-0107 pre-fold event seam, ADR-0127 host display-list recording, and ADR-0205 damage ledger over either a deterministic CPU canvas (`gpu = false`) or a real Vulkan offscreen surface (`gpu = true`) with direct RGBA8 pixel readback and live semantic accessibility queries (`optics_window_headless_a11y_*`). Tests use `ui_driver` to locate and drive widgets by `(role, name)` rather than brittle hardcoded pixel coordinates.
 - **Rust (`optics_ui::Snapshot::accessibility_nodes`, `optics_app::HeadlessApp`)**: Rust applications and tests drive the exact same headless session via `HeadlessApp::builder(cfg, HeadlessConfig::cpu() | HeadlessConfig::gpu())` with `.find()`, `.click()`, `.type_into()`, `.activate()`, `.resize()`, `.set_scale()`, `.read_pixels()`, and `HeadlessApp::diff_rect()` (covered by `crates/optics-ui/tests/semantic_a11y.rs` and `crates/optics-app/tests/headless_e2e.rs`).
-- **Compositor Conformance (`--suite conformance`)**: Reserved exclusively for real Wayland compositor protocol tests (`sway` + `wl_pointer` + `OPTICS_WINDOW_CAPTURE`).
+- **Compositor Conformance (`--suite conformance`)**: Reserved exclusively for real OS window / compositor protocol tests (`sway` + `wl_pointer` / Win32 `PostMessageW` + `OPTICS_WINDOW_CAPTURE`). Excluded from the default `meson test` setup and gated behind `OPTICS_TEST_REQUIRE_CONFORMS=1` on all platforms so local test runs remain silent and headless.
 
 For the three-layer performance suite (`e2e_perf_invariants`, `bench_suite`, `bench_suite_selftest`, Schema v1 JSON export, and `OPTICS_PERF_BASELINE` regression gating), see [Performance Engineering & Cross-Machine Benchmarking Standard](standards/performance.md).
 
@@ -203,19 +203,28 @@ meson test -C build --suite e2e            # public API -> observable output
 meson test -C build --suite lint           # tree-level checks
 meson test -C build --suite tooling        # build-tool contracts (artifacts, external consumer)
 meson test -C build --suite bench -v       # benchmarks only
+OPTICS_TEST_REQUIRE_CONFORMS=1 \
+  meson test -C build --suite conformance  # real OS window / compositor conformance (opt-in)
+sh tools/ci/run-conformance-sway.sh build  # Linux: silent conformance inside headless sway
 ```
 
 Common selections:
 
 ```bash
-meson test -C build --no-suite bench --no-suite fuzz  # correctness gate
-meson test -C build test_theme                         # one named test
-meson test -C build -v test_theme                      # verbose single test
+meson test -C build                         # headless correctness gate (excludes bench, fuzz, conformance)
+meson test -C build test_theme              # one named test
+meson test -C build -v test_theme           # verbose single test
 ```
 
-`meson test -C build` also runs benchmarks unless excluded. Use
-`--no-suite bench --no-suite fuzz` for the normal correctness gate. Full logs are
-written to `build/meson-logs/testlog.txt`.
+The root `meson.build` registers a default Meson test setup (`default`, or
+`sanitizer` when `b_sanitize` is enabled) that excludes `bench`, `fuzz`, and
+`conformance`. Running `meson test -C build` executes only the fast, silent,
+headless correctness pyramid and tree gates (`unit`, `integration`, `e2e`,
+`lint`, `tooling`). Explicitly passing `--suite bench`, `--suite fuzz`, or
+`--suite conformance` overrides the default exclusion. Real-window conformance
+tests additionally require `OPTICS_TEST_REQUIRE_CONFORMS=1` on every platform
+so they never pop up windows on an interactive desktop by accident. Full logs
+are written to `build/meson-logs/testlog.txt`.
 
 On a software Vulkan ICD:
 
@@ -302,7 +311,7 @@ build:
 meson setup build-asan -Dtests=true \
   -Db_sanitize=address,undefined -Db_lundef=false
 meson compile -C build-asan
-meson test -C build-asan --no-suite bench --no-suite fuzz
+meson test -C build-asan
 ```
 
 Standalone leak inspection (`-Db_sanitize=leak`) and thread safety
