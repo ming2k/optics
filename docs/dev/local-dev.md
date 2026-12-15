@@ -161,7 +161,7 @@ Use a dedicated tree; the flags must not leak into `build/`:
 meson setup build-asan -Dtests=true -Dexamples=true \
   -Db_sanitize=address,undefined -Db_lundef=false
 meson compile -C build-asan
-meson test -C build-asan --no-suite bench --no-suite fuzz
+meson test -C build-asan
 ```
 
 Meson activates the `sanitizer` test setup automatically, including the

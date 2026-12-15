@@ -142,36 +142,17 @@ jobs:
       # checking both optics_window_event delivery and OPTICS_WINDOW_CAPTURE pixels.
       - name: "Test (conformance: headless sway + native input)"
         env:
-          OPTICS_TEST_REQUIRE_CONFORMS: 1
           OPTICS_GFX_ALLOW_SOFTWARE_DEVICE: 1
-          WLR_BACKENDS: headless
-          WLR_LIBINPUT_NO_DEVICES: 1
-          WLR_RENDERER: pixman
         run: |
           icd="$(sh tools/ci/find-lavapipe-icd.sh)"
           export VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd"
-          export XDG_RUNTIME_DIR="$(mktemp -d)"
-          chmod 700 "$XDG_RUNTIME_DIR"
-          printf 'output HEADLESS-1 resolution 640x480\n' > "$XDG_RUNTIME_DIR/sway.conf"
-          sway -c "$XDG_RUNTIME_DIR/sway.conf" &
-          SWAY_PID=$!
-          trap 'kill "$SWAY_PID" 2>/dev/null || true; wait "$SWAY_PID" 2>/dev/null || true' EXIT
-          for _ in $(seq 1 50); do
-            WL_SOCK="$(ls "$XDG_RUNTIME_DIR"/wayland-* 2>/dev/null | grep -v '\.lock$' | head -n 1 || true)"
-            IPC_SOCK="$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock 2>/dev/null | head -n 1 || true)"
-            if [ -n "$WL_SOCK" ] && [ -n "$IPC_SOCK" ]; then
-              break
-            fi
-            sleep 0.1
-          done
-          export WAYLAND_DISPLAY="$(basename "$WL_SOCK")"
-          export SWAYSOCK="$IPC_SOCK"
-          export OPTICS_CONFORMANCE_INJECT_CMD='swaymsg "seat seat0 cursor set 160 120; seat seat0 cursor press button1; seat seat0 cursor release button1"'
           if [ "${{ matrix.config }}" = asan-ubsan ]; then
-            printf 'khronos_validation.validate_sync = true\n' > "$XDG_RUNTIME_DIR/vk_layer_settings.txt"
-            export VK_LAYER_SETTINGS_PATH="$XDG_RUNTIME_DIR/vk_layer_settings.txt"
+            layer_dir="$(mktemp -d)"
+            trap 'rm -rf "$layer_dir"' EXIT
+            printf 'khronos_validation.validate_sync = true\n' > "$layer_dir/vk_layer_settings.txt"
+            export VK_LAYER_SETTINGS_PATH="$layer_dir/vk_layer_settings.txt"
           fi
-          meson test -C build --suite conformance --print-errorlogs
+          sh tools/ci/run-conformance-sway.sh build
           if [ "${{ matrix.config }}" = asan-ubsan ]; then
             grep -q 'validation=on, headless=no' build/meson-logs/testlog.txt
             if grep -F 'vulkan-validation:0:' build/meson-logs/testlog.txt; then
@@ -403,32 +384,11 @@ jobs:
       # checking both optics_window_event delivery and OPTICS_WINDOW_CAPTURE pixels.
       - name: "Test (conformance: headless sway + native input)"
         env:
-          OPTICS_TEST_REQUIRE_CONFORMS: 1
           OPTICS_GFX_ALLOW_SOFTWARE_DEVICE: 1
-          WLR_BACKENDS: headless
-          WLR_LIBINPUT_NO_DEVICES: 1
-          WLR_RENDERER: pixman
         run: |
           icd="$(sh tools/ci/find-lavapipe-icd.sh)"
           export VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd"
-          export XDG_RUNTIME_DIR="$(mktemp -d)"
-          chmod 700 "$XDG_RUNTIME_DIR"
-          printf 'output HEADLESS-1 resolution 640x480\n' > "$XDG_RUNTIME_DIR/sway.conf"
-          sway -c "$XDG_RUNTIME_DIR/sway.conf" &
-          SWAY_PID=$!
-          trap 'kill "$SWAY_PID" 2>/dev/null || true; wait "$SWAY_PID" 2>/dev/null || true' EXIT
-          for _ in $(seq 1 50); do
-            WL_SOCK="$(ls "$XDG_RUNTIME_DIR"/wayland-* 2>/dev/null | grep -v '\.lock$' | head -n 1 || true)"
-            IPC_SOCK="$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock 2>/dev/null | head -n 1 || true)"
-            if [ -n "$WL_SOCK" ] && [ -n "$IPC_SOCK" ]; then
-              break
-            fi
-            sleep 0.1
-          done
-          export WAYLAND_DISPLAY="$(basename "$WL_SOCK")"
-          export SWAYSOCK="$IPC_SOCK"
-          export OPTICS_CONFORMANCE_INJECT_CMD='swaymsg "seat seat0 cursor set 160 120; seat seat0 cursor press button1; seat seat0 cursor release button1"'
-          meson test -C build --suite conformance --print-errorlogs
+          sh tools/ci/run-conformance-sway.sh build
 
   rust-crates:
     name: rust crates (workspace)

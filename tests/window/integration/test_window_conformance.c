@@ -8,9 +8,10 @@
  * updated presented pixels, and closes the window cleanly via
  * optics_window_close().
  *
- * Without a display server (e.g. headless Linux without WAYLAND_DISPLAY), the
- * test skips (exit 77) unless OPTICS_TEST_REQUIRE_CONFORMS=1 is set, in which
- * case a missing display is a hard failure.
+ * Real-window conformance is strictly opt-in on all platforms (Linux, Windows,
+ * macOS) to keep local test runs silent and non-intrusive: the test skips
+ * (exit 77) unless OPTICS_TEST_REQUIRE_CONFORMS=1 is set. When enabled on
+ * Linux, a missing WAYLAND_DISPLAY is a hard failure.
  */
 
 #include "optics_test.h"
@@ -33,6 +34,7 @@
 #else
 #include <pthread.h>
 #include <time.h>
+#include <unistd.h>
 #endif
 
 #define WIN_W 320
@@ -80,7 +82,12 @@ static void make_capture_path(char *out, size_t cap, const char *suffix) {
         dir = getenv("TEMP");
     if (!dir || !dir[0])
         dir = "/tmp";
-    snprintf(out, cap, "%s/optics_window_conformance.ppm%s", dir, suffix);
+#ifdef _WIN32
+    const unsigned long pid = (unsigned long)GetCurrentProcessId();
+#else
+    const unsigned long pid = (unsigned long)getpid();
+#endif
+    snprintf(out, cap, "%s/optics_window_conformance_%lu.ppm%s", dir, pid, suffix);
 }
 
 #if defined(__linux__)
@@ -360,29 +367,8 @@ static void *driver_thread_proc(void *param) {
 }
 #endif
 
-#ifndef _WIN32
-static bool require_conforms(void) {
-    const char *req = getenv("OPTICS_TEST_REQUIRE_CONFORMS");
-    return req && req[0] && strcmp(req, "0") != 0;
-}
-#endif
-
 int main(void) {
-#if defined(__linux__)
-    const char *wl = getenv("WAYLAND_DISPLAY");
-    if (!wl || !wl[0]) {
-        if (require_conforms()) {
-            fprintf(stderr, "conformance: WAYLAND_DISPLAY is unset under "
-                            "OPTICS_TEST_REQUIRE_CONFORMS=1\n");
-            return 1;
-        }
-        OT_SKIP("no WAYLAND_DISPLAY");
-    }
-#elif defined(__APPLE__)
-    if (!require_conforms()) {
-        OT_SKIP("macOS conformance requires an interactive GUI session with Metal");
-    }
-#endif
+    OT_REQUIRE_CONFORMS();
 
     conformance_state st = {};
 #ifdef _WIN32

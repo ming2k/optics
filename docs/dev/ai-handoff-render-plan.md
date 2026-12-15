@@ -113,7 +113,7 @@ Acceptance:
 
 ```bash
 meson compile -C build
-meson test -C build --no-suite bench --no-suite fuzz  # full correctness gate
+meson test -C build                                    # full headless correctness gate
 meson test -C build --suite lint --suite tooling      # tree-level gates
 
 # DisplayList wire fuzz. The default `build/` uses the standalone driver:

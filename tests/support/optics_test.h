@@ -56,6 +56,12 @@ bool optics_test_skipped(void);
  * neither. */
 void optics_test_setenv(const char *name, const char *value);
 
+/* Gate real-window / compositor conformance tests behind an explicit opt-in
+ * (OPTICS_TEST_REQUIRE_CONFORMS=1) so local test runs stay silent and
+ * non-intrusive. Skips (exit 77) when unset or "0"; on Linux, hard-fails
+ * (exit 1) when opted in without WAYLAND_DISPLAY. */
+void optics_test_require_conforms(const char *file);
+
 /* Count one check without asserting. Used by diagnostics that compose their
  * own failure message (for example, a multi-field leak report). */
 #define OT_MANUAL_CHECK() optics_test_check()
@@ -138,6 +144,8 @@ void optics_test_setenv(const char *name, const char *value);
             exit(OT_REPORT());                                                                     \
         }                                                                                          \
     } while (0)
+
+#define OT_REQUIRE_CONFORMS() optics_test_require_conforms(__FILE__)
 
 /* Report and return the process exit code. Every test main ends with this. */
 #define OT_REPORT() optics_test_report(__FILE__)
