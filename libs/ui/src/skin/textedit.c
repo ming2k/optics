@@ -15,10 +15,17 @@ void optics_ui__skin_textedit(optics_ui *ui, optics_ui_node *n,
     /* The resting surface. An explicit BG atom is the caller's decision and is
      * honoured verbatim — including alpha 0, which says "this field paints no
      * surface because the app owns the chrome around it" (ADR-0196). Without
-     * the atom, the theme's sunken well is what a field rests on: in a
-     * borderless design language the well IS the control's edge (ADR-0105). */
-    optics_gfx_color resting_bg =
-        (rec->style_fields & OPTICS_UI_STYLE_BG) != 0 ? rs->bg : ui->theme.color_surface_sunken;
+     * the atom, an unfocused field rests on `color_surface_sunken`; in
+     * borderless mode (`border_width == 0 && focus_ring_width == 0`), focus
+     * lifts the field cleanly to `color_surface_elevated` (Luminance-as-Elevation)
+     * so the active input reads clearly without a focus ring. */
+    const bool borderless_focus_lift = focused && !disabled && rs->border_width == 0.0f &&
+                                       ui->theme.focus_ring_width == 0.0f &&
+                                       (ui->theme.color_surface_elevated & 0xFF000000u) != 0;
+    optics_gfx_color resting_bg = (rec->style_fields & OPTICS_UI_STYLE_BG) != 0
+                                      ? rs->bg
+                                      : (borderless_focus_lift ? ui->theme.color_surface_elevated
+                                                               : ui->theme.color_surface_sunken);
     if ((resting_bg & 0xFF000000u) != 0) {
         optics_ui__drawlist_push(ui, n,
                                  (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_RECT,
@@ -72,7 +79,7 @@ void optics_ui__skin_textedit(optics_ui *ui, optics_ui_node *n,
             ui, n,
             (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_RECT,
                                  .rel = c->sel_rects[i],
-                                 .color = optics_ui__color_alpha(rs->accent, 0x40),
+                                 .color = optics_ui__color_alpha(rs->accent, 0x55),
                                  .corner_radii = optics_gfx_corner_radii_uniform(1.0f)});
     }
 
@@ -123,8 +130,8 @@ void optics_ui__skin_textedit(optics_ui *ui, optics_ui_node *n,
             ui, n,
             (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_RECT,
                                  .rel = c->caret,
-                                 .color = rs->accent,
-                                 .corner_radii = optics_gfx_corner_radii_uniform(1.0f)});
+                                 .color = rs->fg,
+                                 .corner_radii = optics_gfx_corner_radii_uniform(0.0f)});
     }
 
     optics_ui_skin_clip_pop(ui, n);
@@ -132,7 +139,7 @@ void optics_ui__skin_textedit(optics_ui *ui, optics_ui_node *n,
     /* Border: disabled / error / focused chain.
      * In minimalist mode (border_width == 0, focus_ring_width == 0), focused
      * fields rely on the blinking caret without drawing a focus ring; callers
-     * opt into focus rings via `theme.focus_ring_width > 0` (or classic mode). */
+     * opt into focus rings via `theme.focus_ring_width > 0`. */
     optics_gfx_color border_color = rs->border;
     if (disabled)
         border_color = rs->disabled;

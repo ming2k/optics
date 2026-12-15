@@ -24,26 +24,28 @@ int32_t optics_ui_popup_menu(optics_ui *ui, const optics_ui_menu_opts *opts) {
     float item_h = (opts && opts->item_height > 0.0f) ? opts->item_height
                                                       : optics_ui__control_height(ui, 28.0f);
 
-    optics_ui_place_opts place_opts = {
-        .band = OPTICS_UI_BAND_POPUP,
-        .mode = OPTICS_UI_PLACE_ANCHORED,
-        .rect = anchor_rect,
-        .transient = true,
-        .interactive = true,
-        .layout = {
-            .box = {.id = menu_id, .width = menu_w},
-            .bg = ui->theme.color_surface_elevated,
-            /* The outline follows the theme hairline token: a
-             * borderless theme (border_width 0) separates the menu
-             * by its shadow alone. */
-            .border = ui->theme.color_border,
-            .border_width = ui->theme.border_width,
-            .corner_radii = optics_gfx_corner_radii_uniform(
-                ui->theme.corner_radius > 0.0f ? ui->theme.corner_radius : 6.0f),
-            .shadow = ui->theme.shadow_overlay,
-            .padding = optics_ui_insets_all(4.0f),
-            .gap = 2.0f,
-        }};
+    const float popup_r = (ui->theme.corner_radius > 0.0f ? ui->theme.corner_radius : 6.0f) + 2.0f;
+    const float row_r = fmaxf(popup_r - 4.0f, 2.0f);
+    const optics_gfx_color hot_bg = optics_ui__row_highlight_bg(&ui->theme);
+
+    optics_ui_place_opts place_opts = {.band = OPTICS_UI_BAND_POPUP,
+                                       .mode = OPTICS_UI_PLACE_ANCHORED,
+                                       .rect = anchor_rect,
+                                       .transient = true,
+                                       .interactive = true,
+                                       .layout = {
+                                           .box = {.id = menu_id, .width = menu_w},
+                                           .bg = ui->theme.color_surface_elevated,
+                                           /* The outline follows the theme hairline token: a
+                                            * borderless theme (border_width 0) separates the menu
+                                            * by its shadow alone. */
+                                           .border = ui->theme.color_border,
+                                           .border_width = ui->theme.border_width,
+                                           .corner_radii = optics_gfx_corner_radii_uniform(popup_r),
+                                           .shadow = ui->theme.shadow_overlay,
+                                           .padding = optics_ui_insets_all(4.0f),
+                                           .gap = 2.0f,
+                                       }};
 
     if (!optics_ui_place_begin(ui, &place_opts))
         return -1;
@@ -124,8 +126,7 @@ int32_t optics_ui_popup_menu(optics_ui *ui, const optics_ui_menu_opts *opts) {
         snprintf(item_id, sizeof(item_id), "m_%u", i);
 
         bool is_focused = (state && state->focused_index == (int32_t)i);
-        optics_gfx_color item_bg =
-            (is_focused && !it->disabled) ? ui->theme.color_hover : (optics_gfx_color){};
+        optics_gfx_color item_bg = (is_focused && !it->disabled) ? hot_bg : (optics_gfx_color){};
 
         optics_ui_response r = optics_ui_pressable_begin(
             ui, &(optics_ui_pressable_opts){
@@ -144,7 +145,7 @@ int32_t optics_ui_popup_menu(optics_ui *ui, const optics_ui_menu_opts *opts) {
                         .gap = 6.0f,
                         .padding = optics_ui_insets_xy(8.0f, 4.0f),
                         .bg = item_bg,
-                        .corner_radii = optics_gfx_corner_radii_uniform(ui->theme.corner_radius),
+                        .corner_radii = optics_gfx_corner_radii_uniform(row_r),
                         .cross = OPTICS_UI_CENTER,
                     }});
         optics_ui__node_retag(ui, optics_ui__open_container(ui), OPTICS_UI_ROLE_MENUITEM, it->label,
@@ -161,10 +162,15 @@ int32_t optics_ui_popup_menu(optics_ui *ui, const optics_ui_menu_opts *opts) {
                                });
         }
 
-        optics_ui_label(ui, &(optics_ui_label_opts){
-                                .box = {.flex = 1.0f},
-                                .text = it->label ? it->label : "",
-                            });
+        optics_ui_label_opts lbl = {
+            .box = {.flex = 1.0f},
+            .text = it->label ? it->label : "",
+        };
+        if (it->disabled) {
+            lbl.box.style.fields = OPTICS_UI_STYLE_FG;
+            lbl.box.style.fg = ui->theme.color_disabled;
+        }
+        optics_ui_label(ui, &lbl);
 
         if (it->shortcut && it->shortcut[0]) {
             optics_ui_label(ui, &(optics_ui_label_opts){

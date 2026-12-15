@@ -236,8 +236,6 @@ static bool has_border_cmd(const optics_ui_node *n) {
 static void test_minimalist_theme_defaults_and_borders(void) {
     optics_ui_theme def = optics_ui_theme_default();
     optics_ui_theme dark = optics_ui_theme_dark();
-    optics_ui_theme classic_light = optics_ui_theme_classic(false);
-    optics_ui_theme classic_dark = optics_ui_theme_classic(true);
 
     OT_EXPECT_NEAR(def.border_width, 0.0f, 0.0f);
     OT_EXPECT_NEAR(dark.border_width, 0.0f, 0.0f);
@@ -245,12 +243,6 @@ static void test_minimalist_theme_defaults_and_borders(void) {
     OT_EXPECT_NEAR(dark.focus_ring_width, 0.0f, 0.0f);
     OT_EXPECT(def.color_hover == 0);
     OT_EXPECT(dark.color_hover == 0);
-    OT_EXPECT_NEAR(classic_light.border_width, 1.0f, 0.0f);
-    OT_EXPECT_NEAR(classic_dark.border_width, 1.0f, 0.0f);
-    OT_EXPECT(classic_light.focus_ring_width > 0.0f);
-    OT_EXPECT(classic_dark.focus_ring_width > 0.0f);
-    OT_EXPECT(classic_light.color_hover != 0);
-    OT_EXPECT(classic_dark.color_hover != 0);
 
     /* Semantic surface tokens (ADR-0105) */
     OT_EXPECT(def.color_surface != 0);
@@ -310,8 +302,10 @@ static void test_minimalist_theme_defaults_and_borders(void) {
     OT_EXPECT(n_tf != nullptr);
     OT_EXPECT(!has_border_cmd(n_tf));
 
-    /* Frame 2: classic theme (border_width = 1.0) */
-    optics_ui_set_theme(ui, classic_dark);
+    /* Frame 2: opt-in bordered theme (border_width = 1.0) */
+    optics_ui_theme bordered = dark;
+    bordered.border_width = 1.0f;
+    optics_ui_set_theme(ui, bordered);
     optics_ui_begin(ui, &in);
     optics_ui_button(ui, &(optics_ui_button_opts){.label = "btn1"});
     optics_ui_checkbox(ui, &(optics_ui_checkbox_opts){.label = "chk1", .value = &chk});

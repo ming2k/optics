@@ -150,6 +150,8 @@ OPTICS_UI_API optics_ui_palette_result optics_ui_palette(optics_ui *ui,
         }
     }
 
+    const float base_r = ui->theme.corner_radius > 0.0f ? ui->theme.corner_radius : 6.0f;
+    const optics_gfx_color hot_bg = optics_ui__row_highlight_bg(&ui->theme);
     if (optics_ui_place_begin(
             ui, &(optics_ui_place_opts){
                     .band = OPTICS_UI_BAND_MODAL,
@@ -162,8 +164,7 @@ OPTICS_UI_API optics_ui_palette_result optics_ui_palette(optics_ui *ui,
                                .bg = ui->theme.color_surface_elevated,
                                .border = ui->theme.color_border,
                                .border_width = ui->theme.border_width,
-                               .corner_radii = optics_gfx_corner_radii_uniform(
-                                   ui->theme.corner_radius > 0.0f ? ui->theme.corner_radius : 8.0f),
+                               .corner_radii = optics_gfx_corner_radii_uniform(base_r + 4.0f),
                                .shadow = ui->theme.shadow_overlay}})) {
         /* A modal search surface is a dialog (ADR-0035): focus is trapped in it
          * (modal_tab_lo/hi above) and assistive technology should announce it as
@@ -220,29 +221,33 @@ OPTICS_UI_API optics_ui_palette_result optics_ui_palette(optics_ui *ui,
                 snprintf(row_id, sizeof row_id, "cmd_%d", ci);
                 const bool hot = st && st->highlight == ci;
                 optics_ui_response r = optics_ui_pressable_begin(
-                    ui, &(optics_ui_pressable_opts){
-                            .label = cmd->label ? cmd->label : row_id,
-                            /* The list is arrow-key driven; Tab stays on the query. */
-                            .skip_tab = true,
-                            .layout = {.box = {.id = row_id,
-                                               .width = width - 24.0f,
-                                               .height = row_h,
-                                               .disabled = cmd->disabled},
-                                       .gap = 8.0f,
-                                       .padding = optics_ui_insets_xy(10.0f, 4.0f),
-                                       .bg = (hot && !cmd->disabled) ? ui->theme.color_hover
-                                                                     : (optics_gfx_color){},
-                                       .corner_radii =
-                                           optics_gfx_corner_radii_uniform(ui->theme.corner_radius),
-                                       .cross = OPTICS_UI_CENTER}});
+                    ui,
+                    &(optics_ui_pressable_opts){
+                        .label = cmd->label ? cmd->label : row_id,
+                        /* The list is arrow-key driven; Tab stays on the query. */
+                        .skip_tab = true,
+                        .layout = {.box = {.id = row_id,
+                                           .width = width - 24.0f,
+                                           .height = row_h,
+                                           .disabled = cmd->disabled},
+                                   .gap = 8.0f,
+                                   .padding = optics_ui_insets_xy(10.0f, 4.0f),
+                                   .bg = (hot && !cmd->disabled) ? hot_bg : (optics_gfx_color){},
+                                   .corner_radii = optics_gfx_corner_radii_uniform(base_r),
+                                   .cross = OPTICS_UI_CENTER}});
                 if (r.hovered && st && !cmd->disabled)
                     st->highlight = ci;
                 if (cmd->icon != OPTICS_UI_ICON_NONE)
                     optics_ui_icon(ui, &(optics_ui_icon_opts){.id = cmd->icon, .size = 14.0f});
-                optics_ui_label(ui, &(optics_ui_label_opts){
-                                        .box = {.flex = 1.0f},
-                                        .text = cmd->label ? cmd->label : "",
-                                    });
+                optics_ui_label_opts lbl = {
+                    .box = {.flex = 1.0f},
+                    .text = cmd->label ? cmd->label : "",
+                };
+                if (cmd->disabled) {
+                    lbl.box.style.fields = OPTICS_UI_STYLE_FG;
+                    lbl.box.style.fg = ui->theme.color_disabled;
+                }
+                optics_ui_label(ui, &lbl);
                 if (cmd->hint && cmd->hint[0])
                     optics_ui_label(ui, &(optics_ui_label_opts){
                                             .size = 11.0f,

@@ -277,16 +277,12 @@ fn headless_frame_drives_grid_and_nested_flex() {
 }
 
 #[test]
-fn theme_minimalist_defaults_and_classic() {
+fn theme_minimalist_defaults() {
     let def = optics_ui::Theme::default();
     let dark = optics_ui::Theme::dark();
-    let classic_light = optics_ui::Theme::classic(false);
-    let classic_dark = optics_ui::Theme::classic(true);
 
     assert_eq!(def.border_width(), 0.0);
     assert_eq!(dark.border_width(), 0.0);
-    assert_eq!(classic_light.border_width(), 1.0);
-    assert_eq!(classic_dark.border_width(), 1.0);
 
     // Semantic surface tokens
     assert_ne!(def.surface().raw(), 0);

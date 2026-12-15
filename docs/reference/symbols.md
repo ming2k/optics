@@ -612,7 +612,6 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_a11y_activate` | Request activation of a widget by id (ADR-0062) — the write direction of the a11y seam. |
 | `optics_ui_theme_default` | A theme is a RESOLVED PALETTE, not a sparse patch: every byte the caller provides is taken literally, including a colour whose alpha is 0. |
 | `optics_ui_theme_dark` |  |
-| `optics_ui_theme_classic` | Classic theme generator: provides a 1px wireframe border baseline (border_width = 1.0f) for applications desiring traditional desktop control outlines. |
 | `optics_ui_push_style` | Scoped style stack (ADR-0061 item 4): every widget declared between optics_ui_push_style and optics_ui_pop_style resolves its unset style atoms against the merged scope — the primitive from which callers build their own design-system scopes ("danger", "sidebar"). |
 | `optics_ui_pop_style` |  |
 | `optics_ui_set_text_family` |  |

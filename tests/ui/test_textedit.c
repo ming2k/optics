@@ -291,16 +291,21 @@ static void test_textedit_caret_coverage(void) {
     /* Find caret draw command */
     const optics_ui_draw_cmd *caret_cmd = nullptr;
     for (uint32_t i = 0; i < n->cmd_count; i++) {
-        /* Caret is drawn as OPTICS_UI_DRAW_RECT with width 1.5f */
-        if (n->cmds[i].kind == OPTICS_UI_DRAW_RECT && n->cmds[i].rel.w == 1.5f) {
+        /* Caret is drawn as an integer-pixel OPTICS_UI_DRAW_RECT with width 1.0f */
+        if (n->cmds[i].kind == OPTICS_UI_DRAW_RECT && n->cmds[i].rel.w == 1.0f) {
             caret_cmd = &n->cmds[i];
             break;
         }
     }
     OT_EXPECT(caret_cmd != nullptr);
     if (caret_cmd) {
-        /* Caret height must span full ascent + descent (>= 14.0f for standard 13px font) */
+        /* Caret height spans glyph body (>= 14.0f), snapped to pixel grid,
+         * sharp corners, and uses foreground ink rather than accent colour. */
         OT_EXPECT(caret_cmd->rel.h >= 14.0f);
+        OT_EXPECT_NEAR(caret_cmd->rel.x, roundf(caret_cmd->rel.x), 0.001f);
+        OT_EXPECT_NEAR(caret_cmd->rel.y, roundf(caret_cmd->rel.y), 0.001f);
+        OT_EXPECT_NEAR(caret_cmd->corner_radii.tl, 0.0f, 0.001f);
+        OT_EXPECT(caret_cmd->color == optics_ui_get_theme(ui).color_fg);
     }
 
     optics_ui_release(ui);
@@ -869,10 +874,10 @@ static void test_viewport_follows_caret_to_end(void) {
 
     const optics_gfx_rect caret = optics_ui_caret_rect(ui);
     OT_EXPECT(caret.x >= box.x + inset - 0.01f);
-    OT_EXPECT(caret.x + 1.5f <= box.x + box.w - inset + 0.01f);
+    OT_EXPECT(caret.x + 1.0f <= box.x + box.w - inset + 0.51f);
 
     /* Clamped at the content end: the caret sits on the viewport's right edge. */
-    OT_EXPECT(fabsf((caret.x + 1.5f) - (box.x + box.w - inset)) < 0.5f);
+    OT_EXPECT(fabsf((caret.x + 1.0f) - (box.x + box.w - inset)) <= 0.51f);
 
     optics_ui_release(ui);
 }
@@ -1051,7 +1056,7 @@ static void test_viewport_rest_at_end(void) {
     const float rest_x = vp_rest_text_x(ui, LONG_TEXT, &inset);
     OT_EXPECT(inset > 0.0f);
     OT_EXPECT(rest_x < inset);                            /* scrolled */
-    OT_EXPECT(fabsf(rest_x - (focused_x + 1.5f)) < 0.5f); /* end on the right edge */
+    OT_EXPECT(fabsf(rest_x - (focused_x + 1.0f)) < 0.5f); /* end on the right edge */
 
     const float short_x = vp_rest_text_x(ui, "abc", &inset);
     OT_EXPECT(fabsf(short_x - inset) < 0.01f);

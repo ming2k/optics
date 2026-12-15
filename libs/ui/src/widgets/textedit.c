@@ -5,7 +5,7 @@
 #include <string.h>
 
 #define OPTICS_UI_TEXTEDIT_LINE_HEIGHT 1.4f
-#define OPTICS_UI_TEXTEDIT_CARET_W 1.5f
+#define OPTICS_UI_TEXTEDIT_CARET_W 1.0f
 
 /* ------------------------------------------------------------------ */
 /*  UTF-8 and word boundary helpers                                   */
@@ -1238,7 +1238,11 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
         preedit_clause.x += dx;
         preedit_clause.y += dy;
     }
-    optics_gfx_rect caret_rect = {dx + caret_x, caret_y + dy, OPTICS_UI_TEXTEDIT_CARET_W, caret_h};
+    const float caret_trim = 1.0f;
+    const float snapped_caret_h = fmaxf(roundf(caret_h - 2.0f * caret_trim), ceilf(font_size));
+    const float snapped_caret_y = roundf(caret_y + dy + (caret_h - snapped_caret_h) * 0.5f);
+    optics_gfx_rect caret_rect = {roundf(dx + caret_x), snapped_caret_y, OPTICS_UI_TEXTEDIT_CARET_W,
+                                  snapped_caret_h};
 
     /* Selection (single-line) */
     optics_gfx_rect sel_rect = {};

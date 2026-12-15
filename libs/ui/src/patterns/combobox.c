@@ -61,13 +61,18 @@ OPTICS_UI_API optics_ui_combobox_result optics_ui_combobox(optics_ui *ui,
     if (trig_box.height <= 0.0f)
         trig_box.height = optics_ui__control_height(ui, 32.0f);
 
+    const float pad_x = ui->theme.padding > 0.0f ? ui->theme.padding : 12.0f;
+    const optics_gfx_color trig_bg =
+        (open && ui->theme.border_width == 0.0f && (ui->theme.color_surface_elevated >> 24) != 0)
+            ? ui->theme.color_surface_elevated
+            : ui->theme.color_surface_sunken;
     optics_ui_response trigger = optics_ui_pressable_begin(
         ui, &(optics_ui_pressable_opts){.label = shown,
                                         .layout = {.box = trig_box,
                                                    .gap = 6.0f,
-                                                   .padding = optics_ui_insets_xy(10.0f, 5.0f),
+                                                   .padding = optics_ui_insets_xy(pad_x, 5.0f),
                                                    .cross = OPTICS_UI_CENTER,
-                                                   .bg = ui->theme.color_surface_sunken,
+                                                   .bg = trig_bg,
                                                    .border = ui->theme.color_border,
                                                    .border_width = ui->theme.border_width,
                                                    .corner_radii = optics_gfx_corner_radii_uniform(
@@ -143,26 +148,28 @@ OPTICS_UI_API optics_ui_combobox_result optics_ui_combobox(optics_ui *ui,
     if (open) {
         const optics_gfx_rect anchor = {trigger.rect.x, trigger.rect.y + trigger.rect.h, popup_w,
                                         0.0f};
+        const float popup_r =
+            (ui->theme.corner_radius > 0.0f ? ui->theme.corner_radius : 6.0f) + 2.0f;
+        const float row_r = fmaxf(popup_r - 4.0f, 2.0f);
+        const optics_gfx_color hot_bg = optics_ui__row_highlight_bg(&ui->theme);
         if (optics_ui_place_begin(
-                ui,
-                &(optics_ui_place_opts){
-                    .band = OPTICS_UI_BAND_POPUP,
-                    /* EXACT, not ANCHORED: a zero-height anchor would let
-                     * the placement centered-mode put the list on top of
-                     * the trigger (and the pointer) instead of below it. */
-                    .mode = OPTICS_UI_PLACE_EXACT,
-                    .rect = anchor,
-                    .transient = true,
-                    .interactive = true,
-                    .layout = {.box = {.id = popup_id, .width = popup_w},
-                               .bg = ui->theme.color_surface_elevated,
-                               .border = ui->theme.color_border,
-                               .border_width = ui->theme.border_width,
-                               .corner_radii = optics_gfx_corner_radii_uniform(
-                                   ui->theme.corner_radius > 0.0f ? ui->theme.corner_radius : 6.0f),
-                               .shadow = ui->theme.shadow_overlay,
-                               .padding = optics_ui_insets_all(4.0f),
-                               .gap = 2.0f}})) {
+                ui, &(optics_ui_place_opts){
+                        .band = OPTICS_UI_BAND_POPUP,
+                        /* EXACT, not ANCHORED: a zero-height anchor would let
+                         * the placement centered-mode put the list on top of
+                         * the trigger (and the pointer) instead of below it. */
+                        .mode = OPTICS_UI_PLACE_EXACT,
+                        .rect = anchor,
+                        .transient = true,
+                        .interactive = true,
+                        .layout = {.box = {.id = popup_id, .width = popup_w},
+                                   .bg = ui->theme.color_surface_elevated,
+                                   .border = ui->theme.color_border,
+                                   .border_width = ui->theme.border_width,
+                                   .corner_radii = optics_gfx_corner_radii_uniform(popup_r),
+                                   .shadow = ui->theme.shadow_overlay,
+                                   .padding = optics_ui_insets_all(4.0f),
+                                   .gap = 2.0f}})) {
             optics_ui__node_semantics(ui, optics_ui__open_container(ui), OPTICS_UI_ROLE_MENU,
                                       popup_id, nullptr, 0);
             int32_t picked = -1;
@@ -182,10 +189,8 @@ OPTICS_UI_API optics_ui_combobox_result optics_ui_combobox(optics_ui *ui,
                                                .disabled = it->disabled},
                                        .gap = 6.0f,
                                        .padding = optics_ui_insets_xy(8.0f, 4.0f),
-                                       .bg = (hot && !it->disabled) ? ui->theme.color_hover
-                                                                    : (optics_gfx_color){},
-                                       .corner_radii =
-                                           optics_gfx_corner_radii_uniform(ui->theme.corner_radius),
+                                       .bg = (hot && !it->disabled) ? hot_bg : (optics_gfx_color){},
+                                       .corner_radii = optics_gfx_corner_radii_uniform(row_r),
                                        .cross = OPTICS_UI_CENTER}});
                 /* A combobox row is both a menu item and the current choice. */
                 optics_ui__node_retag(ui, optics_ui__open_container(ui), OPTICS_UI_ROLE_MENUITEM,
@@ -194,10 +199,15 @@ OPTICS_UI_API optics_ui_combobox_result optics_ui_combobox(optics_ui *ui,
                     st->highlight = (int32_t)i;
                 if (it->icon != OPTICS_UI_ICON_NONE)
                     optics_ui_icon(ui, &(optics_ui_icon_opts){.id = it->icon, .size = 14.0f});
-                optics_ui_label(ui, &(optics_ui_label_opts){
-                                        .box = {.flex = 1.0f},
-                                        .text = it->label ? it->label : "",
-                                    });
+                optics_ui_label_opts lbl = {
+                    .box = {.flex = 1.0f},
+                    .text = it->label ? it->label : "",
+                };
+                if (it->disabled) {
+                    lbl.box.style.fields = OPTICS_UI_STYLE_FG;
+                    lbl.box.style.fg = ui->theme.color_disabled;
+                }
+                optics_ui_label(ui, &lbl);
                 if (sel == (int32_t)i)
                     optics_ui_icon(
                         ui, &(optics_ui_icon_opts){.id = OPTICS_UI_ICON_CHECK, .size = 14.0f});

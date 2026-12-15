@@ -36,21 +36,21 @@ void optics_ui__skin_selectable(optics_ui *ui, optics_ui_node *n,
         }
     }
 
-    /* The row's inset, not the container padding: see optics_ui_selectable
-     * (a list row is inset by the gap token on every side). */
-    float row_inset = rs->gap > 0.0f ? rs->gap : 8.0f;
-    float x = floorf(row_inset);
-    /* Typographic hierarchy (minimalist default): unselected rows sit one quiet
-     * step below full foreground (~6.3:1 on surface, WCAG AA+) and brighten
-     * smoothly on hover/selection so the active item leads without extra chrome.
-     * An explicit OPTICS_UI_STYLE_FG override is honoured verbatim. */
+    /* Horizontal inset uses the resolved padding token (matching textedit and
+     * button) so stacked inputs and navigation rows share one vertical rail. */
+    float pad_x = floorf(rs->padding);
+    float x = pad_x;
+    /* Typographic hierarchy (minimalist default): unselected rows stay crisp
+     * and authoritative (~9.5:1 on dark surface, WCAG AAA) instead of looking
+     * muted/disabled, stepping cleanly to full foreground + medium weight when
+     * selected. An explicit OPTICS_UI_STYLE_FG override is honoured verbatim. */
     optics_gfx_color fg;
     if (disabled) {
         fg = rs->disabled;
     } else if (selected || (rec->style_fields & OPTICS_UI_STYLE_FG) != 0) {
         fg = rs->fg;
     } else {
-        fg = optics_ui__lerp_color(ui->theme.color_bg, rs->fg, 0.72f + 0.28f * rec->hover_t);
+        fg = optics_ui__lerp_color(ui->theme.color_bg, rs->fg, 0.88f + 0.12f * rec->hover_t);
     }
     if (has_icon) {
         optics_ui__drawlist_push(ui, n,
@@ -72,7 +72,8 @@ void optics_ui__skin_selectable(optics_ui *ui, optics_ui_node *n,
                              .text_advance = rec->content.text.width,
                              .text_height = rec->content.text.height,
                              .text_size = rs->font_size,
+                             .text_weight = rec->content.text_weight,
                              .text_overflow = rec->content.overflow,
                              /* leading inset + icon column, trailing inset */
-                             .text_fit_inset = x + floorf(row_inset)});
+                             .text_fit_inset = x + pad_x});
 }

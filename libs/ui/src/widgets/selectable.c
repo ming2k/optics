@@ -30,17 +30,15 @@ optics_ui_response optics_ui_selectable(optics_ui *ui, const optics_ui_selectabl
     n->is_container = false;
 
     float font_size = optics_ui__style_font_size(ui, &eff, t);
-    /* A selectable is a LIST ROW, not a container: it insets by the theme's
-     * gap on every side. Using the container padding token (12 by default)
-     * made a row `font + 24` tall — 38px at the default font — so five items
-     * of navigation became a column of slabs and the selected surface wrapped
-     * the text in a cushion twice the size the text needed. The gap token is
-     * the design system's "space between a surface and what it holds"; a row
-     * is exactly that.
-     * `optics_ui_style.padding` still tunes a CONTAINER's inset; a caller that
-     * wants a denser or airier row sets the GAP atom on the row style. */
-    float row_inset = (eff.fields & OPTICS_UI_STYLE_GAP) ? eff.gap : t->gap;
-    optics_ui_text_metrics tm = optics_ui__text_measure(ui, label, font_size, 0.0f);
+    /* Asymmetric row inset matching button and textedit: horizontal inset uses
+     * `padding` (12px default) so stacked search inputs, buttons, and sidebar
+     * rows lock onto one vertical text rail, while vertical inset uses `gap`
+     * (8px default) so list rows stay compact (~30px at default 14px font)
+     * rather than inflating into tall container slabs. */
+    float pad_x = optics_ui__style_padding(&eff, t);
+    float pad_v = (eff.fields & OPTICS_UI_STYLE_GAP) ? eff.gap : t->gap;
+    float text_weight = opts->selected ? optics_ui__font_weight_medium(t) : t->font_weight;
+    optics_ui_text_metrics tm = optics_ui__text_measure(ui, label, font_size, text_weight);
 
     optics_ui_response r = optics_ui__interact(ui, n, true, true, disabled);
     if (opts->selected)
@@ -52,8 +50,8 @@ optics_ui_response optics_ui_selectable(optics_ui *ui, const optics_ui_selectabl
     float icon_size = has_icon ? resolved_icon_size : 0.0f;
     float icon_gap = has_icon ? (rs.gap > 0.0f ? rs.gap : 8.0f) : 0.0f;
     float content_w = icon_size + icon_gap + tm.width;
-    float w = (n->fixed_w > 0) ? n->fixed_w : content_w + 2.0f * row_inset;
-    float h = (n->fixed_h > 0) ? n->fixed_h : font_size + 2.0f * row_inset;
+    float w = (n->fixed_w > 0) ? n->fixed_w : content_w + 2.0f * pad_x;
+    float h = (n->fixed_h > 0) ? n->fixed_h : font_size + 2.0f * pad_v;
     n->measured = (optics_gfx_point){w, h};
 
     uint32_t sem_flags = (r.focused ? OPTICS_UI_A11Y_FOCUSED : 0) |
@@ -89,6 +87,7 @@ optics_ui_response optics_ui_selectable(optics_ui *ui, const optics_ui_selectabl
                                  {
                                      .label = label,
                                      .text = tm,
+                                     .text_weight = text_weight,
                                      .overflow = opts->overflow,
                                      .icon = opts->icon,
                                      .glyph_size = icon_size,

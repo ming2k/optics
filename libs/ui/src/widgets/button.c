@@ -38,9 +38,12 @@ optics_ui_response optics_ui__button(optics_ui *ui, const optics_ui_button_opts 
 
     float font_size = optics_ui__style_font_size(ui, &eff, t);
     float padding = optics_ui__style_padding(&eff, t);
+    float text_weight = (opts->variant == OPTICS_UI_BUTTON_PRIMARY || opts->active)
+                            ? optics_ui__font_weight_medium(t)
+                            : t->font_weight;
     optics_ui_text_metrics tm = {};
     if (label[0])
-        tm = optics_ui__text_measure(ui, label, font_size, 0.0f);
+        tm = optics_ui__text_measure(ui, label, font_size, text_weight);
 
     float glyph_size = font_size;
     bool has_icon = optics_ui__icon_valid(ui, opts->icon);
@@ -121,6 +124,7 @@ optics_ui_response optics_ui__button(optics_ui *ui, const optics_ui_button_opts 
                                  {
                                      .label = label,
                                      .text = tm,
+                                     .text_weight = text_weight,
                                      .icon = opts->icon,
                                      .glyph_size = glyph_size,
                                      .image = opts->image,
