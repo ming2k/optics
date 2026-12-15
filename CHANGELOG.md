@@ -15,6 +15,12 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.109] - 2026-12-15
+
+### Added
+
+- `optics-build`: automatic, cross-process-locked, version-isolated Meson build fallback when neither a prebuilt `OPTICS_BUILD_DIR` nor a matching system `pkg-config` installation is present, enabling zero-config static `cargo run`/`cargo build` for downstream Git consumers (override with `OPTICS_NO_AUTO_BUILD=1` or `OPTICS_CACHE_DIR`).
+
 ## [0.0.108] - 2026-12-15
 
 ### Added
