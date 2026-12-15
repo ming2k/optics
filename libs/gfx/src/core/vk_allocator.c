@@ -418,11 +418,15 @@ optics_gfx_result optics_gfx_vk_allocate(optics_gfx_device *d, VkMemoryRequireme
         return OPTICS_GFX_ERROR_UNSUPPORTED;
     }
     bool host_visible = (wanted_flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0;
+    bool host_coherent =
+        (d->mem_props.memoryTypes[mt].propertyFlags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) != 0;
 
-    /* Alignment is at least mr.alignment; non-coherent host visible
-     * memory must also respect nonCoherentAtomSize, but we use only
-     * HOST_COHERENT for now. */
+    /* Alignment is at least mr.alignment; non-coherent host-visible memory
+     * must also respect nonCoherentAtomSize so vkInvalidateMappedMemoryRanges /
+     * vkFlushMappedMemoryRanges on [offset, offset + size) are always valid. */
     VkDeviceSize align = mr.alignment > 0 ? mr.alignment : 1;
+    if (host_visible && !host_coherent && d->props.limits.nonCoherentAtomSize > align)
+        align = d->props.limits.nonCoherentAtomSize;
     VkDeviceSize size = align_up(mr.size, align);
 
     optics_gfx_vk_allocator *a = &d->mem_allocator;
@@ -446,6 +450,7 @@ optics_gfx_result optics_gfx_vk_allocate(optics_gfx_device *d, VkMemoryRequireme
             r = do_dedicated(d, size, mt, wants_device_address, host_visible, dedication, out);
         }
         if (r == OPTICS_GFX_OK) {
+            out->host_coherent = host_coherent;
             a->bytes_in_use += size;
             a->bytes_reserved += size;
             a->live_allocations++;
@@ -540,6 +545,7 @@ optics_gfx_result optics_gfx_vk_allocate(optics_gfx_device *d, VkMemoryRequireme
     out->size = size;
     out->mapped = target->mapped ? (uint8_t *)target->mapped + chosen_offset : nullptr;
     out->block = target;
+    out->host_coherent = host_coherent;
     target->allocated_bytes += size;
     target->live_allocations++;
     a->bytes_in_use += size;
