@@ -15,6 +15,16 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.110] - 2026-12-15
+
+### Fixed
+
+- `gfx`: track `host_coherent` memory allocations and latch completed readback across frame slot reuse.
+
+### Changed
+
+- `tests`: register a silent, headless default Meson test setup (`default` / `sanitizer`) excluding `bench`, `fuzz`, and `conformance`; gate real-window conformance tests behind `OT_REQUIRE_CONFORMS()` (`OPTICS_TEST_REQUIRE_CONFORMS=1`) on all platforms and extract `tools/ci/run-conformance-sway.sh` for isolated headless Wayland conformance runs.
+
 ## [0.0.109] - 2026-12-15
 
 ### Added
