@@ -13,23 +13,6 @@
 #define OPTICS_UI_BUTTON_DISABLED_FILL 0.35f
 #define OPTICS_UI_BUTTON_DISABLED_TEXT 0.55f
 
-static float optics_ui__channel_luminance(float c) {
-    return c <= 0.04045f ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f);
-}
-
-static float optics_ui__color_luminance(optics_gfx_color col) {
-    uint8_t r, g, b, a;
-    optics_gfx_color_unpack(col, &r, &g, &b, &a);
-    if (a == 0)
-        return 0.0f;
-    float fa = (float)a / 255.0f;
-    float fr = (float)r / 255.0f / fa;
-    float fg = (float)g / 255.0f / fa;
-    float fb = (float)b / 255.0f / fa;
-    return 0.2126f * optics_ui__channel_luminance(fr) + 0.7152f * optics_ui__channel_luminance(fg) +
-           0.0722f * optics_ui__channel_luminance(fb);
-}
-
 void optics_ui__skin_button(optics_ui *ui, optics_ui_node *n, const optics_ui_widget_record *rec) {
     const optics_ui_style_resolved *rs = &rec->style;
     bool disabled = (rec->state & OPTICS_UI_STATE_DISABLED) != 0;
@@ -169,11 +152,7 @@ void optics_ui__skin_button(optics_ui *ui, optics_ui_node *n, const optics_ui_wi
          * against the RESTING accent (the crossover sits near L = 0.18, not
          * 0.5). Keying off the resting fill keeps the label from flipping
          * colour mid-hover as the state tint crosses the crossover. */
-        float lum = optics_ui__color_luminance(rs->accent);
-        float on_white = 1.05f / (lum + 0.05f);
-        float on_black = (lum + 0.05f) / 0.05f;
-        text_col = on_black > on_white ? optics_gfx_color_rgba_premul(0, 0, 0, 255)
-                                       : optics_gfx_color_rgba_premul(255, 255, 255, 255);
+        text_col = optics_ui__contrast_ink(rs->accent);
     } else {
         text_col = rs->fg;
     }
@@ -221,6 +200,7 @@ void optics_ui__skin_button(optics_ui *ui, optics_ui_node *n, const optics_ui_wi
                                          .text_advance = rec->content.text.width,
                                          .text_height = rec->content.text.height,
                                          .text_size = rs->font_size,
+                                         .text_weight = rec->content.text_weight,
                                      });
         } else {
             /* Centre horizontally and vertically inside the arranged box so
@@ -235,6 +215,7 @@ void optics_ui__skin_button(optics_ui *ui, optics_ui_node *n, const optics_ui_wi
                                          .text_advance = rec->content.text.width,
                                          .text_height = rec->content.text.height,
                                          .text_size = rs->font_size,
+                                         .text_weight = rec->content.text_weight,
                                      });
         }
     }

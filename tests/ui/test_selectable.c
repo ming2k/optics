@@ -266,6 +266,58 @@ static void test_selectable_ink_hierarchy(void) {
     OT_EXPECT(unsel_txt->color != th.color_fg);
     OT_EXPECT(unsel_txt->color != th.color_disabled);
     OT_EXPECT(custom_txt->color == explicit_fg);
+    OT_EXPECT_NEAR(sel_txt->text_weight, 0.5f * (th.font_weight + th.font_weight_bold), 0.01f);
+    OT_EXPECT_NEAR(unsel_txt->text_weight, th.font_weight, 0.01f);
+
+    optics_ui_release(ui);
+}
+
+/* Optical rail alignment: a selectable row stacked beneath a textedit shares
+ * the same horizontal text inset (`theme.padding`), while keeping its vertical
+ * inset compact (`theme.gap`). */
+static void test_selectable_aligns_with_textedit_rail(void) {
+    optics_ui *ui = nullptr;
+    OT_REQUIRE(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    const optics_ui_theme th = optics_ui_theme_dark();
+    optics_ui_set_theme(ui, th);
+
+    char buf[32] = "Filter";
+    optics_ui_begin(ui, &IN0);
+    optics_ui_column_begin(
+        ui, &(optics_ui_layout_opts){.box = {.width = 220.0f}, .cross = OPTICS_UI_STRETCH});
+    optics_ui_id te_id =
+        optics_ui_textedit(
+            ui, &(optics_ui_textedit_opts){.box = {.id = "filter"}, .buf = buf, .cap = sizeof buf})
+            .id;
+    optics_ui_id row_id =
+        optics_ui_selectable(ui,
+                             &(optics_ui_selectable_opts){.box = {.id = "row"}, .label = "General"})
+            .id;
+    optics_ui_close(ui);
+    optics_ui_test_end(ui);
+
+    const optics_ui_node *te = optics_ui_find(ui, te_id);
+    const optics_ui_node *row = optics_ui_find(ui, row_id);
+    OT_REQUIRE(te != nullptr && row != nullptr);
+
+    float te_text_x = -1.0f;
+    for (uint32_t i = 0; i < te->cmd_count; i++) {
+        if (te->cmds[i].kind == OPTICS_UI_DRAW_TEXT) {
+            te_text_x = te->cmds[i].rel.x;
+            break;
+        }
+    }
+    float row_text_x = -1.0f;
+    for (uint32_t i = 0; i < row->cmd_count; i++) {
+        if (row->cmds[i].kind == OPTICS_UI_DRAW_TEXT) {
+            row_text_x = row->cmds[i].rel.x;
+            break;
+        }
+    }
+    OT_EXPECT(te_text_x >= 0.0f && row_text_x >= 0.0f);
+    OT_EXPECT_NEAR(row_text_x, te_text_x, 0.51f);
+    OT_EXPECT_NEAR(row_text_x, th.padding, 0.51f);
+    OT_EXPECT_NEAR(row->final_rect.h, th.font_size + 2.0f * th.gap, 0.51f);
 
     optics_ui_release(ui);
 }
@@ -277,5 +329,6 @@ int main(void) {
     test_selectable_hover_blends_from_transparent();
     test_selectable_hover_cursor_policy();
     test_selectable_ink_hierarchy();
+    test_selectable_aligns_with_textedit_rail();
     return OT_REPORT();
 }

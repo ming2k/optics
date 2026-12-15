@@ -475,7 +475,9 @@ int main(void) {
 
     /* Mid-build stats report the last completed frame's damage count. */
     {
-        optics_ui_set_theme(ui, optics_ui_theme_classic(false));
+        optics_ui_theme hoverable = optics_ui_theme_default();
+        hoverable.color_hover = optics_gfx_color_rgba(0xe2, 0xe5, 0xec, 0xff);
+        optics_ui_set_theme(ui, hoverable);
         optics_ui_input moved = IN0;
         moved.cursor = (optics_gfx_point){50, 15};
         (void)frame(ui, &h, &moved);

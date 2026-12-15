@@ -511,8 +511,8 @@ typedef struct optics_ui_theme {
      * command palette) casts. Disabled when blur <= 0 or alpha == 0. */
     optics_ui_shadow shadow_overlay;
     /* Opt-in focus highlight ring width (logical px). 0.0f (default) keeps
-     * minimalist borderless controls free of focus rings; set > 0 (e.g. 1.5f,
-     * as in optics_ui_theme_classic) to draw an accent focus outline. */
+     * minimalist borderless controls free of focus rings; set > 0 (e.g. 1.5f)
+     * to draw an accent focus outline. */
     float focus_ring_width;
 } optics_ui_theme;
 
@@ -523,8 +523,8 @@ typedef struct optics_ui_theme {
  *
  *  Two consequences follow, and both are the point:
  *
- *  1. Start from a preset. `optics_ui_theme_default()` / `_dark()` /
- *     `_classic()` fill every token; copy one and change what you mean.
+ *  1. Start from a preset. `optics_ui_theme_default()` and `_dark()` fill
+ *     every token; copy one and change what you mean.
  *     Merging an incomplete theme is not a feature, so nothing guesses.
  *  2. Tokens the caller's struct is too old to have (a release that grew
  *     `optics_ui_theme` after the app was built) keep the library default
@@ -538,10 +538,6 @@ typedef struct optics_ui_theme {
 
 OPTICS_UI_API optics_ui_theme optics_ui_theme_default(void);
 OPTICS_UI_API optics_ui_theme optics_ui_theme_dark(void);
-
-/* Classic theme generator: provides a 1px wireframe border baseline (border_width = 1.0f)
- * for applications desiring traditional desktop control outlines. */
-OPTICS_UI_API optics_ui_theme optics_ui_theme_classic(bool dark);
 
 /* ================================================================== */
 /*  Style cascade (ADR-0058, amended by ADR-0061)                     */

@@ -69,8 +69,9 @@ static void test_slider_disabled(void) {
 
 static void test_slider_hover_schedules_feedback_transition(void) {
     optics_ui *ui = nullptr;
-    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.theme = optics_ui_theme_classic(false)}, &ui) ==
-              OPTICS_GFX_OK);
+    optics_ui_theme hoverable = optics_ui_theme_default();
+    hoverable.color_hover = optics_gfx_color_rgba(0xe2, 0xe5, 0xec, 0xff);
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.theme = hoverable}, &ui) == OPTICS_GFX_OK);
     float value = 0.5f;
 
     optics_ui_begin(ui, &IN0);

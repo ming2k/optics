@@ -309,9 +309,11 @@ static void test_segmented_track_is_flush_and_equal(optics_ui_theme theme, bool 
     static const float TRACK_W = 232.0f;
     const bool outlined = theme.border_width > 0.0f;
     const bool compact = !stretched;
-    const float track_pad = outlined ? theme.border_width * 0.5f : 2.0f;
-    const float track_gap = outlined ? 0.0f : 2.0f;
-    const float fill_radius = (compact ? 6.0f : 8.0f) - track_pad;
+    const float track_pad = outlined ? theme.border_width * 0.5f : 3.0f;
+    const float track_gap = outlined ? 0.0f : 3.0f;
+    const float theme_r = theme.corner_radius > 0.0f ? theme.corner_radius : 6.0f;
+    const float outer_radius = compact ? fminf(theme_r, 6.0f) : theme_r;
+    const float fill_radius = fmaxf(0.0f, outer_radius - track_pad);
 
     float height_at[4] = {};
     for (uint32_t s = 0; s < 4; s++) {
@@ -409,8 +411,10 @@ static void test_segmented_track_is_flush_and_equal(optics_ui_theme theme, bool 
                     OT_EXPECT_NEAR(c->corner_radii.tr, right_radius, 0.01f);
                     OT_EXPECT_NEAR(c->corner_radii.br, right_radius, 0.01f);
                     OT_EXPECT_NEAR(c->corner_radii.bl, left_radius, 0.01f);
-                    if (i == selected)
+                    if (i == selected) {
                         saw_active_fill = true;
+                        OT_EXPECT(c->color != theme.color_accent);
+                    }
                 } else if (c->kind == OPTICS_UI_DRAW_TEXT) {
                     optics_gfx_rect run =
                         optics_ui__text_bounds(optics_ui__cmd_rel_rect(seg[i], c), c->text_advance,
@@ -456,9 +460,7 @@ int main(void) {
     test_text_scale_switch_invalidates();
     test_control_height_scales();
     test_pattern_heights_route_through_metrics();
-    const optics_ui_theme themes[] = {optics_ui_theme_dark(), optics_ui_theme_default(),
-                                      optics_ui_theme_classic(true),
-                                      optics_ui_theme_classic(false)};
+    const optics_ui_theme themes[] = {optics_ui_theme_dark(), optics_ui_theme_default()};
     for (size_t i = 0; i < sizeof themes / sizeof themes[0]; i++) {
         test_segmented_track_is_flush_and_equal(themes[i], true);
         test_segmented_track_is_flush_and_equal(themes[i], false);

@@ -75,7 +75,8 @@ static void optics_ui__skin_scrollbar(optics_ui *ui, optics_ui_node *n) {
         track_len = viewport_h - thumb_h;
         scroll_range = content_h - viewport_h;
         thumb_pos = (scroll_range > 0.0f ? n->scroll_y / scroll_range : 0.0f) * track_len;
-        float sb_x = n->final_rect.w - sb_w;
+        const float sb_margin = optics_ui__scrollbar_margin(t);
+        float sb_x = fmaxf(n->final_rect.w - sb_w - sb_margin, 0.0f);
         float sb_y = thumb_pos;
         float radius = t->scrollbar_radius;
 

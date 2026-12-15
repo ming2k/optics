@@ -932,7 +932,8 @@ static optics_gfx_result capture_node(optics_ui *ui, optics_ui_scene_snapshot *s
             n->state_bytes == sizeof(optics_ui_scroll_state) ? n->state : nullptr;
         if (ss) {
             float width = ui->theme.scrollbar_width;
-            float x = n->final_rect.x + n->final_rect.w - width;
+            float margin = optics_ui__scrollbar_margin(&ui->theme);
+            float x = n->final_rect.x + fmaxf(n->final_rect.w - width - margin, 0.0f);
             entry->is_scroll = true;
             entry->scroll = (optics_ui_scroll_geometry){
                 .thumb = {x, n->final_rect.y + ss->thumb_y, width, ss->thumb_h},

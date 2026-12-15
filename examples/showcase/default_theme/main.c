@@ -5,7 +5,7 @@
  * Structured as a classic desktop Settings application with a resizable tonal
  * sidebar, live keyword filtering, and five distinct interactive pages. Every
  * color and control comes straight from Optics' stock themes
- * (optics_ui_theme_dark, optics_ui_theme_default, optics_ui_theme_classic)
+ * (optics_ui_theme_dark, optics_ui_theme_default)
  * with zero custom palette or skin overrides.
  */
 
@@ -31,10 +31,8 @@ enum : uint32_t {
 };
 
 enum : uint32_t {
-    PRESET_ZEN_DARK = 0,
-    PRESET_ZEN_LIGHT = 1,
-    PRESET_CLASSIC_DARK = 2,
-    PRESET_CLASSIC_LIGHT = 3,
+    PRESET_DARK = 0,
+    PRESET_LIGHT = 1,
 };
 
 typedef struct nav_page {
@@ -44,7 +42,7 @@ typedef struct nav_page {
 
 static const nav_page PAGES[PAGE_COUNT] = {
     {"General", "workspace startup launch restore autosave view default"},
-    {"Appearance", "theme dark light classic scale font density motion badges"},
+    {"Appearance", "theme dark light scale font density motion badges"},
     {"Security", "vault passphrase password reveal lock idle timeout sync encrypted"},
     {"Notifications", "alerts banner sound quiet hours priority digest"},
     {"About", "version license diagnostics updates optics"},
@@ -109,14 +107,10 @@ static bool contains_ci(const char *haystack, const char *needle) {
 
 static const char *preset_name(uint32_t preset) {
     switch (preset) {
-    case PRESET_ZEN_DARK:
+    case PRESET_DARK:
         return "Dark";
-    case PRESET_ZEN_LIGHT:
+    case PRESET_LIGHT:
         return "Light";
-    case PRESET_CLASSIC_DARK:
-        return "Classic Dark";
-    case PRESET_CLASSIC_LIGHT:
-        return "Classic Light";
     default:
         return "Dark";
     }
@@ -125,17 +119,11 @@ static const char *preset_name(uint32_t preset) {
 static void apply_preset(optics_ui *ui, settings_state *s) {
     optics_ui_theme th = optics_ui_theme_dark();
     switch (s->preset) {
-    case PRESET_ZEN_DARK:
+    case PRESET_DARK:
         th = optics_ui_theme_dark();
         break;
-    case PRESET_ZEN_LIGHT:
+    case PRESET_LIGHT:
         th = optics_ui_theme_default();
-        break;
-    case PRESET_CLASSIC_DARK:
-        th = optics_ui_theme_classic(true);
-        break;
-    case PRESET_CLASSIC_LIGHT:
-        th = optics_ui_theme_classic(false);
         break;
     default:
         break;
@@ -146,7 +134,11 @@ static void apply_preset(optics_ui *ui, settings_state *s) {
 }
 
 static void page_header(optics_ui *ui, const char *title, const char *subtitle) {
-    optics_ui_column_begin(ui, &(optics_ui_layout_opts){.gap = 4.0f, .cross = OPTICS_UI_STRETCH});
+    optics_ui_column_begin(ui, &(optics_ui_layout_opts){
+                                   .padding = optics_ui_insets_trbl(0.0f, 0.0f, 4.0f, 0.0f),
+                                   .gap = 6.0f,
+                                   .cross = OPTICS_UI_STRETCH,
+                               });
     optics_ui_label(ui, &(optics_ui_label_opts){
                             .text = title,
                             .size = 22.0f,
@@ -159,30 +151,51 @@ static void page_header(optics_ui *ui, const char *title, const char *subtitle) 
     optics_ui_close(ui);
 }
 
+/* Gestalt Law of Proximity: intra-group spacing (6px label-to-control) stays
+ * strictly tighter than inter-group spacing (20px field-to-field) and container
+ * padding (24-32px). */
+static void field_begin(optics_ui *ui, const char *label) {
+    optics_ui_column_begin(ui, &(optics_ui_layout_opts){.gap = 6.0f, .cross = OPTICS_UI_STRETCH});
+    optics_ui_label(ui, &(optics_ui_label_opts){
+                            .text = label,
+                            .weight = 500.0f,
+                        });
+}
+
+static void option_group_begin(optics_ui *ui) {
+    optics_ui_column_begin(ui, &(optics_ui_layout_opts){.gap = 8.0f, .cross = OPTICS_UI_STRETCH});
+}
+
 static void draw_general_page(optics_ui *ui, settings_state *s) {
     page_header(ui, "General", "Workspace identity, startup behavior, and default view.");
 
-    optics_ui_label(ui, &(optics_ui_label_opts){.text = "Workspace name"});
+    field_begin(ui, "Workspace name");
     optics_ui_textedit(ui, &(optics_ui_textedit_opts){
                                .box = {.id = "workspace_name"},
                                .buf = s->workspace_name,
                                .cap = sizeof s->workspace_name,
                                .placeholder = "Enter workspace name...",
                            });
+    optics_ui_close(ui);
 
-    optics_ui_label(ui, &(optics_ui_label_opts){.text = "Default start view"});
+    field_begin(ui, "Default start view");
     static const optics_ui_segmented_item VIEWS[] = {
         {.label = "Overview"},
         {.label = "List"},
         {.label = "Compact"},
     };
+    optics_ui_row_begin(ui, nullptr);
     optics_ui_segmented_control(ui, &(optics_ui_segmented_opts){
                                         .id = "start_view",
                                         .items = VIEWS,
                                         .item_count = 3,
                                         .selected_index = &s->start_view,
+                                        .min_item_width = 96.0f,
                                     });
+    optics_ui_close(ui);
+    optics_ui_close(ui);
 
+    option_group_begin(ui);
     optics_ui_checkbox(ui, &(optics_ui_checkbox_opts){
                                .label = "Launch automatically on login",
                                .value = &s->launch_at_login,
@@ -196,6 +209,7 @@ static void draw_general_page(optics_ui *ui, settings_state *s) {
                                .value = &s->auto_save,
                                .appearance = OPTICS_UI_CHECKBOX_SWITCH,
                            });
+    optics_ui_close(ui);
 
     optics_ui_row_begin(ui, &(optics_ui_layout_opts){.gap = 8.0f, .cross = OPTICS_UI_CENTER});
     if (optics_ui_button(ui,
@@ -233,25 +247,27 @@ static void draw_appearance_page(optics_ui *ui, settings_state *s, const optics_
     page_header(ui, "Appearance",
                 "Switch between Optics' built-in stock themes with zero custom overrides.");
 
-    optics_ui_label(ui, &(optics_ui_label_opts){.text = "Theme preset"});
+    field_begin(ui, "Theme preset");
     static const optics_ui_segmented_item PRESETS[] = {
         {.label = "Dark"},
         {.label = "Light"},
-        {.label = "Classic D"},
-        {.label = "Classic L"},
     };
+    optics_ui_row_begin(ui, nullptr);
     if (optics_ui_segmented_control(ui, &(optics_ui_segmented_opts){
                                             .id = "theme_preset",
                                             .items = PRESETS,
-                                            .item_count = 4,
+                                            .item_count = 2,
                                             .selected_index = &s->preset,
+                                            .min_item_width = 92.0f,
                                         })) {
         snprintf(s->status, sizeof s->status, "Switched theme to %s", preset_name(s->preset));
     }
+    optics_ui_close(ui);
+    optics_ui_close(ui);
 
     char scale_lbl[64];
     snprintf(scale_lbl, sizeof scale_lbl, "Text scale: %.0f%%", (double)(s->text_scale * 100.0f));
-    optics_ui_label(ui, &(optics_ui_label_opts){.text = scale_lbl});
+    field_begin(ui, scale_lbl);
     if (optics_ui_slider(ui,
                          &(optics_ui_slider_opts){
                              .box = {.id = "text_scale_slider"},
@@ -268,6 +284,7 @@ static void draw_appearance_page(optics_ui *ui, settings_state *s, const optics_
                                .box = {.id = "scale_progress"},
                                .value = (s->text_scale - 0.85f) / 0.40f,
                            });
+    optics_ui_close(ui);
 
     if (optics_ui_checkbox(ui,
                            &(optics_ui_checkbox_opts){
@@ -279,7 +296,7 @@ static void draw_appearance_page(optics_ui *ui, settings_state *s, const optics_
         optics_ui_set_reduced_motion(ui, s->reduced_motion);
     }
 
-    optics_ui_label(ui, &(optics_ui_label_opts){.text = "Semantic status tones"});
+    field_begin(ui, "Semantic status tones");
     optics_ui_row_begin(ui, &(optics_ui_layout_opts){.gap = 8.0f, .cross = OPTICS_UI_CENTER});
     optics_ui_badge(ui, &(optics_ui_badge_opts){.text = "Accent"});
     optics_ui_badge(ui, &(optics_ui_badge_opts){.text = "Quiet", .quiet = true});
@@ -287,12 +304,13 @@ static void draw_appearance_page(optics_ui *ui, settings_state *s, const optics_
     optics_ui_badge(ui, &(optics_ui_badge_opts){.text = "Warning", .tone = th->color_warning});
     optics_ui_badge(ui, &(optics_ui_badge_opts){.text = "Error", .tone = th->color_error});
     optics_ui_close(ui);
+    optics_ui_close(ui);
 }
 
 static void draw_security_page(optics_ui *ui, settings_state *s) {
     page_header(ui, "Security & Vault", "Passphrase strength, locking policy, and vault sync.");
 
-    optics_ui_label(ui, &(optics_ui_label_opts){.text = "Master passphrase"});
+    field_begin(ui, "Master passphrase");
     optics_ui_textedit(ui, &(optics_ui_textedit_opts){
                                .box = {.id = "passphrase"},
                                .buf = s->passphrase,
@@ -300,18 +318,21 @@ static void draw_security_page(optics_ui *ui, settings_state *s) {
                                .placeholder = "Enter passphrase...",
                                .password = !s->reveal_passphrase,
                            });
+    optics_ui_close(ui);
 
     const size_t plen = strlen(s->passphrase);
     const float strength = plen >= 20 ? 1.0f : (float)plen / 20.0f;
     char strength_lbl[64];
     snprintf(strength_lbl, sizeof strength_lbl, "Passphrase strength: %s (%zu chars)",
              plen >= 16 ? "Strong" : (plen >= 10 ? "Moderate" : "Weak"), plen);
-    optics_ui_label(ui, &(optics_ui_label_opts){.text = strength_lbl});
+    field_begin(ui, strength_lbl);
     optics_ui_progress(ui, &(optics_ui_progress_opts){
                                .box = {.id = "passphrase_strength"},
                                .value = strength,
                            });
+    optics_ui_close(ui);
 
+    option_group_begin(ui);
     optics_ui_checkbox(ui, &(optics_ui_checkbox_opts){
                                .label = "Reveal passphrase",
                                .value = &s->reveal_passphrase,
@@ -321,10 +342,11 @@ static void draw_security_page(optics_ui *ui, settings_state *s) {
                                .value = &s->auto_lock,
                                .appearance = OPTICS_UI_CHECKBOX_SWITCH,
                            });
+    optics_ui_close(ui);
 
     char timeout_lbl[64];
     snprintf(timeout_lbl, sizeof timeout_lbl, "Idle timeout: %.0f min", (double)s->lock_minutes);
-    optics_ui_label(ui, &(optics_ui_label_opts){.text = timeout_lbl});
+    field_begin(ui, timeout_lbl);
     optics_ui_slider(ui, &(optics_ui_slider_opts){
                              .box = {.id = "timeout_slider"},
                              .value = &s->lock_minutes,
@@ -332,8 +354,9 @@ static void draw_security_page(optics_ui *ui, settings_state *s) {
                              .max = 60.0f,
                              .step = 1.0f,
                          });
+    optics_ui_close(ui);
 
-    optics_ui_label(ui, &(optics_ui_label_opts){.text = "Vault storage"});
+    field_begin(ui, "Vault storage");
     optics_ui_row_begin(ui, &(optics_ui_layout_opts){.gap = 12.0f, .cross = OPTICS_UI_CENTER});
     bool m0 = (s->sync_mode == 0);
     if (optics_ui_checkbox(ui,
@@ -356,6 +379,7 @@ static void draw_security_page(optics_ui *ui, settings_state *s) {
         s->sync_mode = 1;
     }
     optics_ui_close(ui);
+    optics_ui_close(ui);
 
     optics_ui_row_begin(ui, &(optics_ui_layout_opts){.gap = 8.0f, .cross = OPTICS_UI_CENTER});
     if (optics_ui_button(ui,
@@ -375,6 +399,7 @@ static void draw_security_page(optics_ui *ui, settings_state *s) {
 static void draw_notifications_page(optics_ui *ui, settings_state *s) {
     page_header(ui, "Notifications", "Desktop banners, sound cues, and alert priority.");
 
+    option_group_begin(ui);
     optics_ui_checkbox(ui, &(optics_ui_checkbox_opts){
                                .label = "Show desktop banners",
                                .value = &s->desktop_banners,
@@ -390,8 +415,10 @@ static void draw_notifications_page(optics_ui *ui, settings_state *s) {
                                .value = &s->quiet_hours,
                                .appearance = OPTICS_UI_CHECKBOX_SWITCH,
                            });
+    optics_ui_close(ui);
 
-    optics_ui_label(ui, &(optics_ui_label_opts){.text = "Categories"});
+    field_begin(ui, "Categories");
+    option_group_begin(ui);
     optics_ui_checkbox(ui, &(optics_ui_checkbox_opts){
                                .label = "Security & sign-in alerts",
                                .value = &s->notify_security,
@@ -404,8 +431,10 @@ static void draw_notifications_page(optics_ui *ui, settings_state *s) {
                                .label = "Release announcements",
                                .value = &s->notify_updates,
                            });
+    optics_ui_close(ui);
+    optics_ui_close(ui);
 
-    optics_ui_label(ui, &(optics_ui_label_opts){.text = "Delivery threshold"});
+    field_begin(ui, "Delivery threshold");
     optics_ui_row_begin(ui, &(optics_ui_layout_opts){.gap = 12.0f, .cross = OPTICS_UI_CENTER});
     bool p0 = (s->notify_priority == 0);
     if (optics_ui_checkbox(ui,
@@ -438,6 +467,7 @@ static void draw_notifications_page(optics_ui *ui, settings_state *s) {
         s->notify_priority = 2;
     }
     optics_ui_close(ui);
+    optics_ui_close(ui);
 
     optics_ui_row_begin(ui, &(optics_ui_layout_opts){.gap = 8.0f, .cross = OPTICS_UI_CENTER});
     if (optics_ui_button(ui, &(optics_ui_button_opts){.label = "Send test alert"}).clicked) {
@@ -451,6 +481,7 @@ static void draw_about_page(optics_ui *ui, settings_state *s) {
     page_header(ui, "About Optics",
                 "Pure C23 2D graphics and immediate-mode UI stack with zero-override stock skins.");
 
+    option_group_begin(ui);
     char line[128];
     snprintf(line, sizeof line, "Active theme preset: %s", preset_name(s->preset));
     optics_ui_label(ui, &(optics_ui_label_opts){.text = line});
@@ -462,6 +493,7 @@ static void draw_about_page(optics_ui *ui, settings_state *s) {
                                     "Esc to quit.",
                             .wrap = true,
                         });
+    optics_ui_close(ui);
 
     optics_ui_row_begin(ui, &(optics_ui_layout_opts){.gap = 8.0f, .cross = OPTICS_UI_CENTER});
     if (optics_ui_button(ui, &(optics_ui_button_opts){.label = "Copy diagnostics"}).clicked) {
@@ -507,13 +539,14 @@ static void build(optics_ui *ui, const optics_ui_input *in, void *user) {
                                 .cross = OPTICS_UI_STRETCH,
                             });
 
-    /* Left sidebar: single calm tonal plane (`color_surface`). Filter sits
-     * directly at the top with no redundant title chrome; hierarchy comes from
-     * whitespace, the sunken search well, and active/inactive row contrast. */
+    /* Left sidebar: single calm tonal plane (`color_surface`). Top inset (20px)
+     * aligns the filter well visually with the main workspace header (24px),
+     * while 16px side insets and a 16px filter-to-list gap keep the navigation
+     * column airy yet distinctly denser than the content pane. */
     optics_ui_column_begin(ui, &(optics_ui_layout_opts){
                                    .box = {.width = s->sidebar_width},
-                                   .padding = optics_ui_insets_all(12.0f),
-                                   .gap = 12.0f,
+                                   .padding = optics_ui_insets_trbl(20.0f, 16.0f, 16.0f, 16.0f),
+                                   .gap = 16.0f,
                                    .cross = OPTICS_UI_STRETCH,
                                    .bg = th.color_surface,
                                });
@@ -529,7 +562,7 @@ static void build(optics_ui *ui, const optics_ui_input *in, void *user) {
                                    .box = {.id = "nav_list", .flex = 1.0f},
                                });
     optics_ui_column_begin(ui, &(optics_ui_layout_opts){
-                                   .gap = 2.0f,
+                                   .gap = 4.0f,
                                    .cross = OPTICS_UI_STRETCH,
                                });
     uint32_t visible = 0;
@@ -590,8 +623,8 @@ static void build(optics_ui *ui, const optics_ui_input *in, void *user) {
                                });
     optics_ui_column_begin(ui, &(optics_ui_layout_opts){
                                    .box = {.max_width = 640.0f},
-                                   .padding = optics_ui_insets_all(28.0f),
-                                   .gap = 16.0f,
+                                   .padding = optics_ui_insets_trbl(24.0f, 32.0f, 32.0f, 32.0f),
+                                   .gap = 20.0f,
                                    .cross = OPTICS_UI_STRETCH,
                                });
 
@@ -633,7 +666,7 @@ int main(int argc, char **argv) {
         .last_label_page = UINT32_MAX,
         .page = PAGE_GENERAL,
         .sidebar_width = 232.0f,
-        .preset = PRESET_ZEN_DARK,
+        .preset = PRESET_DARK,
         .text_scale = 1.0f,
         .workspace_name = "Personal Workspace",
         .restore_windows = true,

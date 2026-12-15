@@ -36,8 +36,8 @@ optics_ui_response optics_ui_checkbox(optics_ui *ui, const optics_ui_checkbox_op
     if (label[0])
         tm = optics_ui__text_measure(ui, label, font_size, 0.0f);
 
-    float box_w = roundf(font_size);
-    float box_h = roundf(font_size);
+    float box_w = roundf(font_size + 2.0f);
+    float box_h = roundf(font_size + 2.0f);
     if (opts->appearance == OPTICS_UI_CHECKBOX_SWITCH) {
         box_w = 38.0f;
         box_h = 22.0f;

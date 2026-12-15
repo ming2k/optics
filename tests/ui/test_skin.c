@@ -351,7 +351,7 @@ static void test_textedit_selection_color_is_premultiplied(void) {
         const uint32_t r = (col >> 16) & 0xFFu;
         const uint32_t g = (col >> 8) & 0xFFu;
         const uint32_t b = col & 0xFFu;
-        OT_EXPECT(a == 0x40u);
+        OT_EXPECT(a == 0x55u);
         OT_EXPECT(r <= a && g <= a && b <= a);
         OT_EXPECT(b > g && g > r);
     }

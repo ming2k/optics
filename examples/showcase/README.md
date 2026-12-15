@@ -19,7 +19,7 @@ meson compile -C build
 | Demo | Kind | Description |
 |------|------|-------------|
 | [`widget_gallery`](#widget_gallery) | interactive | Multi-page desktop UI shell: typography, controls, data views, overlays, drag-and-drop, and motion |
-| [`default_theme`](#default_theme) | interactive | Zero-override visual audit of Optics' stock default themes (`Dark`, `Light`, `Classic Dark`, `Classic Light`) |
+| [`default_theme`](#default_theme) | interactive | Zero-override visual audit of Optics' stock default themes (`Dark`, `Light`) |
 
 ---
 
@@ -52,8 +52,8 @@ pages:
 Zero-override visual audit of Optics' stock themes and widget skins, structured
 as a classic desktop **Settings** application. Sets no custom colors, style
 atoms, or skin overrides: every widget renders straight from
-`optics_ui_theme_dark()`, `optics_ui_theme_default()`, and
-`optics_ui_theme_classic()` across a resizable tonal sidebar, live keyword
+`optics_ui_theme_dark()` and `optics_ui_theme_default()` across a resizable
+tonal sidebar, live keyword
 filtering, and five distinct interactive sections (**General**, **Appearance**,
 **Security**, **Notifications**, **About**).
 

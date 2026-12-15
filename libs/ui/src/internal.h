@@ -917,6 +917,58 @@ static inline float optics_ui__font_px(const optics_ui *ui, float token_px) {
     return token_px * (ui && ui->text_scale > 0.0f ? ui->text_scale : 1.0f);
 }
 
+/* Optical medium weight: midpoint of the theme's regular and bold weights
+ * (500 at the default 400/600 scale). Anchors selected navigation rows and
+ * primary action labels without heavy bolding. */
+static inline float optics_ui__font_weight_medium(const optics_ui_theme *t) {
+    float reg = (t && t->font_weight > 0.0f) ? t->font_weight : 400.0f;
+    float bold = (t && t->font_weight_bold > 0.0f) ? t->font_weight_bold : 600.0f;
+    return 0.5f * (reg + bold);
+}
+
+/* WCAG relative luminance and optimal black/white ink for filled tonal
+ * surfaces (primary buttons, filled badges). Crossover sits near L = 0.18. */
+static inline float optics_ui__channel_luminance(float c) {
+    return c <= 0.04045f ? c / 12.92f : powf((c + 0.055f) / 1.055f, 2.4f);
+}
+
+static inline float optics_ui__color_luminance(optics_gfx_color col) {
+    uint8_t r, g, b, a;
+    optics_gfx_color_unpack(col, &r, &g, &b, &a);
+    if (a == 0)
+        return 0.0f;
+    float fa = (float)a / 255.0f;
+    float fr = (float)r / 255.0f / fa;
+    float fg = (float)g / 255.0f / fa;
+    float fb = (float)b / 255.0f / fa;
+    return 0.2126f * optics_ui__channel_luminance(fr) + 0.7152f * optics_ui__channel_luminance(fg) +
+           0.0722f * optics_ui__channel_luminance(fb);
+}
+
+static inline optics_gfx_color optics_ui__contrast_ink(optics_gfx_color bg) {
+    float lum = optics_ui__color_luminance(bg);
+    float on_white = 1.05f / (lum + 0.05f);
+    float on_black = (lum + 0.05f) / 0.05f;
+    return on_black > on_white ? optics_gfx_color_rgba_premul(0, 0, 0, 255)
+                               : optics_gfx_color_rgba_premul(255, 255, 255, 255);
+}
+
+/* Trailing breathing margin for floating overlay scrollbars (no track gutter).
+ * Shared between skin/scrollbar.c (draw) and render/replay.c (hit-test) so
+ * visual geometry and pointer hit-testing stay locked on one source of truth. */
+static inline float optics_ui__scrollbar_margin(const optics_ui_theme *t) {
+    return (t && (t->color_scrollbar_track & 0xff000000u)) ? 0.0f : 2.0f;
+}
+
+/* Highlight fill for keyboard/pointer-driven rows inside popups (combobox,
+ * menu, command palette). Falls back to `color_active` when `color_hover` is
+ * transparent (borderless Zen themes) so navigation focus is never invisible. */
+static inline optics_gfx_color optics_ui__row_highlight_bg(const optics_ui_theme *t) {
+    if (!t)
+        return 0;
+    return (t->color_hover & 0xff000000u) != 0 ? t->color_hover : t->color_active;
+}
+
 /* Scale a baseline control height (authored at 14px / 1.0x text_scale) with
  * the active theme font size and accessibility text scale, while guaranteeing
  * minimum vertical breathing room around glyphs (ADR-0194). Explicit caller

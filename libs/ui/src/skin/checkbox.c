@@ -25,14 +25,14 @@ static optics_gfx_color checkbox_outline_color(const optics_ui *ui,
                                                const optics_ui_style_resolved *rs, bool disabled,
                                                bool on, float hover_t) {
     if (disabled)
-        return optics_ui__lerp_color(ui->theme.color_bg, rs->disabled, 0.55f);
+        return optics_ui__lerp_color(ui->theme.color_bg, rs->disabled, 0.45f);
     if (on)
         return rs->accent;
-    return optics_ui__lerp_color(ui->theme.color_bg, rs->fg, 0.48f + 0.24f * hover_t);
+    return optics_ui__lerp_color(ui->theme.color_bg, rs->fg, 0.34f + 0.22f * hover_t);
 }
 
 static float checkbox_outline_width(const optics_ui_style_resolved *rs) {
-    return rs->border_width > 0.0f ? rs->border_width : 1.5f;
+    return rs->border_width > 0.0f ? rs->border_width : 1.0f;
 }
 
 void optics_ui__skin_checkbox(optics_ui *ui, optics_ui_node *n,
@@ -128,7 +128,7 @@ void optics_ui__skin_checkbox(optics_ui *ui, optics_ui_node *n,
     }
 
     if (rec->content.appearance == OPTICS_UI_CHECKBOX_RADIO) {
-        float circle = roundf(rs->font_size);
+        float circle = roundf(rs->font_size + 2.0f);
         float label_x = pad_x + circle + 8.0f;
 
         optics_gfx_color ring = checkbox_outline_color(ui, rs, disabled, on, rec->hover_t);
@@ -196,12 +196,11 @@ void optics_ui__skin_checkbox(optics_ui *ui, optics_ui_node *n,
     }
 
     /* Default BOX appearance */
-    float box = roundf(rs->font_size);
+    float box = roundf(rs->font_size + 2.0f);
     float label_x = pad_x + box + 8.0f;
-    /* A control box is small: a corner radius straight from the theme's
-     * card scale turns it into a pill. Cap it so a 14px box keeps a corner,
-     * not a bubble. */
-    float radius = rs->corner_radius > 0.0f ? fminf(rs->corner_radius * 0.4f, 3.0f) : 3.0f;
+    /* A control box is small: cap its radius so a 16px box keeps crisp corners
+     * rather than turning into a bubble. */
+    float radius = rs->corner_radius > 0.0f ? fminf(rs->corner_radius * 0.65f, 4.0f) : 4.0f;
 
     optics_gfx_color off_bg = checkbox_off_surface(ui, rec, rs);
     optics_gfx_color box_bg = on ? (disabled ? rs->disabled : rs->accent) : off_bg;

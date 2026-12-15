@@ -30,8 +30,11 @@ OPTICS_UI_API optics_ui_response optics_ui_progress(optics_ui *ui,
     if (v > 1.0f)
         v = 1.0f;
 
-    const float h = opts->box.height > 0.0f ? opts->box.height
-                                            : (opts->thickness > 0.0f ? opts->thickness : 8.0f);
+    const float default_h =
+        ui->theme.slider_track_thickness > 0.0f ? ui->theme.slider_track_thickness : 6.0f;
+    const float h = opts->box.height > 0.0f
+                        ? opts->box.height
+                        : (opts->thickness > 0.0f ? opts->thickness : default_h);
     const float default_w = opts->box.width > 0.0f ? opts->box.width : 200.0f;
     const optics_gfx_corner_radii round = optics_gfx_corner_radii_uniform(h * 0.5f);
 

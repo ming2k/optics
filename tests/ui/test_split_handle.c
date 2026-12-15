@@ -170,13 +170,13 @@ static void drag_case(optics_ui *ui, optics_ui_axis axis) {
 
 int main(void) {
     optics_ui *ui = nullptr;
-    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.theme = optics_ui_theme_classic(true)}, &ui) ==
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.theme = optics_ui_theme_dark()}, &ui) ==
               OPTICS_GFX_OK);
     drag_case(ui, OPTICS_UI_ROW);
     optics_ui_release(ui);
 
     ui = nullptr;
-    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.theme = optics_ui_theme_classic(false)}, &ui) ==
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.theme = optics_ui_theme_default()}, &ui) ==
               OPTICS_GFX_OK);
     drag_case(ui, OPTICS_UI_COLUMN);
     optics_ui_release(ui);
