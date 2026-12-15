@@ -15,6 +15,8 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.108] - 2026-12-15
+
 ### Added
 
 - Portable headless window and application sessions (`<optics/window/headless.h>`
