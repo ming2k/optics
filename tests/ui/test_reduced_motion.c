@@ -108,10 +108,75 @@ static void test_reduced_motion_hover_stays_settled(void) {
     optics_ui_release(ui);
 }
 
+static void test_public_approach_and_node_motion(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(nullptr, &ui) == OPTICS_GFX_OK);
+
+    /* 1. First observation of optics_ui_approach snaps directly to target. */
+    optics_ui_input in = IN0;
+    in.dt_seconds = 1.0f / 60.0f;
+    optics_ui_begin(ui, &in);
+    float v0 = optics_ui_approach(ui, "panel_alpha", 0.25f, 12.0f);
+    OT_EXPECT_NEAR(v0, 0.25f, 1e-5f);
+    optics_ui_test_end(ui);
+    OT_EXPECT(!optics_ui_anim_pending(ui));
+
+    /* 2. Changing target eases smoothly and requests follow-up frames. */
+    optics_ui_begin(ui, &in);
+    float v1 = optics_ui_approach(ui, "panel_alpha", 1.0f, 12.0f);
+    OT_EXPECT(v1 > 0.25f && v1 < 1.0f);
+    optics_ui_test_end(ui);
+    OT_EXPECT(optics_ui_anim_pending(ui));
+
+    /* 3. Reduced motion snaps to target in one frame with no pending anim. */
+    optics_ui_set_reduced_motion(ui, true);
+    optics_ui_begin(ui, &in);
+    float v2 = optics_ui_approach(ui, "panel_alpha", 0.0f, 12.0f);
+    OT_EXPECT_NEAR(v2, 0.0f, 1e-5f);
+    optics_ui_test_end(ui);
+    OT_EXPECT(!optics_ui_anim_pending(ui));
+
+    /* 4. Node motion: leaving and re-entering resets motion_observed cleanly. */
+    optics_ui_set_reduced_motion(ui, false);
+    optics_ui_input hover = in;
+    hover.cursor = (optics_gfx_point){40.0f, 16.0f};
+
+    /* Frame A: build button and hover it so hover_t > 0. */
+    optics_ui_begin(ui, &hover);
+    optics_ui_button(
+        ui, &(optics_ui_button_opts){
+                .box = {.id = "reincarnate_btn", .width = 100.0f, .height = 32.0f}, .label = "Go"});
+    optics_ui_test_end(ui);
+
+    optics_ui_begin(ui, &hover);
+    optics_ui_response r1 = optics_ui_button(
+        ui, &(optics_ui_button_opts){
+                .box = {.id = "reincarnate_btn", .width = 100.0f, .height = 32.0f}, .label = "Go"});
+    OT_EXPECT(r1.hover_t > 0.0f);
+    optics_ui_test_end(ui);
+
+    /* Frame B: omit button so it enters LEAVING phase. */
+    optics_ui_begin(ui, &in);
+    optics_ui_test_end(ui);
+
+    /* Frame C: re-enter button — hover_t and motion_observed must be fresh. */
+    optics_ui_begin(ui, &in);
+    optics_ui_node_motion m = optics_ui_node_motion_get(ui, "reincarnate_btn");
+    OT_EXPECT_NEAR(m.hover_t, 0.0f, 1e-5f);
+    OT_EXPECT_NEAR(m.active_t, 0.0f, 1e-5f);
+    optics_ui_button(
+        ui, &(optics_ui_button_opts){
+                .box = {.id = "reincarnate_btn", .width = 100.0f, .height = 32.0f}, .label = "Go"});
+    optics_ui_test_end(ui);
+
+    optics_ui_release(ui);
+}
+
 int main(void) {
     test_reduced_motion_getter_roundtrip();
     test_reduced_motion_approach_snaps_to_target();
     test_approach_terminates_instead_of_converging();
     test_reduced_motion_hover_stays_settled();
+    test_public_approach_and_node_motion();
     return 0;
 }

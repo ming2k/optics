@@ -722,7 +722,7 @@ typedef uint64_t optics_gfx_device_feature_flags;
 #define OPTICS_GFX_DEVICE_FEATURE_DMABUF_SYNC_FILE 0x0000000000000002ULL
 #define OPTICS_GFX_DEVICE_FEATURE_HIGH_PRIORITY_QUEUE 0x0000000000000004ULL
 
-typedef enum optics_gfx_queue_global_priority {
+typedef enum optics_gfx_queue_global_priority : uint32_t {
     OPTICS_GFX_QUEUE_GLOBAL_PRIORITY_MEDIUM = 0,
     OPTICS_GFX_QUEUE_GLOBAL_PRIORITY_HIGH = 1,
     OPTICS_GFX_QUEUE_GLOBAL_PRIORITY_REALTIME = 2,

@@ -143,7 +143,7 @@ static void test_custom_skin_record_and_output(void) {
     OT_EXPECT(g_seen.style.accent == t.color_accent);
     OT_EXPECT(g_seen.style_fields == 0);
     OT_EXPECT(g_seen.content.label != nullptr);
-    OT_EXPECT(g_seen.hover_t == 1.0f);
+    OT_EXPECT(g_seen.hover_t > 0.0f && g_seen.hover_t < 1.0f);
 
     optics_ui_node *n = find_widget(ui, "Row");
     OT_EXPECT(n != nullptr);

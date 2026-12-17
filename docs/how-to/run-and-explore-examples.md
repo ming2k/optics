@@ -3,7 +3,7 @@
 Optics organizes its in-tree examples into two curated tiers ([ADR-0171](../adr/0171-curated-examples-taxonomy-and-showcase-design-system.md)):
 
 - **`examples/getting_started/`** — minimal, single-concept starters for learning each architectural path.
-- **`examples/showcase/`** — the flagship desktop UI application sharing a unified design system (`examples/showcase/common/design.h`).
+- **`examples/showcase/`** — flagship desktop UI applications sharing a unified design system (`examples/showcase/common/design.h`).
 
 For build configuration, the startup handshake, and failure diagnosis, see
 [Build and Run from Source](build-and-run.md).
@@ -23,7 +23,7 @@ Binaries are placed under `./build/examples/getting_started/` and `./build/examp
 
 ---
 
-## 2. Flagship Showcase (`examples/showcase/`)
+## 2. Flagship Showcases (`examples/showcase/`)
 
 ### `widget_gallery` — Multi-Page Desktop UI Showcase
 
@@ -40,6 +40,14 @@ Demonstrates `optics_ui`, `optics_app`, `optics_window`, and `optics_text` in a 
 ```
 
 Press **`Ctrl+Shift+I`** (or **`Cmd+Option+I`** on macOS) at any time in debug builds to toggle the built-in runtime DevTools (Elements, Rendering with zero-damage overlays, Frame, and Input & A11y panels, plus element picking). See [Inspect and Debug a UI](inspect-ui.md) for usage, compile-time gating, and host integration details.
+
+### `default_theme` — Zero-Override Stock Theme Audit
+
+Renders Optics' built-in `Dark` and `Light` themes with zero per-widget style overrides to audit default proportions, contrast, and interaction states:
+
+```bash
+./build/examples/showcase/default_theme
+```
 
 ---
 

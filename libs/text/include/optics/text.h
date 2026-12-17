@@ -58,13 +58,35 @@ OPTICS_TEXT_API const char *optics_text_version_string(void);
 /* Opaque shaping / layout / atlas context. One per device. Thread-affine. */
 typedef struct optics_text_ctx optics_text_ctx;
 
-/* Typeface family. */
+/* Typeface family. Built-in slots are 0..3; custom families registered at
+ * runtime via optics_text_register_font_family start at
+ * OPTICS_TEXT_FAMILY_CUSTOM_BASE (ADR-0208). */
+#define OPTICS_TEXT_MAX_CUSTOM_FAMILIES 16u
+#define OPTICS_TEXT_MAX_FACES_PER_FAMILY 32u
+
 typedef enum : uint32_t {
-    OPTICS_TEXT_FAMILY_DEFAULT = 0, /* use the context default (sans-serif) */
-    OPTICS_TEXT_FAMILY_SANS = 1,    /* sans-serif                           */
-    OPTICS_TEXT_FAMILY_SERIF = 2,   /* serif                                */
-    OPTICS_TEXT_FAMILY_MONO = 3,    /* monospace                            */
+    OPTICS_TEXT_FAMILY_DEFAULT = 0,     /* use the context default (sans-serif) */
+    OPTICS_TEXT_FAMILY_SANS = 1,        /* sans-serif                           */
+    OPTICS_TEXT_FAMILY_SERIF = 2,       /* serif                                */
+    OPTICS_TEXT_FAMILY_MONO = 3,        /* monospace                            */
+    OPTICS_TEXT_FAMILY_CUSTOM_BASE = 4, /* first runtime-registered family id   */
 } optics_text_family;
+
+/* One font face inside a custom family registration (TTF/OTF/TTC bytes). */
+typedef struct optics_text_font_face_desc {
+    const uint8_t *bytes; /* font file bytes; copied by the engine          */
+    size_t size;          /* byte length (> 0)                              */
+    uint32_t face_index;  /* face index inside a TTC (0 for single-face)    */
+    float weight;         /* CSS weight 100..900 (0 => infer from font)     */
+    bool italic;          /* true for italic / oblique face                 */
+} optics_text_font_face_desc;
+
+/* Descriptor for registering a custom typeface family (ADR-0208). */
+typedef struct optics_text_font_family_desc {
+    const optics_text_font_face_desc *faces; /* 1..N weight/italic faces            */
+    size_t face_count;
+    optics_text_family fallback; /* generic fallback (SANS/SERIF/MONO; 0 => SANS)   */
+} optics_text_font_family_desc;
 
 /* How a run looks. */
 typedef struct optics_text_style {
@@ -128,6 +150,14 @@ OPTICS_TEXT_API float optics_text_scale(const optics_text_ctx *t);
 
 OPTICS_TEXT_API optics_text_family optics_text_default_family(const optics_text_ctx *t);
 OPTICS_TEXT_API void optics_text_set_default_family(optics_text_ctx *t, optics_text_family family);
+
+/* Register a custom typeface family from in-memory TTF/OTF/TTC bytes
+ * (ADR-0208). The engine validates and copies the font bytes so callers may
+ * release their buffer immediately upon return. Glyphs missing from the
+ * registered faces fall through to `desc->fallback` (and platform patch
+ * discovery for rare scripts such as CJK or emoji). */
+OPTICS_GFX_NODISCARD OPTICS_TEXT_API optics_gfx_result optics_text_register_font_family(
+    optics_text_ctx *t, const optics_text_font_family_desc *desc, optics_text_family *out_family);
 
 /* BCP-47 language tag used for HarfBuzz OpenType `locl` shaping (e.g. "zh-Hans",
  * "ja", "en"). Passing NULL or "" resets to HarfBuzz's process-default locale.

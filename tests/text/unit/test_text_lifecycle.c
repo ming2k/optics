@@ -109,6 +109,34 @@ int main(void) {
     OT_EXPECT_NEAR(after_compact.width, measured.width, 0.001f);
     OT_EXPECT_NEAR(after_compact.height, measured.height, 0.001f);
 
+    /* Custom font family registration contract (ADR-0208): invalid arguments
+     * and malformed font bytes must fail cleanly without mutating out_family. */
+    optics_text_family custom_fam = OPTICS_TEXT_FAMILY_DEFAULT;
+    OT_EXPECT(optics_text_register_font_family(nullptr, nullptr, &custom_fam) ==
+              OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+    OT_EXPECT(optics_text_register_font_family(text, nullptr, &custom_fam) ==
+              OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+    OT_EXPECT(optics_text_register_font_family(
+                  text, &(optics_text_font_family_desc){.faces = nullptr, .face_count = 0},
+                  &custom_fam) == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+    const uint8_t bad_bytes[16] = {'N', 'O', 'T', 'A', 'F', 'O', 'N', 'T'};
+    const optics_text_font_face_desc bad_face = {.bytes = bad_bytes, .size = sizeof bad_bytes};
+    OT_EXPECT(optics_text_register_font_family(text,
+                                               &(optics_text_font_family_desc){
+                                                   .faces = &bad_face,
+                                                   .face_count = 1,
+                                                   .fallback = OPTICS_TEXT_FAMILY_SANS,
+                                               },
+                                               &custom_fam) == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+    OT_EXPECT(
+        optics_text_register_font_family(text,
+                                         &(optics_text_font_family_desc){
+                                             .faces = &bad_face,
+                                             .face_count = OPTICS_TEXT_MAX_FACES_PER_FAMILY + 1,
+                                         },
+                                         &custom_fam) == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+    OT_EXPECT(custom_fam == OPTICS_TEXT_FAMILY_DEFAULT);
+
     /* Retain returns the same handle and keeps the context alive. */
     optics_text_ctx *retained = optics_text_retain(text);
     OT_EXPECT(retained == text);

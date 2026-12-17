@@ -37,4 +37,6 @@ fn cursor_enum_round_trips() {
     let _ = Cursor::NotAllowed;
     let _ = Cursor::ResizeEw;
     let _ = Cursor::ResizeNs;
+    let _ = Cursor::Grab;
+    let _ = Cursor::Grabbing;
 }

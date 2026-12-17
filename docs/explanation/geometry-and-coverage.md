@@ -90,10 +90,6 @@ primitive against the shader's expression so the two cannot drift.
 
 Recorded so the gaps are visible rather than inferred:
 
-- **Unified RRect / Squircle.** One shape, one path, one dispatch: `optics_gfx_sdf_rrect`
-  defines the per-corner circular↔L4 corner arc, `optics_gfx_path_add_rrect` fits it,
-  and `OPTICS_GFX_GEOM_RRECT` (solid, SRC_OVER, similarity transform) evaluates the
-  field directly instead of taking the path route (ADR-0175).
 - **Shear and anisotropic scale.** The field is evaluated in shape space, which
   is exact for rotation and uniform scale (a similarity preserves distance).
   Shear and anisotropic scale distort distance, so those take the

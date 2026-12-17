@@ -156,11 +156,6 @@ void optics_gfx_observe_destroy(optics_gfx_device *d);
 const char *optics_gfx_observe_name_object(optics_gfx_device *d, optics_gfx_scope scope,
                                            const char *kind, const char *owner);
 
-/* Instance id of the row's newest name-ring entry; 0 when naming is off. Ids
- * start at 1 so 0 stays unambiguous. */
-uint32_t optics_gfx_observe_instance_of(optics_gfx_device *d, optics_gfx_scope scope,
-                                        const char *kind, const char *owner);
-
 /* ------------------------------------------------------------------ */
 /*  Device                                                            */
 /* ------------------------------------------------------------------ */
@@ -183,10 +178,9 @@ uint32_t optics_gfx_observe_instance_of(optics_gfx_device *d, optics_gfx_scope s
 /*  is rejected loudly instead of corrupting the free-list.           */
 /*                                                                    */
 /*  Reclaim: a block whose live count drops to zero is returned to    */
-/*  the driver immediately if a same-key peer exists, and on every    */
-/*  optics_gfx_vk_allocator_reclaim() otherwise. Lost ranges (free-list     */
-/*  node OOM during dealloc) are accounted per-block so the reclaim   */
-/*  path still recognises them as empty.                              */
+/*  the driver immediately if a same-key peer exists. Lost ranges     */
+/*  (free-list node OOM during dealloc) are accounted per-block so    */
+/*  the reclaim path still recognises them as empty.                  */
 /* ------------------------------------------------------------------ */
 
 #define OPTICS_GFX_VK_BLOCK_SIZE (64ull * 1024 * 1024)                /* 64 MiB */
@@ -255,7 +249,6 @@ typedef struct optics_gfx_vk_alloc {
 
 optics_gfx_result optics_gfx_vk_allocator_init(optics_gfx_device *d);
 void optics_gfx_vk_allocator_destroy(optics_gfx_device *d);
-uint32_t optics_gfx_vk_allocator_reclaim(optics_gfx_device *d);
 
 /* Account for a VkDeviceMemory living outside the slab (dma-buf import
  * or export): note_external counts it up, unnote_external counts it
@@ -406,6 +399,20 @@ typedef struct optics_gfx_transient_cmdbufs {
 
 /* A batch may outlive a cancelled frame, including its surface.
  * Slot and batch fences therefore own independent references. */
+#define OPTICS_GFX_UPLOAD_BATCH_MAX_IMAGES 64u
+
+typedef struct optics_gfx_upload_batch_image {
+    VkBuffer staging;
+    VkImage dst;
+    VkDeviceSize offset;
+    uint32_t pitch;
+    int32_t ox;
+    int32_t oy;
+    uint32_t w;
+    uint32_t h;
+    VkImageLayout old_layout;
+} optics_gfx_upload_batch_image;
+
 typedef struct optics_gfx_upload_timer {
     atomic_uint refs;
     VkQueryPool pool;
@@ -589,7 +596,7 @@ struct optics_gfx_device {
      * batch_cmd. */
     optics_gfx_platform_mutex upload_lock;
     bool upload_lock_initialized;
-    bool upload_batch_open;
+    atomic_bool upload_batch_open;
     /* Nesting depth of optics_gfx_uploads_begin without a matching flush. A
      * host that opens several upload scopes per frame (a compositor
      * batching per draw pass) reuses the single open batch instead of
@@ -602,6 +609,8 @@ struct optics_gfx_device {
     optics_gfx_upload_timer *upload_batch_timer;
     uint32_t upload_batch_end;
     optics_gfx_staging_buf *upload_batch_stagings; /* checked-out list, `next` chained */
+    optics_gfx_upload_batch_image upload_batch_images[OPTICS_GFX_UPLOAD_BATCH_MAX_IMAGES];
+    uint32_t upload_batch_image_count;
 
     /* Deferred upload retirement. Every one-shot upload submission parks
      * a optics_gfx_upload_pending here instead of blocking the caller on a

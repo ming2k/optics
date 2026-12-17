@@ -222,6 +222,12 @@ optics_ui_node *optics_ui__store_touch(optics_ui *ui, optics_ui_id id) {
             n->incarnation = ++ui->next_incarnation;
             n->has_prev = false;
             n->prev_rect = (optics_gfx_rect){0, 0, 0, 0};
+            n->hover_t = 0.0f;
+            n->active_t = 0.0f;
+            n->last_hover_t = 0.0f;
+            n->last_active_t = 0.0f;
+            n->has_anim_value = false;
+            n->motion_observed = false;
         }
         n->phase =
             previously_seen && !was_leaving ? OPTICS_UI_NODE_STABLE : OPTICS_UI_NODE_ENTERING;

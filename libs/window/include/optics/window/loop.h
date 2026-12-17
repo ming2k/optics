@@ -246,8 +246,8 @@ typedef void (*optics_window_main_thread_fn)(void *user);
  *
  * Returns 0 when queued, -1 when no loop is currently registered (fn is
  * never run in that case — the caller retains ownership of user). */
-OPTICS_WINDOW_API int optics_window_post_to_main_thread(optics_window_main_thread_fn fn,
-                                                        void *user);
+[[nodiscard]] OPTICS_WINDOW_API int
+optics_window_post_to_main_thread(optics_window_main_thread_fn fn, void *user);
 
 /* Run the application until the window is closed. Returns 0 on success,
  * non-zero on platform failure (no display, GPU init failure, etc.). */

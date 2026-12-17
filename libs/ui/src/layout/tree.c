@@ -229,7 +229,10 @@ static optics_ui_node *open_stack(optics_ui *ui, optics_ui_layout_opts opts) {
 }
 
 void optics_ui_stack_begin(optics_ui *ui, const optics_ui_layout_opts *opts) {
-    optics_ui_layout_opts default_opts = {.cross = OPTICS_UI_STRETCH};
+    /* Stack layers wrap their intrinsic content by default (Start) so overlays
+     * such as badges and HUD pills do not stretch across the underlying canvas;
+     * callers wanting full-bleed layers pass explicit dimensions or Stretch. */
+    optics_ui_layout_opts default_opts = {.cross = OPTICS_UI_START};
     open_stack(ui, opts ? *opts : default_opts);
 }
 void optics_ui_stack_end(optics_ui *ui) {
@@ -334,17 +337,20 @@ optics_ui_response optics_ui_pressable_begin(optics_ui *ui, const optics_ui_pres
             optics_ui__approach(ui, n->active_t, (ui->active_id == n->id) ? 1.0f : 0.0f, dt, 18.0f);
     }
 
-    float emphasis = fmaxf(n->hover_t * 0.72f, n->active_t);
-    if (emphasis > 0.001f) {
+    if (n->hover_t > 0.001f || n->active_t > 0.001f) {
         optics_gfx_color transparent = optics_gfx_color_rgba(0, 0, 0, 0);
-        optics_gfx_color target = n->active_t > n->hover_t * 0.72f ? pressed_col : hover_col;
-        optics_ui__drawlist_push(
-            ui, n,
-            (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_RECT,
-                                 .rel = {0, 0, 0, 0},
-                                 .color = optics_ui__lerp_color(transparent, target, emphasis),
-                                 .corner_radii = lopts.corner_radii,
-                                 .corner_curvature = lopts.corner_curvature});
+        optics_gfx_color hover_wash =
+            optics_ui__lerp_color(transparent, hover_col, n->hover_t * 0.72f);
+        optics_gfx_color wash = optics_ui__lerp_color(hover_wash, pressed_col, n->active_t);
+        if ((wash >> 24) != 0) {
+            optics_ui__drawlist_push(
+                ui, n,
+                (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_RECT,
+                                     .rel = {0, 0, 0, 0},
+                                     .color = wash,
+                                     .corner_radii = lopts.corner_radii,
+                                     .corner_curvature = lopts.corner_curvature});
+        }
     }
     if (focus_visible && (ring_col >> 24) != 0) {
         float bw = ui->theme.border_width > 0.0f ? ui->theme.border_width : 1.5f;
@@ -357,6 +363,8 @@ optics_ui_response optics_ui_pressable_begin(optics_ui *ui, const optics_ui_pres
                                                       .width = bw});
     }
 
+    r.hover_t = n->hover_t;
+    r.active_t = n->active_t;
     ui->last_response = r;
     return r;
 }
@@ -501,23 +509,6 @@ void optics_ui__apply_box(optics_ui *ui, optics_ui_box box) {
      * fields mask is a no-op in the cascade merge, so the box's zeroed
      * default needs no guard flag. Drained by optics_ui__style_effective. */
     ui->next_style = box.style;
-}
-
-void optics_ui__set_placeholder(optics_ui *ui, const char *text) {
-    if (!ui || !text)
-        return;
-    ui->next_placeholder = optics_ui__arena_strndup(ui, text, strlen(text));
-}
-
-/* Raise a tooltip anchored to the most-recently built widget, shown only
- * while it is hovered. Called by the *_ex wrappers after the body runs. */
-void optics_ui__tooltip(optics_ui *ui, const char *text) {
-    if (!ui || !text || !text[0])
-        return;
-    optics_ui_response r = optics_ui_get_response(ui);
-    if (!r.hovered)
-        return;
-    optics_ui__tooltip_arm(ui, text, r.rect);
 }
 
 void optics_ui_spacer(optics_ui *ui, float size) {

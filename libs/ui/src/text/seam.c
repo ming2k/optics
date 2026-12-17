@@ -1,12 +1,21 @@
-/* seam.c — ui's thin seam over the shared glyph engine.
+/* seam.c — ui's thin seam over the shared text engine (liboptics_text).
  *
  * These helpers take a ui (routing to ui->text) and convert between ui and
- * glyph metric types. Text is always literal: a keyed widget reduces its
+ * text metric types. Text is always literal: a keyed widget reduces its
  * "##" label to the visible prefix before it reaches here (ADR-0203). All shaping, layout, caret
- * mapping, and the monospace fallback live in glyph; ui->text is always
+ * mapping, and the monospace fallback live in liboptics_text; ui->text is always
  * usable (it degrades internally), so there is no backend branching here. */
 
 #include "../internal.h"
+
+static_assert((uint32_t)OPTICS_UI_TEXT_FAMILY_CUSTOM_BASE ==
+                  (uint32_t)OPTICS_TEXT_FAMILY_CUSTOM_BASE,
+              "ui and text custom font family base must match");
+static_assert((uint32_t)OPTICS_UI_MAX_CUSTOM_FAMILIES == (uint32_t)OPTICS_TEXT_MAX_CUSTOM_FAMILIES,
+              "ui and text custom font family ceiling must match");
+static_assert((uint32_t)OPTICS_UI_MAX_FACES_PER_FAMILY ==
+                  (uint32_t)OPTICS_TEXT_MAX_FACES_PER_FAMILY,
+              "ui and text custom font face ceiling must match");
 
 static optics_text_style style_of(const optics_ui *ui, float size_px, float weight) {
     return (optics_text_style){.size_px = size_px,
@@ -14,7 +23,7 @@ static optics_text_style style_of(const optics_ui *ui, float size_px, float weig
                                .family = (optics_text_family)(ui ? ui->text_family : 0)};
 }
 
-static optics_ui_text_metrics to_fx(optics_text_metrics m) {
+static optics_ui_text_metrics to_ui_metrics(optics_text_metrics m) {
     return (optics_ui_text_metrics){m.width, m.height, m.baseline};
 }
 
@@ -23,7 +32,7 @@ optics_ui_text_metrics optics_ui_text_measure(optics_ui *ui,
     if (!opts || !opts->utf8 || !opts->utf8[0])
         return (optics_ui_text_metrics){};
     optics_text_style s = style_of(ui, opts->size_px, opts->weight);
-    return to_fx(optics_text_measure(
+    return to_ui_metrics(optics_text_measure(
         ui ? ui->text : nullptr,
         &(optics_text_measure_opts){.utf8 = opts->utf8, .len = strlen(opts->utf8), .style = &s}));
 }
@@ -34,56 +43,9 @@ optics_ui_text_metrics optics_ui__text_measure(optics_ui *ui, const char *text, 
     if (!text || !text[0])
         return (optics_ui_text_metrics){};
     optics_text_style s = style_of(ui, size_px, weight);
-    return to_fx(optics_text_measure(
+    return to_ui_metrics(optics_text_measure(
         ui ? ui->text : nullptr,
         &(optics_text_measure_opts){.utf8 = text, .len = strlen(text), .style = &s}));
-}
-
-float optics_ui__text_caret_x(optics_ui *ui, const char *utf8, size_t byte, float size_px,
-                              float weight) {
-    if (!utf8 || byte == 0)
-        return 0.0f;
-    optics_text_style s = style_of(ui, size_px, weight);
-    return optics_text_x_for_byte(
-        ui ? ui->text : nullptr, &(optics_text_x_for_byte_opts){
-                                     .utf8 = utf8, .len = strlen(utf8), .byte = byte, .style = &s});
-}
-
-size_t optics_ui__text_caret_byte(optics_ui *ui, const char *utf8, float local_x, float size_px,
-                                  float weight) {
-    if (!utf8 || !utf8[0])
-        return 0;
-    optics_text_style s = style_of(ui, size_px, weight);
-    return optics_text_byte_for_x(
-        ui ? ui->text : nullptr,
-        &(optics_text_byte_for_x_opts){
-            .utf8 = utf8, .len = strlen(utf8), .local_x = local_x, .style = &s});
-}
-
-int optics_ui__text_sel_rects(optics_ui *ui, const char *utf8, size_t lo, size_t hi, float size_px,
-                              float weight, optics_ui_text_xrange *out, int max) {
-    if (!utf8 || lo >= hi || max <= 0)
-        return 0;
-    optics_text_style s = style_of(ui, size_px, weight);
-    return optics_text_selection_rects(ui ? ui->text : nullptr,
-                                       &(optics_text_selection_rects_opts){.utf8 = utf8,
-                                                                           .len = strlen(utf8),
-                                                                           .lo = lo,
-                                                                           .hi = hi,
-                                                                           .style = &s,
-                                                                           .out = out,
-                                                                           .max = max});
-}
-
-size_t optics_ui__text_caret_visual(optics_ui *ui, const char *utf8, size_t byte, bool forward,
-                                    float size_px, float weight) {
-    if (!utf8)
-        return byte;
-    optics_text_style s = style_of(ui, size_px, weight);
-    return optics_text_visual_move(
-        ui ? ui->text : nullptr,
-        &(optics_text_visual_move_opts){
-            .utf8 = utf8, .len = strlen(utf8), .byte = byte, .forward = forward, .style = &s});
 }
 
 void optics_ui_text_compact(optics_ui *ui) {
@@ -91,6 +53,38 @@ void optics_ui_text_compact(optics_ui *ui) {
      * mechanism lives in the engine. See ADR-0072 item 5. */
     if (ui)
         optics_text_compact(ui->text);
+}
+
+optics_gfx_result optics_ui_register_font_family(optics_ui *ui,
+                                                 const optics_ui_font_family_desc *desc,
+                                                 optics_ui_text_family *out_family) {
+    if (!ui || !desc || !out_family || !desc->faces || desc->face_count == 0 ||
+        desc->face_count > OPTICS_TEXT_MAX_FACES_PER_FAMILY)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    *out_family = OPTICS_UI_TEXT_FAMILY_DEFAULT;
+    if (!ui->text)
+        return OPTICS_GFX_ERROR_UNSUPPORTED;
+
+    optics_text_font_face_desc faces[OPTICS_TEXT_MAX_FACES_PER_FAMILY];
+    for (size_t i = 0; i < desc->face_count; i++) {
+        faces[i] = (optics_text_font_face_desc){
+            .bytes = desc->faces[i].bytes,
+            .size = desc->faces[i].size,
+            .face_index = desc->faces[i].face_index,
+            .weight = desc->faces[i].weight,
+            .italic = desc->faces[i].italic,
+        };
+    }
+    const optics_text_font_family_desc tdesc = {
+        .faces = faces,
+        .face_count = desc->face_count,
+        .fallback = (optics_text_family)desc->fallback,
+    };
+    optics_text_family registered = OPTICS_TEXT_FAMILY_DEFAULT;
+    optics_gfx_result rc = optics_text_register_font_family(ui->text, &tdesc, &registered);
+    if (rc == OPTICS_GFX_OK)
+        *out_family = (optics_ui_text_family)registered;
+    return rc;
 }
 
 /* Zero-allocation UTF-8 truncation with U+2026 ellipsis into the frame arena

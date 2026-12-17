@@ -61,6 +61,8 @@ typedef struct {
     optics_gfx_cmd_header header;
     optics_gfx_rect bounds;
     float opacity;
+    optics_gfx_corner_radii corner_radii;
+    float corner_curvature;
 } optics_gfx_cmd_save_layer;
 typedef struct {
     optics_gfx_cmd_header header;
@@ -540,9 +542,14 @@ void optics_gfx_encoder_save_layer(optics_gfx_encoder *enc,
     const optics_gfx_rect *bounds = opts->bounds;
     float opacity = opts->opacity;
     if (!isfinite(opacity) || opacity < 0 || opacity > 1 ||
-        (bounds && !canvas_finite_rect(*bounds))) {
+        (bounds && !canvas_finite_rect(*bounds)) || !isfinite(opts->corner_radii.tl) ||
+        opts->corner_radii.tl < 0 || !isfinite(opts->corner_radii.tr) ||
+        opts->corner_radii.tr < 0 || !isfinite(opts->corner_radii.br) ||
+        opts->corner_radii.br < 0 || !isfinite(opts->corner_radii.bl) ||
+        opts->corner_radii.bl < 0 || !isfinite(opts->corner_curvature) ||
+        opts->corner_curvature < 0 || opts->corner_curvature > 1) {
         OPTICS_GFX_FAILF(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                         "optics_gfx_encoder_save_layer: invalid opacity=%.3f or bounds",
+                         "optics_gfx_encoder_save_layer: invalid opacity=%.3f, bounds, or corner",
                          (double)opacity);
         optics_gfx_encoder_fail(enc, OPTICS_GFX_ERROR_INVALID_ARGUMENT);
         return;
@@ -555,6 +562,8 @@ void optics_gfx_encoder_save_layer(optics_gfx_encoder *enc,
     if (cmd) {
         cmd->bounds = bounds ? *bounds : (optics_gfx_rect){};
         cmd->opacity = opacity;
+        cmd->corner_radii = opts->corner_radii;
+        cmd->corner_curvature = opts->corner_curvature;
         enc->depth++;
         if (enc->depth > enc->max_depth)
             enc->max_depth = enc->depth;
@@ -772,7 +781,11 @@ static void execute_commands(optics_gfx_canvas *c, const optics_gfx_display_list
         case OPTICS_GFX_CMD_SAVE_LAYER: {
             const optics_gfx_cmd_save_layer *cmd = (const optics_gfx_cmd_save_layer *)ptr;
             optics_gfx_canvas_save_layer(c, &(optics_gfx_canvas_save_layer_opts){
-                                                .bounds = &cmd->bounds, .opacity = cmd->opacity});
+                                                .bounds = &cmd->bounds,
+                                                .opacity = cmd->opacity,
+                                                .corner_radii = cmd->corner_radii,
+                                                .corner_curvature = cmd->corner_curvature,
+                                            });
             break;
         }
         case OPTICS_GFX_CMD_TRANSLATE: {
@@ -1224,10 +1237,20 @@ static bool dl_write_commands(dl_serializer *s, const optics_gfx_display_list *l
         }
         case OPTICS_GFX_CMD_SAVE_LAYER: {
             const optics_gfx_cmd_save_layer *c = (const void *)ptr;
-            if (!dl_begin_command(s, h->kind, 0, &start) || !dl_f32(&s->commands, c->bounds.x) ||
-                !dl_f32(&s->commands, c->bounds.y) || !dl_f32(&s->commands, c->bounds.w) ||
-                !dl_f32(&s->commands, c->bounds.h) || !dl_f32(&s->commands, c->opacity) ||
-                !dl_end_command(s, start))
+            bool has_rrect = c->corner_radii.tl > 0.0f || c->corner_radii.tr > 0.0f ||
+                             c->corner_radii.br > 0.0f || c->corner_radii.bl > 0.0f;
+            if (!dl_begin_command(s, h->kind, has_rrect ? 1u : 0u, &start) ||
+                !dl_f32(&s->commands, c->bounds.x) || !dl_f32(&s->commands, c->bounds.y) ||
+                !dl_f32(&s->commands, c->bounds.w) || !dl_f32(&s->commands, c->bounds.h) ||
+                !dl_f32(&s->commands, c->opacity))
+                return false;
+            if (has_rrect && (!dl_f32(&s->commands, c->corner_radii.tl) ||
+                              !dl_f32(&s->commands, c->corner_radii.tr) ||
+                              !dl_f32(&s->commands, c->corner_radii.br) ||
+                              !dl_f32(&s->commands, c->corner_radii.bl) ||
+                              !dl_f32(&s->commands, c->corner_curvature)))
+                return false;
+            if (!dl_end_command(s, start))
                 return false;
             break;
         }
@@ -1530,7 +1553,8 @@ optics_gfx_display_list_deserialize(const optics_gfx_display_list_deserialize_op
         uint8_t cmd_flags = dl_read_u8(&r);
         uint16_t cmd_reserved = dl_read_u16(&r);
         uint32_t payload = dl_read_u32(&r);
-        if (cmd_flags != 0 || cmd_reserved != 0) {
+        if (cmd_reserved != 0 ||
+            (cmd_flags != 0 && !(op == OPTICS_GFX_CMD_SAVE_LAYER && cmd_flags == 1u))) {
             result = OPTICS_GFX_ERROR_INVALID_ARGUMENT;
             break;
         }
@@ -1554,8 +1578,21 @@ optics_gfx_display_list_deserialize(const optics_gfx_display_list_deserialize_op
         case OPTICS_GFX_CMD_SAVE_LAYER: {
             optics_gfx_rect b = dl_read_rect(&r);
             float opacity = dl_read_f32(&r);
-            optics_gfx_encoder_save_layer(
-                enc, &(optics_gfx_encoder_save_layer_opts){.bounds = &b, .opacity = opacity});
+            optics_gfx_corner_radii radii = {};
+            float curvature = 0.0f;
+            if (cmd_flags & 1u) {
+                radii.tl = dl_read_f32(&r);
+                radii.tr = dl_read_f32(&r);
+                radii.br = dl_read_f32(&r);
+                radii.bl = dl_read_f32(&r);
+                curvature = dl_read_f32(&r);
+            }
+            optics_gfx_encoder_save_layer(enc, &(optics_gfx_encoder_save_layer_opts){
+                                                   .bounds = &b,
+                                                   .opacity = opacity,
+                                                   .corner_radii = radii,
+                                                   .corner_curvature = curvature,
+                                               });
             break;
         }
         case OPTICS_GFX_CMD_TRANSLATE: {

@@ -617,16 +617,10 @@ void optics_text_set_default_family(optics_text_ctx *t, optics_text_family famil
     /* The cache key holds the *resolved* family, so a default change needs
      * no invalidation: lookups resolve through the new default and simply
      * miss entries cached under the old one. */
-    switch (family) {
-    case OPTICS_TEXT_FAMILY_SANS:
-    case OPTICS_TEXT_FAMILY_SERIF:
-    case OPTICS_TEXT_FAMILY_MONO:
+    if (txt_is_valid_family(t, family))
         t->default_family = family;
-        break;
-    default:
+    else
         t->default_family = OPTICS_TEXT_FAMILY_SANS;
-        break;
-    }
 }
 
 void optics_text_set_language(optics_text_ctx *t, const char *bcp47) {

@@ -183,6 +183,9 @@ The `lint` lane runs essential tree-level gates that no single test binary can o
 | `version_lockstep_tree` | Meson, the umbrella header, every library header, and the Cargo workspace name one version. |
 | `library_purity` | Shared libraries do not write to stdout; no retired top-level libraries or branded materials in `.c`, `.h` **or `.slang`**; every public header is installed with an `extern "C"` guard. |
 | `library_purity_selftest` | The branded-material matchers still reject every spelling the rule claims to forbid, and still accept prose and unrelated identifiers (ADR-0183). |
+| `canvas_pipeline_parity` | Every GPU canvas pipeline is witnessed by the CPU oracle or carries a live documented exemption. |
+| `gpu_object_ledger` | Every Vulkan object allocation in `liboptics_gfx` is accounted for in the observation ledger. |
+| `leak_coverage` | Every test lane listed in `tools/config/leak-lanes.toml` is covered by the leak suite. |
 | `symbol_reference` | `docs/reference/symbols.md` matches the exported public headers. |
 
 ## Running Tests
@@ -336,10 +339,10 @@ Running `meson test` inherits this environment natively without manual `export`
 or CLI flags. External library noise is pre-filtered; always triage the first
 stack frame in project code before modifying suppression rules.
 
-## Rust Workspaces
+## Rust Workspace
 
-Configure and build the C stack first, then point each binding workspace at the
-same source and build roots:
+Configure and build the C stack first, then run Cargo from the repository root
+workspace (`Cargo.toml`, ADR-0163):
 
 ```bash
 cargo test --workspace

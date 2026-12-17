@@ -647,24 +647,3 @@ const char *optics_gfx_observe_name_object(optics_gfx_device *d, optics_gfx_scop
     return name;
 #endif
 }
-
-uint32_t optics_gfx_observe_instance_of(optics_gfx_device *d, optics_gfx_scope scope,
-                                        const char *kind, const char *owner) {
-#if !defined(OPTICS_GFX_OBSERVE_ATTRIBUTION)
-    (void)d;
-    (void)scope;
-    (void)kind;
-    (void)owner;
-    return 0;
-#else
-    if (!d || !kind || !owner)
-        return 0;
-    const optics_gfx_observe_state *s = &d->observe;
-    if (!s->lock_initialized)
-        return 0;
-    const optics_gfx_observe_row *r = row_find_const(s, scope, kind, owner);
-    if (!r || r->name_top == 0)
-        return 0;
-    return r->names[r->name_top - 1u].id;
-#endif
-}

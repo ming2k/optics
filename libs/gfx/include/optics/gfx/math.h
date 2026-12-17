@@ -259,9 +259,9 @@ OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_arena_init(
     optics_gfx_arena *a, size_t capacity, const optics_gfx_allocator *alloc /* nullable */);
 
 OPTICS_GFX_API void optics_gfx_arena_deinit(optics_gfx_arena *a);
-OPTICS_GFX_API void *optics_gfx_arena_alloc(optics_gfx_arena *a, size_t bytes);
-OPTICS_GFX_API void *optics_gfx_arena_alloc_aligned(optics_gfx_arena *a, size_t bytes,
-                                                    size_t align);
+OPTICS_GFX_NODISCARD OPTICS_GFX_API void *optics_gfx_arena_alloc(optics_gfx_arena *a, size_t bytes);
+OPTICS_GFX_NODISCARD OPTICS_GFX_API void *
+optics_gfx_arena_alloc_aligned(optics_gfx_arena *a, size_t bytes, size_t align);
 OPTICS_GFX_API void optics_gfx_arena_reset(optics_gfx_arena *a);
 
 /* Bucket an extent value to the nearest multiple of `step` (e.g. 128px),

@@ -299,6 +299,63 @@ static void test_slider_flush_alignment_and_hit_mapping(void) {
     optics_ui_release(ui);
 }
 
+static void test_slider_drag_without_prev_rect_preserves_value(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+
+    float value = 0.6f;
+    optics_ui_begin(ui, &IN0);
+    optics_ui_id sid =
+        optics_ui_slider(ui, &(optics_ui_slider_opts){.label = "Volume",
+                                                      .value = &value,
+                                                      .min = 0.0f,
+                                                      .max = 1.0f,
+                                                      .axis = OPTICS_UI_COLUMN,
+                                                      .box = {.width = 28.0f, .height = 140.0f}})
+            .id;
+    optics_ui_test_end(ui);
+
+    /* Capture the slider, then drop it for one frame so re-entry clears prev_rect. */
+    optics_ui_input press = IN0;
+    press.cursor = (optics_gfx_point){14.0f, 56.0f};
+    press.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = true;
+    press.mouse_down[OPTICS_UI_MOUSE_LEFT] = true;
+    optics_ui_begin(ui, &press);
+    optics_ui_slider(ui, &(optics_ui_slider_opts){.label = "Volume",
+                                                  .value = &value,
+                                                  .min = 0.0f,
+                                                  .max = 1.0f,
+                                                  .axis = OPTICS_UI_COLUMN,
+                                                  .box = {.width = 28.0f, .height = 140.0f}});
+    optics_ui_test_end(ui);
+    const float captured_value = value;
+
+    optics_ui_input hold = IN0;
+    hold.cursor = (optics_gfx_point){500.0f, 500.0f};
+    hold.mouse_down[OPTICS_UI_MOUSE_LEFT] = true;
+
+    /* Omit for one frame (enters LEAVING, still in store so active_id survives). */
+    optics_ui_begin(ui, &hold);
+    optics_ui_test_end(ui);
+
+    /* Re-enter while still active: has_prev is false, so drag must not map
+     * cursor against a zero prev_rect and clobber the value to 0.0. */
+    optics_ui_begin(ui, &hold);
+    optics_ui_response r =
+        optics_ui_slider(ui, &(optics_ui_slider_opts){.label = "Volume",
+                                                      .value = &value,
+                                                      .min = 0.0f,
+                                                      .max = 1.0f,
+                                                      .axis = OPTICS_UI_COLUMN,
+                                                      .box = {.width = 28.0f, .height = 140.0f}});
+    optics_ui_test_end(ui);
+    OT_EXPECT(r.id == sid);
+    OT_EXPECT(!r.changed);
+    OT_EXPECT_NEAR(value, captured_value, 0.001f);
+
+    optics_ui_release(ui);
+}
+
 int main(void) {
     test_slider_drag();
     test_slider_disabled();
@@ -306,5 +363,6 @@ int main(void) {
     test_slider_geometry_uses_theme_tokens();
     test_vertical_slider_drag_and_wheel();
     test_slider_flush_alignment_and_hit_mapping();
+    test_slider_drag_without_prev_rect_preserves_value();
     return OT_REPORT();
 }

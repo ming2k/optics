@@ -237,6 +237,11 @@ OPTICS_GFX_API void optics_gfx_canvas_restore(optics_gfx_canvas *c);
 typedef struct optics_gfx_canvas_save_layer_opts {
     const optics_gfx_rect *bounds;
     float opacity;
+    /* Optional rounded-rect mask applied when compositing the layer back onto
+     * its parent on restore (requires non-null `bounds` with positive extent).
+     * Zero radii preserve rectangular compositing. */
+    optics_gfx_corner_radii corner_radii;
+    float corner_curvature;
 } optics_gfx_canvas_save_layer_opts;
 
 OPTICS_GFX_API void optics_gfx_canvas_save_layer(optics_gfx_canvas *c,
@@ -418,7 +423,8 @@ optics_gfx_encoder_create(const optics_gfx_encoder_desc *desc, optics_gfx_encode
 /* Producers propagate capture failures into the recorder's sticky result.
  * OPTICS_GFX_OK is a no-op; the first failure cannot be replaced or cleared. */
 OPTICS_GFX_API void optics_gfx_encoder_fail(optics_gfx_encoder *enc, optics_gfx_result error);
-OPTICS_GFX_API optics_gfx_result optics_gfx_encoder_status(const optics_gfx_encoder *enc);
+OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result
+optics_gfx_encoder_status(const optics_gfx_encoder *enc);
 typedef struct optics_gfx_encoder_draw_geometry_opts {
     const optics_gfx_geometry *geom;
     const optics_gfx_brush *brush;
@@ -440,6 +446,10 @@ OPTICS_GFX_API void optics_gfx_encoder_clip_rect(optics_gfx_encoder *enc, optics
 typedef struct optics_gfx_encoder_save_layer_opts {
     const optics_gfx_rect *bounds;
     float opacity;
+    /* Optional rounded-rect mask applied when compositing the layer back onto
+     * its parent on restore (requires non-null `bounds` with positive extent). */
+    optics_gfx_corner_radii corner_radii;
+    float corner_curvature;
 } optics_gfx_encoder_save_layer_opts;
 
 OPTICS_GFX_API void optics_gfx_encoder_save_layer(optics_gfx_encoder *enc,
@@ -470,7 +480,7 @@ OPTICS_GFX_API void optics_gfx_encoder_destroy(optics_gfx_encoder *enc);
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result
 optics_gfx_encoder_finish(optics_gfx_encoder *enc, optics_gfx_display_list **out_list);
 
-OPTICS_GFX_API optics_gfx_display_list *
+OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_display_list *
 optics_gfx_display_list_retain(optics_gfx_display_list *list);
 OPTICS_GFX_API void optics_gfx_display_list_release(optics_gfx_display_list *list);
 OPTICS_GFX_API size_t optics_gfx_display_list_size(const optics_gfx_display_list *list);

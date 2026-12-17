@@ -60,9 +60,14 @@ optics_ui_response optics_ui_selectable(optics_ui *ui, const optics_ui_selectabl
     optics_ui__node_semantics(ui, n, OPTICS_UI_ROLE_BUTTON, label, nullptr, sem_flags);
 
     if (!disabled) {
-        n->hover_t = (optics_ui__tracks_hover(ui, OPTICS_UI_WIDGET_SELECTABLE, &rs) && r.hovered)
-                         ? 1.0f
-                         : 0.0f;
+        float dt = ui->input.dt_seconds;
+        if (optics_ui__tracks_hover(ui, OPTICS_UI_WIDGET_SELECTABLE, &rs) || n->motion_observed) {
+            n->hover_t = optics_ui__approach(ui, n->hover_t, r.hovered ? 1.0f : 0.0f, dt, 14.0f);
+        } else {
+            n->hover_t = 0.0f;
+        }
+        n->active_t =
+            optics_ui__approach(ui, n->active_t, (ui->active_id == id) ? 1.0f : 0.0f, dt, 18.0f);
         /* The interaction seam already asked for the hand on every focusable
          * widget under the pointer; AUTO leaves that request in place. Only an
          * explicit policy touches the frame's hint — a row must not steal the
@@ -72,6 +77,8 @@ optics_ui_response optics_ui_selectable(optics_ui *ui, const optics_ui_selectabl
         else if (r.hovered && opts->cursor == OPTICS_UI_CURSOR_POLICY_POINTER)
             ui->cursor_hint = OPTICS_UI_CURSOR_POINTER;
     }
+    r.hover_t = n->hover_t;
+    r.active_t = n->active_t;
 
     optics_ui__skin_emit(ui, n,
                          &(optics_ui_widget_record){

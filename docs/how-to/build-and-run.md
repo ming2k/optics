@@ -43,6 +43,7 @@ The commands below assume `build/`; every path is relative to that directory.
 | `build/examples/getting_started/shader_window` | `window`, `gfx` | yes |
 | `build/examples/getting_started/custom_effect` | `gfx` | no |
 | `build/examples/showcase/widget_gallery` | `app`, `ui`, `window` (`text` comes through `ui`) | yes |
+| `build/examples/showcase/default_theme` | `app`, `ui`, `window` (`text` comes through `ui`) | yes |
 
 The table answers one question only: does this binary need a live session. If a
 listed binary is missing, confirm that the tree was configured with

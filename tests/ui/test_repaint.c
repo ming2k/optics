@@ -1738,46 +1738,52 @@ static void test_selectable_unhover_erases_full_row_background(void) {
     const uint8_t *p_right = fb + (size_t)probe_y * stride + (size_t)probe_right_x * 4;
     OT_EXPECT(p_right[0] > 35);
 
-    /* Frame 4: move cursor off "Downloads"; damage must cover the entire row,
-     * and regional repaint must clear the outer edges back to sidebar_bg. */
+    /* Frame 4+: move cursor off "Downloads"; damage must cover the entire row
+     * while the hover wash eases out, and regional repaint must clear the outer
+     * edges back to sidebar_bg once settled. */
     optics_ui_input leave_in = base_in;
     leave_in.cursor = (optics_gfx_point){row_rect.x + 20.0f, row_rect.y + row_rect.h + 10.0f};
-    optics_ui_begin(ui, &leave_in);
-    optics_ui_column_begin(ui, &(optics_ui_layout_opts){.box = {.id = "sb", .width = 200.0f},
-                                                        .padding = optics_ui_insets_all(6.0f),
-                                                        .cross = OPTICS_UI_STRETCH,
-                                                        .bg = sidebar_bg});
-    optics_ui_response unhovered =
-        optics_ui_selectable(ui, &(optics_ui_selectable_opts){.box = {.id = "dl", .height = 30.0f},
-                                                              .label = "Downloads",
-                                                              .icon = OPTICS_UI_ICON_CHEVRON_RIGHT,
-                                                              .icon_size = 18.0f,
-                                                              .selected = false});
-    optics_ui_column_end(ui);
-    optics_ui_end(ui);
-    OT_EXPECT(!unhovered.hovered);
+    for (int step = 0; step < 60; step++) {
+        optics_ui_begin(ui, &leave_in);
+        optics_ui_column_begin(ui, &(optics_ui_layout_opts){.box = {.id = "sb", .width = 200.0f},
+                                                            .padding = optics_ui_insets_all(6.0f),
+                                                            .cross = OPTICS_UI_STRETCH,
+                                                            .bg = sidebar_bg});
+        optics_ui_response unhovered = optics_ui_selectable(
+            ui, &(optics_ui_selectable_opts){.box = {.id = "dl", .height = 30.0f},
+                                             .label = "Downloads",
+                                             .icon = OPTICS_UI_ICON_CHEVRON_RIGHT,
+                                             .icon_size = 18.0f,
+                                             .selected = false});
+        optics_ui_column_end(ui);
+        optics_ui_end(ui);
+        OT_EXPECT(!unhovered.hovered);
 
-    uint32_t leave_count = 0;
-    const optics_gfx_rect *leave_rects = damage_rects(ui, &leave_count);
-    OT_EXPECT(leave_count >= 1);
-    bool covers_row = false;
-    for (uint32_t i = 0; i < leave_count; i++)
-        covers_row |= rect_covers(leave_rects[i], row_rect);
-    OT_EXPECT(covers_row);
-
-    {
-        optics_ui_scene_snapshot *snap = nullptr;
-        OT_EXPECT(optics_ui_snapshot_create(ui, &snap) == OPTICS_GFX_OK);
-        OT_EXPECT(optics_gfx_canvas_begin(canvas,
-                                          &(optics_gfx_canvas_pass_desc){
-                                              .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
-                                              .clear_color = &sidebar_bg,
-                                              .damage = {.rects = leave_rects,
-                                                         .count = leave_count}}) == OPTICS_GFX_OK);
-        OT_EXPECT(optics_ui_snapshot_submit(snap, canvas) == OPTICS_GFX_OK);
-        OT_EXPECT(optics_gfx_canvas_end(canvas) == OPTICS_GFX_OK);
-        OT_EXPECT(optics_ui_snapshot_activate(ui, snap) == OPTICS_GFX_OK);
-        optics_ui_snapshot_release(snap);
+        uint32_t leave_count = 0;
+        const optics_gfx_rect *leave_rects = damage_rects(ui, &leave_count);
+        if (step == 0) {
+            OT_EXPECT(leave_count >= 1);
+            bool covers_row = false;
+            for (uint32_t i = 0; i < leave_count; i++)
+                covers_row |= rect_covers(leave_rects[i], row_rect);
+            OT_EXPECT(covers_row);
+        }
+        if (leave_count > 0) {
+            optics_ui_scene_snapshot *snap = nullptr;
+            OT_EXPECT(optics_ui_snapshot_create(ui, &snap) == OPTICS_GFX_OK);
+            OT_EXPECT(optics_gfx_canvas_begin(
+                          canvas, &(optics_gfx_canvas_pass_desc){
+                                      .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
+                                      .clear_color = &sidebar_bg,
+                                      .damage = {.rects = leave_rects,
+                                                 .count = leave_count}}) == OPTICS_GFX_OK);
+            OT_EXPECT(optics_ui_snapshot_submit(snap, canvas) == OPTICS_GFX_OK);
+            OT_EXPECT(optics_gfx_canvas_end(canvas) == OPTICS_GFX_OK);
+            OT_EXPECT(optics_ui_snapshot_activate(ui, snap) == OPTICS_GFX_OK);
+            optics_ui_snapshot_release(snap);
+        }
+        if (!optics_ui_anim_pending(ui))
+            break;
     }
 
     fb = optics_gfx_canvas_cpu_pixels(canvas, &w, &h, &stride);

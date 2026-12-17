@@ -110,6 +110,7 @@ pub struct LabelBuilder<'a, 'frame> {
     box_: sys::optics_ui_box,
     size: f32,
     weight: f32,
+    family: Option<FontFamily>,
     wrap: bool,
     align: Align,
     overflow: TextOverflow,
@@ -158,6 +159,7 @@ impl<'a, 'frame> LabelBuilder<'a, 'frame> {
             box_: sys::optics_ui_box::default(),
             size: 0.0,
             weight: 0.0,
+            family: None,
             wrap: false,
             align: Align::Start,
             overflow: TextOverflow::Clip,
@@ -180,6 +182,13 @@ impl<'a, 'frame> LabelBuilder<'a, 'frame> {
     #[inline]
     pub fn weight(mut self, w: f32) -> Self {
         self.weight = finite_pos(w);
+        self
+    }
+
+    /// Select a built-in or custom-registered [`FontFamily`] for this text run (ADR-0208).
+    #[inline]
+    pub fn family(mut self, family: FontFamily) -> Self {
+        self.family = Some(family);
         self
     }
 
@@ -245,6 +254,11 @@ impl<'a, 'frame> LabelBuilder<'a, 'frame> {
     }
 
     pub fn show(mut self) -> Response {
+        let prev_family = self.family.map(|fam| {
+            let prev = self.frame.text_family();
+            self.frame.set_text_family(fam);
+            prev
+        });
         let c_text = cstr(&self.text);
         let c_id = self.id.map(cstr);
         fill_box(&mut self.box_, &c_id, &None, self.style);
@@ -264,7 +278,11 @@ impl<'a, 'frame> LabelBuilder<'a, 'frame> {
             },
             span_count: u32::try_from(self.spans.len()).unwrap_or(0),
         };
-        Response::from_raw(unsafe { sys::optics_ui_label(self.frame.as_raw(), &opts) })
+        let resp = Response::from_raw(unsafe { sys::optics_ui_label(self.frame.as_raw(), &opts) });
+        if let Some(prev) = prev_family {
+            self.frame.set_text_family(prev);
+        }
+        resp
     }
 }
 

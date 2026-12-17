@@ -5,8 +5,9 @@
 #include "canvas_color.slang"
 #include "optics_gfx_bindless.slang"
 
-#define OPTICS_GFX_OUTPUT_F_DECODE    0x1u
-#define OPTICS_GFX_OUTPUT_F_NO_DITHER 0x2u
+#define OPTICS_GFX_OUTPUT_F_DECODE             0x1u
+#define OPTICS_GFX_OUTPUT_F_NO_DITHER          0x2u
+#define OPTICS_GFX_OUTPUT_F_IDENTITY_PRIMARIES 0x4u
 
 struct PushConstants {
     float4   primaries_rows[3];
@@ -33,12 +34,10 @@ struct FragmentInput {
 float4 main(FragmentInput input) : SV_Target
 {
     uint32_t ih = pc.image_handle & OPTICS_GFX_BINDLESS_SLOT_MASK;
-    uint32_t sh = pc.sampler_handle & OPTICS_GFX_BINDLESS_SLOT_MASK;
-    float2 uv = clamp(input.v_uv, float2(0.0f, 0.0f), float2(1.0f, 1.0f)) * float2(pc.uv_scale_u, pc.uv_scale_v);
-    float4 c = optics_gfx_bindless_sample(ih, sh, uv);
+    float4 c = optics_gfx_bindless_fetch(ih, int2(input.sv_position.xy));
 
     float a = c.a;
-    float3 straight = a > 0.0f ? c.rgb / a : float3(0.0f, 0.0f, 0.0f);
+    float3 straight = (a == 1.0f) ? c.rgb : (a > 0.0f ? c.rgb / a : float3(0.0f, 0.0f, 0.0f));
 
     float sdr_white = pc.sdr_white_nits > 0.0f ? pc.sdr_white_nits : OPTICS_GFX_SDR_WHITE_NITS_DEFAULT;
     if ((pc.flags & OPTICS_GFX_OUTPUT_F_DECODE) != 0u) {
@@ -47,28 +46,41 @@ float4 main(FragmentInput input) : SV_Target
             lin *= (10000.0f / sdr_white);
         else if (pc.transfer == OPTICS_GFX_TF_HLG)
             lin *= (1000.0f / sdr_white);
-        float3 dec_lin = pc.primaries_rows[0].xyz * lin.x +
-                         pc.primaries_rows[1].xyz * lin.y +
-                         pc.primaries_rows[2].xyz * lin.z;
-        return float4(dec_lin * a, a);
+        float3 dec_lin = ((pc.flags & OPTICS_GFX_OUTPUT_F_IDENTITY_PRIMARIES) != 0u)
+                             ? lin
+                             : (pc.primaries_rows[0].xyz * lin.x +
+                                pc.primaries_rows[1].xyz * lin.y +
+                                pc.primaries_rows[2].xyz * lin.z);
+        return float4((a == 1.0f) ? dec_lin : dec_lin * a, a);
     }
 
-    float3 linear_col = pc.primaries_rows[0].xyz * straight.x +
-                        pc.primaries_rows[1].xyz * straight.y +
-                        pc.primaries_rows[2].xyz * straight.z;
-    if (pc.transfer == OPTICS_GFX_TF_PQ) {
-        float3 nits = linear_col * sdr_white;
-        float3 rolled = optics_gfx_tonemap_bt2390_shoulder(nits, 1000.0f, 10000.0f);
-        linear_col = clamp(rolled / 10000.0f, 0.0f, 1.0f);
-    } else if (pc.transfer == OPTICS_GFX_TF_HLG) {
-        float3 nits = linear_col * sdr_white;
-        float3 rolled = optics_gfx_tonemap_bt2390_shoulder(nits, 300.0f, 1000.0f);
-        linear_col = clamp(rolled / 1000.0f, 0.0f, 1.0f);
-    } else if (pc.transfer != OPTICS_GFX_TF_LINEAR) {
+    float3 linear_col = ((pc.flags & OPTICS_GFX_OUTPUT_F_IDENTITY_PRIMARIES) != 0u)
+                            ? straight
+                            : (pc.primaries_rows[0].xyz * straight.x +
+                               pc.primaries_rows[1].xyz * straight.y +
+                               pc.primaries_rows[2].xyz * straight.z);
+    float3 encoded;
+    if (pc.transfer == OPTICS_GFX_TF_SRGB) {
         linear_col = optics_gfx_tonemap_shoulder(linear_col);
+        float3 l = saturate(linear_col);
+        float3 lo = l * 12.92f;
+        float3 hi = 1.055f * pow(max(l, float3(0.0031308f)), float3(1.0f / 2.4f)) - 0.055f;
+        encoded = select(l <= 0.0031308f, lo, hi);
+    } else {
+        if (pc.transfer == OPTICS_GFX_TF_PQ) {
+            float3 nits = linear_col * sdr_white;
+            float3 rolled = optics_gfx_tonemap_bt2390_shoulder(nits, 1000.0f, 10000.0f);
+            linear_col = clamp(rolled / 10000.0f, 0.0f, 1.0f);
+        } else if (pc.transfer == OPTICS_GFX_TF_HLG) {
+            float3 nits = linear_col * sdr_white;
+            float3 rolled = optics_gfx_tonemap_bt2390_shoulder(nits, 300.0f, 1000.0f);
+            linear_col = clamp(rolled / 1000.0f, 0.0f, 1.0f);
+        } else if (pc.transfer != OPTICS_GFX_TF_LINEAR) {
+            linear_col = optics_gfx_tonemap_shoulder(linear_col);
+        }
+        encoded = optics_gfx_tf_encode3(int(pc.transfer), pc.gamma, linear_col);
     }
-    float3 encoded = optics_gfx_tf_encode3(int(pc.transfer), pc.gamma, linear_col);
-    float3 rgb = encoded * a;
+    float3 rgb = (a == 1.0f) ? encoded : encoded * a;
     if ((pc.flags & OPTICS_GFX_OUTPUT_F_NO_DITHER) == 0u)
         rgb += optics_gfx_dither_tpdf(input.sv_position.xy, pc.dither_levels);
     return float4(rgb, a);

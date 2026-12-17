@@ -27,7 +27,7 @@
 | Area | Public surface | Implementation | Tests | Examples |
 |------|----------------|----------------|-------|----------|
 | `gfx` | `libs/gfx/include/optics/gfx/` | `libs/gfx/src/` | `tests/gfx/` | `examples/getting_started/` |
-| `text` | `libs/text/include/optics/text/` | `libs/text/src/` | `tests/text/` | `examples/showcase/` |
+| `text` | `libs/text/include/optics/text.h` | `libs/text/src/` | `tests/text/` | `examples/showcase/` |
 | `ui` | `libs/ui/include/optics/ui/` | `libs/ui/src/` | `tests/ui/` | `examples/showcase/` |
 | `window` | `libs/window/include/optics/window/` | `libs/window/src/` | `tests/window/` | `examples/getting_started/` |
 | `app` | `libs/app/include/optics/app.h` | `libs/app/src/` | `tests/app/` | `examples/getting_started/` |

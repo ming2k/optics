@@ -52,12 +52,6 @@ program; it is updated in the same commit as the code it describes.
 **Specified, not landed (no header symbol exists yet; a status claim requires
 its gate):**
 
-- **Paragraph layout** (ADR-0186, **Accepted**): stages 1–3 landed — UAX#14
-  line breaking, `optics_text_paragraph_layout`, line-aware caret queries, the
-  label and textedit consumers (ASCII-space wrapper and textedit line helpers
-  deleted), soft-wrapped editing, ellipsis truncation, per-gap justification
-  with run offsets, and the `optics_ui_text_line` `height`/`baseline` fields.
-  The pair table is pinned by a 400-pair conformance test.
 - **Presentation timing** (ADR-0187, stage 2): the
   `OPTICS_GFX_DEVICE_FEATURE_PRESENT_TIMING` bundle (present id/wait) and its
   public surface, captured `wp_presentation` presented timestamps, and real

@@ -50,8 +50,8 @@ or pull a raw `VkCommandBuffer` back.
 |----------------------|---------------------------------------------------------------------------------------------|
 | Opaque pointer       | `optics_gfx_device`, `optics_gfx_surface`, `optics_gfx_frame`, `optics_gfx_buffer`, `optics_gfx_target`, `optics_gfx_image`, `optics_gfx_canvas`, `optics_gfx_path`, `optics_gfx_sampler`, `optics_gfx_graphics_pipeline`, `optics_gfx_compute_pipeline`. Never dereferenced by the caller. |
 | Atomic refcount      | Every heavy resource above. `_retain` is `[[nodiscard]]` and returns the same pointer; `_release` is null-safe.  |
-| Value type           | `optics_gfx_vec2/3/4`, `optics_gfx_mat3x2`, `optics_gfx_mat4`, `optics_gfx_quat`, `optics_gfx_color`, `optics_gfx_point`, `optics_gfx_corner_radii`, `optics_gfx_rect`. Pass by value; live on the stack or in a `optics_gfx_arena`. |
-| Arena-owned          | `optics_gfx_path`, `optics_gfx_brush`. Reset/destroy the arena to free; no per-element release.         |
+| Value type           | `optics_gfx_vec2/3/4`, `optics_gfx_mat3x2`, `optics_gfx_mat4`, `optics_gfx_quat`, `optics_gfx_color`, `optics_gfx_point`, `optics_gfx_corner_radii`, `optics_gfx_rect`, `optics_gfx_brush`, `optics_gfx_geometry`. Pass by value; live on the stack or in a `optics_gfx_arena`. |
+| Arena-owned          | `optics_gfx_path`. Reset/destroy the arena to free; no per-element release. |
 
 ## Resource lifecycle
 
@@ -98,7 +98,7 @@ until the frame consuming it has been submitted and presented:
 | `optics_gfx_compute_dispatch(cmd, opts)`            | `pipeline`, `push_constants` |
 
 The safest pattern is: keep dependencies retained for the lifetime of
-the canvas / scene that uses them, releasing only after
+the canvas that uses them, releasing only after
 `optics_gfx_device_wait_idle`.
 
 ### ui frame references
@@ -128,10 +128,10 @@ retains and releases them without touching the heap
 
 ### Arena boundary
 
-`optics_gfx_path` and `optics_gfx_brush` are value-typed objects allocated inside
-a `optics_gfx_arena`. Their lifetime is the arena's lifetime; freeing the
-arena (`optics_gfx_arena_deinit`) or resetting it (`optics_gfx_arena_reset`)
-invalidates every pointer previously returned.
+`optics_gfx_path` is allocated inside an `optics_gfx_arena`. Its lifetime is the
+arena's lifetime; freeing the arena (`optics_gfx_arena_deinit`) or resetting it
+(`optics_gfx_arena_reset`) invalidates every pointer previously returned.
+(`optics_gfx_brush` and `optics_gfx_geometry` are plain stack value structs.)
 
 **Passing a stale `optics_gfx_path*` into any canvas call after its arena
 has been reset or destroyed is undefined behaviour.** Common safe
@@ -323,7 +323,7 @@ The Rust binding mirrors it as `Frame::target_info()`.
   `CLIP_PUSH rel = {left, top, box.w - left - right, box.h - top - bottom}`.
   Viewport and clip are the same rectangle, so the caret can never scroll into
   a strip the clip removes.
-- **A field is one widget** (ADR-0196): `optics_ui_text_edit`'s well, radius,
+- **A field is one widget** (ADR-0196): `optics_ui_textedit`'s well, radius,
   hover wash, focus ring, text viewport and leading adornment are the widget's
   own. Set `box.style.bg` to paint a specific surface (alpha 0 = none), set
   `OPTICS_UI_STYLE_CORNER_RADIUS` for a shape (a radius at or past half the
@@ -656,7 +656,7 @@ more than the call; instead the canvas defers error reporting:
 Rules for callers:
 
 1. Treat `void` draw calls as fallible at the *pass boundary* — check
-   what `end_frame_checked`/`end_target_checked` returns; do not assume per-call success.
+   what `optics_gfx_canvas_end` returns; do not assume per-call success.
 2. Do not try to "retry after error" mid-pass: the pass is poisoned.
    Build a new frame instead.
 3. Error reason for logging: read `optics_gfx_get_last_error` right after the
@@ -703,11 +703,10 @@ When a public symbol is on the way out, the preferred path is:
 A one-cycle deprecation is the floor, not the ceiling. Symbols with
 no plausible replacement (e.g. a misnamed accessor with no remaining
 callers) may be renamed or removed immediately at a minor bump, with
-the removal called out in the release notes. Recent example: the
-GPU-spelled `optics_gfx_canvas_begin`/`_end`/`_end_checked` wrappers were
-removed outright once the backend-agnostic
-`optics_gfx_canvas_begin`/`optics_gfx_canvas_end`/`_end_frame_checked`
-pair covered every caller, including the CPU backend.
+the removal called out in the release notes. Historical example: the
+separate GPU-only pass wrappers were removed outright once the backend-agnostic
+`optics_gfx_canvas_begin` / `optics_gfx_canvas_end` pair (returning `optics_gfx_result`)
+covered every caller, including the CPU backend.
 
 ## Vulkan handle stability
 

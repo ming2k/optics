@@ -296,12 +296,6 @@ void optics_window_wayland__tablet_attach_seat(struct wl_seat *seat) {
     zwp_tablet_seat_v2_add_listener(g_tablet.seat, &tablet_seat_listener, nullptr);
 }
 
-void optics_window_wayland__tablet_global_removed(uint32_t name) {
-    /* The manager global carries no name here; tablet seats/tools are
-     * child objects and die with the manager. Nothing to unbind. */
-    (void)name;
-}
-
 void optics_window_wayland__tablet_fill_input(optics_window_input *in) {
     in->pen_active = g_tablet.in_proximity && g_tablet.down;
     /* Tools without a pressure axis never send pressure events; contact
@@ -313,10 +307,6 @@ void optics_window_wayland__tablet_fill_input(optics_window_input *in) {
 
 void optics_window_wayland__tablet_reset(void) {
     g_tablet = (wp_tablet){};
-}
-
-bool optics_window_wayland__tablet_in_proximity(void) {
-    return g_tablet.in_proximity;
 }
 
 #endif /* OPTICS_WINDOW_BACKEND_WAYLAND */

@@ -125,7 +125,7 @@ OPTICS_APP_API void optics_app_request_frame(void);
 
 /* Thread-safe: post `fn(user)` to run on the application main thread.
  * Returns 0 if queued, -1 if no application loop is active. */
-OPTICS_APP_API int optics_app_post(optics_app_main_fn fn, void *user);
+[[nodiscard]] OPTICS_APP_API int optics_app_post(optics_app_main_fn fn, void *user);
 
 /* Query the active application window's logical size. Returns false outside
  * an active run. */

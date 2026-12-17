@@ -310,6 +310,42 @@ int main(void) {
     OT_EXPECT(selected == 2);
     optics_ui_test_end(ui);
 
+    /* Frame 4: Second click on row 2 within 0.40s emits ROW_DOUBLE_CLICKED. */
+    in.dt_seconds = 0.05f;
+    in.mouse_down[OPTICS_UI_MOUSE_LEFT] = true;
+    in.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = true;
+    in.mouse_released[OPTICS_UI_MOUSE_LEFT] = false;
+    optics_ui_begin(ui, &in);
+    (void)datagrid(ui, "my_grid", cols, 3, cells, 4, &selected, &opts);
+    optics_ui_test_end(ui);
+
+    in.mouse_down[OPTICS_UI_MOUSE_LEFT] = false;
+    in.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = false;
+    in.mouse_released[OPTICS_UI_MOUSE_LEFT] = true;
+    optics_ui_begin(ui, &in);
+    a = datagrid(ui, "my_grid", cols, 3, cells, 4, &selected, &opts);
+    OT_EXPECT(a.kind == OPTICS_UI_DATAGRID_ACTION_ROW_DOUBLE_CLICKED);
+    OT_EXPECT(a.row_index == 2);
+    optics_ui_test_end(ui);
+
+    /* Frame 5: Click after double-click resets and emits ROW_CLICKED again. */
+    in.dt_seconds = 0.05f;
+    in.mouse_down[OPTICS_UI_MOUSE_LEFT] = true;
+    in.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = true;
+    in.mouse_released[OPTICS_UI_MOUSE_LEFT] = false;
+    optics_ui_begin(ui, &in);
+    (void)datagrid(ui, "my_grid", cols, 3, cells, 4, &selected, &opts);
+    optics_ui_test_end(ui);
+
+    in.mouse_down[OPTICS_UI_MOUSE_LEFT] = false;
+    in.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = false;
+    in.mouse_released[OPTICS_UI_MOUSE_LEFT] = true;
+    optics_ui_begin(ui, &in);
+    a = datagrid(ui, "my_grid", cols, 3, cells, 4, &selected, &opts);
+    OT_EXPECT(a.kind == OPTICS_UI_DATAGRID_ACTION_ROW_CLICKED);
+    OT_EXPECT(a.row_index == 2);
+    optics_ui_test_end(ui);
+
     optics_ui_release(ui);
 
     grid_keyboard_cases();

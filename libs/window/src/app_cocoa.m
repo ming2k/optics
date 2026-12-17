@@ -266,6 +266,10 @@ static NSCursor *cursor_for(optics_window_cursor c) {
         return [NSCursor resizeLeftRightCursor];
     case OPTICS_WINDOW_CURSOR_RESIZE_NS:
         return [NSCursor resizeUpDownCursor];
+    case OPTICS_WINDOW_CURSOR_GRAB:
+        return [NSCursor openHandCursor];
+    case OPTICS_WINDOW_CURSOR_GRABBING:
+        return [NSCursor closedHandCursor];
     case OPTICS_WINDOW_CURSOR_DEFAULT:
     default:
         return [NSCursor arrowCursor];

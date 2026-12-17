@@ -55,17 +55,20 @@ typedef struct optics_window_file_dialog_opts {
  * optics_window_pick_files); passing it does not widen this dialog on any backend.
  * Returns OPTICS_WINDOW_PICK_CANCELLED / OPTICS_WINDOW_PICK_UNAVAILABLE /
  * OPTICS_WINDOW_PICK_TRUNCATED. */
-OPTICS_WINDOW_API int optics_window_pick_file(const optics_window_file_dialog_opts *opts);
+[[nodiscard]] OPTICS_WINDOW_API int
+optics_window_pick_file(const optics_window_file_dialog_opts *opts);
 
 /* Open a single-folder picker. The return convention and URI encoding match
  * optics_window_pick_file. */
-OPTICS_WINDOW_API int optics_window_pick_folder(const optics_window_file_dialog_opts *opts);
+[[nodiscard]] OPTICS_WINDOW_API int
+optics_window_pick_folder(const optics_window_file_dialog_opts *opts);
 
 /* Save dialog: asks the user for a destination path. `default_name` is the
  * suggested filename (UTF-8, optional); on success a file:// URI is written
  * to opts->out_path. The file is not created — opening it for write is the
  * host's responsibility. */
-OPTICS_WINDOW_API int optics_window_pick_save_path(const optics_window_file_dialog_opts *opts);
+[[nodiscard]] OPTICS_WINDOW_API int
+optics_window_pick_save_path(const optics_window_file_dialog_opts *opts);
 
 /* Multi-selection picker. On success, writes NUL-separated UTF-8 file URIs
  * into opts->out_path (the list is terminated by an empty URI: one extra NUL
@@ -78,7 +81,8 @@ OPTICS_WINDOW_API int optics_window_pick_save_path(const optics_window_file_dial
  * total bytes written excluding the trailing list terminator NUL; on
  * OPTICS_WINDOW_PICK_TRUNCATED it receives the number of bytes the FULL selection
  * would have required, so the retry size is directly computable. */
-OPTICS_WINDOW_API int optics_window_pick_files(const optics_window_file_dialog_opts *opts);
+[[nodiscard]] OPTICS_WINDOW_API int
+optics_window_pick_files(const optics_window_file_dialog_opts *opts);
 
 /* Convert a `file://` URI (as returned by the pickers above) into a local
  * filesystem path, percent-decoding %XX escapes. Returns 0 on success.

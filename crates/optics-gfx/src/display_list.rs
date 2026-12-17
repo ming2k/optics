@@ -83,6 +83,9 @@ impl Drop for DisplayList {
     }
 }
 
+// SAFETY: `optics_gfx_display_list` is immutable after `optics_gfx_encoder_finish`
+// and uses atomic reference counting (`retain`/`release`), so handles may be
+// transferred and shared across threads safely (ADR-0090).
 unsafe impl Send for DisplayList {}
 unsafe impl Sync for DisplayList {}
 
@@ -380,6 +383,43 @@ impl Encoder {
         let opts = sys::optics_gfx_encoder_save_layer_opts {
             bounds: b_ptr,
             opacity,
+            corner_radii: sys::optics_gfx_corner_radii {
+                tl: 0.0,
+                tr: 0.0,
+                br: 0.0,
+                bl: 0.0,
+            },
+            corner_curvature: 0.0,
+        };
+        unsafe { sys::optics_gfx_encoder_save_layer(self.raw, &opts) };
+    }
+
+    /// Push an isolated opacity layer masked to a rounded rectangle (with
+    /// optional per-corner radii and squircle curvature) on restore.
+    pub fn save_layer_rrect(
+        &mut self,
+        bounds: (f32, f32, f32, f32),
+        opacity: f32,
+        corner_radii: impl Into<crate::CornerRadii>,
+        corner_curvature: f32,
+    ) {
+        let b = sys::optics_gfx_rect {
+            x: bounds.0,
+            y: bounds.1,
+            w: bounds.2,
+            h: bounds.3,
+        };
+        let cr = corner_radii.into();
+        let opts = sys::optics_gfx_encoder_save_layer_opts {
+            bounds: &b,
+            opacity,
+            corner_radii: sys::optics_gfx_corner_radii {
+                tl: cr.tl,
+                tr: cr.tr,
+                br: cr.br,
+                bl: cr.bl,
+            },
+            corner_curvature,
         };
         unsafe { sys::optics_gfx_encoder_save_layer(self.raw, &opts) };
     }

@@ -698,16 +698,6 @@ static uint32_t reclaim_locked(optics_gfx_device *d) {
     return reclaimed;
 }
 
-uint32_t optics_gfx_vk_allocator_reclaim(optics_gfx_device *d) {
-    if (!d)
-        return 0;
-    optics_gfx_vk_allocator *a = &d->mem_allocator;
-    optics_gfx_platform_mutex_lock(&a->lock);
-    uint32_t reclaimed = reclaim_locked(d);
-    optics_gfx_platform_mutex_unlock(&a->lock);
-    return reclaimed;
-}
-
 void optics_gfx_vk_allocator_note_external(optics_gfx_device *d, VkDeviceSize bytes) {
     optics_gfx_vk_allocator *a = &d->mem_allocator;
     optics_gfx_platform_mutex_lock(&a->lock);

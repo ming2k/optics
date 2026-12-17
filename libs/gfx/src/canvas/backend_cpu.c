@@ -38,6 +38,7 @@ typedef struct optics_gfx_cpu_layer {
     float *fb; /* pooled full-extent buffer; only `area` is written/blended */
     float opacity;
     optics_gfx_recti area;
+    optics_gfx_layer_clip clip;
 } optics_gfx_cpu_layer;
 
 typedef struct optics_gfx_cpu_canvas {
@@ -519,8 +520,26 @@ static void cpu_canvas_destroy(const optics_gfx_canvas_backend *self, optics_gfx
     c->backend_data = nullptr;
 }
 
+static float cpu_rrect_coverage(float px, float py, optics_gfx_rect r, optics_gfx_corner_radii cr) {
+    float cx = r.x + r.w * 0.5f;
+    float cy = r.y + r.h * 0.5f;
+    float hx = r.w * 0.5f;
+    float hy = r.h * 0.5f;
+    float rad = (px < cx) ? ((py < cy) ? cr.tl : cr.bl) : ((py < cy) ? cr.tr : cr.br);
+    float qx = fabsf(px - cx) - (hx - rad);
+    float qy = fabsf(py - cy) - (hy - rad);
+    float ox = qx > 0.0f ? qx : 0.0f;
+    float oy = qy > 0.0f ? qy : 0.0f;
+    float inside = qx > qy ? qx : qy;
+    if (inside > 0.0f)
+        inside = 0.0f;
+    float d = hypotf(ox, oy) + inside - rad;
+    return optics_gfx_sdf_coverage(d, 1.0f);
+}
+
 static optics_gfx_result cpu_save_layer(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c,
-                                        const optics_gfx_recti *bounds, float opacity) {
+                                        const optics_gfx_recti *bounds, float opacity,
+                                        const optics_gfx_layer_clip *clip) {
     (void)self;
     optics_gfx_cpu_canvas *v = cpu(c);
     if (!v)
@@ -549,6 +568,7 @@ static optics_gfx_result cpu_save_layer(const optics_gfx_canvas_backend *self, o
 
     layer->opacity = opacity;
     layer->area = area;
+    layer->clip = clip ? *clip : (optics_gfx_layer_clip){};
     v->layer_top++;
     v->fb = layer->fb;
     return OPTICS_GFX_OK;
@@ -569,21 +589,63 @@ static void cpu_restore_layer(const optics_gfx_canvas_backend *self, optics_gfx_
         opacity = 0.0f;
     if (opacity > 1.0f)
         opacity = 1.0f;
+    const optics_gfx_layer_clip clip = layer->clip;
 
     float *parent_fb = (v->layer_top > 0) ? v->layers[v->layer_top - 1].fb : v->base_fb;
 
+    /* For squircle curvature, rasterize exact analytic coverage of the rounded
+     * rect path so CPU and Vulkan agree by construction (ADR-0019). */
+    const float *path_cov = nullptr;
+    if (clip.active && clip.curvature > 0.0f && area.w > 0 && area.h > 0) {
+        size_t need = (size_t)area.w * area.h;
+        if (need > v->cover_scratch_n) {
+            float *grown = realloc(v->cover_scratch, need * sizeof(float));
+            if (grown) {
+                v->cover_scratch = grown;
+                v->cover_scratch_n = need;
+            }
+        }
+        if (v->cover_scratch && need <= v->cover_scratch_n) {
+            optics_gfx_mat3x2 saved_tx = c->states[c->state_top].transform;
+            c->states[c->state_top].transform = optics_gfx_mat3x2_identity();
+            optics_gfx_path_segment segs[24];
+            optics_gfx_path path = {.segments = segs, .capacity = 24};
+            optics_gfx_path_add_rrect(&path, clip.rect, clip.radii, clip.curvature);
+            flatten_multi fm = canvas_flatten_path(c, &path, 1.0f);
+            c->states[c->state_top].transform = saved_tx;
+            if (fm.contour_count > 0 && fm.point_count >= 3 &&
+                canvas_coverage_rasterize(c->scratch_pts, c->scratch_contours, fm.contour_count,
+                                          OPTICS_GFX_FILL_NON_ZERO, (float)area.x, (float)area.y,
+                                          area.w, area.h, v->cover_scratch) == OPTICS_GFX_OK) {
+                path_cov = v->cover_scratch;
+            }
+        }
+    }
+
     /* ADR-0190: composite exactly the layer area, never the whole extent. */
     for (uint32_t y = 0; y < area.h; ++y) {
+        float py = (float)(area.y + (int32_t)y) + 0.5f;
         for (uint32_t x = 0; x < area.w; ++x) {
             const size_t i =
                 ((size_t)(area.y + (int32_t)y) * v->width + (size_t)(area.x + (int32_t)x));
             float *l = &layer_fb[i * 4];
-            float la = l[3] * opacity;
+            float alpha = opacity;
+            if (clip.active) {
+                if (path_cov) {
+                    alpha *= path_cov[(size_t)y * area.w + x];
+                } else {
+                    float px = (float)(area.x + (int32_t)x) + 0.5f;
+                    alpha *= cpu_rrect_coverage(px, py, clip.rect, clip.radii);
+                }
+                if (alpha <= 0.0f)
+                    continue;
+            }
+            float la = l[3] * alpha;
             if (la <= 0.0f)
                 continue;
-            float lr = l[0] * opacity;
-            float lg = l[1] * opacity;
-            float lb = l[2] * opacity;
+            float lr = l[0] * alpha;
+            float lg = l[1] * alpha;
+            float lb = l[2] * alpha;
             float *p = &parent_fb[i * 4];
             float inv_la = 1.0f - la;
             p[0] = lr + p[0] * inv_la;
@@ -595,6 +657,7 @@ static void cpu_restore_layer(const optics_gfx_canvas_backend *self, optics_gfx_
 
     /* The buffer stays pooled for this depth; the next save clears its area. */
     layer->area = (optics_gfx_recti){0, 0, 0, 0};
+    layer->clip = (optics_gfx_layer_clip){};
     v->fb = parent_fb;
 }
 

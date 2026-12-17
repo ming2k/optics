@@ -6,10 +6,9 @@ in the tree (and every module) makes sense.
 
 ## Prerequisites
 
-You have a `optics_gfx_device *d` and a `optics_gfx_surface *s`. The fastest path
-to a working pair is to copy `examples/getting_started/canvas_window.c` and trim it;
-[tutorial 01](../tutorials/01-getting-started.md) walks through the
-build and run.
+You have a `optics_gfx_device *d` and a `optics_gfx_surface *s` (for an offscreen
+surface see [How to render offscreen](render-offscreen.md); for a native window
+managed by `optics_window` see [`examples/getting_started/canvas_window.c`](../../examples/getting_started/canvas_window.c)).
 
 ## The pattern
 
@@ -33,7 +32,7 @@ build and run.
     optics_gfx_frame_begin_pass(frame, &pass);
 
     /* record draws — vkCmd* calls against optics_gfx_frame_vk_command_buffer(frame),
-     * or draw with the canvas or scene modules */
+     * or draw with the canvas module */
 
     optics_gfx_frame_end_pass(frame);
     (void)optics_gfx_frame_submit (frame);
@@ -133,5 +132,5 @@ See [ADR-0207](../adr/0207-upload-batch-timestamps.md) for batch lifetimes and
 
 - [Vulkan backend explanation](../explanation/vulkan-backend.md) — the
   same lifecycle in prose, with diagrams.
-- [examples/getting_started/canvas_window.c](../../examples/getting_started/canvas_window.c) — minimal
-  working frame loop.
+- [How to render offscreen](render-offscreen.md) — headless device/surface/frame loop.
+- [examples/getting_started/shader_window.c](../../examples/getting_started/shader_window.c) — caller-owned Vulkan pipeline inside a managed window frame.

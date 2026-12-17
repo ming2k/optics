@@ -179,6 +179,7 @@ static bool optics_ui__theme_equal(const optics_ui_theme *a, const optics_ui_the
            a->color_scrollbar_thumb == b->color_scrollbar_thumb &&
            a->color_scrollbar_thumb_hover == b->color_scrollbar_thumb_hover &&
            a->color_scrollbar_thumb_active == b->color_scrollbar_thumb_active &&
+           a->scrollbar_auto_hide == b->scrollbar_auto_hide &&
            optics_ui__float_equal(a->slider_track_thickness, b->slider_track_thickness) &&
            optics_ui__float_equal(a->slider_knob_size, b->slider_knob_size) &&
            a->color_slider_track == b->color_slider_track &&
@@ -1062,6 +1063,33 @@ void optics_ui_set_reduced_motion(optics_ui *ui, bool reduced) {
 }
 bool optics_ui_reduced_motion(const optics_ui *ui) {
     return ui && ui->reduced_motion;
+}
+
+optics_ui_node_motion optics_ui_node_motion_get(optics_ui *ui, const char *key) {
+    if (!ui || !key || !key[0])
+        return (optics_ui_node_motion){0.0f, 0.0f};
+    optics_ui_id id = optics_ui_current_id(ui, key);
+    optics_ui_node *n = optics_ui__store_find(ui, id);
+    if (!n)
+        return (optics_ui_node_motion){0.0f, 0.0f};
+    n->motion_observed = true;
+    return (optics_ui_node_motion){.hover_t = n->hover_t, .active_t = n->active_t};
+}
+
+float optics_ui_approach(optics_ui *ui, const char *key, float target, float rate) {
+    if (!ui || !key || !key[0])
+        return target;
+    optics_ui_id id = optics_ui_current_id(ui, key);
+    optics_ui_node *n = optics_ui__store_touch(ui, id);
+    if (!n)
+        return target;
+    if (!n->has_anim_value || ui->reduced_motion || rate <= 0.0f) {
+        n->anim_value = target;
+        n->has_anim_value = true;
+        return target;
+    }
+    n->anim_value = optics_ui__approach(ui, n->anim_value, target, ui->input.dt_seconds, rate);
+    return n->anim_value;
 }
 
 /* ---- style scope stack (ADR-0061 item 4) --------------------------- */

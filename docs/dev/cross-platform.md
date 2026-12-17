@@ -84,8 +84,8 @@ HIToolbox). A wrong number fails the build of the backend it would break.
   Vulkan 1.2 and are rejected at device selection). gfx auto-enables
   `VK_KHR_portability_enumeration` and `VK_KHR_portability_subset` when the
   driver advertises them. Homebrew LLVM or Xcode 16+ clang. Cocoa backend
-  requires Objective-C (`add_languages('objc')` is handled inside
-  `libs/window/meson.build`).
+  requires Objective-C (`add_languages('objc')` is handled in the root
+  `meson.build`).
 - **Linux**: unchanged (gcc ≥ 15 or clang ≥ 19, wayland-client, xkbcommon).
 - **Building from source, all platforms**: a shader toolchain for the *build*
   machine — `slangc` and `spirv-val`. `optics-sc` (installed to `${bindir}`)
@@ -172,14 +172,14 @@ platform code must preserve them:
    backend slot with main-thread delivery. A platform with no readable
    source for a field reports the library default (false / false / 1.0);
    it never invents a value and never fails.
-6. **Thread-to-main delivery.** Platform watchers (theme changes, a11y
+7. **Thread-to-main delivery.** Platform watchers (theme changes, a11y
    pumps) never touch ui/gfx state directly; they post to the backend
    event loop through the wakeup seam and run on the main thread. Hosts
    get the same capability through the public
-   `optics_window_post_to_main_thread(fn, user)` (`window/app.h`): thread-safe,
+   `optics_window_post_to_main_thread(fn, user)` (`<optics/window/loop.h>`): thread-safe,
    callable from any thread, FIFO on the main thread, dropped when no loop
    is running.
-7. **Keyboard contract.** Every backend reports both press and release
+8. **Keyboard contract.** Every backend reports both press and release
    edges for each mappable key, and the key id comes from the shared keymap
    (`src/platform_keymap.c`), never from a backend's own table: named keys by
    native code, every other key by its unmodified character in the active

@@ -14,7 +14,7 @@
 | Device              | Combined context + device object (`optics_gfx_device`). Created once per application.       |
 | Diátaxis            | The documentation framework this project follows (tutorials / how-to / reference / explanation). |
 | Dynamic rendering   | Vulkan 1.3 feature replacing render passes; required by gfx-core.                    |
-| Ear clipping        | Polygon triangulation algorithm; optics_gfx_canvas uses it for fill tessellation in v0.     |
+| Ear clipping        | Legacy polygon triangulation algorithm retired in ADR-0173; Optics now uses analytic SDFs and tiled analytic coverage. |
 | Frame               | One pass through `optics_gfx_surface_begin_frame` … `optics_gfx_frame_present`.                   |
 | Glyph atlas         | Texture packing rasterized glyphs for glyph-run draws (`libs/text/src/atlas.c`).      |
 | Path                | optics_gfx_canvas's sequence of verbs + points describing a 2D shape.                       |
@@ -23,7 +23,7 @@
 | Premultiplied alpha | Storage convention where R, G, B are multiplied by A before storage; gfx's universal default. |
 | Primaries           | The xy chromaticities of a color space's red, green, and blue primaries plus its white point; defines the gamut. |
 | RHI                 | Render Hardware Interface; an abstraction layer gfx deliberately does not provide. See [ADR-0006](../adr/0006-no-runtime-rhi.md) for the full reasoning and the conditions under which a parallel-build backend would be added. |
-| Stencil             | An auxiliary buffer for masking; not used by optics_gfx_canvas today (would return for complex paths). |
+| Stencil             | An auxiliary buffer for masking; retired from `optics_gfx_canvas` in favour of tiled analytic coverage ([ADR-0116](../adr/0116-analytic-coverage-first-canvas.md)). |
 | Stroker             | Algorithm expanding a centreline path into filled geometry following a stroke width.  |
 | Surface             | A gfx handle wrapping a `VkSurfaceKHR` plus its swapchain and per-frame state.       |
 | Swapchain           | Vulkan ring of presentable images backing a `VkSurfaceKHR`.                           |

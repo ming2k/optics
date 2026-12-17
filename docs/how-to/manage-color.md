@@ -156,7 +156,12 @@ canvas, which applies the output transform:
 
     /* once: a working-space target */
     optics_gfx_image *content_rt = nullptr;
-    optics_gfx_image_create (OPTICS_GFX_IMAGE_USAGE_RENDER_TARGET)(d, w, h, OPTICS_GFX_FORMAT_RGBA16_SFLOAT, &content_rt);
+    optics_gfx_image_desc idesc = OPTICS_GFX_IMAGE_DESC_INIT;
+    idesc.width  = w;
+    idesc.height = h;
+    idesc.format = OPTICS_GFX_FORMAT_RGBA16_SFLOAT;
+    idesc.usage  = OPTICS_GFX_IMAGE_USAGE_RENDER_TARGET | OPTICS_GFX_IMAGE_USAGE_SAMPLED;
+    optics_gfx_image_create(d, &idesc, &content_rt);
 
     /* per frame: render into the 16F target via a custom pipeline, then composite */
     optics_gfx_frame_prepare_image_target(frame, content_rt);
@@ -173,5 +178,6 @@ correctly with no tag.
   historic RGBA8 path; 16F working-space inputs run in 16F (linear
   light) when the device advertises rgba16f storage, and fail cleanly
   with `OPTICS_GFX_ERROR_UNSUPPORTED` where it does not.
-- YUV is out of scope by design: video decoders hand gfx RGB images
-  with a color tag.
+- Planar YCbCr (`OPTICS_GFX_FORMAT_NV12`, `OPTICS_GFX_FORMAT_P010`) is supported
+  via multi-plane dma-buf import with BT.709 / BT.2020 conversion in the canvas
+  sampler path ([ADR-0201](../adr/0201-planar-ycbcr-and-multi-plane-dmabuf-import.md)).

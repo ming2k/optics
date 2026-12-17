@@ -78,8 +78,8 @@ if host_system == 'linux'
     window_sources += files('src/theme_watch_stub.c', 'src/a11y_stub.c', 'src/a11y_prefs_stub.c')
     message('libsystemd not found; live theme watching + AT-SPI bridge disabled')
   endif
-  # The a11y preference query shells gsettings/kreadconfig (no D-Bus client
-  # dependency) and compiles on every Linux build, portal or not.
+  # Queries Linux accessibility preferences via the XDG Settings portal when
+  # libsystemd is available, and compiles cleanly to a safe fallback otherwise.
   window_sources += files('src/a11y_prefs_linux.c')
 
   wl_client_dep = dependency('wayland-client', required : false)

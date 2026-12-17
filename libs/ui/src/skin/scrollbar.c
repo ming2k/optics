@@ -57,6 +57,14 @@ static void optics_ui__skin_scrollbar(optics_ui *ui, optics_ui_node *n) {
     float content_h = max_y - min_y;
     float viewport_h = n->final_rect.h - optics_ui__insets_v(n->pad);
 
+    if (ss->has_prev_offset && (fabsf(n->scroll_x - ss->prev_offset_x) > 0.5f ||
+                                fabsf(n->scroll_y - ss->prev_offset_y) > 0.5f)) {
+        ss->activity_hold_s = OPTICS_UI_SCROLLBAR_HOLD_S;
+    }
+    ss->prev_offset_x = n->scroll_x;
+    ss->prev_offset_y = n->scroll_y;
+    ss->has_prev_offset = true;
+
     /* Scrollbar geometry (used for both drawing and thumb hit-testing).
      * Every dimension and colour comes from the theme so a consumer can
      * tune the bar to its chrome without touching widget internals. */
@@ -80,26 +88,55 @@ static void optics_ui__skin_scrollbar(optics_ui *ui, optics_ui_node *n) {
         float sb_y = thumb_pos;
         float radius = t->scrollbar_radius;
 
-        /* track: drawn only when its colour is non-transparent, so a
-         * consumer can opt out of the range hint entirely. */
-        if (t->color_scrollbar_track & 0xff000000u) {
+        float vis = 1.0f;
+        if (t->scrollbar_auto_hide) {
+            /* Clamp dt so waking from a long static idle never burns through
+             * the hold window or pops straight to full opacity in one frame. */
+            const float raw_dt = ui->input.dt_seconds > 0.0f ? ui->input.dt_seconds : 0.0f;
+            const float dt = fminf(raw_dt, 0.05f);
+            float target = 0.0f;
+            if (dragging || hovering) {
+                ss->activity_hold_s = OPTICS_UI_SCROLLBAR_HOLD_S;
+                target = 1.0f;
+            } else if (ss->activity_hold_s > 0.0f) {
+                if (ss->visibility > 0.0f)
+                    ss->activity_hold_s = fmaxf(0.0f, ss->activity_hold_s - dt);
+                target = 1.0f;
+                ui->anim_pending = true;
+            }
+            const float fade_dt =
+                (ss->visibility <= 0.0f && target > 0.0f) ? fminf(dt, 1.0f / 60.0f) : dt;
+            const float rate = target > ss->visibility ? 18.0f : 7.0f;
+            ss->visibility = optics_ui__approach(ui, ss->visibility, target, fade_dt, rate);
+            vis = ss->visibility;
+        }
+
+        if (vis > 0.0f) {
+            /* track: drawn only when its colour is non-transparent, so a
+             * consumer can opt out of the range hint entirely. */
+            if (t->color_scrollbar_track & 0xff000000u) {
+                optics_ui__drawlist_push(
+                    ui, n,
+                    (optics_ui_draw_cmd){
+                        .kind = OPTICS_UI_DRAW_RECT,
+                        .rel = {sb_x, 0.0f, sb_w, viewport_h},
+                        .color = optics_ui__opacity_color(t->color_scrollbar_track, vis),
+                        .corner_radii = optics_gfx_corner_radii_uniform(radius)});
+            }
+            /* thumb: rest / hover / drag colour picked by interaction state */
+            optics_gfx_color thumb_color = dragging   ? t->color_scrollbar_thumb_active
+                                           : hovering ? t->color_scrollbar_thumb_hover
+                                                      : t->color_scrollbar_thumb;
             optics_ui__drawlist_push(
                 ui, n,
                 (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_RECT,
-                                     .rel = {sb_x, 0.0f, sb_w, viewport_h},
-                                     .color = t->color_scrollbar_track,
+                                     .rel = {sb_x, sb_y, sb_w, thumb_h},
+                                     .color = optics_ui__opacity_color(thumb_color, vis),
                                      .corner_radii = optics_gfx_corner_radii_uniform(radius)});
         }
-        /* thumb: rest / hover / drag colour picked by interaction state */
-        optics_gfx_color thumb_color = dragging   ? t->color_scrollbar_thumb_active
-                                       : hovering ? t->color_scrollbar_thumb_hover
-                                                  : t->color_scrollbar_thumb;
-        optics_ui__drawlist_push(
-            ui, n,
-            (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_RECT,
-                                 .rel = {sb_x, sb_y, sb_w, thumb_h},
-                                 .color = thumb_color,
-                                 .corner_radii = optics_gfx_corner_radii_uniform(radius)});
+    } else {
+        ss->activity_hold_s = 0.0f;
+        ss->visibility = 0.0f;
     }
 
     /* Store pending thumb geometry for snapshot capture (the clamped

@@ -204,6 +204,8 @@ pub enum CursorHint {
     Text = sys::optics_ui_cursor_hint::OPTICS_UI_CURSOR_TEXT as u32,
     ResizeNs = sys::optics_ui_cursor_hint::OPTICS_UI_CURSOR_RESIZE_NS as u32,
     ResizeEw = sys::optics_ui_cursor_hint::OPTICS_UI_CURSOR_RESIZE_EW as u32,
+    Grab = sys::optics_ui_cursor_hint::OPTICS_UI_CURSOR_GRAB as u32,
+    Grabbing = sys::optics_ui_cursor_hint::OPTICS_UI_CURSOR_GRABBING as u32,
 }
 
 impl CursorHint {
@@ -213,6 +215,8 @@ impl CursorHint {
             Self::Text => sys::optics_ui_cursor_hint::OPTICS_UI_CURSOR_TEXT,
             Self::ResizeNs => sys::optics_ui_cursor_hint::OPTICS_UI_CURSOR_RESIZE_NS,
             Self::ResizeEw => sys::optics_ui_cursor_hint::OPTICS_UI_CURSOR_RESIZE_EW,
+            Self::Grab => sys::optics_ui_cursor_hint::OPTICS_UI_CURSOR_GRAB,
+            Self::Grabbing => sys::optics_ui_cursor_hint::OPTICS_UI_CURSOR_GRABBING,
             Self::Default => sys::optics_ui_cursor_hint::OPTICS_UI_CURSOR_DEFAULT,
         }
     }
@@ -223,6 +227,8 @@ impl CursorHint {
             sys::optics_ui_cursor_hint::OPTICS_UI_CURSOR_TEXT => Self::Text,
             sys::optics_ui_cursor_hint::OPTICS_UI_CURSOR_RESIZE_NS => Self::ResizeNs,
             sys::optics_ui_cursor_hint::OPTICS_UI_CURSOR_RESIZE_EW => Self::ResizeEw,
+            sys::optics_ui_cursor_hint::OPTICS_UI_CURSOR_GRAB => Self::Grab,
+            sys::optics_ui_cursor_hint::OPTICS_UI_CURSOR_GRABBING => Self::Grabbing,
             _ => Self::Default,
         }
     }
@@ -266,12 +272,18 @@ impl From<Icon> for sys::optics_ui_icon_id {
 }
 
 /// Font family selection.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+///
+/// Built-in families resolve to system defaults (`Sans`, `Serif`, `Mono`);
+/// custom families are registered at runtime via [`crate::Ui::register_font_family`]
+/// or [`crate::Ui::register_font`] (ADR-0208).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum FontFamily {
     #[default]
     Sans,
     Serif,
     Mono,
+    /// A custom typeface family registered on the active [`crate::Ui`] context.
+    Custom(u32),
 }
 
 impl FontFamily {
@@ -280,7 +292,58 @@ impl FontFamily {
             FontFamily::Sans => sys::optics_ui_text_family::OPTICS_UI_TEXT_FAMILY_SANS,
             FontFamily::Serif => sys::optics_ui_text_family::OPTICS_UI_TEXT_FAMILY_SERIF,
             FontFamily::Mono => sys::optics_ui_text_family::OPTICS_UI_TEXT_FAMILY_MONO,
+            FontFamily::Custom(id) => sys::optics_ui_text_family(id),
         }
+    }
+
+    pub(crate) fn from_raw(raw: sys::optics_ui_text_family) -> Self {
+        match raw {
+            sys::optics_ui_text_family::OPTICS_UI_TEXT_FAMILY_SANS => FontFamily::Sans,
+            sys::optics_ui_text_family::OPTICS_UI_TEXT_FAMILY_SERIF => FontFamily::Serif,
+            sys::optics_ui_text_family::OPTICS_UI_TEXT_FAMILY_MONO => FontFamily::Mono,
+            other if other.0 >= sys::optics_ui_text_family::OPTICS_UI_TEXT_FAMILY_CUSTOM_BASE.0 => {
+                FontFamily::Custom(other.0)
+            }
+            _ => FontFamily::Sans,
+        }
+    }
+}
+
+/// One font face (TTF/OTF/TTC bytes) supplied to [`crate::Ui::register_font_family`].
+#[derive(Debug, Clone, Copy)]
+pub struct FontFaceDesc<'a> {
+    /// Raw font file bytes; copied by the engine during registration.
+    pub bytes: &'a [u8],
+    /// Face index inside a TTC archive (`0` for single-face TTF/OTF files).
+    pub face_index: u32,
+    /// CSS weight (`100.0..=900.0`), or `0.0` to infer from the font's OS/2 table.
+    pub weight: f32,
+    /// `true` for italic / oblique faces.
+    pub italic: bool,
+}
+
+impl<'a> FontFaceDesc<'a> {
+    /// Convenience constructor for a single-face TTF/OTF with auto-inferred weight & style.
+    #[must_use]
+    pub const fn new(bytes: &'a [u8]) -> Self {
+        Self {
+            bytes,
+            face_index: 0,
+            weight: 0.0,
+            italic: false,
+        }
+    }
+
+    #[must_use]
+    pub const fn with_weight(mut self, weight: f32) -> Self {
+        self.weight = weight;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_italic(mut self, italic: bool) -> Self {
+        self.italic = italic;
+        self
     }
 }
 
@@ -313,7 +376,6 @@ pub enum ButtonVariant {
 }
 
 impl ButtonVariant {
-    #[allow(dead_code)]
     pub fn raw(self) -> sys::optics_ui_button_variant {
         match self {
             ButtonVariant::Default => sys::optics_ui_button_variant::OPTICS_UI_BUTTON_DEFAULT,
@@ -334,7 +396,6 @@ pub enum CheckboxAppearance {
 }
 
 impl CheckboxAppearance {
-    #[allow(dead_code)]
     pub fn raw(self) -> sys::optics_ui_checkbox_appearance {
         match self {
             CheckboxAppearance::Box => sys::optics_ui_checkbox_appearance::OPTICS_UI_CHECKBOX_BOX,
@@ -378,6 +439,23 @@ pub struct DndDropInfo {
     pub payload: Option<String>,
 }
 
+/// Eased interaction progress for a retained node (`hover_t` / `active_t` in
+/// `[0.0, 1.0]`), queried before building a custom container or control.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct NodeMotion {
+    pub hover_t: f32,
+    pub active_t: f32,
+}
+
+impl NodeMotion {
+    pub(crate) fn from_raw(m: sys::optics_ui_node_motion) -> NodeMotion {
+        NodeMotion {
+            hover_t: m.hover_t,
+            active_t: m.active_t,
+        }
+    }
+}
+
 /// The interaction result of the most recently built widget.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Response {
@@ -393,6 +471,8 @@ pub struct Response {
     pub tabbed: bool,
     pub id: u64,
     pub state: u32,
+    pub hover_t: f32,
+    pub active_t: f32,
 }
 
 impl Response {
@@ -412,6 +492,8 @@ impl Response {
             tabbed: r.tabbed,
             id: r.id,
             state: r.state,
+            hover_t: r.hover_t,
+            active_t: r.active_t,
         }
     }
 }
@@ -551,6 +633,11 @@ impl Theme {
 
     pub fn with_scrollbar_thumb_active_color(mut self, color: Color) -> Theme {
         self.0.color_scrollbar_thumb_active = color.raw();
+        self
+    }
+
+    pub fn with_scrollbar_auto_hide(mut self, enabled: bool) -> Theme {
+        self.0.scrollbar_auto_hide = enabled;
         self
     }
 
@@ -724,6 +811,10 @@ impl Theme {
 
     pub fn scrollbar_min_thumb_h(&self) -> f32 {
         self.0.scrollbar_min_thumb_h
+    }
+
+    pub fn scrollbar_auto_hide(&self) -> bool {
+        self.0.scrollbar_auto_hide
     }
 
     pub fn slider_track_thickness(&self) -> f32 {

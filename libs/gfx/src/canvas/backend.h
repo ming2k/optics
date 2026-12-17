@@ -31,6 +31,15 @@
 
 #include "internal.h"
 
+/* Optional rounded-rect clip mask in physical pixels applied when compositing
+ * a saved layer back onto its parent pass. */
+typedef struct optics_gfx_layer_clip {
+    optics_gfx_rect rect;
+    optics_gfx_corner_radii radii;
+    float curvature;
+    bool active;
+} optics_gfx_layer_clip;
+
 struct optics_gfx_canvas_backend {
     /* Diagnostic label ("vulkan", "cpu", ...). */
     const char *name;
@@ -68,9 +77,11 @@ struct optics_gfx_canvas_backend {
      * transformed and intersected with the active clip by the front end (a
      * null public bounds arrives as that clip). The backend narrows it with
      * canvas_layer_area (damage scope, framebuffer) and neither draws into
-     * nor composites outside the result. */
+     * nor composites outside the result. `clip` (optional, may be null) carries
+     * a physical-pixel rounded-rect mask applied during restore compositing. */
     optics_gfx_result (*save_layer)(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c,
-                                    const optics_gfx_recti *bounds, float opacity);
+                                    const optics_gfx_recti *bounds, float opacity,
+                                    const optics_gfx_layer_clip *clip);
     void (*restore_layer)(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c);
 
     /* Ensure the program for `id` at the canvas's colour format is ready and

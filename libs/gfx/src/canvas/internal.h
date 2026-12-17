@@ -63,6 +63,7 @@ typedef struct canvas_paint {
             optics_gfx_sampler *sampler;
             optics_gfx_rect dst_rect;
             optics_gfx_rect src_rect;
+            optics_gfx_bindless_handle image_handle; /* fallback when image == nullptr */
             optics_gfx_bindless_handle sampler_handle;
             bool opaque_only;
         } image;
@@ -702,6 +703,7 @@ typedef struct optics_gfx_output_push {
 
 #define OPTICS_GFX_OUTPUT_F_DECODE 0x1u
 #define OPTICS_GFX_OUTPUT_F_NO_DITHER 0x2u
+#define OPTICS_GFX_OUTPUT_F_IDENTITY_PRIMARIES 0x4u
 
 /* ------------------------------------------------------------------ */
 /*  Display-list segment bodies (forward-declared above)              */
@@ -847,7 +849,6 @@ void optics_gfx_canvas_free_scratch(optics_gfx_canvas *c);
 void push_vertex(optics_gfx_canvas_vertex *v, optics_gfx_point p, optics_gfx_mat3x2 tx,
                  optics_gfx_color c);
 void build_push(optics_gfx_canvas *c, const canvas_paint *paint, optics_gfx_canvas_push *out);
-bool ensure_pipeline_bound(optics_gfx_canvas *c, canvas_paint_kind kind);
 bool ensure_pipeline_bound_id(optics_gfx_canvas *c, canvas_pipe_id id);
 void submit_triangles(optics_gfx_canvas *c, const canvas_paint *paint,
                       const optics_gfx_canvas_vertex *verts, uint32_t vertex_count);
@@ -929,7 +930,6 @@ flatten_multi canvas_flatten_path(optics_gfx_canvas *c, const optics_gfx_path *p
 
 bool canvas_ensure_pts(optics_gfx_canvas *c, uint32_t needed);
 bool canvas_ensure_contours(optics_gfx_canvas *c, uint32_t needed);
-bool canvas_ensure_verts(optics_gfx_canvas *c, uint32_t needed);
 bool canvas_ensure_frames(optics_gfx_canvas *c, uint32_t needed);
 bool canvas_ensure_outline(optics_gfx_canvas *c, uint32_t needed_pts, uint32_t needed_contours);
 

@@ -42,17 +42,11 @@ void optics_window_wayland__tablet_bind_manager(struct wl_registry *reg, uint32_
  * the tablet seat to it. Safe to call repeatedly. */
 void optics_window_wayland__tablet_attach_seat(struct wl_seat *seat);
 
-/* A global vanished (manager or seat); tablet children die with it. */
-void optics_window_wayland__tablet_global_removed(uint32_t name);
-
 /* Fill the pen fields of `in` for this frame (size-guarded upstream). */
 void optics_window_wayland__tablet_fill_input(optics_window_input *in);
 
 /* Drop all tablet state (backend teardown). */
 void optics_window_wayland__tablet_reset(void);
-
-/* Whether a tool is currently in proximity (diagnostics/hover policy). */
-bool optics_window_wayland__tablet_in_proximity(void);
 
 #endif /* OPTICS_WINDOW_BACKEND_WAYLAND */
 #endif /* OPTICS_WINDOW_TABLET_WAYLAND_H */

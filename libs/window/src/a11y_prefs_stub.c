@@ -1,7 +1,6 @@
 /* a11y_prefs_stub.c — fallback when no platform watcher backend exists:
- * the libsystemd-less Linux build (no portal pump to ride). The startup
- * query itself still works (a11y_prefs_linux.c shells gsettings/kreadconfig
- * and needs no D-Bus client library), so only watch reports unavailable. */
+ * the libsystemd-less Linux build (no portal pump to ride), so live
+ * watching reports unavailable. */
 
 #include "a11y_prefs_internal.h"
 

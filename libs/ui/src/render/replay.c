@@ -567,11 +567,24 @@ optics_gfx_result optics_ui__compile_commands(optics_ui *ui, optics_gfx_encoder 
                 break;
             /* Clipped to the viewport rect — the extent damage tracking
              * reports for this command — so no pixel escapes the region the
-             * frame declares changed. */
+             * frame declares changed. When `corner_radii` is non-zero, isolate
+             * into a pooled rounded-rect layer so the display list clips to
+             * the declared rounded silhouette (not just a sharp scissor rect). */
             optics_gfx_rect dl_clip = rect_intersect(r, command_clip);
             if (dl_clip.w <= 0.0f || dl_clip.h <= 0.0f)
                 break;
-            optics_gfx_encoder_save(enc);
+            bool rounded = c->corner_radii.tl > 0.0f || c->corner_radii.tr > 0.0f ||
+                           c->corner_radii.br > 0.0f || c->corner_radii.bl > 0.0f;
+            if (rounded) {
+                optics_gfx_encoder_save_layer(enc, &(optics_gfx_encoder_save_layer_opts){
+                                                       .bounds = &r,
+                                                       .opacity = 1.0f,
+                                                       .corner_radii = c->corner_radii,
+                                                       .corner_curvature = c->corner_curvature,
+                                                   });
+            } else {
+                optics_gfx_encoder_save(enc);
+            }
             optics_gfx_encoder_clip_rect(enc, dl_clip);
             optics_gfx_encoder_translate(enc,
                                          &(optics_gfx_encoder_translate_opts){.x = r.x, .y = r.y});
@@ -1069,9 +1082,9 @@ optics_gfx_result optics_ui_snapshot_activate(optics_ui *ui, optics_ui_scene_sna
                                          (unsigned long long)ui->last_presented_generation));
         return OPTICS_GFX_ERROR_INVALID_STATE;
     }
-    optics_ui_snapshot_retain(snapshot);
+    optics_ui_scene_snapshot *retained = optics_ui_snapshot_retain(snapshot);
     optics_ui_snapshot_release(ui->presented_snapshot);
-    ui->presented_snapshot = snapshot;
+    ui->presented_snapshot = retained;
     ui->last_presented_generation = snapshot->generation;
     for (uint32_t i = ui->store.live_head; i != OPTICS_UI_STORE_LINK_NONE;
          i = ui->store.slots[i].next_live) {

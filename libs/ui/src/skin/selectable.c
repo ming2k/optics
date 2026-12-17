@@ -19,12 +19,14 @@ void optics_ui__skin_selectable(optics_ui *ui, optics_ui_node *n,
                  : 0.0f;
     float icon_gap = has_icon ? (rs->gap > 0.0f ? rs->gap : 8.0f) : 0.0f;
 
-    /* Background: transparent at rest. A selected row always uses the
-     * active-surface colour. */
+    /* Background: transparent at rest, smooth hover wash and press tint. A
+     * selected row holds the active-surface colour. */
     float fill = rec->hover_t * 0.6f;
-    if (selected || fill > 0.001f) {
-        optics_gfx_color bg =
-            selected ? rs->bg_pressed : optics_ui__lerp_color(0, rs->bg_hover, fill);
+    if (selected || fill > 0.001f || rec->active_t > 0.001f) {
+        optics_gfx_color hover_bg = optics_ui__lerp_color(0, rs->bg_hover, fill);
+        optics_gfx_color bg = selected
+                                  ? rs->bg_pressed
+                                  : optics_ui__lerp_color(hover_bg, rs->bg_pressed, rec->active_t);
         if ((bg & 0xFF000000u) != 0) {
             optics_ui__drawlist_push(
                 ui, n,

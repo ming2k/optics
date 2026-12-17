@@ -97,7 +97,7 @@ typedef void (*optics_window_a11y_visit_fn)(const optics_window_semantics *s,
  * Returns 0 on success, -1 if the bridge is unavailable on this platform.
  * Asynchronous and fail-soft: never blocks the calling thread on external
  * service activation. */
-OPTICS_WINDOW_API int optics_window_a11y_init(void);
+[[nodiscard]] OPTICS_WINDOW_API int optics_window_a11y_init(void);
 
 /* Query whether an assistive technology client (e.g. screen reader, magnifier,
  * UI test automation) is actively listening for accessibility events.
@@ -110,7 +110,7 @@ OPTICS_WINDOW_API int optics_window_a11y_init(void);
  * the window main thread.
  *
  * Returns 0 on success, -1 if the bridge is not active. */
-OPTICS_WINDOW_API int optics_window_a11y_update(const optics_window_ui_host *ui);
+[[nodiscard]] OPTICS_WINDOW_API int optics_window_a11y_update(const optics_window_ui_host *ui);
 
 /* Shutdown the bridge and release platform accessibility resources. Safe to
  * call when not running. */

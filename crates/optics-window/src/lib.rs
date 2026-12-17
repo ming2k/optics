@@ -18,7 +18,6 @@
 #![deny(rust_2018_idioms)]
 
 use std::ffi::CString;
-use std::os::raw::c_int;
 
 /// Raw-bindings escape hatch (see the `gfx` crate's note). Kept `pub`
 /// deliberately as the one documented unsafe escape hatch.
@@ -203,6 +202,10 @@ pub enum Cursor {
     ResizeEw,
     /// Vertical resize.
     ResizeNs,
+    /// Open hand — grabbable / draggable surface.
+    Grab,
+    /// Closed hand — actively dragging.
+    Grabbing,
 }
 
 impl Cursor {
@@ -217,6 +220,8 @@ impl Cursor {
             Cursor::NotAllowed => OPTICS_WINDOW_CURSOR_NOT_ALLOWED,
             Cursor::ResizeEw => OPTICS_WINDOW_CURSOR_RESIZE_EW,
             Cursor::ResizeNs => OPTICS_WINDOW_CURSOR_RESIZE_NS,
+            Cursor::Grab => OPTICS_WINDOW_CURSOR_GRAB,
+            Cursor::Grabbing => OPTICS_WINDOW_CURSOR_GRABBING,
         }
     }
 }
@@ -319,10 +324,6 @@ pub fn version() -> &'static str {
             .unwrap_or("?")
     }
 }
-
-// Re-export so callers can address the raw c_int return convention if needed.
-#[allow(dead_code)]
-fn _keep_c_int_in_scope(_: c_int) {}
 
 // =====================================================================
 //  Window control (window.h)
@@ -478,7 +479,7 @@ pub fn window_create_activation_token(app_id: Option<&str>) -> Option<String> {
 }
 
 // =====================================================================
-//  Cross-thread wakeup (app.h — the ONLY thread-safe window entry point)
+//  Cross-thread wakeup (window/loop.h — the ONLY thread-safe window entry point)
 // =====================================================================
 
 /// Schedule `f` to run on the window main thread, outside any
@@ -487,11 +488,11 @@ pub fn window_create_activation_token(app_id: Option<&str>) -> Option<String> {
 /// This is the one window API that is safe to call from ANY thread; it is
 /// how a worker thread wakes the loop (the loop may be idle at ~4 Hz —
 /// post to get a frame promptly). FIFO per posting thread. Returns
-/// `false` when no run loop is active (dropped), or when the closure
-/// could not be boxed (allocation failure).
+/// `false` when no run loop is active (the closure is dropped immediately
+/// without running).
 ///
-/// The closure runs on the main thread on a best-effort basis; panics in
-/// it propagate as a panic on that thread.
+/// The closure runs on the main thread on a best-effort basis; panics
+/// inside `f` are caught at the FFI boundary so they cannot unwind across C.
 pub fn post_to_main_thread<F: FnOnce() + Send + 'static>(f: F) -> bool {
     // Box<dyn FnOnce + Send> is callable through a stable vtable-less
     // trampoline: we leak the box into a raw pointer and reclaim it in
@@ -509,7 +510,13 @@ pub fn post_to_main_thread<F: FnOnce() + Send + 'static>(f: F) -> bool {
     let boxed: Box<Box<dyn FnOnce() + Send>> = Box::new(Box::new(f));
     let raw = Box::into_raw(boxed) as *mut std::ffi::c_void;
     let rc = unsafe { sys::optics_window_post_to_main_thread(Some(trampoline), raw) };
-    rc == 0
+    if rc != 0 {
+        // SAFETY: `optics_window_post_to_main_thread` rejected the job, so
+        // `trampoline` will never run; reclaim the box to avoid leaking it.
+        drop(unsafe { Box::from_raw(raw as *mut Box<dyn FnOnce() + Send>) });
+        return false;
+    }
+    true
 }
 
 // =====================================================================
@@ -1196,6 +1203,11 @@ mod tests {
         });
         assert!(!ok, "expected false with no active run loop");
         assert!(!called.load(std::sync::atomic::Ordering::SeqCst));
+        assert_eq!(
+            std::sync::Arc::strong_count(&called),
+            1,
+            "rejected closure must be dropped without leaking"
+        );
     }
 
     #[test]

@@ -81,6 +81,7 @@ typedef struct canvas_vk_layer {
     canvas_attachment_set attachments;
     float opacity;
     optics_gfx_recti area;
+    optics_gfx_layer_clip clip;
     optics_gfx_pass_desc parent_pass;
     optics_gfx_pass_attachment parent_color_att;
 } canvas_vk_layer;
@@ -542,6 +543,12 @@ static void mat3_to_push(const optics_gfx_mat3 *m, float out[3][4]) {
     }
 }
 
+static bool mat3_is_identity(const optics_gfx_mat3 *m) {
+    return fabsf(m->m[0] - 1.0f) < 1e-6f && fabsf(m->m[1]) < 1e-6f && fabsf(m->m[2]) < 1e-6f &&
+           fabsf(m->m[3]) < 1e-6f && fabsf(m->m[4] - 1.0f) < 1e-6f && fabsf(m->m[5]) < 1e-6f &&
+           fabsf(m->m[6]) < 1e-6f && fabsf(m->m[7]) < 1e-6f && fabsf(m->m[8] - 1.0f) < 1e-6f;
+}
+
 /* Record the output-transform blits for a pass's disjoint damage rectangles
  * (ADR-0069, ADR-0149) inside a single Dynamic Rendering pass. `push->flags`
  * picks the direction: encode (intermediate -> destination, the end_pass tail)
@@ -592,11 +599,13 @@ static void record_output_blits(optics_gfx_canvas *c, VkImageView dest_view, VkF
     optics_gfx_pass_attachment att = {
         .view = dest_view,
         .format = dest_format,
-        /* Encode preserves the pixels outside `areas` (partial redraw);
-         * the decode seed overwrites every region the main pass will read
-         * within this single pass, so its initial load is irrelevant. */
-        .load_op = (push->flags & OPTICS_GFX_OUTPUT_F_DECODE) ? OPTICS_GFX_LOAD_DONT_CARE
-                                                              : OPTICS_GFX_LOAD_LOAD,
+        /* Encode preserves untouched gaps between multiple disjoint `areas`;
+         * a single area equals the pass renderArea and is fully overwritten
+         * with blend disabled, so LOAD_DONT_CARE avoids reading the prior
+         * scanout image (23.6 MB at 3072x1920). Decode likewise overwrites. */
+        .load_op = ((push->flags & OPTICS_GFX_OUTPUT_F_DECODE) || area_count == 1u)
+                       ? OPTICS_GFX_LOAD_DONT_CARE
+                       : OPTICS_GFX_LOAD_LOAD,
         .store_op = OPTICS_GFX_STORE_STORE,
     };
     optics_gfx_pass_desc pass = {
@@ -741,7 +750,7 @@ static optics_gfx_result vk_begin_pass(const optics_gfx_canvas_backend *self, op
     optics_gfx_color_space_transform_matrix(working, dest_space, &enc);
     optics_gfx_color_space_transform_matrix(dest_space, working, &dec);
 
-    uint32_t encode_flags = 0;
+    uint32_t encode_flags = mat3_is_identity(&enc) ? OPTICS_GFX_OUTPUT_F_IDENTITY_PRIMARIES : 0u;
     float dither_levels = 255.0f;
     if (v->color_format == VK_FORMAT_R16G16B16A16_SFLOAT) {
         encode_flags |= OPTICS_GFX_OUTPUT_F_NO_DITHER; /* float destination keeps full precision */
@@ -768,7 +777,8 @@ static optics_gfx_result vk_begin_pass(const optics_gfx_canvas_backend *self, op
 
     v->out_decode = v->out_encode;
     mat3_to_push(&dec, v->out_decode.primaries);
-    v->out_decode.flags = OPTICS_GFX_OUTPUT_F_DECODE | OPTICS_GFX_OUTPUT_F_NO_DITHER;
+    v->out_decode.flags = OPTICS_GFX_OUTPUT_F_DECODE | OPTICS_GFX_OUTPUT_F_NO_DITHER |
+                          (mat3_is_identity(&dec) ? OPTICS_GFX_OUTPUT_F_IDENTITY_PRIMARIES : 0u);
     v->out_decode.image_handle = OPTICS_GFX_BINDLESS_INVALID; /* filled by the seed blit */
     /* The seed samples the destination (exact pass extent), not the
      * bucketed intermediate — no sub-rect scaling on that side. */
@@ -1737,13 +1747,17 @@ static void vk_submit(const optics_gfx_canvas_backend *self, optics_gfx_canvas *
     v->batch.vertex_count = vertex_count;
     v->batch.tile_job_idx = tile_job_idx;
     v->batch.is_sdf = is_sdf;
-    v->batch.full_image = id == CANVAS_PIPE_IMAGE && (pc.kind & 0xffu) == 3u &&
-                          c->pending_blend == OPTICS_GFX_BLEND_SRC_OVER && pc.grad_radius == 0.0f &&
-                          tile_job_idx == UINT32_MAX && full_quad(c, verts, vertex_count);
+    uint32_t img_kind = pc.kind & 0xffu;
+    bool opaque_full = img_kind == 6u && c->pending_blend == OPTICS_GFX_BLEND_SRC;
+    bool blend_full = img_kind == 3u && c->pending_blend == OPTICS_GFX_BLEND_SRC_OVER;
+    v->batch.full_image = id == CANVAS_PIPE_IMAGE && (opaque_full || blend_full) &&
+                          pc.grad_radius == 0.0f && tile_job_idx == UINT32_MAX &&
+                          full_quad(c, verts, vertex_count);
 }
 
 static optics_gfx_result vk_save_layer(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c,
-                                       const optics_gfx_recti *bounds, float opacity) {
+                                       const optics_gfx_recti *bounds, float opacity,
+                                       const optics_gfx_layer_clip *clip) {
     (void)self;
     optics_gfx_vk_canvas *v = vkc(c);
     if (!v || !c->frame || !v->active_attachments)
@@ -1763,6 +1777,7 @@ static optics_gfx_result vk_save_layer(const optics_gfx_canvas_backend *self, op
     canvas_vk_layer *layer = &v->layers[layer_idx];
     layer->opacity = opacity;
     layer->area = area;
+    layer->clip = clip ? *clip : (optics_gfx_layer_clip){};
 
     bool was_cached = layer->attachments.linear.image != VK_NULL_HANDLE;
     if (!linear_ensure(c, &layer->attachments, w, h)) {
@@ -1815,23 +1830,78 @@ static void vk_restore_layer(const optics_gfx_canvas_backend *self, optics_gfx_c
         optics_gfx_mat3x2 saved_tx = c->states[c->state_top].transform;
         c->states[c->state_top].transform = optics_gfx_mat3x2_identity();
 
-        optics_gfx_rect dst = {
-            (float)layer->area.x,
-            (float)layer->area.y,
-            (float)layer->area.w,
-            (float)layer->area.h,
-        };
-        optics_gfx_rect src = {
-            (float)layer->area.x / (float)c->fb_width,
-            (float)layer->area.y / (float)c->fb_height,
-            (float)layer->area.w / (float)c->fb_width,
-            (float)layer->area.h / (float)c->fb_height,
-        };
+        uint32_t default_sampler = optics_gfx_device_default_sampler_handle(c->device);
+        if (layer->clip.active && layer->clip.rect.w > 0.0f && layer->clip.rect.h > 0.0f) {
+            optics_gfx_recti saved_sc = c->states[c->state_top].scissor;
+            int64_t l = saved_sc.x > layer->area.x ? saved_sc.x : layer->area.x;
+            int64_t t = saved_sc.y > layer->area.y ? saved_sc.y : layer->area.y;
+            int64_t r0 = (int64_t)saved_sc.x + (int64_t)saved_sc.w;
+            int64_t r1 = (int64_t)layer->area.x + (int64_t)layer->area.w;
+            int64_t b0 = (int64_t)saved_sc.y + (int64_t)saved_sc.h;
+            int64_t b1 = (int64_t)layer->area.y + (int64_t)layer->area.h;
+            int64_t rr = r0 < r1 ? r0 : r1;
+            int64_t bb = b0 < b1 ? b0 : b1;
+            if (rr > l && bb > t) {
+                optics_gfx_recti restore_sc = {(int32_t)l, (int32_t)t, (uint32_t)(rr - l),
+                                               (uint32_t)(bb - t)};
+                c->states[c->state_top].scissor = restore_sc;
+                c->backend->set_scissor(c->backend, c, restore_sc);
 
-        draw_image_with_sampler_handle(c, nullptr, layer_linear->bindless, nullptr,
-                                       optics_gfx_device_default_sampler_handle(c->device), dst,
-                                       src, tint, OPTICS_GFX_BLEND_SRC_OVER, 3u, 0.0f);
-        batch_flush(c);
+                optics_gfx_rect dst = layer->clip.rect;
+                optics_gfx_rect src = {
+                    dst.x / (float)c->fb_width,
+                    dst.y / (float)c->fb_height,
+                    dst.w / (float)c->fb_width,
+                    dst.h / (float)c->fb_height,
+                };
+                optics_gfx_corner_radii cr = layer->clip.radii;
+                bool uniform_circular = layer->clip.curvature == 0.0f && cr.tl == cr.tr &&
+                                        cr.tl == cr.br && cr.tl == cr.bl;
+                if (uniform_circular) {
+                    draw_image_with_sampler_handle(c, nullptr, layer_linear->bindless, nullptr,
+                                                   default_sampler, dst, src, tint,
+                                                   OPTICS_GFX_BLEND_SRC_OVER, 3u, cr.tl);
+                } else {
+                    optics_gfx_path_segment segs[24];
+                    optics_gfx_path path = {.segments = segs, .capacity = 24};
+                    optics_gfx_path_add_rrect(&path, dst, cr, layer->clip.curvature);
+                    canvas_paint p = {
+                        .kind = CANVAS_PAINT_IMAGE,
+                        .color = tint,
+                        .blend = OPTICS_GFX_BLEND_SRC_OVER,
+                    };
+                    p.gradient.image.image = nullptr;
+                    p.gradient.image.sampler = nullptr;
+                    p.gradient.image.dst_rect = dst;
+                    p.gradient.image.src_rect = src;
+                    p.gradient.image.image_handle = layer_linear->bindless;
+                    p.gradient.image.sampler_handle = default_sampler;
+                    p.gradient.image.opaque_only = false;
+                    canvas_fill_path_internal(c, &path, &p);
+                }
+                batch_flush(c);
+                c->states[c->state_top].scissor = saved_sc;
+                c->backend->set_scissor(c->backend, c, saved_sc);
+            }
+        } else {
+            optics_gfx_rect dst = {
+                (float)layer->area.x,
+                (float)layer->area.y,
+                (float)layer->area.w,
+                (float)layer->area.h,
+            };
+            optics_gfx_rect src = {
+                (float)layer->area.x / (float)c->fb_width,
+                (float)layer->area.y / (float)c->fb_height,
+                (float)layer->area.w / (float)c->fb_width,
+                (float)layer->area.h / (float)c->fb_height,
+            };
+
+            draw_image_with_sampler_handle(c, nullptr, layer_linear->bindless, nullptr,
+                                           default_sampler, dst, src, tint,
+                                           OPTICS_GFX_BLEND_SRC_OVER, 3u, 0.0f);
+            batch_flush(c);
+        }
 
         c->states[c->state_top].transform = saved_tx;
     }
