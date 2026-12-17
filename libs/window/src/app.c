@@ -11,10 +11,18 @@
  */
 
 #include <optics/window/loop.h>
+#include <optics/window/state.h>
 
 #include "event_internal.h"
 #include "platform_internal.h"
 #include "platform_wakeup.h"
+
+#if !defined(OPTICS_WINDOW_BACKEND_WAYLAND)
+OPTICS_WINDOW_API bool optics_window_activate_with_token(const char *token) {
+    (void)token;
+    return false;
+}
+#endif
 
 OPTICS_WINDOW_API void optics_window_request_animation_frame(void) {
     if (optics_window_headless__active()) {

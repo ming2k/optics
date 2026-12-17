@@ -39,6 +39,15 @@ void optics_ui__skin_label(optics_ui *ui, optics_ui_node *n, const optics_ui_wid
                     .text_family = (int32_t)line->family,
                     .text_italic = line->italic,
                 });
+            if (line->underline && line->advance > 0.0f) {
+                float u_y = line->y + line->baseline + 2.0f;
+                optics_ui__drawlist_push(ui, n,
+                                         (optics_ui_draw_cmd){
+                                             .kind = OPTICS_UI_DRAW_RECT,
+                                             .rel = {line->x, u_y, line->advance, 1.5f},
+                                             .color = line->color ? line->color : rs->fg,
+                                         });
+            }
         }
         return;
     }

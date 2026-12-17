@@ -68,6 +68,10 @@ OPTICS_WINDOW_API void optics_window_close(void);
  * interactive move support, this call is a safe no-op. */
 OPTICS_WINDOW_API void optics_window_start_move(void);
 
+/* Update the active window's title (UTF-8). No-op when no window is active or
+ * when `title` is NULL. */
+OPTICS_WINDOW_API void optics_window_set_title(const char *title);
+
 /* ================================================================== */
 /*  Size hints                                                         */
 /* ================================================================== */
@@ -95,6 +99,20 @@ OPTICS_WINDOW_API void optics_window_set_max_size(const optics_window_set_max_si
 /* Snapshot of the active window's logical geometry. Out params are
  * optional (pass NULL to skip). Returns false when no app is active. */
 OPTICS_WINDOW_API bool optics_window_get_geometry(int32_t *out_width, int32_t *out_height);
+
+/* Query the user's preferred system locale as a NUL-terminated BCP-47 tag
+ * (e.g. "zh-CN", "en-US").
+ *
+ * Returns the number of bytes written (excluding the NUL terminator), or 0
+ * when no locale is discoverable or `out_buf` is NULL / `out_cap` < 2.
+ * Linux reads LC_ALL / LC_MESSAGES / LANGUAGE / LANG; Win32 queries
+ * GetUserDefaultLocaleName; macOS queries NSLocale.preferredLanguages. */
+OPTICS_WINDOW_API size_t optics_window_query_system_locale(char *out_buf, size_t out_cap);
+
+/* Submit a launcher-provided token to the active window on the event thread.
+ * True means submitted, not that the compositor granted focus. Returns false
+ * without a window, a non-empty token, or protocol support. */
+OPTICS_WINDOW_API bool optics_window_activate_with_token(const char *token);
 
 /* Request a window activation token (xdg-activation-v1 on Wayland) to pass
  * to an external or child process for seamless focus handoff.

@@ -38,6 +38,7 @@
 
 #include <windows.h>
 
+#include <optics/window/state.h>
 #include <optics/window/theme.h>
 
 #include "theme_watch_internal.h"
@@ -74,6 +75,21 @@ OPTICS_WINDOW_API bool optics_window_system_prefers_dark(void) {
     optics_window_color_scheme s = optics_window_query_system_color_scheme();
     return s == OPTICS_WINDOW_COLOR_SCHEME_PREFER_DARK ||
            s == OPTICS_WINDOW_COLOR_SCHEME_NO_PREFERENCE;
+}
+
+OPTICS_WINDOW_API size_t optics_window_query_system_locale(char *out_buf, size_t out_cap) {
+    if (!out_buf || out_cap < 2)
+        return 0;
+    wchar_t wloc[LOCALE_NAME_MAX_LENGTH];
+    if (GetUserDefaultLocaleName(wloc, LOCALE_NAME_MAX_LENGTH) <= 0)
+        return 0;
+    int written =
+        WideCharToMultiByte(CP_UTF8, 0, wloc, -1, out_buf, (int)out_cap, nullptr, nullptr);
+    if (written <= 1) {
+        out_buf[0] = '\0';
+        return 0;
+    }
+    return (size_t)(written - 1);
 }
 
 OPTICS_WINDOW_API int optics_window_color_scheme_watch(optics_window_color_scheme_changed_fn cb,

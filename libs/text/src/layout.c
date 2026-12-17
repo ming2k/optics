@@ -24,7 +24,8 @@ static void shape_run(optics_text_ctx *t, const text_run *run) {
     hb_buffer_set_direction(t->hb_buf, run->rtl ? HB_DIRECTION_RTL : HB_DIRECTION_LTR);
     if (run->script != HB_SCRIPT_INVALID && run->script != HB_SCRIPT_UNKNOWN)
         hb_buffer_set_script(t->hb_buf, run->script);
-    hb_buffer_set_language(t->hb_buf, hb_language_get_default());
+    hb_buffer_set_language(
+        t->hb_buf, t->language != HB_LANGUAGE_INVALID ? t->language : hb_language_get_default());
     txt_face *f = &t->slots[run->slot_idx].faces[run->face_idx];
     hb_shape(f->hb_font, t->hb_buf, nullptr, 0);
 }
@@ -156,18 +157,19 @@ static bool layout_reserve(optics_text_ctx *t, int need) {
  * bit pattern (floats are compared by exact equality in the key, so
  * their bits are what must be hashed). */
 static uint32_t layout_hash(const char *utf8, size_t len, float size_px, float weight, bool italic,
-                            optics_text_family family, float scale) {
+                            optics_text_family family, float scale, uint32_t lang_gen) {
     uint32_t h = 2166136261u;
     for (size_t i = 0; i < len; i++) {
         h ^= (unsigned char)utf8[i];
         h *= 16777619u;
     }
-    uint32_t bits[4];
+    uint32_t bits[5];
     bits[0] = (uint32_t)len;
     memcpy(&bits[1], &size_px, sizeof bits[1]);
     memcpy(&bits[2], &weight, sizeof bits[2]);
     memcpy(&bits[3], &scale, sizeof bits[3]);
-    for (int i = 0; i < 4; i++) {
+    bits[4] = lang_gen;
+    for (int i = 0; i < 5; i++) {
         h ^= bits[i];
         h *= 16777619u;
     }
@@ -179,10 +181,10 @@ static uint32_t layout_hash(const char *utf8, size_t len, float size_px, float w
 
 static bool layout_entry_eq(const txt_layout_entry *e, uint32_t hash, const char *utf8, size_t len,
                             float size_px, float weight, bool italic, optics_text_family family,
-                            float scale) {
+                            float scale, uint32_t lang_gen) {
     return e->hash == hash && e->len == len && e->size_px == size_px && e->weight == weight &&
            e->italic == italic && e->family == family && e->scale == scale &&
-           memcmp(e->utf8, utf8, len) == 0;
+           e->lang_gen == lang_gen && memcmp(e->utf8, utf8, len) == 0;
 }
 
 /* Probe for a live entry matching the full key. Returns NULL on miss.
@@ -191,7 +193,8 @@ static bool layout_entry_eq(const txt_layout_entry *e, uint32_t hash, const char
  * match, i.e. effectively once per lookup — never a full-table scan. */
 static txt_layout_entry *layout_cache_lookup(optics_text_ctx *t, uint32_t hash, const char *utf8,
                                              size_t len, float size_px, float weight, bool italic,
-                                             optics_text_family family, float scale) {
+                                             optics_text_family family, float scale,
+                                             uint32_t lang_gen) {
     if (!t->layout_entries)
         return nullptr;
     uint32_t mask = t->layout_entries_cap - 1u;
@@ -203,7 +206,7 @@ static txt_layout_entry *layout_cache_lookup(optics_text_ctx *t, uint32_t hash, 
         if (!e->occupied)
             return nullptr;
         if (e->live &&
-            layout_entry_eq(e, hash, utf8, len, size_px, weight, italic, family, scale)) {
+            layout_entry_eq(e, hash, utf8, len, size_px, weight, italic, family, scale, lang_gen)) {
             e->last_used = t->layout_cache_tick;
             return e;
         }
@@ -254,32 +257,53 @@ static bool layout_cache_rehash(optics_text_ctx *t, uint32_t new_cap) {
 /* Capacity-triggered eviction at the table ceiling: first drop every
  * entry idle longer than TXT_LAYOUT_SWEEP_AGE (one pass, no per-frame
  * spike), then — if the working set genuinely exceeds the ceiling and
- * nothing was idle — evict the single least-recently-used entry. */
+ * nothing was idle — batch-evict the oldest quarter of live entries and
+ * rehash to collapse tombstones so subsequent misses insert in O(1)
+ * instead of scanning the whole table on every single miss. */
 static void layout_cache_make_room(optics_text_ctx *t) {
     uint32_t swept = 0;
+    uint32_t oldest = UINT32_MAX;
+    uint32_t newest = 0;
     for (uint32_t i = 0; i < t->layout_entries_cap; i++) {
         txt_layout_entry *e = &t->layout_entries[i];
-        if (e->occupied && e->live && t->layout_cache_tick - e->last_used > TXT_LAYOUT_SWEEP_AGE) {
+        if (!e->occupied || !e->live)
+            continue;
+        if (t->layout_cache_tick - e->last_used > TXT_LAYOUT_SWEEP_AGE) {
             layout_entry_evict(t, e);
             swept++;
+        } else {
+            if (e->last_used < oldest)
+                oldest = e->last_used;
+            if (e->last_used > newest)
+                newest = e->last_used;
         }
     }
-    if (swept > 0) {
-        /* Collapse the tombstones the sweep just made. */
+    if (swept == 0 && t->layout_entries_live > 0) {
+        uint32_t target = t->layout_entries_live / 4u;
+        if (target == 0)
+            target = 1u;
+        uint32_t span = newest > oldest ? (newest - oldest) : 0u;
+        uint32_t cutoff = oldest + span / 4u;
+        for (uint32_t i = 0; i < t->layout_entries_cap && swept < target; i++) {
+            txt_layout_entry *e = &t->layout_entries[i];
+            if (e->occupied && e->live && e->last_used <= cutoff) {
+                layout_entry_evict(t, e);
+                swept++;
+            }
+        }
+        /* If all timestamps clustered above cutoff, finish the quota by slot. */
+        for (uint32_t i = 0; i < t->layout_entries_cap && swept < target; i++) {
+            txt_layout_entry *e = &t->layout_entries[i];
+            if (e->occupied && e->live) {
+                layout_entry_evict(t, e);
+                swept++;
+            }
+        }
+    }
+    if (swept > 0 || t->layout_entries_tomb > 0) {
+        /* Collapse tombstones so `live + tomb` drops below the load ceiling. */
         (void)layout_cache_rehash(t, t->layout_entries_cap);
-        return;
     }
-    txt_layout_entry *victim = nullptr;
-    uint32_t oldest = UINT32_MAX;
-    for (uint32_t i = 0; i < t->layout_entries_cap; i++) {
-        txt_layout_entry *e = &t->layout_entries[i];
-        if (e->occupied && e->live && e->last_used < oldest) {
-            oldest = e->last_used;
-            victim = e;
-        }
-    }
-    if (victim)
-        layout_entry_evict(t, victim);
 }
 
 /* Insert a fresh entry for the key, copying the string and the placed
@@ -342,6 +366,7 @@ static txt_layout_entry *layout_cache_insert(optics_text_ctx *t, uint32_t hash, 
             .italic = italic,
             .family = family,
             .scale = scale,
+            .lang_gen = t->lang_gen,
             .layout = *layout,
             .glyphs = glyphs_copy,
         };
@@ -392,9 +417,9 @@ bool txt_text_layout_build(optics_text_ctx *t, const char *utf8, size_t len, flo
      * a content fingerprint (string content + style + scale); a hit avoids
      * re-itemising and re-shaping a static string every frame. */
     t->layout_cache_tick++;
-    uint32_t hash = layout_hash(utf8, len, size_px, weight, italic, family, scale);
-    txt_layout_entry *hit =
-        layout_cache_lookup(t, hash, utf8, len, size_px, weight, italic, family, scale);
+    uint32_t hash = layout_hash(utf8, len, size_px, weight, italic, family, scale, t->lang_gen);
+    txt_layout_entry *hit = layout_cache_lookup(t, hash, utf8, len, size_px, weight, italic, family,
+                                                scale, t->lang_gen);
     if (hit) {
         *out = hit->layout;
         return out->count > 0;
@@ -602,6 +627,31 @@ void optics_text_set_default_family(optics_text_ctx *t, optics_text_family famil
         t->default_family = OPTICS_TEXT_FAMILY_SANS;
         break;
     }
+}
+
+void optics_text_set_language(optics_text_ctx *t, const char *bcp47) {
+    if (!t)
+        return;
+    const char *want = (bcp47 && bcp47[0] != '\0') ? bcp47 : "";
+    if (strcmp(t->language_tag, want) == 0)
+        return;
+    size_t len = strlen(want);
+    if (len >= sizeof t->language_tag)
+        len = sizeof t->language_tag - 1u;
+    memcpy(t->language_tag, want, len);
+    t->language_tag[len] = '\0';
+    t->language =
+        len > 0 ? hb_language_from_string(t->language_tag, (int)len) : HB_LANGUAGE_INVALID;
+    /* Language participates in both layout and paragraph cache keys via
+     * lang_gen, so switching language ages out stale entries without a
+     * wholesale invalidation spike. */
+    t->lang_gen++;
+}
+
+const char *optics_text_language(const optics_text_ctx *t) {
+    if (!t || t->language_tag[0] == '\0')
+        return nullptr;
+    return t->language_tag;
 }
 
 /* ------------------------------------------------------------------ */

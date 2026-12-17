@@ -129,6 +129,13 @@ OPTICS_TEXT_API float optics_text_scale(const optics_text_ctx *t);
 OPTICS_TEXT_API optics_text_family optics_text_default_family(const optics_text_ctx *t);
 OPTICS_TEXT_API void optics_text_set_default_family(optics_text_ctx *t, optics_text_family family);
 
+/* BCP-47 language tag used for HarfBuzz OpenType `locl` shaping (e.g. "zh-Hans",
+ * "ja", "en"). Passing NULL or "" resets to HarfBuzz's process-default locale.
+ * Calling with the already-active tag is a zero-cost no-op. */
+OPTICS_TEXT_API void optics_text_set_language(optics_text_ctx *t, const char *bcp47);
+/* Returns the active explicit BCP-47 tag, or NULL when using the default locale. */
+OPTICS_TEXT_API const char *optics_text_language(const optics_text_ctx *t);
+
 OPTICS_TEXT_API void optics_text_compact(optics_text_ctx *t);
 
 /* ================================================================== */

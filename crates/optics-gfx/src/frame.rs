@@ -1,6 +1,7 @@
 //! Frame recording.
 
 use super::*;
+use std::ffi::CStr;
 
 /// A recording frame obtained from [`Surface::begin_frame`]. It borrows the
 /// surface because the underlying C frame is stored inside that surface rather
@@ -17,6 +18,54 @@ pub struct Frame<'surface> {
 }
 
 impl<'surface> Frame<'surface> {
+    /// Start a GPU command scope. Pair every call with [Self::timestamp_end],
+    /// even on devices without timestamp support or when a scope is omitted.
+    pub fn timestamp_begin(&self, label: &'static CStr) {
+        // SAFETY: the frame is recording and the label outlives slot reuse.
+        unsafe { sys::optics_gfx_frame_timestamp_begin(self.raw, label.as_ptr()) }
+    }
+
+    /// End the innermost command scope.
+    pub fn timestamp_end(&self) {
+        // SAFETY: the frame is recording. Unmatched ends are ignored by gfx.
+        unsafe { sys::optics_gfx_frame_timestamp_end(self.raw) }
+    }
+
+    /// Visit completed labels and milliseconds from this slot's previous
+    /// submission without allocating. A missing result has no duration.
+    /// Associate metadata with [Self::index], independently of image index.
+    pub fn collect_timestamps(&self, mut visit: impl FnMut(&CStr, f64)) -> Result<(), Error> {
+        let mut results = [sys::optics_gfx_timestamp_result {
+            label: std::ptr::null(),
+            ms: 0.0,
+        }; sys::OPTICS_GFX_MAX_TIMESTAMP_RESULTS as usize];
+        let mut count = results.len() as u32;
+        let opts = sys::optics_gfx_frame_collect_timestamps_opts {
+            out: results.as_mut_ptr(),
+            inout_count: &mut count,
+        };
+        // SAFETY: both output pointers remain live and count matches capacity.
+        Error::check(unsafe { sys::optics_gfx_frame_collect_timestamps(self.raw, &opts) })?;
+        let samples = results
+            .get(..count as usize)
+            .ok_or(Error(sys::optics_gfx_result::OPTICS_GFX_ERROR_OUT_OF_RANGE))?;
+        for sample in samples {
+            if !sample.label.is_null() {
+                // SAFETY: safe marker APIs require static C strings and raw
+                // callers must keep labels valid through collection.
+                visit(unsafe { CStr::from_ptr(sample.label) }, sample.ms);
+            }
+        }
+        Ok(())
+    }
+
+    /// Include the summed GPU time of graphics upload batches first recorded
+    /// on this frame in its slot's timestamp results. Call before any uploads.
+    pub fn timestamp_uploads(&self, label: &'static CStr) {
+        // SAFETY: Frame is recording and the label survives slot reuse.
+        unsafe { sys::optics_gfx_frame_timestamp_uploads(self.raw, label.as_ptr()) }
+    }
+
     /// Copy this exact frame into immutable readback staging during submit.
     /// Later frames do not change the snapshot.
     pub fn request_readback(&mut self) -> Result<(), Error> {

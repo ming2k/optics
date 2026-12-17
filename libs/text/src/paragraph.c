@@ -79,6 +79,7 @@ typedef struct txt_para_entry {
     bool italic;
     optics_text_family family;
     float scale;
+    uint32_t lang_gen;
     float max_width;
     float line_height;
     float line_gap;
@@ -297,7 +298,7 @@ static uint32_t fnv1a_bytes(uint32_t h, const void *data, size_t n) {
 }
 
 static uint32_t para_hash(const char *utf8, size_t len, const optics_text_style *st, float scale,
-                          const optics_text_paragraph_opts *po) {
+                          uint32_t lang_gen, const optics_text_paragraph_opts *po) {
     uint32_t h = 2166136261u;
     h = fnv1a_bytes(h, utf8, len);
     h = fnv1a_bytes(h, &st->size_px, sizeof st->size_px);
@@ -306,6 +307,7 @@ static uint32_t para_hash(const char *utf8, size_t len, const optics_text_style 
     h = fnv1a_bytes(h, &it, sizeof it);
     h = fnv1a_bytes(h, &st->family, sizeof st->family);
     h = fnv1a_bytes(h, &scale, sizeof scale);
+    h = fnv1a_bytes(h, &lang_gen, sizeof lang_gen);
     h = fnv1a_bytes(h, &po->max_width, sizeof po->max_width);
     h = fnv1a_bytes(h, &po->line_height, sizeof po->line_height);
     h = fnv1a_bytes(h, &po->line_gap, sizeof po->line_gap);
@@ -335,15 +337,15 @@ static uint32_t para_hash(const char *utf8, size_t len, const optics_text_style 
 }
 
 static inline bool para_key_eq(const txt_para_entry *e, uint32_t hash, const char *utf8, size_t len,
-                               const optics_text_style *st, float scale,
+                               const optics_text_style *st, float scale, uint32_t lang_gen,
                                const optics_text_paragraph_opts *po) {
     if (e->hash != hash || e->len != len)
         return false;
     if (e->size_px != st->size_px || e->weight != st->weight || e->italic != st->italic ||
-        e->family != st->family || e->scale != scale || e->max_width != po->max_width ||
-        e->line_height != po->line_height || e->line_gap != po->line_gap || e->align != po->align ||
-        e->max_lines != po->max_lines || e->overflow != po->overflow ||
-        e->span_count != po->span_count)
+        e->family != st->family || e->scale != scale || e->lang_gen != lang_gen ||
+        e->max_width != po->max_width || e->line_height != po->line_height ||
+        e->line_gap != po->line_gap || e->align != po->align || e->max_lines != po->max_lines ||
+        e->overflow != po->overflow || e->span_count != po->span_count)
         return false;
     for (uint32_t i = 0; i < po->span_count; i++) {
         const optics_text_span *sp = &po->spans[i];
@@ -472,7 +474,7 @@ static txt_para_cache *para_cache_ensure(optics_text_ctx *t) {
 
 static txt_para_entry *para_cache_lookup(txt_para_cache *pc, uint32_t hash, const char *utf8,
                                          size_t len, const optics_text_style *st, float scale,
-                                         const optics_text_paragraph_opts *po) {
+                                         uint32_t lang_gen, const optics_text_paragraph_opts *po) {
     if (!pc || pc->cap == 0)
         return nullptr;
     const uint32_t mask = pc->cap - 1u;
@@ -482,7 +484,7 @@ static txt_para_entry *para_cache_lookup(txt_para_cache *pc, uint32_t hash, cons
         /* Only an empty slot ends the chain; tombstones are skipped. */
         if (!e->occupied)
             break;
-        if (e->live && para_key_eq(e, hash, utf8, len, st, scale, po)) {
+        if (e->live && para_key_eq(e, hash, utf8, len, st, scale, lang_gen, po)) {
             pc->hits++;
             para_lru_touch(pc, idx);
             return e;
@@ -589,6 +591,7 @@ static void para_cache_insert(optics_text_ctx *t, uint32_t hash, const char *utf
         .italic = st->italic,
         .family = st->family,
         .scale = scale,
+        .lang_gen = t->lang_gen,
         .max_width = po->max_width,
         .line_height = po->line_height,
         .line_gap = po->line_gap,
@@ -840,9 +843,9 @@ optics_gfx_result optics_text_paragraph_layout(optics_text_ctx *t,
     const float scale = t->scale > 0.0f ? t->scale : 1.0f;
 
     /* Cache lookup: O(1) steady-state zero-allocation path. */
-    const uint32_t hash = para_hash(po->utf8, po->len, &st, scale, po);
-    txt_para_entry *hit =
-        para_cache_lookup((txt_para_cache *)t->para_cache, hash, po->utf8, po->len, &st, scale, po);
+    const uint32_t hash = para_hash(po->utf8, po->len, &st, scale, t->lang_gen, po);
+    txt_para_entry *hit = para_cache_lookup((txt_para_cache *)t->para_cache, hash, po->utf8,
+                                            po->len, &st, scale, t->lang_gen, po);
     if (hit) {
         const uint32_t copy_n =
             hit->line_count < opts->line_capacity ? hit->line_count : opts->line_capacity;

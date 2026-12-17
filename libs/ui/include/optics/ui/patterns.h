@@ -334,6 +334,10 @@ typedef struct optics_ui_palette_opts {
     float max_height;   /* 0 = 360 logical px (list scrolls inside) */
     /* Accessible name of the dialog; nullptr = "Command palette". Appended. */
     const char *label;
+    /* Search input placeholder; nullptr = "Type a command…". Appended. */
+    const char *placeholder;
+    /* Empty-state text when no command matches; nullptr = "No matching commands". Appended. */
+    const char *empty_text;
 } optics_ui_palette_opts;
 
 typedef struct optics_ui_palette_result {

@@ -134,6 +134,7 @@ optics_gfx_shaders = [
   ['canvas', 'canvas_output',      'vert', 'canvas_output',           [],                    false],
   ['canvas', 'canvas_output',      'frag', 'canvas_output',           [],                    false],
   ['canvas', 'canvas_tile_raster', 'comp', 'canvas_tile_raster',      [],                    true],
+  ['canvas', 'canvas_tile_clear',  'comp', 'canvas_tile_clear',       [],                    true],
   ['canvas', 'canvas_tile_bin',    'comp', 'canvas_tile_bin_count',   [],                    true],
   ['canvas', 'canvas_tile_bin',    'comp', 'canvas_tile_bin_scatter', ['FOR_SCATTER=1'],     true],
   ['canvas', 'canvas_tile_scan',   'comp', 'canvas_tile_scan_offsets', [],                   true],

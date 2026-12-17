@@ -437,11 +437,20 @@ static int m_get_version(sd_bus_message *m, void *u, sd_bus_error *e) {
 static int m_get_locale(sd_bus_message *m, void *u, sd_bus_error *e) {
     (void)u;
     (void)e;
-    /* lctype = 0 (messages), return a reasonable default. */
+    /* lctype = 0 (messages), return the session locale using standard POSIX
+     * precedence. */
     int32_t lctype = 0;
     (void)sd_bus_message_read(m, "i", &lctype);
     (void)lctype;
-    const char *loc = getenv("LANG");
+    static const char *const k_vars[] = {"LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"};
+    const char *loc = nullptr;
+    for (size_t i = 0; i < sizeof k_vars / sizeof k_vars[0]; i++) {
+        const char *v = getenv(k_vars[i]);
+        if (v && v[0] != '\0') {
+            loc = v;
+            break;
+        }
+    }
     if (!loc)
         loc = "C";
     return sd_bus_reply_method_return(m, "s", loc);

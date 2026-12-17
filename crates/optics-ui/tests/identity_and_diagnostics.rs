@@ -192,6 +192,35 @@ fn rich_text_lays_out_spans() {
 }
 
 #[test]
+fn rich_text_underline_span_preserves_spanned_layout() {
+    let mut ui = Ui::headless().expect("headless ui");
+    let input = input();
+    let mut single_underline = Rect::default();
+    let mut mixed_preedit = Rect::default();
+    for _ in 0..2 {
+        present(&mut ui, &input, |f| {
+            f.row().show(|f| {
+                single_underline = f
+                    .rich_text(&[TextSpan::new("preedit").underline()])
+                    .show()
+                    .rect;
+                mixed_preedit = f
+                    .rich_text(&[
+                        TextSpan::new("Note: "),
+                        TextSpan::new("zhongwen").underline(),
+                        TextSpan::new("|"),
+                    ])
+                    .show()
+                    .rect;
+            });
+        });
+    }
+    assert!(single_underline.w > 0.0 && single_underline.h > 0.0);
+    assert!(mixed_preedit.w > single_underline.w && mixed_preedit.h > 0.0);
+    assert_eq!(ui.stats().duplicate_count, 0);
+}
+
+#[test]
 fn popup_menu_builder_and_key_chars() {
     let mut ui = Ui::headless().expect("headless ui");
     let input = input();

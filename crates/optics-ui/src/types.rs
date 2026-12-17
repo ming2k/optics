@@ -686,6 +686,10 @@ impl Theme {
         Color::from_raw(self.0.color_surface_elevated)
     }
 
+    pub fn overlay_shadow(&self) -> Shadow {
+        Shadow::from_raw(self.0.shadow_overlay)
+    }
+
     pub fn font_size(&self) -> f32 {
         self.0.font_size
     }
@@ -1047,6 +1051,16 @@ impl Shadow {
         }
     }
 
+    pub(crate) fn from_raw(raw: sys::optics_ui_shadow) -> Self {
+        Self {
+            offset_x: raw.offset_x,
+            offset_y: raw.offset_y,
+            blur: raw.blur,
+            spread: raw.spread,
+            color: Color::from_raw(raw.color),
+        }
+    }
+
     pub(crate) fn to_raw(self) -> sys::optics_ui_shadow {
         let fin = |v: f32| if v.is_finite() { v } else { 0.0 };
         sys::optics_ui_shadow {
@@ -1245,6 +1259,7 @@ pub struct PlaceOpts {
     pub layout: LayoutOpts,
     pub band: Band,
     pub mode: PlaceMode,
+    pub anchor_align: Align,
     pub rect: Rect,
     pub bounds: Rect,
     pub transient: bool,
@@ -1252,11 +1267,39 @@ pub struct PlaceOpts {
 }
 
 impl PlaceOpts {
+    /// Transient interactive popup anchored to `rect` (`Band::Popup`,
+    /// `PlaceMode::Anchored`, `Align::Start`). Prefer this constructor over
+    /// `PlaceOpts { mode: PlaceMode::Anchored, ..Default::default() }` so the
+    /// anchor rectangle can never be accidentally omitted.
+    #[must_use]
+    pub fn anchored(rect: Rect) -> Self {
+        Self {
+            band: Band::Popup,
+            mode: PlaceMode::Anchored,
+            anchor_align: Align::Start,
+            rect,
+            transient: true,
+            interactive: true,
+            ..Self::default()
+        }
+    }
+
+    /// Overlay placed at an explicit viewport rectangle (`PlaceMode::Exact`).
+    #[must_use]
+    pub fn exact(rect: Rect) -> Self {
+        Self {
+            mode: PlaceMode::Exact,
+            rect,
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn to_raw(self) -> sys::optics_ui_place_opts {
         sys::optics_ui_place_opts {
             layout: self.layout.to_raw(),
             band: self.band.raw(),
             mode: self.mode.raw(),
+            anchor_align: self.anchor_align.raw(),
             rect: self.rect.to_raw(),
             bounds: self.bounds.to_raw(),
             transient: self.transient,

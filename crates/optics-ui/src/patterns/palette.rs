@@ -53,6 +53,8 @@ pub struct PaletteResult {
 pub struct Palette {
     id: String,
     label: Option<String>,
+    placeholder: Option<String>,
+    empty_text: Option<String>,
     width: f32,
     max_height: f32,
 }
@@ -62,6 +64,8 @@ impl Palette {
         Self {
             id: id.into(),
             label: None,
+            placeholder: None,
+            empty_text: None,
             width: 0.0,
             max_height: 0.0,
         }
@@ -70,6 +74,18 @@ impl Palette {
     /// Accessible name of the dialog announced by assistive technology.
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
+        self
+    }
+
+    /// Search input placeholder text (defaults to `"Type a command…"`).
+    pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
+        self.placeholder = Some(placeholder.into());
+        self
+    }
+
+    /// Empty-state text shown when no command matches (defaults to `"No matching commands"`).
+    pub fn empty_text(mut self, empty_text: impl Into<String>) -> Self {
+        self.empty_text = Some(empty_text.into());
         self
     }
 
@@ -95,6 +111,14 @@ impl Palette {
     ) -> PaletteResult {
         let id_c = CString::new(self.id.as_str()).unwrap_or_default();
         let label_c = self.label.as_deref().and_then(|l| CString::new(l).ok());
+        let placeholder_c = self
+            .placeholder
+            .as_deref()
+            .and_then(|p| CString::new(p).ok());
+        let empty_text_c = self
+            .empty_text
+            .as_deref()
+            .and_then(|e| CString::new(e).ok());
         let labels: Vec<CString> = commands
             .iter()
             .map(|c| CString::new(c.label.as_str()).unwrap_or_default())
@@ -122,6 +146,14 @@ impl Palette {
         let opts = sys::optics_ui_palette_opts {
             id: id_c.as_ptr(),
             label: label_c
+                .as_ref()
+                .map(|c| c.as_ptr())
+                .unwrap_or(std::ptr::null()),
+            placeholder: placeholder_c
+                .as_ref()
+                .map(|c| c.as_ptr())
+                .unwrap_or(std::ptr::null()),
+            empty_text: empty_text_c
                 .as_ref()
                 .map(|c| c.as_ptr())
                 .unwrap_or(std::ptr::null()),

@@ -373,6 +373,83 @@ static void test_placed_per_corner_radii_renders_and_damages(void) {
     optics_ui_release(ui);
 }
 
+/* Centered anchor_align centres a wider popup over a narrow trigger while
+ * keeping place_rect equal to the trigger so clicking an adjacent sibling
+ * dismisses the popup rather than matching hit_anchor. */
+static void test_anchor_align_center_preserves_trigger_hit_box(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+
+    optics_gfx_rect trigger = {180.0f, 250.0f, 32.0f, 28.0f};
+    optics_ui_place_opts opts = {
+        .band = OPTICS_UI_BAND_POPUP,
+        .mode = OPTICS_UI_PLACE_ANCHORED,
+        .anchor_align = OPTICS_UI_CENTER,
+        .rect = trigger,
+        .transient = true,
+        .layout = {.box = {.id = "pop", .min_width = 104.0f}},
+    };
+
+    optics_ui_begin(ui, &ZERO_IN);
+    optics_ui_place_open(ui, "pop");
+    if (optics_ui_place_begin(ui, &opts)) {
+        optics_ui_label(ui, &(optics_ui_label_opts){.text = "1x"});
+        optics_ui_place_end(ui);
+    }
+    optics_ui_test_end(ui);
+
+    optics_ui_node *n = optics_ui_find(ui, optics_ui_current_id(ui, "pop"));
+    OT_EXPECT(n != nullptr);
+    optics_gfx_rect b = optics_ui_node_bounds(n);
+    /* Centered over trigger [180..212] (mid 196): popup [144..248]. */
+    OT_EXPECT_NEAR(b.x + b.w * 0.5f, trigger.x + trigger.w * 0.5f, 0.01f);
+
+    /* Pressing an adjacent sibling at x=224 (within popup's horizontal span
+     * [144..248] but outside trigger [180..212] and below popup) must dismiss. */
+    optics_ui_input press_sibling = ZERO_IN;
+    press_sibling.cursor = (optics_gfx_point){224.0f, 264.0f};
+    press_sibling.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = true;
+    optics_ui_begin(ui, &press_sibling);
+    if (optics_ui_place_begin(ui, &opts)) {
+        optics_ui_label(ui, &(optics_ui_label_opts){.text = "1x"});
+        optics_ui_place_end(ui);
+    }
+    optics_ui_test_end(ui);
+    OT_EXPECT(optics_ui_place_is_open(ui, "pop") == false);
+
+    /* END alignment aligns the popup's right edge with the trigger's right edge
+     * (212 - 104 = 108) and clamps to the display edge when near x=0. */
+    opts.anchor_align = OPTICS_UI_END;
+    optics_ui_begin(ui, &ZERO_IN);
+    optics_ui_place_open(ui, "pop");
+    if (optics_ui_place_begin(ui, &opts)) {
+        optics_ui_label(ui, &(optics_ui_label_opts){.text = "1x"});
+        optics_ui_place_end(ui);
+    }
+    optics_ui_test_end(ui);
+    n = optics_ui_find(ui, optics_ui_current_id(ui, "pop"));
+    OT_EXPECT(n != nullptr);
+    b = optics_ui_node_bounds(n);
+    OT_EXPECT_NEAR(b.x + b.w, trigger.x + trigger.w, 0.01f);
+
+    /* CENTER alignment near the left display edge clamps to x=0 rather than
+     * spilling off-screen. */
+    opts.anchor_align = OPTICS_UI_CENTER;
+    opts.rect = (optics_gfx_rect){4.0f, 250.0f, 24.0f, 28.0f};
+    optics_ui_begin(ui, &ZERO_IN);
+    if (optics_ui_place_begin(ui, &opts)) {
+        optics_ui_label(ui, &(optics_ui_label_opts){.text = "1x"});
+        optics_ui_place_end(ui);
+    }
+    optics_ui_test_end(ui);
+    n = optics_ui_find(ui, optics_ui_current_id(ui, "pop"));
+    OT_EXPECT(n != nullptr);
+    b = optics_ui_node_bounds(n);
+    OT_EXPECT_NEAR(b.x, 0.0f, 0.01f);
+
+    optics_ui_release(ui);
+}
+
 int main(void) {
     test_open_close_persist();
     test_begin_gated_by_open_state();
@@ -384,5 +461,6 @@ int main(void) {
     test_centered_on_display();
     test_placed_node_parents_into_tree();
     test_placed_per_corner_radii_renders_and_damages();
+    test_anchor_align_center_preserves_trigger_hit_box();
     return OT_REPORT();
 }

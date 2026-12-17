@@ -91,14 +91,13 @@ uint32_t optics_gfx_bindless_binding(uint32_t handle)
     return handle >> OPTICS_GFX_BINDLESS_SLOT_SHIFT;
 }
 
-/* Sample at normalised UV with the fragment shader's implicit derivatives. */
+/* Sample at normalised UV with the fragment shader's implicit derivatives.
+ * Handles come from dynamically uniform push constants across a draw/dispatch,
+ * so direct indexing avoids unnecessary NonUniform waterfall scalarization. */
 float4 optics_gfx_bindless_sample(uint32_t image_handle, uint32_t sampler_handle, float2 uv)
 {
-    return optics_gfx_bindless_sampled[NonUniformResourceIndex(
-                                           optics_gfx_bindless_slot(image_handle))]
-        .Sample(optics_gfx_bindless_samplers[NonUniformResourceIndex(
-                                                optics_gfx_bindless_slot(sampler_handle))],
-                uv);
+    return optics_gfx_bindless_sampled[optics_gfx_bindless_slot(image_handle)]
+        .Sample(optics_gfx_bindless_samplers[optics_gfx_bindless_slot(sampler_handle)], uv);
 }
 
 /* Sample at normalised UV and an explicit mip level. This also works in compute
@@ -106,18 +105,15 @@ float4 optics_gfx_bindless_sample(uint32_t image_handle, uint32_t sampler_handle
 float4 optics_gfx_bindless_sample_level(uint32_t image_handle, uint32_t sampler_handle,
                                         float2 uv, float lod)
 {
-    return optics_gfx_bindless_sampled[NonUniformResourceIndex(
-                                           optics_gfx_bindless_slot(image_handle))]
-        .SampleLevel(optics_gfx_bindless_samplers[NonUniformResourceIndex(
-                                                     optics_gfx_bindless_slot(sampler_handle))],
-                     uv, lod);
+    return optics_gfx_bindless_sampled[optics_gfx_bindless_slot(image_handle)]
+        .SampleLevel(optics_gfx_bindless_samplers[optics_gfx_bindless_slot(sampler_handle)], uv,
+                     lod);
 }
 
 /* Fetch without filtering: `pixel` is an integer texel coordinate. */
 float4 optics_gfx_bindless_fetch(uint32_t image_handle, int2 pixel)
 {
-    return optics_gfx_bindless_sampled[NonUniformResourceIndex(optics_gfx_bindless_slot(image_handle))]
-        [pixel];
+    return optics_gfx_bindless_sampled[optics_gfx_bindless_slot(image_handle)][pixel];
 }
 
 /* Write one texel to the storage image named by `image_handle`, in the

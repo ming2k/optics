@@ -311,16 +311,16 @@ static VkMemoryPropertyFlags staging_memory_props(const optics_gfx_device *d,
     return has_cached_only ? cached_only : coherent;
 }
 
-optics_gfx_result optics_gfx_vk_staging_acquire(optics_gfx_device *d, VkDeviceSize size,
-                                                VkBufferUsageFlags usage,
-                                                optics_gfx_staging_buf **out) {
+static optics_gfx_result staging_acquire(optics_gfx_device *d, VkDeviceSize size,
+                                         VkBufferUsageFlags usage, bool exact,
+                                         optics_gfx_staging_buf **out) {
     *out = nullptr;
 
     /* Smallest-fit idle entry with matching usage. */
     optics_gfx_platform_mutex_lock(&d->staging_lock);
     optics_gfx_staging_buf **best = nullptr;
     for (optics_gfx_staging_buf **pp = &d->staging_idle; *pp; pp = &(*pp)->next) {
-        if ((*pp)->usage != usage || (*pp)->capacity < size)
+        if ((*pp)->usage != usage || (*pp)->capacity < size || (exact && (*pp)->capacity != size))
             continue;
         if (!best || (*pp)->capacity < (*best)->capacity)
             best = pp;
@@ -331,6 +331,7 @@ optics_gfx_result optics_gfx_vk_staging_acquire(optics_gfx_device *d, VkDeviceSi
         d->staging_idle_bytes -= sb->capacity;
         optics_gfx_platform_mutex_unlock(&d->staging_lock);
         sb->next = nullptr;
+        atomic_store_explicit(&sb->refs, 1, memory_order_relaxed);
         *out = sb;
         return OPTICS_GFX_OK;
     }
@@ -353,6 +354,7 @@ optics_gfx_result optics_gfx_vk_staging_acquire(optics_gfx_device *d, VkDeviceSi
         optics_gfx_internal_free(d, sb);
         return r;
     }
+    atomic_init(&sb->refs, 1);
     sb->capacity = size;
     sb->usage = usage;
     sb->next = nullptr;
@@ -365,8 +367,14 @@ optics_gfx_result optics_gfx_vk_staging_acquire(optics_gfx_device *d, VkDeviceSi
     return OPTICS_GFX_OK;
 }
 
+optics_gfx_result optics_gfx_vk_staging_acquire(optics_gfx_device *d, VkDeviceSize size,
+                                                VkBufferUsageFlags usage,
+                                                optics_gfx_staging_buf **out) {
+    return staging_acquire(d, size, usage, false, out);
+}
+
 void optics_gfx_vk_staging_release(optics_gfx_device *d, optics_gfx_staging_buf *sb) {
-    if (!sb)
+    if (!sb || atomic_fetch_sub_explicit(&sb->refs, 1, memory_order_acq_rel) != 1)
         return;
     optics_gfx_platform_mutex_lock(&d->staging_lock);
     if (d->staging_idle_bytes + sb->capacity > OPTICS_GFX_VK_STAGING_CACHE_CAP) {
@@ -456,12 +464,60 @@ static void upload_pending_sweep(optics_gfx_device *d) {
                 optics_gfx_vk_note_graphics_completed(d, p->serial);
             upload_pending_recycle(d, p->fence, p->pool, p->pool_family, p->pool_cmd, p->pool2,
                                    p->pool2_family, p->pool2_cmd, p->sem, p->stagings);
+            optics_gfx_upload_timer_release(d, p->timer);
             optics_gfx_internal_free(d, p);
         } else {
             pp = &p->next;
         }
     }
     optics_gfx_platform_mutex_unlock(&d->upload_pending_lock);
+}
+
+optics_gfx_result optics_gfx_upload_buffer_acquire(optics_gfx_device *d,
+                                                   const optics_gfx_upload_buffer_opts *opts,
+                                                   optics_gfx_upload_buffer **out) {
+    if (!out)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    *out = nullptr;
+    if (!d || !opts || !opts->bytes)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    optics_gfx_staging_buf *sb;
+    /* The upload pool requires coherent host writes. Readback memory
+     * may be cached but noncoherent and cannot be used interchangeably. */
+    optics_gfx_result r =
+        staging_acquire(d, opts->bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true, &sb);
+    if (r != OPTICS_GFX_OK)
+        return r;
+    if (!sb->alloc.host_coherent || !sb->alloc.mapped) {
+        optics_gfx_vk_staging_release(d, sb);
+        return OPTICS_GFX_ERROR_UNSUPPORTED;
+    }
+    sb->owner = optics_gfx_device_retain(d);
+    sb->length = opts->bytes;
+    memset(sb->alloc.mapped, 0, sb->length);
+    *out = sb;
+    return OPTICS_GFX_OK;
+}
+
+void optics_gfx_upload_buffer_release(optics_gfx_upload_buffer *buffer) {
+    if (!buffer)
+        return;
+    optics_gfx_device *d = buffer->owner;
+    optics_gfx_vk_staging_release(d, buffer);
+    optics_gfx_device_release(d);
+}
+
+const void *optics_gfx_upload_buffer_data(const optics_gfx_upload_buffer *buffer) {
+    return buffer ? buffer->alloc.mapped : nullptr;
+}
+
+void *optics_gfx_upload_buffer_try_write(optics_gfx_upload_buffer *buffer) {
+    if (!buffer)
+        return nullptr;
+    if (atomic_load_explicit(&buffer->refs, memory_order_acquire) != 1)
+        upload_pending_sweep(buffer->owner);
+    return atomic_load_explicit(&buffer->refs, memory_order_acquire) == 1 ? buffer->alloc.mapped
+                                                                          : nullptr;
 }
 
 void optics_gfx_vk_upload_pending_drain(optics_gfx_device *d) {
@@ -479,6 +535,7 @@ void optics_gfx_vk_upload_pending_drain(optics_gfx_device *d) {
             optics_gfx_vk_note_graphics_completed(d, p->serial);
         upload_pending_recycle(d, p->fence, p->pool, p->pool_family, p->pool_cmd, p->pool2,
                                p->pool2_family, p->pool2_cmd, p->sem, p->stagings);
+        optics_gfx_upload_timer_release(d, p->timer);
         optics_gfx_internal_free(d, p);
     }
 }
@@ -490,12 +547,11 @@ void optics_gfx_vk_upload_pending_drain(optics_gfx_device *d) {
  * cache. On host OOM, wait the fence inline and recycle immediately —
  * the slow path the old code had everywhere, taken only when a small
  * allocation fails. */
-void optics_gfx_vk_upload_pending_park_families(optics_gfx_device *d, VkFence fence,
-                                                VkCommandPool pool, uint32_t pool_family,
-                                                VkCommandBuffer pool_cmd, VkCommandPool pool2,
-                                                uint32_t pool2_family, VkCommandBuffer pool2_cmd,
-                                                VkSemaphore sem, optics_gfx_staging_buf *stagings,
-                                                uint64_t serial) {
+static void park_upload(optics_gfx_device *d, VkFence fence, VkCommandPool pool,
+                        uint32_t pool_family, VkCommandBuffer pool_cmd, VkCommandPool pool2,
+                        uint32_t pool2_family, VkCommandBuffer pool2_cmd, VkSemaphore sem,
+                        optics_gfx_staging_buf *stagings, uint64_t serial,
+                        optics_gfx_upload_timer *timer) {
     optics_gfx_upload_pending *p = optics_gfx_internal_alloc(d, sizeof(*p));
     if (!p) {
         vkWaitForFences(d->device, 1, &fence, VK_TRUE, UINT64_MAX);
@@ -503,9 +559,11 @@ void optics_gfx_vk_upload_pending_park_families(optics_gfx_device *d, VkFence fe
             optics_gfx_vk_note_graphics_completed(d, serial);
         upload_pending_recycle(d, fence, pool, pool_family, pool_cmd, pool2, pool2_family,
                                pool2_cmd, sem, stagings);
+        optics_gfx_upload_timer_release(d, timer);
         return;
     }
     *p = (optics_gfx_upload_pending){
+        .timer = timer,
         .fence = fence,
         .pool = pool,
         .pool2 = pool2,
@@ -521,6 +579,16 @@ void optics_gfx_vk_upload_pending_park_families(optics_gfx_device *d, VkFence fe
     p->next = d->upload_pending_head;
     d->upload_pending_head = p;
     optics_gfx_platform_mutex_unlock(&d->upload_pending_lock);
+}
+
+void optics_gfx_vk_upload_pending_park_families(optics_gfx_device *d, VkFence fence,
+                                                VkCommandPool pool, uint32_t pool_family,
+                                                VkCommandBuffer pool_cmd, VkCommandPool pool2,
+                                                uint32_t pool2_family, VkCommandBuffer pool2_cmd,
+                                                VkSemaphore sem, optics_gfx_staging_buf *stagings,
+                                                uint64_t serial) {
+    park_upload(d, fence, pool, pool_family, pool_cmd, pool2, pool2_family, pool2_cmd, sem,
+                stagings, serial, nullptr);
 }
 
 /* Fence + queue submission shared by every deferred upload path. On
@@ -597,6 +665,81 @@ void optics_gfx_vk_upload_batch_attach_staging(optics_gfx_device *d, optics_gfx_
     d->upload_batch_stagings = sb;
 }
 
+void optics_gfx_upload_timer_release(optics_gfx_device *d, optics_gfx_upload_timer *timer) {
+    if (timer && atomic_fetch_sub_explicit(&timer->refs, 1, memory_order_acq_rel) == 1) {
+        optics_gfx_vk_query_object_destroyed(d, timer->pool);
+        optics_gfx_internal_free(d, timer);
+    }
+}
+
+void optics_gfx_frame_timestamp_uploads(optics_gfx_frame *frame, const char *label) {
+    if (!frame || !label || !frame->surface || frame->state != OPTICS_GFX_FRAME_STATE_RECORDING)
+        return;
+    optics_gfx_per_frame *pf = &frame->surface->frames[frame->slot];
+    optics_gfx_device *d = frame->surface->device;
+    if (!pf->query_pool || (pf->upload_timer && pf->upload_timer->label))
+        return;
+    if (!pf->upload_timer) {
+        optics_gfx_upload_timer *timer = optics_gfx_internal_alloc(d, sizeof(*timer));
+        if (!timer)
+            return;
+        VkQueryPoolCreateInfo info = {.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+                                      .queryType = VK_QUERY_TYPE_TIMESTAMP,
+                                      .queryCount = 2 * OPTICS_GFX_MAX_TIMESTAMPS_PER_FRAME};
+        if (vkCreateQueryPool(d->device, &info, nullptr, &timer->pool) != VK_SUCCESS) {
+            optics_gfx_internal_free(d, timer);
+            return;
+        }
+        optics_gfx_vk_query_object_created(d, timer->pool);
+        atomic_init(&timer->refs, 1);
+        pf->upload_timer = timer;
+    }
+    optics_gfx_upload_timer *timer = pf->upload_timer;
+    if (atomic_load_explicit(&timer->refs, memory_order_acquire) != 1) {
+        upload_pending_sweep(d);
+        if (atomic_load_explicit(&timer->refs, memory_order_acquire) != 1)
+            return;
+    }
+    timer->count = 0;
+    timer->label = label;
+    vkResetQueryPool(d->device, timer->pool, 0, 2 * OPTICS_GFX_MAX_TIMESTAMPS_PER_FRAME);
+}
+
+void optics_gfx_upload_timer_collect(optics_gfx_device *d, optics_gfx_upload_timer *timer,
+                                     optics_gfx_timestamp_result *result) {
+    if (timer->count > OPTICS_GFX_MAX_TIMESTAMPS_PER_FRAME)
+        return;
+    if (timer->count) {
+        upload_pending_sweep(d);
+        if (atomic_load_explicit(&timer->refs, memory_order_acquire) != 1)
+            return;
+        uint64_t raw[2 * OPTICS_GFX_MAX_TIMESTAMPS_PER_FRAME];
+        if (vkGetQueryPoolResults(d->device, timer->pool, 0, 2 * timer->count, sizeof(raw), raw,
+                                  sizeof(raw[0]), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS)
+            return;
+        for (uint32_t i = 0; i < timer->count; ++i)
+            result->ms += optics_gfx_timestamp_ms(d, raw[2 * i], raw[2 * i + 1]);
+    }
+    result->label = timer->label;
+}
+
+static void timestamp_batch_start(optics_gfx_device *d) {
+    optics_gfx_frame *frame = optics_gfx_frame_current();
+    if (!frame || frame->surface->device != d)
+        return;
+    optics_gfx_upload_timer *timer = frame->surface->frames[frame->slot].upload_timer;
+    if (!timer || !timer->label || timer->count > OPTICS_GFX_MAX_TIMESTAMPS_PER_FRAME)
+        return;
+    uint32_t index = timer->count++;
+    if (index == OPTICS_GFX_MAX_TIMESTAMPS_PER_FRAME)
+        return; /* Discard the whole sample on overflow. */
+    atomic_fetch_add_explicit(&timer->refs, 1, memory_order_relaxed);
+    d->upload_batch_timer = timer;
+    d->upload_batch_end = 2 * index + 1;
+    vkCmdWriteTimestamp(d->upload_batch_cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, timer->pool,
+                        2 * index);
+}
+
 /* Called with upload_lock held, just before the first command in a batch.
  * A texture-cache hit can open and close a scope without recording work. */
 static VkResult ensure_upload_batch_cmd(optics_gfx_device *d) {
@@ -606,6 +749,8 @@ static VkResult ensure_upload_batch_cmd(optics_gfx_device *d) {
                                                   &d->upload_batch_cmd);
     if (vr != VK_SUCCESS)
         OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "upload batch cmd alloc failed", vr);
+    else
+        timestamp_batch_start(d);
     return vr;
 }
 
@@ -640,6 +785,12 @@ optics_gfx_result optics_gfx_uploads_flush(optics_gfx_device *d) {
     VkCommandBuffer cmd = d->upload_batch_cmd;
     VkCommandPool pool = d->upload_batch_pool;
     optics_gfx_staging_buf *stagings = d->upload_batch_stagings;
+    optics_gfx_upload_timer *timer = d->upload_batch_timer;
+    if (timer) {
+        vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timer->pool,
+                            d->upload_batch_end);
+        d->upload_batch_timer = nullptr;
+    }
     d->upload_batch_pool = VK_NULL_HANDLE;
     d->upload_batch_cmd = VK_NULL_HANDLE;
     d->upload_batch_stagings = nullptr;
@@ -660,11 +811,11 @@ optics_gfx_result optics_gfx_uploads_flush(optics_gfx_device *d) {
         vr = optics_gfx_vk_submit_upload(d, d->graphics_queue, cmd, VK_NULL_HANDLE, 0,
                                          VK_NULL_HANDLE, 0, &fence, &serial);
     if (vr == VK_SUCCESS) {
-        optics_gfx_vk_upload_pending_park_families(d, fence, pool, d->graphics_family, cmd,
-                                                   VK_NULL_HANDLE, 0, VK_NULL_HANDLE,
-                                                   VK_NULL_HANDLE, stagings, serial);
+        park_upload(d, fence, pool, d->graphics_family, cmd, VK_NULL_HANDLE, 0, VK_NULL_HANDLE,
+                    VK_NULL_HANDLE, stagings, serial, timer);
         return OPTICS_GFX_OK;
     }
+    optics_gfx_upload_timer_release(d, timer);
     /* End/submit failure: nothing reached the GPU, so the batch's
      * resources are safe to recycle inline. */
     upload_pending_recycle(d, VK_NULL_HANDLE, pool, d->graphics_family, cmd, VK_NULL_HANDLE, 0,
@@ -909,7 +1060,8 @@ fail:
  * an already-sampled image. Shared by the synchronous graphics-queue
  * path and by upload batches (which always record graphics-side). */
 static void record_image_upload(VkCommandBuffer cmd, VkBuffer staging, VkImage dst, int32_t ox,
-                                int32_t oy, uint32_t w, uint32_t h, VkImageLayout old_layout) {
+                                int32_t oy, uint32_t w, uint32_t h, VkImageLayout old_layout,
+                                VkDeviceSize offset, uint32_t pitch) {
     bool from_shader = old_layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     VkImageMemoryBarrier2 pre = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
@@ -934,7 +1086,8 @@ static void record_image_upload(VkCommandBuffer cmd, VkBuffer staging, VkImage d
     vkCmdPipelineBarrier2(cmd, &di);
 
     VkBufferImageCopy region = {
-        .bufferOffset = 0,
+        .bufferOffset = offset,
+        .bufferRowLength = pitch,
         .imageSubresource =
             {
                 .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
@@ -970,8 +1123,8 @@ static void upload_pack_rows(uint8_t *dst, uint32_t width, uint32_t height,
         memcpy(dst, src->data, src->bytes);
         return;
     }
-    const uint8_t *row = src->data;
-    for (uint32_t y = 0; y < height; ++y, row += stride) {
+    for (uint32_t y = 0; y < height; ++y) {
+        const uint8_t *row = (const uint8_t *)src->data + y * stride;
         if (!src->premultiply) {
             memcpy(dst, row, row_min);
             dst += row_min;
@@ -1015,10 +1168,18 @@ optics_gfx_result optics_gfx_vk_upload_to_image(optics_gfx_device *d,
      * comment below for the transfer-queue policy itself. */
     bool use_xfer =
         optics_gfx_vk_prefer_transfer_queue(d) && old_layout == VK_IMAGE_LAYOUT_UNDEFINED;
-    optics_gfx_result r =
-        optics_gfx_vk_staging_acquire(d, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, &staging);
-    if (r != OPTICS_GFX_OK)
-        return r;
+    /* One intrusive staging link can belong to only one submission. */
+    unsigned expected = 1;
+    if (src->staging &&
+        atomic_compare_exchange_strong_explicit(&src->staging->refs, &expected, 2,
+                                                memory_order_acq_rel, memory_order_acquire)) {
+        staging = src->staging;
+    } else {
+        optics_gfx_result r =
+            optics_gfx_vk_staging_acquire(d, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, &staging);
+        if (r != OPTICS_GFX_OK)
+            return r;
+    }
 
     /* ADR-0089 1B-2B: the managed copy is an explicit UPLOAD node when a frame
      * is recording on this thread. Record and validate it before any command
@@ -1032,7 +1193,14 @@ optics_gfx_result optics_gfx_vk_upload_to_image(optics_gfx_device *d,
         vr = VK_ERROR_UNKNOWN;
         goto fail;
     }
-    upload_pack_rows(staging->alloc.mapped, width, height, src);
+    VkDeviceSize offset = 0;
+    uint32_t pitch = 0;
+    if (staging == src->staging) {
+        offset = (const uint8_t *)src->data - (const uint8_t *)staging->alloc.mapped;
+        pitch = optics_gfx_image_width(plan_destination);
+    } else {
+        upload_pack_rows(staging->alloc.mapped, width, height, src);
+    }
 
     if (plan_destination) {
         optics_gfx_frame *frame = optics_gfx_frame_current();
@@ -1056,7 +1224,7 @@ optics_gfx_result optics_gfx_vk_upload_to_image(optics_gfx_device *d,
             goto fail;
         }
         record_image_upload(d->upload_batch_cmd, staging->buffer, dst, offset_x, offset_y, width,
-                            height, old_layout);
+                            height, old_layout, offset, pitch);
         optics_gfx_vk_upload_batch_attach_staging(d, staging);
         optics_gfx_platform_mutex_unlock(&d->upload_lock);
         return OPTICS_GFX_OK;
@@ -1150,7 +1318,7 @@ optics_gfx_result optics_gfx_vk_upload_to_image(optics_gfx_device *d,
         vkCmdPipelineBarrier2(xfer_cmd, &di);
     } else {
         record_image_upload(xfer_cmd, staging->buffer, dst, offset_x, offset_y, width, height,
-                            old_layout);
+                            old_layout, offset, pitch);
     }
 
     vr = vkEndCommandBuffer(xfer_cmd);

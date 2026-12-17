@@ -1069,6 +1069,10 @@ static optics_gfx_result create_logical_device(optics_gfx_device *d,
         d->pfn_set_hdr_metadata =
             (PFN_vkSetHdrMetadataEXT)vkGetDeviceProcAddr(d->device, "vkSetHdrMetadataEXT");
     }
+#if defined(__linux__)
+    d->pfn_get_semaphore_fd =
+        (PFN_vkGetSemaphoreFdKHR)vkGetDeviceProcAddr(d->device, "vkGetSemaphoreFdKHR");
+#endif
 
     /* Pipeline cache — seeded from the consumer's storage if a
      * persistence hook was wired into optics_gfx_device_desc (Skia
@@ -1439,6 +1443,10 @@ void optics_gfx_device_release(optics_gfx_device *d) {
     /* A batch left open still has recorded-but-unsubmitted uploads and
      * checked-out staging buffers; flush it so resources created inside
      * it are complete before we tear down. */
+    /* Final release owns the device exclusively. Collapse unbalanced
+     * nested scopes so the single flush actually submits the batch. */
+    if (d->upload_batch_open)
+        d->upload_batch_depth = 1;
     (void)optics_gfx_uploads_flush(d);
 
     if (d->device)

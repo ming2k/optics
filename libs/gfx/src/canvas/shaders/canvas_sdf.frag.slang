@@ -31,15 +31,17 @@ PushConstants pc;
 
 struct FragmentInput {
     [[vk::location(0)]] float4 v_color : COLOR0;
-    [[vk::location(1)]] float2 v_pos   : POSITION0;
-    [[vk::location(2)]] nointerpolation uint32_t v_sdf_idx : TEXCOORD0;
+    float4 sv_position : SV_Position;
+    [[vk::location(1)]] nointerpolation uint32_t v_sdf_idx : TEXCOORD0;
 };
 
 [shader("fragment")]
 float4 main(FragmentInput input) : SV_Target
 {
     SdfInstance inst = pc.sdf_instances[input.v_sdf_idx];
-    float2 rel = input.v_pos - inst.sdf_box.xy;
+    // The canvas viewport spans the framebuffer. Sample at the pixel
+    // center independently of how the outer bands were triangulated.
+    float2 rel = input.sv_position.xy - inst.sdf_box.xy;
     float2 p   = float2(inst.sdf_inv.x * rel.x + inst.sdf_inv.y * rel.y,
                         inst.sdf_inv.z * rel.x + inst.sdf_inv.w * rel.y);
 

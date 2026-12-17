@@ -20,9 +20,12 @@ struct optics_gfx_image;
 #include <stddef.h>
 #include <stdint.h>
 
-#define OPTICS_GFX_RENDER_PLAN_MAX_NODES 64u
-#define OPTICS_GFX_RENDER_PLAN_MAX_ACCESSES 16u
-#define OPTICS_GFX_RENDER_PLAN_MAX_DEPENDENCIES 8u
+/* A draw can consume every upload in the graph. Budget resource accesses
+ * across the frame, independently from the number of effect command buffers. */
+#define OPTICS_GFX_RENDER_PLAN_MAX_NODES 256u
+#define OPTICS_GFX_RENDER_PLAN_MAX_ACCESSES 1024u
+#define OPTICS_GFX_RENDER_PLAN_MAX_DEPENDENCIES (OPTICS_GFX_RENDER_PLAN_MAX_NODES - 1u)
+static_assert(OPTICS_GFX_RENDER_PLAN_MAX_NODES - 1u <= UINT8_MAX);
 #define OPTICS_GFX_RENDER_PLAN_MAX_REGION_RECTS 8u
 
 typedef enum optics_gfx_render_node_kind : uint32_t {
@@ -117,9 +120,9 @@ typedef struct optics_gfx_render_node_desc {
 typedef struct optics_gfx_render_node {
     optics_gfx_render_node_kind kind;
     const char *label;
-    optics_gfx_render_access accesses[OPTICS_GFX_RENDER_PLAN_MAX_ACCESSES];
+    uint32_t access_begin;
     uint32_t access_count;
-    uint32_t dependencies[OPTICS_GFX_RENDER_PLAN_MAX_DEPENDENCIES];
+    uint8_t dependencies[OPTICS_GFX_RENDER_PLAN_MAX_DEPENDENCIES];
     uint32_t dependency_count;
     size_t transient_bytes;
     uint64_t required_capabilities;
@@ -137,7 +140,16 @@ typedef struct optics_gfx_render_plan {
     optics_gfx_render_target target;
     optics_gfx_render_node nodes[OPTICS_GFX_RENDER_PLAN_MAX_NODES];
     uint32_t node_count;
+    optics_gfx_render_access accesses[OPTICS_GFX_RENDER_PLAN_MAX_ACCESSES];
 } optics_gfx_render_plan;
+
+/* Access slices are packed in node order. A late Canvas read may move later
+ * slices, so borrow only until the next mutation. Node indices stay stable. */
+static inline const optics_gfx_render_access *
+optics_gfx_render_plan_access(const optics_gfx_render_plan *plan,
+                              const optics_gfx_render_node *node, uint32_t index) {
+    return &plan->accesses[node->access_begin + index];
+}
 
 void optics_gfx_render_plan_init(optics_gfx_render_plan *plan,
                                  const optics_gfx_render_target *target);
@@ -172,13 +184,12 @@ optics_gfx_result optics_gfx_render_plan_check(const optics_gfx_render_plan *pla
  * pointer beside the plan. */
 uint32_t optics_gfx_render_plan_last_writer(const optics_gfx_render_plan *plan, const void *handle);
 
-/* Append one access or dependency to an existing node. A Canvas pass discovers
- * sampled images while it records, after the node was created; these helpers
- * keep that mutation inside the IR instead of teaching every caller the array
- * layout. Duplicate dependencies are a no-op. Capacity overflow fails closed. */
-optics_gfx_result optics_gfx_render_plan_node_add_access(optics_gfx_render_plan *plan,
-                                                         uint32_t node_index,
-                                                         const optics_gfx_render_access *access);
+/* Discovering a sampled image while recording a Canvas pass appends its
+ * read and producer edge atomically. Duplicate edges are a no-op. */
+optics_gfx_result optics_gfx_render_plan_node_add_read(optics_gfx_render_plan *plan,
+                                                       uint32_t node_index,
+                                                       const optics_gfx_render_access *access,
+                                                       uint32_t producer);
 optics_gfx_result optics_gfx_render_plan_node_add_dependency(optics_gfx_render_plan *plan,
                                                              uint32_t node_index,
                                                              uint32_t dependency);

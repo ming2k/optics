@@ -368,6 +368,31 @@ int main(void) {
         optics_gfx_surface_release(os);
     }
 
+    /* Exercise every 8-bit sRGB input, including both sides of the linear
+     * segment. Different ramps per channel also catch cross-channel masks. */
+    {
+        static uint8_t ramp[BYTES];
+        for (uint32_t i = 0; i < W * H; ++i) {
+            ramp[4 * i] = (uint8_t)i;
+            ramp[4 * i + 1] = (uint8_t)(255u - (i & 255u));
+            ramp[4 * i + 2] = (uint8_t)(i * 73u);
+            ramp[4 * i + 3] = 255;
+        }
+        optics_gfx_image_desc desc = OPTICS_GFX_IMAGE_DESC_INIT;
+        desc.width = W;
+        desc.height = H;
+        desc.format = OPTICS_GFX_FORMAT_RGBA8_UNORM;
+        desc.initial_data = ramp;
+        optics_gfx_image *image = nullptr;
+        OT_EXPECT(optics_gfx_image_create(d, &desc, &image) == OPTICS_GFX_OK);
+        OT_EXPECT(render_frame(s, canvas, optics_gfx_color_rgba(0, 0, 0, 255), draw_image_full,
+                               image) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_surface_read_pixels(s, px, BYTES) == OPTICS_GFX_OK);
+        for (uint32_t i = 0; i < BYTES; ++i)
+            OT_EXPECT(near_ch(px[i], ramp[i], 1));
+        optics_gfx_image_release(image);
+    }
+
     /* --- 7. P3-tagged image: params-block decode into the working space --- */
     {
         /* A mid-tone P3 colour: far enough from the gamut corners that

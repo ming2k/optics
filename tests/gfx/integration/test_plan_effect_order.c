@@ -71,7 +71,8 @@ static int writer_count(const optics_gfx_render_plan *plan, const void *handle) 
     int n = 0;
     for (uint32_t i = 0; i < plan->node_count; ++i)
         for (uint32_t a = 0; a < plan->nodes[i].access_count; ++a) {
-            const optics_gfx_render_access *access = &plan->nodes[i].accesses[a];
+            const optics_gfx_render_access *access =
+                optics_gfx_render_plan_access(plan, &plan->nodes[i], a);
             if (access->resource.handle == handle && access->mode != OPTICS_GFX_RENDER_ACCESS_READ)
                 n++;
         }
@@ -81,7 +82,8 @@ static int writer_count(const optics_gfx_render_plan *plan, const void *handle) 
 static uint32_t last_writer(const optics_gfx_render_plan *plan, const void *handle) {
     for (uint32_t i = plan->node_count; i-- > 0;)
         for (uint32_t a = 0; a < plan->nodes[i].access_count; ++a) {
-            const optics_gfx_render_access *access = &plan->nodes[i].accesses[a];
+            const optics_gfx_render_access *access =
+                optics_gfx_render_plan_access(plan, &plan->nodes[i], a);
             if (access->resource.handle == handle && access->mode != OPTICS_GFX_RENDER_ACCESS_READ)
                 return i;
         }
@@ -94,8 +96,8 @@ static int effect_reading(const optics_gfx_render_plan *plan, const void *handle
         if (n->kind != OPTICS_GFX_RENDER_NODE_EFFECT)
             continue;
         for (uint32_t a = 0; a < n->access_count; ++a)
-            if (n->accesses[a].resource.handle == handle &&
-                n->accesses[a].mode == OPTICS_GFX_RENDER_ACCESS_READ)
+            if (optics_gfx_render_plan_access(plan, n, a)->resource.handle == handle &&
+                optics_gfx_render_plan_access(plan, n, a)->mode == OPTICS_GFX_RENDER_ACCESS_READ)
                 return (int)i;
     }
     return -1;
@@ -228,12 +230,16 @@ int main(void) {
             .mode = OPTICS_GFX_RENDER_ACCESS_READ,
             .region = {.full = true},
         };
-        optics_gfx_render_node *bad = &frame->render_plan.nodes[frame->render_plan.node_count++];
-        memset(bad, 0, sizeof(*bad));
-        bad->kind = OPTICS_GFX_RENDER_NODE_COMPUTE;
-        bad->label = "test.unordered";
-        bad->accesses[0] = read;
-        bad->access_count = 1;
+        optics_gfx_render_plan *plan = &frame->render_plan;
+        const optics_gfx_render_node *prev = &plan->nodes[plan->node_count - 1];
+        optics_gfx_render_node *bad = &plan->nodes[plan->node_count++];
+        *bad = (optics_gfx_render_node){
+            .kind = OPTICS_GFX_RENDER_NODE_COMPUTE,
+            .label = "test.unordered",
+            .access_begin = prev->access_begin + prev->access_count,
+            .access_count = 1,
+        };
+        plan->accesses[bad->access_begin] = read;
         optics_gfx_canvas_pass_desc pass = OPTICS_GFX_CANVAS_PASS_DESC_INIT;
         pass.frame = frame;
         OT_EXPECT(optics_gfx_canvas_begin(canvas, &pass) == OPTICS_GFX_ERROR_INVALID_STATE);

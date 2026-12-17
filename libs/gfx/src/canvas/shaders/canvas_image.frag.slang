@@ -4,6 +4,7 @@
  */
 
 #include "canvas_image_common.slang"
+#include "optics_gfx_sdf.slang"
 
 struct GradStop {
     float    t;
@@ -74,6 +75,16 @@ float4 main(FragmentInput input) : SV_Target {
         float4 out_col = texel * input.v_color;
         if (kind == 6u)
             out_col.a = 1.0f;
+        // Matching rounded image clips reuse the gradient radius slot in pixels.
+        if (pc.grad_radius > 0.0f) {
+            float distance = optics_gfx_sdf_rrect(input.v_pos - pc.image_dst.xy,
+                                                   pc.image_dst.zw, pc.grad_radius.xxxx, 0.0f);
+            out_col *= saturate(0.5f - distance);
+        }
+        // The image push layout reserves the gradient endpoints for a
+        // premultiplied linear overlay. Both are zero on an ordinary draw.
+        if (pc.grad_to.y > 0.0f)
+            out_col = float4(pc.grad_from, pc.grad_to) + out_col * (1.0f - pc.grad_to.y);
         return out_col;
     }
 }

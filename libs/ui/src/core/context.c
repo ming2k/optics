@@ -476,6 +476,15 @@ float optics_ui_text_scale(const optics_ui *ui) {
     return ui ? ui->text_scale : 1.0f;
 }
 
+void optics_ui_set_language(optics_ui *ui, const char *bcp47) {
+    if (ui)
+        optics_text_set_language(ui->text, bcp47); /* null-safe */
+}
+
+const char *optics_ui_language(const optics_ui *ui) {
+    return ui ? optics_text_language(ui->text) : nullptr;
+}
+
 float optics_ui_scale(const optics_ui *ui) {
     return ui ? ui->scale : 1.0f;
 }
@@ -1027,6 +1036,23 @@ static uint32_t damage_resolve(const optics_ui *ui, const optics_ui_damage_opts 
 uint32_t optics_ui_damage_rects(const optics_ui *ui, const optics_ui_damage_opts *opts) {
     if (!ui || !optics_ui_frame_needs_repaint(ui))
         return 0;
+    if (ui->damage_cache_valid && ui->damage_cache_generation == ui->generation &&
+        ui->damage_cache_presented_gen == ui->last_presented_generation) {
+        const uint32_t count = ui->damage_cache_count;
+        optics_gfx_rect *out = opts ? opts->rects : nullptr;
+        uint32_t capacity = out ? opts->capacity : 0;
+        if (capacity > OPTICS_UI_DAMAGE_RECTS_CAPACITY)
+            capacity = OPTICS_UI_DAMAGE_RECTS_CAPACITY;
+        if (capacity == 0)
+            return count;
+        if (count > capacity) {
+            out[0] = damage_bbox(ui->damage_cache_rects, count);
+            return out[0].w > 0.0f && out[0].h > 0.0f ? 1 : 0;
+        }
+        if (count)
+            memcpy(out, ui->damage_cache_rects, count * sizeof *out);
+        return count;
+    }
     return damage_resolve(ui, opts);
 }
 
@@ -1298,9 +1324,20 @@ void optics_ui_end(optics_ui *ui) {
     /* Advance immutable scene snapshot generation (ADR-0094) */
     ui->generation++;
     ui->building = false;
-    /* Resolved once here, after damage tracking, so stats queried during the
-     * next build see this frame's count (ADR-0189). Bounded, no allocation. */
-    ui->last_damage_rects = optics_ui_damage_rects(ui, nullptr);
+    /* Resolved once here into the per-generation damage cache, after damage
+     * tracking, so stats queried during the next build see this frame's count
+     * (ADR-0189) AND the host's subsequent optics_ui_damage_rects query reuses
+     * the normalized rects in O(1). Bounded, no allocation. */
+    ui->damage_cache_valid = false;
+    const optics_ui_damage_opts cache_opts = {
+        .rects = ui->damage_cache_rects,
+        .capacity = OPTICS_UI_DAMAGE_RECTS_CAPACITY,
+    };
+    ui->damage_cache_count = optics_ui_damage_rects(ui, &cache_opts);
+    ui->damage_cache_generation = ui->generation;
+    ui->damage_cache_presented_gen = ui->last_presented_generation;
+    ui->damage_cache_valid = true;
+    ui->last_damage_rects = ui->damage_cache_count;
     OPTICS_GFX_PROFILE_ZONE_END(z_end);
     OPTICS_GFX_PROFILE_FRAME_END("ui.frame");
 }

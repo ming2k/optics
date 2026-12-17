@@ -27,6 +27,7 @@
 #include "platform_wakeup.h"
 #include "theme_watch_internal.h"
 
+#include <optics/window/state.h>
 #include <optics/window/theme.h>
 
 #include <stdlib.h>
@@ -51,6 +52,26 @@ OPTICS_WINDOW_API optics_window_color_scheme optics_window_query_system_color_sc
 OPTICS_WINDOW_API bool optics_window_system_prefers_dark(void) {
     optics_window_color_scheme s = optics_window_query_system_color_scheme();
     return s == OPTICS_WINDOW_COLOR_SCHEME_PREFER_DARK || s == OPTICS_WINDOW_COLOR_SCHEME_NO_PREFERENCE;
+}
+
+OPTICS_WINDOW_API size_t optics_window_query_system_locale(char *out_buf, size_t out_cap) {
+    if (!out_buf || out_cap < 2)
+        return 0;
+    @autoreleasepool {
+        NSArray<NSString *> *langs = [NSLocale preferredLanguages];
+        NSString *first = langs.firstObject;
+        if (!first)
+            return 0;
+        const char *utf8 = [first UTF8String];
+        if (!utf8 || utf8[0] == '\0')
+            return 0;
+        size_t n = 0;
+        for (const char *p = utf8; *p != '\0' && n + 1 < out_cap; p++) {
+            out_buf[n++] = (*p == '_') ? '-' : *p;
+        }
+        out_buf[n] = '\0';
+        return n;
+    }
 }
 
 /* ------------------------------------------------------------------ */

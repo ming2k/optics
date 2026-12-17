@@ -524,7 +524,8 @@ optics_gfx_result optics_gfx_canvas_begin(optics_gfx_canvas *c,
         for (uint32_t k = plan->node_count; k-- > 0;) {
             bool needed = k + 1u == plan->node_count || k == last_writer;
             for (uint32_t a = 0; !needed && a < plan->nodes[k].access_count; ++a) {
-                const optics_gfx_render_access *ra = &plan->nodes[k].accesses[a];
+                const optics_gfx_render_access *ra =
+                    optics_gfx_render_plan_access(plan, &plan->nodes[k], a);
                 needed = (last_writer == UINT32_MAX || k > last_writer) &&
                          ra->mode == OPTICS_GFX_RENDER_ACCESS_READ &&
                          ra->resource.kind == OPTICS_GFX_RENDER_RESOURCE_IMAGE &&
@@ -1010,8 +1011,8 @@ static void frame_release_image(void *resource) {
  * plan (an UPLOAD node, an earlier Canvas target, an EFFECT output) must name
  * that producer. External images have no writer in this plan and need no edge:
  * their upload completed before the frame began (optics_gfx_surface_begin_frame
- * flushes the upload batch). A pass that samples more than the node's access
- * table can state fails closed; silently under-declaring is exactly the hidden
+ * flushes the upload batch). A pass that exhausts the frame's access
+ * budget fails closed; silently under-declaring is exactly the hidden
  * read this stage exists to remove. */
 static bool canvas_plan_note_read(optics_gfx_canvas *c, optics_gfx_image *img) {
     if (!c || !img || !c->frame || !c->frame->surface || c->plan_node == UINT32_MAX)
@@ -1025,8 +1026,9 @@ static bool canvas_plan_note_read(optics_gfx_canvas *c, optics_gfx_image *img) {
         return true;
     optics_gfx_render_node *node = &plan->nodes[c->plan_node];
     for (uint32_t i = 0; i < node->access_count; ++i) {
-        if (node->accesses[i].resource.kind == OPTICS_GFX_RENDER_RESOURCE_IMAGE &&
-            node->accesses[i].resource.handle == handle)
+        const optics_gfx_render_access *existing = optics_gfx_render_plan_access(plan, node, i);
+        if (existing->resource.kind == OPTICS_GFX_RENDER_RESOURCE_IMAGE &&
+            existing->resource.handle == handle)
             return true;
     }
     const optics_gfx_render_access access = {
@@ -1034,9 +1036,8 @@ static bool canvas_plan_note_read(optics_gfx_canvas *c, optics_gfx_image *img) {
         .mode = OPTICS_GFX_RENDER_ACCESS_READ,
         .region = {.full = true},
     };
-    optics_gfx_result r = optics_gfx_render_plan_node_add_access(plan, c->plan_node, &access);
-    if (r == OPTICS_GFX_OK && producer != c->plan_node)
-        r = optics_gfx_render_plan_node_add_dependency(plan, c->plan_node, producer);
+    optics_gfx_result r =
+        optics_gfx_render_plan_node_add_read(plan, c->plan_node, &access, producer);
     if (r != OPTICS_GFX_OK) {
         canvas_fail(c, r, "Canvas sampled an image the RenderPlan cannot order");
         return false;
@@ -1092,7 +1093,7 @@ void draw_image_with_sampler_handle(optics_gfx_canvas *c, optics_gfx_image *img,
                                     uint32_t image_handle, optics_gfx_sampler *sampler,
                                     optics_gfx_bindless_handle sh, optics_gfx_rect dst,
                                     optics_gfx_rect src, optics_gfx_color tint,
-                                    optics_gfx_blend_mode blend, uint32_t kind) {
+                                    optics_gfx_blend_mode blend, uint32_t kind, float clip_radius) {
     /* Image draws need a GPU-resident texture (img->bindless or image_handle): unsupported on
      * a headless CPU canvas. */
     if (!c->device || sh == OPTICS_GFX_BINDLESS_INVALID)
@@ -1133,12 +1134,22 @@ void draw_image_with_sampler_handle(optics_gfx_canvas *c, optics_gfx_image *img,
         return;
     if (sampler && !canvas_track_sampler(c, sampler))
         return;
-    v[0]._pad = pack_uv(0.0f, 0.0f);
-    v[1]._pad = pack_uv(1.0f, 0.0f);
-    v[2]._pad = pack_uv(1.0f, 1.0f);
-    v[3]._pad = pack_uv(0.0f, 0.0f);
-    v[4]._pad = pack_uv(1.0f, 1.0f);
-    v[5]._pad = pack_uv(0.0f, 1.0f);
+    /* Bake unit-range sub-rect UVs directly into the vertex attributes so
+     * consecutive draws of the same image/sampler share identical push
+     * constants and coalesce into one batched vkCmdDraw. Out-of-unit UVs
+     * (tiling/wrap) fall back to pc.image_src. */
+    const bool unit_src = clip_radius == 0.0f && src.x >= 0.0f && src.y >= 0.0f && src.w >= 0.0f &&
+                          src.h >= 0.0f && src.x + src.w <= 1.0f && src.y + src.h <= 1.0f;
+    const float u0 = unit_src ? src.x : 0.0f;
+    const float v0 = unit_src ? src.y : 0.0f;
+    const float u1 = unit_src ? src.x + src.w : 1.0f;
+    const float v1 = unit_src ? src.y + src.h : 1.0f;
+    v[0]._pad = pack_uv(u0, v0);
+    v[1]._pad = pack_uv(u1, v0);
+    v[2]._pad = pack_uv(u1, v1);
+    v[3]._pad = pack_uv(u0, v0);
+    v[4]._pad = pack_uv(u1, v1);
+    v[5]._pad = pack_uv(u0, v1);
 
     optics_gfx_canvas_push pc;
     build_push(c, nullptr, &pc);
@@ -1167,10 +1178,19 @@ void draw_image_with_sampler_handle(optics_gfx_canvas *c, optics_gfx_image *img,
     pc.chroma_handle = ycbcr != OPTICS_GFX_YCBCR_NONE ? img->bindless_chroma : 0u;
     pc.image_handle = img ? img->bindless : image_handle;
     pc.sampler_handle = sh;
-    pc.image_src[0] = src.x;
-    pc.image_src[1] = src.y;
-    pc.image_src[2] = src.w;
-    pc.image_src[3] = src.h;
+    /* For a matching, pixel-aligned clip the quad bounds are exact.
+     * Keep the all-zero unclipped push batchable across destinations. */
+    if (clip_radius > 0.0f) {
+        pc.grad_radius = clip_radius;
+        pc.image_dst[0] = (v[0].pos[0] + v[2].pos[0]) * 0.5f;
+        pc.image_dst[1] = (v[0].pos[1] + v[2].pos[1]) * 0.5f;
+        pc.image_dst[2] = fabsf(v[2].pos[0] - v[0].pos[0]) * 0.5f;
+        pc.image_dst[3] = fabsf(v[2].pos[1] - v[0].pos[1]) * 0.5f;
+    }
+    pc.image_src[0] = unit_src ? 0.0f : src.x;
+    pc.image_src[1] = unit_src ? 0.0f : src.y;
+    pc.image_src[2] = unit_src ? 1.0f : src.w;
+    pc.image_src[3] = unit_src ? 1.0f : src.h;
 
     if (img)
         canvas_record_retain_image(c, img);
@@ -1208,6 +1228,41 @@ static void sdf_quad(optics_gfx_canvas_vertex v[6], float x0, float y0, float x1
         {{x0, y0}, color, 0}, {{x1, y1}, color, 0}, {{x0, y1}, color, 0},
     };
     memcpy(v, quad, sizeof quad);
+}
+
+/* Strokes and outer shadows have zero coverage deep inside the caster.
+ * Intersect that hole with the actual draw bounds: a shifted shadow can
+ * overlap only part of the caster. Keep all four bands in one instance. */
+static void emit_sdf_bounds(optics_gfx_canvas *c, const optics_gfx_canvas_push *pc,
+                            optics_gfx_color color, optics_gfx_rect bounds) {
+    optics_gfx_canvas_vertex v[24];
+    const float x0 = bounds.x, y0 = bounds.y, x1 = x0 + bounds.w, y1 = y0 + bounds.h;
+    const optics_gfx_mat3x2 tx = c->states[c->state_top].transform;
+    c->pending_blend = OPTICS_GFX_BLEND_SRC_OVER;
+    if ((pc->sdf.stroke_hw > 0.0f || pc->sdf.shadow[0] > 0.0f) && tx.m[1] == 0.0f &&
+        tx.m[2] == 0.0f) {
+        const float *r = pc->sdf.radii;
+        const float radius = fmaxf(fmaxf(r[0], r[1]), fmaxf(r[2], r[3]));
+        /* The diagonal of a circular corner meets the edge inset at
+         * r * (1 - 1/sqrt(2)). L4 corners contain the circular arc.
+         * Round the coefficient up and keep the stroke and AA guard. */
+        const float inset = radius * 0.292894f + pc->sdf.stroke_hw + fmaxf(pc->sdf.aa, 1e-4f);
+        const float *box = pc->sdf.box;
+        const float hx = (box[2] - inset) * fabsf(tx.m[0]) - 1.0f;
+        const float hy = (box[3] - inset) * fabsf(tx.m[3]) - 1.0f;
+        const float left = fmaxf(x0, box[0] - hx), top = fmaxf(y0, box[1] - hy);
+        const float right = fminf(x1, box[0] + hx), bottom = fminf(y1, box[1] + hy);
+        if (left < right && top < bottom) {
+            sdf_quad(&v[0], x0, y0, x1, top, color);
+            sdf_quad(&v[6], x0, top, left, bottom, color);
+            sdf_quad(&v[12], right, top, x1, bottom, color);
+            sdf_quad(&v[18], x0, bottom, x1, y1, color);
+            canvas_emit(c, CANVAS_PIPE_SDF, pc, v, 24);
+            return;
+        }
+    }
+    sdf_quad(v, x0, y0, x1, y1, color);
+    canvas_emit(c, CANVAS_PIPE_SDF, pc, v, 6);
 }
 
 /* Draw a rounded rect / squircle (or, with stroke_hw > 0, its ring border)
@@ -1286,32 +1341,9 @@ static void draw_sdf_shape(optics_gfx_canvas *c, optics_gfx_rect r, optics_gfx_c
     pc.sdf.curvature = curv;
     pc.sdf.aa = s > 0.0f ? 1.0f / s : 1.0f;
 
-    /* Solid SRC_OVER analytical draws always blend with SRC_OVER. */
-    c->pending_blend = OPTICS_GFX_BLEND_SRC_OVER;
-    optics_gfx_canvas_vertex v[24];
-    const float x0 = minx - fringe, y0 = miny - fringe;
-    const float x1 = maxx + fringe, y1 = maxy + fringe;
-    if (hw > 0.0f && tx.m[1] == 0.0f && tx.m[2] == 0.0f) {
-        /* Past the largest corner radius the field reduces to the box
-         * interior distance. Inset by the stroke and AA as well so the
-         * omitted rectangle has zero coverage. The bands share exact edges
-         * and use the original field, including fractional-scale AA. */
-        const float radius = fmaxf(fmaxf(cr.tl, cr.tr), fmaxf(cr.br, cr.bl));
-        const float scale = fmaxf(s, fabsf(tx.m[3]));
-        const float inset = (radius + hw + fmaxf(pc.sdf.aa, 1e-4f)) * scale + 1.0f;
-        const float left = minx + inset, top = miny + inset;
-        const float right = maxx - inset, bottom = maxy - inset;
-        if (left < right && top < bottom) {
-            sdf_quad(&v[0], x0, y0, x1, top, color);
-            sdf_quad(&v[6], x0, top, left, bottom, color);
-            sdf_quad(&v[12], right, top, x1, bottom, color);
-            sdf_quad(&v[18], x0, bottom, x1, y1, color);
-            canvas_emit(c, CANVAS_PIPE_SDF, &pc, v, 24);
-            return;
-        }
-    }
-    sdf_quad(v, x0, y0, x1, y1, color);
-    canvas_emit(c, CANVAS_PIPE_SDF, &pc, v, 6);
+    emit_sdf_bounds(c, &pc, color,
+                    (optics_gfx_rect){minx - fringe, miny - fringe, maxx - minx + 2 * fringe,
+                                      maxy - miny + 2 * fringe});
 }
 
 void optics_gfx_canvas_draw_rrect_shadow(optics_gfx_canvas *c,
@@ -1367,19 +1399,6 @@ void optics_gfx_canvas_draw_rrect_shadow(optics_gfx_canvas *c,
             maxy = sp.y;
     }
 
-    optics_gfx_canvas_vertex v[6];
-    const optics_gfx_point quad[6] = {
-        {minx - fringe, miny - fringe}, {maxx + fringe, miny - fringe},
-        {maxx + fringe, maxy + fringe}, {minx - fringe, miny - fringe},
-        {maxx + fringe, maxy + fringe}, {minx - fringe, maxy + fringe},
-    };
-    for (int i = 0; i < 6; ++i) {
-        v[i].pos[0] = quad[i].x;
-        v[i].pos[1] = quad[i].y;
-        v[i].color = opts->color;
-        v[i]._pad = 0;
-    }
-
     optics_gfx_canvas_push pc;
     build_push(c, nullptr, &pc);
     pc.sdf.inv[0] = tx.m[3] / det;
@@ -1402,8 +1421,9 @@ void optics_gfx_canvas_draw_rrect_shadow(optics_gfx_canvas *c,
     pc.sdf.curvature = curv;
     pc.sdf.aa = s > 0.0f ? 1.0f / s : 1.0f;
 
-    c->pending_blend = OPTICS_GFX_BLEND_SRC_OVER;
-    canvas_emit(c, CANVAS_PIPE_SDF, &pc, v, 6);
+    emit_sdf_bounds(c, &pc, opts->color,
+                    (optics_gfx_rect){minx - fringe, miny - fringe, maxx - minx + 2 * fringe,
+                                      maxy - miny + 2 * fringe});
 }
 
 /* Whole-image sub-rect: sample the entire texture across dst. */
@@ -1672,14 +1692,50 @@ void optics_gfx_canvas_draw_geometry(optics_gfx_canvas *c,
         }
 
         bool clipped = b.image.clip_rect.w > 0.0f && b.image.clip_rect.h > 0.0f;
-        /* Fast path for unclipped, unrotated, integer-aligned filled rects. */
-        if (geom->kind == OPTICS_GFX_GEOM_RECT && geom->stroke.width <= 0.0f && !clipped &&
-            canvas_rect_is_pixel_aligned(c, geom->rect.rect)) {
-            uint32_t kind = b.image.opaque_only ? 6u : 3u;
-            draw_image_with_sampler_handle(
-                c, b.image.image, b.image.image->bindless, b.image.sampler, sh, geom->rect.rect,
-                src, tint_color, b.image.opaque_only ? OPTICS_GFX_BLEND_SRC : b.blend, kind);
-            return;
+        /* A pixel-aligned circular-corner clip under uniform scale needs only
+         * image sampling and analytic corner coverage, no vector binning.
+         * SRC replacement cannot preserve the destination outside the arc. */
+        if (geom->kind == OPTICS_GFX_GEOM_RECT && geom->stroke.width <= 0.0f &&
+            canvas_rect_is_pixel_aligned(c, uv_dst)) {
+            optics_gfx_rect clip = b.image.clip_rect;
+            optics_gfx_corner_radii r = b.image.clip_radii;
+            optics_gfx_mat3x2 tx = c->states[c->state_top].transform;
+            bool matching = clip.x == uv_dst.x && clip.y == uv_dst.y && clip.w == uv_dst.w &&
+                            clip.h == uv_dst.h;
+            bool simple = !b.image.opaque_only && b.blend == OPTICS_GFX_BLEND_SRC_OVER &&
+                          b.image.clip_curvature == 0.0f && r.tl == r.tr && r.tl == r.br &&
+                          r.tl == r.bl && tx.m[1] == 0.0f && tx.m[2] == 0.0f &&
+                          fabsf(tx.m[0]) == fabsf(tx.m[3]);
+            if (clipped && simple && !matching) {
+                /* The clip defines coverage, while the original destination
+                 * defines sampling. Rebase the same affine UV map onto the
+                 * clip quad, including extrapolation beyond the destination.
+                 * Never clamp here: addressing belongs to the sampler. */
+                simple = uv_dst.w > 0 && uv_dst.h > 0 && r.tl > 0 &&
+                         canvas_rect_is_pixel_aligned(c, clip);
+                if (simple) {
+                    float sx = src.w / uv_dst.w, sy = src.h / uv_dst.h;
+                    optics_gfx_rect mapped = {src.x + (clip.x - uv_dst.x) * sx,
+                                              src.y + (clip.y - uv_dst.y) * sy, clip.w * sx,
+                                              clip.h * sy};
+                    simple = isfinite(mapped.x) && isfinite(mapped.y) && isfinite(mapped.w) &&
+                             isfinite(mapped.h) && mapped.w > 0 && mapped.h > 0;
+                    if (simple) {
+                        src = mapped;
+                        uv_dst = clip;
+                    }
+                }
+            }
+            if (!clipped || simple) {
+                float radius = clipped ? optics_gfx_corner_radii_normalize(r, clip.w, clip.h).tl *
+                                             fabsf(tx.m[0])
+                                       : 0.0f;
+                draw_image_with_sampler_handle(c, b.image.image, b.image.image->bindless,
+                                               b.image.sampler, sh, uv_dst, src, tint_color,
+                                               b.image.opaque_only ? OPTICS_GFX_BLEND_SRC : b.blend,
+                                               b.image.opaque_only ? 6u : 3u, radius);
+                return;
+            }
         }
 
         p.kind = CANVAS_PAINT_IMAGE;

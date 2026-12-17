@@ -133,6 +133,11 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_frame_finish_image_target` |  |
 | `optics_gfx_device_supports_image_usage` | Capability query — discover support instead of failing on it. |
 | `optics_gfx_image_update_region` |  |
+| `optics_gfx_upload_buffer_acquire` |  |
+| `optics_gfx_upload_buffer_release` |  |
+| `optics_gfx_upload_buffer_data` |  |
+| `optics_gfx_upload_buffer_try_write` |  |
+| `optics_gfx_image_upload` |  |
 | `optics_gfx_device_log` | Emit a printf-style diagnostic through a device's logger (if any). |
 | `optics_gfx_device_create` |  |
 | `optics_gfx_device_enabled_features` | Semantic capabilities enabled on the logical device. |
@@ -207,6 +212,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_surface_invalidate_damage` | Forget every damage epoch and image-history entry. |
 | `optics_gfx_frame_timestamp_begin` |  |
 | `optics_gfx_frame_timestamp_end` |  |
+| `optics_gfx_frame_timestamp_uploads` | Opt in once before recording uploads. |
 | `optics_gfx_frame_collect_timestamps` |  |
 
 ### `<optics/gfx/curve.h>`
@@ -471,6 +477,8 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_text_scale` |  |
 | `optics_text_default_family` |  |
 | `optics_text_set_default_family` |  |
+| `optics_text_set_language` | BCP-47 language tag used for HarfBuzz OpenType `locl` shaping (e.g. "zh-Hans", "ja", "en"). |
+| `optics_text_language` | Returns the active explicit BCP-47 tag, or NULL when using the default locale. |
 | `optics_text_compact` |  |
 | `optics_text_get_stats` |  |
 | `optics_text_measure` |  |
@@ -580,9 +588,12 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_window_focus` | Request keyboard focus (raise / activate). |
 | `optics_window_close` | Request the compositor to close the active window. |
 | `optics_window_start_move` | Request the compositor / window manager to start an interactive move of the active window (e.g. initiated by a pointer drag on a custom title bar or tab bar in client-side decoration mode). |
+| `optics_window_set_title` | Update the active window's title (UTF-8). |
 | `optics_window_set_min_size` |  |
 | `optics_window_set_max_size` |  |
 | `optics_window_get_geometry` | Snapshot of the active window's logical geometry. |
+| `optics_window_query_system_locale` | Query the user's preferred system locale as a NUL-terminated BCP-47 tag (e.g. "zh-CN", "en-US"). |
+| `optics_window_activate_with_token` | Submit a launcher-provided token to the active window on the event thread. |
 | `optics_window_create_activation_token` |  |
 
 ### `<optics/window/theme.h>`
@@ -644,6 +655,8 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_scale` |  |
 | `optics_ui_set_text_scale` | Accessibility text scale — the OS "make text bigger" preference. |
 | `optics_ui_text_scale` |  |
+| `optics_ui_set_language` | BCP-47 language tag forwarded to the underlying text context for OpenType `locl` shaping (e.g. "zh-Hans", "ja", "en"). |
+| `optics_ui_language` |  |
 | `optics_ui_begin` |  |
 | `optics_ui_end` |  |
 | `optics_ui_snapshot_create` | Create an immutable snapshot of the resolved layout tree and compiled visuals. |

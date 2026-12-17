@@ -330,7 +330,99 @@ static void check_reports_the_unordered_pair(void) {
     OT_EXPECT(optics_gfx_render_plan_validate(&plan) == OPTICS_GFX_ERROR_INVALID_STATE);
 }
 
+static void late_read_is_atomic(void) {
+    optics_gfx_render_plan plan;
+    optics_gfx_render_target t = target();
+    optics_gfx_render_plan_init(&plan, &t);
+    const optics_gfx_render_node_desc canvas = {.kind = OPTICS_GFX_RENDER_NODE_CANVAS};
+    OT_EXPECT(optics_gfx_render_plan_add_node(&plan, &canvas, nullptr) == OPTICS_GFX_OK);
+    optics_gfx_render_access read = read_image(&plan, 1, true);
+    OT_EXPECT(optics_gfx_render_plan_node_add_read(&plan, 0, &read, 1) ==
+              OPTICS_GFX_ERROR_INVALID_STATE);
+    OT_EXPECT(plan.nodes[0].access_count == 0 && plan.nodes[0].dependency_count == 0);
+    OT_EXPECT(optics_gfx_render_plan_add_node(&plan, &canvas, nullptr) == OPTICS_GFX_OK);
+    for (uint32_t i = 0; i < OPTICS_GFX_RENDER_PLAN_MAX_ACCESSES; ++i)
+        OT_EXPECT(optics_gfx_render_plan_node_add_read(&plan, 1, &read, 0) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_gfx_render_plan_node_add_read(&plan, 0, &read, 1) ==
+              OPTICS_GFX_ERROR_OUT_OF_RANGE);
+    OT_EXPECT(plan.nodes[0].access_count == 0 && plan.nodes[0].dependency_count == 0);
+    OT_EXPECT(optics_gfx_render_plan_validate(&plan) == OPTICS_GFX_OK);
+    plan.node_count--;
+    OT_EXPECT(optics_gfx_render_plan_add_node(&plan, &canvas, nullptr) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_gfx_render_plan_node_add_read(&plan, 0, &read, 1) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_gfx_render_plan_validate(&plan) == OPTICS_GFX_OK);
+}
+
+/* Fill both limits with one handle. Every version shares a bucket, and the
+ * last node must still be visible to a reader at the start of the plan. */
+static void writer_lookup_preserves_identity_and_order(void) {
+    optics_gfx_render_plan plan;
+    optics_gfx_render_target t = target();
+    optics_gfx_render_plan_init(&plan, &t);
+    constexpr uint32_t count =
+        OPTICS_GFX_RENDER_PLAN_MAX_ACCESSES / OPTICS_GFX_RENDER_PLAN_MAX_NODES;
+    for (uint32_t i = 0; i < OPTICS_GFX_RENDER_PLAN_MAX_NODES; ++i) {
+        optics_gfx_render_access writes[count];
+        for (uint32_t a = 0; a < count; ++a)
+            writes[a] = write_image(&plan, i * count + a);
+        const optics_gfx_render_node_desc node = {
+            .kind = OPTICS_GFX_RENDER_NODE_UPLOAD, .accesses = writes, .access_count = count};
+        OT_EXPECT(optics_gfx_render_plan_add_node(&plan, &node, nullptr) == OPTICS_GFX_OK);
+    }
+    optics_gfx_render_access *last = &plan.accesses[OPTICS_GFX_RENDER_PLAN_MAX_ACCESSES - 1];
+    plan.accesses[0] = read_image(&plan, last->resource.version, true);
+    last->resource.kind = OPTICS_GFX_RENDER_RESOURCE_BUFFER;
+    OT_EXPECT(optics_gfx_render_plan_validate(&plan) == OPTICS_GFX_OK);
+    last->resource.kind = OPTICS_GFX_RENDER_RESOURCE_IMAGE;
+    optics_gfx_render_plan_issue issue;
+    OT_EXPECT(optics_gfx_render_plan_check(&plan, &issue) == OPTICS_GFX_ERROR_INVALID_STATE);
+    OT_EXPECT(issue.node == 0 && issue.other == plan.node_count - 1);
+    plan.accesses[count].mode = OPTICS_GFX_RENDER_ACCESS_READ_WRITE;
+    plan.accesses[count].resource = last->resource;
+    OT_EXPECT(optics_gfx_render_plan_check(&plan, &issue) == OPTICS_GFX_ERROR_INVALID_STATE);
+    OT_EXPECT(issue.node == 0 && issue.other == 1);
+}
+
+static void full_dependency_chain(void) {
+    optics_gfx_render_plan plan;
+    optics_gfx_render_target t = target();
+    optics_gfx_render_plan_init(&plan, &t);
+    const uint32_t last = OPTICS_GFX_RENDER_PLAN_MAX_NODES - 1;
+    int image;
+    optics_gfx_render_access read = read_image(&image, 0, true);
+    optics_gfx_render_access write = write_image(&image, 0);
+    for (uint32_t i = 0; i <= last; ++i) {
+        uint32_t next = i + 1;
+        const optics_gfx_render_node_desc node = {
+            .kind = OPTICS_GFX_RENDER_NODE_CANVAS,
+            .accesses = i == 0 ? &read : &write,
+            .access_count = i == 0 || i == last,
+            .dependencies = &next,
+            .dependency_count = i != last,
+        };
+        OT_EXPECT(optics_gfx_render_plan_add_node(&plan, &node, nullptr) == OPTICS_GFX_OK);
+    }
+    OT_EXPECT(optics_gfx_render_plan_validate(&plan) == OPTICS_GFX_OK);
+    plan.nodes[63].dependency_count = 0;
+    OT_EXPECT(optics_gfx_render_plan_validate(&plan) == OPTICS_GFX_ERROR_INVALID_STATE);
+    plan.nodes[63].dependency_count = 1;
+    OT_EXPECT(optics_gfx_render_plan_node_add_dependency(&plan, last, 0) == OPTICS_GFX_OK);
+    optics_gfx_render_plan_issue issue;
+    OT_EXPECT(optics_gfx_render_plan_check(&plan, &issue) == OPTICS_GFX_ERROR_INVALID_STATE);
+    OT_EXPECT(strcmp(issue.rule, "dependency cycle") == 0);
+    plan.nodes[last].dependency_count = 0;
+    for (uint32_t i = 2; i <= last; ++i)
+        OT_EXPECT(optics_gfx_render_plan_node_add_dependency(&plan, 0, i) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_gfx_render_plan_validate(&plan) == OPTICS_GFX_OK);
+    plan.nodes[0].dependencies[0] = (uint8_t)last;
+    OT_EXPECT(optics_gfx_render_plan_check(&plan, &issue) == OPTICS_GFX_ERROR_INVALID_STATE);
+    OT_EXPECT(strcmp(issue.rule, "duplicate dependency") == 0);
+}
+
 int main(void) {
+    full_dependency_chain();
+    writer_lookup_preserves_identity_and_order();
+    late_read_is_atomic();
     valid_chain();
     rejects_unordered_read();
     rejects_cycle();

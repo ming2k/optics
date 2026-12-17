@@ -822,7 +822,8 @@ typedef enum canvas_tile_pipe_id : uint32_t {
     CANVAS_TILE_PIPE_SCAN_OFFSETS = 1,
     CANVAS_TILE_PIPE_SCAN_BACKDROP = 2,
     CANVAS_TILE_PIPE_BIN_SCATTER = 3,
-    CANVAS_TILE_PIPE_COUNT = 4,
+    CANVAS_TILE_PIPE_CLEAR = 4,
+    CANVAS_TILE_PIPE_COUNT,
 } canvas_tile_pipe_id;
 
 optics_gfx_result
@@ -856,7 +857,7 @@ void draw_image_with_sampler_handle(optics_gfx_canvas *c, optics_gfx_image *img,
                                     uint32_t image_handle, optics_gfx_sampler *sampler,
                                     optics_gfx_bindless_handle sh, optics_gfx_rect dst,
                                     optics_gfx_rect src, optics_gfx_color tint,
-                                    optics_gfx_blend_mode blend, uint32_t kind);
+                                    optics_gfx_blend_mode blend, uint32_t kind, float clip_radius);
 
 /* ------------------------------------------------------------------ */
 /*  Display-list record/replay (record.c)                             */

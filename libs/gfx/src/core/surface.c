@@ -1413,7 +1413,8 @@ static optics_gfx_result init_per_frame(optics_gfx_surface *s, uint32_t slot) {
 
     /* Per-frame timestamp query pool (only if the device reports a
      * non-zero timestamp period). */
-    if (s->device->props.limits.timestampPeriod > 0.0f) {
+    if (s->device->graphics_queue_timestamp_valid_bits &&
+        s->device->props.limits.timestampPeriod > 0.0f) {
         VkQueryPoolCreateInfo qpci = {
             .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
             .queryType = VK_QUERY_TYPE_TIMESTAMP,
@@ -1433,6 +1434,7 @@ fail:
 static void destroy_per_frame(optics_gfx_surface *s, uint32_t slot) {
     optics_gfx_per_frame *f = &s->frames[slot];
     optics_gfx_frame_foreign_images_destroy(s, f);
+    optics_gfx_upload_timer_release(s->device, f->upload_timer);
     if (f->query_pool)
         optics_gfx_vk_query_object_destroyed(s->device, f->query_pool);
     if (f->in_flight)

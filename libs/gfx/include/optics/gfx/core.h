@@ -616,6 +616,32 @@ typedef struct optics_gfx_image_update_region_opts {
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_image_update_region(
     optics_gfx_image *image, const optics_gfx_image_update_region_opts *opts);
 
+/* A CPU-owned, coherent transfer source. Contents start at zero and remain
+ * readable until release. Serialize host access. Only write through a
+ * successful try_write and finish writing before the next upload. Recording
+ * an upload pins the bytes until its batch retires, even after host release.
+ * A busy buffer returns nullptr immediately instead of waiting for the GPU. */
+typedef struct optics_gfx_upload_buffer optics_gfx_upload_buffer;
+typedef struct optics_gfx_upload_buffer_opts {
+    size_t bytes;
+} optics_gfx_upload_buffer_opts;
+
+OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_upload_buffer_acquire(
+    optics_gfx_device *device, const optics_gfx_upload_buffer_opts *opts,
+    optics_gfx_upload_buffer **out);
+OPTICS_GFX_API void optics_gfx_upload_buffer_release(optics_gfx_upload_buffer *buffer);
+OPTICS_GFX_API const void *optics_gfx_upload_buffer_data(const optics_gfx_upload_buffer *buffer);
+OPTICS_GFX_API void *optics_gfx_upload_buffer_try_write(optics_gfx_upload_buffer *buffer);
+/* The source spans the entire image in tightly packed native-format bytes.
+ * Copy the same rectangle from source to destination. A second use while
+ * pinned copies to private staging. A null region selects the whole image. */
+typedef struct optics_gfx_image_upload_region {
+    uint32_t x, y, width, height;
+} optics_gfx_image_upload_region;
+OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result
+optics_gfx_image_upload(optics_gfx_image *image, optics_gfx_upload_buffer *buffer,
+                        const optics_gfx_image_upload_region *region);
+
 /* Emit a printf-style diagnostic through a device's logger (if any).
  * No-op when the device has no logger wired. Modules that treat
  * `optics_gfx_device` as opaque (and consumers) use this instead of
@@ -1736,17 +1762,32 @@ OPTICS_GFX_API void optics_gfx_surface_invalidate_damage(optics_gfx_surface *s);
 /*  GPU profiling — timestamp queries                                 */
 /* ================================================================== */
 
+/* Each slot has room for these frame scopes plus one independent upload
+ * aggregate. Match every begin with an end, including excess scopes. A
+ * scope past either limit is ignored without closing its parent. Labels
+ * must remain valid NUL-terminated strings through collection on slot reuse. */
+#define OPTICS_GFX_MAX_TIMESTAMPS_PER_FRAME 64
+#define OPTICS_GFX_MAX_TIMESTAMP_DEPTH 16
+#define OPTICS_GFX_MAX_TIMESTAMP_RESULTS (OPTICS_GFX_MAX_TIMESTAMPS_PER_FRAME + 1)
 OPTICS_GFX_API void optics_gfx_frame_timestamp_begin(optics_gfx_frame *f, const char *label);
 OPTICS_GFX_API void optics_gfx_frame_timestamp_end(optics_gfx_frame *f);
+
+/* Opt in once before recording uploads. Report the sum of device-time spans
+ * of nonempty graphics upload batches first recorded on this thread during
+ * this frame, via collect_timestamps on slot reuse. The label must outlive
+ * collection. No batch yields zero. Unsupported, incomplete or over-capacity
+ * samples are omitted. Excludes unbatched copies and pre-frame uploads. */
+OPTICS_GFX_API void optics_gfx_frame_timestamp_uploads(optics_gfx_frame *frame, const char *label);
 
 typedef struct optics_gfx_timestamp_result {
     const char *label;
     double ms; /* GPU time in milliseconds */
 } optics_gfx_timestamp_result;
 
-/* Returns timestamps from the most recent COMPLETED frame at this
- * frame's slot. Caller-supplied buffer; out_count receives the actual
- * number written. */
+/* Read the previous completed submission in this slot. On entry inout_count
+ * is the capacity of out. On return it is the total available, even if out
+ * is null or too small. Only min(capacity, available) results are written.
+ * Reads are repeatable until the slot is reused. */
 typedef struct optics_gfx_frame_collect_timestamps_opts {
     optics_gfx_timestamp_result *out;
     uint32_t *inout_count;

@@ -390,6 +390,15 @@ OPTICS_WINDOW_API void optics_window_start_move(void) {
         [pl->window performWindowDragWithEvent:current_event];
 }
 
+OPTICS_WINDOW_API void optics_window_set_title(const char *title) {
+    OpticsWindowPlatform *pl = g_active_pl;
+    if (!pl || !pl->window || !title)
+        return;
+    NSString *ns = [NSString stringWithUTF8String:title];
+    if (ns)
+        [pl->window setTitle:ns];
+}
+
 OPTICS_WINDOW_API void optics_window_set_min_size(const optics_window_set_min_size_opts *opts) {
     OpticsWindowPlatform *pl = g_active_pl;
     if (!pl || !pl->window || !opts)

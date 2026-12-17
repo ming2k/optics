@@ -91,6 +91,9 @@ int main(void) {
                   .out_path = nullptr, .out_cap = sizeof buf}) != 0);
 
     /* Activation token creation outside a running app returns -1 (ADR-0099) */
+    OT_EXPECT(!optics_window_activate_with_token(nullptr));
+    OT_EXPECT(!optics_window_activate_with_token(""));
+    OT_EXPECT(!optics_window_activate_with_token("inactive"));
     char tok_buf[64];
     OT_EXPECT(optics_window_create_activation_token(nullptr) != 0);
     OT_EXPECT(optics_window_create_activation_token(&(optics_window_create_activation_token_opts){

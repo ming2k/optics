@@ -177,6 +177,68 @@ int txt_itemize(optics_text_ctx *t, int slot_idx, const char *utf8, size_t len) 
     /* --- Decode to codepoints, tracking each one's source byte offset. --- */
     size_t blen = len;
 
+    /* Fast path for pure ASCII: every byte is one LTR codepoint (level 0), so
+     * UTF-8 decoding, FriBidi bidi analysis, and visual reordering are no-ops. */
+    bool pure_ascii = true;
+    for (size_t b = 0; b < blen; b++) {
+        if ((unsigned char)utf8[b] >= 0x80u) {
+            pure_ascii = false;
+            break;
+        }
+    }
+    if (pure_ascii) {
+        if (!runs_reserve(t, 1))
+            return 0;
+        int cur_face = -1;
+        hb_script_t cur_script = HB_SCRIPT_INVALID;
+        uint32_t run_start = 0;
+        int n = 0;
+        for (size_t b = 0; b < blen; b++) {
+            uint32_t cp = (unsigned char)utf8[b];
+            int face = txt_find_face_for_char(t, slot_idx, cp);
+            bool is_latin = (cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z');
+            hb_script_t sc =
+                is_latin ? HB_SCRIPT_LATIN
+                         : (cur_script != HB_SCRIPT_INVALID ? cur_script : HB_SCRIPT_COMMON);
+            bool brk = (cur_face != -1) &&
+                       (face != cur_face || (sc != cur_script && sc != HB_SCRIPT_COMMON));
+            if (brk) {
+                if (!runs_reserve(t, n + 1))
+                    return n;
+                t->runs_buf[n] = (text_run){
+                    .text = utf8 + run_start,
+                    .byte_off = run_start,
+                    .len = (uint32_t)b - run_start,
+                    .slot_idx = slot_idx,
+                    .face_idx = cur_face,
+                    .rtl = false,
+                    .script = cur_script,
+                };
+                t->run_levels_buf[n] = 0;
+                n++;
+                run_start = (uint32_t)b;
+            }
+            cur_face = face;
+            cur_script = sc;
+        }
+        if (cur_face != -1) {
+            if (!runs_reserve(t, n + 1))
+                return n;
+            t->runs_buf[n] = (text_run){
+                .text = utf8 + run_start,
+                .byte_off = run_start,
+                .len = (uint32_t)blen - run_start,
+                .slot_idx = slot_idx,
+                .face_idx = cur_face,
+                .rtl = false,
+                .script = cur_script,
+            };
+            t->run_levels_buf[n] = 0;
+            n++;
+        }
+        return n;
+    }
+
     /* Grow the four codepoint arrays to blen+1 (sentinel slot) in ONE
      * transactional step: on failure the old buffers are untouched.
      * blen ≤ TXT_MAX_INPUT_BYTES < UINT32_MAX, so offsets fit uint32_t. */

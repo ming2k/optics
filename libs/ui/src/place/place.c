@@ -169,6 +169,9 @@ bool optics_ui_place_begin(optics_ui *ui, const optics_ui_place_opts *opts) {
     n->mode = (opts->mode >= OPTICS_UI_PLACE_EXACT && opts->mode <= OPTICS_UI_PLACE_BACKDROP)
                   ? opts->mode
                   : OPTICS_UI_PLACE_EXACT;
+    n->place_align = (opts->anchor_align == OPTICS_UI_CENTER || opts->anchor_align == OPTICS_UI_END)
+                         ? opts->anchor_align
+                         : OPTICS_UI_START;
     n->place_rect = opts->rect;
     if (opts->bounds.w > 0.0f && opts->bounds.h > 0.0f) {
         n->place_bounds = opts->bounds;
@@ -345,12 +348,11 @@ void optics_ui__place_dismiss(optics_ui *ui) {
             continue; /* modal-pinned (ADR-0039) */
         optics_ui_node *n = optics_ui__store_find(ui, slot->id);
         bool hit_node = n && n->has_prev && optics_ui__point_in(cur, n->prev_rect);
-        /* The anchor is part of the popup interaction. Without this, pressing
-         * an open dropdown trigger dismisses on press and the trigger reopens
-         * the same popup on release. For ANCHORED nodes place_rect IS the
-         * anchor; for the other modes it is degenerate or covered by the
-         * node rect, so the check is harmless. */
-        bool hit_anchor = n && optics_ui__point_in(cur, n->place_rect);
+        /* For ANCHORED nodes, place_rect IS the owner trigger: pressing it
+         * must not dismiss before the trigger's own click handler toggles the
+         * popup on release. Non-anchored modes have no trigger anchor. */
+        bool hit_anchor =
+            n && n->mode == OPTICS_UI_PLACE_ANCHORED && optics_ui__point_in(cur, n->place_rect);
         if (!hit_node && !hit_anchor) {
             for (uint32_t j = (uint32_t)i; j + 1 < ui->open_transient_count; j++)
                 ui->open_transients[j] = ui->open_transients[j + 1];

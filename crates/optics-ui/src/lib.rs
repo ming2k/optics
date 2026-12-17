@@ -301,7 +301,7 @@ pub use builders::{
     TextSpan, ViewportBuilder,
 };
 pub use icon::{IconId, IconPath, VectorIcon};
-pub use input::{Input, KeyEvent, MouseButton, key, mods};
+pub use input::{CanvasDrag, Input, KeyEvent, MouseButton, key, mods};
 pub use optics_gfx::CornerRadii;
 pub use patterns::{SegmentedControl, SegmentedItem};
 pub use types::{
@@ -497,6 +497,26 @@ impl Ui {
     pub fn text_scale(&self) -> f32 {
         // SAFETY: raw is a live context; the call only reads state.
         unsafe { sys::optics_ui_text_scale(self.raw as *const sys::optics_ui) }
+    }
+
+    /// Set the BCP-47 language tag forwarded to the text shaper for OpenType
+    /// `locl` glyph selection (e.g. `"zh-Hans"`, `"ja"`, `"en"`). Pass `None`
+    /// to reset to the process-default locale.
+    pub fn set_language(&mut self, bcp47: Option<&str>) {
+        let c = bcp47.and_then(|s| CString::new(s).ok());
+        let ptr = c.as_ref().map_or(std::ptr::null(), |s| s.as_ptr());
+        // SAFETY: raw is live; ptr is either NULL or a valid NUL-terminated string.
+        unsafe { sys::optics_ui_set_language(self.raw, ptr) };
+    }
+
+    /// The active explicit BCP-47 language tag, or `None` when using the default.
+    pub fn language(&self) -> Option<&str> {
+        // SAFETY: raw is live; returned pointer borrows from the text context.
+        let ptr = unsafe { sys::optics_ui_language(self.raw as *const sys::optics_ui) };
+        if ptr.is_null() {
+            return None;
+        }
+        unsafe { std::ffi::CStr::from_ptr(ptr) }.to_str().ok()
     }
 
     /// Replace the active theme token set (e.g. light/dark) live.
@@ -845,6 +865,16 @@ impl<'frame> Frame<'frame> {
     pub fn set_theme(&mut self, theme: Theme) {
         // SAFETY: ui is live inside a frame; theme is a value type.
         unsafe { sys::optics_ui_set_theme(self.ui, theme.0) };
+    }
+
+    /// Set the BCP-47 language tag forwarded to the text shaper for OpenType
+    /// `locl` glyph selection (e.g. `"zh-Hans"`, `"ja"`, `"en"`). Calling with
+    /// the already-active tag is a zero-cost no-op.
+    pub fn set_language(&mut self, bcp47: Option<&str>) {
+        let c = bcp47.and_then(|s| CString::new(s).ok());
+        let ptr = c.as_ref().map_or(std::ptr::null(), |s| s.as_ptr());
+        // SAFETY: ui is live inside a frame; ptr is NULL or NUL-terminated.
+        unsafe { sys::optics_ui_set_language(self.ui, ptr) };
     }
 
     /// Frame-scoped opacity switch (0..1, clamped; default 1.0): the single
@@ -1403,14 +1433,29 @@ impl<'frame> Frame<'frame> {
         self.button_with_variant(label, ButtonVariant::Default)
     }
 
+    /// Renders a button and returns its full [`Response`] (including its
+    /// resolved screen-space `rect` for anchoring popups and tooltips).
+    pub fn button_response(&mut self, label: &str) -> Response {
+        self.button_with_variant_response(label, ButtonVariant::Default)
+    }
+
     pub fn button_with_variant(&mut self, label: &str, variant: ButtonVariant) -> bool {
+        self.button_with_variant_response(label, variant).clicked
+    }
+
+    /// Renders a styled button and returns its full [`Response`].
+    pub fn button_with_variant_response(
+        &mut self,
+        label: &str,
+        variant: ButtonVariant,
+    ) -> Response {
         let c = cstr(label);
         let opts = sys::optics_ui_button_opts {
             label: c.as_ptr(),
             variant: variant.raw(),
             ..Default::default()
         };
-        unsafe { sys::optics_ui_button(self.ui, &opts).clicked }
+        Response::from_raw(unsafe { sys::optics_ui_button(self.ui, &opts) })
     }
 
     /// Queue a live-region announcement (ADR-0191). The host drains it once
@@ -1543,24 +1588,29 @@ impl<'frame> Frame<'frame> {
         } else {
             label
         };
-        if self.button(curr_label) {
+        let trigger = self.button_response(curr_label);
+        if trigger.clicked {
             self.place_toggle(&menu_id);
         }
+        if !self.place_is_open(&menu_id) {
+            return false;
+        }
         let theme = self.theme();
-        let opts = PlaceOpts {
-            band: Band::Popup,
-            mode: PlaceMode::Anchored,
-            transient: true,
-            layout: LayoutOpts {
-                bg: theme.bg(),
-                border: theme.border(),
-                border_width: theme.border_width().max(1.0),
-                corner_radii: CornerRadii::uniform(6.0),
-                shadow: Shadow::new(0.0, 6.0, 14.0, 0.0, Color::rgba(0, 0, 0, 0x36)),
-                padding: Insets::all(4.0),
-                gap: 2.0,
-                ..Default::default()
-            },
+        let popup_r = if theme.corner_radius() > 0.0 {
+            theme.corner_radius() + 2.0
+        } else {
+            6.0
+        };
+        let mut opts = PlaceOpts::anchored(trigger.rect);
+        opts.layout = LayoutOpts {
+            min_width: trigger.rect.w,
+            bg: theme.surface_elevated(),
+            border: theme.border(),
+            border_width: theme.border_width(),
+            corner_radii: CornerRadii::uniform(popup_r),
+            shadow: theme.overlay_shadow(),
+            padding: Insets::all(4.0),
+            gap: 2.0,
             ..Default::default()
         };
         self.place(&menu_id, &opts, |frame| {

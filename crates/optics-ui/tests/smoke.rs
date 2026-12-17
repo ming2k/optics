@@ -635,3 +635,82 @@ fn key_convention_is_the_platforms_own() {
     assert_eq!(KeyConvention::Mac.shortcut_mod(), mods::SUPER);
     assert_eq!(KeyConvention::Pc.shortcut_mod(), mods::CTRL);
 }
+
+#[test]
+fn dropdown_anchors_popup_below_trigger_not_origin() {
+    use optics_ui::{Insets, MouseButton, PlaceOpts, Rect};
+
+    let mut ui = Ui::headless().expect("create headless ui");
+    let items = ["Alpha", "Beta", "Gamma"];
+    let mut selected = 0;
+
+    let run = |ui: &mut Ui, input: &Input, selected: &mut i32, open_now: bool| -> (bool, Rect) {
+        let mut changed = false;
+        let mut trigger_rect = Rect::default();
+        ui.frame(input, |f| {
+            f.column()
+                .width(640.0)
+                .height(480.0)
+                .padding(Insets::all(0.0))
+                .gap(0.0)
+                .show(|f| {
+                    f.spacer(100.0);
+                    f.row().width(640.0).gap(0.0).show(|f| {
+                        f.spacer(200.0);
+                        let probe = f.button_response("probe_anchor");
+                        trigger_rect = probe.rect;
+                        if open_now {
+                            f.place_open("test_dd_dropdown_menu");
+                        }
+                        changed = f.dropdown("test_dd", selected, &items);
+                    });
+                });
+        });
+        let snap = ui.snapshot().expect("snapshot");
+        ui.activate(&snap).expect("activate");
+        (changed, trigger_rect)
+    };
+
+    let idle = Input::new((640.0, 480.0), 1.0 / 60.0);
+    // Frame 1: lay out trigger at (200, 100).
+    let _ = run(&mut ui, &idle, &mut selected, false);
+    // Frame 2: open dropdown and read trigger's resolved screen rect.
+    let (_, trigger_rect) = run(&mut ui, &idle, &mut selected, true);
+    assert!(
+        trigger_rect.x >= 199.0 && trigger_rect.y >= 99.0 && trigger_rect.h > 0.0,
+        "expected trigger at (200, 100), got {trigger_rect:?}"
+    );
+
+    // Frame 3 + 4: click the second item ("Beta") directly below `test_dd`
+    // (which sits immediately to the right of `probe_anchor`).
+    // If the popup had mistakenly anchored at (0, 0), this click would miss.
+    let click_x = trigger_rect.x + trigger_rect.w + 16.0;
+    let click_y = trigger_rect.y + trigger_rect.h + 44.0;
+    let mut press = Input::new((640.0, 480.0), 1.0 / 60.0);
+    press
+        .set_cursor(click_x, click_y)
+        .set_mouse_down(MouseButton::Left, true)
+        .set_mouse_pressed(MouseButton::Left, true);
+    let _ = run(&mut ui, &press, &mut selected, false);
+
+    let mut release = Input::new((640.0, 480.0), 1.0 / 60.0);
+    release
+        .set_cursor(click_x, click_y)
+        .set_mouse_released(MouseButton::Left, true);
+    let (changed, _) = run(&mut ui, &release, &mut selected, false);
+
+    assert!(
+        changed && selected == 1,
+        "expected clicking ({click_x}, {click_y}) inside anchored popup to select Beta (1), got changed={changed}, selected={selected}"
+    );
+
+    let anchored = PlaceOpts::anchored(Rect {
+        x: 200.0,
+        y: 100.0,
+        w: 80.0,
+        h: 32.0,
+    });
+    assert_eq!(anchored.rect.x, 200.0);
+    assert_eq!(anchored.rect.y, 100.0);
+    assert!(anchored.transient && anchored.interactive);
+}

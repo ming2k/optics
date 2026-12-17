@@ -754,6 +754,7 @@ typedef struct optics_ui_text_line {
     optics_gfx_color background;
     optics_ui_text_family family;
     bool italic;
+    bool underline;
 } optics_ui_text_line;
 
 typedef enum optics_ui_button_variant : uint32_t {
@@ -1123,6 +1124,12 @@ OPTICS_UI_API float optics_ui_scale(const optics_ui *ui);
 OPTICS_UI_API void optics_ui_set_text_scale(optics_ui *ui, float factor);
 OPTICS_UI_API float optics_ui_text_scale(const optics_ui *ui);
 
+/* BCP-47 language tag forwarded to the underlying text context for OpenType
+ * `locl` shaping (e.g. "zh-Hans", "ja", "en"). Passing NULL or "" resets to
+ * the process default locale. Calling with the active tag is a no-op. */
+OPTICS_UI_API void optics_ui_set_language(optics_ui *ui, const char *bcp47);
+OPTICS_UI_API const char *optics_ui_language(const optics_ui *ui);
+
 /* ================================================================== */
 /*  Frame lifecycle (ADR-0024, frame-lifecycle.md)                    */
 /* ================================================================== */
@@ -1429,6 +1436,7 @@ typedef struct optics_ui_place_opts {
     optics_ui_layout_opts layout; /* first: layout.box is the descriptor's box at offset 0 */
     optics_ui_band band;
     optics_ui_place_mode mode;
+    optics_ui_align anchor_align; /* ANCHORED horizontal alignment against rect (default START) */
     optics_gfx_rect rect;
     optics_gfx_rect bounds;
     bool transient;
@@ -1461,6 +1469,7 @@ typedef struct optics_ui_text_span {
     optics_gfx_color background;  /* 0 = none; fills the run's line box (code, highlight) */
     optics_ui_text_family family; /* DEFAULT = the frame's family */
     bool italic;
+    bool underline; /* draw a baseline-aligned underline (IME preedit, links, emphasis) */
 } optics_ui_text_span;
 
 typedef struct optics_ui_label_opts {

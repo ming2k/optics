@@ -89,6 +89,16 @@ float optics_gfx_rrect_eval(float2 p, float2 half_extent, float4 radii, float cu
                             bool with_normal, bool crease_resolved, float aa, out float2 out_grad)
 {
     float2 he = max(half_extent, float2(0.0f, 0.0f));
+    // A uniform circular rrect is the Minkowski sum of its inset box
+    // and a disk. Fold all four corners into one quadrant for distance-only
+    // queries. Leave CSS normalization, asymmetric arcs and normals below.
+    float radius = radii.x;
+    if (!with_normal && curvature <= 0.0f && all(radii == radius.xxxx) &&
+        radius >= 0.0f && radius <= min(he.x, he.y)) {
+        float2 q = abs(p) - (he - radius);
+        out_grad = float2(0.0f, 0.0f);
+        return length(max(q, 0.0f)) + min(max(q.x, q.y), 0.0f) - radius;
+    }
     float4 cr = optics_gfx_corner_radii_normalize(radii, 2.0f * he);
     float c = clamp(curvature, 0.0f, 1.0f);
 

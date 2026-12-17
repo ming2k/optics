@@ -97,7 +97,7 @@ typedef struct optics_gfx_plan_pass_desc {
 
 typedef struct optics_gfx_plan {
     struct optics_gfx_render_plan *render_plan;
-    struct optics_gfx_deferred_token tokens[OPTICS_GFX_PLAN_MAX_PASSES];
+    struct optics_gfx_deferred_token tokens[OPTICS_GFX_RENDER_PLAN_MAX_NODES];
     uint32_t pass_count;
     uint64_t epoch;
 

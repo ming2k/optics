@@ -124,6 +124,25 @@ impl Text {
         unsafe { optics_text_sys::optics_text_set_default_family(self.raw, family) };
     }
 
+    /// Set the BCP-47 language tag used for HarfBuzz OpenType `locl` shaping
+    /// (e.g. `"zh-Hans"`, `"ja"`, `"en"`). Passing `None` or `Some("")` resets
+    /// to the process-default locale. No-op when the tag is unchanged.
+    pub fn set_language(&self, bcp47: Option<&str>) {
+        let c = bcp47.and_then(|s| std::ffi::CString::new(s).ok());
+        let ptr = c.as_ref().map_or(std::ptr::null(), |s| s.as_ptr());
+        unsafe { optics_text_sys::optics_text_set_language(self.raw, ptr) };
+    }
+
+    /// The active explicit BCP-47 language tag, or `None` when using the
+    /// process-default locale.
+    pub fn language(&self) -> Option<&str> {
+        let ptr = unsafe { optics_text_sys::optics_text_language(self.raw) };
+        if ptr.is_null() {
+            return None;
+        }
+        unsafe { std::ffi::CStr::from_ptr(ptr) }.to_str().ok()
+    }
+
     pub fn compact(&self) {
         unsafe { optics_text_sys::optics_text_compact(self.raw) };
     }
