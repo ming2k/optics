@@ -15,6 +15,21 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.112] - 2026-12-17
+
+### Added
+
+- `text` / `ui` / `optics-ui`: runtime custom font family registration from in-memory TTF/OTF/TTC bytes (`optics_text_register_font_family`, `optics_ui_register_font_family`, variable-font `wght` probing, and `FontFamily::Custom`, ADR-0208).
+- `gfx` / `ui` / `optics-gfx`: rounded-rect layer clipping (`corner_radii` / `corner_curvature` on `save_layer` and `optics_ui_viewport`).
+- `ui` / `optics-ui`: retained motion query and easing helpers (`optics_ui_node_motion_get`, `optics_ui_approach`), per-container auto-hide overlay scrollbars (`theme.scrollbar_auto_hide`), and `OPTICS_UI_DATAGRID_ACTION_ROW_DOUBLE_CLICKED` emission.
+- `window` / `ui` / `app`: `GRAB` and `GRABBING` cursor shapes across Wayland, Win32, Cocoa, and Rust crates.
+
+### Fixed
+
+- `optics-text`: `Text::language` now returns an owned `Option<String>` to eliminate aliasing UB against `set_language`, and FFI string casts use `.cast()` for `aarch64` portability.
+- `optics-window` / `optics-app`: reclaim boxed closures on `post_to_main_thread` failure (preventing memory leaks) and propagate callback panics cleanly out of `Application::run`.
+- `gfx` / `text` / `ui` / `window`: batched image upload barrier coalescing, fast output-pass sRGB blit, C23 `[[nodiscard]]` and typed-enum compliance, node re-incarnation `motion_observed` reset, dead internal code removal, and documentation convergence.
+
 ## [0.0.111] - 2026-12-17
 
 ### Added
