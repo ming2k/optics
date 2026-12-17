@@ -57,6 +57,7 @@ struct optics_ui_scene_snapshot {
     optics_gfx_color bg_color;
     uint64_t owner_identity;
     snapshot_node *nodes;
+    char *semantics_blob;
     size_t node_count, occluder_head;
 };
 
@@ -379,16 +380,30 @@ optics_gfx_result optics_ui__compile_commands(optics_ui *ui, optics_gfx_encoder 
 
             /* Coverage-mask path. Every layer of every run must bake, or none
              * does: a partially masked icon would mix two rasterisations inside
-             * one glyph. */
+             * one glyph. Cache the acquired masks for the common small-span
+             * case so the emission loop does not hash-probe each run twice. */
+            enum { ICON_MASK_STACK_CAP = 16 };
+            optics_ui__icon_mask *body_masks[ICON_MASK_STACK_CAP];
+            optics_ui__icon_mask *outline_masks[ICON_MASK_STACK_CAP];
             bool all_masks = true;
             for (uint32_t run = 0; run < span_count && all_masks; ++run) {
-                if (!optics_ui__icon_mask_acquire(ui, c->icon_id, dev_px, stroke_dev, 0.0f, run,
-                                                  OPTICS_UI_ICON_MASK_BODY))
+                optics_ui__icon_mask *bm = optics_ui__icon_mask_acquire(
+                    ui, c->icon_id, dev_px, stroke_dev, 0.0f, run, OPTICS_UI_ICON_MASK_BODY);
+                if (!bm) {
                     all_masks = false;
-                else if (has_outline && !optics_ui__icon_mask_acquire(ui, c->icon_id, dev_px,
-                                                                      stroke_dev, outline_dev, run,
-                                                                      OPTICS_UI_ICON_MASK_OUTLINE))
-                    all_masks = false;
+                } else {
+                    if (run < ICON_MASK_STACK_CAP)
+                        body_masks[run] = bm;
+                    if (has_outline) {
+                        optics_ui__icon_mask *om = optics_ui__icon_mask_acquire(
+                            ui, c->icon_id, dev_px, stroke_dev, outline_dev, run,
+                            OPTICS_UI_ICON_MASK_OUTLINE);
+                        if (!om)
+                            all_masks = false;
+                        else if (run < ICON_MASK_STACK_CAP)
+                            outline_masks[run] = om;
+                    }
+                }
             }
 
             if (all_masks) {
@@ -404,10 +419,14 @@ optics_gfx_result optics_ui__compile_commands(optics_ui *ui, optics_gfx_encoder 
                         bool outline_pass = pass == 0;
                         if (outline_pass && !has_outline)
                             continue;
-                        optics_ui__icon_mask *m = optics_ui__icon_mask_acquire(
-                            ui, c->icon_id, dev_px, stroke_dev, outline_pass ? outline_dev : 0.0f,
-                            run,
-                            outline_pass ? OPTICS_UI_ICON_MASK_OUTLINE : OPTICS_UI_ICON_MASK_BODY);
+                        optics_ui__icon_mask *m =
+                            run < ICON_MASK_STACK_CAP
+                                ? (outline_pass ? outline_masks[run] : body_masks[run])
+                                : optics_ui__icon_mask_acquire(
+                                      ui, c->icon_id, dev_px, stroke_dev,
+                                      outline_pass ? outline_dev : 0.0f, run,
+                                      outline_pass ? OPTICS_UI_ICON_MASK_OUTLINE
+                                                   : OPTICS_UI_ICON_MASK_BODY);
                         if (!m)
                             continue;
                         optics_gfx_glyph_quad quad = {
@@ -863,16 +882,12 @@ void optics_ui_snapshot_release(optics_ui_scene_snapshot *snapshot) {
         return;
     if (snapshot->display_list)
         optics_gfx_display_list_release(snapshot->display_list);
-    for (size_t i = 0; i < snapshot->node_count; i++) {
-        free((void *)snapshot->nodes[i].semantics.name);        // RAW_ALLOC_OK(paired-platform)
-        free((void *)snapshot->nodes[i].semantics.value);       // RAW_ALLOC_OK(paired-platform)
-        free((void *)snapshot->nodes[i].semantics.description); // RAW_ALLOC_OK(paired-platform)
-    }
     /* Order matters and is easy to get wrong: `snapshot` itself is about to be
      * freed, so its `device` field must be read into a local BEFORE the free,
      * and the device reference dropped AFTER — releasing it first left the
      * subsequent free reading a freed pointer, which is what this crash was. */
     optics_gfx_device *device = snapshot->device;
+    optics_ui__free_by_device(device, snapshot->semantics_blob);
     optics_ui__free_by_device(device, snapshot->nodes);
     optics_ui__free_by_device(device, snapshot);
     if (device)
@@ -891,9 +906,35 @@ optics_gfx_result optics_ui_snapshot_submit(const optics_ui_scene_snapshot *snap
         canvas, &(optics_gfx_canvas_submit_display_list_opts){.list = snapshot->display_list});
 }
 
+static size_t measure_semantics_bytes(const optics_ui_node *n) {
+    if (!n)
+        return 0;
+    size_t total = 0;
+    if (n->semantics.name)
+        total += strlen(n->semantics.name) + 1u;
+    if (n->semantics.value)
+        total += strlen(n->semantics.value) + 1u;
+    if (n->semantics.description)
+        total += strlen(n->semantics.description) + 1u;
+    for (const optics_ui_node *child = n->first_child; child; child = child->next_sibling)
+        total += measure_semantics_bytes(child);
+    return total;
+}
+
+static const char *pack_semantics_str(char **cursor, const char *src) {
+    if (!src)
+        return nullptr;
+    size_t len = strlen(src) + 1u;
+    char *dst = *cursor;
+    memcpy(dst, src, len);
+    *cursor = dst + len;
+    return dst;
+}
+
 static optics_gfx_result capture_node(optics_ui *ui, optics_ui_scene_snapshot *s, optics_ui_node *n,
-                                      optics_gfx_rect clip, optics_ui_id semantic_parent,
-                                      optics_ui_band band, uint32_t order, bool hit_transparent) {
+                                      char **sem_cursor, optics_gfx_rect clip,
+                                      optics_ui_id semantic_parent, optics_ui_band band,
+                                      uint32_t order, bool hit_transparent) {
     if (!n)
         return OPTICS_GFX_OK;
     if (n->place == OPTICS_UI_PLACE_ABS) {
@@ -948,25 +989,14 @@ static optics_gfx_result capture_node(optics_ui *ui, optics_ui_scene_snapshot *s
         entry->next_occluder = s->occluder_head;
         s->occluder_head = s->node_count - 1;
     }
-    if (n->semantics.name) {
-        entry->semantics.name = strdup(n->semantics.name); // RAW_ALLOC_OK(paired-platform)
-        if (!entry->semantics.name)
-            return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
-    }
-    if (n->semantics.value) {
-        entry->semantics.value = strdup(n->semantics.value); // RAW_ALLOC_OK(paired-platform)
-        if (!entry->semantics.value)
-            return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
-    }
-    /* Every string the snapshot publishes is owned by the snapshot: the arena ui
-     * built it from is reset at the next optics_ui_begin, and the accessibility walk
-     * runs against this snapshot long after that. */
-    if (n->semantics.description) {
-        entry->semantics.description =
-            strdup(n->semantics.description); // RAW_ALLOC_OK(paired-platform)
-        if (!entry->semantics.description)
-            return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
-    }
+    /* Every string the snapshot publishes is owned by the snapshot's single
+     * contiguous semantics_blob: the arena ui built it from is reset at the
+     * next optics_ui_begin, and the accessibility walk runs against this
+     * snapshot long after that. Packing into one allocation avoids 3*N
+     * per-frame strdup/free calls. */
+    entry->semantics.name = pack_semantics_str(sem_cursor, n->semantics.name);
+    entry->semantics.value = pack_semantics_str(sem_cursor, n->semantics.value);
+    entry->semantics.description = pack_semantics_str(sem_cursor, n->semantics.description);
     if (n->semantics.role != OPTICS_UI_ROLE_NONE)
         semantic_parent = n->id;
     if (n->is_scroll) {
@@ -978,8 +1008,8 @@ static optics_gfx_result capture_node(optics_ui *ui, optics_ui_scene_snapshot *s
         clip = rect_intersect(clip, viewport);
     }
     for (optics_ui_node *child = n->first_child; child; child = child->next_sibling) {
-        optics_gfx_result result =
-            capture_node(ui, s, child, clip, semantic_parent, band, order, hit_transparent);
+        optics_gfx_result result = capture_node(ui, s, child, sem_cursor, clip, semantic_parent,
+                                                band, order, hit_transparent);
         if (result != OPTICS_GFX_OK)
             return result;
     }
@@ -993,8 +1023,16 @@ static optics_gfx_result capture_metadata(optics_ui *ui, optics_ui_scene_snapsho
         optics_ui__alloc_by_device(ui->device, ui->store.count * sizeof(*snapshot->nodes));
     if (!snapshot->nodes)
         return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
-    return capture_node(ui, snapshot, ui->root, (optics_gfx_rect){-1e6f, -1e6f, 2e6f, 2e6f}, 0,
-                        OPTICS_UI_BAND_BASE, 0, false);
+    size_t sem_bytes = measure_semantics_bytes(ui->root);
+    if (sem_bytes > 0) {
+        snapshot->semantics_blob = optics_ui__alloc_by_device(ui->device, sem_bytes);
+        if (!snapshot->semantics_blob)
+            return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
+    }
+    char *sem_cursor = snapshot->semantics_blob;
+    return capture_node(ui, snapshot, ui->root, &sem_cursor,
+                        (optics_gfx_rect){-1e6f, -1e6f, 2e6f, 2e6f}, 0, OPTICS_UI_BAND_BASE, 0,
+                        false);
 }
 
 optics_gfx_result optics_ui_snapshot_activate(optics_ui *ui, optics_ui_scene_snapshot *snapshot) {
@@ -1035,9 +1073,9 @@ optics_gfx_result optics_ui_snapshot_activate(optics_ui *ui, optics_ui_scene_sna
     optics_ui_snapshot_release(ui->presented_snapshot);
     ui->presented_snapshot = snapshot;
     ui->last_presented_generation = snapshot->generation;
-    for (uint32_t i = 0; i < ui->store.cap; i++) {
-        if (ui->store.slots[i].id)
-            ui->store.slots[i].node->has_prev = false;
+    for (uint32_t i = ui->store.live_head; i != OPTICS_UI_STORE_LINK_NONE;
+         i = ui->store.slots[i].next_live) {
+        ui->store.slots[i].node->has_prev = false;
     }
     for (size_t i = 0; i < snapshot->node_count; i++) {
         const snapshot_node *entry = &snapshot->nodes[i];

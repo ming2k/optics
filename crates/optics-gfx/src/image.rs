@@ -348,3 +348,72 @@ impl Drop for Image {
         unsafe { sys::optics_gfx_image_release(self.raw) };
     }
 }
+
+/// A coherent, reusable source for full and partial image uploads. A submission keeps
+/// the mapping readable but temporarily prevents further CPU writes.
+pub struct UploadBuffer {
+    raw: *mut sys::optics_gfx_upload_buffer,
+    bytes: usize,
+}
+
+impl UploadBuffer {
+    /// Acquire zeroed storage. The device is retained through release.
+    pub fn new(device: &Device, bytes: usize) -> Result<Self, Error> {
+        if bytes == 0 || bytes > isize::MAX as usize {
+            return Err(Error(
+                sys::optics_gfx_result::OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+            ));
+        }
+        let mut raw = std::ptr::null_mut();
+        let opts = sys::optics_gfx_upload_buffer_opts { bytes };
+        // SAFETY: both pointers outlive the call. Success transfers one owner.
+        Error::check(unsafe {
+            sys::optics_gfx_upload_buffer_acquire(device.raw, &opts, &mut raw)
+        })?;
+        Ok(Self { raw, bytes })
+    }
+
+    /// Borrow the initialized bytes, including while a GPU copy reads them.
+    pub fn as_bytes(&self) -> &[u8] {
+        // SAFETY: the owner holds the mapping and the GPU only reads it.
+        unsafe {
+            std::slice::from_raw_parts(
+                sys::optics_gfx_upload_buffer_data(self.raw).cast(),
+                self.bytes,
+            )
+        }
+    }
+
+    /// Return None while a pending batch still references these bytes.
+    pub fn try_write(&mut self) -> Option<&mut [u8]> {
+        // SAFETY: the exclusive borrow excludes host readers and new uploads.
+        // The native poll returns null until all GPU reads have retired.
+        let data = unsafe { sys::optics_gfx_upload_buffer_try_write(self.raw) };
+        if data.is_null() {
+            return None;
+        }
+        // SAFETY: the writable mapping spans the original allocation.
+        Some(unsafe { std::slice::from_raw_parts_mut(data.cast(), self.bytes) })
+    }
+
+    /// Copy the requested rectangle from a complete tightly packed snapshot.
+    pub fn upload_to(&self, image: &Image, region: (u32, u32, u32, u32)) -> Result<(), Error> {
+        let (x, y, width, height) = region;
+        let region = sys::optics_gfx_image_upload_region {
+            x,
+            y,
+            width,
+            height,
+        };
+        // SAFETY: both handles are live. Native code retains the source for
+        // the duration of any asynchronous transfer.
+        Error::check(unsafe { sys::optics_gfx_image_upload(image.raw, self.raw, &region) })
+    }
+}
+
+impl Drop for UploadBuffer {
+    fn drop(&mut self) {
+        // SAFETY: this handle owns exactly one host reference.
+        unsafe { sys::optics_gfx_upload_buffer_release(self.raw) }
+    }
+}

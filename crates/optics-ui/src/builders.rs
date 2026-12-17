@@ -50,6 +50,8 @@ pub struct TextSpan<'a> {
     /// `None` = the frame's family.
     pub family: Option<FontFamily>,
     pub italic: bool,
+    /// Draw a baseline-aligned underline (IME preedit, links, emphasis).
+    pub underline: bool,
 }
 
 impl<'a> TextSpan<'a> {
@@ -69,6 +71,10 @@ impl<'a> TextSpan<'a> {
     }
     pub fn italic(mut self) -> Self {
         self.italic = true;
+        self
+    }
+    pub fn underline(mut self) -> Self {
+        self.underline = true;
         self
     }
     pub fn mono(mut self) -> Self {
@@ -132,6 +138,7 @@ impl<'a, 'frame> LabelBuilder<'a, 'frame> {
                     FontFamily::raw,
                 ),
                 italic: span.italic,
+                underline: span.underline,
             });
         }
         Self::with_text(frame, std::borrow::Cow::Owned(text), table)

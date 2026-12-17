@@ -40,25 +40,76 @@ static bool is_reader(optics_gfx_render_access_mode m) {
     return m == OPTICS_GFX_RENDER_ACCESS_READ || m == OPTICS_GFX_RENDER_ACCESS_READ_WRITE;
 }
 
-/* Reachability through explicit dependencies. Node order is not an ordering
- * guarantee: a dependency edge is the only permission to rely on a write. */
-static bool depends_on(const optics_gfx_render_plan *plan, uint32_t from, uint32_t target,
-                       uint8_t *state) {
-    if (from == target)
-        return true;
-    if (state[from] == 1)
-        return false;
-    if (state[from] == 2)
-        return false;
-    state[from] = 1;
-    const optics_gfx_render_node *n = &plan->nodes[from];
-    for (uint32_t i = 0; i < n->dependency_count; ++i) {
-        uint32_t dep = n->dependencies[i];
-        if (dep < plan->node_count && depends_on(plan, dep, target, state))
-            return true;
+/* One validation can see hundreds of independent texture uploads. Index
+ * writers by handle, then compare the full identity on every bucket hit.
+ * Links use access index + 1 so only the bucket heads need initialization.
+ * Reverse insertion preserves the first offending pair in plan order. */
+#define WRITER_BUCKETS 256u
+static_assert(OPTICS_GFX_RENDER_PLAN_MAX_ACCESSES <= UINT16_MAX);
+typedef struct writer_index {
+    uint16_t head[WRITER_BUCKETS];
+    uint16_t next[OPTICS_GFX_RENDER_PLAN_MAX_ACCESSES];
+    uint8_t node[OPTICS_GFX_RENDER_PLAN_MAX_ACCESSES];
+} writer_index;
+
+static uint32_t writer_bucket(const optics_gfx_render_resource *resource) {
+    uintptr_t key = (uintptr_t)resource->handle;
+    return (key ^ (key >> 8) ^ (key >> 16)) % WRITER_BUCKETS;
+}
+
+static void index_writers(const optics_gfx_render_plan *plan, writer_index *writers) {
+    memset(writers->head, 0, sizeof(writers->head));
+    for (uint32_t i = plan->node_count; i-- > 0;) {
+        const optics_gfx_render_node *n = &plan->nodes[i];
+        for (uint32_t a = n->access_count; a-- > 0;) {
+            uint32_t slot = n->access_begin + a;
+            const optics_gfx_render_access *access = &plan->accesses[slot];
+            if (!is_writer(access->mode))
+                continue;
+            uint32_t bucket = writer_bucket(&access->resource);
+            writers->node[slot] = (uint8_t)i;
+            writers->next[slot] = writers->head[bucket];
+            writers->head[bucket] = (uint16_t)(slot + 1);
+        }
     }
-    state[from] = 2;
-    return false;
+}
+
+/* Build reachability once per validation. A Canvas can sample every upload
+ * in a batch, so walking the graph afresh for each hazard is expensive.
+ * Direct edges double as the duplicate check before expansion. */
+enum { DEP_WORDS = (OPTICS_GFX_RENDER_PLAN_MAX_NODES + 63u) / 64u };
+typedef struct dependency_set {
+    uint64_t bits[DEP_WORDS];
+} dependency_set;
+
+static bool depends_on(const dependency_set *set, uint32_t target) {
+    return (set->bits[target / 64] & (UINT64_C(1) << (target % 64))) != 0;
+}
+
+enum visit_state { UNSEEN, ACTIVE, COMPLETE };
+
+static bool expand_dependencies(const optics_gfx_render_plan *plan, uint32_t i,
+                                dependency_set *sets, enum visit_state *state,
+                                optics_gfx_render_plan_issue *issue) {
+    state[i] = ACTIVE;
+    const optics_gfx_render_node *node = &plan->nodes[i];
+    for (uint32_t d = 0; d < node->dependency_count; ++d) {
+        uint32_t dep = node->dependencies[d];
+        if (!plan->nodes[dep].dependency_count)
+            continue;
+        if (state[dep] == ACTIVE) {
+            if (issue)
+                *issue = (optics_gfx_render_plan_issue){
+                    .rule = "dependency cycle", .node = i, .other = dep};
+            return false;
+        }
+        if (state[dep] == UNSEEN && !expand_dependencies(plan, dep, sets, state, issue))
+            return false;
+        for (uint32_t w = 0; w < DEP_WORDS; ++w)
+            sets[i].bits[w] |= sets[dep].bits[w];
+    }
+    state[i] = COMPLETE;
+    return true;
 }
 
 #define PLAN_REJECT(code, why, a, b)                                                               \
@@ -79,13 +130,18 @@ optics_gfx_result optics_gfx_render_plan_check(const optics_gfx_render_plan *pla
     if (plan->node_count > OPTICS_GFX_RENDER_PLAN_MAX_NODES)
         PLAN_REJECT(OPTICS_GFX_ERROR_OUT_OF_RANGE, "too many nodes", UINT32_MAX, UINT32_MAX);
 
+    dependency_set deps[OPTICS_GFX_RENDER_PLAN_MAX_NODES];
+    enum visit_state state[OPTICS_GFX_RENDER_PLAN_MAX_NODES];
+    uint32_t used = 0;
     size_t total_transient = 0;
     for (uint32_t i = 0; i < plan->node_count; ++i) {
         const optics_gfx_render_node *n = &plan->nodes[i];
         if (n->kind < OPTICS_GFX_RENDER_NODE_UPLOAD || n->kind > OPTICS_GFX_RENDER_NODE_OUTPUT ||
-            n->access_count > OPTICS_GFX_RENDER_PLAN_MAX_ACCESSES ||
+            n->access_begin != used ||
+            n->access_count > OPTICS_GFX_RENDER_PLAN_MAX_ACCESSES - used ||
             n->dependency_count > OPTICS_GFX_RENDER_PLAN_MAX_DEPENDENCIES)
             PLAN_REJECT(OPTICS_GFX_ERROR_INVALID_ARGUMENT, "malformed node", i, UINT32_MAX);
+        used += n->access_count;
         if ((n->required_capabilities & ~plan->target.capabilities) != 0)
             PLAN_REJECT(OPTICS_GFX_ERROR_UNSUPPORTED, "node needs a capability the target lacks", i,
                         UINT32_MAX);
@@ -93,7 +149,7 @@ optics_gfx_result optics_gfx_render_plan_check(const optics_gfx_render_plan *pla
             PLAN_REJECT(OPTICS_GFX_ERROR_OUT_OF_RANGE, "transient budget overflow", i, UINT32_MAX);
         total_transient += n->transient_bytes;
         for (uint32_t a = 0; a < n->access_count; ++a) {
-            const optics_gfx_render_access *access = &n->accesses[a];
+            const optics_gfx_render_access *access = optics_gfx_render_plan_access(plan, n, a);
             if (access->resource.kind != OPTICS_GFX_RENDER_RESOURCE_IMAGE &&
                 access->resource.kind != OPTICS_GFX_RENDER_RESOURCE_BUFFER)
                 PLAN_REJECT(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
@@ -106,20 +162,29 @@ optics_gfx_result optics_gfx_render_plan_check(const optics_gfx_render_plan *pla
                 PLAN_REJECT(OPTICS_GFX_ERROR_INVALID_ARGUMENT, "access has an unknown mode", i,
                             UINT32_MAX);
         }
+        deps[i] = (dependency_set){};
+        state[i] = n->dependency_count ? UNSEEN : COMPLETE;
         for (uint32_t d = 0; d < n->dependency_count; ++d) {
             uint32_t dep = n->dependencies[d];
             if (dep >= plan->node_count || dep == i)
                 PLAN_REJECT(OPTICS_GFX_ERROR_INVALID_STATE, "dependency out of range or on itself",
                             i, dep);
-            for (uint32_t k = 0; k < d; ++k)
-                if (n->dependencies[k] == dep)
-                    PLAN_REJECT(OPTICS_GFX_ERROR_INVALID_STATE, "duplicate dependency", i, dep);
+            if (depends_on(&deps[i], dep))
+                PLAN_REJECT(OPTICS_GFX_ERROR_INVALID_STATE, "duplicate dependency", i, dep);
+            deps[i].bits[dep / 64] |= UINT64_C(1) << (dep % 64);
         }
     }
     if (plan->target.transient_budget_bytes &&
         total_transient > plan->target.transient_budget_bytes)
         PLAN_REJECT(OPTICS_GFX_ERROR_OUT_OF_RANGE, "transient budget exceeded", UINT32_MAX,
                     UINT32_MAX);
+
+    for (uint32_t i = 0; i < plan->node_count; ++i)
+        if (state[i] == UNSEEN && !expand_dependencies(plan, i, deps, state, issue))
+            return OPTICS_GFX_ERROR_INVALID_STATE;
+
+    writer_index writers;
+    index_writers(plan, &writers);
 
     /* Cycle detection and ordering:
      *   - a reader and a writer of one version need a dependency path in one
@@ -135,50 +200,40 @@ optics_gfx_result optics_gfx_render_plan_check(const optics_gfx_render_plan *pla
      * had read it — a scratch image reused across effects in one frame — even
      * though the overwrite was ordered after the read. */
     for (uint32_t i = 0; i < plan->node_count; ++i) {
-        for (uint32_t d = 0; d < plan->nodes[i].dependency_count; ++d) {
-            uint8_t state[OPTICS_GFX_RENDER_PLAN_MAX_NODES] = {};
-            if (depends_on(plan, plan->nodes[i].dependencies[d], i, state))
-                PLAN_REJECT(OPTICS_GFX_ERROR_INVALID_STATE, "dependency cycle", i,
-                            plan->nodes[i].dependencies[d]);
-        }
         for (uint32_t a = 0; a < plan->nodes[i].access_count; ++a) {
-            const optics_gfx_render_access *read = &plan->nodes[i].accesses[a];
+            const optics_gfx_render_access *read =
+                optics_gfx_render_plan_access(plan, &plan->nodes[i], a);
             if (!is_reader(read->mode))
                 continue;
-            for (uint32_t j = 0; j < plan->node_count; ++j) {
-                if (j == i)
+            for (uint16_t link = writers.head[writer_bucket(&read->resource)]; link;
+                 link = writers.next[link - 1]) {
+                uint32_t j = writers.node[link - 1];
+                const optics_gfx_render_access *write = &plan->accesses[link - 1];
+                if (j == i || !same_resource(&read->resource, &write->resource))
                     continue;
-                for (uint32_t b = 0; b < plan->nodes[j].access_count; ++b) {
-                    const optics_gfx_render_access *write = &plan->nodes[j].accesses[b];
-                    if (!is_writer(write->mode) ||
-                        !same_resource(&read->resource, &write->resource))
-                        continue;
-                    uint8_t after[OPTICS_GFX_RENDER_PLAN_MAX_NODES] = {};
-                    if (depends_on(plan, i, j, after))
-                        continue;
-                    uint8_t before[OPTICS_GFX_RENDER_PLAN_MAX_NODES] = {};
-                    if (!depends_on(plan, j, i, before))
-                        PLAN_REJECT(OPTICS_GFX_ERROR_INVALID_STATE,
-                                    "read and write of one image are unordered", i, j);
-                }
+                if (depends_on(&deps[i], j))
+                    continue;
+                if (!depends_on(&deps[j], i))
+                    PLAN_REJECT(OPTICS_GFX_ERROR_INVALID_STATE,
+                                "read and write of one image are unordered", i, j);
             }
         }
     }
     for (uint32_t i = 0; i < plan->node_count; ++i) {
         for (uint32_t a = 0; a < plan->nodes[i].access_count; ++a) {
-            const optics_gfx_render_access *wa = &plan->nodes[i].accesses[a];
+            const optics_gfx_render_access *wa =
+                optics_gfx_render_plan_access(plan, &plan->nodes[i], a);
             if (!is_writer(wa->mode))
                 continue;
-            for (uint32_t j = i + 1; j < plan->node_count; ++j) {
-                for (uint32_t b = 0; b < plan->nodes[j].access_count; ++b) {
-                    const optics_gfx_render_access *wb = &plan->nodes[j].accesses[b];
-                    if (!is_writer(wb->mode) || !same_resource(&wa->resource, &wb->resource))
-                        continue;
-                    uint8_t state[OPTICS_GFX_RENDER_PLAN_MAX_NODES] = {};
-                    if (!depends_on(plan, j, i, state))
-                        PLAN_REJECT(OPTICS_GFX_ERROR_INVALID_STATE,
-                                    "two writes of one image are unordered", j, i);
-                }
+            for (uint16_t link = writers.head[writer_bucket(&wa->resource)]; link;
+                 link = writers.next[link - 1]) {
+                uint32_t j = writers.node[link - 1];
+                const optics_gfx_render_access *wb = &plan->accesses[link - 1];
+                if (j <= i || !same_resource(&wa->resource, &wb->resource))
+                    continue;
+                if (!depends_on(&deps[j], i))
+                    PLAN_REJECT(OPTICS_GFX_ERROR_INVALID_STATE,
+                                "two writes of one image are unordered", j, i);
             }
         }
     }
@@ -195,9 +250,17 @@ void optics_gfx_render_plan_init(optics_gfx_render_plan *plan,
                                  const optics_gfx_render_target *target) {
     if (!plan)
         return;
-    memset(plan, 0, sizeof(*plan));
-    if (target)
-        plan->target = *target;
+    plan->node_count = 0;
+    plan->target = target ? *target : (optics_gfx_render_target){};
+}
+
+/* Derive the high water mark from the last live node so rejecting an
+ * appended node also releases its slice when node_count rolls back. */
+static uint32_t access_end(const optics_gfx_render_plan *plan) {
+    if (!plan->node_count)
+        return 0;
+    const optics_gfx_render_node *last = &plan->nodes[plan->node_count - 1];
+    return last->access_begin + last->access_count;
 }
 
 optics_gfx_result optics_gfx_render_plan_add_node(optics_gfx_render_plan *plan,
@@ -205,8 +268,12 @@ optics_gfx_result optics_gfx_render_plan_add_node(optics_gfx_render_plan *plan,
                                                   uint32_t *out_index) {
     if (!plan || !desc)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    if (plan->node_count >= OPTICS_GFX_RENDER_PLAN_MAX_NODES ||
-        desc->access_count > OPTICS_GFX_RENDER_PLAN_MAX_ACCESSES ||
+    if (plan->node_count >= OPTICS_GFX_RENDER_PLAN_MAX_NODES)
+        return OPTICS_GFX_ERROR_OUT_OF_RANGE;
+    uint32_t begin = access_end(plan);
+    if (begin > OPTICS_GFX_RENDER_PLAN_MAX_ACCESSES ||
+        desc->access_count > OPTICS_GFX_RENDER_PLAN_MAX_ACCESSES - begin ||
+        desc->effect.output_count > 2u ||
         desc->dependency_count > OPTICS_GFX_RENDER_PLAN_MAX_DEPENDENCIES ||
         (desc->access_count && !desc->accesses) || (desc->dependency_count && !desc->dependencies))
         return OPTICS_GFX_ERROR_OUT_OF_RANGE;
@@ -222,14 +289,17 @@ optics_gfx_result optics_gfx_render_plan_add_node(optics_gfx_render_plan *plan,
     if (node->effect_output_count)
         memcpy(node->effect_outputs, desc->effect.outputs,
                (size_t)node->effect_output_count * sizeof(*node->effect_outputs));
+    node->access_begin = begin;
     node->access_count = desc->access_count;
     if (node->access_count)
-        memcpy(node->accesses, desc->accesses,
-               (size_t)node->access_count * sizeof(*node->accesses));
+        memcpy(&plan->accesses[begin], desc->accesses,
+               (size_t)node->access_count * sizeof(*desc->accesses));
     node->dependency_count = desc->dependency_count;
-    if (node->dependency_count)
-        memcpy(node->dependencies, desc->dependencies,
-               (size_t)node->dependency_count * sizeof(*node->dependencies));
+    for (uint32_t i = 0; i < node->dependency_count; ++i) {
+        if (desc->dependencies[i] >= OPTICS_GFX_RENDER_PLAN_MAX_NODES)
+            return OPTICS_GFX_ERROR_OUT_OF_RANGE;
+        node->dependencies[i] = (uint8_t)desc->dependencies[i];
+    }
     if (out_index)
         *out_index = plan->node_count;
     plan->node_count++;
@@ -243,7 +313,7 @@ uint32_t optics_gfx_render_plan_last_writer(const optics_gfx_render_plan *plan,
     for (uint32_t i = plan->node_count; i-- > 0;) {
         const optics_gfx_render_node *node = &plan->nodes[i];
         for (uint32_t a = 0; a < node->access_count; ++a) {
-            const optics_gfx_render_access *access = &node->accesses[a];
+            const optics_gfx_render_access *access = optics_gfx_render_plan_access(plan, node, a);
             if (is_writer(access->mode) &&
                 access->resource.kind == OPTICS_GFX_RENDER_RESOURCE_IMAGE &&
                 access->resource.handle == handle)
@@ -253,15 +323,32 @@ uint32_t optics_gfx_render_plan_last_writer(const optics_gfx_render_plan *plan,
     return UINT32_MAX;
 }
 
-optics_gfx_result optics_gfx_render_plan_node_add_access(optics_gfx_render_plan *plan,
-                                                         uint32_t node_index,
-                                                         const optics_gfx_render_access *access) {
-    if (!plan || !access || node_index >= plan->node_count)
+optics_gfx_result optics_gfx_render_plan_node_add_read(optics_gfx_render_plan *plan,
+                                                       uint32_t node_index,
+                                                       const optics_gfx_render_access *access,
+                                                       uint32_t producer) {
+    if (!plan || !access || access->mode != OPTICS_GFX_RENDER_ACCESS_READ ||
+        node_index >= plan->node_count || plan->node_count > OPTICS_GFX_RENDER_PLAN_MAX_NODES)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     optics_gfx_render_node *node = &plan->nodes[node_index];
-    if (node->access_count >= OPTICS_GFX_RENDER_PLAN_MAX_ACCESSES)
+    const uint32_t end = access_end(plan);
+    if (end >= OPTICS_GFX_RENDER_PLAN_MAX_ACCESSES)
         return OPTICS_GFX_ERROR_OUT_OF_RANGE;
-    node->accesses[node->access_count++] = *access;
+    if (node->access_begin > end || node->access_count > end - node->access_begin)
+        return OPTICS_GFX_ERROR_INVALID_STATE;
+    const optics_gfx_render_access read = *access;
+    optics_gfx_result result =
+        optics_gfx_render_plan_node_add_dependency(plan, node_index, producer);
+    if (result != OPTICS_GFX_OK)
+        return result;
+    /* All fallible checks precede the insertion. */
+    const uint32_t pos = node->access_begin + node->access_count;
+    if (pos < end)
+        memmove(&plan->accesses[pos + 1], &plan->accesses[pos], (end - pos) * sizeof(read));
+    for (uint32_t i = node_index + 1; i < plan->node_count; ++i)
+        plan->nodes[i].access_begin++;
+    plan->accesses[pos] = read;
+    node->access_count++;
     return OPTICS_GFX_OK;
 }
 
@@ -278,6 +365,6 @@ optics_gfx_result optics_gfx_render_plan_node_add_dependency(optics_gfx_render_p
             return OPTICS_GFX_OK;
     if (node->dependency_count >= OPTICS_GFX_RENDER_PLAN_MAX_DEPENDENCIES)
         return OPTICS_GFX_ERROR_OUT_OF_RANGE;
-    node->dependencies[node->dependency_count++] = dependency;
+    node->dependencies[node->dependency_count++] = (uint8_t)dependency;
     return OPTICS_GFX_OK;
 }

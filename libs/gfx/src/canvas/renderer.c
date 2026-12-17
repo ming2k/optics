@@ -31,6 +31,7 @@ static_assert(sizeof(optics_gfx_canvas_push) <= OPTICS_GFX_DEVICE_REQUIRED_PUSH_
 #include "canvas_solid.vert.shader.h"
 #include "canvas_tile_bin_count.comp.shader.h"
 #include "canvas_tile_bin_scatter.comp.shader.h"
+#include "canvas_tile_clear.comp.shader.h"
 #include "canvas_tile_scan_backdrop.comp.shader.h"
 #include "canvas_tile_scan_offsets.comp.shader.h"
 #include "canvas_vector.frag.shader.h"
@@ -319,6 +320,7 @@ canvas_get_tile_compute_pipelines(optics_gfx_device *device,
      * extent — comes from the generated artifact, so the pipeline descriptor is
      * a macro rather than a hand-assembled struct (ADR-0197). */
     const optics_gfx_shader_module_desc defs[CANVAS_TILE_PIPE_COUNT] = {
+        [CANVAS_TILE_PIPE_CLEAR] = CANVAS_TILE_CLEAR_COMP_MODULE_DESC,
         [CANVAS_TILE_PIPE_BIN_COUNT] = CANVAS_TILE_BIN_COUNT_COMP_MODULE_DESC,
         [CANVAS_TILE_PIPE_SCAN_OFFSETS] = CANVAS_TILE_SCAN_OFFSETS_COMP_MODULE_DESC,
         [CANVAS_TILE_PIPE_SCAN_BACKDROP] = CANVAS_TILE_SCAN_BACKDROP_COMP_MODULE_DESC,

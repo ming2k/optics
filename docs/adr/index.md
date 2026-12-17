@@ -248,3 +248,5 @@ them; the current names are:
 | 0203 | [Widget identity follows meaning, frame diagnostics are typed, and bindings cannot drift](0203-identity-rule-typed-frame-diagnostics-and-binding-parity.md) | Accepted (amends [0026](0026-lens-id-system.md), [0034](0034-lens-text-measurement.md), [0060](0060-lens-single-tree-placement-and-z-bands.md)) |
 | 0204 | [Styled text spans: one paragraph, many styles, runs in visual order](0204-styled-text-spans.md) | Accepted (amends [0186](0186-paragraph-layout-single-line-breaking-authority.md)) |
 | 0205 | [Window presenters record their damage in the gfx ledger; the WSI is the only compositor damage channel](0205-window-presenters-record-damage-in-the-gfx-ledger.md) | Accepted (amends [0149](0149-damage-scoped-windowed-frames.md)) |
+| 0206 | [Retain coherent upload buffers across image updates](0206-retained-upload-buffers.md) | Accepted |
+| 0207 | [Measure graphics upload batches separately from frame commands](0207-upload-batch-timestamps.md) | Accepted |

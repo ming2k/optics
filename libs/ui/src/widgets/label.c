@@ -185,6 +185,7 @@ static spanned_layout layout_spanned(optics_ui *ui, const optics_ui_label_opts *
                 slice->background = us->background;
                 slice->family = us->family;
                 slice->italic = us->italic;
+                slice->underline = us->underline;
             }
         }
     }
@@ -199,8 +200,8 @@ static bool label_has_styled_spans(const optics_ui_label_opts *opts, const char 
     if (opts->span_count == 1) {
         const optics_ui_text_span *span = opts->spans;
         if (span->size <= 0.0f && span->weight <= 0.0f &&
-            span->family == OPTICS_UI_TEXT_FAMILY_DEFAULT && !span->italic && !span->color &&
-            !span->background)
+            span->family == OPTICS_UI_TEXT_FAMILY_DEFAULT && !span->italic && !span->underline &&
+            !span->color && !span->background)
             return false;
     }
     /* Spans must partition the text on UTF-8 boundaries. Invalid spans

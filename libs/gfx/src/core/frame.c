@@ -888,7 +888,6 @@ acquired:
                                                 sizeof(raw[0]) * count, raw, sizeof(raw[0]),
                                                 VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
             if (qr == VK_SUCCESS) {
-                double period_ns = (double)s->device->props.limits.timestampPeriod;
                 uint32_t n = pf->ts_scope_count;
                 if (n > OPTICS_GFX_MAX_TIMESTAMPS_PER_FRAME)
                     n = OPTICS_GFX_MAX_TIMESTAMPS_PER_FRAME;
@@ -900,16 +899,26 @@ acquired:
                     uint64_t e = raw[sc->end_query];
                     pf->ts_results[pf->ts_result_count++] = (optics_gfx_timestamp_result){
                         .label = sc->label,
-                        .ms = (double)(e - b) * period_ns / 1.0e6,
+                        .ms = optics_gfx_timestamp_ms(s->device, b, e),
                     };
                 }
             }
         }
     }
+    if (pf->upload_timer && pf->upload_timer->label) {
+        if (pf->ts_was_submitted) {
+            optics_gfx_timestamp_result result = {};
+            optics_gfx_upload_timer_collect(s->device, pf->upload_timer, &result);
+            if (result.label)
+                pf->ts_results[pf->ts_result_count++] = result;
+        }
+        pf->upload_timer->label = nullptr;
+    }
     pf->ts_was_submitted = false;
     pf->ts_next = 0;
     pf->ts_scope_count = 0;
     pf->ts_open_top = 0;
+    pf->ts_ignored_depth = 0;
     if (pf->query_pool) {
         vkResetQueryPool(vkd, pf->query_pool, 0, OPTICS_GFX_MAX_TIMESTAMPS_PER_FRAME * 2);
     }
@@ -940,19 +949,24 @@ acquired:
          * so it arrives in COLOR_ATTACHMENT from the previous frame (or UNDEFINED
          * on first use). */
         const VkImageLayout content_layout = s->content.layout;
-        const VkPipelineStageFlags2 src_stage = content_layout == VK_IMAGE_LAYOUT_UNDEFINED
-                                                    ? VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT
-                                                    : VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-        const VkAccessFlags2 src_access =
-            content_layout == VK_IMAGE_LAYOUT_UNDEFINED
-                ? 0
-                : (VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_TRANSFER_READ_BIT |
-                   VK_ACCESS_2_SHADER_READ_BIT);
-        content_barrier(
-            pf->cmd, s->content.image, src_stage, src_access, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-            VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT |
-                VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_SHADER_READ_BIT,
-            content_layout, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        VkPipelineStageFlags2 src_stage = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT;
+        VkAccessFlags2 src_access = 0;
+        if (content_layout == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL) {
+            src_stage = VK_PIPELINE_STAGE_2_COPY_BIT;
+            src_access = VK_ACCESS_2_TRANSFER_READ_BIT;
+        } else if (content_layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL) {
+            src_stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+            src_access = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+        } else if (content_layout != VK_IMAGE_LAYOUT_UNDEFINED) {
+            src_stage = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+            src_access = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_TRANSFER_READ_BIT |
+                         VK_ACCESS_2_SHADER_READ_BIT;
+        }
+        content_barrier(pf->cmd, s->content.image, src_stage, src_access,
+                        VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                        VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT |
+                            VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                        content_layout, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         s->content.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         /* The acquired image is the copy destination for this frame. Its prior
          * layout is whatever the previous present of *this image* left behind
@@ -1303,8 +1317,7 @@ optics_gfx_result optics_gfx_frame_take_completion_fd(optics_gfx_frame *f, int *
     if (!pf->completion_export_pending)
         return OPTICS_GFX_ERROR_INVALID_STATE;
 
-    PFN_vkGetSemaphoreFdKHR get_fd =
-        (PFN_vkGetSemaphoreFdKHR)vkGetDeviceProcAddr(s->device->device, "vkGetSemaphoreFdKHR");
+    PFN_vkGetSemaphoreFdKHR get_fd = s->device->pfn_get_semaphore_fd;
     if (!get_fd)
         return OPTICS_GFX_ERROR_UNSUPPORTED;
     const VkSemaphoreGetFdInfoKHR info = {
@@ -1431,7 +1444,7 @@ optics_gfx_result optics_gfx_frame_submit(optics_gfx_frame *f) {
     barrier_to_final(pf->cmd, s->images[s->current_image], s->offscreen, s->offscreen_exportable,
                      s->device->graphics_family, swapchain_old_layout);
 
-    pf->ts_was_submitted = (pf->ts_scope_count > 0);
+    pf->ts_was_submitted = pf->ts_scope_count > 0 || (pf->upload_timer && pf->upload_timer->label);
 
     /* ADR-0147: close the plan before the command buffer is sealed. Passes
      * nothing required and that are not terminal were never built, so they
@@ -1877,12 +1890,13 @@ void optics_gfx_frame_timestamp_begin(optics_gfx_frame *f, const char *label) {
     optics_gfx_per_frame *pf = &f->surface->frames[f->slot];
     if (!pf->query_pool)
         return;
-    if (pf->ts_next + 1 >= OPTICS_GFX_MAX_TIMESTAMPS_PER_FRAME * 2)
+    /* Every admitted scope reserves both queries. Consume matching ends
+     * for rejected scopes before touching the outer stack. */
+    if (pf->ts_scope_count >= OPTICS_GFX_MAX_TIMESTAMPS_PER_FRAME ||
+        pf->ts_open_top >= OPTICS_GFX_MAX_TIMESTAMP_DEPTH) {
+        ++pf->ts_ignored_depth;
         return;
-    if (pf->ts_scope_count >= OPTICS_GFX_MAX_TIMESTAMPS_PER_FRAME)
-        return;
-    if (pf->ts_open_top >= sizeof(pf->ts_open_stack) / sizeof(pf->ts_open_stack[0]))
-        return;
+    }
 
     uint32_t scope_idx = pf->ts_scope_count++;
     pf->ts_scopes[scope_idx] = (optics_gfx_timestamp_scope){
@@ -1899,11 +1913,13 @@ void optics_gfx_frame_timestamp_end(optics_gfx_frame *f) {
     if (!f || !f->surface || f->state != OPTICS_GFX_FRAME_STATE_RECORDING)
         return;
     optics_gfx_per_frame *pf = &f->surface->frames[f->slot];
+    if (pf->ts_ignored_depth) {
+        --pf->ts_ignored_depth;
+        return;
+    }
+
     if (!pf->query_pool || pf->ts_open_top == 0)
         return;
-    if (pf->ts_next + 1 > OPTICS_GFX_MAX_TIMESTAMPS_PER_FRAME * 2)
-        return;
-
     uint32_t scope_idx = pf->ts_open_stack[--pf->ts_open_top];
     pf->ts_scopes[scope_idx].end_query = pf->ts_next++;
     vkCmdWriteTimestamp(pf->cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, pf->query_pool,

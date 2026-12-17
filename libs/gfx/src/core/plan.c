@@ -122,44 +122,30 @@ optics_gfx_result optics_gfx_frame_plan_upload(optics_gfx_frame *f,
      * submission owner introduces that identity together with the execution
      * switch in 1B-3B/1B-4. */
     uint32_t upload_dependency = UINT32_MAX;
-    for (uint32_t i = f->render_plan.node_count; i-- > 0;) {
-        const optics_gfx_render_node *n = &f->render_plan.nodes[i];
-        if (n->kind != OPTICS_GFX_RENDER_NODE_UPLOAD)
-            continue;
-        for (uint32_t a = 0; a < n->access_count; ++a) {
-            const optics_gfx_render_access *access = &n->accesses[a];
-            if ((access->mode == OPTICS_GFX_RENDER_ACCESS_WRITE ||
-                 access->mode == OPTICS_GFX_RENDER_ACCESS_READ_WRITE) &&
-                access->resource.kind == OPTICS_GFX_RENDER_RESOURCE_IMAGE &&
-                access->resource.handle == dest_handle) {
-                upload_dependency = i;
-                break;
-            }
-        }
-        if (upload_dependency != UINT32_MAX)
-            break;
-    }
-    uint32_t dependencies[1] = {};
-    uint32_t dependency_count = 0;
-    if (upload_dependency != UINT32_MAX)
-        dependencies[dependency_count++] = upload_dependency;
-
-    /* Refuse before mutating the plan when an existing reader cannot hold the
-     * ordering edge this upload needs. */
+    uint8_t readers[OPTICS_GFX_RENDER_PLAN_MAX_NODES];
+    uint32_t reader_count = 0;
     for (uint32_t i = 0; i < f->render_plan.node_count; ++i) {
         const optics_gfx_render_node *n = &f->render_plan.nodes[i];
+        bool reads = false;
         for (uint32_t a = 0; a < n->access_count; ++a) {
-            const optics_gfx_render_access *access = &n->accesses[a];
-            if (access->mode != OPTICS_GFX_RENDER_ACCESS_READ &&
-                access->mode != OPTICS_GFX_RENDER_ACCESS_READ_WRITE)
-                continue;
+            const optics_gfx_render_access *access =
+                optics_gfx_render_plan_access(&f->render_plan, n, a);
             if (access->resource.kind != OPTICS_GFX_RENDER_RESOURCE_IMAGE ||
                 access->resource.handle != dest_handle)
                 continue;
-            if (n->dependency_count >= OPTICS_GFX_RENDER_PLAN_MAX_DEPENDENCIES)
-                return OPTICS_GFX_ERROR_OUT_OF_RANGE;
-            break;
+            if (n->kind == OPTICS_GFX_RENDER_NODE_UPLOAD &&
+                (access->mode == OPTICS_GFX_RENDER_ACCESS_WRITE ||
+                 access->mode == OPTICS_GFX_RENDER_ACCESS_READ_WRITE))
+                upload_dependency = i;
+            if (access->mode == OPTICS_GFX_RENDER_ACCESS_READ ||
+                access->mode == OPTICS_GFX_RENDER_ACCESS_READ_WRITE)
+                reads = true;
         }
+        if (!reads)
+            continue;
+        if (n->dependency_count >= OPTICS_GFX_RENDER_PLAN_MAX_DEPENDENCIES)
+            return OPTICS_GFX_ERROR_OUT_OF_RANGE;
+        readers[reader_count++] = (uint8_t)i;
     }
 
     const optics_gfx_render_node_desc node = {
@@ -167,8 +153,8 @@ optics_gfx_result optics_gfx_frame_plan_upload(optics_gfx_frame *f,
         .label = "image.upload",
         .accesses = accesses,
         .access_count = 2,
-        .dependencies = dependencies,
-        .dependency_count = dependency_count,
+        .dependencies = &upload_dependency,
+        .dependency_count = upload_dependency != UINT32_MAX,
         .required_capabilities = OPTICS_GFX_RENDER_CAP_TRANSFER,
     };
     uint32_t index = 0;
@@ -176,40 +162,25 @@ optics_gfx_result optics_gfx_frame_plan_upload(optics_gfx_frame *f,
     if (r != OPTICS_GFX_OK)
         return r;
 
-    for (uint32_t i = 0; i < index; ++i) {
-        const optics_gfx_render_node *n = &f->render_plan.nodes[i];
-        bool reads = false;
-        for (uint32_t a = 0; a < n->access_count; ++a) {
-            const optics_gfx_render_access *access = &n->accesses[a];
-            if ((access->mode == OPTICS_GFX_RENDER_ACCESS_READ ||
-                 access->mode == OPTICS_GFX_RENDER_ACCESS_READ_WRITE) &&
-                access->resource.kind == OPTICS_GFX_RENDER_RESOURCE_IMAGE &&
-                access->resource.handle == dest_handle) {
-                reads = true;
-                break;
-            }
-        }
-        if (reads)
-            (void)optics_gfx_render_plan_node_add_dependency(&f->render_plan, i, index);
+    /* The new index cannot already be a dependency of a valid reader.
+     * Preserve even pre-existing forward references on failed validation. */
+    uint32_t changed = 0;
+    for (uint32_t i = 0; i < reader_count; ++i) {
+        uint32_t reader = readers[i];
+        const optics_gfx_render_node *n = &f->render_plan.nodes[reader];
+        uint32_t before = n->dependency_count;
+        r = optics_gfx_render_plan_node_add_dependency(&f->render_plan, reader, index);
+        if (r != OPTICS_GFX_OK)
+            break;
+        if (n->dependency_count != before)
+            readers[changed++] = (uint8_t)reader;
     }
-
-    r = optics_gfx_render_plan_validate_reported(&f->render_plan);
+    if (r == OPTICS_GFX_OK)
+        r = optics_gfx_render_plan_validate_reported(&f->render_plan);
     if (r != OPTICS_GFX_OK) {
-        /* Remove the ordering edges that point at the rejected node before
-         * truncating it; a dangling dependency would poison every later
-         * validation of this frame. */
-        for (uint32_t i = 0; i < index; ++i) {
-            optics_gfx_render_node *n = &f->render_plan.nodes[i];
-            for (uint32_t d = 0; d < n->dependency_count;) {
-                if (n->dependencies[d] != index) {
-                    d++;
-                    continue;
-                }
-                n->dependencies[d] = n->dependencies[--n->dependency_count];
-            }
-        }
-        if (f->render_plan.node_count == index + 1u)
-            f->render_plan.node_count = index;
+        for (uint32_t i = 0; i < changed; ++i)
+            f->render_plan.nodes[readers[i]].dependency_count--;
+        f->render_plan.node_count = index;
     }
     return r;
 }
@@ -227,7 +198,7 @@ uint32_t optics_gfx_plan_token_index(const optics_gfx_plan *p,
                                      const struct optics_gfx_deferred_token *token) {
     if (!p || !p->render_plan || !token)
         return UINT32_MAX;
-    if (token < &p->tokens[0] || token >= &p->tokens[OPTICS_GFX_PLAN_MAX_PASSES])
+    if (token < &p->tokens[0] || token >= &p->tokens[OPTICS_GFX_RENDER_PLAN_MAX_NODES])
         return UINT32_MAX;
     uintptr_t offset = (uintptr_t)token - (uintptr_t)&p->tokens[0];
     if (offset % sizeof(struct optics_gfx_deferred_token) != 0)
@@ -309,8 +280,7 @@ uint32_t optics_gfx_plan_register(optics_gfx_plan *p, const optics_gfx_plan_pass
         return UINT32_MAX;
     if (p->pass_count >= OPTICS_GFX_PLAN_MAX_PASSES ||
         desc->input_count > OPTICS_GFX_PLAN_MAX_PASS_INPUTS ||
-        desc->output_count > OPTICS_GFX_PLAN_MAX_PASS_OUTPUTS ||
-        desc->input_count + desc->output_count > OPTICS_GFX_RENDER_PLAN_MAX_ACCESSES)
+        desc->output_count > OPTICS_GFX_PLAN_MAX_PASS_OUTPUTS)
         return UINT32_MAX;
 
     uint32_t dependencies[OPTICS_GFX_PLAN_MAX_PASS_INPUTS] = {};
@@ -339,7 +309,8 @@ uint32_t optics_gfx_plan_register(optics_gfx_plan *p, const optics_gfx_plan_pass
             dependencies[dependency_count++] = dep;
     }
 
-    optics_gfx_render_access accesses[OPTICS_GFX_RENDER_PLAN_MAX_ACCESSES] = {};
+    optics_gfx_render_access
+        accesses[OPTICS_GFX_PLAN_MAX_PASS_INPUTS + OPTICS_GFX_PLAN_MAX_PASS_OUTPUTS] = {};
     uint32_t access_count = 0;
     for (uint32_t i = 0; i < desc->input_count; ++i) {
         if (!desc->inputs[i])
@@ -413,7 +384,8 @@ void optics_gfx_plan_require_readers(optics_gfx_plan *p, const void *handle) {
         if (n->kind != OPTICS_GFX_RENDER_NODE_EFFECT || n->effect_executed)
             continue;
         for (uint32_t a = 0; a < n->access_count; ++a) {
-            const optics_gfx_render_access *access = &n->accesses[a];
+            const optics_gfx_render_access *access =
+                optics_gfx_render_plan_access(p->render_plan, n, a);
             if (access->mode == OPTICS_GFX_RENDER_ACCESS_READ &&
                 access->resource.kind == OPTICS_GFX_RENDER_RESOURCE_IMAGE &&
                 access->resource.handle == handle) {

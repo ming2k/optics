@@ -26,9 +26,14 @@
  * reorder a compile error instead of a wrong address at dispatch (ADR-0199). */
 #include "canvas_tile_bin_count.comp.shader.h"
 #include "canvas_tile_bin_scatter.comp.shader.h"
+#include "canvas_tile_clear.comp.shader.h"
 #include "canvas_tile_scan_backdrop.comp.shader.h"
 #include "canvas_tile_scan_offsets.comp.shader.h"
 
+static_assert(CANVAS_TILE_CLEAR_COMP_WORKGROUP_X * sizeof(uint32_t) == 256u &&
+                  CANVAS_TILE_CLEAR_COMP_WORKGROUP_Y == 1u &&
+                  CANVAS_TILE_CLEAR_COMP_WORKGROUP_Z == 1u,
+              "one tile clear workgroup must cover exactly one aligned block");
 static_assert(sizeof(canvas_tile_bin_count_comp_push) == sizeof(uint64_t),
               "tile bin push must be one device address");
 static_assert(sizeof(canvas_tile_scan_offsets_comp_push) == sizeof(uint64_t),
@@ -151,6 +156,7 @@ typedef struct optics_gfx_vk_canvas {
         uint32_t vertex_count;
         uint32_t tile_job_idx;
         bool is_sdf;
+        bool full_image;
     } batch;
 
     /* Deferred pass recording: between vk_begin_pass and vk_end_pass, draws
@@ -1011,7 +1017,7 @@ static bool ensure_tile_scratch(optics_gfx_canvas *c, optics_gfx_vk_canvas *v, u
     optics_gfx_buffer_desc bdesc = {
         .type = OPTICS_GFX_TYPE_BUFFER_DESC,
         .size = new_cap,
-        .usage = OPTICS_GFX_BUFFER_USAGE_STORAGE | OPTICS_GFX_BUFFER_USAGE_TRANSFER_DST,
+        .usage = OPTICS_GFX_BUFFER_USAGE_STORAGE,
         .location = OPTICS_GFX_BUFFER_GPU_LOCAL,
         .device_address = true,
     };
@@ -1069,7 +1075,6 @@ static bool vk_run_tile_compute(optics_gfx_canvas *c, optics_gfx_vk_canvas *v,
     }
 
     uint64_t scratch_gpu = optics_gfx_buffer_device_address(v->tile_scratch[slot]);
-    VkBuffer scratch_vk = optics_gfx_buffer_vk_buffer(v->tile_scratch[slot]);
     optics_gfx_gpu_tile_dispatch *disps = disp_slice.cpu;
 
     size_t hdr_cursor = 0;
@@ -1107,10 +1112,31 @@ static bool vk_run_tile_compute(optics_gfx_canvas *c, optics_gfx_vk_canvas *v,
         }
     }
 
-    /* Zero all tile headers and row backdrops in one device-side fill. */
-    if (clear_bytes > 0)
-        vkCmdFillBuffer(cmd, scratch_vk, 0, clear_bytes, 0u);
-    vk_mem_barrier2(cmd, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+    /* A pass can reuse scratch read by an earlier pass in this frame. */
+    vk_mem_barrier2(
+        cmd, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+        VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT,
+        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT);
+
+    /* Each header and backdrop span is padded to 256 bytes, exactly one
+     * workgroup. Keep variable-sized fills on a prebuilt pipeline and split
+     * at Vulkan's guaranteed group-count limit. Never clear the index tail. */
+    for (size_t offset = 0; offset < clear_bytes;) {
+        size_t groups = (clear_bytes - offset) / 256u;
+        uint32_t count = groups > 65535u ? 65535u : (uint32_t)groups;
+        canvas_tile_clear_comp_push push = {.words = scratch_gpu + offset};
+        optics_gfx_compute_dispatch(&(optics_gfx_compute_dispatch_opts){
+            .cmd = cmd,
+            .pipeline = v->tile_pipes[CANVAS_TILE_PIPE_CLEAR],
+            .push_constants = &push,
+            .push_bytes = sizeof push,
+            .group_x = count,
+            .group_y = 1u,
+            .group_z = 1u,
+        });
+        offset += (size_t)count * 256u;
+    }
+    vk_mem_barrier2(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT,
                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                     VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
 
@@ -1144,6 +1170,9 @@ static bool vk_run_tile_compute(optics_gfx_canvas *c, optics_gfx_vk_canvas *v,
             .group_y = 1u,
             .group_z = 1u,
         });
+    }
+    for (uint32_t i = 0; i < v->tile_job_count; ++i) {
+        uint64_t addr = disp_slice.gpu_address + (uint64_t)i * sizeof(optics_gfx_gpu_tile_dispatch);
         canvas_tile_scan_backdrop_comp_push backdrop_push = {.d = addr};
         uint32_t row_gx = (v->tile_jobs[i].tiles_y * OPTICS_GFX_TILE_SIZE + 63u) / 64u;
         optics_gfx_compute_dispatch(&(optics_gfx_compute_dispatch_opts){
@@ -1180,7 +1209,7 @@ static bool vk_run_tile_compute(optics_gfx_canvas *c, optics_gfx_vk_canvas *v,
 }
 
 static void begin_replay_pass_state(optics_gfx_canvas *c, optics_gfx_vk_canvas *v,
-                                    VkCommandBuffer cmd, VkPipeline *cur_pipe) {
+                                    VkCommandBuffer cmd, VkPipeline *cur_pipe, bool *has_scissor) {
     VkViewport vp = {.x = 0.0f,
                      .y = 0.0f,
                      .width = (float)c->fb_width,
@@ -1194,6 +1223,19 @@ static void begin_replay_pass_state(optics_gfx_canvas *c, optics_gfx_vk_canvas *
                                 nullptr);
     }
     *cur_pipe = VK_NULL_HANDLE;
+    *has_scissor = false;
+}
+
+static inline void set_scissor_cached(VkCommandBuffer cmd, VkRect2D sc, VkRect2D *cur_scissor,
+                                      bool *has_scissor) {
+    if (*has_scissor && cur_scissor->offset.x == sc.offset.x &&
+        cur_scissor->offset.y == sc.offset.y && cur_scissor->extent.width == sc.extent.width &&
+        cur_scissor->extent.height == sc.extent.height) {
+        return;
+    }
+    vkCmdSetScissor(cmd, 0, 1, &sc);
+    *cur_scissor = sc;
+    *has_scissor = true;
 }
 
 static void vk_end_pass(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c) {
@@ -1234,7 +1276,9 @@ static void vk_end_pass(const optics_gfx_canvas_backend *self, optics_gfx_canvas
 
     optics_gfx_frame_begin_pass(c->frame, &active_pass);
     VkPipeline cur_pipe = VK_NULL_HANDLE;
-    begin_replay_pass_state(c, v, cmd, &cur_pipe);
+    VkRect2D cur_scissor = {};
+    bool has_scissor = false;
+    begin_replay_pass_state(c, v, cmd, &cur_pipe, &has_scissor);
 
     if (v->pass_clear_per_area && v->pass_area_count > 0) {
         VkClearAttachment clear_att = {
@@ -1311,7 +1355,7 @@ static void vk_end_pass(const optics_gfx_canvas_backend *self, optics_gfx_canvas
                         for (uint32_t j = 0; j < sub_count; ++j) {
                             VkRect2D sc = {.offset = {sub[j].x, sub[j].y},
                                            .extent = {sub[j].w, sub[j].h}};
-                            vkCmdSetScissor(cmd, 0, 1, &sc);
+                            set_scissor_cached(cmd, sc, &cur_scissor, &has_scissor);
                             vkCmdDraw(cmd, op->draw.vertex_count, 1, 0, 0);
                             c->recorded_draws++;
                         }
@@ -1320,7 +1364,7 @@ static void vk_end_pass(const optics_gfx_canvas_backend *self, optics_gfx_canvas
                 }
                 VkRect2D sc = {.offset = {op->draw.scissor.x, op->draw.scissor.y},
                                .extent = {op->draw.scissor.w, op->draw.scissor.h}};
-                vkCmdSetScissor(cmd, 0, 1, &sc);
+                set_scissor_cached(cmd, sc, &cur_scissor, &has_scissor);
                 vkCmdDraw(cmd, op->draw.vertex_count, 1, 0, 0);
                 c->recorded_draws++;
                 break;
@@ -1362,7 +1406,7 @@ static void vk_end_pass(const optics_gfx_canvas_backend *self, optics_gfx_canvas
                     .render_offset_y = op->layer.area.y,
                 };
                 optics_gfx_frame_begin_pass(c->frame, &active_pass);
-                begin_replay_pass_state(c, v, cmd, &cur_pipe);
+                begin_replay_pass_state(c, v, cmd, &cur_pipe, &has_scissor);
                 break;
             }
             case VK_OP_RESTORE_LAYER: {
@@ -1383,7 +1427,7 @@ static void vk_end_pass(const optics_gfx_canvas_backend *self, optics_gfx_canvas
                 active_col.load_op = OPTICS_GFX_LOAD_LOAD;
                 active_pass.color_attachments = &active_col;
                 optics_gfx_frame_begin_pass(c->frame, &active_pass);
-                begin_replay_pass_state(c, v, cmd, &cur_pipe);
+                begin_replay_pass_state(c, v, cmd, &cur_pipe, &has_scissor);
                 break;
             }
             }
@@ -1556,6 +1600,43 @@ static bool vk_draw_scissor(optics_gfx_canvas *c, optics_gfx_recti clip, optics_
     return canvas_damage_select(&v->active_config, clip, out);
 }
 
+/* Source-over is associative in premultiplied linear light. For two
+ * adjacent full-target quads with identical scissors the solid can be
+ * applied in the image shader, avoiding a second attachment read/write.
+ * Match all six positions so overlapping or incomplete triangles cannot
+ * masquerade as a rectangle. */
+static bool full_quad(const optics_gfx_canvas *c, const optics_gfx_canvas_vertex *verts,
+                      uint32_t count) {
+    if (count != 6)
+        return false;
+    const float w = (float)c->fb_width, h = (float)c->fb_height;
+    const float corners[6][2] = {{0, 0}, {w, 0}, {w, h}, {0, 0}, {w, h}, {0, h}};
+    for (unsigned i = 0; i < 6; ++i)
+        if (verts[i].pos[0] != corners[i][0] || verts[i].pos[1] != corners[i][1])
+            return false;
+    return true;
+}
+
+static bool fold_solid(optics_gfx_canvas *c, const optics_gfx_canvas_vertex *verts, uint32_t count,
+                       optics_gfx_recti clip) {
+    optics_gfx_vk_canvas *v = vkc(c);
+    optics_gfx_recti prev = v->batch.scissor;
+    if (!v->batch.pipeline || !v->batch.full_image || v->batch.vertex_count != 6 ||
+        c->pending_blend != OPTICS_GFX_BLEND_SRC_OVER || prev.x != clip.x || prev.y != clip.y ||
+        prev.w != clip.w || prev.h != clip.h || !full_quad(c, verts, count))
+        return false;
+    for (unsigned i = 1; i < count; ++i)
+        if (verts[i].color != verts[0].color)
+            return false;
+    optics_gfx_vec4 color = optics_gfx_color_to_linear(verts[0].color);
+    v->batch.push.grad_from[0] = color.x;
+    v->batch.push.grad_from[1] = color.y;
+    v->batch.push.grad_to[0] = color.z;
+    v->batch.push.grad_to[1] = color.w;
+    v->batch.full_image = false;
+    return true;
+}
+
 static void vk_submit(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c,
                       canvas_pipe_id id, const optics_gfx_canvas_push *push,
                       const optics_gfx_canvas_vertex *verts, uint32_t vertex_count) {
@@ -1564,8 +1645,6 @@ static void vk_submit(const optics_gfx_canvas_backend *self, optics_gfx_canvas *
     v->pending_tile_job_idx = UINT32_MAX;
 
     if (!c->recording || vertex_count == 0)
-        return;
-    if (!vk_bind_program(self, c, id))
         return;
     c->submit_calls++;
 
@@ -1578,6 +1657,11 @@ static void vk_submit(const optics_gfx_canvas_backend *self, optics_gfx_canvas *
         return;
     }
 
+    if (id == CANVAS_PIPE_SOLID && tile_job_idx == UINT32_MAX &&
+        fold_solid(c, verts, vertex_count, clip))
+        return;
+    if (!vk_bind_program(self, c, id))
+        return;
     const bool is_sdf = (id == CANVAS_PIPE_SDF);
     uint32_t sdf_idx = 0;
     if (is_sdf) {
@@ -1653,6 +1737,9 @@ static void vk_submit(const optics_gfx_canvas_backend *self, optics_gfx_canvas *
     v->batch.vertex_count = vertex_count;
     v->batch.tile_job_idx = tile_job_idx;
     v->batch.is_sdf = is_sdf;
+    v->batch.full_image = id == CANVAS_PIPE_IMAGE && (pc.kind & 0xffu) == 3u &&
+                          c->pending_blend == OPTICS_GFX_BLEND_SRC_OVER && pc.grad_radius == 0.0f &&
+                          tile_job_idx == UINT32_MAX && full_quad(c, verts, vertex_count);
 }
 
 static optics_gfx_result vk_save_layer(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c,
@@ -1743,7 +1830,7 @@ static void vk_restore_layer(const optics_gfx_canvas_backend *self, optics_gfx_c
 
         draw_image_with_sampler_handle(c, nullptr, layer_linear->bindless, nullptr,
                                        optics_gfx_device_default_sampler_handle(c->device), dst,
-                                       src, tint, OPTICS_GFX_BLEND_SRC_OVER, 3u);
+                                       src, tint, OPTICS_GFX_BLEND_SRC_OVER, 3u, 0.0f);
         batch_flush(c);
 
         c->states[c->state_top].transform = saved_tx;

@@ -133,6 +133,22 @@ Implementation starts from the current Canvas recorder/executors in
 in `libs/lens/`, `libs/prism/`, and `bindings/`. These are replacement sites,
 not evidence that the new contracts already exist.
 
+## Late Canvas reads and frame capacity
+
+A Canvas node can precede the uploads it will sample. Recording a read and
+its producer edge is one operation. A failed insertion leaves both tables
+unchanged. A repeated sample of the same image reuses its entry. The plan
+still validates ordering before the backend consumes the node.
+
+Resource accesses share one bounded frame pool. A large pass can consume the
+available entries without reserving the same space on every upload node.
+Node indices stay stable when a read extends an earlier slice. Code borrows
+an access only until the next mutation. Deferred effect tokens use the graph
+index space, while effect command buffers retain a separate execution budget.
+The unit test `render_plan` covers exhaustion and rollback. The integration
+test `render_plan_frame` interleaves 96 uploads with repeated draws in one
+open Canvas pass and checks every producer edge through submission.
+
 ## Acceptance Criteria
 
 - One end-to-end path renders paths, text, images, nested opacity groups,

@@ -363,3 +363,77 @@ mod tests {
         assert_eq!(input.text(), "hi");
     }
 }
+
+/// Pointer capture for a custom canvas. Keep one instance per viewport and
+/// call once per frame, including frames outside the hit region. Pass an empty
+/// button slice to cancel capture when the viewport becomes unavailable.
+#[derive(Default, Debug)]
+pub struct CanvasDrag {
+    active: Option<(MouseButton, (f32, f32))>,
+}
+
+impl CanvasDrag {
+    /// Start only on a press inside the viewport. Continue outside until
+    /// release, lost button state, or explicit cancellation. Deltas use the
+    /// same logical units as the input cursor.
+    pub fn update(
+        &mut self,
+        input: &Input,
+        hovered: bool,
+        buttons: &[MouseButton],
+    ) -> Option<(MouseButton, (f32, f32))> {
+        let (x, y) = input.cursor();
+        let previous = self.active.take();
+        if !x.is_finite() || !y.is_finite() {
+            return None;
+        }
+        if let Some((button, (px, py))) = previous
+            && buttons.contains(&button)
+            && input.mouse_down(button)
+            && !input.mouse_released(button)
+            && !input.mouse_pressed(button)
+        {
+            self.active = Some((button, (x, y)));
+            return Some((button, (x - px, y - py)));
+        }
+        if hovered
+            && let Some(&button) = buttons
+                .iter()
+                .find(|&&b| input.mouse_pressed(b) && input.mouse_down(b))
+        {
+            self.active = Some((button, (x, y)));
+        }
+        None
+    }
+}
+
+impl Input {
+    /// Consume continuous scroll before building an enclosing scroll area.
+    /// Discrete wheel steps remain available through `scroll()`.
+    pub fn take_scroll_pixels(&mut self) -> (f32, f32) {
+        let delta = self.scroll_pixels();
+        self.set_scroll_pixels(0., 0.);
+        delta
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn canvas_pointer_capture_and_scroll_ownership() {
+    let mut input = Input::default();
+    let mut drag = CanvasDrag::default();
+    let b = MouseButton::Right;
+    input
+        .set_mouse_down(b, true)
+        .set_mouse_pressed(b, true)
+        .set_cursor(5., 3.);
+    assert_eq!(drag.update(&input, true, &[b]), None);
+    input.set_mouse_pressed(b, false).set_cursor(10., 1.);
+    assert_eq!(drag.update(&input, false, &[b]), Some((b, (5., -2.))));
+    assert_eq!(drag.update(&input, false, &[]), None);
+    assert_eq!(drag.update(&input, true, &[b]), None);
+    input.set_scroll_pixels(1., 2.).set_scroll(0., 1.);
+    assert_eq!(input.take_scroll_pixels(), (1., 2.));
+    assert_eq!(input.take_scroll_pixels(), (0., 0.));
+    assert_eq!(input.scroll(), (0., 1.));
+}

@@ -222,6 +222,7 @@ struct optics_ui_node {
     optics_ui_place place;
     optics_ui_band band;
     optics_ui_place_mode mode;
+    optics_ui_align place_align;  /* ANCHORED horizontal alignment against place_rect */
     optics_gfx_rect place_rect;   /* EXACT: position+min extent; ANCHORED: owner anchor */
     optics_gfx_rect place_bounds; /* placement/render boundary; default = display */
     bool has_place_bounds;
@@ -618,10 +619,16 @@ struct optics_ui {
     /* Live-region announcement ring (ADR-0191). Fixed capacity so the channel
      * never allocates; `announce_head` is the oldest entry. */
     uint8_t announce_count;
-    /* optics_ui_damage_rects as resolved by the last optics_ui_end, so a
-     * mid-build optics_ui_get_stats reports the previous frame's count instead
-     * of a half-built answer or a placeholder zero. */
+    /* optics_ui_damage_rects as resolved by the last optics_ui_end, cached
+     * per (generation, last_presented_generation) so callers querying damage
+     * right after optics_ui_end reuse the normalized set in O(1) without a
+     * second tree walk and O(K^2) normalization. */
     uint32_t last_damage_rects;
+    uint64_t damage_cache_generation;
+    uint64_t damage_cache_presented_gen;
+    uint32_t damage_cache_count;
+    bool damage_cache_valid;
+    optics_gfx_rect damage_cache_rects[OPTICS_UI_DAMAGE_RECTS_CAPACITY];
     uint8_t announce_head;
     char announce_text[OPTICS_UI_ANNOUNCE_SLOTS][OPTICS_UI_ANNOUNCEMENT_TEXT_MAX];
     uint8_t announce_priority[OPTICS_UI_ANNOUNCE_SLOTS];

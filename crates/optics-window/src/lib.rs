@@ -354,6 +354,25 @@ pub fn window_start_move() {
     unsafe { sys::optics_window_start_move() };
 }
 
+/// Update the active window's title (UTF-8). Safe no-op when no window is
+/// active or when `title` contains an interior NUL byte.
+pub fn set_title(title: &str) {
+    if let Ok(c) = CString::new(title) {
+        unsafe { sys::optics_window_set_title(c.as_ptr()) };
+    }
+}
+
+/// Query the user's preferred system locale as a BCP-47 tag (e.g. `"zh-CN"`,
+/// `"en-US"`), or `None` if unavailable.
+pub fn system_locale() -> Option<String> {
+    let mut buf = [0u8; 64];
+    let len = unsafe { sys::optics_window_query_system_locale(buf.as_mut_ptr().cast(), buf.len()) };
+    if len == 0 || len >= buf.len() {
+        return None;
+    }
+    std::str::from_utf8(&buf[..len]).ok().map(str::to_owned)
+}
+
 /// Minimize the active window to the taskbar / dock.
 pub fn window_minimize() {
     unsafe { sys::optics_window_minimize() };
@@ -392,6 +411,15 @@ pub fn window_unmaximize() {
 /// and Cocoa.
 pub fn window_focus() {
     unsafe { sys::optics_window_focus() };
+}
+
+/// Submit an activation token received from a launcher on the event thread.
+/// The compositor decides whether to grant focus.
+pub fn window_activate_with_token(token: &str) -> bool {
+    let Ok(token) = CString::new(token) else {
+        return false;
+    };
+    unsafe { sys::optics_window_activate_with_token(token.as_ptr()) }
 }
 
 /// Set the minimum client-area size, in logical pixels.

@@ -91,6 +91,44 @@ pass; both write to the same command buffer returned by
 | `optics_gfx_frame_present` returns `OPTICS_GFX_ERROR_SURFACE_LOST` | Same — `OUT_OF_DATE` or `SUBOPTIMAL` was returned at present. Resize, then continue.   |
 | `vkQueueWaitIdle` errors with `VK_ERROR_DEVICE_LOST` | Recreate the `optics_gfx_device`. Persistent state (images, meshes) must be recreated too. |
 
+## Measure a submission
+
+Collect the previous results immediately after acquiring a frame. Keep one
+pending submission ID per frame slot **on each surface**. Read it before
+replacing it. Discard the mapping when recreating a surface. An acquired
+image index identifies image history and can differ from the frame slot.
+
+```c
+optics_gfx_timestamp_result results[OPTICS_GFX_MAX_TIMESTAMP_RESULTS] = {};
+uint32_t count = OPTICS_GFX_MAX_TIMESTAMP_RESULTS;
+optics_gfx_frame_collect_timestamps_opts opts = {
+    .out = results, .inout_count = &count,
+};
+if (optics_gfx_frame_collect_timestamps(frame, &opts) == OPTICS_GFX_OK) {
+    /* Consume results for the previous submission in this slot. */
+}
+optics_gfx_frame_timestamp_uploads(frame, "upload-batches");
+optics_gfx_frame_timestamp_begin(frame, "recorded");
+/* Record commands here. */
+optics_gfx_frame_timestamp_end(frame);
+```
+
+Use labels that remain valid until collection. A shorter buffer receives
+only its capacity. The returned count still reports every available entry.
+Rust callers can use `Frame::collect_timestamps` with a visitor receiving
+the label and milliseconds, then `timestamp_uploads`, `timestamp_begin` and
+`timestamp_end`. Balance every scope, including scopes beyond the limits.
+
+Nested command scopes overlap. The upload aggregate measures separate
+batch submissions and excludes pre-frame transfers. Zero indicates a
+measured empty or zero-duration interval. Missing results can reflect
+unsupported queries, incomplete work or a slot that was never reused.
+Keep rendering long enough to collect delayed results. Avoid adding waits
+to observed frames. Compare against a run with instrumentation disabled.
+
+See [ADR-0207](../adr/0207-upload-batch-timestamps.md) for batch lifetimes and
+[ADR-0206](../adr/0206-retained-upload-buffers.md) for producer storage reuse.
+
 ## See also
 
 - [Vulkan backend explanation](../explanation/vulkan-backend.md) — the

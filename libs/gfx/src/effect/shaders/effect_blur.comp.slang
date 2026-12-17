@@ -46,22 +46,45 @@ void main(uint3 groupThreadID : SV_GroupThreadID, uint3 dispatchID : SV_Dispatch
 
     if (pc.radius == 0) {
         float4 c = optics_gfx_bindless_sample_level(pc.in_handle, pc.sampler_handle, base_uv, 0.0f);
-        optics_gfx_bindless_storage[NonUniformResourceIndex(oh)][int2(p)] = c;
+        optics_gfx_bindless_storage[oh][int2(p)] = c;
         return;
     }
 
-    float  weight_sum = 0.0f;
-    float4 colour_sum = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    /* Bilinear tap-pairing: pairs adjacent taps (i, i+1) with hardware linear
+     * filtering to halve texture fetches per pixel per pass. */
+    float2 step_uv = (pc.axis == 0u) ? float2(inv_size.x, 0.0f) : float2(0.0f, inv_size.y);
+    float  w0 = kernel_weights[0];
+    float  weight_sum = w0;
+    float4 colour_sum =
+        optics_gfx_bindless_sample_level(pc.in_handle, pc.sampler_handle, base_uv, 0.0f) * w0;
 
-    for (int32_t i = -pc.radius; i <= pc.radius; ++i) {
-        float2 off = (pc.axis == 0u) ? float2(float(i), 0.0f) : float2(0.0f, float(i));
-        float2 uv  = base_uv + off * inv_size;
-        float  w   = kernel_weights[abs(i)];
-        float4 c   = optics_gfx_bindless_sample_level(pc.in_handle, pc.sampler_handle, uv, 0.0f);
-        colour_sum += c * w;
-        weight_sum += w;
+    int32_t i = 1;
+    for (; i + 1 <= pc.radius; i += 2) {
+        float  wa = kernel_weights[i];
+        float  wb = kernel_weights[i + 1];
+        float  w_pair = wa + wb;
+        float  t = (w_pair > 0.0f) ? (float(i) + wb / w_pair) : float(i);
+        float2 off = step_uv * t;
+        colour_sum +=
+            optics_gfx_bindless_sample_level(pc.in_handle, pc.sampler_handle, base_uv + off, 0.0f) *
+            w_pair;
+        colour_sum +=
+            optics_gfx_bindless_sample_level(pc.in_handle, pc.sampler_handle, base_uv - off, 0.0f) *
+            w_pair;
+        weight_sum += 2.0f * w_pair;
+    }
+    if (i <= pc.radius) {
+        float  w = kernel_weights[i];
+        float2 off = step_uv * float(i);
+        colour_sum +=
+            optics_gfx_bindless_sample_level(pc.in_handle, pc.sampler_handle, base_uv + off, 0.0f) *
+            w;
+        colour_sum +=
+            optics_gfx_bindless_sample_level(pc.in_handle, pc.sampler_handle, base_uv - off, 0.0f) *
+            w;
+        weight_sum += 2.0f * w;
     }
 
     float4 result = colour_sum / weight_sum;
-    optics_gfx_bindless_storage[NonUniformResourceIndex(oh)][int2(p)] = result;
+    optics_gfx_bindless_storage[oh][int2(p)] = result;
 }

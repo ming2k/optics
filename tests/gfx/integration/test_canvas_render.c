@@ -152,6 +152,11 @@ static void draw_donut(optics_gfx_canvas *canvas, void *user) {
     optics_gfx_canvas_fill_path(canvas, p, OPTICS_GFX_FILL_NON_ZERO, &paint);
 }
 
+static void draw_dense_rings(optics_gfx_canvas *canvas, void *user) {
+    for (unsigned i = 0; i < 69; ++i)
+        draw_donut(canvas, user);
+}
+
 static void draw_even_odd_path(optics_gfx_canvas *canvas, void *user) {
     optics_gfx_path *p = user;
     optics_gfx_brush paint = optics_gfx_brush_solid(optics_gfx_color_rgba(255, 255, 255, 255));
@@ -234,11 +239,50 @@ static void draw_round_image(optics_gfx_canvas *canvas, void *user) {
                                        optics_gfx_corner_radii_uniform(32.0f), 0.0f, nullptr);
 }
 
+static void draw_matching_clip(optics_gfx_canvas *canvas, void *user) {
+    image_transform_case *tc = user;
+    optics_gfx_rect bounds = {32, 32, 64, 64};
+    optics_gfx_canvas_draw_image_clipped_rrect(
+        canvas, tc->image, bounds, bounds, optics_gfx_corner_radii_uniform(16.0f), 0.0f, nullptr);
+}
+
+static void draw_circle_shadow(optics_gfx_canvas *canvas, void *user) {
+    (void)user;
+    optics_gfx_canvas_draw_rrect_shadow(canvas, &(optics_gfx_rrect_shadow_opts){
+                                                    .rect = {16, 16, 96, 96},
+                                                    .radii = optics_gfx_corner_radii_uniform(48.0f),
+                                                    .blur = 12.0f,
+                                                    .color = 0xFFFFFFFFu,
+                                                });
+}
+
+static void draw_offset_shadow(optics_gfx_canvas *canvas, void *user) {
+    (void)user;
+    optics_gfx_canvas_draw_rrect_shadow(canvas, &(optics_gfx_rrect_shadow_opts){
+                                                    .rect = {16, 16, 72, 72},
+                                                    .radii = optics_gfx_corner_radii_uniform(8.0f),
+                                                    .offset_x = 36.0f,
+                                                    .blur = 8.0f,
+                                                    .color = 0xFFFFFFFFu,
+                                                });
+}
+
 static void draw_image_through_independent_round_clip(optics_gfx_canvas *canvas, void *user) {
     image_transform_case *tc = user;
     optics_gfx_canvas_draw_image_clipped_rrect(
         canvas, tc->image, (optics_gfx_rect){16, 16, 96, 96}, (optics_gfx_rect){32, 32, 64, 64},
         optics_gfx_corner_radii_uniform(16.0f), 0.0f, &tc->paint);
+}
+
+static void draw_workspace_corner(optics_gfx_canvas *canvas, void *user) {
+    image_transform_case *tc = user;
+    optics_gfx_rect window = {16, 16, 32, 32};
+    optics_gfx_canvas_save(canvas);
+    optics_gfx_canvas_clip_rect(canvas, window);
+    optics_gfx_canvas_draw_image_clipped_rrect(
+        canvas, tc->image, window, (optics_gfx_rect){16, 16, 96, 96},
+        optics_gfx_corner_radii_uniform(16.0f), 0.0f, nullptr);
+    optics_gfx_canvas_restore(canvas);
 }
 
 static void draw_combined_image(optics_gfx_canvas *canvas, void *user) {
@@ -342,6 +386,44 @@ static bool region_has_ink(const uint8_t *px, uint32_t x0, uint32_t y0, uint32_t
 }
 #endif
 
+typedef struct overlay_case {
+    optics_gfx_image *image;
+    optics_gfx_color color;
+    bool split;
+    enum { MATCHING, ROUNDED, CLIPPED, ADDITIVE, REPEATED_IMAGE, SECOND_FILL } mode;
+} overlay_case;
+
+static void draw_overlay(optics_gfx_canvas *canvas, void *user) {
+    const overlay_case *test = user;
+    optics_gfx_canvas_fill_rect_color(canvas, (optics_gfx_rect){0, 0, W, H},
+                                      optics_gfx_color_rgba(58, 120, 200, 255));
+    optics_gfx_rect target = {0, 0, W, H};
+    if (test->mode == REPEATED_IMAGE)
+        optics_gfx_canvas_draw_image(canvas, test->image, target, nullptr);
+    if (test->mode == ROUNDED)
+        optics_gfx_canvas_draw_image_rrect(canvas, test->image, target,
+                                           optics_gfx_corner_radii_uniform(32), 0, nullptr);
+    else
+        optics_gfx_canvas_draw_image(canvas, test->image, target, nullptr);
+    optics_gfx_canvas_save(canvas);
+    if (test->mode == CLIPPED)
+        optics_gfx_canvas_clip_rect(canvas, (optics_gfx_rect){0, 0, W / 2, H});
+    optics_gfx_brush solid = optics_gfx_brush_solid(test->color);
+    if (test->mode == ADDITIVE)
+        solid.blend = OPTICS_GFX_BLEND_PLUS;
+    if (test->split) {
+        /* Same coverage, but two half-width fills force separate blending. */
+        optics_gfx_canvas_fill_rect(canvas, (optics_gfx_rect){0, 0, W / 2, H}, &solid);
+        optics_gfx_canvas_fill_rect(canvas, (optics_gfx_rect){W / 2, 0, W / 2, H}, &solid);
+    } else {
+        optics_gfx_canvas_fill_rect(canvas, target, &solid);
+    }
+    if (test->mode == SECOND_FILL)
+        optics_gfx_canvas_fill_rect_color(canvas, target,
+                                          optics_gfx_color_rgba_premul(40, 120, 90, 77));
+    optics_gfx_canvas_restore(canvas);
+}
+
 int main(void) {
     optics_gfx_device *d = optics_gfx_test_make_headless_device();
     if (!d) {
@@ -367,6 +449,40 @@ int main(void) {
     OT_EXPECT(optics_gfx_arena_init(&arena, 64 * 1024, nullptr) == OPTICS_GFX_OK);
 
     static uint8_t px[BYTES];
+
+    /* A translucent source exercises the destination term of source-over. */
+    {
+        const uint8_t data[] = {0, 0, 0, 0, 128, 20, 1, 128, 3, 41, 75, 90, 255, 230, 90, 255};
+        optics_gfx_image_desc desc = OPTICS_GFX_IMAGE_DESC_INIT;
+        desc.width = desc.height = 2;
+        desc.format = OPTICS_GFX_FORMAT_RGBA8_UNORM;
+        desc.initial_data = data;
+        overlay_case test = {};
+        OT_EXPECT(optics_gfx_image_create(d, &desc, &test.image) == OPTICS_GFX_OK);
+        static uint8_t reference[BYTES];
+        for (unsigned i = 0; i < 2 * (SECOND_FILL + 1); ++i) {
+            test.color = i % 2 ? optics_gfx_color_rgba_premul(243, 245, 249, 198)
+                               : optics_gfx_color_rgba_premul(8, 10, 20, 109);
+            test.mode = i / 2;
+            test.split = true;
+            OT_EXPECT(render_frame(s, canvas, draw_overlay, &test) == OPTICS_GFX_OK);
+            OT_EXPECT(optics_gfx_surface_read_pixels(s, reference, BYTES) == OPTICS_GFX_OK);
+            test.split = false;
+            uint64_t draws = optics_gfx_canvas_recorded_draws(canvas);
+            OT_EXPECT(render_frame(s, canvas, draw_overlay, &test) == OPTICS_GFX_OK);
+            OT_EXPECT(optics_gfx_canvas_recorded_draws(canvas) - draws ==
+                      (test.mode == MATCHING ? 3 : 4));
+            OT_EXPECT(optics_gfx_surface_read_pixels(s, px, BYTES) == OPTICS_GFX_OK);
+            int max_delta = 0;
+            for (unsigned j = 0; j < BYTES; ++j) {
+                int delta = abs((int)reference[j] - (int)px[j]);
+                if (delta > max_delta)
+                    max_delta = delta;
+            }
+            OT_EXPECT(max_delta <= 1);
+        }
+        optics_gfx_image_release(test.image);
+    }
 
     /* --- state-identical submit batching.
      * Solid colours live in vertices, so 64 adjacent rect submissions share
@@ -537,6 +653,17 @@ int main(void) {
         OT_EXPECT(px_at(px, W / 2, H / 2 + ring)[0] >= 253);
         OT_EXPECT(px_at(px, W / 2, H / 2 - ring)[0] >= 253);
         OT_EXPECT(px_at(px, 2, 2)[0] < 20);
+
+        /* Grow the scratch buffer, then vary the header/index boundary as
+         * frame slots cycle. Stale backdrops can fill the hole. */
+        for (unsigned i = 0; i < 8; ++i) {
+            draw_fn draw = (i % 3u == 0) ? draw_dense_rings : draw_donut;
+            OT_EXPECT(render_frame(s, canvas, draw, p) == OPTICS_GFX_OK);
+            OT_EXPECT(optics_gfx_surface_read_pixels(s, px, BYTES) == OPTICS_GFX_OK);
+            OT_EXPECT(px_at(px, W / 2, H / 2)[0] < 20);
+            OT_EXPECT(px_at(px, W / 2 + ring, H / 2)[0] >= 253);
+            OT_EXPECT(px_at(px, 2, 2)[0] < 20);
+        }
     }
 
     /* --- self-intersecting pentagram: nonzero analytic coverage --- */
@@ -832,6 +959,29 @@ int main(void) {
                 },
             .record = OPTICS_GFX_CANVAS_CACHE_ENTRY_INIT,
         };
+        /* A maximal radius makes the diagonal the tightest point of the
+         * transparent interior. Preserve the skirt in all four quadrants. */
+        OT_EXPECT(render_frame(s, canvas, draw_circle_shadow, nullptr) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_surface_read_pixels(s, px, BYTES) == OPTICS_GFX_OK);
+        for (uint32_t i = 0; i < 4; ++i) {
+            OT_EXPECT(px_at(px, i & 1 ? 98 : 29, i & 2 ? 98 : 29)[0] > 240);
+            OT_EXPECT(px_at(px, i & 1 ? 96 : 31, i & 2 ? 96 : 31)[0] < 8);
+        }
+
+        OT_EXPECT(render_frame(s, canvas, draw_offset_shadow, nullptr) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_surface_read_pixels(s, px, BYTES) == OPTICS_GFX_OK);
+        OT_EXPECT(px_at(px, 64, 48)[0] < 8);    /* transparent caster interior */
+        OT_EXPECT(px_at(px, 87, 48)[0] < 8);    /* inner edge */
+        OT_EXPECT(px_at(px, 88, 48)[0] > 245);  /* shifted silhouette */
+        OT_EXPECT(px_at(px, 126, 48)[0] > 120); /* Gaussian tail */
+
+        OT_EXPECT(render_frame(s, canvas, draw_matching_clip, &tc.image) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_surface_read_pixels(s, px, BYTES) == OPTICS_GFX_OK);
+        OT_EXPECT(px_at(px, 32, 32)[0] < 8);
+        OT_EXPECT(px_at(px, 48, 48)[0] > 200);
+        OT_EXPECT(px_at(px, 36, 36)[0] > 40 && px_at(px, 36, 36)[0] < 200);
+        OT_EXPECT(px_at(px, 80, 48)[1] > 200);
+
         OT_EXPECT(render_frame(s, canvas, draw_combined_image, &tc.image) == OPTICS_GFX_OK);
         OT_EXPECT(optics_gfx_surface_read_pixels(s, px, BYTES) == OPTICS_GFX_OK);
         OT_EXPECT(px_at(px, 48, 48)[0] > 245);
@@ -852,6 +1002,15 @@ int main(void) {
         OT_EXPECT(px_at(px, 64, 64)[0] > 40); /* destination content survives */
         OT_EXPECT(px_at(px, 24, 64)[0] < 8);  /* inside dst, outside shared clip */
         OT_EXPECT(px_at(px, 33, 33)[0] < 8);  /* shared clip has analytic corners */
+
+        /* A scissored window samples its own full texture inside a larger tile. */
+        OT_EXPECT(render_frame(s, canvas, draw_workspace_corner, &tc.image) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_surface_read_pixels(s, px, BYTES) == OPTICS_GFX_OK);
+        OT_EXPECT(px_at(px, 16, 16)[0] < 8);
+        OT_EXPECT(px_at(px, 24, 24)[0] > 200);
+        OT_EXPECT(px_at(px, 40, 24)[1] > 200);
+        OT_EXPECT(px_at(px, 40, 40)[2] > 200);
+        OT_EXPECT(px_at(px, 56, 40)[2] < 8);
 
         OT_EXPECT(render_frame(s, canvas, record_rotated_image, &tc) == OPTICS_GFX_OK);
         memset(px, 0xCD, BYTES);

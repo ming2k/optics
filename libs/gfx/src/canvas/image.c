@@ -675,7 +675,7 @@ static optics_gfx_result update_region_validate(const optics_gfx_image *im, uint
         return OPTICS_GFX_ERROR_INVALID_STATE;
     if (w == 0 || h == 0)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    if (x > im->width || y > im->height || x + w > im->width || y + h > im->height) {
+    if (x > im->width || y > im->height || w > im->width - x || h > im->height - y) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_OUT_OF_RANGE, "update region exceeds image extent");
         return OPTICS_GFX_ERROR_OUT_OF_RANGE;
     }
@@ -691,6 +691,8 @@ static optics_gfx_result update_region_validate(const optics_gfx_image *im, uint
                         "update row_bytes is smaller than width * bpp");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
+    if (h > 1 && stride > (SIZE_MAX - row_min) / (h - 1))
+        return OPTICS_GFX_ERROR_OUT_OF_RANGE;
     size_t needed = (h - 1) * stride + row_min;
     if (bytes < needed) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
@@ -711,8 +713,9 @@ static optics_gfx_result update_region_validate(const optics_gfx_image *im, uint
     return OPTICS_GFX_OK;
 }
 
-optics_gfx_result optics_gfx_image_update_region(optics_gfx_image *im,
-                                                 const optics_gfx_image_update_region_opts *opts) {
+static optics_gfx_result update_region(optics_gfx_image *im,
+                                       const optics_gfx_image_update_region_opts *opts,
+                                       optics_gfx_staging_buf *staging) {
     if (!im || !opts)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     const uint32_t x = opts->x;
@@ -737,15 +740,47 @@ optics_gfx_result optics_gfx_image_update_region(optics_gfx_image *im,
     if (v != OPTICS_GFX_OK)
         goto out;
 
-    v = optics_gfx_vk_upload_to_image(
-        d, im, im->image, (int32_t)x, (int32_t)y, w, h, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-        &(optics_gfx_vk_upload_src){.data = data,
-                                    .bytes = packed,
-                                    .row_bytes = row_bytes,
-                                    .premultiply = opts->premultiply});
+    v = optics_gfx_vk_upload_to_image(d, im, im->image, (int32_t)x, (int32_t)y, w, h,
+                                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                                      &(optics_gfx_vk_upload_src){.data = data,
+                                                                  .bytes = packed,
+                                                                  .row_bytes = row_bytes,
+                                                                  .premultiply = opts->premultiply,
+                                                                  .staging = staging});
 out:
     optics_gfx_platform_mutex_unlock(&d->image_version_lock);
     return v;
+}
+
+optics_gfx_result optics_gfx_image_update_region(optics_gfx_image *im,
+                                                 const optics_gfx_image_update_region_opts *opts) {
+    return update_region(im, opts, nullptr);
+}
+
+optics_gfx_result optics_gfx_image_upload(optics_gfx_image *im, optics_gfx_upload_buffer *buffer,
+                                          const optics_gfx_image_upload_region *region) {
+    if (!im || !buffer || buffer->owner != im->device)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    optics_gfx_image_upload_region r =
+        region ? *region
+               : (optics_gfx_image_upload_region){.width = im->width, .height = im->height};
+    if (!r.width || !r.height || r.x >= im->width || r.y >= im->height ||
+        r.width > im->width - r.x || r.height > im->height - r.y ||
+        buffer->length < optics_gfx_image_size_bytes(im))
+        return OPTICS_GFX_ERROR_OUT_OF_RANGE;
+    size_t bpp = bytes_per_pixel(im->format);
+    size_t stride = (size_t)im->width * bpp;
+    size_t offset = (size_t)r.y * stride + (size_t)r.x * bpp;
+    return update_region(im,
+                         &(optics_gfx_image_update_region_opts){
+                             .x = r.x,
+                             .y = r.y,
+                             .width = r.width,
+                             .height = r.height,
+                             .data = (const uint8_t *)buffer->alloc.mapped + offset,
+                             .row_bytes = stride,
+                             .bytes = buffer->length - offset},
+                         buffer);
 }
 
 VkImage optics_gfx_image_vk_image(const optics_gfx_image *im) {

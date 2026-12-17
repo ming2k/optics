@@ -370,12 +370,15 @@ typedef struct optics_gfx_retire_zombie {
 
 /* One idle staging buffer in the device cache (see optics_gfx_device).
  * Buffer + allocation stay alive and mapped while cached. */
-typedef struct optics_gfx_staging_buf {
+typedef struct optics_gfx_upload_buffer {
+    atomic_uint refs;
+    optics_gfx_device *owner;
+    size_t length;
     VkBuffer buffer;
     optics_gfx_vk_alloc alloc;
     VkDeviceSize capacity;
     VkBufferUsageFlags usage;
-    struct optics_gfx_staging_buf *next;
+    struct optics_gfx_upload_buffer *next;
 } optics_gfx_staging_buf;
 
 /* One idle transient command pool in the device cache (see
@@ -401,6 +404,19 @@ typedef struct optics_gfx_transient_cmdbufs {
     VkCommandBuffer cmd2; /* QFOT graphics-side buffer; usually NULL */
 } optics_gfx_transient_cmdbufs;
 
+/* A batch may outlive a cancelled frame, including its surface.
+ * Slot and batch fences therefore own independent references. */
+typedef struct optics_gfx_upload_timer {
+    atomic_uint refs;
+    VkQueryPool pool;
+    uint32_t count;
+    const char *label;
+} optics_gfx_upload_timer;
+
+void optics_gfx_upload_timer_release(optics_gfx_device *d, optics_gfx_upload_timer *timer);
+void optics_gfx_upload_timer_collect(optics_gfx_device *d, optics_gfx_upload_timer *timer,
+                                     optics_gfx_timestamp_result *result);
+
 /* One submitted-but-not-yet-retired upload batch. Upload submissions are
  * deferred: the one-shot helpers and optics_gfx_uploads_flush hand the graphics
  * (or transfer) queue their copy commands and return without a fence wait,
@@ -411,6 +427,7 @@ typedef struct optics_gfx_transient_cmdbufs {
  * any earlier is a use-after-submit: the staging buffers are still being
  * read and the command pools still executing. */
 typedef struct optics_gfx_upload_pending {
+    optics_gfx_upload_timer *timer;
     VkFence fence;                    /* signals when the copy batch retired */
     VkCommandPool pool;               /* returned to the transient pool cache on
                                        * recycle; VK_NULL_HANDLE allowed */
@@ -474,6 +491,9 @@ struct optics_gfx_device {
      * observed" failure this ADR family keeps removing. */
     atomic_uint_fast64_t labels_emitted;
     PFN_vkSetHdrMetadataEXT pfn_set_hdr_metadata; /* NULL unless has_hdr_metadata */
+#if defined(__linux__)
+    PFN_vkGetSemaphoreFdKHR pfn_get_semaphore_fd; /* cached at device init */
+#endif
 
     VkPhysicalDevice physical_device;
     VkPhysicalDeviceProperties props;
@@ -577,8 +597,10 @@ struct optics_gfx_device {
      * recycled pool costs a vkResetCommandPool on the next frame's
      * sweep, which measured as a top CPU consumer on the frame path. */
     uint32_t upload_batch_depth;
-    VkCommandPool upload_batch_pool;               /* acquired on first recorded work */
-    VkCommandBuffer upload_batch_cmd;              /* null for an empty scope */
+    VkCommandPool upload_batch_pool;  /* acquired on first recorded work */
+    VkCommandBuffer upload_batch_cmd; /* null for an empty scope */
+    optics_gfx_upload_timer *upload_batch_timer;
+    uint32_t upload_batch_end;
     optics_gfx_staging_buf *upload_batch_stagings; /* checked-out list, `next` chained */
 
     /* Deferred upload retirement. Every one-shot upload submission parks
@@ -774,6 +796,7 @@ optics_gfx_result optics_gfx_vk_upload_to_buffer(optics_gfx_device *d, VkBuffer 
  * a strided or premultiplied upload costs no scratch allocation and no second
  * CPU copy. `premultiply` converts straight RGBA8 alpha while packing. */
 typedef struct optics_gfx_vk_upload_src {
+    optics_gfx_staging_buf *staging;
     const void *data;
     size_t bytes; /* packed size: row bytes * height */
     size_t row_bytes;
@@ -976,7 +999,12 @@ void optics_gfx_internal_free(optics_gfx_device *d, void *ptr);
 /*  Surface + per-frame state                                         */
 /* ------------------------------------------------------------------ */
 
-#define OPTICS_GFX_MAX_TIMESTAMPS_PER_FRAME 64
+static inline double optics_gfx_timestamp_ms(const optics_gfx_device *d, uint64_t begin,
+                                             uint64_t end) {
+    uint32_t bits = d->graphics_queue_timestamp_valid_bits;
+    uint64_t mask = bits && bits < 64 ? (UINT64_C(1) << bits) - 1 : UINT64_MAX;
+    return (double)((end - begin) & mask) * d->props.limits.timestampPeriod / 1.0e6;
+}
 
 typedef struct optics_gfx_timestamp_scope {
     const char *label; /* caller-owned string; assumed stable */
@@ -1012,17 +1040,18 @@ typedef struct optics_gfx_per_frame {
     VkSemaphore completion_export;
     bool completion_export_pending;
 
-    /* Timestamp queries: this frame's region in the pool is
-     * [slot * MAX, (slot+1) * MAX). begin/end use even/odd indices. */
+    /* Each frame slot owns a pool. Nested scopes close in stack order. */
     VkQueryPool query_pool;
-    uint32_t ts_next;           /* next free query in region   */
-    uint32_t ts_open_stack[16]; /* scope index stack for end   */
+    uint32_t ts_next;                                       /* next free query in region   */
+    uint32_t ts_open_stack[OPTICS_GFX_MAX_TIMESTAMP_DEPTH]; /* scope index stack for end   */
     uint32_t ts_open_top;
+    uint32_t ts_ignored_depth;
     uint32_t ts_scope_count;
     optics_gfx_timestamp_scope ts_scopes[OPTICS_GFX_MAX_TIMESTAMPS_PER_FRAME];
     bool ts_was_submitted;
-    optics_gfx_timestamp_result ts_results[OPTICS_GFX_MAX_TIMESTAMPS_PER_FRAME];
+    optics_gfx_timestamp_result ts_results[OPTICS_GFX_MAX_TIMESTAMP_RESULTS];
     uint32_t ts_result_count;
+    optics_gfx_upload_timer *upload_timer;
 
     /* Graphics-queue submission serial of the batch guarded by
      * in_flight; a successful wait on in_flight retires everything up

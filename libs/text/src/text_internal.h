@@ -255,6 +255,7 @@ typedef struct txt_layout_entry {
     bool italic;
     optics_text_family family; /* resolved (never DEFAULT) */
     float scale;
+    uint32_t lang_gen;        /* shaping language generation */
     txt_text_layout layout;   /* layout.glyphs points at `glyphs` */
     txt_placed_glyph *glyphs; /* owned placed-glyph copy          */
 } txt_layout_entry;
@@ -271,6 +272,9 @@ struct optics_text_ctx {
      * resolved to default_family before indexing, so it never appears here. */
     txt_face_slot slots[OPTICS_GFX_TEXT_NUM_FAMILIES * TXT_STYLE_SLOTS];
     optics_text_family default_family; /* family used by OPTICS_TEXT_FAMILY_DEFAULT */
+    hb_language_t language;            /* HB_LANGUAGE_INVALID => hb_language_get_default() */
+    uint32_t lang_gen;                 /* bumped when `language` changes (cache key) */
+    char language_tag[32];             /* NUL-terminated BCP-47 tag, "" when default */
 
     /* Glyph hash table + LRU eviction policy. The cache owns "which
      * (face, gid, rpx, phase) tuples do we know"; atlas owns "where do

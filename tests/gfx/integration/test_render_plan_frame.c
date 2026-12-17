@@ -42,7 +42,7 @@ static bool node_depends_on(const optics_gfx_render_plan *plan, uint32_t node, u
 static bool node_reads(const optics_gfx_render_plan *plan, uint32_t node, const void *handle) {
     const optics_gfx_render_node *n = &plan->nodes[node];
     for (uint32_t i = 0; i < n->access_count; ++i) {
-        const optics_gfx_render_access *a = &n->accesses[i];
+        const optics_gfx_render_access *a = optics_gfx_render_plan_access(plan, n, i);
         if (a->resource.kind == OPTICS_GFX_RENDER_RESOURCE_IMAGE && a->resource.handle == handle &&
             a->mode != OPTICS_GFX_RENDER_ACCESS_WRITE)
             return true;
@@ -91,7 +91,8 @@ int main(void) {
     bool writes_image = false;
     bool reads_staging = false;
     for (uint32_t i = 0; i < upload->access_count; ++i) {
-        const optics_gfx_render_access *a = &upload->accesses[i];
+        const optics_gfx_render_access *a =
+            optics_gfx_render_plan_access(&frame->render_plan, upload, i);
         if (a->resource.kind == OPTICS_GFX_RENDER_RESOURCE_IMAGE &&
             a->resource.handle == (const void *)img && a->mode == OPTICS_GFX_RENDER_ACCESS_WRITE)
             writes_image = true;
@@ -132,6 +133,33 @@ int main(void) {
     OT_EXPECT(node_reads(&frame->render_plan, (uint32_t)canvas_node, (const void *)img));
     OT_EXPECT(node_depends_on(&frame->render_plan, (uint32_t)canvas_node, (uint32_t)second_upload));
 
+    /* Force a write conflict after the reader edge has been appended.
+     * Restoring the read must allow the very next upload to reuse the slot. */
+    optics_gfx_render_node *pass = &frame->render_plan.nodes[canvas_node];
+    const uint32_t nodes_before = frame->render_plan.node_count;
+    const uint32_t edges_before = pass->dependency_count;
+    bool exercised_conflict = false;
+    for (uint32_t i = 0; i < pass->access_count; ++i) {
+        optics_gfx_render_access *access = &frame->render_plan.accesses[pass->access_begin + i];
+        if (access->resource.handle != img || access->mode != OPTICS_GFX_RENDER_ACCESS_READ)
+            continue;
+        access->mode = OPTICS_GFX_RENDER_ACCESS_READ_WRITE;
+        exercised_conflict = true;
+        OT_EXPECT(optics_gfx_image_update_region(
+                      img,
+                      &(optics_gfx_image_update_region_opts){
+                          .width = 16, .height = 16, .data = pixels, .bytes = sizeof(pixels)}) ==
+                  OPTICS_GFX_ERROR_INVALID_STATE);
+        access->mode = OPTICS_GFX_RENDER_ACCESS_READ;
+        OT_EXPECT(frame->render_plan.node_count == nodes_before);
+        OT_EXPECT(pass->dependency_count == edges_before);
+        OT_EXPECT(!node_depends_on(&frame->render_plan, (uint32_t)canvas_node, nodes_before));
+        OT_EXPECT(
+            node_depends_on(&frame->render_plan, (uint32_t)canvas_node, (uint32_t)second_upload));
+        break;
+    }
+
+    OT_EXPECT(exercised_conflict);
     /* A later upload (the second text batch of one pass, for example) is
      * submitted before the frame command buffer, so the Canvas that already
      * sampled this image must be ordered after it rather than reject the
@@ -159,6 +187,36 @@ int main(void) {
 
     OT_EXPECT(optics_gfx_frame_submit(frame) == OPTICS_GFX_OK);
     OT_EXPECT(optics_gfx_frame_present(frame) == OPTICS_GFX_OK);
+
+    /* Interleave upload and sampling while the same Canvas node is open.
+     * Repeated draws must not exhaust a per-pass table or move node IDs. */
+    OT_EXPECT(optics_gfx_surface_begin_frame(s, nullptr, &frame) == OPTICS_GFX_OK);
+    pd.frame = frame;
+    OT_EXPECT(optics_gfx_canvas_begin(canvas, &pd) == OPTICS_GFX_OK);
+    const int reader = find_kind(&frame->render_plan, OPTICS_GFX_RENDER_NODE_CANVAS);
+    OT_EXPECT(reader >= 0);
+    OT_EXPECT(optics_gfx_uploads_begin(d) == OPTICS_GFX_OK);
+    optics_gfx_image *images[96] = {};
+    for (uint32_t i = 0; i < 96; ++i) {
+        OT_EXPECT(optics_gfx_image_create(d, &id, &images[i]) == OPTICS_GFX_OK);
+        for (uint32_t repeat = 0; repeat < 2; ++repeat)
+            optics_gfx_canvas_draw_image(canvas, images[i], (optics_gfx_rect){0, 0, 16, 16},
+                                         nullptr);
+    }
+    OT_EXPECT(optics_gfx_uploads_flush(d) == OPTICS_GFX_OK);
+    OT_EXPECT(frame->render_plan.nodes[reader].access_count == 97);
+    for (uint32_t i = 0; i < 96; ++i) {
+        const void *handle = images[i];
+        OT_EXPECT(node_reads(&frame->render_plan, (uint32_t)reader, handle));
+        const uint32_t writer = (uint32_t)reader + 1u + i;
+        OT_EXPECT(frame->render_plan.nodes[writer].kind == OPTICS_GFX_RENDER_NODE_UPLOAD);
+        OT_EXPECT(node_depends_on(&frame->render_plan, (uint32_t)reader, writer));
+    }
+    OT_EXPECT(optics_gfx_canvas_end(canvas) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_gfx_frame_submit(frame) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_gfx_frame_present(frame) == OPTICS_GFX_OK);
+    for (uint32_t i = 0; i < 96; ++i)
+        optics_gfx_image_release(images[i]);
 
     optics_gfx_image_release(img);
     optics_gfx_canvas_release(canvas);

@@ -80,7 +80,18 @@ optics_gfx_rect optics_ui__resolve_abs_rect(const optics_ui *ui, const optics_ui
         y = area.y + ((area.h > h) ? (area.h - h) * 0.5f : 0.0f);
         break;
     case OPTICS_UI_PLACE_ANCHORED: {
-        x = n->place_rect.x;
+        switch (n->place_align) {
+        case OPTICS_UI_CENTER:
+            x = n->place_rect.x + (n->place_rect.w - w) * 0.5f;
+            break;
+        case OPTICS_UI_END:
+            x = n->place_rect.x + n->place_rect.w - w;
+            break;
+        case OPTICS_UI_START:
+        default:
+            x = n->place_rect.x;
+            break;
+        }
         y = n->place_rect.y + n->place_rect.h; /* below the anchor */
         float area_bottom = area.y + area.h;
         if (area.h > 0.0f && y + h > area_bottom) {

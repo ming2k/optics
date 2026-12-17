@@ -117,6 +117,27 @@ int main(void) {
         blue = make_solid(d, 0, 0, 255);
         OT_EXPECT(red && green && blue);
 
+        optics_gfx_image *white = make_solid(d, 0, 0, 0);
+        optics_gfx_upload_buffer *source = nullptr;
+        optics_gfx_upload_buffer_opts opts = {.bytes = 4 * 4 * 4};
+        OT_EXPECT(optics_gfx_upload_buffer_acquire(d, &opts, &source) == OPTICS_GFX_OK);
+        uint8_t *bytes = optics_gfx_upload_buffer_try_write(source);
+        OT_EXPECT(bytes && bytes[0] == 0);
+        if (!bytes)
+            return OT_REPORT();
+        const optics_gfx_image_upload_region center = {.x = 1, .y = 1, .width = 2, .height = 2};
+        for (uint32_t y = 1; y <= 2; ++y)
+            memset(bytes + (y * 4 + 1) * 4, 255, 8);
+        OT_EXPECT(optics_gfx_image_upload(white, source, &center) == OPTICS_GFX_OK);
+        OT_EXPECT(!optics_gfx_upload_buffer_try_write(source));
+        OT_EXPECT(((const uint8_t *)optics_gfx_upload_buffer_data(source))[20] == 255);
+        const optics_gfx_image_upload_region invalid = {.x = 2, .width = UINT32_MAX, .height = 1};
+        OT_EXPECT(optics_gfx_image_upload(white, source, &invalid) ==
+                  OPTICS_GFX_ERROR_OUT_OF_RANGE);
+        /* A second reader must not link the same staging node twice. */
+        optics_gfx_image *other = make_solid(d, 0, 0, 0);
+        OT_EXPECT(optics_gfx_image_upload(other, source, nullptr) == OPTICS_GFX_OK);
+
         uint32_t payload[4] = {1, 2, 3, 4};
         optics_gfx_buffer_desc bd = OPTICS_GFX_BUFFER_DESC_INIT;
         bd.size = sizeof(payload);
@@ -138,6 +159,8 @@ int main(void) {
         optics_gfx_canvas_draw_image(canvas, red, (optics_gfx_rect){0, 0, 16, 16}, nullptr);
         optics_gfx_canvas_draw_image(canvas, green, (optics_gfx_rect){24, 0, 16, 16}, nullptr);
         optics_gfx_canvas_draw_image(canvas, blue, (optics_gfx_rect){48, 0, 16, 16}, nullptr);
+        optics_gfx_canvas_draw_image(canvas, white, (optics_gfx_rect){0, 24, 16, 16}, nullptr);
+        optics_gfx_canvas_draw_image(canvas, other, (optics_gfx_rect){24, 24, 16, 16}, nullptr);
         OT_EXPECT(optics_gfx_canvas_end(canvas) == OPTICS_GFX_OK);
         OT_EXPECT(optics_gfx_frame_submit(frame) == OPTICS_GFX_OK);
         OT_EXPECT(optics_gfx_frame_present(frame) == OPTICS_GFX_OK);
@@ -151,6 +174,15 @@ int main(void) {
         OT_EXPECT(pr[0] > 250 && pr[1] < 5 && pr[2] < 5);
         OT_EXPECT(pg[0] < 5 && pg[1] > 250 && pg[2] < 5);
         OT_EXPECT(pb[0] < 5 && pb[1] < 5 && pb[2] > 250);
+        OT_EXPECT(px[(32 * W + 8) * 4] > 250 && px[(32 * W + 32) * 4] > 250);
+        OT_EXPECT(px[(24 * W + 1) * 4] < 5);
+        OT_EXPECT(optics_gfx_upload_buffer_try_write(source) != nullptr);
+        OT_EXPECT(optics_gfx_uploads_begin(d) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_image_upload(white, source, nullptr) == OPTICS_GFX_OK);
+        optics_gfx_upload_buffer_release(source);
+        OT_EXPECT(optics_gfx_uploads_flush(d) == OPTICS_GFX_OK);
+        optics_gfx_image_release(white);
+        optics_gfx_image_release(other);
 
         optics_gfx_buffer_release(buf);
     }
@@ -290,11 +322,115 @@ int main(void) {
     }
 #endif
 
+    /* Only the outer flush submits. Empty scopes and unrelated frame
+     * commands must not appear in the upload sample on slot reuse. */
+    optics_gfx_device_limits limits = OPTICS_GFX_DEVICE_LIMITS_INIT;
+    OT_EXPECT(optics_gfx_device_get_limits(d, &limits) == OPTICS_GFX_OK);
+    if (limits.timestamp_valid_bits && limits.timestamp_period_ns > 0) {
+        const char *last[OPTICS_GFX_MAX_FRAMES_IN_FLIGHT] = {};
+        bool measured = false;
+        for (unsigned i = 0; i < 12; ++i) {
+            optics_gfx_frame *frame = nullptr;
+            OT_EXPECT(optics_gfx_surface_begin_frame(s, nullptr, &frame) == OPTICS_GFX_OK);
+            unsigned slot = optics_gfx_frame_index(frame);
+            optics_gfx_timestamp_result result = {};
+            uint32_t n = 1;
+            OT_EXPECT(optics_gfx_frame_collect_timestamps(
+                          frame, &(optics_gfx_frame_collect_timestamps_opts){
+                                     .out = &result, .inout_count = &n}) == OPTICS_GFX_OK);
+            if (last[slot]) {
+                OT_EXPECT(n == 1 && result.label == last[slot]);
+                if (last[slot][0] == 'e')
+                    OT_EXPECT(result.ms == 0.0);
+                else {
+                    OT_EXPECT(result.ms >= 0.0);
+                    measured |= result.ms > 0.0;
+                }
+            } else {
+                OT_EXPECT(n == 0);
+            }
+            last[slot] = i % 2 ? "empty" : "copies";
+            optics_gfx_frame_timestamp_uploads(frame, last[slot]);
+            for (unsigned j = 0; j < 2; ++j) {
+                OT_EXPECT(optics_gfx_uploads_begin(d) == OPTICS_GFX_OK);
+                OT_EXPECT(optics_gfx_uploads_begin(d) == OPTICS_GFX_OK);
+                optics_gfx_image *image = i % 2 ? nullptr : make_solid(d, 1, 2, 3);
+                OT_EXPECT(optics_gfx_uploads_flush(d) == OPTICS_GFX_OK);
+                OT_EXPECT(optics_gfx_uploads_flush(d) == OPTICS_GFX_OK);
+                if (image)
+                    optics_gfx_image_release(image);
+            }
+            OT_EXPECT(optics_gfx_frame_submit(frame) == OPTICS_GFX_OK);
+            if (i == 0)
+                optics_gfx_frame_abandon(frame);
+            else
+                OT_EXPECT(optics_gfx_frame_present(frame) == OPTICS_GFX_OK);
+        }
+        OT_EXPECT(measured);
+
+        /* Fill both independent budgets. Ignored nested scopes must consume
+         * their own ends so the sibling at maximum depth stays rejected. */
+        bool primed[OPTICS_GFX_MAX_FRAMES_IN_FLIGHT] = {};
+        bool checked = false;
+        const char *scope = "scope";
+        const char *uploads = "uploads";
+        for (unsigned i = 0; i <= OPTICS_GFX_MAX_FRAMES_IN_FLIGHT; ++i) {
+            optics_gfx_frame *frame = nullptr;
+            OT_EXPECT(optics_gfx_surface_begin_frame(s, nullptr, &frame) == OPTICS_GFX_OK);
+            unsigned slot = optics_gfx_frame_index(frame);
+            if (primed[slot]) {
+                optics_gfx_timestamp_result results[OPTICS_GFX_MAX_TIMESTAMP_RESULTS] = {};
+                uint32_t n = 1;
+                optics_gfx_frame_collect_timestamps_opts opts = {.out = results, .inout_count = &n};
+                OT_EXPECT(optics_gfx_frame_collect_timestamps(frame, &opts) == OPTICS_GFX_OK);
+                OT_EXPECT(n == OPTICS_GFX_MAX_TIMESTAMP_RESULTS);
+                OT_EXPECT(results[0].label == scope && !results[1].label);
+                n = OPTICS_GFX_MAX_TIMESTAMP_RESULTS;
+                OT_EXPECT(optics_gfx_frame_collect_timestamps(frame, &opts) == OPTICS_GFX_OK);
+                OT_EXPECT(n == OPTICS_GFX_MAX_TIMESTAMP_RESULTS);
+                for (unsigned j = 0; j < OPTICS_GFX_MAX_TIMESTAMPS_PER_FRAME; ++j)
+                    OT_EXPECT(results[j].label == scope);
+                OT_EXPECT(results[n - 1].label == uploads && results[n - 1].ms == 0.0);
+                checked = true;
+            }
+            primed[slot] = true;
+            optics_gfx_frame_timestamp_uploads(frame, uploads);
+            for (unsigned j = 0; j < OPTICS_GFX_MAX_TIMESTAMP_DEPTH; ++j)
+                optics_gfx_frame_timestamp_begin(frame, scope);
+            for (unsigned j = 0; j < 2; ++j) {
+                optics_gfx_frame_timestamp_begin(frame, "overflow");
+                optics_gfx_frame_timestamp_end(frame);
+            }
+            for (unsigned j = 0; j < OPTICS_GFX_MAX_TIMESTAMP_DEPTH; ++j)
+                optics_gfx_frame_timestamp_end(frame);
+            for (unsigned j = OPTICS_GFX_MAX_TIMESTAMP_DEPTH;
+                 j <= OPTICS_GFX_MAX_TIMESTAMPS_PER_FRAME; ++j) {
+                optics_gfx_frame_timestamp_begin(frame, scope);
+                optics_gfx_frame_timestamp_end(frame);
+            }
+            OT_EXPECT(optics_gfx_frame_submit(frame) == OPTICS_GFX_OK);
+            OT_EXPECT(optics_gfx_frame_present(frame) == OPTICS_GFX_OK);
+        }
+        OT_EXPECT(checked);
+    }
+
     optics_gfx_image_release(red);
     optics_gfx_image_release(green);
     optics_gfx_image_release(blue);
     optics_gfx_canvas_release(canvas);
+    /* An open upload can outlive the surface that opted into profiling.
+     * Flush only after its slot has been destroyed. */
+    optics_gfx_frame *pending = nullptr;
+    OT_EXPECT(optics_gfx_surface_begin_frame(s, nullptr, &pending) == OPTICS_GFX_OK);
+    optics_gfx_frame_timestamp_uploads(pending, "late");
+    OT_EXPECT(optics_gfx_uploads_begin(d) == OPTICS_GFX_OK);
+    optics_gfx_image *late = make_solid(d, 4, 5, 6);
+    OT_EXPECT(late != nullptr);
+    OT_EXPECT(optics_gfx_frame_submit(pending) == OPTICS_GFX_OK);
+    optics_gfx_frame_abandon(pending);
     optics_gfx_surface_release(s);
+    OT_EXPECT(optics_gfx_uploads_flush(d) == OPTICS_GFX_OK);
+    optics_gfx_image_release(late);
     optics_gfx_device_release(d);
     return OT_REPORT();
 }

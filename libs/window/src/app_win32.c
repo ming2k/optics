@@ -939,6 +939,23 @@ OPTICS_WINDOW_API void optics_window_start_move(void) {
     SendMessageW(pl->hwnd, WM_SYSCOMMAND, (WPARAM)(0xF010 /* SC_MOVE + HTCAPTION */ | 0x0002), 0);
 }
 
+OPTICS_WINDOW_API void optics_window_set_title(const char *title) {
+    w32_platform *pl = g_active_pl;
+    if (!pl || !pl->hwnd || !title)
+        return;
+    int need = MultiByteToWideChar(CP_UTF8, 0, title, -1, nullptr, 0);
+    if (need <= 0)
+        return;
+    wchar_t stack_buf[256];
+    wchar_t *wbuf = (need <= 256) ? stack_buf : (wchar_t *)malloc((size_t)need * sizeof(wchar_t));
+    if (!wbuf)
+        return;
+    if (MultiByteToWideChar(CP_UTF8, 0, title, -1, wbuf, need) > 0)
+        SetWindowTextW(pl->hwnd, wbuf);
+    if (wbuf != stack_buf)
+        free(wbuf);
+}
+
 OPTICS_WINDOW_API void optics_window_set_min_size(const optics_window_set_min_size_opts *opts) {
     w32_platform *pl = g_active_pl;
     if (!pl || !opts)

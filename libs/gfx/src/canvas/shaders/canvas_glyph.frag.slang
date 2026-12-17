@@ -36,8 +36,6 @@ float4 main(FragmentInput input) : SV_Target
     uint32_t ih = pc.image_handle & OPTICS_GFX_BINDLESS_SLOT_MASK;
     uint32_t sh = pc.sampler_handle & OPTICS_GFX_BINDLESS_SLOT_MASK;
     float coverage =
-        optics_gfx_bindless_sampled[NonUniformResourceIndex(ih)].Sample(
-            optics_gfx_bindless_samplers[NonUniformResourceIndex(sh)], input.v_uv)
-            .r;
+        optics_gfx_bindless_sampled[ih].Sample(optics_gfx_bindless_samplers[sh], input.v_uv).r;
     return input.v_color * coverage;
 }

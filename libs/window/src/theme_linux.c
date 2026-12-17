@@ -17,6 +17,7 @@
  */
 
 /* _GNU_SOURCE is provided by the build system (add_project_arguments). */
+#include <optics/window/state.h>
 #include <optics/window/theme.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -80,4 +81,31 @@ OPTICS_WINDOW_API bool optics_window_system_prefers_dark(void) {
     optics_window_color_scheme s = optics_window_query_system_color_scheme();
     return s == OPTICS_WINDOW_COLOR_SCHEME_PREFER_DARK ||
            s == OPTICS_WINDOW_COLOR_SCHEME_NO_PREFERENCE;
+}
+
+OPTICS_WINDOW_API size_t optics_window_query_system_locale(char *out_buf, size_t out_cap) {
+    if (!out_buf || out_cap < 2)
+        return 0;
+    static const char *const k_vars[] = {"LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"};
+    const char *raw = nullptr;
+    for (size_t i = 0; i < sizeof k_vars / sizeof k_vars[0]; i++) {
+        const char *v = getenv(k_vars[i]);
+        if (v && v[0] != '\0') {
+            raw = v;
+            break;
+        }
+    }
+    if (!raw)
+        return 0;
+    /* Normalize POSIX locale (e.g. "zh_CN.UTF-8", "zh_CN:en_US", "sr_RS@latin")
+     * to a clean BCP-47 tag ("zh-CN", "sr-RS"). */
+    size_t n = 0;
+    for (const char *p = raw; *p != '\0' && n + 1 < out_cap; p++) {
+        char c = *p;
+        if (c == ':' || c == '.' || c == '@' || c == ' ' || c == '\t')
+            break;
+        out_buf[n++] = (c == '_') ? '-' : c;
+    }
+    out_buf[n] = '\0';
+    return n;
 }

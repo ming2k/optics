@@ -173,14 +173,14 @@ OPTICS_UI_API optics_ui_palette_result optics_ui_palette(optics_ui *ui,
                                   opts->label ? opts->label : "Command palette", nullptr, 0);
         const float query_h = optics_ui__control_height(ui, 34.0f);
         const float row_h = optics_ui__control_height(ui, PALETTE_ROW_H);
-        optics_ui_textedit(ui,
-                           &(optics_ui_textedit_opts){
-                               .box = {.id = "query", .width = width - 20.0f, .height = query_h},
-                               .buf = opts->query,
-                               .cap = opts->query_cap,
-                               .placeholder = "Type a command…",
-                               .select_all_on_focus = false,
-                           });
+        optics_ui_textedit(
+            ui, &(optics_ui_textedit_opts){
+                    .box = {.id = "query", .width = width - 20.0f, .height = query_h},
+                    .buf = opts->query,
+                    .cap = opts->query_cap,
+                    .placeholder = opts->placeholder ? opts->placeholder : "Type a command…",
+                    .select_all_on_focus = false,
+                });
         const optics_ui_id qid = optics_ui_current_id(ui, "query");
         if (!optics_ui_focused(ui, qid))
             optics_ui_set_focus(ui, qid);
@@ -192,11 +192,12 @@ OPTICS_UI_API optics_ui_palette_result optics_ui_palette(optics_ui *ui,
         if (optics_ui_scroll_begin(
                 ui, &(optics_ui_scroll_opts){.box = {.id = "list", .height = list_h}})) {
             if (visible_count == 0) {
-                optics_ui_label(ui, &(optics_ui_label_opts){
-                                        .text = "No matching commands",
-                                        .box = {.style = {.fields = OPTICS_UI_STYLE_FG,
-                                                          .fg = ui->theme.color_disabled}},
-                                    });
+                optics_ui_label(
+                    ui, &(optics_ui_label_opts){
+                            .text = opts->empty_text ? opts->empty_text : "No matching commands",
+                            .box = {.style = {.fields = OPTICS_UI_STYLE_FG,
+                                              .fg = ui->theme.color_disabled}},
+                        });
             }
             /* Keep the highlighted row inside the viewport when it moves. */
             if (st && st->highlight != st->last_highlight) {

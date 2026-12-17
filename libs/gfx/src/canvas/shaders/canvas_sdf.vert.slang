@@ -27,8 +27,7 @@ PushConstants pc;
 struct VertexOutput {
     float4 sv_position : SV_Position;
     [[vk::location(0)]] float4 v_color : COLOR0;
-    [[vk::location(1)]] float2 v_pos   : POSITION0;
-    [[vk::location(2)]] nointerpolation uint32_t v_sdf_idx : TEXCOORD0;
+    [[vk::location(1)]] nointerpolation uint32_t v_sdf_idx : TEXCOORD0;
 };
 
 [shader("vertex")]
@@ -47,7 +46,6 @@ VertexOutput main(uint vertexIndex : SV_VertexID)
         float((c >> 24) & 0xFFu)
     ) / 255.0f;
     output.v_color = optics_gfx_decode_premul_srgb(packed_srgb);
-    output.v_pos = v.pos;
     output.v_sdf_idx = v.sdf_idx;
     return output;
 }

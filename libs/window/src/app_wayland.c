@@ -735,6 +735,14 @@ OPTICS_WINDOW_API void optics_window_restore(void) {
     xdg_toplevel_unset_fullscreen(pl->toplevel);
 }
 
+OPTICS_WINDOW_API bool optics_window_activate_with_token(const char *token) {
+    wp_platform *pl = g_active_pl;
+    if (!pl || !pl->activation || !pl->surface || !token || !*token)
+        return false;
+    xdg_activation_v1_activate(pl->activation, token, pl->surface);
+    return true;
+}
+
 OPTICS_WINDOW_API void optics_window_focus(void) {
     /* Wayland clients cannot activate themselves; the compositor is the
      * arbiter. Provide the hook for symmetry with future Win32/Cocoa
@@ -757,6 +765,13 @@ OPTICS_WINDOW_API void optics_window_start_move(void) {
     if (!pl || !pl->toplevel || !pl->seat)
         return;
     xdg_toplevel_move(pl->toplevel, pl->seat, pl->last_serial);
+}
+
+OPTICS_WINDOW_API void optics_window_set_title(const char *title) {
+    wp_platform *pl = g_active_pl;
+    if (!pl || !pl->toplevel || !title)
+        return;
+    xdg_toplevel_set_title(pl->toplevel, title);
 }
 
 OPTICS_WINDOW_API void optics_window_set_min_size(const optics_window_set_min_size_opts *opts) {
