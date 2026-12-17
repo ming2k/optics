@@ -15,6 +15,15 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.111] - 2026-12-17
+
+### Added
+
+- `gfx`: retained host-coherent upload buffers (`optics_gfx_upload_buffer_*` / `optics_gfx::UploadBuffer`, ADR-0206) for zero-repack SHM texture uploads with fence-protected write access.
+- `gfx`: frame GPU timestamp scopes and upload-batch timestamp collection (`optics_gfx_frame_timestamp_{begin,end,uploads}`, `optics_gfx_frame_collect_timestamps`, and safe `optics_gfx::Frame` wrappers, ADR-0207).
+- `gfx`: compute tile-clear shader (`canvas_tile_clear.comp.slang`) and canvas rendering/effect plan refinements.
+- `text` / `ui` / `window`: text layout/paragraph shaping updates, UI placement/palette/label refinements, and window locale/theme/accessibility updates.
+
 ## [0.0.110] - 2026-12-15
 
 ### Fixed
