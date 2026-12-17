@@ -7,7 +7,7 @@ The [root README](../../README.md) contains the shorter build-only path.
 
 | Tool | Requirement | Why |
 |------|-------------|-----|
-| Meson | `>= 1.0` | Required by the root `meson.build`. |
+| Meson | `>= 1.8.0` | Required by the root `meson.build`. |
 | Ninja | Any Meson-supported version | Default build backend. |
 | C compiler | GCC `>= 15` or Clang `>= 19` | Shaders are baked into the libraries with C23 `#embed`; configure fails with a clear message on a compiler without it. MSVC `cl` cannot build the tree. |
 | `pkg-config` | Any current version | Finds system libraries. |
@@ -32,7 +32,7 @@ rejected), a Vulkan loader (`vulkan-loader` via Homebrew), the pinned Slang
 release from the official tarball (Homebrew has no `slang` formula), and the
 same three text libraries (wraps also work). Font discovery uses CoreText.
 The window backend is Cocoa (`app_cocoa.m`); Objective-C is enabled
-automatically by `libs/window/meson.build`. See
+automatically by the root `meson.build`. See
 [Cross-platform](cross-platform.md) for the full matrix and invariants.
 
 On Debian or Ubuntu, install the development packages with:
@@ -74,6 +74,8 @@ Useful feature options are defined in `meson_options.txt`:
 | `examples` | `false` | Build all available C examples. |
 | `tests` | `false` | Build C tests and benchmarks. |
 | `fuzz` | `false` | Build fuzz harnesses (libFuzzer when available). |
+| `devtools` | `auto` | Compile in-process runtime DevTools (`auto` = debug builds only). |
+| `dev_shader_reload` | `false` | Compile the development-only shader reload helper into `liboptics_gfx` (header not installed). |
 | `observe_attribution` | `false` | Compile object-name and creation-site attribution into the observation ledger. |
 | `tracy` | `false` | Compile Tracy profiler instrumentation into the libraries. |
 
@@ -143,7 +145,7 @@ refuses anything but 22.x (CI runs exactly 22.1.8). Install it with
 
 | Symptom | First check |
 |---------|-------------|
-| Compiler rejects `#embed` | Nothing to do — the generated-header fallback builds automatically. To force it (or verify it), add `-DFLUX_SHADER_NO_EMBED=1` to `c_args`. |
+| Compiler rejects `#embed` | C23 `#embed` is mandatory; upgrade to GCC >= 15 or Clang >= 19 and select it with `CC=` on the initial `meson setup`. |
 | `slangc` not found | Install Vulkan SDK 1.4+ or the pinned Slang release from the official tarball, then ensure `slangc` is in PATH. |
 | FreeType, HarfBuzz, Fontconfig, or FriBidi missing | Install the text development packages for a UI build. A deliberately gfx-only build passes `-Dtext=false`, which also disables `ui` and `app`; `window` needs only `gfx`. |
 | `window` reports that its backend was skipped | Install Wayland, XKB Common, and Vulkan development files, then reconfigure. |

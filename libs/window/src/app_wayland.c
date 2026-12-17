@@ -615,6 +615,10 @@ static uint32_t cursor_shape_for(optics_window_cursor c) {
         return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_COL_RESIZE;
     case OPTICS_WINDOW_CURSOR_RESIZE_NS:
         return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_ROW_RESIZE;
+    case OPTICS_WINDOW_CURSOR_GRAB:
+        return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRAB;
+    case OPTICS_WINDOW_CURSOR_GRABBING:
+        return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRABBING;
     case OPTICS_WINDOW_CURSOR_DEFAULT:
     default:
         return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT;
@@ -3705,6 +3709,7 @@ fail:
 
     /* Cursor: cursor-shape-v1 devices + manager. */
     tablet_cursor_release(&pl);
+    optics_window_wayland__tablet_reset();
     if (pl.cursor_shape_device)
         wp_cursor_shape_device_v1_destroy(pl.cursor_shape_device);
     if (pl.cursor_shape_mgr)

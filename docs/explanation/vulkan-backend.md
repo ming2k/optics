@@ -9,7 +9,7 @@ the per-frame lifecycle looks like.
 ## Why Vulkan 1.3 specifically
 
 `VK_KHR_dynamic_rendering` was promoted to core in Vulkan 1.3. gfx uses
-it everywhere so that modules (canvas, scene, compute) own their own
+it everywhere so that modules (canvas, compute, effect) own their own
 attachments rather than declaring them up front in a shared render
 pass. See [ADR-0001](../adr/0001-project-foundations.md).
 
@@ -63,7 +63,7 @@ Devices reporting only Vulkan 1.2 are rejected at `optics_gfx_device_create`.
             └─ return optics_gfx_frame handle
 
                        │
-                       ▼ (caller, or a module like canvas/scene)
+                       ▼ (caller, or a module like canvas/compute)
 
             optics_gfx_frame_begin_pass(desc)
             ├─ barrier swapchain image to COLOR_ATTACHMENT_OPTIMAL
@@ -191,7 +191,7 @@ strategy. Wire two callbacks into `optics_gfx_device_desc`:
 
 ```c
 /* The consumer owns the storage; these two read and write one file. */
-static void *load_cache(void *userdata, size_t *out_size);     /* malloc'd blob or NULL */
+static void *load_cache(void *userdata, size_t *out_size);     /* malloc'd blob or nullptr */
 static void save_cache(void *userdata, const void *data, size_t size);
 
 optics_gfx_device_desc ddesc = OPTICS_GFX_DEVICE_DESC_INIT;
@@ -201,13 +201,13 @@ ddesc.pipeline_cache_userdata = "myapp-pipelines.bin";
 ```
 
 - `pipeline_cache_load` is called once at `optics_gfx_device_create`. It
-  returns a `malloc`'d seed blob (freed by the library) or NULL to
+  returns a `malloc`'d seed blob (freed by the library) or `nullptr` to
   start cold.
 - `pipeline_cache_save` is called once at `optics_gfx_device_release`,
   after all GPU work has drained, with the blob from
   `vkGetPipelineCacheData`. The library owns `data` for the call.
 
-Leave all three NULL and the cache lives only for the device lifetime
+Leave all three `nullptr` and the cache lives only for the device lifetime
 — the default. The callback signatures and hooks are declared in
 [`libs/gfx/include/optics/gfx/core.h`](../../libs/gfx/include/optics/gfx/core.h);
 the consumer persists while gfx provides the in/out hooks. This restores
@@ -217,7 +217,7 @@ hooks."*
 ## GPU memory allocator
 
 Every `VkDeviceMemory` gfx hands out goes through
-`src/core/vk_allocator.c`. Pools are keyed by
+`libs/gfx/src/core/vk_allocator.c`. Pools are keyed by
 `(memory_type, is_image_pool, has_dev_addr)`; each pool is a linked
 list of fixed-size blocks (default 64 MiB) with a per-block free
 list. Allocation walks the free list of the matching pool, splits
@@ -238,8 +238,7 @@ allocator first reclaims every empty block back to the driver and
 retries once before reporting `OPTICS_GFX_ERROR_OUT_OF_MEMORY`
 (`VK_ERROR_OUT_OF_DEVICE_MEMORY` and `VK_ERROR_OUT_OF_HOST_MEMORY`
 map to it uniformly). Empty blocks are also returned eagerly when a
-sibling block of the same pool key exists, and on demand via
-`optics_gfx_vk_allocator_reclaim`.
+sibling block of the same pool key exists.
 
 Observability: `optics_gfx_device_memory_stats` returns a point-in-time
 snapshot (bytes in use, bytes reserved, live allocations/blocks,

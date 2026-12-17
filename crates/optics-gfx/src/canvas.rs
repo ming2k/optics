@@ -349,7 +349,7 @@ pub fn bucket_extent(extent: u32, step: u32) -> u32 {
 }
 
 /// A CPU-side bump allocator (`optics_gfx_arena`). gfx's per-frame value types —
-/// paths, and the glyph quads that gfx-text emits — are allocated from one of
+/// paths, and the glyph quads that `optics-text` emits — are allocated from one of
 /// these and discarded wholesale via [`Arena::reset`] each frame.
 ///
 /// The handle owns a stable heap allocation for the underlying `optics_gfx_arena`
@@ -381,7 +381,7 @@ impl Arena {
     }
 
     /// The underlying `optics_gfx_arena` pointer. Borrowed; the `Arena` retains
-    /// ownership. Hand this to gfx-text (cast to its ABI-identical
+    /// ownership. Hand this to `optics-text` (cast to its ABI-identical
     /// `optics_gfx_arena` type at the binding seam).
     pub fn as_raw(&self) -> *mut sys::optics_gfx_arena {
         self.raw

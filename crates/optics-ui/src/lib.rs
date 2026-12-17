@@ -306,10 +306,10 @@ pub use optics_gfx::CornerRadii;
 pub use patterns::{SegmentedControl, SegmentedItem};
 pub use types::{
     Align, Band, BorderEdges, ButtonVariant, CheckboxAppearance, Color, CursorHint, CursorPolicy,
-    DndDropInfo, FontFamily, Icon, Insets, KeyConvention, LabelOpts, LayoutOpts, Overflow,
-    PlaceMode, PlaceOpts, Rect, Response, SelectableOpts, Shadow, SkinFn, SliderOpts, Stats, Style,
-    StyleResolved, TextEditOpts, TextLine, TextMetrics, TextOverflow, Theme, WidgetContent,
-    WidgetKind, WidgetRecord, WidgetState,
+    DndDropInfo, FontFaceDesc, FontFamily, Icon, Insets, KeyConvention, LabelOpts, LayoutOpts,
+    NodeMotion, Overflow, PlaceMode, PlaceOpts, Rect, Response, SelectableOpts, Shadow, SkinFn,
+    SliderOpts, Stats, Style, StyleResolved, TextEditOpts, TextLine, TextMetrics, TextOverflow,
+    Theme, WidgetContent, WidgetKind, WidgetRecord, WidgetState,
 };
 
 /// The retained UI context. Owns the persistent tree, layout, and draw list.
@@ -319,6 +319,42 @@ pub struct Ui {
     /// True when this handle was borrowed (`borrow_raw`) rather than created;
     /// borrowed handles do NOT destroy the context on drop.
     borrowed: bool,
+}
+
+fn register_font_family_raw(
+    raw: *mut sys::optics_ui,
+    faces: &[FontFaceDesc<'_>],
+    fallback: FontFamily,
+) -> Result<FontFamily, Error> {
+    if faces.is_empty() {
+        return Err(Error::from_result(
+            Error::Create,
+            sys::optics_gfx_result::OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+        ));
+    }
+    let raw_faces: Vec<sys::optics_ui_font_face_desc> = faces
+        .iter()
+        .map(|f| sys::optics_ui_font_face_desc {
+            bytes: f.bytes.as_ptr(),
+            size: f.bytes.len(),
+            face_index: f.face_index,
+            weight: f.weight,
+            italic: f.italic,
+        })
+        .collect();
+    let desc = sys::optics_ui_font_family_desc {
+        faces: raw_faces.as_ptr(),
+        face_count: raw_faces.len(),
+        fallback: fallback.raw(),
+    };
+    let mut out = sys::optics_ui_text_family::OPTICS_UI_TEXT_FAMILY_DEFAULT;
+    // SAFETY: `raw` is a live `optics_ui*`; `raw_faces` outlives the synchronous
+    // FFI call and the C engine copies all bytes before returning.
+    let rc = unsafe { sys::optics_ui_register_font_family(raw, &desc, &mut out) };
+    if rc != sys::optics_gfx_result::OPTICS_GFX_OK {
+        return Err(Error::from_result(Error::Create, rc));
+    }
+    Ok(FontFamily::from_raw(out))
 }
 
 impl Ui {
@@ -344,6 +380,29 @@ impl Ui {
             raw,
             borrowed: true,
         }
+    }
+
+    /// Register a custom typeface family from one or more in-memory TTF/OTF/TTC
+    /// font faces (ADR-0208). The engine validates and copies the font bytes so
+    /// callers may drop their buffers immediately. Glyphs not covered by the
+    /// registered faces fall back through `fallback` (e.g. `FontFamily::Serif`
+    /// or `FontFamily::Sans` for CJK / emoji).
+    pub fn register_font_family(
+        &mut self,
+        faces: &[FontFaceDesc<'_>],
+        fallback: FontFamily,
+    ) -> Result<FontFamily, Error> {
+        register_font_family_raw(self.raw, faces, fallback)
+    }
+
+    /// Convenience wrapper around [`Self::register_font_family`] for a single
+    /// TTF/OTF font file with auto-inferred weight and style.
+    pub fn register_font(
+        &mut self,
+        bytes: &[u8],
+        fallback: FontFamily,
+    ) -> Result<FontFamily, Error> {
+        self.register_font_family(&[FontFaceDesc::new(bytes)], fallback)
     }
 
     /// Create a context bound to an existing gfx device. The device is
@@ -918,6 +977,26 @@ impl<'frame> Frame<'frame> {
         unsafe { sys::optics_ui_clip_end(self.ui) };
     }
 
+    /// Register a custom typeface family from within an active frame (ADR-0208).
+    /// Parity with [`Ui::register_font_family`] and [`Self::register_icon`].
+    pub fn register_font_family(
+        &mut self,
+        faces: &[FontFaceDesc<'_>],
+        fallback: FontFamily,
+    ) -> Result<FontFamily, Error> {
+        register_font_family_raw(self.ui, faces, fallback)
+    }
+
+    /// Convenience wrapper around [`Self::register_font_family`] for a single
+    /// TTF/OTF font file.
+    pub fn register_font(
+        &mut self,
+        bytes: &[u8],
+        fallback: FontFamily,
+    ) -> Result<FontFamily, Error> {
+        self.register_font_family(&[FontFaceDesc::new(bytes)], fallback)
+    }
+
     /// Set the typeface family for subsequently built widgets in this frame.
     /// Set it, build the widgets that need another voice, then set it back —
     /// the same pattern as [`Frame::set_theme`].
@@ -929,12 +1008,9 @@ impl<'frame> Frame<'frame> {
     /// The typeface family currently applied to built widgets.
     pub fn text_family(&self) -> FontFamily {
         // SAFETY: ui is live inside a frame; the call only reads state.
-        match unsafe { sys::optics_ui_get_text_family(self.ui as *const sys::optics_ui) } {
-            sys::optics_ui_text_family::OPTICS_UI_TEXT_FAMILY_SANS => FontFamily::Sans,
-            sys::optics_ui_text_family::OPTICS_UI_TEXT_FAMILY_SERIF => FontFamily::Serif,
-            sys::optics_ui_text_family::OPTICS_UI_TEXT_FAMILY_MONO => FontFamily::Mono,
-            _ => FontFamily::Sans,
-        }
+        FontFamily::from_raw(unsafe {
+            sys::optics_ui_get_text_family(self.ui as *const sys::optics_ui)
+        })
     }
 
     /// Push an ID seed string onto the UI's ID generator stack.
@@ -954,6 +1030,44 @@ impl<'frame> Frame<'frame> {
     pub fn pop_id(&mut self) {
         // SAFETY: ui is live for the frame.
         unsafe { sys::optics_ui_pop_id(self.ui) };
+    }
+
+    /// Read the eased `(hover_t, active_t)` progress of the retained node named
+    /// `id` in the current ID scope (returns zeros before the node exists).
+    /// Observing a node's motion opts it into hover easing even when the active
+    /// theme leaves `bg_hover` transparent.
+    #[must_use]
+    pub fn motion(&mut self, id: &str) -> NodeMotion {
+        let c = cstr(id);
+        // SAFETY: ui is live for the frame; c is NUL-terminated for the call.
+        NodeMotion::from_raw(unsafe { sys::optics_ui_node_motion_get(self.ui, c.as_ptr()) })
+    }
+
+    /// Ease a retained scalar keyed by `id` toward `target` using frame-rate-
+    /// independent exponential damping (`rate` in `1/s`). Honours
+    /// `reduced_motion`, marks `anim_pending` while moving, snaps directly to
+    /// `target` on first observation, and is garbage-collected automatically
+    /// once no longer queried.
+    #[must_use]
+    pub fn approach(&mut self, id: &str, target: f32, rate: f32) -> f32 {
+        let c = cstr(id);
+        // SAFETY: ui is live for the frame; c is NUL-terminated for the call.
+        unsafe { sys::optics_ui_approach(self.ui, c.as_ptr(), target, rate) }
+    }
+
+    /// Whether any built-in widget ease or [`Self::approach`] animation is
+    /// still in flight this frame.
+    #[must_use]
+    pub fn anim_pending(&self) -> bool {
+        // SAFETY: ui is live for the frame.
+        unsafe { sys::optics_ui_anim_pending(self.ui as *const sys::optics_ui) }
+    }
+
+    /// Whether accessibility reduced-motion mode is active.
+    #[must_use]
+    pub fn reduced_motion(&self) -> bool {
+        // SAFETY: ui is live for the frame.
+        unsafe { sys::optics_ui_reduced_motion(self.ui as *const sys::optics_ui) }
     }
 
     /// Shape `text` with the active theme font and return its logical extent.
@@ -2690,8 +2804,23 @@ impl<'a, 'frame> StackBuilder<'a, 'frame> {
     pub fn new(frame: &'a mut Frame<'frame>) -> Self {
         Self {
             frame,
-            opts: LayoutOpts::default(),
+            opts: LayoutOpts {
+                cross: Align::Start,
+                ..LayoutOpts::default()
+            },
         }
+    }
+
+    #[inline]
+    pub fn align(mut self, align: Align) -> Self {
+        self.opts.align = align;
+        self
+    }
+
+    #[inline]
+    pub fn cross(mut self, align: Align) -> Self {
+        self.opts.cross = align;
+        self
     }
 
     #[inline]
@@ -2999,4 +3128,107 @@ impl<const N: usize> NulTerminated<N> {
 /// error in the caller's literal, not a runtime condition).
 pub(crate) fn cstr(s: &str) -> NulTerminated<CSTR_INLINE> {
     NulTerminated::new(s)
+}
+
+#[cfg(test)]
+mod transition_tests {
+    use super::*;
+
+    #[test]
+    fn approach_snaps_on_first_frame_eases_and_respects_reduced_motion() {
+        let mut ui = Ui::headless().expect("headless ui");
+        let input = Input::new((320.0, 200.0), 1.0 / 60.0);
+
+        // First observation snaps directly to target without pending animation.
+        let mut first = 0.0;
+        ui.frame(&input, |frame| {
+            first = frame.approach("##lift", 1.0, 12.0);
+        });
+        assert!((first - 1.0).abs() < 1e-5);
+        assert!(!ui.anim_pending());
+
+        // Changing target eases smoothly and marks anim_pending until settled.
+        let mut prev = first;
+        let mut settled = false;
+        for _ in 0..90 {
+            let mut cur = 0.0;
+            ui.frame(&input, |frame| {
+                cur = frame.approach("##lift", 0.0, 12.0);
+            });
+            assert!(cur <= prev && cur >= 0.0);
+            prev = cur;
+            if !ui.anim_pending() {
+                settled = true;
+                break;
+            }
+        }
+        assert!(settled);
+        assert!(prev.abs() < 1e-4);
+
+        // Reduced motion resolves in a single frame with anim_pending == false.
+        ui.set_reduced_motion(true);
+        let mut snapped = 0.0;
+        ui.frame(&input, |frame| {
+            assert!(frame.reduced_motion());
+            snapped = frame.approach("##lift", 1.0, 12.0);
+        });
+        assert!((snapped - 1.0).abs() < 1e-5);
+        assert!(!ui.anim_pending());
+    }
+
+    #[test]
+    fn node_motion_tracks_hover_and_active_even_with_transparent_hover_bg() {
+        let mut ui = Ui::headless().expect("headless ui");
+        let mut input = Input::new((320.0, 200.0), 1.0 / 60.0);
+
+        let build = |frame: &mut Frame| -> (NodeMotion, Response) {
+            let mut pre = NodeMotion::default();
+            let mut resp = Response::default();
+            frame.column().width(320.0).height(200.0).show(|frame| {
+                pre = frame.motion("##custom-btn");
+                let (r, ()) = frame
+                    .row()
+                    .id_label("##custom-btn", "Play")
+                    .width(60.0)
+                    .height(40.0)
+                    .bg(Color::TRANSPARENT)
+                    .show(|frame| {
+                        frame.label("Play");
+                    });
+                resp = r;
+            });
+            (pre, resp)
+        };
+
+        let run_frame = |ui: &mut Ui, input: &Input| -> (NodeMotion, Response) {
+            let out = ui.frame(input, build);
+            let snap = ui.snapshot().expect("snapshot");
+            ui.activate(&snap).expect("activate");
+            out
+        };
+
+        // Frame 1: lay out a frameless pressable row.
+        let (first_motion, _) = run_frame(&mut ui, &input);
+        assert_eq!(first_motion, NodeMotion::default());
+
+        // Frame 2: read arranged rect from response and hover its center on Frame 3.
+        let (_, r2) = run_frame(&mut ui, &input);
+        let rect = r2.rect;
+        assert!(rect.w > 0.0 && rect.h > 0.0, "arranged rect={rect:?}");
+
+        // Frame 3: hover inside rect and verify eased hover_t > 0.
+        input.set_cursor(rect.x + rect.w * 0.5, rect.y + rect.h * 0.5);
+        let (_, r3) = run_frame(&mut ui, &input);
+        assert!(r3.hovered, "expected hovered inside {rect:?}");
+        assert!(
+            r3.hover_t > 0.0 && r3.hover_t < 1.0,
+            "expected eased hover_t in (0,1), got {}",
+            r3.hover_t
+        );
+        assert!(ui.anim_pending());
+
+        // Frame 4: reading frame.motion("##custom-btn") before building returns the eased value.
+        let (pre_motion, _) = run_frame(&mut ui, &input);
+        assert!(pre_motion.hover_t > 0.0);
+    }
 }

@@ -429,6 +429,7 @@ impl Application {
             start: start_box,
             stop: stop_box,
             record: record_box,
+            panic: None,
         };
 
         extern "C" fn build_trampoline<B, S, T, R>(
@@ -441,12 +442,18 @@ impl Application {
             T: FnMut(StopHost),
             R: FnMut(RecordHost),
         {
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let run = unsafe { &mut *(user as *mut RunState<B, S, T, R>) };
+            let run = unsafe { &mut *(user as *mut RunState<B, S, T, R>) };
+            if run.panic.is_some() {
+                return;
+            }
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let mut frame = unsafe { Frame::from_raw(ui) };
                 let input = unsafe { Input::from_raw_ref(in_) };
                 (run.build)(&mut frame, input);
-            }));
+            })) {
+                run.panic = Some(payload);
+                unsafe { sys::optics_app_quit() };
+            }
         }
 
         extern "C" fn record_trampoline<B, S, T, R>(
@@ -459,15 +466,21 @@ impl Application {
             T: FnMut(StopHost),
             R: FnMut(RecordHost),
         {
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let run = unsafe { &mut *(user as *mut RunState<B, S, T, R>) };
+            let run = unsafe { &mut *(user as *mut RunState<B, S, T, R>) };
+            if run.panic.is_some() {
+                return;
+            }
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 if let Some(r) = run.record.as_mut() {
                     r(RecordHost {
                         encoder: enc,
                         scale,
                     });
                 }
-            }));
+            })) {
+                run.panic = Some(payload);
+                unsafe { sys::optics_app_quit() };
+            }
         }
 
         extern "C" fn start_trampoline<B, S, T, R>(
@@ -481,14 +494,19 @@ impl Application {
             T: FnMut(StopHost),
             R: FnMut(RecordHost),
         {
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let run = unsafe { &mut *(user as *mut RunState<B, S, T, R>) };
+            let run = unsafe { &mut *(user as *mut RunState<B, S, T, R>) };
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 match run.start.as_mut() {
                     Some(s) => s(StartHost { ui, device }),
                     None => true,
                 }
-            }))
-            .unwrap_or(false)
+            })) {
+                Ok(ok) => ok,
+                Err(payload) => {
+                    run.panic = Some(payload);
+                    false
+                }
+            }
         }
 
         extern "C" fn stop_trampoline<B, S, T, R>(
@@ -501,12 +519,16 @@ impl Application {
             T: FnMut(StopHost),
             R: FnMut(RecordHost),
         {
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let run = unsafe { &mut *(user as *mut RunState<B, S, T, R>) };
+            let run = unsafe { &mut *(user as *mut RunState<B, S, T, R>) };
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 if let Some(t) = run.stop.as_mut() {
                     t(StartHost { ui, device });
                 }
-            }));
+            })) {
+                if run.panic.is_none() {
+                    run.panic = Some(payload);
+                }
+            }
         }
 
         let user_ptr = &mut run_state as *mut _ as *mut std::os::raw::c_void;
@@ -551,6 +573,9 @@ impl Application {
         };
 
         let rc = unsafe { sys::optics_app_run(&cfg) };
+        if let Some(payload) = run_state.panic.take() {
+            std::panic::resume_unwind(payload);
+        }
         if rc != 0 {
             return Err(RunError::Platform(rc));
         }
@@ -577,8 +602,8 @@ impl Application {
     }
 }
 
-/// Holds the closures through the C trampolines. Generic over `B`, `P`, `S`
-/// and `T` so each trampoline can cast the opaque `user` pointer back to a
+/// Holds the closures through the C trampolines. Generic over `B`, `S`, `T`
+/// and `R` so each trampoline can cast the opaque `user` pointer back to a
 /// type that knows the concrete closure shapes. When a slot is `None` the
 /// matching trampoline is never installed.
 struct RunState<B, S, T, R>
@@ -592,6 +617,7 @@ where
     start: Option<Box<S>>,
     stop: Option<Box<T>>,
     record: Option<Box<R>>,
+    panic: Option<Box<dyn std::any::Any + Send>>,
 }
 
 /// The semantic cursor ui reports for the hovered widget, as the platform
@@ -604,6 +630,8 @@ pub fn cursor_for_hint(hint: CursorHint) -> window::Cursor {
         CursorHint::Text => window::Cursor::Text,
         CursorHint::ResizeEw => window::Cursor::ResizeEw,
         CursorHint::ResizeNs => window::Cursor::ResizeNs,
+        CursorHint::Grab => window::Cursor::Grab,
+        CursorHint::Grabbing => window::Cursor::Grabbing,
     }
 }
 
@@ -629,6 +657,11 @@ mod tests {
         assert_eq!(
             cursor_for_hint(CursorHint::ResizeNs),
             window::Cursor::ResizeNs
+        );
+        assert_eq!(cursor_for_hint(CursorHint::Grab), window::Cursor::Grab);
+        assert_eq!(
+            cursor_for_hint(CursorHint::Grabbing),
+            window::Cursor::Grabbing
         );
     }
 

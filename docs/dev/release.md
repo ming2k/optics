@@ -122,6 +122,7 @@ meson test -C build-release
 ./build-release/examples/getting_started/canvas_window        # ~30s: resize, move the pointer, Esc
 ./build-release/examples/getting_started/shader_window        # ~10s: move the pointer (the field follows), Esc
 ./build-release/examples/showcase/widget_gallery              # pages 1-5, drag-and-drop, Esc
+./build-release/examples/showcase/default_theme               # Dark/Light stock theme audit, Esc
 
 # 5. Repeat 3-4 from a debugoptimized tree to run them under validation layers
 meson setup build-vk --buildtype=debugoptimized -Dexamples=true

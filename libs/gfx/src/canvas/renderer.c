@@ -612,7 +612,7 @@ void build_push(optics_gfx_canvas *c, const canvas_paint *paint, optics_gfx_canv
                          img->format == OPTICS_GFX_FORMAT_RGB10A2_UNORM))
             kind |= OPTICS_GFX_CANVAS_PUSH_DECODE_SRGB;
         out->kind = kind;
-        out->vector.image_handle = img ? img->bindless : 0u;
+        out->vector.image_handle = img ? img->bindless : paint->gradient.image.image_handle;
         out->vector.sampler_handle = paint->gradient.image.sampler_handle;
 
         float det = tx.m[0] * tx.m[3] - tx.m[2] * tx.m[1];
@@ -660,15 +660,6 @@ void build_push(optics_gfx_canvas *c, const canvas_paint *paint, optics_gfx_canv
  * from paint). */
 bool ensure_pipeline_bound_id(optics_gfx_canvas *c, canvas_pipe_id id) {
     return c->backend->bind_program(c->backend, c, id);
-}
-
-bool ensure_pipeline_bound(optics_gfx_canvas *c, canvas_paint_kind kind) {
-    canvas_pipe_id id = CANVAS_PIPE_SOLID;
-    if ((uint32_t)kind == 0xffu || kind == CANVAS_PAINT_IMAGE)
-        id = CANVAS_PIPE_IMAGE;
-    else if (kind == CANVAS_PAINT_LINEAR_GRADIENT || kind == CANVAS_PAINT_RADIAL_GRADIENT)
-        id = CANVAS_PIPE_GRADIENT;
-    return ensure_pipeline_bound_id(c, id);
 }
 
 /* Front end for a triangle batch: assemble the backend-neutral push block

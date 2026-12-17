@@ -21,8 +21,10 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
 #include FT_GLYPH_H
+#include FT_MULTIPLE_MASTERS_H
 #include FT_OUTLINE_H
 #include FT_SIZES_H
+#include FT_TRUETYPE_TABLES_H
 
 #include <fribidi.h> /* fribidi.pc exports -I<prefix>/include/fribidi */
 
@@ -100,10 +102,12 @@ void txt_logf(optics_text_ctx *t, optics_gfx_log_level level, const char *fmt, .
 #define TXT_ATLAS_ALL_PAGES 0xFF /* sentinel: flush every page */
 #define OPTICS_TEXT_HASH_CAP 16384
 #define OPTICS_TEXT_HASH_INIT 256
-#define TXT_STYLE_SLOTS 10             /* 5 CSS weight tiers (400/300/500/600/700) x 2 italic */
-#define OPTICS_GFX_TEXT_NUM_FAMILIES 3 /* sans, serif, mono (DEFAULT resolves to one) */
-#define MAX_FACES_PER_SLOT 8           /* primary chain from the platform family query */
-#define MAX_TOTAL_FACES 24             /* hard cap: primary + lazy charset patches */
+#define TXT_STYLE_SLOTS 10 /* 5 CSS weight tiers (400/300/500/600/700) x 2 italic */
+#define OPTICS_GFX_TEXT_NUM_FAMILIES                                                               \
+    (3 + (int)OPTICS_TEXT_MAX_CUSTOM_FAMILIES) /* sans, serif, mono + custom families (ADR-0208)   \
+                                                */
+#define MAX_FACES_PER_SLOT 8                   /* primary chain from the platform family query */
+#define MAX_TOTAL_FACES 24                     /* hard cap: primary + lazy charset patches */
 /* Initial run scratch capacity (stack-free heap buffer in glyph_ctx). The
  * run list grows on demand, so this only sets the high-water line before
  * the first realloc. Picked to cover typical mixed-script paragraphs
@@ -142,7 +146,9 @@ typedef struct txt_face {
     FT_Face face;
     hb_font_t *hb_font;
     char *path;
-    txtp_charset *charset; /* platform coverage set; NULL = unknown coverage */
+    const uint8_t *mem_bytes; /* non-owning view into txt_custom_face.bytes when memory-backed */
+    size_t mem_size;
+    txtp_charset *charset; /* platform coverage set; NULL = query FT_Get_Char_Index */
     /* Platform face index, passed straight to FT_New_Face. Selects the TTC
      * member; under fontconfig it additionally encodes the chosen variable-
      * font named instance in the high bits (e.g. Regular = 0x40000, Medium
@@ -260,6 +266,22 @@ typedef struct txt_layout_entry {
     txt_placed_glyph *glyphs; /* owned placed-glyph copy          */
 } txt_layout_entry;
 
+typedef struct txt_custom_face {
+    uint8_t *bytes;
+    size_t size;
+    FT_Long index;
+    float weight;
+    float min_weight; /* variable-font wght axis min (== weight for static faces) */
+    float max_weight; /* variable-font wght axis max (== weight for static faces) */
+    bool italic;
+} txt_custom_face;
+
+typedef struct txt_custom_family {
+    txt_custom_face *faces;
+    size_t face_count;
+    optics_text_family fallback; /* SANS, SERIF, or MONO */
+} txt_custom_family;
+
 struct optics_text_ctx {
     atomic_uint ref_count;
     float scale;      /* device-pixel raster scale (glyph_set_scale) */
@@ -271,6 +293,8 @@ struct optics_text_ctx {
     /* [family * TXT_STYLE_SLOTS + style_slot]. The DEFAULT family is
      * resolved to default_family before indexing, so it never appears here. */
     txt_face_slot slots[OPTICS_GFX_TEXT_NUM_FAMILIES * TXT_STYLE_SLOTS];
+    txt_custom_family custom_families[OPTICS_TEXT_MAX_CUSTOM_FAMILIES];
+    uint32_t custom_family_count;
     optics_text_family default_family; /* family used by OPTICS_TEXT_FAMILY_DEFAULT */
     hb_language_t language;            /* HB_LANGUAGE_INVALID => hb_language_get_default() */
     uint32_t lang_gen;                 /* bumped when `language` changes (cache key) */
@@ -570,17 +594,23 @@ static inline int txt_family_to_slot(optics_text_family fam, float weight, bool 
     return txt_family_index(fam) * TXT_STYLE_SLOTS + txt_style_to_slot(weight, italic);
 }
 
+static inline bool txt_is_valid_family(const optics_text_ctx *t, optics_text_family fam) {
+    if (fam == OPTICS_TEXT_FAMILY_SANS || fam == OPTICS_TEXT_FAMILY_SERIF ||
+        fam == OPTICS_TEXT_FAMILY_MONO)
+        return true;
+    if (t && (uint32_t)fam >= OPTICS_TEXT_FAMILY_CUSTOM_BASE &&
+        (uint32_t)fam < OPTICS_TEXT_FAMILY_CUSTOM_BASE + t->custom_family_count)
+        return true;
+    return false;
+}
+
 /* Resolve a (possibly DEFAULT) family against the context's configured
- * default. DEFAULT and any out-of-range value fall back to the default. */
+ * default. DEFAULT and any unregistered/out-of-range value fall back to the
+ * context default. */
 static inline optics_text_family txt_resolve_family(optics_text_ctx *t, optics_text_family fam) {
-    switch (fam) {
-    case OPTICS_TEXT_FAMILY_SANS:
-    case OPTICS_TEXT_FAMILY_SERIF:
-    case OPTICS_TEXT_FAMILY_MONO:
+    if (txt_is_valid_family(t, fam))
         return fam;
-    default:
-        return t ? t->default_family : OPTICS_TEXT_FAMILY_SANS;
-    }
+    return t ? t->default_family : OPTICS_TEXT_FAMILY_SANS;
 }
 
 /* Resize a face and keep its HarfBuzz font in sync. hb-ft caches the FT

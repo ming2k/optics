@@ -42,6 +42,8 @@ typedef enum : uint32_t {
     OPTICS_WINDOW_CURSOR_NOT_ALLOWED, /* forbidden action                         */
     OPTICS_WINDOW_CURSOR_RESIZE_EW,   /* horizontal resize                        */
     OPTICS_WINDOW_CURSOR_RESIZE_NS,   /* vertical resize                          */
+    OPTICS_WINDOW_CURSOR_GRAB,        /* open hand — grabbable / draggable surface */
+    OPTICS_WINDOW_CURSOR_GRABBING,    /* closed hand — actively dragging          */
 } optics_window_cursor;
 
 /* Set the cursor the next (and subsequent) pointer enter / motion event

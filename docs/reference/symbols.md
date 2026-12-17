@@ -477,6 +477,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_text_scale` |  |
 | `optics_text_default_family` |  |
 | `optics_text_set_default_family` |  |
+| `optics_text_register_font_family` | Register a custom typeface family from in-memory TTF/OTF/TTC bytes (ADR-0208). |
 | `optics_text_set_language` | BCP-47 language tag used for HarfBuzz OpenType `locl` shaping (e.g. "zh-Hans", "ja", "en"). |
 | `optics_text_language` | Returns the active explicit BCP-47 tag, or NULL when using the default locale. |
 | `optics_text_compact` |  |
@@ -627,6 +628,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_pop_style` |  |
 | `optics_ui_set_text_family` |  |
 | `optics_ui_get_text_family` |  |
+| `optics_ui_register_font_family` | Register a custom typeface family from in-memory TTF/OTF/TTC bytes (ADR-0208). |
 | `optics_ui_text_measure` | The only text entry point layout (ADR-0028 pass 1) may call. |
 | `optics_ui_text_compact` | Release the text engine's high-water scratch and shaping cache (the shared engine's `glyph_compact`). |
 | `optics_ui_set_skin` | Replace the skin for a widget kind context-wide; NULL restores the built-in default. |
@@ -674,6 +676,8 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_damage_rects` | Returns the number of rectangles written. |
 | `optics_ui_set_reduced_motion` | Accessibility reduced-motion switch. |
 | `optics_ui_reduced_motion` |  |
+| `optics_ui_node_motion_get` | Retained-node transition queries (ADR-0027 / ADR-0177). |
+| `optics_ui_approach` |  |
 | `optics_ui_push_id` |  |
 | `optics_ui_push_id_int` |  |
 | `optics_ui_pop_id` |  |

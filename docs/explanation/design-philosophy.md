@@ -48,7 +48,7 @@ The GUI stack is separated into four strictly isolated layers:
 
 ## 2. The Layered System Model
 
-### Layer 1: Overlay System (`optics_ui_place`)
+### Layer 1: Overlay System (`optics_ui_place_begin` / `optics_ui_place_end`)
 - **Single Responsibility**: Manage elements that escape normal layout flow and parent scissor clipping.
 - **Physics**: Maintains Z-band ordering (`BACKDROP`, `CHROME`, `POPUP`, `MODAL`, `TOOLTIP`), automatic collision detection with display boundaries (auto-flip on edge collision), and transient lifecycle (Esc and click-outside dismissal).
 - **Invariance**: `place` does not dictate how children are laid out or scrolled; it only manages spatial coordinates and overlay occlusion.
@@ -68,7 +68,7 @@ The GUI stack is separated into four strictly isolated layers:
 ### Layer 4: Data & Interaction Atoms
 The 9 canonical orthogonal widget primitives:
 1. **`optics_ui_label`**: Static read-only typography (headings, body, wrapped text).
-2. **`optics_ui_icon`**: Vector symbol rendering (SVG glyphs).
+2. **`optics_ui_icon`**: Format-agnostic vector symbol rendering (`optics_ui_icon_desc`, ADR-0174).
 3. **`optics_ui_image`**: Raster texture rendering.
 4. **`optics_ui_separator`**: 1D geometric dividing lines.
 5. **`optics_ui_button`**: 0D transient pulse/action trigger (Default, Primary, Subtle, Link, Icon/Image content).

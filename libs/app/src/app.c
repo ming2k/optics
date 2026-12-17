@@ -213,6 +213,10 @@ static optics_window_cursor ap_cursor(optics_ui_cursor_hint hint) {
         return OPTICS_WINDOW_CURSOR_RESIZE_EW;
     case OPTICS_UI_CURSOR_RESIZE_NS:
         return OPTICS_WINDOW_CURSOR_RESIZE_NS;
+    case OPTICS_UI_CURSOR_GRAB:
+        return OPTICS_WINDOW_CURSOR_GRAB;
+    case OPTICS_UI_CURSOR_GRABBING:
+        return OPTICS_WINDOW_CURSOR_GRABBING;
     case OPTICS_UI_CURSOR_DEFAULT:
     default:
         return OPTICS_WINDOW_CURSOR_DEFAULT;

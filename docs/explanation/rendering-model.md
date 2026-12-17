@@ -50,15 +50,15 @@ In VSR:
 A core pillar of VSR is the complete decoupling of **spatial shape** from **optical material**. In gfx, every 2D draw operation converges onto a single orthogonal entry point:
 
 ```c
-OPTICS_GFX_API void optics_gfx_canvas_draw_geometry(optics_gfx_canvas *c,
-                                        const optics_gfx_geometry *geom,
-                                        const optics_gfx_brush *brush);
+OPTICS_GFX_API void
+optics_gfx_canvas_draw_geometry(optics_gfx_canvas *c,
+                                const optics_gfx_canvas_draw_geometry_opts *opts);
 ```
 
 ### Separation of Concerns
 
 * **`optics_gfx_geometry` (Spatial Boundary & Topology)**:
-  * Shape Kind: `Rect`, `RRect`, `Squircle` (G2 superellipse), `Circle`, `Line`, `Path`.
+  * Shape Kind: `Rect`, `RRect` (unified with G2 superellipse squircles via `curvature`, ADR-0175), `Circle`, `Line`, `Path`.
   * Stroke Style: `width` (0 = fill, > 0 = stroke), `cap` (butt, round, square), `join` (miter, round, bevel), and `miter_limit`.
   * *Purity*: Geometry knows nothing about colors, textures, or shaders. It only dictates CPU tessellation or GPU distance fields.
 
@@ -76,10 +76,10 @@ To provide immediate-mode convenience without dynamic symbol table bloat, `<opti
 optics_gfx_canvas_fill_rect_color(canvas, rect, 0xFF00FF00u);
 
 // Expands at compile-time with zero runtime overhead into:
-optics_gfx_canvas_draw_geometry(canvas,
-    &(optics_gfx_geometry){ .kind = OPTICS_GFX_GEOM_RECT, .rect.rect = rect },
-    &(optics_gfx_brush){ .kind = OPTICS_GFX_BRUSH_SOLID, .solid.color = 0xFF00FF00u, .opacity = 1.0f }
-);
+optics_gfx_geometry geom = optics_gfx_geom_rect(rect);
+optics_gfx_brush brush = optics_gfx_brush_solid(0xFF00FF00u);
+optics_gfx_canvas_draw_geometry(
+    canvas, &(optics_gfx_canvas_draw_geometry_opts){ .geom = &geom, .brush = &brush });
 ```
 
 ---
@@ -100,7 +100,7 @@ VSR operates across three distinct, physically decoupled phases:
 
 ### Phase 1: Recording (`optics_gfx_encoder`)
 * When an application records drawing operations, `optics_gfx_encoder` does **not** call graphics drivers and does **not** perform expensive polygon triangulation.
-* It writes packed binary command headers (`optics_gfx_cmd_header`), geometries, and brushes into a contiguous, cache-local byte stream.
+* It writes packed internal binary command records, geometries, and brushes into a contiguous, cache-local byte stream.
 * External GPU dependencies (such as `optics_gfx_image`) are retained via atomic reference counts so recorded bindless handles never dangle.
 
 ### Phase 2: Freezing (`optics_gfx_display_list`)

@@ -72,8 +72,8 @@ typedef void (*optics_window_color_scheme_changed_fn)(optics_window_color_scheme
  * internal registration (to re-apply the ui theme live) through a
  * separate reserved slot, so a host watch/unwatch never disturbs the
  * backend's, and backend teardown never cancels the host's. */
-OPTICS_WINDOW_API int optics_window_color_scheme_watch(optics_window_color_scheme_changed_fn cb,
-                                                       void *user);
+[[nodiscard]] OPTICS_WINDOW_API int
+optics_window_color_scheme_watch(optics_window_color_scheme_changed_fn cb, void *user);
 
 /* Stop watching and release platform resources. Blocks until the
  * platform's watcher thread (if any) has exited; `cb` is guaranteed not

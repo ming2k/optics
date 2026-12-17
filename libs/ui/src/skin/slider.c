@@ -82,13 +82,14 @@ void optics_ui__skin_slider(optics_ui *ui, optics_ui_node *n, const optics_ui_wi
                                      .corner_radii =
                                          optics_gfx_corner_radii_uniform(track_radius)});
 
-        optics_ui__drawlist_push(
-            ui, n,
-            (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_RECT,
-                                 .rel = {knob_x, 0.0f, knob_extent, knob_extent},
-                                 .center_y = true,
-                                 .color = knob_color,
-                                 .corner_radii = optics_gfx_corner_radii_uniform(knob_r)});
+        if (knob_extent > 0.001f)
+            optics_ui__drawlist_push(
+                ui, n,
+                (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_RECT,
+                                     .rel = {knob_x, 0.0f, knob_extent, knob_extent},
+                                     .center_y = true,
+                                     .color = knob_color,
+                                     .corner_radii = optics_gfx_corner_radii_uniform(knob_r)});
         return;
     }
 
@@ -116,11 +117,12 @@ void optics_ui__skin_slider(optics_ui *ui, optics_ui_node *n, const optics_ui_wi
                                  .color = fill_color,
                                  .corner_radii = optics_gfx_corner_radii_uniform(track_radius)});
 
-    optics_ui__drawlist_push(
-        ui, n,
-        (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_RECT,
-                             .rel = {0.0f, knob_y, knob_extent, knob_extent},
-                             .center_x = true,
-                             .color = knob_color,
-                             .corner_radii = optics_gfx_corner_radii_uniform(knob_r)});
+    if (knob_extent > 0.001f)
+        optics_ui__drawlist_push(
+            ui, n,
+            (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_RECT,
+                                 .rel = {0.0f, knob_y, knob_extent, knob_extent},
+                                 .center_x = true,
+                                 .color = knob_color,
+                                 .corner_radii = optics_gfx_corner_radii_uniform(knob_r)});
 }

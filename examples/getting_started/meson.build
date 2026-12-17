@@ -72,7 +72,7 @@ foreach s : sw_stages
   sw_shaders += custom_target('sw_@0@_shader'.format(s[0].underscorify()),
     input        : 'shaders/' + s[0] + '.slang',
     output       : [s[0] + '.spv', s[0] + '.shader.h'],
-    depend_files : files('shaders/' + s[0] + '.slang', gs_contract),
+    depend_files : files(gs_contract),
     command      : [gs_sc, 'build',
                     '--slangc', gs_slangc, '--spirv-val', gs_spirv_val,
                     '--source', '@INPUT@', '--stage', s[1], '--entry', 'main',

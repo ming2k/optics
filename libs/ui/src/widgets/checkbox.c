@@ -86,8 +86,12 @@ optics_ui_response optics_ui_checkbox(optics_ui *ui, const optics_ui_checkbox_op
     optics_ui_style_resolved rs = optics_ui__style_resolve(ui, &eff, t, r.state);
 
     float dt = ui->input.dt_seconds;
-    if (!disabled) {
-        if (optics_ui__tracks_hover(ui, OPTICS_UI_WIDGET_CHECKBOX, &rs)) {
+    if (n->phase == OPTICS_UI_NODE_ENTERING) {
+        /* First frame: snap toggle/checkbox active_t to its initial checked
+         * state so opening a settings panel never slides already-on switches. */
+        n->active_t = on ? 1.0f : 0.0f;
+    } else if (!disabled) {
+        if (optics_ui__tracks_hover(ui, OPTICS_UI_WIDGET_CHECKBOX, &rs) || n->motion_observed) {
             n->hover_t = optics_ui__approach(ui, n->hover_t, r.hovered ? 1.0f : 0.0f, dt, 12.0f);
         } else {
             n->hover_t = 0.0f;
@@ -95,6 +99,8 @@ optics_ui_response optics_ui_checkbox(optics_ui *ui, const optics_ui_checkbox_op
         n->active_t = optics_ui__approach(ui, n->active_t,
                                           (ui->active_id == id || on) ? 1.0f : 0.0f, dt, 18.0f);
     }
+    r.hover_t = n->hover_t;
+    r.active_t = n->active_t;
 
     optics_ui__skin_emit(ui, n,
                          &(optics_ui_widget_record){

@@ -18,6 +18,7 @@ Format all C sources in-place using `clang-format`:
 meson test -C build --suite unit          # CPU-only unit layer
 meson test -C build --suite integration   # Vulkan / font / cross-library seams
 meson test -C build --suite e2e           # public-API end-to-end scenarios
+meson test -C build --suite tooling       # optics-sc shader compiler & probes
 meson test -C build --suite lint          # essential tree-level checks
 ```
 
@@ -25,10 +26,13 @@ meson test -C build --suite lint          # essential tree-level checks
 Registered in the Meson `lint` suite and runnable directly:
 
 ```bash
-python3 tools/check_versions.py        # Meson / C headers / Cargo version lockstep
-python3 tools/check_listeners.py       # Wayland listener-slot safety (ADR-0145)
-python3 tools/check_library_purity.py  # no stdout in libs, no named materials in gfx
-python3 tools/gen_symbols.py --check   # docs/reference/symbols.md matches public headers
+python3 tools/check_versions.py           # Meson / C headers / Cargo version lockstep
+python3 tools/check_listeners.py          # Wayland listener-slot safety (ADR-0145)
+python3 tools/check_library_purity.py     # no stdout in libs, core purity boundary (ADR-0174)
+python3 tools/check_canvas_parity.py      # GPU vs CPU canvas pipeline oracle parity
+python3 tools/check_gpu_object_ledger.py  # Vulkan object observation ledger coverage
+python3 tools/check_leaks.py              # leak-test lane coverage against leak-lanes.toml
+python3 tools/gen_symbols.py --check      # docs/reference/symbols.md matches public headers
 ```
 
 Regenerate `docs/reference/symbols.md` after changing a public declaration:
@@ -47,18 +51,29 @@ python3 tools/check_listeners.py --fix
 
 ```text
 tools/
-├── format.sh                  # clang-format over C sources
-├── check_versions.py          # Meson / C / Cargo version lockstep
-├── check_listeners.py         # Wayland listener-slot safety check (ADR-0145)
-├── check_library_purity.py    # stdout purity + gfx material boundary check
-├── gen_symbols.py             # generates docs/reference/symbols.md
-├── README.md                  # Tooling documentation
+├── format.sh                      # clang-format over C sources
+├── check_versions.py              # Meson / C / Cargo version lockstep
+├── check_listeners.py             # Wayland listener-slot safety check (ADR-0145)
+├── check_library_purity.py        # stdout purity + core purity boundary (ADR-0174)
+├── check_canvas_parity.py         # GPU vs CPU canvas pipeline parity check
+├── check_gpu_object_ledger.py     # Vulkan object ledger coverage check
+├── check_leaks.py                 # leak-test coverage gate
+├── gen_symbols.py                 # generates docs/reference/symbols.md
+├── README.md                      # Tooling documentation
 │
-├── ci/                        # CI helpers
-│   └── zig-win32-check.sh     # Win32 cross-compilation smoke check via Zig
-├── probes/                    # Manual frame-pacing probes (built with -Dexamples=true)
+├── optics-sc/                     # Offline Slang → SPIR-V + contract shader compiler (ADR-0197)
+├── ci/                            # CI helpers
+│   ├── find-lavapipe-icd.sh       # Locates Lavapipe ICD JSON for headless CI
+│   ├── run-conformance-sway.sh    # Runs windowed conformance suite under headless Sway
+│   └── zig-win32-check.sh         # Win32 cross-compilation smoke check via Zig
+├── probes/                        # Frame-pacing probes & Wayland pace capture (built with -Dexamples=true)
+│   ├── capture_wayland_pace.py    # Parses Wayland pace trace JSONL
+│   ├── frame_skip_demo.c          # Frame-skipping probe
+│   └── paint_static_demo.c        # Static-damage paint probe
 │
-└── config/                    # Toolchain configuration
-    ├── lsan.supp              # LeakSanitizer suppression list (fontconfig cache)
-    └── wayland-listeners.toml # Pinned Wayland event contract (ADR-0145)
+└── config/                        # Toolchain configuration
+    ├── leak-exempt.toml           # Documented leak-gate exemptions
+    ├── leak-lanes.toml            # Leak-checked test lanes
+    ├── lsan.supp                  # LeakSanitizer suppression list (fontconfig cache)
+    └── wayland-listeners.toml     # Pinned Wayland event contract (ADR-0145)
 ```

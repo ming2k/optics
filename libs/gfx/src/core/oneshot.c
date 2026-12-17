@@ -742,6 +742,71 @@ static void timestamp_batch_start(optics_gfx_device *d) {
 
 /* Called with upload_lock held, just before the first command in a batch.
  * A texture-cache hit can open and close a scope without recording work. */
+static void flush_upload_batch_images(optics_gfx_device *d) {
+    uint32_t count = d->upload_batch_image_count;
+    if (count == 0)
+        return;
+    VkCommandBuffer cmd = d->upload_batch_cmd;
+    VkImageMemoryBarrier2 barriers[OPTICS_GFX_UPLOAD_BATCH_MAX_IMAGES];
+    for (uint32_t i = 0; i < count; ++i) {
+        const optics_gfx_upload_batch_image *u = &d->upload_batch_images[i];
+        bool from_shader = u->old_layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        barriers[i] = (VkImageMemoryBarrier2){
+            .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+            .srcStageMask = from_shader ? VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
+                                        : VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
+            .srcAccessMask = from_shader ? VK_ACCESS_2_SHADER_SAMPLED_READ_BIT : 0,
+            .dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
+            .dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
+            .oldLayout = u->old_layout,
+            .newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+            .image = u->dst,
+            .subresourceRange =
+                {
+                    .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                    .levelCount = 1,
+                    .layerCount = 1,
+                },
+        };
+    }
+    VkDependencyInfo di = {
+        .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+        .imageMemoryBarrierCount = count,
+        .pImageMemoryBarriers = barriers,
+    };
+    vkCmdPipelineBarrier2(cmd, &di);
+
+    for (uint32_t i = 0; i < count; ++i) {
+        const optics_gfx_upload_batch_image *u = &d->upload_batch_images[i];
+        VkBufferImageCopy region = {
+            .bufferOffset = u->offset,
+            .bufferRowLength = u->pitch,
+            .imageSubresource =
+                {
+                    .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                    .mipLevel = 0,
+                    .baseArrayLayer = 0,
+                    .layerCount = 1,
+                },
+            .imageOffset = {u->ox, u->oy, 0},
+            .imageExtent = {u->w, u->h, 1},
+        };
+        vkCmdCopyBufferToImage(cmd, u->staging, u->dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
+                               &region);
+    }
+
+    for (uint32_t i = 0; i < count; ++i) {
+        barriers[i].srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+        barriers[i].srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        barriers[i].dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+        barriers[i].dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
+        barriers[i].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        barriers[i].newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    }
+    vkCmdPipelineBarrier2(cmd, &di);
+    d->upload_batch_image_count = 0;
+}
+
 static VkResult ensure_upload_batch_cmd(optics_gfx_device *d) {
     if (d->upload_batch_cmd)
         return VK_SUCCESS;
@@ -757,10 +822,14 @@ static VkResult ensure_upload_batch_cmd(optics_gfx_device *d) {
 optics_gfx_result optics_gfx_uploads_begin(optics_gfx_device *d) {
     if (!d)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    bool outermost = false;
     optics_gfx_platform_mutex_lock(&d->upload_lock);
-    d->upload_batch_open = true;
+    outermost = !atomic_load_explicit(&d->upload_batch_open, memory_order_relaxed);
+    atomic_store_explicit(&d->upload_batch_open, true, memory_order_release);
     d->upload_batch_depth++;
     optics_gfx_platform_mutex_unlock(&d->upload_lock);
+    if (outermost)
+        upload_pending_sweep(d);
     return OPTICS_GFX_OK;
 }
 
@@ -769,7 +838,7 @@ optics_gfx_result optics_gfx_uploads_flush(optics_gfx_device *d) {
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     upload_pending_sweep(d);
     optics_gfx_platform_mutex_lock(&d->upload_lock);
-    if (!d->upload_batch_open) {
+    if (!atomic_load_explicit(&d->upload_batch_open, memory_order_relaxed)) {
         optics_gfx_platform_mutex_unlock(&d->upload_lock);
         return OPTICS_GFX_OK;
     }
@@ -782,6 +851,7 @@ optics_gfx_result optics_gfx_uploads_flush(optics_gfx_device *d) {
     /* Detach the batch state first: the submit below is device-global
      * queue work, not batch state, and a concurrent uploads_begin must
      * not wait on it. */
+    flush_upload_batch_images(d);
     VkCommandBuffer cmd = d->upload_batch_cmd;
     VkCommandPool pool = d->upload_batch_pool;
     optics_gfx_staging_buf *stagings = d->upload_batch_stagings;
@@ -794,7 +864,7 @@ optics_gfx_result optics_gfx_uploads_flush(optics_gfx_device *d) {
     d->upload_batch_pool = VK_NULL_HANDLE;
     d->upload_batch_cmd = VK_NULL_HANDLE;
     d->upload_batch_stagings = nullptr;
-    d->upload_batch_open = false;
+    atomic_store_explicit(&d->upload_batch_open, false, memory_order_release);
     d->upload_batch_depth = 0;
     optics_gfx_platform_mutex_unlock(&d->upload_lock);
     if (!cmd)
@@ -896,12 +966,13 @@ optics_gfx_result optics_gfx_vk_upload_to_buffer(optics_gfx_device *d, VkBuffer 
      * buffer stays checked out (chained on the batch) until the flush's
      * parked fence proves the GPU is done reading it. */
     optics_gfx_platform_mutex_lock(&d->upload_lock);
-    if (d->upload_batch_open) {
+    if (atomic_load_explicit(&d->upload_batch_open, memory_order_relaxed)) {
         vr = ensure_upload_batch_cmd(d);
         if (vr != VK_SUCCESS) {
             optics_gfx_platform_mutex_unlock(&d->upload_lock);
             goto fail;
         }
+        flush_upload_batch_images(d);
         VkBufferCopy region = {.srcOffset = 0, .dstOffset = offset, .size = size};
         vkCmdCopyBuffer(d->upload_batch_cmd, staging->buffer, dst, 1, &region);
         record_buffer_copy_barrier(d->upload_batch_cmd, dst, offset, size);
@@ -1155,7 +1226,10 @@ optics_gfx_result optics_gfx_vk_upload_to_image(optics_gfx_device *d,
     if (bytes == 0 || height == 0)
         return OPTICS_GFX_OK;
 
-    upload_pending_sweep(d);
+    if (!atomic_load_explicit(&d->upload_batch_open, memory_order_acquire) ||
+        (src->staging && atomic_load_explicit(&src->staging->refs, memory_order_acquire) != 1)) {
+        upload_pending_sweep(d);
+    }
     optics_gfx_staging_buf *staging = nullptr;
     VkCommandPool xfer_pool = VK_NULL_HANDLE;
     VkCommandBuffer xfer_cmd = VK_NULL_HANDLE;
@@ -1217,14 +1291,30 @@ optics_gfx_result optics_gfx_vk_upload_to_image(optics_gfx_device *d,
     /* Batch mode: record the full single-queue sequence into the open
      * batch; the staging buffer stays checked out until flush. */
     optics_gfx_platform_mutex_lock(&d->upload_lock);
-    if (d->upload_batch_open) {
+    if (atomic_load_explicit(&d->upload_batch_open, memory_order_relaxed)) {
         vr = ensure_upload_batch_cmd(d);
         if (vr != VK_SUCCESS) {
             optics_gfx_platform_mutex_unlock(&d->upload_lock);
             goto fail;
         }
-        record_image_upload(d->upload_batch_cmd, staging->buffer, dst, offset_x, offset_y, width,
-                            height, old_layout, offset, pitch);
+        bool conflict = d->upload_batch_image_count >= OPTICS_GFX_UPLOAD_BATCH_MAX_IMAGES;
+        for (uint32_t i = 0; !conflict && i < d->upload_batch_image_count; ++i) {
+            if (d->upload_batch_images[i].dst == dst)
+                conflict = true;
+        }
+        if (conflict)
+            flush_upload_batch_images(d);
+        d->upload_batch_images[d->upload_batch_image_count++] = (optics_gfx_upload_batch_image){
+            .staging = staging->buffer,
+            .dst = dst,
+            .offset = offset,
+            .pitch = pitch,
+            .ox = offset_x,
+            .oy = offset_y,
+            .w = width,
+            .h = height,
+            .old_layout = old_layout,
+        };
         optics_gfx_vk_upload_batch_attach_staging(d, staging);
         optics_gfx_platform_mutex_unlock(&d->upload_lock);
         return OPTICS_GFX_OK;
@@ -1471,10 +1561,12 @@ optics_gfx_result optics_gfx_vk_transition_image_layout(optics_gfx_device *d, Vk
     upload_pending_sweep(d);
     /* Batch mode: record the barrier and return; flush submits it. */
     optics_gfx_platform_mutex_lock(&d->upload_lock);
-    if (d->upload_batch_open) {
+    if (atomic_load_explicit(&d->upload_batch_open, memory_order_relaxed)) {
         vr = ensure_upload_batch_cmd(d);
-        if (vr == VK_SUCCESS)
+        if (vr == VK_SUCCESS) {
+            flush_upload_batch_images(d);
             record_layout_transition(d->upload_batch_cmd, img, old_layout, new_layout);
+        }
         optics_gfx_platform_mutex_unlock(&d->upload_lock);
         return submit_result(vr);
     }

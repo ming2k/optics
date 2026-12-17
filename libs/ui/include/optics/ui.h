@@ -321,7 +321,16 @@ typedef struct optics_ui_response {
     bool submitted; /* textedit: Return pressed on single-line input */
     bool tabbed;    /* textedit: Tab pressed when accept_tab enabled */
     uint32_t state; /* optics_ui_widget_state bits (ADR-0058) */
+    float hover_t;  /* eased hover progress in [0, 1] */
+    float active_t; /* eased active/press progress in [0, 1] */
 } optics_ui_response;
+
+/* Eased interaction progress for a retained node, read via
+ * optics_ui_node_motion_get before opening a custom container or control. */
+typedef struct optics_ui_node_motion {
+    float hover_t;
+    float active_t;
+} optics_ui_node_motion;
 
 /* Semantic cursor requested by the hovered ui widget. ui only reports
  * intent; the windowing host remains responsible for mapping it to the
@@ -332,6 +341,8 @@ typedef enum optics_ui_cursor_hint : uint32_t {
     OPTICS_UI_CURSOR_TEXT,
     OPTICS_UI_CURSOR_RESIZE_EW,
     OPTICS_UI_CURSOR_RESIZE_NS,
+    OPTICS_UI_CURSOR_GRAB,
+    OPTICS_UI_CURSOR_GRABBING,
 } optics_ui_cursor_hint;
 
 /* ================================================================== */
@@ -492,6 +503,10 @@ typedef struct optics_ui_theme {
     optics_gfx_color color_scrollbar_thumb;
     optics_gfx_color color_scrollbar_thumb_hover;
     optics_gfx_color color_scrollbar_thumb_active;
+    /* When true, each scroll container fades its own scrollbar in on scroll
+     * activity or track hover, holds briefly, and fades back out independently
+     * of sibling and ancestor scroll areas. False (default) keeps bars visible. */
+    bool scrollbar_auto_hide;
 
     /* Slider styling. Non-positive geometry tokens fall back to 6 logical px
      * for the track and 14 logical px for the knob. Colour tokens are literal
@@ -660,10 +675,36 @@ typedef enum optics_ui_text_family : uint32_t {
     OPTICS_UI_TEXT_FAMILY_SANS = 1,
     OPTICS_UI_TEXT_FAMILY_SERIF = 2,
     OPTICS_UI_TEXT_FAMILY_MONO = 3,
+    OPTICS_UI_TEXT_FAMILY_CUSTOM_BASE = 4,
 } optics_ui_text_family;
+
+enum {
+    OPTICS_UI_MAX_CUSTOM_FAMILIES = 16,
+    OPTICS_UI_MAX_FACES_PER_FAMILY = 32,
+};
+
+typedef struct optics_ui_font_face_desc {
+    const uint8_t *bytes; /* TTF/OTF/TTC bytes; copied by the engine     */
+    size_t size;          /* byte length (> 0)                           */
+    uint32_t face_index;  /* face index inside a TTC (0 for single-face) */
+    float weight;         /* CSS weight 100..900 (0 => infer from font)  */
+    bool italic;          /* true for italic / oblique face              */
+} optics_ui_font_face_desc;
+
+typedef struct optics_ui_font_family_desc {
+    const optics_ui_font_face_desc *faces; /* 1..N weight/italic faces           */
+    size_t face_count;
+    optics_ui_text_family fallback; /* generic fallback (SANS/SERIF/MONO; 0 => SANS) */
+} optics_ui_font_family_desc;
 
 OPTICS_UI_API void optics_ui_set_text_family(optics_ui *ui, optics_ui_text_family family);
 OPTICS_UI_API optics_ui_text_family optics_ui_get_text_family(const optics_ui *ui);
+
+/* Register a custom typeface family from in-memory TTF/OTF/TTC bytes
+ * (ADR-0208). Returns a handle usable anywhere an optics_ui_text_family is
+ * accepted (optics_ui_set_text_family, styled spans, text widgets). */
+OPTICS_GFX_NODISCARD OPTICS_UI_API optics_gfx_result optics_ui_register_font_family(
+    optics_ui *ui, const optics_ui_font_family_desc *desc, optics_ui_text_family *out_family);
 
 typedef struct optics_ui_text_metrics {
     float width;
@@ -1143,7 +1184,7 @@ typedef struct optics_ui_scene_snapshot optics_ui_scene_snapshot;
  * the mutable ui context. */
 OPTICS_GFX_NODISCARD OPTICS_UI_API optics_gfx_result
 optics_ui_snapshot_create(optics_ui *ui, optics_ui_scene_snapshot **out_snapshot);
-OPTICS_UI_API optics_ui_scene_snapshot *
+OPTICS_GFX_NODISCARD OPTICS_UI_API optics_ui_scene_snapshot *
 optics_ui_snapshot_retain(optics_ui_scene_snapshot *snapshot);
 OPTICS_UI_API void optics_ui_snapshot_release(optics_ui_scene_snapshot *snapshot);
 OPTICS_UI_API uint64_t optics_ui_snapshot_generation(const optics_ui_scene_snapshot *snapshot);
@@ -1245,6 +1286,23 @@ OPTICS_UI_API uint32_t optics_ui_damage_rects(const optics_ui *ui,
  * (user preference); ui executes it. Default false. */
 OPTICS_UI_API void optics_ui_set_reduced_motion(optics_ui *ui, bool reduced);
 OPTICS_UI_API bool optics_ui_reduced_motion(const optics_ui *ui);
+
+/* Retained-node transition queries (ADR-0027 / ADR-0177).
+ *
+ * optics_ui_node_motion_get returns the eased hover_t / active_t of the
+ * retained node named `key` in the current id scope (zero before the node
+ * exists). Observing a node's motion opts it into hover_t easing even when
+ * the active theme leaves bg_hover transparent.
+ *
+ * optics_ui_approach eases a retained scalar value keyed by `key` toward
+ * `target` using frame-rate-independent exponential damping (rate in 1/s),
+ * honouring optics_ui_reduced_motion and marking optics_ui_anim_pending until
+ * settled. First observation snaps directly to `target`; unused keys are
+ * reclaimed automatically by the retained-node store GC. */
+OPTICS_UI_NODISCARD OPTICS_UI_API optics_ui_node_motion optics_ui_node_motion_get(optics_ui *ui,
+                                                                                  const char *key);
+OPTICS_UI_NODISCARD OPTICS_UI_API float optics_ui_approach(optics_ui *ui, const char *key,
+                                                           float target, float rate);
 
 /* ================================================================== */
 /*  Identity (ADR-0026)                                               */

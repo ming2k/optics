@@ -113,11 +113,6 @@ bool canvas_ensure_contours(optics_gfx_canvas *c, uint32_t needed) {
                                 needed, sizeof(*c->scratch_contours));
 }
 
-bool canvas_ensure_verts(optics_gfx_canvas *c, uint32_t needed) {
-    return c && canvas_grow_buf(c->device, (void **)&c->scratch_verts, &c->scratch_verts_cap,
-                                needed, sizeof(*c->scratch_verts));
-}
-
 bool canvas_ensure_frames(optics_gfx_canvas *c, uint32_t needed) {
     return c && canvas_grow_buf(c->device, (void **)&c->scratch_frames, &c->scratch_frames_cap,
                                 needed, sizeof(*c->scratch_frames));
@@ -696,7 +691,13 @@ void optics_gfx_canvas_save_layer(optics_gfx_canvas *c,
     float opacity = opts->opacity;
     if (c->pass_error != OPTICS_GFX_OK)
         return;
-    if (!isfinite(opacity) || opacity < 0.0f || opacity > 1.0f) {
+    if (!isfinite(opacity) || opacity < 0.0f || opacity > 1.0f ||
+        !isfinite(opts->corner_radii.tl) || opts->corner_radii.tl < 0.0f ||
+        !isfinite(opts->corner_radii.tr) || opts->corner_radii.tr < 0.0f ||
+        !isfinite(opts->corner_radii.br) || opts->corner_radii.br < 0.0f ||
+        !isfinite(opts->corner_radii.bl) || opts->corner_radii.bl < 0.0f ||
+        !isfinite(opts->corner_curvature) || opts->corner_curvature < 0.0f ||
+        opts->corner_curvature > 1.0f) {
         c->pass_error = OPTICS_GFX_ERROR_INVALID_ARGUMENT;
         return;
     }
@@ -719,8 +720,34 @@ void optics_gfx_canvas_save_layer(optics_gfx_canvas *c,
         c->pass_error = OPTICS_GFX_ERROR_OUT_OF_RANGE;
         return;
     }
-    const optics_gfx_recti area = canvas_bounds_to_device(&c->states[c->state_top], bounds);
-    optics_gfx_result result = c->backend->save_layer(c->backend, c, &area, opacity);
+    const optics_gfx_canvas_state *cur = &c->states[c->state_top];
+    const optics_gfx_recti area = canvas_bounds_to_device(cur, bounds);
+    optics_gfx_layer_clip clip = {};
+    if (bounds && bounds->w > 0.0f && bounds->h > 0.0f &&
+        (opts->corner_radii.tl > 0.0f || opts->corner_radii.tr > 0.0f ||
+         opts->corner_radii.br > 0.0f || opts->corner_radii.bl > 0.0f)) {
+        optics_gfx_rect dev_rect = optics_gfx_mat3x2_transform_rect(cur->transform, *bounds);
+        float sx = hypotf(cur->transform.m[0], cur->transform.m[1]);
+        float sy = hypotf(cur->transform.m[2], cur->transform.m[3]);
+        float scale = 0.5f * (sx + sy);
+        if (dev_rect.w > 0.0f && dev_rect.h > 0.0f && isfinite(scale) && scale > 0.0f) {
+            optics_gfx_corner_radii scaled = {
+                opts->corner_radii.tl > 0.0f ? opts->corner_radii.tl * scale : 0.0f,
+                opts->corner_radii.tr > 0.0f ? opts->corner_radii.tr * scale : 0.0f,
+                opts->corner_radii.br > 0.0f ? opts->corner_radii.br * scale : 0.0f,
+                opts->corner_radii.bl > 0.0f ? opts->corner_radii.bl * scale : 0.0f,
+            };
+            clip.rect = dev_rect;
+            clip.radii = optics_gfx_corner_radii_normalize(scaled, dev_rect.w, dev_rect.h);
+            clip.curvature = isfinite(opts->corner_curvature)
+                                 ? fminf(fmaxf(opts->corner_curvature, 0.0f), 1.0f)
+                                 : 0.0f;
+            clip.active = clip.radii.tl > 0.0f || clip.radii.tr > 0.0f || clip.radii.br > 0.0f ||
+                          clip.radii.bl > 0.0f;
+        }
+    }
+    optics_gfx_result result =
+        c->backend->save_layer(c->backend, c, &area, opacity, clip.active ? &clip : nullptr);
     if (result != OPTICS_GFX_OK) {
         c->pass_error = result;
         return;

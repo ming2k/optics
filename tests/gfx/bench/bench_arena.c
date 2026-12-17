@@ -13,7 +13,8 @@ typedef struct {
 static void bench_arena_alloc(void *p) {
     arena_alloc_ctx *c = p;
     for (int i = 0; i < 1000; ++i) {
-        optics_gfx_arena_alloc(c->arena, c->alloc_size);
+        void *volatile ptr = optics_gfx_arena_alloc(c->arena, c->alloc_size);
+        (void)ptr;
     }
     optics_gfx_arena_reset(c->arena);
 }
@@ -21,7 +22,8 @@ static void bench_arena_alloc(void *p) {
 static void bench_arena_alloc_aligned(void *p) {
     arena_alloc_ctx *c = p;
     for (int i = 0; i < 1000; ++i) {
-        optics_gfx_arena_alloc_aligned(c->arena, c->alloc_size, 64);
+        void *volatile ptr = optics_gfx_arena_alloc_aligned(c->arena, c->alloc_size, 64);
+        (void)ptr;
     }
     optics_gfx_arena_reset(c->arena);
 }
@@ -33,8 +35,10 @@ typedef struct {
 static void bench_arena_reset(void *p) {
     arena_reset_ctx *c = p;
     optics_gfx_arena_reset(c->arena);
-    for (int i = 0; i < 1000; ++i)
-        optics_gfx_arena_alloc(c->arena, 32);
+    for (int i = 0; i < 1000; ++i) {
+        void *volatile ptr = optics_gfx_arena_alloc(c->arena, 32);
+        (void)ptr;
+    }
 }
 
 int main(void) {

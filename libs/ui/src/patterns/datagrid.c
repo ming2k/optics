@@ -28,6 +28,9 @@ typedef struct datagrid_cursor {
     bool has_cursor;
     optics_ui_id focus_node; /* the header/row node that held focus, or 0 */
     bool reveal;             /* scroll the cursor row into view once presented */
+    bool has_last_click;     /* row double-click tracking via ui->input.dt */
+    uint32_t last_click_row;
+    float since_click_s;
 } datagrid_cursor;
 
 /* Apply one navigation key to the cursor. Returns true when the key belongs to
@@ -326,6 +329,13 @@ optics_ui_datagrid_action optics_ui_datagrid(optics_ui *ui, const optics_ui_data
         optics_ui_spacer(ui, top_pad);
     }
 
+    if (gcur && gcur->has_last_click) {
+        if (ui->input.dt_seconds > 0.0f)
+            gcur->since_click_s += ui->input.dt_seconds;
+        if (gcur->since_click_s > 0.40f)
+            gcur->has_last_click = false;
+    }
+
     for (uint32_t r = start_row; r < end_row; r++) {
         bool is_selected = (selected_row && *selected_row == r);
         char row_id[32];
@@ -392,7 +402,20 @@ optics_ui_datagrid_action optics_ui_datagrid(optics_ui *ui, const optics_ui_data
         if (row_resp.clicked) {
             if (selected_row)
                 *selected_row = r;
-            action.kind = OPTICS_UI_DATAGRID_ACTION_ROW_CLICKED;
+            const bool is_double = gcur && gcur->has_last_click && gcur->last_click_row == r &&
+                                   gcur->since_click_s <= 0.40f;
+            if (is_double) {
+                action.kind = OPTICS_UI_DATAGRID_ACTION_ROW_DOUBLE_CLICKED;
+                gcur->has_last_click = false;
+                gcur->since_click_s = 0.0f;
+            } else {
+                action.kind = OPTICS_UI_DATAGRID_ACTION_ROW_CLICKED;
+                if (gcur) {
+                    gcur->has_last_click = true;
+                    gcur->last_click_row = r;
+                    gcur->since_click_s = 0.0f;
+                }
+            }
             action.row_index = r;
         }
 

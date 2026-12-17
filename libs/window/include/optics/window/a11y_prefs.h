@@ -87,8 +87,8 @@ typedef void (*optics_window_a11y_prefs_changed_fn)(const optics_window_a11y_pre
  * the registration. Hosts own this slot; the window backends keep their own
  * registration (to drive ui directly) through a separate reserved slot,
  * exactly like the theme watcher. */
-OPTICS_WINDOW_API int optics_window_a11y_prefs_watch(optics_window_a11y_prefs_changed_fn cb,
-                                                     void *user);
+[[nodiscard]] OPTICS_WINDOW_API int
+optics_window_a11y_prefs_watch(optics_window_a11y_prefs_changed_fn cb, void *user);
 
 /* Stop watching and release platform resources. Safe to call when not
  * watching. Must be called from the window main thread. */

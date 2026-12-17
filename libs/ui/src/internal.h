@@ -281,6 +281,9 @@ struct optics_ui_node {
     float last_hover_t;
     float last_active_t;
     float last_opacity;
+    float anim_value;
+    bool has_anim_value;
+    bool motion_observed;
 
     /* damage tracking (per frame) */
     bool subtree_changed;
@@ -371,6 +374,8 @@ typedef struct optics_ui_scroll_geometry {
     float offset_y, track_len, scroll_range;
 } optics_ui_scroll_geometry;
 
+#define OPTICS_UI_SCROLLBAR_HOLD_S 0.85f
+
 typedef struct optics_ui_scroll_state {
     float offset_x, offset_y; /* persistent scroll offsets */
     /* Pending layout geometry; input reads activated snapshot geometry. */
@@ -387,6 +392,12 @@ typedef struct optics_ui_scroll_state {
      * user has scrolled away from the end. Zeroed state = following. */
     float settled_y;
     bool end_detached;
+    /* Per-container auto-hide overlay scrollbar state (active when
+     * theme.scrollbar_auto_hide is true). Zeroed state = hidden at rest. */
+    float activity_hold_s;
+    float visibility;
+    float prev_offset_x, prev_offset_y;
+    bool has_prev_offset;
 } optics_ui_scroll_state;
 
 /* ------------------------------------------------------------------ */
@@ -1072,11 +1083,9 @@ void optics_ui__link_child(optics_ui *ui, optics_ui_node *n); /* link into open 
 void optics_ui__open_container_push(optics_ui *ui, optics_ui_node *n);
 void optics_ui__open_container_pop(optics_ui *ui);
 
-/* descriptor plumbing (tree.c) — used by the *_ex widget wrappers. */
+/* descriptor plumbing (tree.c). */
 void optics_ui__node_box(optics_ui *ui, optics_ui_node *n, const optics_ui_box *box);
 void optics_ui__apply_box(optics_ui *ui, optics_ui_box box); /* stage flex/size/disabled/error */
-void optics_ui__set_placeholder(optics_ui *ui, const char *text);
-void optics_ui__tooltip(optics_ui *ui, const char *text); /* anchored to last widget */
 
 /* Spatial arithmetic & constraint resolution (solve.c, grid.c) */
 static inline float optics_ui__constrain_extent(float value, float min_value, float max_value) {
@@ -1191,8 +1200,6 @@ const char *optics_ui__take_paste(optics_ui *ui, uint32_t *out_len);
  * placed nodes share the same placement + band machinery; only transients
  * track open state. */
 bool optics_ui__place_is_open_id(const optics_ui *ui, optics_ui_id id);
-void optics_ui__place_open_id_pub(optics_ui *ui, optics_ui_id id,
-                                  bool dismissable); /* ADR-0040 menu internal */
 /* Carry this frame's band buckets across the arena reset as per-band prev
  * id lists (optics_ui_begin), so next frame's occlusion checks hit-test against
  * the nodes that are actually on screen. */
@@ -1254,35 +1261,18 @@ void optics_ui__node_release_cache(optics_ui *ui, optics_ui_node *n);
  * path by which a node leaves memory: reap and store teardown both use it. */
 void optics_ui__node_free(optics_ui *ui, optics_ui_node *n);
 
-/* text — ui's thin seam (seam.c) over the shared glyph engine.
+/* text — ui's thin seam (seam.c) over the shared text engine (liboptics_text).
  * These take ui (routing to ui->text) and apply ui label
  * conventions; the engine itself lives in <optics/text.h>. */
 
 /* A visual x-span [x0, x1] in logical px, for selection rectangles.
- * Aliased to glyph_xrange so seam.c forwards selection rects without
+ * Aliased to optics_text_xrange so widgets forward selection rects without
  * a copy. */
 typedef optics_text_xrange optics_ui_text_xrange;
 
 /* Measure `text` literally (labels and keyed widgets pass what they draw). */
 optics_ui_text_metrics optics_ui__text_measure(optics_ui *ui, const char *text, float size_px,
                                                float weight);
-
-/* Caret geometry (BiDi-correct). caret_x: logical x before byte `byte`;
- * caret_byte: byte nearest local x. */
-float optics_ui__text_caret_x(optics_ui *ui, const char *utf8, size_t byte, float size_px,
-                              float weight);
-size_t optics_ui__text_caret_byte(optics_ui *ui, const char *utf8, float local_x, float size_px,
-                                  float weight);
-
-/* Visual rectangles covering the logical byte range [lo, hi). Returns the
- * count written (<= max). */
-int optics_ui__text_sel_rects(optics_ui *ui, const char *utf8, size_t lo, size_t hi, float size_px,
-                              float weight, optics_ui_text_xrange *out, int max);
-
-/* Next caret byte one step in the visual direction (`forward` = visually
- * rightward). Returns the same byte when there is no stop on that side. */
-size_t optics_ui__text_caret_visual(optics_ui *ui, const char *utf8, size_t byte, bool forward,
-                                    float size_px, float weight);
 
 /* ------------------------------------------------------------------ */
 /*  Small helpers                                                     */

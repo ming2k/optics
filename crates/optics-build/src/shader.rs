@@ -300,12 +300,12 @@ fn find_on_path(program: &str) -> Option<PathBuf> {
 /// Make a Meson build tree's `optics-gfx-shaders-uninstalled.pc` visible to the
 /// `pkg-config` crate. Installed trees need no help.
 fn ensure_shader_pkg_config() {
-    if env::var_os("OPTICS_USE_INSTALLED").is_some() || env::var_os("OPTICS_SHADER_DIR").is_some() {
+    if crate::env_flag_set("OPTICS_USE_INSTALLED") || env::var_os("OPTICS_SHADER_DIR").is_some() {
         return;
     }
     let build_dir = env::var_os("OPTICS_BUILD_DIR")
         .map(PathBuf::from)
-        .or_else(|| discover_checkout().map(|root| root.join("build")));
+        .or_else(|| crate::discover_optics_checkout("gfx").map(|root| root.join("build")));
     let Some(build_dir) = build_dir else {
         return;
     };
@@ -324,22 +324,6 @@ fn ensure_shader_pkg_config() {
     // SAFETY: Cargo build scripts run single-threaded before this crate invokes
     // pkg-config or the compiler.
     unsafe { env::set_var("PKG_CONFIG_PATH", joined) };
-}
-
-fn discover_checkout() -> Option<PathBuf> {
-    if let Some(root) = env::var_os("OPTICS_SOURCE_DIR") {
-        let root = PathBuf::from(root);
-        if root.join("libs/gfx/include/optics").is_dir() {
-            return Some(root);
-        }
-    }
-    let manifest_dir = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR")?);
-    for ancestor in manifest_dir.ancestors() {
-        if ancestor.join("libs/gfx/include/optics").is_dir() {
-            return Some(ancestor.to_path_buf());
-        }
-    }
-    None
 }
 
 #[cfg(test)]

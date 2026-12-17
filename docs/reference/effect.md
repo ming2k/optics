@@ -240,7 +240,7 @@ Two consequences a caller must know:
 
 | Situation | What to do |
 |-----------|------------|
-| Another effect consumes the output (a material, a custom compute pass) | Nothing. The material materializes its input itself. |
+| Another effect consumes the output (another effect or custom compute pass) | Nothing. The downstream effect materializes its input itself. |
 | A canvas pass draws the output | Call `optics_gfx_frame_materialize_image(frame, image)` **before** `optics_gfx_canvas_begin`. Sampling a still-deferred output inside a pass is rejected with `OPTICS_GFX_ERROR_INVALID_STATE`. |
 
 `optics_gfx_frame_materialize_image` requires a pass boundary (no canvas pass active)

@@ -54,7 +54,8 @@ The caller can still use gfx from multiple threads, with these rules:
 ## Vulkan external synchronisation
 
 The Vulkan handles gfx returns inherit Vulkan's "externally
-synchronised" rules. In particular, `VkQueue` is externally
-synchronised, so two threads calling `optics_gfx_frame_submit` against
-different surfaces backed by the same device must serialise the submits
-themselves.
+synchronised" rules. Calls that go through gfx (`optics_gfx_frame_submit`,
+`optics_gfx_frame_present`, and image/buffer uploads) acquire the device's
+internal queue lock automatically; if you submit directly to the raw
+`VkQueue` returned by `<optics/gfx/vulkan.h>`, you must not race with gfx
+submissions on the same device.

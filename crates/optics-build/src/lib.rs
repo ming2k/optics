@@ -42,9 +42,9 @@ fn pkg_to_dir_name(pkg_name: &str) -> &str {
 /// Declarative configuration for probing and generating bindings for one
 /// Optics C library.
 pub struct SysLibConfig<'a> {
-    /// `pkg-config` package and library stem (e.g. `"gfx"`, `"ui"`).
+    /// `pkg-config` package and library stem (e.g. `"optics-gfx"`, `"optics-ui"`).
     pub pkg_name: &'a str,
-    /// Uppercase env-var prefix (e.g. `"GFX"`, `"UI"`).
+    /// Uppercase env-var prefix (e.g. `"OPTICS_GFX"`, `"OPTICS_UI"`).
     pub env_prefix: &'a str,
     /// Upstream `<PREFIX>_BUILD_DIR` env prefixes whose `meson-uninstalled/`
     /// directories should also be prepended to `PKG_CONFIG_PATH` in dev mode.

@@ -8,7 +8,8 @@ program with native Wayland cursor-shape and fractional HiDPI support
 
 The taxonomy is two directories — starters and showcases — and it is current. The
 inventory is not frozen: ADR-0174 retired `material_gallery` and `scene_studio`
-along with the libraries they demonstrated, so one showcase remains.
+along with the libraries they demonstrated; two showcases remain (`widget_gallery`
+and `default_theme`).
 
 ```sh
 meson setup build -Dexamples=true

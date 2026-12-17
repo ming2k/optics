@@ -180,7 +180,7 @@ void optics_window_mailbox_publish(optics_window_frame_mailbox *mb,
     OPTICS_GFX_PROFILE_PLOT_INT("window.mailbox_seq", (int64_t)pkt->sequence);
     optics_window__ui_snapshot_retain(mb->ui, pkt->snapshot);
     if (pkt->host_list)
-        optics_gfx_display_list_retain(pkt->host_list);
+        pkt->host_list = optics_gfx_display_list_retain(pkt->host_list);
 
     /* Hand the filled packet over and take whatever was in the shared slot:
      * a spare, or a frame the presenter never got to (superseded). */

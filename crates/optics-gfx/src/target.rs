@@ -72,7 +72,8 @@ impl Target {
         if ptr.is_null() {
             None
         } else {
-            Some(unsafe { std::slice::from_raw_parts(ptr, (h * stride) as usize) })
+            let len = (h as usize).checked_mul(stride as usize)?;
+            Some(unsafe { std::slice::from_raw_parts(ptr, len) })
         }
     }
 }

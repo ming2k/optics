@@ -204,11 +204,140 @@ static void test_end_anchor_follows_growth_until_user_scrolls_away(void) {
     optics_ui_release(ui);
 }
 
+static bool column_has_green(optics_ui *ui, uint32_t w, uint32_t h, uint32_t x0, uint32_t x1,
+                             uint32_t y0, uint32_t y1) {
+    optics_gfx_canvas *canvas = nullptr;
+    OT_EXPECT(
+        optics_gfx_canvas_create(&(optics_gfx_canvas_desc){.type = OPTICS_GFX_TYPE_CANVAS_DESC,
+                                                           .backend = OPTICS_GFX_CANVAS_BACKEND_CPU,
+                                                           .scale = 1.0f,
+                                                           .width = w,
+                                                           .height = h},
+                                 &canvas) == OPTICS_GFX_OK);
+    optics_gfx_color black = optics_gfx_color_rgba_premul(0, 0, 0, 255);
+    OT_EXPECT(optics_gfx_canvas_begin(
+                  canvas, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
+                                                         .clear_color = &black}) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_ui_test_snapshot_render(ui, canvas) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_gfx_canvas_end(canvas) == OPTICS_GFX_OK);
+
+    uint32_t cw = 0, ch = 0, stride = 0;
+    const uint8_t *fb = optics_gfx_canvas_cpu_pixels(canvas, &cw, &ch, &stride);
+    OT_EXPECT(fb != nullptr && cw == w && ch == h);
+    bool found = false;
+    for (uint32_t y = y0; y < y1 && !found; y++) {
+        for (uint32_t x = x0; x < x1; x++) {
+            const uint8_t *p = fb + (size_t)y * stride + (size_t)x * 4;
+            if (p[1] > 20 && p[0] < 10 && p[2] < 10) {
+                found = true;
+                break;
+            }
+        }
+    }
+    optics_gfx_canvas_release(canvas);
+    return found;
+}
+
+static void auto_hide_frame(optics_ui *ui, optics_gfx_point cursor, float wheel, float dt,
+                            bool open_popup, float *out_inner_y) {
+    optics_ui_input in = {
+        .display_size = {200, 120}, .cursor = cursor, .scroll_y = wheel, .dt_seconds = dt};
+    optics_ui_begin(ui, &in);
+    optics_ui_size(ui, 200.0f, 120.0f);
+    optics_ui_scroll_begin(ui, &(optics_ui_scroll_opts){.box = {.id = "outer"}});
+    for (int i = 0; i < 8; i++) {
+        optics_ui_size(ui, 180.0f, 30.0f);
+        optics_ui_column_begin(ui, &(optics_ui_layout_opts){});
+        optics_ui_close(ui);
+    }
+    if (open_popup)
+        optics_ui_place_open(ui, "popup");
+    if (optics_ui_place_begin(
+            ui, &(optics_ui_place_opts){
+                    .band = OPTICS_UI_BAND_POPUP,
+                    .mode = OPTICS_UI_PLACE_EXACT,
+                    .rect = {10.0f, 10.0f, 120.0f, 80.0f},
+                    .transient = true,
+                    .interactive = true,
+                    .layout = {.box = {.id = "popup", .width = 120.0f, .height = 80.0f}}})) {
+        optics_ui_size(ui, 120.0f, 80.0f);
+        optics_ui_scroll_begin(ui, &(optics_ui_scroll_opts){.box = {.id = "inner"}});
+        for (int i = 0; i < 8; i++) {
+            optics_ui_size(ui, 100.0f, 24.0f);
+            optics_ui_column_begin(ui, &(optics_ui_layout_opts){});
+            optics_ui_close(ui);
+        }
+        optics_ui_scroll_end(ui);
+        if (out_inner_y) {
+            OT_EXPECT(optics_ui_scroll_offset(
+                ui, &(optics_ui_scroll_offset_opts){.id = "inner", .out_y = out_inner_y}));
+        }
+        optics_ui_place_end(ui);
+    }
+    optics_ui_scroll_end(ui);
+    optics_ui_test_end(ui);
+}
+
+static void test_scrollbar_auto_hide_is_scoped_per_container(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+
+    optics_ui_theme theme = optics_ui_theme_dark();
+    theme.gap = 0.0f;
+    theme.scrollbar_width = 8.0f;
+    theme.scrollbar_radius = 0.0f;
+    theme.color_scrollbar_track = 0;
+    theme.color_scrollbar_thumb = optics_gfx_color_rgba_premul(0, 255, 0, 255);
+    theme.color_scrollbar_thumb_hover = theme.color_scrollbar_thumb;
+    theme.color_scrollbar_thumb_active = theme.color_scrollbar_thumb;
+    theme.scrollbar_auto_hide = true;
+    optics_ui_set_theme(ui, theme);
+
+    /* Open the popup and warm up two frames so both scrollbars have prev_rect. */
+    auto_hide_frame(ui, (optics_gfx_point){50.0f, 40.0f}, 0.0f, 0.016f, true, nullptr);
+    auto_hide_frame(ui, (optics_gfx_point){50.0f, 40.0f}, 0.0f, 0.016f, false, nullptr);
+
+    /* At rest: both scrollbars are hidden and quiescent. */
+    OT_EXPECT(!optics_ui_anim_pending(ui));
+    OT_EXPECT(!column_has_green(ui, 200, 120, 188, 200, 0, 120));
+    OT_EXPECT(!column_has_green(ui, 200, 120, 118, 130, 10, 90));
+
+    /* Wheel scroll after a long idle (dt = 2.0s) must wake only the inner
+     * scrollbar without burning through the hold window in one frame. */
+    float outer_y = -1.0f, inner_y = -1.0f;
+    auto_hide_frame(ui, (optics_gfx_point){50.0f, 40.0f}, -2.0f, 2.0f, false, &inner_y);
+    OT_EXPECT(optics_ui_scroll_offset(
+        ui, &(optics_ui_scroll_offset_opts){.id = "outer", .out_y = &outer_y}));
+    OT_EXPECT(outer_y == 0.0f);
+    OT_EXPECT(inner_y > 0.0f);
+    OT_EXPECT(optics_ui_anim_pending(ui));
+    OT_EXPECT(column_has_green(ui, 200, 120, 118, 130, 10, 90));
+    OT_EXPECT(!column_has_green(ui, 200, 120, 188, 200, 0, 120));
+
+    /* A few frames later, still within the hold window: inner stays visible. */
+    for (int i = 0; i < 4; i++) {
+        auto_hide_frame(ui, (optics_gfx_point){50.0f, 40.0f}, 0.0f, 0.05f, false, nullptr);
+    }
+    OT_EXPECT(column_has_green(ui, 200, 120, 118, 130, 10, 90));
+    OT_EXPECT(!column_has_green(ui, 200, 120, 188, 200, 0, 120));
+
+    /* Idle frames let the hold expire and fade the inner scrollbar to quiescence. */
+    for (int i = 0; i < 60; i++) {
+        auto_hide_frame(ui, (optics_gfx_point){50.0f, 40.0f}, 0.0f, 0.05f, false, nullptr);
+    }
+    OT_EXPECT(!optics_ui_anim_pending(ui));
+    OT_EXPECT(!column_has_green(ui, 200, 120, 118, 130, 10, 90));
+    OT_EXPECT(!column_has_green(ui, 200, 120, 188, 200, 0, 120));
+
+    optics_ui_release(ui);
+}
+
 int main(void) {
     test_end_anchor_follows_growth_until_user_scrolls_away();
     test_scroll_offset();
     test_precise_scroll_uses_pixel_distance();
     test_programmatic_scroll_is_applied_and_clamped();
     test_scrollbar_gutter_clips_overflowing_descendants();
+    test_scrollbar_auto_hide_is_scoped_per_container();
     return OT_REPORT();
 }

@@ -91,7 +91,7 @@ typedef struct optics_window_dnd_source {
 
 /* Start an outgoing drag session on the current active window.
  * Returns 0 on success, or -1 if unsupported or drag initiation failed. */
-OPTICS_WINDOW_API int optics_window_dnd_start(const optics_window_dnd_source *source);
+[[nodiscard]] OPTICS_WINDOW_API int optics_window_dnd_start(const optics_window_dnd_source *source);
 
 /* Query whether an outgoing or incoming drag session is currently active. */
 OPTICS_WINDOW_API bool optics_window_dnd_is_active(void);

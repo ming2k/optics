@@ -1,122 +1,119 @@
 # Your first 2D canvas application
 
-You will write `hello_canvas.c` from scratch: a window that fills its
-client area with a coloured rectangle. By the end you will understand
-the three objects every gfx-canvas app needs (device, surface,
-canvas) and the per-frame call sequence.
+You will trim and extend `examples/getting_started/canvas_window.c`: a native
+window that records 2D vector geometry through `optics_window` and
+`optics_gfx_encoder` without pulling in `optics_ui` or `optics_text`. By the end
+you will understand how `optics_window_run`, display-list recording, and the
+encoder transform stack fit together.
 
 ## Step 1 — Start from a Known-good Skeleton
 
-Open `examples/getting_started/canvas_window.c` on a disposable branch. We will trim the
-known-good example instead of starting from a blank file. The full version
-records animated 2D vector geometry through the `window` layer; you will strip
-it down, then add drawing back.
+Open [`examples/getting_started/canvas_window.c`](../../examples/getting_started/canvas_window.c).
+The example links only `optics_window` and `optics_gfx`, owns a native window
+via `optics_window_run`, and records each frame inside its `.record` callback:
 
-## Step 2 — minimum viable frame
+```c
+static void on_record(optics_gfx_encoder *enc, float scale, void *user)
+```
 
-Delete everything between `optics_gfx_canvas_begin` and `optics_gfx_canvas_end`
-except this:
+`window` manages the Vulkan device, swapchain surface, resize handling, and
+frame pacing; your callback only records vector commands into `enc`.
 
-    optics_gfx_canvas_fill_rect_color(canvas,
-        (optics_gfx_rect){ 100, 100, 400, 300 },
-        optics_gfx_color_rgba(60, 140, 220, 255));
+## Step 2 — Minimum Viable Frame
 
-Build:
+Replace the drawing inside `on_record` (between `optics_gfx_encoder_save` and
+`optics_gfx_encoder_restore`) with a dark background and a blue rectangle:
 
-    meson compile -C build && ./build/examples/getting_started/canvas_window
+```c
+fill_geom(enc, optics_gfx_geom_rect((optics_gfx_rect){0, 0, (float)w, (float)h}),
+          optics_gfx_color_rgba_premul(18, 21, 28, 255));
 
-A blue rectangle appears on a dark background. That is the whole shape
-of a gfx-canvas frame.
+fill_geom(enc, optics_gfx_geom_rect((optics_gfx_rect){100, 100, 400, 300}),
+          optics_gfx_color_rgba_premul(60, 140, 220, 255));
+```
 
-## Step 3 — add a path
+Build and run:
 
-Before the main loop:
+```bash
+meson compile -C build && ./build/examples/getting_started/canvas_window
+```
 
-    optics_gfx_arena path_arena;
-    if (optics_gfx_arena_init(&path_arena, 16 * 1024, nullptr) != OPTICS_GFX_OK) {
-        /* see optics_gfx_get_last_error for detail */
-        return 1;
+A blue rectangle appears on a dark background. Press `Esc` to close.
+
+## Step 3 — Add a Circle and a Rounded Rectangle
+
+`optics_gfx_geometry` is a plain value type covering rectangles, rounded
+rectangles / squircles, circles, and arena-backed paths. Add a yellow circle on
+top of the rectangle:
+
+```c
+fill_geom(enc, optics_gfx_geom_circle(400.0f, 300.0f, 80.0f),
+          optics_gfx_color_rgba_premul(255, 200, 80, 255));
+```
+
+For arbitrary vector paths, create an `optics_gfx_arena` once, reset it per
+frame with `optics_gfx_arena_reset`, build an `optics_gfx_path` with
+`optics_gfx_path_create` (`[[nodiscard]]`), wrap it via
+`optics_gfx_geom_path_fill`, and pass it to `optics_gfx_encoder_draw_geometry`.
+See [ADR-0001](../adr/0001-project-foundations.md) for the value-vs-handle
+split.
+
+## Step 4 — Animate with the Transform Stack
+
+Bracket geometry with `optics_gfx_encoder_save` / `optics_gfx_encoder_restore`
+and transform calls, then call `optics_window_request_animation_frame()` to
+drive the next tick:
+
+```c
+optics_gfx_encoder_save(enc);
+optics_gfx_encoder_translate(enc, &(optics_gfx_encoder_translate_opts){.x = 400.0f, .y = 300.0f});
+optics_gfx_encoder_rotate(enc, app->time);
+optics_gfx_encoder_translate(enc, &(optics_gfx_encoder_translate_opts){.x = -400.0f, .y = -300.0f});
+
+fill_geom(enc,
+          optics_gfx_geom_rrect((optics_gfx_rect){360, 260, 80, 80},
+                                optics_gfx_corner_radii_uniform(12.0f), 0.0f),
+          optics_gfx_color_rgba_premul(255, 200, 80, 255));
+
+optics_gfx_encoder_restore(enc);
+optics_window_request_animation_frame();
+```
+
+The rounded square now spins smoothly around `(400, 300)` at the display's
+refresh cadence.
+
+## Step 5 — Handle Input
+
+`optics_window_opts.on_event` receives typed pointer, keyboard, and window
+events before they are folded:
+
+```c
+static optics_window_event_disposition on_event(optics_window_event *ev, void *user) {
+    canvas_window_state *app = user;
+    if (ev->type == OPTICS_WINDOW_EVENT_POINTER_MOVE) {
+        app->pointer_x = ev->pointer.x;
+        app->pointer_y = ev->pointer.y;
+    } else if (ev->type == OPTICS_WINDOW_EVENT_KEY && ev->keyboard.pressed &&
+               ev->keyboard.key == OPTICS_WINDOW_KEY_ESCAPE) {
+        optics_window_close();
     }
-
-Inside the loop, between `optics_gfx_canvas_begin` and `optics_gfx_canvas_end`:
-
-    optics_gfx_arena_reset(&path_arena);
-
-    optics_gfx_path *circle = nullptr;
-    if (optics_gfx_path_create(&circle, &path_arena) != OPTICS_GFX_OK) continue;
-    optics_gfx_path_add_circle(circle, 400, 300, 80);
-
-    optics_gfx_brush paint = optics_gfx_brush_solid(optics_gfx_color_rgba_premul(255, 200, 80, 255));
-    optics_gfx_canvas_fill_path(canvas, circle, OPTICS_GFX_FILL_NON_ZERO, &paint);
-
-`optics_gfx_path_create` is `[[nodiscard]]` — it returns `OPTICS_GFX_OK` on success,
-`OPTICS_GFX_ERROR_OUT_OF_MEMORY` if the arena is exhausted, or
-`OPTICS_GFX_ERROR_INVALID_ARGUMENT` for a NULL `out` or arena. Check or
-explicitly cast to `void` if you genuinely want to ignore the failure.
-
-Rebuild and run. A yellow circle now sits on top of the blue rectangle.
-
-Notice that `optics_gfx_path` is a *value type* owned by the arena, not a
-refcounted handle. You reset the arena every frame and the path memory
-is reused. The light/heavy split is one of the foundations in
-[ADR-0001](../adr/0001-project-foundations.md).
-
-## Step 4 — animate with the transform stack
-
-Before drawing the circle:
-
-    double t = monotonic_seconds();  /* host clock */
-    optics_gfx_canvas_save(canvas);
-    optics_gfx_canvas_translate(canvas, 400, 300);
-    optics_gfx_canvas_rotate(canvas, (float)t);
-    optics_gfx_canvas_translate(canvas, -400, -300);
-
-After drawing the circle:
-
-    optics_gfx_canvas_restore(canvas);
-
-The circle now spins around its own centre.
-
-## Step 5 — handle surface loss on resize
-
-The frame loop in `examples/getting_started/canvas_window.c` already shows the pattern:
-
-    optics_gfx_frame *frame = nullptr;
-    optics_gfx_result r = optics_gfx_surface_begin_frame(surface, nullptr, &frame);
-    if (r == OPTICS_GFX_ERROR_SURFACE_LOST) {
-        int32_t w, h;
-        optics_window_get_geometry(&w, &h);
-        if (w > 0 && h > 0)
-            (void)optics_gfx_surface_resize(surface, (uint32_t)w, (uint32_t)h);
-        continue;
-    }
-
-`OPTICS_GFX_ERROR_SURFACE_LOST` means the swapchain is out of date; resize it, skip
-this frame, and try again on the next iteration.
-
-## Step 6 — clean up
-
-`optics_gfx_device_wait_idle`, then release in reverse creation order:
-
-    optics_gfx_device_wait_idle(device);
-    optics_gfx_canvas_release(canvas);
-    optics_gfx_arena_deinit(&path_arena);
-    optics_gfx_surface_release(surface);
-    vkDestroySurfaceKHR(optics_gfx_device_vk_instance(device), vk_surface, nullptr);
-    optics_gfx_device_release(device);
+    return OPTICS_WINDOW_EVENT_PASS;
+}
+```
 
 ## What you now know
 
-- The three objects: `optics_gfx_device`, `optics_gfx_surface`, `optics_gfx_canvas`.
-- The per-frame envelope: `optics_gfx_surface_begin_frame` →
-  `optics_gfx_canvas_begin` → draws → `optics_gfx_canvas_end` →
-  `optics_gfx_frame_submit` → `optics_gfx_frame_present`.
-- The arena pattern for short-lived value types.
-- The transform stack (`save` / `restore` / `translate` / `rotate`).
+- How `optics_window_run` owns the window, Vulkan device, swapchain, and resize
+  lifecycle so 2D apps only record display lists.
+- How `optics_gfx_encoder_draw_geometry` pairs `optics_gfx_geometry` with an
+  `optics_gfx_brush` via a single options descriptor.
+- How the encoder transform stack (`save` / `restore` / `translate` / `rotate` /
+  `scale`) and `optics_window_request_animation_frame` drive animation.
 
 ## What's next
 
-| Want to...                              | Read                                               |
-|-----------------------------------------|----------------------------------------------------|
-| Understand the frame lifecycle          | [How to record and present a frame](../how-to/record-and-present-a-frame.md) |
-| See every canvas method                 | [`libs/gfx/include/optics/gfx/canvas.h`](../../libs/gfx/include/optics/gfx/canvas.h) |
+| Want to... | Read |
+|---|---|
+| Drive `optics_gfx_device`, `optics_gfx_surface`, and `optics_gfx_canvas` directly | [How to record and present a frame](../how-to/record-and-present-a-frame.md) |
+| Render headless without a window | [How to render offscreen](../how-to/render-offscreen.md) |
+| See every canvas & encoder method | [`libs/gfx/include/optics/gfx/canvas.h`](../../libs/gfx/include/optics/gfx/canvas.h) |

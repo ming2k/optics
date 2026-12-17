@@ -97,8 +97,10 @@ optics_ui_response optics_ui__button(optics_ui *ui, const optics_ui_button_opts 
     optics_ui_style_resolved rs = optics_ui__style_resolve(ui, &eff, t, r.state);
 
     float dt = ui->input.dt_seconds;
-    if (!disabled) {
-        if (optics_ui__tracks_hover(ui, OPTICS_UI_WIDGET_BUTTON, &rs)) {
+    if (n->phase == OPTICS_UI_NODE_ENTERING) {
+        n->active_t = opts->active ? 1.0f : 0.0f;
+    } else if (!disabled) {
+        if (optics_ui__tracks_hover(ui, OPTICS_UI_WIDGET_BUTTON, &rs) || n->motion_observed) {
             n->hover_t = optics_ui__approach(
                 ui, n->hover_t,
                 (r.hovered || (opts->variant == OPTICS_UI_BUTTON_LINK && r.focused)) ? 1.0f : 0.0f,
@@ -109,6 +111,8 @@ optics_ui_response optics_ui__button(optics_ui *ui, const optics_ui_button_opts 
         n->active_t = optics_ui__approach(
             ui, n->active_t, (ui->active_id == id || opts->active) ? 1.0f : 0.0f, dt, 18.0f);
     }
+    r.hover_t = n->hover_t;
+    r.active_t = n->active_t;
 
     optics_ui__skin_emit(ui, n,
                          &(optics_ui_widget_record){

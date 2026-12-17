@@ -714,3 +714,85 @@ fn dropdown_anchors_popup_below_trigger_not_origin() {
     assert_eq!(anchored.rect.y, 100.0);
     assert!(anchored.transient && anchored.interactive);
 }
+
+#[test]
+fn stack_default_wraps_overlay_child_instead_of_stretching() {
+    let mut ui = Ui::headless().expect("create headless ui");
+    let input = Input::new((320.0, 200.0), 1.0 / 60.0);
+    let mut overlay_rect = optics_ui::Rect::default();
+
+    for _ in 0..2 {
+        ui.frame(&input, |f| {
+            f.stack().width(300.0).height(180.0).show(|f| {
+                f.column().width(300.0).height(180.0).show(|_| {});
+                let (resp, ()) = f
+                    .row()
+                    .id("hud-pill")
+                    .padding_xy(8.0, 4.0)
+                    .show(|f| {
+                        f.spacer(80.0);
+                    });
+                overlay_rect = resp.rect;
+            });
+        });
+        let snap = ui.snapshot().expect("snapshot");
+        ui.activate(&snap).expect("activate");
+    }
+
+    assert!(
+        overlay_rect.w > 90.0 && overlay_rect.w < 140.0,
+        "stack overlay should wrap its content (~96px), not stretch to 300px: {overlay_rect:?}"
+    );
+}
+
+#[test]
+fn viewport_corner_radii_clips_display_list_corners() {
+    use optics_ui::gfx::{Canvas, CanvasPassOptions, Encoder};
+
+    let mut ui = Ui::headless().expect("create headless ui");
+    let input = Input::new((64.0, 64.0), 1.0 / 60.0);
+
+    ui.frame(&input, |f| {
+        let mut enc = Encoder::new().expect("encoder");
+        enc.fill_rect(0.0, 0.0, 64.0, 64.0, 0xffff_2020);
+        let list = enc.finish().expect("display list");
+        f.viewport("rounded-vp", Some(&list), 1)
+            .size(64.0, 64.0)
+            .corner_radii(18.0)
+            .show();
+    });
+    let snap = ui.snapshot().expect("snapshot");
+    ui.activate(&snap).expect("activate");
+
+    let mut canvas = Canvas::new_cpu(64, 64, 1.0).expect("cpu canvas");
+    let session = canvas
+        .begin_session(
+            (),
+            CanvasPassOptions {
+                clear: Some(0xff00_0000),
+                ..Default::default()
+            },
+        )
+        .expect("begin cpu session");
+    // SAFETY: session is open on a live CPU canvas.
+    unsafe { snap.submit(session.as_raw() as *mut _) }.expect("submit snapshot");
+    session.end().expect("end cpu session");
+
+    let (_, _, stride, px) = canvas.read_pixels().expect("read pixels");
+    let stride = stride as usize;
+    let pixel = |x: usize, y: usize| -> [u8; 4] {
+        let off = y * stride + x * 4;
+        [px[off], px[off + 1], px[off + 2], px[off + 3]]
+    };
+
+    let corner = pixel(1, 1);
+    let center = pixel(32, 32);
+    assert!(
+        corner[0] < 16 && corner[1] < 16 && corner[2] < 16,
+        "top-left corner (1,1) should be clipped to black background, got {corner:?}"
+    );
+    assert!(
+        center[0] > 220 && center[1] < 60 && center[2] < 60,
+        "center (32,32) should show red display list content, got {center:?}"
+    );
+}

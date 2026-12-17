@@ -34,10 +34,10 @@ command buffer when graphics and compute share a submission.
 
 ### The Host Owns the Window
 
-In an `window` application, `window` owns the Wayland window, event loop, and OS
-integration. In a direct `gfx` application, the application creates the
-`VkInstance` and `VkSurfaceKHR` through GLFW, SDL, Wayland, or another host.
-`gfx` borrows the surface handle; the host destroys it.
+In a `window` application, `window` owns the native OS window (Wayland, Win32,
+or Cocoa), event loop, and OS integration. In a direct `gfx` application, the
+application creates the `VkInstance` and `VkSurfaceKHR` through GLFW, SDL,
+Wayland, or another host. `gfx` borrows the surface handle; the host destroys it.
 
 ### ui Is Headless
 
@@ -59,13 +59,13 @@ and provides the command buffer. Modules or the application supply a
 `optics_gfx_pass_desc` describing the colour attachments and any depth-stencil view
 they want bound. See [ADR-0001](../adr/0001-project-foundations.md).
 
-A scene consumer supplies a depth attachment, `optics_gfx_canvas` does not need one,
-and a post-processing pipeline can supply its own colour attachments without
-changing `gfx-core`.
+A caller-owned custom pipeline can supply a depth attachment, `optics_gfx_canvas`
+does not need one, and a post-processing pipeline can supply its own colour
+attachments without changing `gfx-core`.
 
 ### gfx Modules Do Not See Each Other
 
-The canvas, scene and compute modules all depend on the gfx core but
+The canvas, compute, and effect modules all depend on the gfx core but
 not on each other. They can be used together in a single frame because each
 records into the same `VkCommandBuffer` returned by
 `optics_gfx_frame_vk_command_buffer`. The application is the integration point.
@@ -187,7 +187,9 @@ vkCmdDraw(cmd, 3, 1, 0, 0);
 optics_gfx_frame_end_pass(frame);
 
 /* 2D HUD on top of the rendered content: load instead of clear. */
-optics_gfx_canvas_begin(canvas, frame, nullptr);
+optics_gfx_canvas_pass_desc hud_pass = OPTICS_GFX_CANVAS_PASS_DESC_INIT;
+hud_pass.frame = frame;
+optics_gfx_canvas_begin(canvas, &hud_pass);
 optics_gfx_canvas_fill_rect_color(canvas, hud_rect, panel_color);
 optics_gfx_canvas_end(canvas);
 

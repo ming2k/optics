@@ -53,10 +53,11 @@ fn main() {
             "pub use optics_gfx_sys::{optics_gfx_canvas, optics_gfx_color_rgba_premul, \
              optics_gfx_device, optics_gfx_image, optics_gfx_result};",
         )
-        // optics_ui_icon_id is extensible at runtime (optics_ui_icon_register hands
-        // out generational handles beyond OPTICS_UI_ICON_BUILTIN_COUNT), so it must
-        // be a transparent newtype.
+        // optics_ui_icon_id and optics_ui_text_family are extensible at runtime
+        // (optics_ui_icon_register / optics_ui_register_font_family hand out
+        // handles beyond the built-in variants), so both must be transparent newtypes.
         .newtype_enum("optics_ui_icon_id")
+        .newtype_enum("optics_ui_text_family")
         .layout_tests(true)
         .generate()
         .expect("bindgen failed to generate ui bindings");

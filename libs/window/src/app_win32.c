@@ -818,6 +818,10 @@ static HCURSOR w32_cursor_handle(optics_window_cursor c) {
         return LoadCursorW(nullptr, IDC_SIZEWE);
     case OPTICS_WINDOW_CURSOR_RESIZE_NS:
         return LoadCursorW(nullptr, IDC_SIZENS);
+    case OPTICS_WINDOW_CURSOR_GRAB:
+        return LoadCursorW(nullptr, IDC_HAND); /* Win32 has no stock open-hand cursor */
+    case OPTICS_WINDOW_CURSOR_GRABBING:
+        return LoadCursorW(nullptr, IDC_SIZEALL); /* Win32 has no stock closed-hand cursor */
     case OPTICS_WINDOW_CURSOR_DEFAULT:
     default:
         return LoadCursorW(nullptr, IDC_ARROW);

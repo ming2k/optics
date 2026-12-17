@@ -1,6 +1,6 @@
 # How to render offscreen (no window)
 
-Render canvas or scene content into a gfx-owned image and read the
+Render canvas content into a gfx-owned image and read the
 pixels back — for thumbnailers, golden-image tests, compositors, or
 any headless host. No `VkSurfaceKHR`, no windowing library.
 
@@ -38,7 +38,10 @@ of presenting.
     if (optics_gfx_surface_begin_frame(surface, nullptr, &frame) != OPTICS_GFX_OK) return;
 
     optics_gfx_color clear = optics_gfx_color_rgba(20, 20, 28, 255);
-    if (optics_gfx_canvas_begin(canvas, frame, &clear) != OPTICS_GFX_OK) return;
+    optics_gfx_canvas_pass_desc pass = OPTICS_GFX_CANVAS_PASS_DESC_INIT;
+    pass.frame       = frame;
+    pass.clear_color = &clear;
+    if (optics_gfx_canvas_begin(canvas, &pass) != OPTICS_GFX_OK) return;
     optics_gfx_canvas_fill_rect_color(canvas,
         (optics_gfx_rect){ 128, 128, 256, 256 },
         optics_gfx_color_rgba(255, 255, 255, 255));

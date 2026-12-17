@@ -25,8 +25,7 @@ and content scale:
 ## Record
 
 Bracket the drawing with `optics_gfx_canvas_begin` / `optics_gfx_canvas_end`
-(no frame). The drawing verbs are the same as the GPU backend — the unified
-`optics_gfx_canvas_begin(c, NULL, clear)` works too:
+(leaving `frame` as `nullptr`). The drawing verbs are the same as the GPU backend:
 
     optics_gfx_color bg = optics_gfx_color_rgba_premul(20, 20, 30, 255);
     optics_gfx_canvas_begin(c, &(optics_gfx_canvas_pass_desc){
@@ -80,10 +79,14 @@ blur the mask exists to remove. `ui` builds its icon cache on this pair
 
 ## Rust
 
-The `gfx` crate mirrors this:
+The `optics-gfx` crate mirrors this using a scoped [`Canvas::begin_session`](../../crates/optics-gfx/src/canvas.rs):
 
-    let c = gfx::Canvas::new_cpu(256, 256, 1.0)?;
-    c.begin_cpu(Some(gfx::rgba(20, 20, 30, 255)))?;
-    c.fill_rrect(16.0, 16.0, 224.0, 224.0, 24.0, gfx::rgba(255, 90, 40, 255));
-    c.end();
-    let (w, h, stride, px) = c.read_pixels().expect("CPU pixels");
+```rust
+let mut target = optics_gfx::Target::new_cpu(256, 256, 1.0)?;
+let mut canvas = optics_gfx::Canvas::new_cpu(256, 256, 1.0)?;
+{
+    let mut cmds = canvas.begin_session(&mut target, Some(optics_gfx::rgba(20, 20, 30, 255)))?;
+    cmds.fill_rrect(16.0, 16.0, 224.0, 224.0, 24.0, optics_gfx::rgba(255, 90, 40, 255));
+}
+let px = target.cpu_pixels().expect("CPU pixels");
+```

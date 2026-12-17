@@ -16,7 +16,6 @@
 void optics_ui__skin_button(optics_ui *ui, optics_ui_node *n, const optics_ui_widget_record *rec) {
     const optics_ui_style_resolved *rs = &rec->style;
     bool disabled = (rec->state & OPTICS_UI_STATE_DISABLED) != 0;
-    bool active = (rec->state & OPTICS_UI_STATE_ACTIVE) != 0;
     bool pressed = (rec->state & OPTICS_UI_STATE_PRESSED) != 0;
     float w = rec->bounds.w;
     float h = rec->bounds.h;
@@ -82,18 +81,19 @@ void optics_ui__skin_button(optics_ui *ui, optics_ui_node *n, const optics_ui_wi
         /* Primary states ride the ACCENT, never the ambient background: a
          * focused/accent control that turns grey when pressed (or when a
          * caller sets a resting surface for its card) loses its meaning.
-         * The on-state (`active`, e.g. a selected segment) is the resting
-         * accent: the primary fill already says "chosen", and wearing the
-         * press tint permanently washes the accent out toward color_fg. */
-        bg = pressed ? optics_ui__lerp_color(rs->accent, rs->fg, OPTICS_UI_STYLE_PRESSED_DEPTH)
-                     : (hover_enabled && rec->hover_t > 0.001f
-                            ? optics_ui__lerp_color(rs->accent, rs->fg, OPTICS_UI_STYLE_HOVER_LIFT)
-                            : rs->accent);
+         * Smoothly ease both hover lift and press depth via hover_t / active_t. */
+        float hover_amt = hover_enabled ? OPTICS_UI_STYLE_HOVER_LIFT * rec->hover_t : 0.0f;
+        optics_gfx_color hover_bg = optics_ui__lerp_color(rs->accent, rs->fg, hover_amt);
+        bg = optics_ui__lerp_color(
+            hover_bg, optics_ui__lerp_color(rs->accent, rs->fg, OPTICS_UI_STYLE_PRESSED_DEPTH),
+            rec->active_t);
     } else if (rec->content.variant == OPTICS_UI_BUTTON_SUBTLE) {
-        bg = active ? rs->bg_pressed : optics_ui__lerp_color(0, rs->bg_hover, rec->hover_t);
+        optics_gfx_color hover_bg = optics_ui__lerp_color(0, rs->bg_hover, rec->hover_t);
+        bg = optics_ui__lerp_color(hover_bg, rs->bg_pressed, rec->active_t);
     } else {
         optics_gfx_color hover_target = hover_enabled ? rs->bg_hover : rest_bg;
-        bg = active ? rs->bg_pressed : optics_ui__lerp_color(rest_bg, hover_target, rec->hover_t);
+        optics_gfx_color hover_bg = optics_ui__lerp_color(rest_bg, hover_target, rec->hover_t);
+        bg = optics_ui__lerp_color(hover_bg, rs->bg_pressed, rec->active_t);
     }
 
     /* Background and border */

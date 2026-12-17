@@ -356,3 +356,63 @@ fn per_corner_squircle_rrect_and_path_agree() {
         }
     }
 }
+
+#[test]
+fn save_layer_rrect_clips_asymmetric_squircle_at_hidpi() {
+    use optics_gfx::{CornerRadii, Encoder};
+
+    let mut enc = Encoder::new().expect("encoder");
+    let radii = CornerRadii {
+        tl: 20.0,
+        tr: 0.0,
+        br: 0.0,
+        bl: 0.0,
+    };
+    enc.save_layer_rrect((8.0, 6.0, 48.0, 48.0), 1.0, radii, 0.65);
+    enc.fill_rect(8.0, 6.0, 48.0, 48.0, rgba(255, 32, 32, 255));
+    enc.restore();
+    let dl = enc.finish().expect("finish display list");
+
+    // Render at 2x DPI to verify physical-pixel scaling of offset bounds + radii.
+    let mut c = Canvas::new_cpu(128, 128, 2.0).expect("cpu canvas");
+    let session = c
+        .begin_session(
+            (),
+            CanvasPassOptions {
+                clear: Some(rgba(0, 0, 0, 255)),
+                ..Default::default()
+            },
+        )
+        .expect("begin session");
+    session.submit_display_list(&dl).expect("submit display list");
+    session.end().expect("end session");
+
+    let (_, _, stride, px) = c.read_pixels().expect("read pixels");
+    let stride = stride as usize;
+    let at = |x: usize, y: usize| -> [u8; 4] {
+        let off = y * stride + x * 4;
+        [px[off], px[off + 1], px[off + 2], px[off + 3]]
+    };
+
+    // Bounds in device pixels: x=[16, 112), y=[12, 108).
+    // Top-left (17, 13) is outside the 40px-radius squircle corner -> black.
+    let tl = at(17, 13);
+    assert!(tl[0] < 16 && tl[1] < 16 && tl[2] < 16, "TL should clip: {tl:?}");
+
+    // Top-right (110, 13) has radius 0 -> sharp red corner.
+    let tr = at(110, 13);
+    assert!(tr[0] > 220 && tr[1] < 60 && tr[2] < 60, "TR should stay sharp: {tr:?}");
+
+    // Bottom-right (110, 106) has radius 0 -> sharp red corner.
+    let br = at(110, 106);
+    assert!(br[0] > 220 && br[1] < 60 && br[2] < 60, "BR should stay sharp: {br:?}");
+
+    // Invalid corner radius / curvature must fail encoder validation cleanly.
+    let mut bad = Encoder::new().expect("encoder");
+    bad.save_layer_rrect((0.0, 0.0, 32.0, 32.0), 1.0, -4.0, 0.0);
+    assert!(bad.finish().is_err(), "negative corner radius must fail");
+
+    let mut bad_curv = Encoder::new().expect("encoder");
+    bad_curv.save_layer_rrect((0.0, 0.0, 32.0, 32.0), 1.0, 8.0, 1.5);
+    assert!(bad_curv.finish().is_err(), "curvature > 1 must fail");
+}

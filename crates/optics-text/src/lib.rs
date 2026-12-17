@@ -135,12 +135,15 @@ impl Text {
 
     /// The active explicit BCP-47 language tag, or `None` when using the
     /// process-default locale.
-    pub fn language(&self) -> Option<&str> {
+    pub fn language(&self) -> Option<String> {
         let ptr = unsafe { optics_text_sys::optics_text_language(self.raw) };
         if ptr.is_null() {
             return None;
         }
-        unsafe { std::ffi::CStr::from_ptr(ptr) }.to_str().ok()
+        unsafe { std::ffi::CStr::from_ptr(ptr) }
+            .to_str()
+            .ok()
+            .map(str::to_owned)
     }
 
     pub fn compact(&self) {
@@ -167,7 +170,7 @@ impl Text {
     pub fn measure(&self, text: &str, style: &Style) -> Metrics {
         let s = style.to_sys();
         let opts = optics_text_sys::optics_text_measure_opts {
-            utf8: text.as_ptr() as *const i8,
+            utf8: text.as_ptr().cast(),
             len: text.len(),
             style: &s,
         };
@@ -189,7 +192,7 @@ impl Text {
             arena: arena.as_raw(),
             x,
             y,
-            utf8: text.as_ptr() as *const i8,
+            utf8: text.as_ptr().cast(),
             len: text.len(),
             style: &s,
             outline_color: 0,
@@ -240,7 +243,7 @@ impl Text {
     pub fn x_for_byte(&self, text: &str, byte: usize, style: &Style) -> f32 {
         let s = style.to_sys();
         let opts = optics_text_sys::optics_text_x_for_byte_opts {
-            utf8: text.as_ptr() as *const i8,
+            utf8: text.as_ptr().cast(),
             len: text.len(),
             byte,
             style: &s,
@@ -251,7 +254,7 @@ impl Text {
     pub fn byte_for_x(&self, text: &str, local_x: f32, style: &Style) -> usize {
         let s = style.to_sys();
         let opts = optics_text_sys::optics_text_byte_for_x_opts {
-            utf8: text.as_ptr() as *const i8,
+            utf8: text.as_ptr().cast(),
             len: text.len(),
             local_x,
             style: &s,
@@ -263,7 +266,7 @@ impl Text {
         let s = style.to_sys();
         let mut buf = [optics_text_sys::optics_text_xrange { x0: 0.0, x1: 0.0 }; 16];
         let opts = optics_text_sys::optics_text_selection_rects_opts {
-            utf8: text.as_ptr() as *const i8,
+            utf8: text.as_ptr().cast(),
             len: text.len(),
             lo,
             hi,
@@ -281,7 +284,7 @@ impl Text {
     pub fn visual_move(&self, text: &str, byte: usize, forward: bool, style: &Style) -> usize {
         let s = style.to_sys();
         let opts = optics_text_sys::optics_text_visual_move_opts {
-            utf8: text.as_ptr() as *const i8,
+            utf8: text.as_ptr().cast(),
             len: text.len(),
             byte,
             forward,

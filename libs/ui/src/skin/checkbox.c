@@ -92,10 +92,11 @@ void optics_ui__skin_checkbox(optics_ui *ui, optics_ui_node *n,
                                                 : ui->theme.color_surface_sunken);
         optics_gfx_color track_on = rs->accent;
         optics_gfx_color track_hover = hover_enabled ? rs->bg_hover : track_off;
+        float on_t = disabled ? (on ? 1.0f : 0.0f) : rec->active_t;
+        optics_gfx_color rest_track = optics_ui__lerp_color(track_off, track_hover, rec->hover_t);
         optics_gfx_color track_col =
-            disabled
-                ? optics_ui__lerp_color(on ? track_on : track_off, ui->theme.color_bg, 0.55f)
-                : (on ? track_on : optics_ui__lerp_color(track_off, track_hover, rec->hover_t));
+            disabled ? optics_ui__lerp_color(on ? track_on : track_off, ui->theme.color_bg, 0.55f)
+                     : optics_ui__lerp_color(rest_track, track_on, on_t);
 
         optics_ui__drawlist_push(
             ui, n,
@@ -108,9 +109,9 @@ void optics_ui__skin_checkbox(optics_ui *ui, optics_ui_node *n,
                 .corner_radii = optics_gfx_corner_radii_uniform(track_h * 0.5f),
             });
 
-        /* Knob — stays visibly distinct from the track even when disabled so
-         * the ON/OFF state remains readable at a glance. */
-        float knob_inset_end = pad_x + 3.0f + (on ? 0.0f : travel);
+        /* Knob — slides smoothly along the track via active_t and stays visibly
+         * distinct even when disabled so the ON/OFF state reads at a glance. */
+        float knob_inset_end = pad_x + 3.0f + (1.0f - on_t) * travel;
         optics_gfx_color knob_white = optics_gfx_color_rgba_premul(0xf8, 0xfa, 0xfc, 0xff);
         optics_gfx_color knob_col =
             disabled ? optics_ui__lerp_color(knob_white, ui->theme.color_bg, 0.45f) : knob_white;

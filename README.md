@@ -53,11 +53,15 @@ meson setup build -Dexamples=true
 meson compile -C build
 ```
 
-### Running the Flagship Showcase (`examples/showcase/`)
+### Running the Flagship Showcases (`examples/showcase/`)
 
 - **Widget Gallery** (Typography, Controls, Layout & Data, Overlays & DnD, Motion):
   ```bash
   ./build/examples/showcase/widget_gallery
+  ```
+- **Default Theme Audit** (zero-override Dark/Light stock theme inspection):
+  ```bash
+  ./build/examples/showcase/default_theme
   ```
 
 ### Running Minimal Starters (`examples/getting_started/`)

@@ -60,6 +60,8 @@ optics_ui_response optics_ui_viewport(optics_ui *ui, const optics_ui_viewport_op
                                  (optics_ui_draw_cmd){
                                      .kind = OPTICS_UI_DRAW_DISPLAY_LIST,
                                      .rel = {0, 0, 0, 0},
+                                     .corner_radii = opts->corner_radii,
+                                     .corner_curvature = opts->corner_curvature,
                                      .display_list = opts->list,
                                      .display_list_revision = opts->revision,
                                  });

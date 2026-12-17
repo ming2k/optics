@@ -54,6 +54,7 @@ bool optics_ui_scroll_begin(optics_ui *ui, const optics_ui_scroll_opts *opts) {
                     float dy = ui->input.cursor.y - ss->drag_start_y;
                     float dscroll = dy * ss->drag_ratio;
                     ss->offset_y = ss->drag_start_offset + dscroll;
+                    ss->activity_hold_s = OPTICS_UI_SCROLLBAR_HOLD_S;
                 } else if (!ui->input.mouse_down[L]) {
                     ui->active_id = 0;
                     ss->dragging = false;
@@ -62,6 +63,7 @@ bool optics_ui_scroll_begin(optics_ui *ui, const optics_ui_scroll_opts *opts) {
                        ui->input.mouse_pressed[L]) {
                 ui->active_id = n->id;
                 ss->dragging = true;
+                ss->activity_hold_s = OPTICS_UI_SCROLLBAR_HOLD_S;
                 ss->drag_start_offset = presented.offset_y;
                 ss->drag_ratio =
                     presented.track_len > 0 ? presented.scroll_range / presented.track_len : 0;
@@ -74,6 +76,7 @@ bool optics_ui_scroll_begin(optics_ui *ui, const optics_ui_scroll_opts *opts) {
                     ss->offset_y -= page;
                 else
                     ss->offset_y += page;
+                ss->activity_hold_s = OPTICS_UI_SCROLLBAR_HOLD_S;
                 ui->input.mouse_pressed[L] = false;
             }
         }
@@ -96,6 +99,11 @@ void optics_ui_scroll_end(optics_ui *ui) {
         optics_ui_scroll_state *ss = (optics_ui_scroll_state *)optics_ui_node_state(
             n, sizeof(optics_ui_scroll_state), nullptr);
         if (ss) {
+            const bool wheel_active = ui->input.scroll_y != 0.0f || ui->input.scroll_x != 0.0f ||
+                                      ui->input.scroll_pixels_y != 0.0f ||
+                                      ui->input.scroll_pixels_x != 0.0f;
+            if (wheel_active)
+                ss->activity_hold_s = OPTICS_UI_SCROLLBAR_HOLD_S;
             ss->offset_y -= ui->input.scroll_y * OPTICS_UI_SCROLL_SPEED + ui->input.scroll_pixels_y;
             ss->offset_x -= ui->input.scroll_x * OPTICS_UI_SCROLL_SPEED + ui->input.scroll_pixels_x;
             n->scroll_y = ss->offset_y;
@@ -168,6 +176,8 @@ bool optics_ui__scroll_reveal(optics_ui *ui, const optics_ui_node *n) {
         off = top;
     else if (bottom > off + view)
         off = bottom - view;
+    if (off != ss->offset_y)
+        ss->activity_hold_s = OPTICS_UI_SCROLLBAR_HOLD_S;
     ss->offset_y = off; /* the post-arrange clamp bounds it to the content */
     s->scroll_y = off;
     return true;

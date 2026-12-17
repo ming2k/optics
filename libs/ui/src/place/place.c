@@ -41,15 +41,6 @@ bool optics_ui__place_is_open_id(const optics_ui *ui, optics_ui_id id) {
     return ui && find_open_slot(ui, id) >= 0;
 }
 
-/* Open a transient by a pre-computed optics_ui_id, without the id-generation
- * side effect of optics_ui_place_open. Used by menu.c (ADR-0040), which has
- * already derived the trigger id and must not perturb the sibling seq. */
-void optics_ui__place_open_id_pub(optics_ui *ui, optics_ui_id id, bool dismissable) {
-    if (!ui)
-        return;
-    open_id(ui, id, dismissable);
-}
-
 static void open_id(optics_ui *ui, optics_ui_id id, bool dismissable) {
     if (find_open_slot(ui, id) >= 0)
         return;

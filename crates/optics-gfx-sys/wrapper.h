@@ -18,5 +18,7 @@
 #include <optics/gfx/dmabuf.h>
 #include <optics/gfx/effect.h>
 #include <optics/gfx/math.h>
+#include <optics/gfx/observe.h>
+#include <optics/gfx/profile.h>
 #include <optics/gfx/sdf.h>
 #include <optics/gfx/vulkan.h>
