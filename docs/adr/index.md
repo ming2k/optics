@@ -127,7 +127,6 @@ them; the current names are:
 | 0083 | [Flux orthogonal shape-paint model and full C23 baseline](0083-flux-orthogonal-shape-paint-model-and-c23-baseline.md) | Accepted |
 | 0084 | [Iris tripartite architecture and C23 app-opts descriptor](0084-iris-tripartite-architecture-and-c23-app-opts.md) | Accepted |
 | 0085 | [Lens borrowed-string registry — always-on debug borrow checker](0085-lens-borrowed-string-registry.md) | Accepted |
-| 0128 | [Lens box model orthogonality, legacy layout cleanup, and C23 baseline](0128-lens-box-model-orthogonality-legacy-layout-cleanup-and-c23-baseline.md) | Accepted (renumbered from the duplicate 0085) |
 | 0086 | [Cross-platform drag-and-drop subsystem](0086-cross-platform-drag-and-drop-subsystem.md) | Accepted |
 | 0087 | [Flux architecture consistency, lifecycle contracts, and orthogonal refactoring](0087-flux-architecture-consistency-lifecycle-and-orthogonal-refactoring.md) | Superseded by ADR-0095 (amended in part by [0089](0089-rendering-program-and-execution-plan.md) first) |
 | 0088 | [Optics clean-break architecture — immutable display lists, orthogonal brushes, and transient graphs](0088-optics-clean-break-architecture-display-lists-orthogonal-brushes-and-transient-graphs.md) | Superseded by [ADR-0089](0089-rendering-program-and-execution-plan.md) through [ADR-0094](0094-lens-scene-snapshots-and-invalidation.md) |
@@ -251,3 +250,4 @@ them; the current names are:
 | 0206 | [Retain coherent upload buffers across image updates](0206-retained-upload-buffers.md) | Accepted |
 | 0207 | [Measure graphics upload batches separately from frame commands](0207-upload-batch-timestamps.md) | Accepted |
 | 0208 | [Runtime Custom Font Family Registration and Extensible `FontFamily` Handles](0208-custom-font-family-registration.md) | Accepted |
+| 0209 | [Prefer HOST_CACHED memory for retained upload buffers with explicit flush](0209-host-cached-upload-buffers-with-explicit-flush.md) | Accepted (amends [0206](0206-retained-upload-buffers.md)) |

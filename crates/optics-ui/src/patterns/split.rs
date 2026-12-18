@@ -31,7 +31,7 @@ impl Default for SplitOpts {
 
 /// Adds a resize target along the preceding pane's edge without taking up space.
 /// `size` is the extent of that pane. Returns true when it changes.
-pub fn split_handle(frame: &mut Frame, id: &str, size: &mut f32, opts: &SplitOpts) -> bool {
+pub fn split_handle(frame: &mut Frame<'_>, id: &str, size: &mut f32, opts: &SplitOpts) -> bool {
     let id_c = CString::new(id).unwrap_or_default();
     let raw_opts = optics_ui_sys::optics_ui_split_opts {
         axis: if opts.stacked {

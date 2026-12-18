@@ -266,7 +266,7 @@ Platform-idiomatic default shortcut owned exclusively by `liboptics_app`:
   [Architecture](../dev/standards/architecture.md),
   [ADR Standards](../dev/standards/adr.md)
 - Supersedes: [ADR-0189](0189-introspection-contract-and-runtime-inspector.md)
-- Related ADRs: [ADR-0124](0124-dual-thread-presentation-pipeline.md),
+- Related ADRs: [ADR-0124](0124-dual-thread-ui-and-presentation-pipeline.md),
   [ADR-0143](0143-regional-damage-rect-lists-and-paint-bounds-localization.md),
   [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md),
   [ADR-0191](0191-capability-truth-and-accessibility-parity.md)

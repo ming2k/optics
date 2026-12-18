@@ -184,7 +184,7 @@ The two developer probes make pacing regressions visible under a profiler:
 ```
 
 Both need a live session and print counters to `stderr` every couple of seconds.
-`frame_skip_demo` is the runtime check for ADR-0122: ticks must track the display
+`frame_skip_demo` is the runtime check for ADR-0187 (superseding ADR-0122): ticks must track the display
 refresh rate (roughly 120/s on a 120 Hz panel), paints/skips must hold the
 requested 1-in-4 duty cycle, and the loop must not busy-spin a core while the
 window sits still. `paint_static_demo` proves `optics_window_record_mark_static`

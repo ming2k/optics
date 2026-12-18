@@ -91,6 +91,13 @@ static void build(optics_ui *ui, state *st) {
                                                         .gap = 8,
                                                         .padding = optics_ui_insets_all(12)});
     (void)optics_ui_label(ui, &(optics_ui_label_opts){.box = {.id = "title"}, .text = "Settings"});
+    /* Steady-state memoized subtree: proves cache-hit replay makes zero heap
+     * allocations across all 600 measured frames. */
+    if (optics_ui_memo_begin(ui, &(optics_ui_memo_opts){.id = "memo_panel", .version = 1})) {
+        (void)optics_ui_label(
+            ui, &(optics_ui_label_opts){.box = {.id = "memo_lbl"}, .text = "Cached Summary"});
+        optics_ui_memo_end(ui);
+    }
     optics_ui_row_begin(ui, &(optics_ui_layout_opts){.box = {.id = "row"}, .gap = 8});
     const optics_ui_response ok =
         optics_ui_button(ui, &(optics_ui_button_opts){.box = {.id = "ok"}, .label = "Apply"});

@@ -180,6 +180,8 @@ typedef enum optics_ui_button_join : uint8_t {
     OPTICS_UI_BUTTON_JOIN_RIGHT = 1u << 1,
 } optics_ui_button_join;
 
+typedef struct optics_ui__memo_cache optics_ui__memo_cache;
+
 struct optics_ui_node {
     optics_ui_id id;
     optics_ui *ui; /* owning context (for optics_ui_node_state) */
@@ -363,6 +365,12 @@ struct optics_ui_node {
      * node by the ADR-0038 GC. Mechanism, not animation — the library stores
      * but never integrates. */
     float skin_scratch[OPTICS_UI_SKIN_SCRATCH_FLOATS];
+
+    /* Persistent subtree memoization cache (core/memo.c). Allocated lazily
+     * only for memo containers and freed in optics_ui__node_free via
+     * `memo_free` so store.c stays decoupled from memo.c. */
+    optics_ui__memo_cache *memo;
+    void (*memo_free)(optics_ui *ui, optics_ui__memo_cache *memo);
 };
 
 /* ------------------------------------------------------------------ */
@@ -1055,6 +1063,7 @@ void optics_ui__store_check(const optics_ui *ui);
 
 /* node (node.c) */
 void optics_ui__node_reset_frame(optics_ui_node *n);
+void optics_ui__memo_free(optics_ui *ui, optics_ui__memo_cache *memo);
 
 /* accessibility (a11y/semantics.c) — set a node's semantics for this
  * frame; `name` is truncated at "##" and `name`/`value` are arena-copied

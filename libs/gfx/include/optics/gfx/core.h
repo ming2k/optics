@@ -616,8 +616,9 @@ typedef struct optics_gfx_image_update_region_opts {
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_image_update_region(
     optics_gfx_image *image, const optics_gfx_image_update_region_opts *opts);
 
-/* A CPU-owned, coherent transfer source. Contents start at zero and remain
- * readable until release. Serialize host access. Only write through a
+/* A CPU-owned, host-cached (when available) transfer source. Contents start
+ * at zero and remain readable until release. Non-coherent mappings are flushed
+ * automatically on upload. Serialize host access. Only write through a
  * successful try_write and finish writing before the next upload. Recording
  * an upload pins the bytes until its batch retires, even after host release.
  * A busy buffer returns nullptr immediately instead of waiting for the GPU. */

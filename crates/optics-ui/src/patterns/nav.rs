@@ -72,9 +72,9 @@ impl Nav {
     /// inside `body`.
     pub fn show(
         &self,
-        frame: &mut Frame,
+        frame: &mut Frame<'_>,
         route: &mut u32,
-        body: impl FnOnce(&mut Frame),
+        body: impl FnOnce(&mut Frame<'_>),
     ) -> NavResult {
         let id_c = CString::new(self.id.as_str()).unwrap_or_default();
         let c_titles: Vec<CString> = self
@@ -129,19 +129,19 @@ impl Nav {
 
 /// Push `route` onto the history. Returns false outside an open nav scope or
 /// for an out-of-range route.
-pub fn nav_push(frame: &mut Frame, route: u32) -> bool {
+pub fn nav_push(frame: &mut Frame<'_>, route: u32) -> bool {
     unsafe { sys::optics_ui_nav_push(frame.as_raw(), route) }
 }
 
 /// Replace the current entry without growing the history.
-pub fn nav_replace(frame: &mut Frame, route: u32) -> bool {
+pub fn nav_replace(frame: &mut Frame<'_>, route: u32) -> bool {
     unsafe { sys::optics_ui_nav_replace(frame.as_raw(), route) }
 }
 
-pub fn nav_back(frame: &mut Frame) -> bool {
+pub fn nav_back(frame: &mut Frame<'_>) -> bool {
     unsafe { sys::optics_ui_nav_back(frame.as_raw()) }
 }
 
-pub fn nav_forward(frame: &mut Frame) -> bool {
+pub fn nav_forward(frame: &mut Frame<'_>) -> bool {
     unsafe { sys::optics_ui_nav_forward(frame.as_raw()) }
 }

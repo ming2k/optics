@@ -189,7 +189,7 @@ platform code must preserve them:
    `repeat_info`, Win32 and Cocoa report OS auto-repeat) and ui treats a
    repeat exactly like a press. The authoritative statement lives in
    `src/platform_internal.h`.
-8. **Event seam (ADR-0107).** Every backend reifies each native event into
+9. **Event seam (ADR-0107).** Every backend reifies each native event into
    an `optics_window_event` (`<optics/window/event.h>`) and routes it through
    `optics_window__event_seam_emit` (`src/event_internal.h`) *before* folding
    survivors into `optics_window_input`. No backend writes the input accumulator

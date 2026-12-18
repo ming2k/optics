@@ -40,7 +40,7 @@ fn main() {
             "pub use optics_gfx_sys::{optics_gfx_canvas, optics_gfx_color, optics_gfx_device, optics_gfx_encoder, \
              optics_gfx_frame, optics_gfx_point, optics_gfx_rect, optics_gfx_result};",
         )
-        .layout_tests(false)
+        .layout_tests(true)
         .generate()
         .expect("bindgen failed to generate window bindings");
 

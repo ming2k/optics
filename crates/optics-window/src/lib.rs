@@ -316,13 +316,25 @@ pub fn file_uri_to_path(uri: &str) -> Option<String> {
     String::from_utf8(buf).ok()
 }
 
-/// Library version string ("0.0.30" at the time of writing).
+/// Library version string returned by `liboptics_window`.
 pub fn version() -> &'static str {
     unsafe {
         std::ffi::CStr::from_ptr(sys::optics_window_version_string())
             .to_str()
             .unwrap_or("?")
     }
+}
+
+/// Packed `(major << 16) | (minor << 8) | patch` version integer.
+pub fn version_number() -> u32 {
+    // SAFETY: pure query.
+    unsafe { sys::optics_window_version_number() }
+}
+
+/// Returns `true` when the linked `liboptics_window` is at least `major.minor.patch`.
+pub fn version_check(major: u32, minor: u32, patch: u32) -> bool {
+    // SAFETY: pure query; the C signature takes int32s.
+    unsafe { sys::optics_window_version_check(major as i32, minor as i32, patch as i32) }
 }
 
 // =====================================================================

@@ -4,6 +4,7 @@ use super::*;
 
 /// One exported offscreen frame suitable for direct display through DRM/KMS
 /// or another dma-buf consumer. The file descriptor is closed on drop.
+#[cfg(unix)]
 #[derive(Debug)]
 pub struct SurfaceDmabuf {
     pub fd: OwnedFd,
@@ -58,6 +59,7 @@ impl Drop for DmabufLease {
 
 /// One exported offscreen frame plus the image lease that must live until the
 /// external consumer (DRM/KMS page flip, Wayland buffer release, …) is done.
+#[cfg(unix)]
 #[derive(Debug)]
 pub struct ExportedDmabuf {
     pub dmabuf: SurfaceDmabuf,
@@ -621,6 +623,7 @@ impl Surface {
     /// The returned `DmabufLease` owns the image lifetime. gfx refuses to
     /// reacquire the ring slot until the lease is dropped (DRM/KMS releases it
     /// after the page flip retires; Wayland after `wl_buffer.release`).
+    #[cfg(unix)]
     pub fn export_dmabuf(&self) -> Result<ExportedDmabuf, Error> {
         let mut fd = -1;
         let mut lease = std::ptr::null_mut();
@@ -657,6 +660,7 @@ impl Surface {
     /// The consumer must wait `acquire_fence` before reading the dma-buf. DRM
     /// atomic clients pass it to the plane's `IN_FENCE_FD` property. This may
     /// be called once per submitted frame slot.
+    #[cfg(unix)]
     pub fn export_dmabuf_explicit(&self) -> Result<ExportedDmabuf, Error> {
         let mut fd = -1;
         let mut sync_fd = -1;
@@ -702,6 +706,7 @@ impl Surface {
     /// Persistent/pooled dma-buf export for a slot table (ScreenCast). No
     /// image lease is returned: the ring may reuse this image on a later
     /// frame, so the consumer must rely on the per-frame explicit fence.
+    #[cfg(unix)]
     pub fn export_dmabuf_pooled(&self) -> Result<SurfaceDmabuf, Error> {
         let mut fd = -1;
         Error::check(unsafe { sys::optics_gfx_surface_export_dmabuf_pooled(self.raw, &mut fd) })?;
@@ -724,6 +729,7 @@ impl Surface {
 
     /// Explicit-sync pooled export. The returned fence orders this frame's
     /// write; the ring may still reuse the image later without a lease.
+    #[cfg(unix)]
     pub fn export_dmabuf_pooled_explicit(&self) -> Result<SurfaceDmabuf, Error> {
         let mut fd = -1;
         let mut sync_fd = -1;

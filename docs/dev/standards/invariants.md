@@ -42,7 +42,7 @@ The following canonical system invariants are mechanically enforced in Optics:
 
 | Invariant | Name | Policy | Enforcement Mechanism |
 | :--- | :--- | :--- | :--- |
-| `[INV-ARCH-WLSLOT]` | Wayland Listener Slots (ADR-0145) | Every event of every interface a `*_listener` table declares has a non-NULL slot; prevents fatal libwayland `abort()` crashes. | `python3 tools/check_listeners.py` (`meson test --suite lint`) + `test_listeners_guardrail.py` |
+| `[INV-ARCH-WLSLOT]` | Wayland Listener Slots (ADR-0145) | Every event of every interface a `*_listener` table declares has a non-NULL slot; prevents fatal libwayland `abort()` crashes. | `python3 tools/check_listeners.py` (`meson test --suite lint`) |
 | `[INV-ARCH-ARENA]` | Zero Heap Alloc Frame Walk | Hot frame traversal, layout passes, and render walks use only per-frame arena memory. | Arena memory tracking & integration tests |
 | `[INV-ARCH-SCOPEDRAIN]` | Scope Drain Point (ADR-0129) | A scope's live count returns to zero at its declared drain point; frame-lifetime kinds are asserted at the frame boundary. | `optics_gfx_observe_frame_drain_check` in `optics_gfx_frame_present`/`abandon` + `tests/gfx/integration/test_resource_leak.c` |
 

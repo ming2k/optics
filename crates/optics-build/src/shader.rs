@@ -229,6 +229,22 @@ pub fn shader_dir() -> PathBuf {
     if let Some(dir) = env::var_os("OPTICS_SHADER_DIR") {
         return PathBuf::from(dir);
     }
+    if let Some(dir) = env::var_os("OPTICS_PREBUILT_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+    {
+        let bin = dir.join("bin").join("optics-sc");
+        if bin.is_file() {
+            return bin;
+        }
+        #[cfg(windows)]
+        {
+            let bin_exe = dir.join("bin").join("optics-sc.exe");
+            if bin_exe.is_file() {
+                return bin_exe;
+            }
+        }
+    }
     ensure_shader_pkg_config();
     pkg_config::get_variable("optics-gfx-shaders", "shaderdir")
         .map(PathBuf::from)
@@ -250,6 +266,22 @@ pub fn shader_dir() -> PathBuf {
 pub fn shader_tool() -> PathBuf {
     if let Some(path) = env::var_os("OPTICS_SC") {
         return PathBuf::from(path);
+    }
+    if let Some(dir) = env::var_os("OPTICS_PREBUILT_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+    {
+        let bin = dir.join("bin").join("optics-sc");
+        if bin.is_file() {
+            return bin;
+        }
+        #[cfg(windows)]
+        {
+            let bin_exe = dir.join("bin").join("optics-sc.exe");
+            if bin_exe.is_file() {
+                return bin_exe;
+            }
+        }
     }
     ensure_shader_pkg_config();
     if let Ok(path) = pkg_config::get_variable("optics-gfx-shaders", "optics_sc") {
@@ -300,6 +332,33 @@ fn find_on_path(program: &str) -> Option<PathBuf> {
 /// Make a Meson build tree's `optics-gfx-shaders-uninstalled.pc` visible to the
 /// `pkg-config` crate. Installed trees need no help.
 fn ensure_shader_pkg_config() {
+    if let Some(dir) = env::var_os("OPTICS_PREBUILT_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+    {
+        let mut dirs = Vec::new();
+        for sub in [
+            "lib/pkgconfig",
+            "lib64/pkgconfig",
+            "share/pkgconfig",
+            "meson-uninstalled",
+        ] {
+            let p = dir.join(sub);
+            if p.is_dir() {
+                dirs.push(p);
+            }
+        }
+        if !dirs.is_empty() {
+            if let Some(existing) = env::var_os("PKG_CONFIG_PATH") {
+                dirs.extend(env::split_paths(&existing));
+            }
+            let joined: OsString =
+                env::join_paths(dirs).expect("PKG_CONFIG_PATH contains a separator");
+            // SAFETY: Cargo build scripts run single-threaded before invoking pkg-config.
+            unsafe { env::set_var("PKG_CONFIG_PATH", joined) };
+            return;
+        }
+    }
     if crate::env_flag_set("OPTICS_USE_INSTALLED") || env::var_os("OPTICS_SHADER_DIR").is_some() {
         return;
     }

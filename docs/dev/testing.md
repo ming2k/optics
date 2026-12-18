@@ -11,7 +11,7 @@ procedure for them lives in [Build and Run from Source](../how-to/build-and-run.
 The test system is a three-layer pyramid with orthogonal quality lanes
 ([ADR-0162](../adr/0162-layered-test-architecture-one-harness-three-layers-public-api-e2e.md)).
 Every registered test declares one layer (`unit`, `integration`, `e2e`) or one
-orthogonal lane (`bench`, `fuzz`, `lint`).
+orthogonal lane (`tooling`, `conformance`, `bench`, `fuzz`, `lint`).
 
 ```text
                      ┌─────────────────────┐
@@ -27,7 +27,7 @@ orthogonal lane (`bench`, `fuzz`, `lint`).
        │   deterministic, fast, zero external deps       │  widest base
        └─────────────────────────────────────────────────┘
 
-       orthogonal lanes: bench · fuzz · lint
+       orthogonal lanes: tooling · conformance · bench · fuzz · lint
 ```
 
 ## Layer Contract
@@ -185,7 +185,9 @@ The `lint` lane runs essential tree-level gates that no single test binary can o
 | `library_purity_selftest` | The branded-material matchers still reject every spelling the rule claims to forbid, and still accept prose and unrelated identifiers (ADR-0183). |
 | `canvas_pipeline_parity` | Every GPU canvas pipeline is witnessed by the CPU oracle or carries a live documented exemption. |
 | `gpu_object_ledger` | Every Vulkan object allocation in `liboptics_gfx` is accounted for in the observation ledger. |
+| `gpu_object_ledger_selftest` | The GPU object ledger scanner still catches unrecorded Vulkan creations and accepts clean TUs. |
 | `leak_coverage` | Every test lane listed in `tools/config/leak-lanes.toml` is covered by the leak suite. |
+| `leak_coverage_selftest` | The leak coverage checker still rejects unlaned constructors and invalid exemptions. |
 | `symbol_reference` | `docs/reference/symbols.md` matches the exported public headers. |
 
 ## Running Tests

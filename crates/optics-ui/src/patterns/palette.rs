@@ -104,7 +104,7 @@ impl Palette {
     /// text the field edits (keep it across frames so the filter survives).
     pub fn show(
         &self,
-        frame: &mut Frame,
+        frame: &mut Frame<'_>,
         commands: &[PaletteCommand],
         open: &mut bool,
         query: &mut TextBuf,

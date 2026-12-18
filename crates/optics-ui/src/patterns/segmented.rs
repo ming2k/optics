@@ -103,7 +103,7 @@ impl<'a> SegmentedControl<'a> {
     /// control does not allocate at all.
     pub fn show_labels(
         &self,
-        frame: &mut Frame,
+        frame: &mut Frame<'_>,
         labels: &[&str],
         selected_index: &mut usize,
     ) -> bool {
@@ -134,7 +134,7 @@ impl<'a> SegmentedControl<'a> {
     /// Hand one staged item array to the control and report its answer.
     fn present(
         &self,
-        frame: &mut Frame,
+        frame: &mut Frame<'_>,
         c_items: &[optics_ui_sys::optics_ui_segmented_item],
         selected_index: &mut usize,
     ) -> bool {
@@ -162,7 +162,7 @@ impl<'a> SegmentedControl<'a> {
     /// Show the segmented control and return whether the selection changed.
     pub fn show(
         &self,
-        frame: &mut Frame,
+        frame: &mut Frame<'_>,
         items: &[SegmentedItem<'_>],
         selected_index: &mut usize,
     ) -> bool {

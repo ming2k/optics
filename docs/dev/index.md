@@ -10,5 +10,6 @@ These pages cover the internal engineering, testing, maintenance, and quality st
 - **[Project Layout](project-layout.md)** — Structural map of libraries, tests, examples, bindings, and documentation assets.
 - **[Release & Versioning](release.md)** — Release checklist, version lockstep, and packaging procedures.
 - **[Animation, Opacity & Layer Performance](animation-and-layer-performance.md)** — Premultiplied command opacity invariants, bounded layer passes, and GPU glyph batching ([ADR-0109](../adr/0109-premultiplied-command-opacity-scissor-bounded-layers-and-glyph-run-batching.md), [ADR-0190](../adr/0190-layer-composition-bounded-layers-and-transient-surfaces.md)).
+- **[Architecture Implementation Status](architecture-implementation-status.md)** — Live capability closure ledger (ADR-0186 through ADR-0201) and current 2D rasterizer status.
 
 User-facing rendering tasks belong in the [Tutorials](../tutorials/index.md) and [How-To Guides](../how-to/index.md).

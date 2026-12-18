@@ -24,6 +24,8 @@
 //! });
 //! ```
 
+#![deny(rust_2018_idioms)]
+
 use std::ffi::CString;
 use std::os::raw::c_char;
 use std::ptr;
@@ -319,6 +321,9 @@ pub struct Ui {
     /// True when this handle was borrowed (`borrow_raw`) rather than created;
     /// borrowed handles do NOT destroy the context on drop.
     borrowed: bool,
+    /// When enabled, `Ui::frame` panics immediately if any sibling ID collision
+    /// (`stats.duplicate_count > 0`) occurs during the frame.
+    panic_on_duplicate_id: bool,
 }
 
 fn register_font_family_raw(
@@ -379,6 +384,7 @@ impl Ui {
         Ui {
             raw,
             borrowed: true,
+            panic_on_duplicate_id: false,
         }
     }
 
@@ -434,6 +440,7 @@ impl Ui {
         Ok(Ui {
             raw: out,
             borrowed: false,
+            panic_on_duplicate_id: false,
         })
     }
 
@@ -481,6 +488,13 @@ impl Ui {
         unsafe { sys::optics_ui_icon_unregister(self.raw, id.into().raw()) };
     }
 
+    /// Opt into fail-fast panics when a frame encounters duplicate sibling IDs
+    /// (`stats().duplicate_count > 0`). Recommended in debug/test builds to
+    /// catch missing `for_each` keys or `push_id` scopes immediately.
+    pub fn set_panic_on_duplicate_id(&mut self, enabled: bool) {
+        self.panic_on_duplicate_id = enabled;
+    }
+
     /// Run one immediate-mode frame. The closure receives a [`Frame`] that
     /// borrows the context; widget calls on it build the tree, which is
     /// reconciled and laid out when the closure returns.
@@ -498,10 +512,22 @@ impl Ui {
                 unsafe { sys::optics_ui_end(self.0) };
             }
         }
-        let _end = EndFrame(self.raw);
+        let end = EndFrame(self.raw);
         // SAFETY: raw is live and inside a begin/end pair.
         let mut f = unsafe { Frame::from_raw(self.raw) };
-        build(&mut f)
+        let out = build(&mut f);
+        drop(end);
+        if self.panic_on_duplicate_id {
+            let stats = self.stats();
+            assert!(
+                stats.duplicate_count == 0,
+                "optics-ui: {} duplicate sibling ID(s) detected in frame (first id=0x{:x}, parent=0x{:x}); use Frame::for_each, Frame::caller_scope, or Frame::push_id",
+                stats.duplicate_count,
+                stats.duplicate_id,
+                stats.duplicate_parent_id,
+            );
+        }
+        out
     }
 
     /// Publish owned visuals for the last built frame.
@@ -1032,6 +1058,115 @@ impl<'frame> Frame<'frame> {
         unsafe { sys::optics_ui_pop_id(self.ui) };
     }
 
+    /// Run `body` inside a deterministic ID scope derived from the Rust callsite
+    /// `(file, line, column)` via `#[track_caller]`. Zero heap allocations.
+    #[track_caller]
+    pub fn caller_scope<R>(&mut self, body: impl FnOnce(&mut Frame<'_>) -> R) -> R {
+        let loc = std::panic::Location::caller();
+        let mut h: u64 = 14695981039346656037;
+        for b in loc.file().as_bytes() {
+            h ^= u64::from(*b);
+            h = h.wrapping_mul(1099511628211);
+        }
+        for v in [loc.line(), loc.column()] {
+            for b in v.to_le_bytes() {
+                h ^= u64::from(b);
+                h = h.wrapping_mul(1099511628211);
+            }
+        }
+        struct PopIdGuard(*mut sys::optics_ui);
+        impl Drop for PopIdGuard {
+            fn drop(&mut self) {
+                // SAFETY: paired with push_id_int inside the live frame.
+                unsafe { sys::optics_ui_pop_id(self.0) };
+            }
+        }
+        self.push_id_int(h as i64);
+        let _guard = PopIdGuard(self.ui);
+        body(self)
+    }
+
+    /// Iterate a dynamic collection with an explicit, mandatory stable key.
+    /// Each item's `body` runs inside a hashed integer ID scope so insertions,
+    /// removals, and reorders preserve retained widget state without manual
+    /// `push_id` / `pop_id` boilerplate.
+    pub fn for_each<I, K, F>(&mut self, items: I, mut key: impl FnMut(&I::Item) -> K, mut body: F)
+    where
+        I: IntoIterator,
+        K: std::hash::Hash,
+        F: FnMut(&mut Frame<'_>, I::Item),
+    {
+        struct FnvHasher(u64);
+        impl std::hash::Hasher for FnvHasher {
+            fn finish(&self) -> u64 {
+                self.0
+            }
+            fn write(&mut self, bytes: &[u8]) {
+                for &b in bytes {
+                    self.0 ^= u64::from(b);
+                    self.0 = self.0.wrapping_mul(1099511628211);
+                }
+            }
+        }
+        struct PopIdGuard(*mut sys::optics_ui);
+        impl Drop for PopIdGuard {
+            fn drop(&mut self) {
+                // SAFETY: paired with push_id_int inside the live frame.
+                unsafe { sys::optics_ui_pop_id(self.0) };
+            }
+        }
+        for item in items {
+            let k = key(&item);
+            let mut hasher = FnvHasher(14695981039346656037);
+            k.hash(&mut hasher);
+            self.push_id_int(std::hash::Hasher::finish(&hasher) as i64);
+            let _guard = PopIdGuard(self.ui);
+            body(self, item);
+        }
+    }
+
+    /// Subtree memoization: skip executing `body` when `version` and ambient
+    /// context (theme, scale, opacity) match the previous capture and no
+    /// pointer/focus/active/animation state targets the subtree.
+    ///
+    /// Returns `true` when `body` ran (cache miss) and `false` when the
+    /// retained subtree was replayed directly with zero heap allocations
+    /// (cache hit).
+    pub fn memo(&mut self, id: &str, version: u64, body: impl FnOnce(&mut Frame<'_>)) -> bool {
+        self.memo_forced(id, version, false, body)
+    }
+
+    /// Like [`Self::memo`], with an explicit `force_rebuild` bypass flag.
+    pub fn memo_forced(
+        &mut self,
+        id: &str,
+        version: u64,
+        force_rebuild: bool,
+        body: impl FnOnce(&mut Frame<'_>),
+    ) -> bool {
+        let c = cstr(id);
+        let opts = sys::optics_ui_memo_opts {
+            id: c.as_ptr(),
+            label: ptr::null(),
+            version,
+            force_rebuild,
+        };
+        // SAFETY: ui is live for the frame; opts.id lives across the call.
+        let rebuilt = unsafe { sys::optics_ui_memo_begin(self.ui, &opts) };
+        if rebuilt {
+            struct MemoEndGuard(*mut sys::optics_ui);
+            impl Drop for MemoEndGuard {
+                fn drop(&mut self) {
+                    // SAFETY: paired with optics_ui_memo_begin returning true.
+                    unsafe { sys::optics_ui_memo_end(self.0) };
+                }
+            }
+            let _guard = MemoEndGuard(self.ui);
+            body(self);
+        }
+        rebuilt
+    }
+
     /// Read the eased `(hover_t, active_t)` progress of the retained node named
     /// `id` in the current ID scope (returns zeros before the node exists).
     /// Observing a node's motion opts it into hover easing even when the active
@@ -1326,7 +1461,7 @@ impl<'frame> Frame<'frame> {
         &mut self,
         width: f32,
         height: f32,
-        body: impl FnOnce(&mut Frame) -> R,
+        body: impl FnOnce(&mut Frame<'_>) -> R,
     ) -> R {
         self.row()
             .width(width)
@@ -1343,7 +1478,7 @@ impl<'frame> Frame<'frame> {
         opts: &LayoutOpts,
         id: Option<(&str, &str)>,
         tooltip: Option<&str>,
-        body: impl FnOnce(&mut Frame) -> R,
+        body: impl FnOnce(&mut Frame<'_>) -> R,
     ) -> (Response, R) {
         let c_tip = tooltip.map(cstr);
         if let Some((id_str, label_str)) = id {
@@ -1927,7 +2062,7 @@ impl<'frame> Frame<'frame> {
         Response::from_raw(unsafe { sys::optics_ui_get_response(self.ui as *const sys::optics_ui) })
     }
 
-    pub fn scroll<R>(&mut self, id: &str, body: impl FnOnce(&mut Frame) -> R) -> R {
+    pub fn scroll<R>(&mut self, id: &str, body: impl FnOnce(&mut Frame<'_>) -> R) -> R {
         let c = cstr(id);
         let opts = sys::optics_ui_scroll_opts {
             box_: sys::optics_ui_box {
@@ -1946,7 +2081,7 @@ impl<'frame> Frame<'frame> {
         &mut self,
         id: &str,
         opts: &PlaceOpts,
-        body: impl FnOnce(&mut Frame) -> R,
+        body: impl FnOnce(&mut Frame<'_>) -> R,
     ) -> Option<R> {
         let c = cstr(id);
         let mut raw = opts.to_raw();
@@ -2775,14 +2910,14 @@ impl<'a, 'frame> FlexBuilder<'a, 'frame> {
 
     /// Open the container scope, execute `body` with the child frame, and
     /// return a tuple of `(Response, R)`.
-    pub fn show<R>(self, body: impl FnOnce(&mut Frame) -> R) -> (Response, R) {
+    pub fn show<R>(self, body: impl FnOnce(&mut Frame<'_>) -> R) -> (Response, R) {
         self.frame
             .show_flex(self.is_col, &self.opts, self.id, self.tooltip, body)
     }
 
     /// Open the container scope, execute `body`, and return only the closure result `R`.
     #[inline]
-    pub fn show_flat<R>(self, body: impl FnOnce(&mut Frame) -> R) -> R {
+    pub fn show_flat<R>(self, body: impl FnOnce(&mut Frame<'_>) -> R) -> R {
         self.show(body).1
     }
 
@@ -2883,7 +3018,7 @@ impl<'a, 'frame> StackBuilder<'a, 'frame> {
         self
     }
 
-    pub fn show<R>(self, body: impl FnOnce(&mut Frame) -> R) -> R {
+    pub fn show<R>(self, body: impl FnOnce(&mut Frame<'_>) -> R) -> R {
         let raw = self.opts.to_raw();
         unsafe { sys::optics_ui_stack_begin(self.frame.ui, &raw) };
         let r = body(self.frame);
@@ -3063,7 +3198,7 @@ impl<'a, 'frame> GridBuilder<'a, 'frame> {
     }
 
     /// Execute the body within the grid container.
-    pub fn show<R>(self, body: impl FnOnce(&mut Frame) -> R) -> R {
+    pub fn show<R>(self, body: impl FnOnce(&mut Frame<'_>) -> R) -> R {
         unsafe { sys::optics_ui_grid_begin(self.frame.ui, &self.opts) };
         let r = body(self.frame);
         unsafe { sys::optics_ui_grid_end(self.frame.ui) };
@@ -3181,7 +3316,7 @@ mod transition_tests {
         let mut ui = Ui::headless().expect("headless ui");
         let mut input = Input::new((320.0, 200.0), 1.0 / 60.0);
 
-        let build = |frame: &mut Frame| -> (NodeMotion, Response) {
+        let build = |frame: &mut Frame<'_>| -> (NodeMotion, Response) {
             let mut pre = NodeMotion::default();
             let mut resp = Response::default();
             frame.column().width(320.0).height(200.0).show(|frame| {
@@ -3230,5 +3365,130 @@ mod transition_tests {
         // Frame 4: reading frame.motion("##custom-btn") before building returns the eased value.
         let (pre_motion, _) = run_frame(&mut ui, &input);
         assert!(pre_motion.hover_t > 0.0);
+    }
+
+    #[test]
+    fn memo_skips_clean_subtree_and_rebuilds_on_version_change() {
+        let mut ui = Ui::headless().expect("headless ui");
+        let mut input = Input::new((640.0, 480.0), 1.0 / 60.0);
+        input.set_cursor(600.0, 450.0);
+
+        let mut runs = 0u32;
+        let rebuilt1 = ui.frame(&input, |f| {
+            f.memo("sidebar", 1, |f| {
+                runs += 1;
+                f.label("Static");
+                let _ = f.button("Click");
+            })
+        });
+        assert!(rebuilt1);
+        assert_eq!(runs, 1);
+
+        let rebuilt2 = ui.frame(&input, |f| {
+            f.memo("sidebar", 1, |f| {
+                runs += 1;
+                f.label("Static");
+                let _ = f.button("Click");
+            })
+        });
+        assert!(!rebuilt2);
+        assert_eq!(runs, 1);
+
+        let rebuilt3 = ui.frame(&input, |f| {
+            f.memo("sidebar", 2, |f| {
+                runs += 1;
+                f.label("Updated");
+                let _ = f.button("Click");
+            })
+        });
+        assert!(rebuilt3);
+        assert_eq!(runs, 2);
+    }
+
+    #[test]
+    fn for_each_and_caller_scope_produce_zero_duplicate_ids() {
+        let mut ui = Ui::headless().expect("headless ui");
+        let input = Input::new((640.0, 480.0), 1.0 / 60.0);
+        let items = [(10u64, "Same"), (20u64, "Same"), (30u64, "Same")];
+
+        ui.frame(&input, |f| {
+            f.column().show(|f| {
+                f.for_each(
+                    items,
+                    |(id, _)| *id,
+                    |f, (_, label)| {
+                        let _ = f.button(label);
+                    },
+                );
+                f.caller_scope(|f| {
+                    let _ = f.button("Same");
+                });
+                f.caller_scope(|f| {
+                    let _ = f.button("Same");
+                });
+            });
+        });
+
+        let stats = ui.stats();
+        assert_eq!(stats.duplicate_count, 0);
+    }
+
+    #[test]
+    fn reactive_memo_view_tracks_signal_version_automatically() {
+        use std::cell::Cell;
+        use std::rc::Rc;
+
+        let mut ui = Ui::headless().expect("headless ui");
+        let mut input = Input::new((640.0, 480.0), 1.0 / 60.0);
+        input.set_cursor(600.0, 450.0);
+
+        let (count, set_count) = crate::reactive::create_signal(1u32);
+        let renders = Rc::new(Cell::new(0u32));
+
+        struct CountingView {
+            renders: Rc<Cell<u32>>,
+            count: crate::reactive::ReadSignal<u32>,
+        }
+        impl crate::view::View for CountingView {
+            fn render(&self, frame: &mut Frame<'_>) {
+                self.renders.set(self.renders.get() + 1);
+                frame.label(&format!("count={}", self.count.get_untracked()));
+            }
+        }
+
+        let memo = crate::view::MemoView::reactive(
+            "reactive-panel",
+            vec![count.version_handle()],
+            CountingView {
+                renders: renders.clone(),
+                count: count.clone(),
+            },
+        );
+
+        ui.frame(&input, |f| crate::view::View::render(&memo, f));
+        assert_eq!(renders.get(), 1);
+
+        // Clean frame: signal unchanged -> skipped!
+        ui.frame(&input, |f| crate::view::View::render(&memo, f));
+        assert_eq!(renders.get(), 1);
+
+        // Mutate signal -> version bumps automatically -> rebuilds!
+        set_count.set(2);
+        ui.frame(&input, |f| crate::view::View::render(&memo, f));
+        assert_eq!(renders.get(), 2);
+    }
+
+    #[test]
+    #[should_panic(expected = "duplicate sibling ID")]
+    fn panic_on_duplicate_id_catches_collisions() {
+        let mut ui = Ui::headless().expect("headless ui");
+        ui.set_panic_on_duplicate_id(true);
+        let input = Input::new((640.0, 480.0), 1.0 / 60.0);
+        ui.frame(&input, |f| {
+            f.column().show(|f| {
+                let _ = f.button("Same");
+                let _ = f.button("Same");
+            });
+        });
     }
 }

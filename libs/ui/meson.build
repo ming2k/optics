@@ -9,6 +9,7 @@ ui_sources = files(
   'src/core/context.c',
   'src/core/id.c',
   'src/core/borrow.c',
+  'src/core/memo.c',
   'src/store/store.c',
   'src/store/node.c',
   'src/layout/tree.c',

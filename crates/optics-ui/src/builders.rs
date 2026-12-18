@@ -956,7 +956,7 @@ impl<'a, 'frame> ScrollBuilder<'a, 'frame> {
         self
     }
 
-    pub fn show<R>(mut self, body: impl FnOnce(&mut Frame) -> R) -> R {
+    pub fn show<R>(mut self, body: impl FnOnce(&mut Frame<'_>) -> R) -> R {
         let c_id = cstr(self.id);
         self.box_.id = c_id.as_ptr();
         let opts = sys::optics_ui_scroll_opts {

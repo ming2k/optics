@@ -35,7 +35,7 @@ For hands-on testing execution and QA runbooks, see [`docs/dev/testing.md`](../t
    A sharp line separates **System Invariants** (non-negotiable structural red-lines with high blast radius), **Domain Contracts** (internal state machines and enums), **Design Specifications** (visual layout constants and tokens), and **Implementation Notes**.
 3. **Flat & Pragmatic**:
    Zero arbitrary nesting or nested "core" junk drawers. Every governance document directly addresses an active engineering concern in Optics.
-4. **Single Opts Descriptor Paradigm**:
-   Every public function accepts exactly one typed options struct pointer (`const module_<item>_opts *opts`) and returns a structured response. Suffix variations (`_ex`, `_wrapped`) and floating state modifiers are strictly prohibited.
+4. **Descriptor Rule**:
+   A public function takes at most four parameters; anything needing more configuration takes exactly one typed options/descriptor struct pointer (`const optics_<mod>_<item>_opts *` or `_desc *`), never two. Scalar setters, getters, and pure math/geometry kernels stay positional. Suffix variations (`_ex`, `_wrapped`, `_primary`) are strictly prohibited (see [`api-design.md`](api-design.md)).
 5. **Self-Contained Epistemic Lineage**:
    All architectural decisions and references must resolve directly within `docs/adr/` (ADR-0001 through current).

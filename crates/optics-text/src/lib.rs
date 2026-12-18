@@ -8,6 +8,26 @@ pub use optics_gfx as gfx;
 pub use optics_gfx::Error;
 pub use optics_text_sys as sys;
 
+/// Library version string returned by `liboptics_text`.
+pub fn version() -> &'static str {
+    // SAFETY: optics_text_version_string returns a static NUL-terminated string.
+    unsafe { std::ffi::CStr::from_ptr(sys::optics_text_version_string()) }
+        .to_str()
+        .unwrap_or("?")
+}
+
+/// Packed `(major << 16) | (minor << 8) | patch` version integer.
+pub fn version_number() -> u32 {
+    // SAFETY: pure query.
+    unsafe { sys::optics_text_version_number() }
+}
+
+/// Returns `true` when the linked `liboptics_text` is at least `major.minor.patch`.
+pub fn version_check(major: u32, minor: u32, patch: u32) -> bool {
+    // SAFETY: pure query; the C signature takes int32s.
+    unsafe { sys::optics_text_version_check(major as i32, minor as i32, patch as i32) }
+}
+
 pub(crate) fn check(rc: optics_text_sys::optics_gfx_result) -> Result<(), Error> {
     Error::check_raw(rc)
 }
@@ -227,7 +247,7 @@ impl Text {
         outline_width: f32,
     ) -> Result<(), Error> {
         let opts = optics_text_sys::optics_text_record_opts {
-            encoder: encoder.as_raw().cast(),
+            encoder: encoder.as_raw(),
             x,
             y,
             utf8: text.as_ptr() as *const std::os::raw::c_char,
@@ -264,21 +284,33 @@ impl Text {
 
     pub fn selection_rects(&self, text: &str, lo: usize, hi: usize, style: &Style) -> Vec<XRange> {
         let s = style.to_sys();
-        let mut buf = [optics_text_sys::optics_text_xrange { x0: 0.0, x1: 0.0 }; 16];
-        let opts = optics_text_sys::optics_text_selection_rects_opts {
-            utf8: text.as_ptr().cast(),
-            len: text.len(),
-            lo,
-            hi,
-            style: &s,
-            out: buf.as_mut_ptr(),
-            max: buf.len() as i32,
-        };
-        let n = unsafe { optics_text_sys::optics_text_selection_rects(self.raw, &opts) };
-        buf.iter()
-            .take(n.max(0) as usize)
-            .map(|r| XRange { x0: r.x0, x1: r.x1 })
-            .collect()
+        let mut cap: usize = 16;
+        let mut buf = vec![optics_text_sys::optics_text_xrange { x0: 0.0, x1: 0.0 }; cap];
+        loop {
+            let opts = optics_text_sys::optics_text_selection_rects_opts {
+                utf8: text.as_ptr().cast(),
+                len: text.len(),
+                lo,
+                hi,
+                style: &s,
+                out: buf.as_mut_ptr(),
+                max: buf.len() as i32,
+            };
+            let n = unsafe { optics_text_sys::optics_text_selection_rects(self.raw, &opts) };
+            let count = n.max(0) as usize;
+            if count < cap || cap >= 1024 {
+                return buf
+                    .into_iter()
+                    .take(count)
+                    .map(|r| XRange { x0: r.x0, x1: r.x1 })
+                    .collect();
+            }
+            cap *= 2;
+            buf.resize(
+                cap,
+                optics_text_sys::optics_text_xrange { x0: 0.0, x1: 0.0 },
+            );
+        }
     }
 
     pub fn visual_move(&self, text: &str, byte: usize, forward: bool, style: &Style) -> usize {
@@ -342,13 +374,14 @@ mod tests {
     fn repeating_a_layout_is_a_cache_hit() {
         let Some(engine) = engine() else { return };
         let st = style();
+        let raw_style = st.to_sys();
         let mut lines = [optics_text_sys::optics_text_line::default(); 4];
         let mut layout = |text: &str| {
             let opts = optics_text_sys::optics_text_paragraph_layout_opts {
                 paragraph: optics_text_sys::optics_text_paragraph_opts {
                     utf8: text.as_ptr().cast(),
                     len: text.len(),
-                    style: &raw const st as *const optics_text_sys::optics_text_style,
+                    style: &raw_style,
                     max_width: 240.0,
                     line_height: 20.0,
                     line_gap: 0.0,

@@ -137,6 +137,6 @@ negative_knowledge: true
 
 ## Links
 
-- Related Standards: [Architecture](architecture.md), [Invariants](invariants.md)
+- Related Standards: [Architecture](../dev/standards/architecture.md), [Invariants](../dev/standards/invariants.md)
 - ADR Index: [ADR Index](index.md)
 ```

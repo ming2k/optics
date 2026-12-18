@@ -139,10 +139,9 @@ VSR maps directly to modern explicit graphics APIs (Vulkan 1.3, Metal 3, DirectX
 * Dynamic per-frame scratch memory uses per-frame ring buffers (`optics_gfx_frame_alloc_transient`). Allocation is a single atomic pointer bump ($< 1\text{ ns}$).
 * Temporary contour and link arrays (`scratch_pts`, `scratch_verts`) are pre-allocated per canvas. Draw operations never trigger `malloc` or `free`.
 
-### 2. Minimum-Latency Presentation (`VK_PRESENT_MODE_MAILBOX_KHR`)
-* In `libs/gfx/src/core/surface.c`, gfx prioritises Vulkan's Mailbox presentation mode.
-* Unlike FIFO double/triple buffering, Mailbox does not queue frames; it continuously updates the backbuffer with the newest frame completed before the vertical blanking interval.
-* Input-to-photon latency is reduced by $16 \sim 33\text{ ms}$ compared to traditional queues.
+### 2. Presentation Modes (`FIFO` vs `MAILBOX`)
+* In `libs/gfx/src/core/surface.c`, `pick_present_mode` selects `VK_PRESENT_MODE_FIFO_KHR` when `vsync = true` (the default in `OPTICS_GFX_SURFACE_DESC_INIT`) for tear-free, vblank-paced presentation.
+* When `vsync = false`, gfx prioritises `VK_PRESENT_MODE_MAILBOX_KHR` (falling back to `IMMEDIATE` / `FIFO` if unavailable). Mailbox does not build a deep present queue; it replaces the pending backbuffer with the newest completed frame before vblank, reducing input-to-photon latency.
 
 ### 3. Register-Direct Data Flow (BDA & Push Constants)
 * **Buffer Device Address (BDA)**: Vertices are addressed directly via 64-bit device addresses stored in push constants, eliminating descriptor set and vertex buffer binding overhead.

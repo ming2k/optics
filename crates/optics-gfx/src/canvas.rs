@@ -12,6 +12,7 @@ pub struct SubmittedFrame<'surface> {
 impl SubmittedFrame<'_> {
     /// Take the requested GPU completion fd. `None` means the export already
     /// completed. The presentation engine retains its separate signal.
+    #[cfg(unix)]
     pub fn take_completion_fd(&mut self) -> Result<Option<OwnedFd>, Error> {
         let mut fd = -1;
         Error::check(unsafe { sys::optics_gfx_frame_take_completion_fd(self.raw, &mut fd) })?;

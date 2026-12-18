@@ -1,6 +1,6 @@
 # Optics / ui Design Philosophy
 
-This document articulates the foundational architectural principles and design philosophy of the Optics graphics and UI stack (`gfx` ➔ `ui` ➔ `window`).
+This document articulates the foundational architectural principles and design philosophy of the Optics graphics and UI stack (`app` ➔ `{window, ui ➔ text}` ➔ `gfx`, where `ui` and `window` remain strictly isolated).
 
 ---
 
@@ -10,7 +10,7 @@ This document articulates the foundational architectural principles and design p
 Every system layer and primitive must solve **one independent physical problem**.
 - Primitives must never overlap in responsibility.
 - Primitives must never combine multiple orthogonal concepts into a compound helper at the core engine level.
-- Compound widgets (such as data tables, tab bars, dropdowns, accordions, and modal dialogs) belong to **userland component kits**, never the immediate-mode core micro-kernel.
+- Higher-level interaction patterns (`<optics/ui/patterns.h>`: tabs, combobox, modal, tree view, popup menu, datagrid, command palette — ADR-0188, ADR-0192) compose cleanly on top of the core primitives without leaking pattern-specific state into the layout or render kernel.
 
 ### II. Single Opts Descriptor Paradigm (单一描述符范式)
 Every widget exports **exactly one** canonical C entry point that accepts a single typed options struct pointer (`const optics_ui_<widget>_opts *opts`) and returns a uniform `optics_ui_response`:
@@ -66,16 +66,21 @@ The GUI stack is separated into four strictly isolated layers:
 - **Invariance**: Layout containers do not perform GPU viewport clipping and do not escape parent coordinates. 1D Flex and 2D Grid are completely orthogonal and freely nestable to arbitrary depths.
 
 ### Layer 4: Data & Interaction Atoms
-The 9 canonical orthogonal widget primitives:
-1. **`optics_ui_label`**: Static read-only typography (headings, body, wrapped text).
+Canonical orthogonal widget primitives:
+1. **`optics_ui_label`**: Static read-only typography (headings, body, wrapped and rich text).
 2. **`optics_ui_icon`**: Format-agnostic vector symbol rendering (`optics_ui_icon_desc`, ADR-0174).
 3. **`optics_ui_image`**: Raster texture rendering.
-4. **`optics_ui_separator`**: 1D geometric dividing lines.
-5. **`optics_ui_button`**: 0D transient pulse/action trigger (Default, Primary, Subtle, Link, Icon/Image content).
-6. **`optics_ui_checkbox`**: 0D discrete boolean toggle (Box, Switch, Radio appearance).
-7. **`optics_ui_selectable`**: Row selection and highlight atom (for menus, lists, tabs, trees).
-8. **`optics_ui_slider`**: 1D scalar value dragging along an axis.
-9. **`optics_ui_textedit`**: 1D/2D string buffer editing (single-line inputs and multi-line editors).
+4. **`optics_ui_viewport`**: Retained GPU/display-list viewport surface (ADR-0181).
+5. **`optics_ui_separator`**: 1D geometric dividing lines.
+6. **`optics_ui_button`**: 0D transient pulse/action trigger (Default, Primary, Subtle, Link, Icon/Image content).
+7. **`optics_ui_pressable`**: General interactive surface primitive for custom clickable/draggable regions.
+8. **`optics_ui_checkbox`**: 0D discrete boolean toggle (Box, Switch, Radio appearance).
+9. **`optics_ui_selectable`**: Row selection and highlight atom (for menus, lists, tabs, trees).
+10. **`optics_ui_slider`**: 1D scalar value dragging along an axis.
+11. **`optics_ui_split_handle`**: Interactive resize divider for split panes.
+12. **`optics_ui_textedit`**: 1D/2D string buffer editing (single-line inputs and multi-line editors).
+
+Higher-level interaction patterns (modals, comboboxes, tab strips, popup menus, tree views, datagrids, toast stacks, command palettes) are layered above these atoms in `<optics/ui/patterns.h>` (ADR-0188, ADR-0192).
 
 ---
 

@@ -22,25 +22,27 @@ instead of passed through raw.
 Pass an ordered preference list; gfx picks the first entry the
 swapchain supports and reports the winner:
 
-    optics_gfx_color_space want[] = {
-        OPTICS_GFX_COLOR_SPACE_DISPLAY_P3,   /* first choice */
-        OPTICS_GFX_COLOR_SPACE_SRGB,         /* fallback */
-    };
-    optics_gfx_surface_color_space_desc csd = OPTICS_GFX_SURFACE_COLOR_SPACE_DESC_INIT;
-    csd.spaces = want;
-    csd.space_count = 2;
+```c
+optics_gfx_color_space want[] = {
+    OPTICS_GFX_COLOR_SPACE_DISPLAY_P3,   /* first choice */
+    OPTICS_GFX_COLOR_SPACE_SRGB,         /* fallback */
+};
+optics_gfx_surface_color_space_desc csd = OPTICS_GFX_SURFACE_COLOR_SPACE_DESC_INIT;
+csd.spaces = want;
+csd.space_count = 2;
 
-    optics_gfx_surface_desc sd = OPTICS_GFX_SURFACE_DESC_INIT;
-    sd.next = &csd;
-    sd.vk_surface_khr = my_vk_surface;
-    optics_gfx_surface *s = nullptr;
-    if (optics_gfx_surface_create(d, &sd, &s) != OPTICS_GFX_OK) return;
+optics_gfx_surface_desc sd = OPTICS_GFX_SURFACE_DESC_INIT;
+sd.next = &csd;
+sd.vk_surface_khr = my_vk_surface;
+optics_gfx_surface *s = nullptr;
+if (optics_gfx_surface_create(d, &sd, &s) != OPTICS_GFX_OK) return;
 
-    optics_gfx_surface_info info;
-    optics_gfx_surface_get_info(s, &info);
-    /* info.color_space  — the negotiated swapchain space
-     * info.content_space — the space pixels are written in */
-    /* info.hdr — true for PQ / HLG / extended-linear */
+optics_gfx_surface_info info;
+optics_gfx_surface_get_info(s, &info);
+/* info.color_space  — the negotiated swapchain space
+ * info.content_space — the space pixels are written in */
+/* info.hdr — true for PQ / HLG / extended-linear */
+```
 
 Without the extension, behaviour is unchanged: `hdr_preferred = true`
 maps to `[BT2020_PQ, SCRGB, SRGB]`, plain surfaces to `[SRGB]`.
@@ -59,24 +61,26 @@ transform targets `content_space`.
 
 Request an HDR space and tune presentation with the HDR desc:
 
-    optics_gfx_color_space want[] = {
-        OPTICS_GFX_COLOR_SPACE_BT2020_PQ,    /* HDR10 */
-        OPTICS_GFX_COLOR_SPACE_SCRGB,        /* extended-linear fallback */
-        OPTICS_GFX_COLOR_SPACE_SRGB,
-    };
-    /* ... csd as above ... */
+```c
+optics_gfx_color_space want[] = {
+    OPTICS_GFX_COLOR_SPACE_BT2020_PQ,    /* HDR10 */
+    OPTICS_GFX_COLOR_SPACE_SCRGB,        /* extended-linear fallback */
+    OPTICS_GFX_COLOR_SPACE_SRGB,
+};
+/* ... csd as above ... */
 
-    optics_gfx_surface_hdr_desc hdr = OPTICS_GFX_SURFACE_HDR_DESC_INIT;
-    hdr.sdr_white_nits = 250.0f;       /* 0 = 203 (BT.2408 graphics white) */
-    hdr.has_metadata = true;           /* optional HDR10 static metadata */
-    hdr.mastering = (typeof(hdr.mastering)){ .rx = 0.708f, .ry = 0.292f,
-        .gx = 0.170f, .gy = 0.797f, .bx = 0.131f, .by = 0.046f,
-        .wx = 0.3127f, .wy = 0.3290f };
-    hdr.max_luminance = 1000.0f;
-    hdr.min_luminance = 0.0001f;
-    hdr.max_cll = 1000.0f;
-    hdr.max_fall = 400.0f;
-    csd.next = &hdr;                   /* chain onto the surface desc */
+optics_gfx_surface_hdr_desc hdr = OPTICS_GFX_SURFACE_HDR_DESC_INIT;
+hdr.sdr_white_nits = 250.0f;       /* 0 = 203 (BT.2408 graphics white) */
+hdr.has_metadata = true;           /* optional HDR10 static metadata */
+hdr.mastering = (typeof(hdr.mastering)){ .rx = 0.708f, .ry = 0.292f,
+    .gx = 0.170f, .gy = 0.797f, .bx = 0.131f, .by = 0.046f,
+    .wx = 0.3127f, .wy = 0.3290f };
+hdr.max_luminance = 1000.0f;
+hdr.min_luminance = 0.0001f;
+hdr.max_cll = 1000.0f;
+hdr.max_fall = 400.0f;
+csd.next = &hdr;                   /* chain onto the surface desc */
+```
 
 Rules of the road:
 
@@ -94,17 +98,19 @@ Rules of the road:
 Untagged images keep the format default (8-bit = sRGB, 16F = linear).
 Tag wide-gamut or otherwise non-default content:
 
-    optics_gfx_color_space p3 = OPTICS_GFX_COLOR_SPACE_DISPLAY_P3;
-    optics_gfx_image_color_space_desc tag = OPTICS_GFX_IMAGE_COLOR_SPACE_DESC_INIT;
-    tag.space = &p3;
+```c
+optics_gfx_color_space p3 = OPTICS_GFX_COLOR_SPACE_DISPLAY_P3;
+optics_gfx_image_color_space_desc tag = OPTICS_GFX_IMAGE_COLOR_SPACE_DESC_INIT;
+tag.space = &p3;
 
-    optics_gfx_image_desc idesc = OPTICS_GFX_IMAGE_DESC_INIT;
-    idesc.next = &tag;
-    idesc.width = w; idesc.height = h;
-    idesc.format = OPTICS_GFX_FORMAT_RGBA8_UNORM;
-    idesc.initial_data = pixels;
-    optics_gfx_image *img = nullptr;
-    optics_gfx_image_create(d, &idesc, &img);
+optics_gfx_image_desc idesc = OPTICS_GFX_IMAGE_DESC_INIT;
+idesc.next = &tag;
+idesc.width = w; idesc.height = h;
+idesc.format = OPTICS_GFX_FORMAT_RGBA8_UNORM;
+idesc.initial_data = pixels;
+optics_gfx_image *img = nullptr;
+optics_gfx_image_create(d, &idesc, &img);
+```
 
 Tagging changes how texels are *decoded* into the working space; the
 stored pixels are never rewritten.
@@ -114,18 +120,20 @@ stored pixels are never rewritten.
 Parse once (CPU only), then either query the parametric space or hand
 the profile to an image:
 
-    optics_gfx_icc_profile *icc = nullptr;
-    if (optics_gfx_icc_profile_create(bytes, size, &icc) == OPTICS_GFX_OK) {
-        optics_gfx_color_space cs;
-        if (optics_gfx_icc_profile_color_space(icc, &cs)) {
-            /* matrix + TRC profile: usable anywhere a optics_gfx_color_space
-             * is accepted — surface negotiation, image tags, math */
-        } else {
-            /* LUT profile: still fine on images — baked into a 3D LUT */
-        }
+```c
+optics_gfx_icc_profile *icc = nullptr;
+if (optics_gfx_icc_profile_create(bytes, size, &icc) == OPTICS_GFX_OK) {
+    optics_gfx_color_space cs;
+    if (optics_gfx_icc_profile_color_space(icc, &cs)) {
+        /* matrix + TRC profile: usable anywhere a optics_gfx_color_space
+         * is accepted — surface negotiation, image tags, math */
+    } else {
+        /* LUT profile: still fine on images — baked into a 3D LUT */
     }
+}
 
-    tag.icc = icc;   /* takes precedence over tag.space */
+tag.icc = icc;   /* takes precedence over tag.space */
+```
 
 Supported (ADR-0070): ICC v2/v4 display/scanner-class RGB profiles —
 matrix+TRC (gamma or parametric 0–4 curves) and A2B0 LUTs
@@ -139,9 +147,11 @@ Windows ACM) negotiate the true surface space and let the compositor
 do the final transform. Where the compositor does *not* color-manage,
 pre-convert into the display's actual space with the output override:
 
-    optics_gfx_surface_output_color_desc out = OPTICS_GFX_SURFACE_OUTPUT_COLOR_DESC_INIT;
-    out.icc = display_icc;            /* must be parametric-extractable */
-    /* or directly: out.content_space = (optics_gfx_color_space)OPTICS_GFX_COLOR_SPACE_DISPLAY_P3; */
+```c
+optics_gfx_surface_output_color_desc out = OPTICS_GFX_SURFACE_OUTPUT_COLOR_DESC_INIT;
+out.icc = display_icc;            /* must be parametric-extractable */
+/* or directly: out.content_space = (optics_gfx_color_space)OPTICS_GFX_COLOR_SPACE_DISPLAY_P3; */
+```
 
 The swapchain then stays a plain sRGB container while pixels are
 written in the display's space (`optics_gfx_surface_info.content_space`
@@ -154,20 +164,22 @@ A caller-defined graphics pipeline renders into whatever pass the caller
 sets up. The color-managed pattern is render-to-texture then composite through the
 canvas, which applies the output transform:
 
-    /* once: a working-space target */
-    optics_gfx_image *content_rt = nullptr;
-    optics_gfx_image_desc idesc = OPTICS_GFX_IMAGE_DESC_INIT;
-    idesc.width  = w;
-    idesc.height = h;
-    idesc.format = OPTICS_GFX_FORMAT_RGBA16_SFLOAT;
-    idesc.usage  = OPTICS_GFX_IMAGE_USAGE_RENDER_TARGET | OPTICS_GFX_IMAGE_USAGE_SAMPLED;
-    optics_gfx_image_create(d, &idesc, &content_rt);
+```c
+/* once: a working-space target */
+optics_gfx_image *content_rt = nullptr;
+optics_gfx_image_desc idesc = OPTICS_GFX_IMAGE_DESC_INIT;
+idesc.width  = w;
+idesc.height = h;
+idesc.format = OPTICS_GFX_FORMAT_RGBA16_SFLOAT;
+idesc.usage  = OPTICS_GFX_IMAGE_USAGE_RENDER_TARGET | OPTICS_GFX_IMAGE_USAGE_SAMPLED;
+optics_gfx_image_create(d, &idesc, &content_rt);
 
-    /* per frame: render into the 16F target via a custom pipeline, then composite */
-    optics_gfx_frame_prepare_image_target(frame, content_rt);
-    /* begin pass on content_rt->view and record custom draws */
-    optics_gfx_frame_finish_image_target(frame, content_rt);
-    optics_gfx_canvas_draw_image(canvas, content_rt, dst_rect, nullptr);
+/* per frame: render into the 16F target via a custom pipeline, then composite */
+optics_gfx_frame_prepare_image_target(frame, content_rt);
+/* begin pass on content_rt->view and record custom draws */
+optics_gfx_frame_finish_image_target(frame, content_rt);
+optics_gfx_canvas_draw_image(canvas, content_rt, dst_rect, nullptr);
+```
 
 16F images are working-space linear, so the canvas treats them
 correctly with no tag.

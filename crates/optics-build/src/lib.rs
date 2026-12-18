@@ -5,6 +5,8 @@
 //! and `bindgen` defaults so each `optics-*-sys` and wrapper `build.rs` stays
 //! declarative and free of duplicated plumbing.
 
+#![deny(rust_2018_idioms)]
+
 use std::env;
 use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
@@ -98,6 +100,17 @@ pub fn write_bindings(bindings: &bindgen::Bindings) {
         .expect("failed to write bindings.rs");
 }
 
+fn collect_prebuilt_pkg_config_dirs(prebuilt_root: &Path) -> Vec<PathBuf> {
+    let mut pc_dirs = Vec::new();
+    for sub in ["lib/pkgconfig", "lib64/pkgconfig", "share/pkgconfig"] {
+        let candidate = prebuilt_root.join(sub);
+        if candidate.is_dir() {
+            pc_dirs.push(candidate);
+        }
+    }
+    pc_dirs
+}
+
 /// Probe and emit Cargo link directives for an Optics C library, then return
 /// include paths and metadata for `bindgen`.
 pub fn probe_and_link(cfg: &SysLibConfig<'_>) -> ProbedLib {
@@ -113,6 +126,7 @@ pub fn probe_and_link(cfg: &SysLibConfig<'_>) -> ProbedLib {
     }
     println!("cargo:rerun-if-env-changed=OPTICS_SOURCE_DIR");
     println!("cargo:rerun-if-env-changed=OPTICS_BUILD_DIR");
+    println!("cargo:rerun-if-env-changed=OPTICS_PREBUILT_DIR");
     println!("cargo:rerun-if-env-changed=OPTICS_USE_INSTALLED");
     println!("cargo:rerun-if-env-changed=OPTICS_NO_AUTO_BUILD");
     println!("cargo:rerun-if-env-changed=OPTICS_CACHE_DIR");
@@ -122,9 +136,21 @@ pub fn probe_and_link(cfg: &SysLibConfig<'_>) -> ProbedLib {
     println!("cargo:rerun-if-env-changed=PKG_CONFIG_ALL_DYNAMIC");
     println!("cargo:rerun-if-env-changed=PKG_CONFIG_PATH");
 
-    let use_installed = env_flag_set(&use_installed_var) || env_flag_set("OPTICS_USE_INSTALLED");
-    let no_auto_build = env_flag_set("OPTICS_NO_AUTO_BUILD");
     let os = target_os();
+    let prebuilt_dir = env::var_os("OPTICS_PREBUILT_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    if let Some(dir) = &prebuilt_dir {
+        let pc_dirs = collect_prebuilt_pkg_config_dirs(dir);
+        if !pc_dirs.is_empty() {
+            set_pkg_config_path(&pc_dirs, &os);
+        }
+    }
+
+    let use_installed = prebuilt_dir.is_some()
+        || env_flag_set(&use_installed_var)
+        || env_flag_set("OPTICS_USE_INSTALLED");
+    let no_auto_build = env_flag_set("OPTICS_NO_AUTO_BUILD");
     let dir_name = pkg_to_dir_name(cfg.pkg_name);
     let lib_stem = pkg_to_lib_stem(cfg.pkg_name);
     let checkout_root = discover_optics_checkout(dir_name);
@@ -225,6 +251,12 @@ pub fn probe_and_link(cfg: &SysLibConfig<'_>) -> ProbedLib {
         .iter()
         .map(|p| format!("-I{}", p.display()))
         .collect();
+    if let Some(dir) = &prebuilt_dir {
+        let inc = dir.join("include");
+        if inc.is_dir() {
+            clang_args.insert(0, format!("-I{}", inc.display()));
+        }
+    }
 
     let explicit_source = env::var_os(&source_dir_var).map(PathBuf::from);
     let mut header_base: Option<PathBuf> = None;
@@ -258,6 +290,11 @@ pub fn probe_and_link(cfg: &SysLibConfig<'_>) -> ProbedLib {
             prepend.extend(clang_args);
             clang_args = prepend;
             header_base = Some(src.join(format!("libs/{dir_name}/include/optics")));
+        }
+    } else if let Some(dir) = &prebuilt_dir {
+        let optics_inc = dir.join("include").join("optics");
+        if optics_inc.is_dir() {
+            header_base = Some(optics_inc);
         }
     } else if let Some(root) = &checkout_root {
         let mut prepend = Vec::with_capacity(cfg.include_libs.len());
@@ -1649,6 +1686,22 @@ mod tests {
         assert!(!lock_holder_is_dead(&lock_path, Duration::from_millis(100)));
         #[cfg(target_os = "linux")]
         assert!(lock_holder_is_dead(&lock_path, Duration::from_secs(2)));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn prebuilt_dir_discovers_pkgconfig_dirs_in_priority_order() {
+        let dir = env::temp_dir().join(format!("optics-build-prebuilt-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("lib/pkgconfig")).unwrap();
+        fs::create_dir_all(dir.join("share/pkgconfig")).unwrap();
+
+        let found = collect_prebuilt_pkg_config_dirs(&dir);
+        assert_eq!(
+            found,
+            vec![dir.join("lib/pkgconfig"), dir.join("share/pkgconfig")]
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

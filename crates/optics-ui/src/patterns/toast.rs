@@ -60,7 +60,7 @@ impl ToastQueue {
 
     /// Age by this frame's dt and render the survivors. Returns the count still
     /// queued (0 means nothing was drawn).
-    pub fn show(&mut self, frame: &mut Frame) -> u32 {
+    pub fn show(&mut self, frame: &mut Frame<'_>) -> u32 {
         let opts = sys::optics_ui_toast_opts {
             id: std::ptr::null(),
             queue: &mut self.raw,
