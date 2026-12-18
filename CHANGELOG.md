@@ -15,6 +15,19 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.113] - 2026-12-18
+
+### Added
+
+- `gfx`: prefer `HOST_CACHED` memory for retained upload buffers with automatic explicit flush for non-coherent mappings and cacheability-segregated pooling (ADR-0209); add strip-parallel worker pool to the CPU canvas backend.
+- `ui` / `optics-ui`: retained subtree memoization (`optics_ui_memo_begin` / `optics_ui_memo_end`, `Frame::memo`, `Frame::memo_forced`, `MemoView`, `MemoView::reactive`) with zero steady-state heap allocations.
+- `optics-ui`: `Frame::caller_scope`, `Frame::for_each`, `Ui::set_panic_on_duplicate_id`, `SignalVersion` / `Signal::version_handle`, and scoped reactive effects (`EffectHandle`, `create_effect_scoped`).
+- `optics-build`: `OPTICS_PREBUILT_DIR` support for resolving prebuilt pkg-config metadata, headers, and shaders.
+
+### Changed
+
+- `crates` / `docs`: enforce `rust_2018_idioms` and binding safety cleanups across Rust crates, and update architecture and how-to documentation.
+
 ## [0.0.112] - 2026-12-17
 
 ### Added
