@@ -18,43 +18,15 @@
  * optics_ui_scroll_state — they draw their own chrome, so this pass leaves
  * them alone. */
 static void optics_ui__skin_scrollbar(optics_ui *ui, optics_ui_node *n) {
-    /* Content extent is the union of the FLOW child rects, seeded from the
-     * first flow child — ABS children are placed outside the flow
-     * (ADR-0060) and never count toward scrollable content (same rule as
-     * the clamp pass: seeding from the viewport inflates the union when a
-     * large single-frame delta flings every child past the viewport edge). */
-    optics_ui_node *seed = nullptr;
-    for (optics_ui_node *c = n->first_child; c; c = c->next_sibling) {
-        if (c->place == OPTICS_UI_PLACE_FLOW) {
-            seed = c;
-            break;
-        }
-    }
-    if (!seed)
+    optics_gfx_point extent = {};
+    if (!optics_ui__scroll_flow_extent(n, &extent))
         return;
     optics_ui_scroll_state *ss =
         (optics_ui_scroll_state *)optics_ui_node_state(n, sizeof(optics_ui_scroll_state), nullptr);
     if (!ss)
         return; /* self-scrolling node (table): not scroll.c-managed chrome */
 
-    float min_x = seed->final_rect.x;
-    float min_y = seed->final_rect.y;
-    float max_x = min_x + seed->final_rect.w;
-    float max_y = min_y + seed->final_rect.h;
-    for (optics_ui_node *c = seed->next_sibling; c; c = c->next_sibling) {
-        if (c->place != OPTICS_UI_PLACE_FLOW)
-            continue;
-        optics_gfx_rect r = c->final_rect;
-        if (r.x < min_x)
-            min_x = r.x;
-        if (r.y < min_y)
-            min_y = r.y;
-        if (r.x + r.w > max_x)
-            max_x = r.x + r.w;
-        if (r.y + r.h > max_y)
-            max_y = r.y + r.h;
-    }
-    float content_h = max_y - min_y;
+    float content_h = extent.y;
     float viewport_h = n->final_rect.h - optics_ui__insets_v(n->pad);
 
     if (ss->has_prev_offset && (fabsf(n->scroll_x - ss->prev_offset_x) > 0.5f ||
@@ -71,7 +43,7 @@ static void optics_ui__skin_scrollbar(optics_ui *ui, optics_ui_node *n) {
     float thumb_h = 0.0f, track_len = 0.0f, scroll_range = 0.0f, thumb_pos = 0.0f;
     bool hovering = ss->hovering;
     bool dragging = ss->dragging;
-    if (content_h > viewport_h && viewport_h > 4.0f) {
+    if (optics_ui__scroll_overflows(content_h, viewport_h) && viewport_h > 4.0f) {
         const optics_ui_theme *t = &ui->theme;
         float sb_w = t->scrollbar_width;
         float min_thumb = t->scrollbar_min_thumb_h;

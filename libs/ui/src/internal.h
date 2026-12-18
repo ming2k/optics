@@ -1427,6 +1427,53 @@ const char *optics_ui__ellipsize_to_arena(optics_ui *ui, const optics_text_style
                                           const char *utf8, size_t len, float max_width,
                                           float *out_advance);
 
+/* Sub-half-pixel residual between solved content and viewport extents is
+ * floating-point cancellation (e.g. fractional display coordinates), not
+ * scrollable overflow. All four scroll stages (measure, arrange, clamp,
+ * and scrollbar emission) share this predicate so gutter reservation,
+ * scroll clamping, and thumb visibility never disagree. */
+#define OPTICS_UI_SCROLL_OVERFLOW_EPS 0.5f
+
+[[nodiscard]] static inline bool optics_ui__scroll_overflows(float content, float viewport) {
+    return content - viewport > OPTICS_UI_SCROLL_OVERFLOW_EPS;
+}
+
+/* Content extent of a scroll container: the bounding box of its FLOW
+ * children, seeded from the first flow child so ABS subtrees (ADR-0060)
+ * and large single-frame wheel deltas never inflate the scrollable range.
+ * Shared between layout/solve.c (clamping) and skin/scrollbar.c (chrome). */
+[[nodiscard]] static inline bool optics_ui__scroll_flow_extent(const optics_ui_node *n,
+                                                               optics_gfx_point *out) {
+    const optics_ui_node *seed = nullptr;
+    for (const optics_ui_node *c = n->first_child; c; c = c->next_sibling) {
+        if (c->place == OPTICS_UI_PLACE_FLOW) {
+            seed = c;
+            break;
+        }
+    }
+    if (!seed)
+        return false;
+    float min_x = seed->final_rect.x;
+    float min_y = seed->final_rect.y;
+    float max_x = min_x + seed->final_rect.w;
+    float max_y = min_y + seed->final_rect.h;
+    for (const optics_ui_node *c = seed->next_sibling; c; c = c->next_sibling) {
+        if (c->place != OPTICS_UI_PLACE_FLOW)
+            continue;
+        const optics_gfx_rect r = c->final_rect;
+        if (r.x < min_x)
+            min_x = r.x;
+        if (r.y < min_y)
+            min_y = r.y;
+        if (r.x + r.w > max_x)
+            max_x = r.x + r.w;
+        if (r.y + r.h > max_y)
+            max_y = r.y + r.h;
+    }
+    *out = (optics_gfx_point){max_x - min_x, max_y - min_y};
+    return true;
+}
+
 static inline optics_gfx_rect optics_ui__node_child_clip(const optics_ui_node *n) {
     if (!n)
         return (optics_gfx_rect){0, 0, 0, 0};

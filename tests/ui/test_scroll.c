@@ -332,6 +332,93 @@ static void test_scrollbar_auto_hide_is_scoped_per_container(void) {
     optics_ui_release(ui);
 }
 
+static void test_subpixel_overflow_does_not_reserve_gutter_or_draw_scrollbar(void) {
+    const float residuals[] = {0.0001f, 0.25f, 0.5f};
+    for (size_t i = 0; i < sizeof(residuals) / sizeof(residuals[0]); i++) {
+        optics_ui *ui = nullptr;
+        OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+
+        optics_ui_theme theme = optics_ui_theme_dark();
+        theme.gap = 0.0f;
+        theme.scrollbar_width = 8.0f;
+        theme.scrollbar_radius = 0.0f;
+        theme.color_scrollbar_track = 0;
+        theme.color_scrollbar_thumb = optics_gfx_color_rgba_premul(0, 255, 0, 255);
+        theme.color_scrollbar_thumb_hover = theme.color_scrollbar_thumb;
+        theme.color_scrollbar_thumb_active = theme.color_scrollbar_thumb;
+        theme.scrollbar_auto_hide = false;
+        optics_ui_set_theme(ui, theme);
+
+        const float viewport_h = 100.0f - residuals[i];
+        optics_ui_input in = {
+            .display_size = {120.0f, 120.0f}, .cursor = {40.0f, 40.0f}, .dt_seconds = 0.016f};
+        for (int pass = 0; pass < 2; pass++) {
+            in.scroll_y = pass == 1 ? -4.0f : 0.0f;
+            optics_ui_begin(ui, &in);
+            optics_ui_size(ui, 120.0f, viewport_h);
+            optics_ui_scroll_begin(ui, &(optics_ui_scroll_opts){.box = {.id = "fit"}});
+            optics_ui_column_begin(ui, &(optics_ui_layout_opts){.box = {.height = 100.0f}});
+            optics_ui_close(ui);
+            optics_ui_scroll_end(ui);
+            optics_ui_test_end(ui);
+        }
+
+        optics_ui_node *scroll = optics_ui_node_first_child(optics_ui_root(ui));
+        optics_ui_node *child = scroll ? optics_ui_node_first_child(scroll) : nullptr;
+        OT_EXPECT(scroll != nullptr && child != nullptr);
+        OT_EXPECT_NEAR(optics_ui_node_bounds(child).w, 120.0f, 0.01f);
+
+        float sy = -1.0f;
+        OT_EXPECT(optics_ui_scroll_offset(
+            ui, &(optics_ui_scroll_offset_opts){.id = "fit", .out_y = &sy}));
+        OT_EXPECT(sy == 0.0f);
+        OT_EXPECT(!column_has_green(ui, 120, 120, 108, 120, 0, 100));
+
+        optics_ui_release(ui);
+    }
+
+    /* Real overflow (> 0.5px) still reserves the gutter, scrolls, and paints the thumb. */
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+
+    optics_ui_theme theme = optics_ui_theme_dark();
+    theme.gap = 0.0f;
+    theme.scrollbar_width = 8.0f;
+    theme.scrollbar_radius = 0.0f;
+    theme.color_scrollbar_track = 0;
+    theme.color_scrollbar_thumb = optics_gfx_color_rgba_premul(0, 255, 0, 255);
+    theme.color_scrollbar_thumb_hover = theme.color_scrollbar_thumb;
+    theme.color_scrollbar_thumb_active = theme.color_scrollbar_thumb;
+    theme.scrollbar_auto_hide = false;
+    optics_ui_set_theme(ui, theme);
+
+    optics_ui_input in = {
+        .display_size = {120.0f, 120.0f}, .cursor = {40.0f, 40.0f}, .dt_seconds = 0.016f};
+    for (int pass = 0; pass < 2; pass++) {
+        in.scroll_y = pass == 1 ? -4.0f : 0.0f;
+        optics_ui_begin(ui, &in);
+        optics_ui_size(ui, 120.0f, 98.0f);
+        optics_ui_scroll_begin(ui, &(optics_ui_scroll_opts){.box = {.id = "overflow"}});
+        optics_ui_column_begin(ui, &(optics_ui_layout_opts){.box = {.height = 100.0f}});
+        optics_ui_close(ui);
+        optics_ui_scroll_end(ui);
+        optics_ui_test_end(ui);
+    }
+
+    optics_ui_node *scroll = optics_ui_node_first_child(optics_ui_root(ui));
+    optics_ui_node *child = scroll ? optics_ui_node_first_child(scroll) : nullptr;
+    OT_EXPECT(scroll != nullptr && child != nullptr);
+    OT_EXPECT(optics_ui_node_bounds(child).w < 120.0f);
+
+    float sy = -1.0f;
+    OT_EXPECT(optics_ui_scroll_offset(
+        ui, &(optics_ui_scroll_offset_opts){.id = "overflow", .out_y = &sy}));
+    OT_EXPECT_NEAR(sy, 2.0f, 0.01f);
+    OT_EXPECT(column_has_green(ui, 120, 120, 108, 120, 0, 98));
+
+    optics_ui_release(ui);
+}
+
 int main(void) {
     test_end_anchor_follows_growth_until_user_scrolls_away();
     test_scroll_offset();
@@ -339,5 +426,6 @@ int main(void) {
     test_programmatic_scroll_is_applied_and_clamped();
     test_scrollbar_gutter_clips_overflowing_descendants();
     test_scrollbar_auto_hide_is_scoped_per_container();
+    test_subpixel_overflow_does_not_reserve_gutter_or_draw_scrollbar();
     return OT_REPORT();
 }

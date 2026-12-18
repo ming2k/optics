@@ -183,53 +183,17 @@ static void shift_subtree(optics_ui_node *n, float dx, float dy) {
 
 static void scroll_clamp_node(optics_ui_node *n) {
     if (n->is_scroll && n->first_child) {
-        /* Content extent is the union of the FLOW child rects, seeded from
-         * the first flow child — not from the viewport corner. Seeding from
-         * the viewport inflates the union whenever a large single-frame delta
-         * flings every child past the viewport edge (an 800px wheel flick
-         * reads as 800px of content) and the clamp then allows overshoot.
-         * ABS children are placed outside the flow (ADR-0060) and never
-         * count toward the scrollable content. */
-        optics_ui_node *seed = nullptr;
-        for (optics_ui_node *c = n->first_child; c; c = c->next_sibling) {
-            if (c->place == OPTICS_UI_PLACE_FLOW) {
-                seed = c;
-                break;
-            }
-        }
         float viewport_w = n->final_rect.w - optics_ui__insets_h(n->pad);
         float viewport_h = n->final_rect.h - optics_ui__insets_v(n->pad);
-        float content_w = viewport_w;
-        float content_h = viewport_h;
-        if (seed) {
-            float min_x = seed->final_rect.x;
-            float min_y = seed->final_rect.y;
-            float max_x = min_x + seed->final_rect.w;
-            float max_y = min_y + seed->final_rect.h;
-            for (optics_ui_node *c = seed->next_sibling; c; c = c->next_sibling) {
-                if (c->place != OPTICS_UI_PLACE_FLOW)
-                    continue;
-                if (c->final_rect.x < min_x)
-                    min_x = c->final_rect.x;
-                if (c->final_rect.y < min_y)
-                    min_y = c->final_rect.y;
-                float right = c->final_rect.x + c->final_rect.w;
-                float bottom = c->final_rect.y + c->final_rect.h;
-                if (right > max_x)
-                    max_x = right;
-                if (bottom > max_y)
-                    max_y = bottom;
-            }
-            float union_w = max_x - min_x;
-            float union_h = max_y - min_y;
-            if (union_w > content_w)
-                content_w = union_w;
-            if (union_h > content_h)
-                content_h = union_h;
+        float max_scroll_x = 0.0f;
+        float max_scroll_y = 0.0f;
+        optics_gfx_point extent = {};
+        if (optics_ui__scroll_flow_extent(n, &extent)) {
+            if (optics_ui__scroll_overflows(extent.x, viewport_w))
+                max_scroll_x = extent.x - viewport_w;
+            if (optics_ui__scroll_overflows(extent.y, viewport_h))
+                max_scroll_y = extent.y - viewport_h;
         }
-
-        float max_scroll_x = fmaxf(0.0f, content_w - viewport_w);
-        float max_scroll_y = fmaxf(0.0f, content_h - viewport_h);
 
         optics_ui_scroll_state *ss = (optics_ui_scroll_state *)optics_ui_node_state(
             n, sizeof(optics_ui_scroll_state), nullptr);

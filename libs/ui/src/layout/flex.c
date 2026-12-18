@@ -355,7 +355,7 @@ optics_gfx_point optics_ui__flex_measure(optics_ui_node *n) {
      * aligned value) under the thumb. */
     if (n->is_scroll) {
         float view = (n->axis == OPTICS_UI_COLUMN) ? n->fixed_h : n->fixed_w;
-        if (view > 0.0f && main + pv > view) {
+        if (view > 0.0f && optics_ui__scroll_overflows(main + pv, view)) {
             if (n->axis == OPTICS_UI_COLUMN)
                 m.x += n->ui->theme.scrollbar_width + OPTICS_UI_SCROLL_CHROME_GAP;
             else
@@ -393,7 +393,7 @@ void optics_ui__flex_arrange(optics_ui_node *n, optics_gfx_rect inner) {
 
     /* Reserve scrollbar width (plus a small gap) so content doesn't render
      * underneath the chrome nor touch it */
-    if (n->is_scroll && ax == OPTICS_UI_COLUMN && base > inner_main) {
+    if (n->is_scroll && ax == OPTICS_UI_COLUMN && optics_ui__scroll_overflows(base, inner_main)) {
         n->scroll_gutter = n->ui->theme.scrollbar_width + OPTICS_UI_SCROLL_CHROME_GAP;
         inner.w -= n->scroll_gutter;
         if (inner.w < 0.0f)
