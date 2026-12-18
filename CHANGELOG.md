@@ -15,6 +15,12 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.114] - 2026-12-18
+
+### Fixed
+
+- `ui`: ignore sub-half-pixel floating-point residuals when determining scroll overflow and share the flow-child extent calculation across layout measure, arrange, clamping, and scrollbar chrome emission so gutter reservation, scroll clamping, and thumb visibility never disagree.
+
 ## [0.0.113] - 2026-12-18
 
 ### Added
