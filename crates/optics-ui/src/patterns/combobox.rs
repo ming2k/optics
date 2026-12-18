@@ -96,7 +96,7 @@ impl ComboBox {
     /// clamped into the item range by the engine.
     pub fn show(
         &self,
-        frame: &mut Frame,
+        frame: &mut Frame<'_>,
         items: &[ComboBoxItem],
         selected: &mut i32,
     ) -> ComboBoxResult {

@@ -17,35 +17,39 @@ You have a `optics_gfx_device *d`, a `optics_gfx_image *input` in
 
 ## The minimum call
 
-    #include <optics/gfx/effect.h>
+```c
+#include <optics/gfx/effect.h>
 
-    optics_gfx_effect_blur_desc bd = OPTICS_GFX_EFFECT_BLUR_DESC_INIT;
-    bd.input = input;
-    bd.sigma = 6.0f;
+optics_gfx_effect_blur_desc bd = OPTICS_GFX_EFFECT_BLUR_DESC_INIT;
+bd.input = input;
+bd.sigma = 6.0f;
 
-    optics_gfx_image *blurred = nullptr;
-    if (optics_gfx_effect_blur(cmd, &bd, &blurred) != OPTICS_GFX_OK) {
-        /* see optics_gfx_get_last_error */
-        return;
-    }
+optics_gfx_image *blurred = nullptr;
+if (optics_gfx_effect_blur(cmd, &bd, &blurred) != OPTICS_GFX_OK) {
+    /* see optics_gfx_get_last_error */
+    return;
+}
 
-    /* Use `blurred` for the rest of this frame's recording: */
-    optics_gfx_canvas_draw_image(canvas, blurred,
-        (optics_gfx_rect){ 0, 0, (float)w, (float)h }, nullptr);
+/* Use `blurred` for the rest of this frame's recording: */
+optics_gfx_canvas_draw_image(canvas, blurred,
+    (optics_gfx_rect){ 0, 0, (float)w, (float)h }, nullptr);
+```
 
 ## Live compositor path
 
 Create the filter once, then apply it with the recording `optics_gfx_frame`:
 
-    optics_gfx_blur_filter *filter = nullptr;
-    optics_gfx_blur_filter_create(d, &filter);
+```c
+optics_gfx_blur_filter *filter = nullptr;
+optics_gfx_blur_filter_create(d, &filter);
 
-    /* Per frame, outside a render pass: */
-    optics_gfx_image *blurred = nullptr; /* borrowed from filter */
-    optics_gfx_blur_filter_apply(filter, &(optics_gfx_blur_filter_apply_opts){
-                                             .frame = frame, .desc = &bd, .out = &blurred});
-    optics_gfx_canvas_draw_image(canvas, blurred,
-        (optics_gfx_rect){ 0, 0, (float)w, (float)h }, nullptr);
+/* Per frame, outside a render pass: */
+optics_gfx_image *blurred = nullptr; /* borrowed from filter */
+optics_gfx_blur_filter_apply(filter, &(optics_gfx_blur_filter_apply_opts){
+                                         .frame = frame, .desc = &bd, .out = &blurred});
+optics_gfx_canvas_draw_image(canvas, blurred,
+    (optics_gfx_rect){ 0, 0, (float)w, (float)h }, nullptr);
+```
 
 Keep one filter per surface/frame stream. Release it after the last referencing
 frame has completed. The output keeps the input dimensions and uses
@@ -70,11 +74,13 @@ frame-slot lifetime described above.
 The promote helper records its own one-shot graphics-queue submission
 and blocks until the copy completes:
 
-    /* After optics_gfx_frame_submit + the frame's fence wait */
-    optics_gfx_image *owned = nullptr;
-    if (optics_gfx_effect_promote(blurred, &owned) == OPTICS_GFX_OK) {
-        /* `owned` has its own bindless slot, refcount 1, regular optics_gfx_image lifecycle */
-    }
+```c
+/* After optics_gfx_frame_submit + the frame's fence wait */
+optics_gfx_image *owned = nullptr;
+if (optics_gfx_effect_promote(blurred, &owned) == OPTICS_GFX_OK) {
+    /* `owned` has its own bindless slot, refcount 1, regular optics_gfx_image lifecycle */
+}
+```
 
 ## Exact Gaussian sigma → kernel radius
 
@@ -111,10 +117,12 @@ without registering a second pyramid. It refuses while the pass is still
 pending — handing back an unexecuted output would let the caller sample last
 frame's pixels — so materialize first:
 
-    optics_gfx_frame_materialize_image(frame, blurred);
-    optics_gfx_image *same = nullptr;
-    optics_gfx_blur_filter_current(filter, &(optics_gfx_blur_filter_current_opts){
-                                               .frame = frame, .out = &same});
+```c
+optics_gfx_frame_materialize_image(frame, blurred);
+optics_gfx_image *same = nullptr;
+optics_gfx_blur_filter_current(filter, &(optics_gfx_blur_filter_current_opts){
+                                           .frame = frame, .out = &same});
+```
 
 `same == blurred` and the plan gained no pass. See
 [effect reference](../reference/effect.md#borrowing-the-slot-again-optics_gfx_blur_filter_current)

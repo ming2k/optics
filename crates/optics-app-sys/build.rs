@@ -31,7 +31,7 @@ fn main() {
         .raw_line(
             "pub use optics_ui_sys::{optics_ui, optics_ui_announcement_priority, optics_ui_input, optics_ui_key_convention};",
         )
-        .layout_tests(false)
+        .layout_tests(true)
         .generate()
         .expect("bindgen failed to generate app bindings");
 

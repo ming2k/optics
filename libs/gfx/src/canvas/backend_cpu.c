@@ -31,8 +31,34 @@
 #include <optics/gfx/sdf.h>
 #include <stdlib.h>
 #include <string.h>
+#if !defined(_WIN32)
+#include <pthread.h>
+#include <unistd.h>
+#endif
 
 #define OPTICS_GFX_CPU_MAX_LAYERS 8
+#define OPTICS_GFX_CPU_MAX_WORKERS 8
+#define OPTICS_GFX_CPU_PARALLEL_MIN_PIXELS 65536
+#define OPTICS_GFX_CPU_PARALLEL_MIN_ROWS 32
+
+typedef void (*cpu_strip_fn)(void *ctx, int y0, int y1);
+
+#if !defined(_WIN32)
+typedef struct optics_gfx_cpu_pool {
+    pthread_t threads[OPTICS_GFX_CPU_MAX_WORKERS];
+    pthread_mutex_t mu;
+    pthread_cond_t cv_work;
+    pthread_cond_t cv_done;
+    uint32_t worker_count;
+    uint64_t generation;
+    uint32_t active;
+    bool shutdown;
+    cpu_strip_fn fn;
+    void *ctx;
+    int y_start;
+    int y_end;
+} optics_gfx_cpu_pool;
+#endif
 
 typedef struct optics_gfx_cpu_layer {
     float *fb; /* pooled full-extent buffer; only `area` is written/blended */
@@ -58,6 +84,9 @@ typedef struct optics_gfx_cpu_canvas {
 
     /* Isolated layer compositing stack (ADR-0091 Opacity Groups) */
     optics_gfx_cpu_layer layers[OPTICS_GFX_CPU_MAX_LAYERS];
+#if !defined(_WIN32)
+    optics_gfx_cpu_pool *pool;
+#endif
     uint32_t layer_top;
 } optics_gfx_cpu_canvas;
 
@@ -214,6 +243,212 @@ static inline void cpu_blend_pixel(float *dst, vec4f frag, optics_gfx_blend_mode
     }
 }
 
+#if !defined(_WIN32)
+typedef struct cpu_worker_arg {
+    optics_gfx_cpu_pool *pool;
+    uint32_t index;
+} cpu_worker_arg;
+
+static void *cpu_pool_worker(void *raw) {
+    cpu_worker_arg *arg = raw;
+    optics_gfx_cpu_pool *p = arg->pool;
+    uint32_t idx = arg->index;
+    free(arg);
+
+    uint64_t seen = 0;
+    pthread_mutex_lock(&p->mu);
+    for (;;) {
+        while (!p->shutdown && p->generation == seen)
+            pthread_cond_wait(&p->cv_work, &p->mu);
+        if (p->shutdown)
+            break;
+        seen = p->generation;
+        cpu_strip_fn fn = p->fn;
+        void *ctx = p->ctx;
+        int total_rows = p->y_end - p->y_start;
+        uint32_t chunks = p->worker_count + 1u; /* workers + calling thread */
+        int y0 = p->y_start + (int)(((int64_t)total_rows * (idx + 1u)) / chunks);
+        int y1 = p->y_start + (int)(((int64_t)total_rows * (idx + 2u)) / chunks);
+        pthread_mutex_unlock(&p->mu);
+
+        if (y0 < y1)
+            fn(ctx, y0, y1);
+
+        pthread_mutex_lock(&p->mu);
+        if (--p->active == 0)
+            pthread_cond_signal(&p->cv_done);
+    }
+    pthread_mutex_unlock(&p->mu);
+    return nullptr;
+}
+
+static optics_gfx_cpu_pool *cpu_pool_get(optics_gfx_cpu_canvas *v) {
+    optics_gfx_cpu_canvas *owner = v->owner ? v->owner : v;
+    if (owner->pool)
+        return owner->pool;
+    long ncpu = sysconf(_SC_NPROCESSORS_ONLN);
+    if (ncpu <= 1)
+        return nullptr;
+    uint32_t workers = (uint32_t)(ncpu - 1);
+    if (workers > OPTICS_GFX_CPU_MAX_WORKERS)
+        workers = OPTICS_GFX_CPU_MAX_WORKERS;
+
+    optics_gfx_cpu_pool *p = calloc(1, sizeof *p);
+    if (!p)
+        return nullptr;
+    if (pthread_mutex_init(&p->mu, nullptr) != 0) {
+        free(p);
+        return nullptr;
+    }
+    if (pthread_cond_init(&p->cv_work, nullptr) != 0) {
+        pthread_mutex_destroy(&p->mu);
+        free(p);
+        return nullptr;
+    }
+    if (pthread_cond_init(&p->cv_done, nullptr) != 0) {
+        pthread_cond_destroy(&p->cv_work);
+        pthread_mutex_destroy(&p->mu);
+        free(p);
+        return nullptr;
+    }
+    for (uint32_t i = 0; i < workers; ++i) {
+        cpu_worker_arg *arg = malloc(sizeof *arg);
+        if (!arg)
+            break;
+        arg->pool = p;
+        arg->index = i;
+        if (pthread_create(&p->threads[p->worker_count], nullptr, cpu_pool_worker, arg) != 0) {
+            free(arg);
+            break;
+        }
+        p->worker_count++;
+    }
+    if (p->worker_count == 0) {
+        pthread_cond_destroy(&p->cv_done);
+        pthread_cond_destroy(&p->cv_work);
+        pthread_mutex_destroy(&p->mu);
+        free(p);
+        return nullptr;
+    }
+    owner->pool = p;
+    return p;
+}
+
+static void cpu_pool_destroy(optics_gfx_cpu_pool *p) {
+    if (!p)
+        return;
+    pthread_mutex_lock(&p->mu);
+    p->shutdown = true;
+    pthread_cond_broadcast(&p->cv_work);
+    pthread_mutex_unlock(&p->mu);
+    for (uint32_t i = 0; i < p->worker_count; ++i)
+        pthread_join(p->threads[i], nullptr);
+    pthread_cond_destroy(&p->cv_done);
+    pthread_cond_destroy(&p->cv_work);
+    pthread_mutex_destroy(&p->mu);
+    free(p);
+}
+#endif
+
+static void cpu_parallel_rows(optics_gfx_cpu_canvas *v, int y_start, int y_end, int width,
+                              cpu_strip_fn fn, void *ctx) {
+    int rows = y_end - y_start;
+    if (rows <= 0)
+        return;
+#if !defined(_WIN32)
+    if (rows >= OPTICS_GFX_CPU_PARALLEL_MIN_ROWS &&
+        (int64_t)rows * (int64_t)width >= OPTICS_GFX_CPU_PARALLEL_MIN_PIXELS) {
+        optics_gfx_cpu_pool *p = cpu_pool_get(v);
+        if (p && p->worker_count > 0) {
+            pthread_mutex_lock(&p->mu);
+            p->fn = fn;
+            p->ctx = ctx;
+            p->y_start = y_start;
+            p->y_end = y_end;
+            p->active = p->worker_count;
+            p->generation++;
+            pthread_cond_broadcast(&p->cv_work);
+            pthread_mutex_unlock(&p->mu);
+
+            uint32_t chunks = p->worker_count + 1u;
+            int y0 = y_start;
+            int y1 = y_start + (int)(((int64_t)rows) / chunks);
+            if (y0 < y1)
+                fn(ctx, y0, y1);
+
+            pthread_mutex_lock(&p->mu);
+            while (p->active > 0)
+                pthread_cond_wait(&p->cv_done, &p->mu);
+            pthread_mutex_unlock(&p->mu);
+            return;
+        }
+    }
+#else
+    (void)v;
+    (void)width;
+#endif
+    fn(ctx, y_start, y_end);
+}
+
+typedef struct raster_tri_ctx {
+    optics_gfx_cpu_canvas *v;
+    canvas_pipe_id id;
+    const optics_gfx_canvas_push *pc;
+    optics_gfx_blend_mode blend;
+    float ax, ay, bx, by, cx, cy;
+    float inv_area;
+    vec4f ca, cb, cc;
+    bool edge0_inclusive, edge1_inclusive, edge2_inclusive;
+    int minx, maxx;
+} raster_tri_ctx;
+
+static void raster_tri_strip(void *raw, int y0, int y1) {
+    const raster_tri_ctx *t = raw;
+    optics_gfx_cpu_canvas *v = t->v;
+    for (int sy = y0; sy < y1; ++sy) {
+        for (int sx = t->minx; sx < t->maxx; ++sx) {
+            float fx = (float)sx + 0.5f;
+            float fy = (float)sy + 0.5f;
+            float e0 = edge(t->bx, t->by, t->cx, t->cy, fx, fy);
+            float e1 = edge(t->cx, t->cy, t->ax, t->ay, fx, fy);
+            float e2 = edge(t->ax, t->ay, t->bx, t->by, fx, fy);
+            if (e0 < 0.0f || (e0 == 0.0f && !t->edge0_inclusive) || e1 < 0.0f ||
+                (e1 == 0.0f && !t->edge1_inclusive) || e2 < 0.0f ||
+                (e2 == 0.0f && !t->edge2_inclusive))
+                continue;
+            float w0 = e0 * t->inv_area;
+            float w1 = e1 * t->inv_area;
+            float w2 = e2 * t->inv_area;
+
+            vec4f frag;
+            switch (t->id) {
+            case CANVAS_PIPE_GRADIENT:
+                frag = frag_gradient(t->pc, fx, fy);
+                break;
+            case CANVAS_PIPE_SDF: {
+                vec4f vc = {w0 * t->ca.r + w1 * t->cb.r + w2 * t->cc.r,
+                            w0 * t->ca.g + w1 * t->cb.g + w2 * t->cc.g,
+                            w0 * t->ca.b + w1 * t->cb.b + w2 * t->cc.b,
+                            w0 * t->ca.a + w1 * t->cb.a + w2 * t->cc.a};
+                frag = frag_sdf(t->pc, vc, fx, fy);
+                break;
+            }
+            case CANVAS_PIPE_IMAGE:
+                return; /* textured image: unsupported on CPU */
+            default:    /* CANVAS_PIPE_SOLID */
+                frag = (vec4f){w0 * t->ca.r + w1 * t->cb.r + w2 * t->cc.r,
+                               w0 * t->ca.g + w1 * t->cb.g + w2 * t->cc.g,
+                               w0 * t->ca.b + w1 * t->cb.b + w2 * t->cc.b,
+                               w0 * t->ca.a + w1 * t->cb.a + w2 * t->cc.a};
+                break;
+            }
+
+            float *dst = &v->fb[((size_t)sy * v->width + sx) * 4];
+            cpu_blend_pixel(dst, frag, t->blend);
+        }
+    }
+}
+
 static void raster_tri(optics_gfx_cpu_canvas *v, optics_gfx_recti clip, canvas_pipe_id id,
                        const optics_gfx_canvas_push *pc, optics_gfx_blend_mode blend,
                        const optics_gfx_canvas_vertex *a, const optics_gfx_canvas_vertex *b,
@@ -270,45 +505,31 @@ static void raster_tri(optics_gfx_cpu_canvas *v, optics_gfx_recti clip, canvas_p
         maxx = (int)v->width;
     if (maxy > (int)v->height)
         maxy = (int)v->height;
+    if (minx >= maxx || miny >= maxy)
+        return;
 
-    for (int sy = miny; sy < maxy; ++sy) {
-        for (int sx = minx; sx < maxx; ++sx) {
-            float fx = (float)sx + 0.5f;
-            float fy = (float)sy + 0.5f;
-            float e0 = edge(bx, by, cx, cy, fx, fy);
-            float e1 = edge(cx, cy, ax, ay, fx, fy);
-            float e2 = edge(ax, ay, bx, by, fx, fy);
-            if (e0 < 0.0f || (e0 == 0.0f && !edge0_inclusive) || e1 < 0.0f ||
-                (e1 == 0.0f && !edge1_inclusive) || e2 < 0.0f || (e2 == 0.0f && !edge2_inclusive))
-                continue;
-            float w0 = e0 * inv_area;
-            float w1 = e1 * inv_area;
-            float w2 = e2 * inv_area;
-
-            vec4f frag;
-            switch (id) {
-            case CANVAS_PIPE_GRADIENT:
-                frag = frag_gradient(pc, fx, fy);
-                break;
-            case CANVAS_PIPE_SDF: {
-                vec4f vc = {w0 * ca.r + w1 * cb.r + w2 * cc.r, w0 * ca.g + w1 * cb.g + w2 * cc.g,
-                            w0 * ca.b + w1 * cb.b + w2 * cc.b, w0 * ca.a + w1 * cb.a + w2 * cc.a};
-                frag = frag_sdf(pc, vc, fx, fy);
-                break;
-            }
-            case CANVAS_PIPE_IMAGE:
-                return; /* textured image: unsupported on CPU */
-            default:    /* CANVAS_PIPE_SOLID */
-                frag =
-                    (vec4f){w0 * ca.r + w1 * cb.r + w2 * cc.r, w0 * ca.g + w1 * cb.g + w2 * cc.g,
-                            w0 * ca.b + w1 * cb.b + w2 * cc.b, w0 * ca.a + w1 * cb.a + w2 * cc.a};
-                break;
-            }
-
-            float *dst = &v->fb[((size_t)sy * v->width + sx) * 4];
-            cpu_blend_pixel(dst, frag, blend);
-        }
-    }
+    raster_tri_ctx ctx = {
+        .v = v,
+        .id = id,
+        .pc = pc,
+        .blend = blend,
+        .ax = ax,
+        .ay = ay,
+        .bx = bx,
+        .by = by,
+        .cx = cx,
+        .cy = cy,
+        .inv_area = inv_area,
+        .ca = ca,
+        .cb = cb,
+        .cc = cc,
+        .edge0_inclusive = edge0_inclusive,
+        .edge1_inclusive = edge1_inclusive,
+        .edge2_inclusive = edge2_inclusive,
+        .minx = minx,
+        .maxx = maxx,
+    };
+    cpu_parallel_rows(v, miny, maxy, maxx - minx, raster_tri_strip, &ctx);
 }
 
 /* ------------------------------------------------------------------ */
@@ -512,6 +733,10 @@ static void cpu_canvas_destroy(const optics_gfx_canvas_backend *self, optics_gfx
     for (uint32_t i = 0; i < OPTICS_GFX_CPU_MAX_LAYERS; ++i) {
         free(v->layers[i].fb);
     }
+#if !defined(_WIN32)
+    cpu_pool_destroy(v->pool);
+    v->pool = nullptr;
+#endif
     free(v->base_fb);
     free(v->rgba8);
     free(v->cover_scratch);
@@ -849,20 +1074,9 @@ static void cpu_submit(const optics_gfx_canvas_backend *self, optics_gfx_canvas 
         raster_tri(v, clip, id, push, c->pending_blend, &verts[i], &verts[i + 1], &verts[i + 2]);
 }
 
-static const uint8_t *cpu_read_pixels(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c,
-                                      uint32_t *width, uint32_t *height, uint32_t *stride) {
-    (void)self;
-    optics_gfx_cpu_canvas *v = cpu(c);
-    if (!v->rgba8) {
-        if ((size_t)v->width > SIZE_MAX / (size_t)v->height / 4u)
-            return nullptr;
-        v->rgba8 = malloc((size_t)v->width * v->height * 4);
-        if (!v->rgba8)
-            return nullptr;
-    }
-    /* ADR-0069 output transform at 1x pixel resolution: un-premultiply,
-     * sRGB-encode, re-premultiply, quantise. No dither — deterministic oracle. */
-    for (uint32_t y = 0; y < v->height; ++y) {
+static void cpu_read_pixels_strip(void *raw, int y0, int y1) {
+    optics_gfx_cpu_canvas *v = raw;
+    for (int y = y0; y < y1; ++y) {
         for (uint32_t x = 0; x < v->width; ++x) {
             const float *s = &v->fb[((size_t)y * v->width + x) * 4];
             uint8_t *o = &v->rgba8[((size_t)y * v->width + x) * 4];
@@ -876,6 +1090,22 @@ static const uint8_t *cpu_read_pixels(const optics_gfx_canvas_backend *self, opt
             }
         }
     }
+}
+
+static const uint8_t *cpu_read_pixels(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c,
+                                      uint32_t *width, uint32_t *height, uint32_t *stride) {
+    (void)self;
+    optics_gfx_cpu_canvas *v = cpu(c);
+    if (!v->rgba8) {
+        if ((size_t)v->width > SIZE_MAX / (size_t)v->height / 4u)
+            return nullptr;
+        v->rgba8 = malloc((size_t)v->width * v->height * 4);
+        if (!v->rgba8)
+            return nullptr;
+    }
+    /* ADR-0069 output transform at 1x pixel resolution: un-premultiply,
+     * sRGB-encode, re-premultiply, quantise. No dither — deterministic oracle. */
+    cpu_parallel_rows(v, 0, (int)v->height, (int)v->width, cpu_read_pixels_strip, v);
     if (width)
         *width = v->width;
     if (height)

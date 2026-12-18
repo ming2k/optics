@@ -19,7 +19,7 @@ negative_knowledge: true
   [ADR-0146](0146-composed-layers-advance-in-lockstep.md)
 - Amends: [ADR-0088](0088-optics-clean-break-architecture-display-lists-orthogonal-brushes-and-transient-graphs.md),
   [ADR-0091](0091-drawing-group-and-effect-semantics.md),
-  [ADR-0149](0149-presenter-surface-continuity-and-background-damage.md)
+  [ADR-0149](0149-damage-scoped-windowed-frames.md)
 
 ---
 
@@ -242,7 +242,7 @@ Until then `optics_window_transient_*` does not exist in the headers.
 - Related ADRs: [ADR-0013](0013-offscreen-surface.md),
   [ADR-0089](0089-rendering-program-and-execution-plan.md),
   [ADR-0091](0091-drawing-group-and-effect-semantics.md),
-  [ADR-0149](0149-presenter-surface-continuity-and-background-damage.md),
+  [ADR-0149](0149-damage-scoped-windowed-frames.md),
   [ADR-0168](0168-exported-dmabuf-image-leases.md),
   [ADR-0181](0181-first-class-compositional-display-list-viewports.md)
 - Implementation: `libs/gfx/src/canvas/backend_vk.c`,

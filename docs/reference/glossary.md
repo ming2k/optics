@@ -23,7 +23,7 @@
 | Premultiplied alpha | Storage convention where R, G, B are multiplied by A before storage; gfx's universal default. |
 | Primaries           | The xy chromaticities of a color space's red, green, and blue primaries plus its white point; defines the gamut. |
 | RHI                 | Render Hardware Interface; an abstraction layer gfx deliberately does not provide. See [ADR-0006](../adr/0006-no-runtime-rhi.md) for the full reasoning and the conditions under which a parallel-build backend would be added. |
-| Stencil             | An auxiliary buffer for masking; retired from `optics_gfx_canvas` in favour of tiled analytic coverage ([ADR-0116](../adr/0116-analytic-coverage-first-canvas.md)). |
+| Stencil             | An auxiliary buffer for masking; retired from `optics_gfx_canvas` in favour of tiled analytic coverage ([ADR-0116](../adr/0116-coverage-contract-canvas-rasterization.md)). |
 | Stroker             | Algorithm expanding a centreline path into filled geometry following a stroke width.  |
 | Surface             | A gfx handle wrapping a `VkSurfaceKHR` plus its swapchain and per-frame state.       |
 | Swapchain           | Vulkan ring of presentable images backing a `VkSurfaceKHR`.                           |

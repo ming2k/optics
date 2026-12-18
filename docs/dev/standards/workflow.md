@@ -47,7 +47,8 @@ Prior to creating a release tag:
 2. **Layer Test Matrix**: Run each layer explicitly and verify 100% pass/skip on its own gate:
    `meson test -C build --suite unit`, `--suite integration`, `--suite e2e`, `--suite tooling`, and `--suite lint`
    (`wayland_listeners`, `version_lockstep_tree`, `library_purity`, `library_purity_selftest`,
-   `canvas_pipeline_parity`, `gpu_object_ledger`, `leak_coverage`, `symbol_reference`).
+   `canvas_pipeline_parity`, `gpu_object_ledger`, `gpu_object_ledger_selftest`,
+   `leak_coverage`, `leak_coverage_selftest`, `symbol_reference`).
 3. **Rust Bindings Verification**: Run `cargo test --workspace` from the repository root to verify safe bindings.
 4. **Binary Smoke Run**: Build with `-Dexamples=true` and run the binaries named in the
    [manual pre-release smoke run](../release.md#manual-pre-release-smoke-run) — the headless

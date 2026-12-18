@@ -71,6 +71,7 @@ pub enum DmabufOwnership {
 }
 
 /// One plane of a dma-buf. Planes in one buffer may repeat the same fd.
+#[cfg(unix)]
 #[derive(Debug)]
 pub struct DmabufPlane {
     pub fd: OwnedFd,
@@ -83,6 +84,7 @@ pub struct DmabufPlane {
 /// consumes and closes them, on error they drop (close) here, so neither side
 /// can leak or double-close. A caller that must keep its own descriptor open
 /// passes a duplicate (`BorrowedFd::try_clone_to_owned`).
+#[cfg(unix)]
 #[derive(Debug)]
 pub struct DmabufImage<'a> {
     pub width: u32,

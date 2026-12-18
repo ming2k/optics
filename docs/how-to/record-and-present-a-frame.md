@@ -12,31 +12,33 @@ managed by `optics_window` see [`examples/getting_started/canvas_window.c`](../.
 
 ## The pattern
 
-    optics_gfx_frame *frame;
-    if (optics_gfx_surface_begin_frame(s, nullptr, &frame) != OPTICS_GFX_OK) {
-        /* surface lost — skip this iteration */
-        return;
-    }
+```c
+optics_gfx_frame *frame;
+if (optics_gfx_surface_begin_frame(s, nullptr, &frame) != OPTICS_GFX_OK) {
+    /* surface lost — skip this iteration */
+    return;
+}
 
-    optics_gfx_pass_attachment att = {
-        .view        = VK_NULL_HANDLE,   /* use swapchain image */
-        .load_op     = OPTICS_GFX_LOAD_CLEAR,
-        .store_op    = OPTICS_GFX_STORE_STORE,
-        .clear_color = { 0.1f, 0.1f, 0.12f, 1.0f },
-    };
-    optics_gfx_pass_desc pass = {
-        .type                   = OPTICS_GFX_TYPE_PASS_DESC,
-        .color_attachment_count = 1,
-        .color_attachments      = &att,
-    };
-    optics_gfx_frame_begin_pass(frame, &pass);
+optics_gfx_pass_attachment att = {
+    .view        = VK_NULL_HANDLE,   /* use swapchain image */
+    .load_op     = OPTICS_GFX_LOAD_CLEAR,
+    .store_op    = OPTICS_GFX_STORE_STORE,
+    .clear_color = { 0.1f, 0.1f, 0.12f, 1.0f },
+};
+optics_gfx_pass_desc pass = {
+    .type                   = OPTICS_GFX_TYPE_PASS_DESC,
+    .color_attachment_count = 1,
+    .color_attachments      = &att,
+};
+optics_gfx_frame_begin_pass(frame, &pass);
 
-    /* record draws — vkCmd* calls against optics_gfx_frame_vk_command_buffer(frame),
-     * or draw with the canvas module */
+/* record draws — vkCmd* calls against optics_gfx_frame_vk_command_buffer(frame),
+ * or draw with the canvas module */
 
-    optics_gfx_frame_end_pass(frame);
-    (void)optics_gfx_frame_submit (frame);
-    (void)optics_gfx_frame_present(frame);
+optics_gfx_frame_end_pass(frame);
+(void)optics_gfx_frame_submit (frame);
+(void)optics_gfx_frame_present(frame);
+```
 
 ## What each call does
 
@@ -53,19 +55,21 @@ managed by `optics_window` see [`examples/getting_started/canvas_window.c`](../.
 
 Provide a caller-owned image view in the pass desc:
 
-    optics_gfx_pass_depth_attachment depth = {
-        .view        = my_depth_view,
-        .format      = VK_FORMAT_D32_SFLOAT,
-        .load_op     = OPTICS_GFX_LOAD_CLEAR,
-        .store_op    = OPTICS_GFX_STORE_DONT_CARE,
-        .clear_depth = 1.0f,
-    };
-    optics_gfx_pass_desc pass = {
-        .type                   = OPTICS_GFX_TYPE_PASS_DESC,
-        .color_attachment_count = 1,
-        .color_attachments      = &att,
-        .depth                  = &depth,
-    };
+```c
+optics_gfx_pass_depth_attachment depth = {
+    .view        = my_depth_view,
+    .format      = VK_FORMAT_D32_SFLOAT,
+    .load_op     = OPTICS_GFX_LOAD_CLEAR,
+    .store_op    = OPTICS_GFX_STORE_DONT_CARE,
+    .clear_depth = 1.0f,
+};
+optics_gfx_pass_desc pass = {
+    .type                   = OPTICS_GFX_TYPE_PASS_DESC,
+    .color_attachment_count = 1,
+    .color_attachments      = &att,
+    .depth                  = &depth,
+};
+```
 
 When you write a custom depth-buffered renderer, create an `optics_gfx_target`
 depth image matching the surface extent and recreate it on surface resize.

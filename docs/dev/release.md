@@ -46,7 +46,7 @@ meson test -C build-release-asan
 ```
 
 Point the binding build scripts at `build-release` and run the repository-root
-Cargo workspace as described in [Testing](testing.md#rust-workspaces). Verify
+Cargo workspace as described in [Testing](testing.md#rust-workspace). Verify
 that `meson install -C build-release --destdir=<stage>` produces a self-contained
 prefix whose `optics.pc` validates via `pkg-config --validate` and compiles C23
 and C++23 umbrella consumers. Then run the manual smoke sequence below.
@@ -200,7 +200,7 @@ to reproduce compositor-owned timing failures.
 - The tag resolves to the tested commit.
 - A fresh checkout of the tag passes the release build.
 - The source archive checksum matches the published artifact.
-- `pkg-config --modversion optics-gfx optics-ui optics-window` reports the intended
-  installed metadata after installing into a temporary prefix.
+- `pkg-config --modversion optics optics-gfx optics-text optics-window optics-ui optics-app`
+  reports the intended installed metadata after installing into a temporary prefix.
 - Runtime C version helpers and published Rust crate versions match the release
   notes.

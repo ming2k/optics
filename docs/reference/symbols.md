@@ -690,6 +690,8 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_wrap_end` |  |
 | `optics_ui_stack_begin` |  |
 | `optics_ui_stack_end` |  |
+| `optics_ui_memo_begin` |  |
+| `optics_ui_memo_end` |  |
 | `optics_ui_close` |  |
 | `optics_ui_grid_begin` |  |
 | `optics_ui_grid_end` |  |

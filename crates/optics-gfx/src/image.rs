@@ -187,6 +187,7 @@ impl Image {
     /// Each plane fd must be a dma-buf whose contents match the width, height,
     /// format, modifier, offset and stride given, and `acquire_sync_fd` must be
     /// a sync_file for the producer's write.
+    #[cfg(unix)]
     pub unsafe fn import_dmabuf(device: &Device, desc: DmabufImage<'_>) -> Result<Image, Error> {
         if desc.planes.is_empty() || desc.planes.len() > sys::OPTICS_GFX_DMABUF_MAX_PLANES as usize
         {
@@ -349,8 +350,10 @@ impl Drop for Image {
     }
 }
 
-/// A coherent, reusable source for full and partial image uploads. A submission keeps
-/// the mapping readable but temporarily prevents further CPU writes.
+/// A host-cached (when available), reusable source for full and partial image
+/// uploads. Non-coherent mappings are flushed automatically on upload. A
+/// submission keeps the mapping readable but temporarily prevents further CPU
+/// writes.
 pub struct UploadBuffer {
     raw: *mut sys::optics_gfx_upload_buffer,
     bytes: usize,

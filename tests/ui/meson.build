@@ -32,6 +32,8 @@ tests = ['test_id', 'test_store', 'test_layout', 'test_input',
          # at their extent, text edits scroll inside a clipped viewport, tab
          # titles ellipsize before the close slot. Pixels, on the CPU canvas.
          'test_text_containment',
+         # Retained subtree memoization (skip clean subtrees with zero allocs).
+         'test_memo',
          # The zero-allocation frame walk, enforced by allocator interposition.
          'test_zero_alloc']
 

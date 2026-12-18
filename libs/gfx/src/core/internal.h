@@ -371,6 +371,7 @@ typedef struct optics_gfx_upload_buffer {
     optics_gfx_vk_alloc alloc;
     VkDeviceSize capacity;
     VkBufferUsageFlags usage;
+    bool host_cached;
     struct optics_gfx_upload_buffer *next;
 } optics_gfx_staging_buf;
 

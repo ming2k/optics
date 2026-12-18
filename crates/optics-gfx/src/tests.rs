@@ -54,9 +54,9 @@ fn shadow_params_map_to_descriptor_fields() {
     // SAFETY: optics_gfx_image is an opaque type; a zeroed value is never
     // dereferenced, only its address is carried in the descriptor.
     let image = unsafe { raw.assume_init() };
-    let image_ref = Image {
+    let image_ref = std::mem::ManuallyDrop::new(Image {
         raw: &image as *const _ as *mut _,
-    };
+    });
     let desc = params.into_desc(&image_ref);
     assert_eq!(
         desc.type_,
@@ -539,4 +539,35 @@ fn icc_profile_rejects_malformed_input() {
         IccProfile::new(&bytes[..bytes.len() / 2]).unwrap_err(),
         Error(sys::optics_gfx_result::OPTICS_GFX_ERROR_INVALID_ARGUMENT)
     );
+}
+
+#[test]
+fn parallel_cpu_canvas_rasterizes_large_frame_deterministically() {
+    // 512x512 = 262,144 pixels (>= 65,536 threshold), exercising the multi-threaded
+    // strip worker pool in both raster_tri and cpu_read_pixels.
+    let mut canvas = Canvas::new_cpu(512, 512, 1.0).expect("512x512 cpu canvas");
+    let fill = rgba(64, 160, 240, 255);
+    let session = canvas
+        .begin_session(
+            (),
+            CanvasPassOptions {
+                clear: Some(rgba(10, 20, 30, 255)),
+                ..Default::default()
+            },
+        )
+        .expect("begin session");
+    session.fill_rect(0.0, 0.0, 512.0, 512.0, fill);
+    session.end().expect("end session");
+
+    let (w, h, stride, pixels) = canvas.read_pixels().expect("read_pixels");
+    assert_eq!((w, h, stride), (512, 512, 512 * 4));
+    assert_eq!(pixels.len(), 512 * 512 * 4);
+    for (x, y) in [(0usize, 0usize), (255, 255), (511, 511), (123, 384)] {
+        let off = (y * 512 + x) * 4;
+        assert_eq!(
+            &pixels[off..off + 4],
+            &[64, 160, 240, 255],
+            "pixel mismatch at ({x}, {y})"
+        );
+    }
 }

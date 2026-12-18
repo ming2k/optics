@@ -1373,6 +1373,31 @@ OPTICS_UI_API void optics_ui_wrap_begin(optics_ui *ui, const optics_ui_layout_op
 OPTICS_UI_API void optics_ui_wrap_end(optics_ui *ui);
 OPTICS_UI_API void optics_ui_stack_begin(optics_ui *ui, const optics_ui_layout_opts *opts);
 OPTICS_UI_API void optics_ui_stack_end(optics_ui *ui);
+
+/* Subtree memoization: skip executing a clean subtree's build code when
+ * `version` and ambient context (theme, scale, opacity) are unchanged and no
+ * pointer/focus/active/animation state targets the subtree.
+ *
+ * Usage:
+ *   if (optics_ui_memo_begin(ui, &(optics_ui_memo_opts){.id = id, .version = ver})) {
+ *       // build children ...
+ *       optics_ui_memo_end(ui);
+ *   }
+ *
+ * Returns true on cache miss (caller builds children and calls
+ * optics_ui_memo_end). Returns false on cache hit (retained subtree is
+ * replayed into this frame with zero heap allocations; caller must NOT call
+ * optics_ui_memo_end). */
+typedef struct optics_ui_memo_opts {
+    const char *id;     /* explicit stable id string (nullptr = derive from label / sibling slot) */
+    const char *label;  /* optional id label when id == nullptr */
+    uint64_t version;   /* caller content/state version; change invalidates cache */
+    bool force_rebuild; /* true = bypass cache and re-capture this frame */
+} optics_ui_memo_opts;
+
+OPTICS_UI_NODISCARD OPTICS_UI_API bool optics_ui_memo_begin(optics_ui *ui,
+                                                            const optics_ui_memo_opts *opts);
+OPTICS_UI_API void optics_ui_memo_end(optics_ui *ui);
 OPTICS_UI_API void optics_ui_close(optics_ui *ui); /* closes the innermost open container */
 
 typedef struct optics_ui_grid_opts {

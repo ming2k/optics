@@ -130,7 +130,7 @@ impl TreeView {
         self
     }
 
-    pub fn show(&self, frame: &mut Frame, items: &mut [TreeItem]) -> TreeAction {
+    pub fn show(&self, frame: &mut Frame<'_>, items: &mut [TreeItem]) -> TreeAction {
         let id_c = CString::new(self.id.as_str()).unwrap_or_default();
         let label_c = self.label.as_deref().and_then(|l| CString::new(l).ok());
         let label_cstrings: Vec<CString> = items

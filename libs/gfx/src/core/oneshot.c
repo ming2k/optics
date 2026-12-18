@@ -290,12 +290,17 @@ static void staging_destroy(optics_gfx_device *d, optics_gfx_staging_buf *sb) {
 
 /* Pick the best host-visible memory properties supported by the device for a
  * staging buffer without triggering speculative allocation failures or
- * polluting last-error state. */
+ * polluting last-error state.
+ *
+ * Buffers that may be read back by the CPU — readback targets (TRANSFER_DST)
+ * and persistent UploadBuffers — must prefer HOST_CACHED memory so CPU reads
+ * hit normal write-back caches instead of stalling at ~140 MB/s on uncached
+ * write-combining (WC) memory (e.g. Intel Arrow Lake / Meteor Lake i915). */
 static VkMemoryPropertyFlags staging_memory_props(const optics_gfx_device *d,
-                                                  VkBufferUsageFlags usage) {
+                                                  VkBufferUsageFlags usage, bool prefer_cached) {
     const VkMemoryPropertyFlags coherent =
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-    if (!(usage & VK_BUFFER_USAGE_TRANSFER_DST_BIT))
+    if (!prefer_cached && !(usage & VK_BUFFER_USAGE_TRANSFER_DST_BIT))
         return coherent;
     const VkMemoryPropertyFlags cached_coherent = coherent | VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
     const VkMemoryPropertyFlags cached_only =
@@ -312,15 +317,19 @@ static VkMemoryPropertyFlags staging_memory_props(const optics_gfx_device *d,
 }
 
 static optics_gfx_result staging_acquire(optics_gfx_device *d, VkDeviceSize size,
-                                         VkBufferUsageFlags usage, bool exact,
+                                         VkBufferUsageFlags usage, bool exact, bool prefer_cached,
                                          optics_gfx_staging_buf **out) {
     *out = nullptr;
 
-    /* Smallest-fit idle entry with matching usage. */
+    const VkMemoryPropertyFlags props = staging_memory_props(d, usage, prefer_cached);
+    const bool want_cached = (props & VK_MEMORY_PROPERTY_HOST_CACHED_BIT) != 0;
+
+    /* Smallest-fit idle entry with matching usage and cacheability. */
     optics_gfx_platform_mutex_lock(&d->staging_lock);
     optics_gfx_staging_buf **best = nullptr;
     for (optics_gfx_staging_buf **pp = &d->staging_idle; *pp; pp = &(*pp)->next) {
-        if ((*pp)->usage != usage || (*pp)->capacity < size || (exact && (*pp)->capacity != size))
+        if ((*pp)->usage != usage || (*pp)->host_cached != want_cached || (*pp)->capacity < size ||
+            (exact && (*pp)->capacity != size))
             continue;
         if (!best || (*pp)->capacity < (*best)->capacity)
             best = pp;
@@ -340,11 +349,12 @@ static optics_gfx_result staging_acquire(optics_gfx_device *d, VkDeviceSize size
     optics_gfx_staging_buf *sb = optics_gfx_internal_alloc(d, sizeof(*sb));
     if (!sb)
         return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
-    const VkMemoryPropertyFlags props = staging_memory_props(d, usage);
+    bool allocated_cached = want_cached;
     optics_gfx_result r = optics_gfx_vk_alloc_buffer(
         d, size, usage, props, /*wants_device_address=*/false, &sb->buffer, &sb->alloc);
     if (r == OPTICS_GFX_ERROR_UNSUPPORTED &&
         props != (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) {
+        allocated_cached = false;
         r = optics_gfx_vk_alloc_buffer(d, size, usage,
                                        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                                            VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
@@ -357,6 +367,7 @@ static optics_gfx_result staging_acquire(optics_gfx_device *d, VkDeviceSize size
     atomic_init(&sb->refs, 1);
     sb->capacity = size;
     sb->usage = usage;
+    sb->host_cached = allocated_cached;
     sb->next = nullptr;
     /* Ledger-derived name (ADR-0132). Staging buffers are pooled and reused,
      * so the per-instance name is what makes one distinguishable from another
@@ -370,7 +381,7 @@ static optics_gfx_result staging_acquire(optics_gfx_device *d, VkDeviceSize size
 optics_gfx_result optics_gfx_vk_staging_acquire(optics_gfx_device *d, VkDeviceSize size,
                                                 VkBufferUsageFlags usage,
                                                 optics_gfx_staging_buf **out) {
-    return staging_acquire(d, size, usage, false, out);
+    return staging_acquire(d, size, usage, false, false, out);
 }
 
 void optics_gfx_vk_staging_release(optics_gfx_device *d, optics_gfx_staging_buf *sb) {
@@ -482,15 +493,26 @@ optics_gfx_result optics_gfx_upload_buffer_acquire(optics_gfx_device *d,
     if (!d || !opts || !opts->bytes)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     optics_gfx_staging_buf *sb;
-    /* The upload pool requires coherent host writes. Readback memory
-     * may be cached but noncoherent and cannot be used interchangeably. */
+    /* Prefer HOST_CACHED memory so callers that read back partial snapshots
+     * (e.g. compositor SHM surface repair) hit normal CPU caches instead of
+     * stalling on uncached WC memory. Non-coherent cached mappings are flushed
+     * explicitly in `optics_gfx_vk_upload_to_image` before GPU reads. */
     optics_gfx_result r =
-        staging_acquire(d, opts->bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true, &sb);
+        staging_acquire(d, opts->bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true, true, &sb);
     if (r != OPTICS_GFX_OK)
         return r;
-    if (!sb->alloc.host_coherent || !sb->alloc.mapped) {
+    if (!sb->alloc.mapped) {
         optics_gfx_vk_staging_release(d, sb);
         return OPTICS_GFX_ERROR_UNSUPPORTED;
+    }
+    if (!sb->host_cached && d->log) {
+        static atomic_flag wc_warned = ATOMIC_FLAG_INIT;
+        if (!atomic_flag_test_and_set_explicit(&wc_warned, memory_order_relaxed)) {
+            d->log(OPTICS_GFX_LOG_WARN, "gfx/upload", 0, "%s",
+                   "UploadBuffer fell back to uncached host-visible memory; "
+                   "CPU readbacks from retained snapshots may stall on WC reads",
+                   d->log_user);
+        }
     }
     sb->owner = optics_gfx_device_retain(d);
     sb->length = opts->bytes;
@@ -929,6 +951,31 @@ static void record_buffer_copy_barrier(VkCommandBuffer cmd, VkBuffer dst, VkDevi
     vkCmdPipelineBarrier2(cmd, &di);
 }
 
+static VkResult flush_staging_range(optics_gfx_device *d, const optics_gfx_staging_buf *staging,
+                                    VkDeviceSize offset, VkDeviceSize span) {
+    if (staging->alloc.host_coherent || span == 0)
+        return VK_SUCCESS;
+    VkDeviceSize atom = d->props.limits.nonCoherentAtomSize;
+    if (atom == 0)
+        atom = 1;
+    VkDeviceSize rel_start = (offset / atom) * atom;
+    VkDeviceSize rel_end = offset + span;
+    if (rel_end > staging->alloc.size)
+        rel_end = staging->alloc.size;
+    VkDeviceSize rem = rel_end % atom;
+    if (rem != 0) {
+        VkDeviceSize aligned = rel_end + (atom - rem);
+        rel_end = aligned <= staging->alloc.size ? aligned : staging->alloc.size;
+    }
+    VkMappedMemoryRange range = {
+        .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+        .memory = staging->alloc.memory,
+        .offset = staging->alloc.offset + rel_start,
+        .size = rel_end - rel_start,
+    };
+    return vkFlushMappedMemoryRanges(d->device, 1, &range);
+}
+
 optics_gfx_result optics_gfx_vk_upload_to_buffer(optics_gfx_device *d, VkBuffer dst,
                                                  VkDeviceSize offset, const void *data,
                                                  VkDeviceSize size) {
@@ -961,6 +1008,12 @@ optics_gfx_result optics_gfx_vk_upload_to_buffer(optics_gfx_device *d, VkBuffer 
         goto fail;
     }
     memcpy(staging->alloc.mapped, data, size);
+    vr = flush_staging_range(d, staging, 0, size);
+    if (vr != VK_SUCCESS) {
+        OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE,
+                           "vkFlushMappedMemoryRanges failed for buffer upload", vr);
+        goto fail;
+    }
 
     /* Batch mode: record into the open batch and return. The staging
      * buffer stays checked out (chained on the batch) until the flush's
@@ -1269,11 +1322,22 @@ optics_gfx_result optics_gfx_vk_upload_to_image(optics_gfx_device *d,
     }
     VkDeviceSize offset = 0;
     uint32_t pitch = 0;
+    VkDeviceSize flush_span = bytes;
     if (staging == src->staging) {
         offset = (const uint8_t *)src->data - (const uint8_t *)staging->alloc.mapped;
         pitch = optics_gfx_image_width(plan_destination);
+        if (height > 1 && src->row_bytes) {
+            size_t row_min = bytes / height;
+            flush_span = (VkDeviceSize)(height - 1) * src->row_bytes + row_min;
+        }
     } else {
         upload_pack_rows(staging->alloc.mapped, width, height, src);
+    }
+    vr = flush_staging_range(d, staging, offset, flush_span);
+    if (vr != VK_SUCCESS) {
+        OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE,
+                           "vkFlushMappedMemoryRanges failed for image upload", vr);
+        goto fail;
     }
 
     if (plan_destination) {

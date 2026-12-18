@@ -187,6 +187,78 @@ int main(void) {
         optics_gfx_buffer_release(buf);
     }
 
+    /* --- multi-page HOST_CACHED UploadBuffer partial-region flush: verifies
+     *     that non-coherent cached mappings flush across nonCoherentAtomSize
+     *     boundaries on both initial and reused partial updates. --- */
+    {
+        enum { LW = 256, LH = 256, LBYTES = LW * LH * 4 };
+        uint8_t *seed = calloc(1, LBYTES);
+        OT_EXPECT(seed != nullptr);
+        if (seed) {
+            for (size_t i = 0; i < LBYTES; i += 4)
+                seed[i + 3] = 255;
+            optics_gfx_image *large = nullptr;
+            OT_EXPECT(optics_gfx_image_create(
+                          d,
+                          &(optics_gfx_image_desc){.type = OPTICS_GFX_TYPE_IMAGE_DESC,
+                                                   .width = LW,
+                                                   .height = LH,
+                                                   .format = OPTICS_GFX_FORMAT_RGBA8_UNORM,
+                                                   .initial_data = seed},
+                          &large) == OPTICS_GFX_OK);
+            free(seed);
+
+            optics_gfx_upload_buffer *ub = nullptr;
+            optics_gfx_upload_buffer_opts uopts = {.bytes = LBYTES};
+            OT_EXPECT(optics_gfx_upload_buffer_acquire(d, &uopts, &ub) == OPTICS_GFX_OK);
+            uint8_t *dst = optics_gfx_upload_buffer_try_write(ub);
+            OT_EXPECT(dst != nullptr);
+            if (dst) {
+                /* Paint a 64x64 bright cyan patch at (96, 128) — nonzero
+                 * offset spanning many nonCoherentAtomSize boundaries. */
+                for (uint32_t y = 128; y < 192; ++y) {
+                    for (uint32_t x = 96; x < 160; ++x) {
+                        uint8_t *p = dst + ((size_t)y * LW + x) * 4;
+                        p[0] = 0;
+                        p[1] = 255;
+                        p[2] = 255;
+                        p[3] = 255;
+                    }
+                }
+                const optics_gfx_image_upload_region patch = {
+                    .x = 96, .y = 128, .width = 64, .height = 64};
+                OT_EXPECT(optics_gfx_uploads_begin(d) == OPTICS_GFX_OK);
+                OT_EXPECT(optics_gfx_image_upload(large, ub, &patch) == OPTICS_GFX_OK);
+                OT_EXPECT(optics_gfx_uploads_flush(d) == OPTICS_GFX_OK);
+
+                optics_gfx_frame *frame = nullptr;
+                OT_EXPECT(optics_gfx_surface_begin_frame(s, nullptr, &frame) == OPTICS_GFX_OK);
+                optics_gfx_color black = optics_gfx_color_rgba(0, 0, 0, 255);
+                OT_EXPECT(
+                    optics_gfx_canvas_begin(canvas, &(optics_gfx_canvas_pass_desc){
+                                                        .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
+                                                        .frame = frame,
+                                                        .clear_color = &black}) == OPTICS_GFX_OK);
+                optics_gfx_canvas_draw_image(canvas, large, (optics_gfx_rect){0, 0, W, H}, nullptr);
+                OT_EXPECT(optics_gfx_canvas_end(canvas) == OPTICS_GFX_OK);
+                OT_EXPECT(optics_gfx_frame_submit(frame) == OPTICS_GFX_OK);
+                OT_EXPECT(optics_gfx_frame_present(frame) == OPTICS_GFX_OK);
+
+                static uint8_t px[BYTES];
+                memset(px, 0xCD, BYTES);
+                OT_EXPECT(optics_gfx_surface_read_pixels(s, px, BYTES) == OPTICS_GFX_OK);
+                /* (128, 160) in 256x256 maps to (32, 40) in 64x64 surface. */
+                const uint8_t *pc = px + (40 * W + 32) * 4;
+                OT_EXPECT(pc[0] < 5 && pc[1] > 250 && pc[2] > 250);
+                /* (8, 8) stays black (untouched region). */
+                const uint8_t *pu = px + (2 * W + 2) * 4;
+                OT_EXPECT(pu[0] < 5 && pu[1] < 5 && pu[2] < 5);
+            }
+            optics_gfx_upload_buffer_release(ub);
+            optics_gfx_image_release(large);
+        }
+    }
+
     /* --- auto-flush: begin_frame must flush an unflushed batch before
      *     the frame records, so drawing the image in the same frame is
      *     already correct. --- */

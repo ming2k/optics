@@ -54,7 +54,8 @@ fill_geom(enc, optics_gfx_geom_circle(400.0f, 300.0f, 80.0f),
 For arbitrary vector paths, create an `optics_gfx_arena` once, reset it per
 frame with `optics_gfx_arena_reset`, build an `optics_gfx_path` with
 `optics_gfx_path_create` (`[[nodiscard]]`), wrap it via
-`optics_gfx_geom_path_fill`, and pass it to `optics_gfx_encoder_draw_geometry`.
+`optics_gfx_geom_path` (with `width = 0.0f` for a fill), and pass it to
+`optics_gfx_encoder_draw_geometry`.
 See [ADR-0001](../adr/0001-project-foundations.md) for the value-vs-handle
 split.
 

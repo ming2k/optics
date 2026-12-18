@@ -136,6 +136,12 @@ optics_gfx_result optics_ui__store_init(optics_ui *ui, uint32_t cap) {
  * on the other. Destructor first, while the bytes it reads are still alive. */
 void optics_ui__node_free(optics_ui *ui, optics_ui_node *n) {
     optics_ui__node_release_cache(ui, n);
+    if (n->memo) {
+        if (n->memo_free)
+            n->memo_free(ui, n->memo);
+        n->memo = nullptr;
+        n->memo_free = nullptr;
+    }
     if (n->state) {
         if (n->state_release)
             n->state_release(n->state);

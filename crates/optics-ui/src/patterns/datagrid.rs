@@ -134,7 +134,7 @@ impl DataGrid {
 
     pub fn show(
         &self,
-        frame: &mut Frame,
+        frame: &mut Frame<'_>,
         cols: &mut [DataGridCol],
         cell_texts: &[&str],
         row_count: usize,

@@ -8,13 +8,13 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::reactive::create_effect;
+use crate::reactive::{EffectHandle, SignalVersion, create_effect_scoped};
 use crate::{Frame, Insets, LayoutOpts};
 
 /// A persistent node in the declarative retained UI tree.
 pub trait View: 'static {
     /// Render/reconcile this node against the immediate engine frame.
-    fn render(&self, frame: &mut Frame);
+    fn render(&self, frame: &mut Frame<'_>);
 }
 
 /// A container view holding a list of child views in a vertical column.
@@ -58,7 +58,7 @@ impl VStack {
 }
 
 impl View for VStack {
-    fn render(&self, frame: &mut Frame) {
+    fn render(&self, frame: &mut Frame<'_>) {
         let opts = LayoutOpts {
             gap: self.gap,
             padding: self.padding,
@@ -113,7 +113,7 @@ impl HStack {
 }
 
 impl View for HStack {
-    fn render(&self, frame: &mut Frame) {
+    fn render(&self, frame: &mut Frame<'_>) {
         let opts = LayoutOpts {
             gap: self.gap,
             padding: self.padding,
@@ -130,19 +130,20 @@ impl View for HStack {
 /// A reactive label whose text is directly driven by a Signal or closure.
 pub struct ReactiveLabel {
     _text_compute: Rc<dyn Fn() -> String>,
-    cached_text: RefCell<String>,
+    cached_text: Rc<RefCell<String>>,
+    _effect: EffectHandle,
 }
 
 impl ReactiveLabel {
     pub fn new(compute: impl Fn() -> String + 'static) -> Self {
         let compute_rc = Rc::new(compute);
         let initial = compute_rc();
-        let cached = RefCell::new(initial);
+        let cached = Rc::new(RefCell::new(initial));
 
-        let cached_clone = cached.clone();
+        let cached_clone = Rc::clone(&cached);
         let compute_clone = compute_rc.clone();
 
-        create_effect(move || {
+        let effect = create_effect_scoped(move || {
             let new_text = compute_clone();
             *cached_clone.borrow_mut() = new_text;
         });
@@ -150,12 +151,19 @@ impl ReactiveLabel {
         Self {
             _text_compute: compute_rc,
             cached_text: cached,
+            _effect: effect,
         }
+    }
+
+    /// Current cached text string rendered by this label.
+    #[must_use]
+    pub fn current_text(&self) -> String {
+        self.cached_text.borrow().clone()
     }
 }
 
 impl View for ReactiveLabel {
-    fn render(&self, frame: &mut Frame) {
+    fn render(&self, frame: &mut Frame<'_>) {
         let text = self.cached_text.borrow();
         frame.label(&text);
     }
@@ -177,10 +185,60 @@ impl ReactiveButton {
 }
 
 impl View for ReactiveButton {
-    fn render(&self, frame: &mut Frame) {
+    fn render(&self, frame: &mut Frame<'_>) {
         if frame.button(&self.label) {
             (self.on_click)();
         }
+    }
+}
+
+/// A memoized subtree view that skips traversing `inner` whenever `version`
+/// returns the same value as the previous capture (via [`Frame::memo`]).
+pub struct MemoView {
+    id: String,
+    version: Box<dyn Fn() -> u64>,
+    inner: Box<dyn View>,
+}
+
+impl MemoView {
+    pub fn new(
+        id: impl Into<String>,
+        version: impl Fn() -> u64 + 'static,
+        inner: impl View,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            version: Box::new(version),
+            inner: Box::new(inner),
+        }
+    }
+
+    /// Automatically track a list of reactive [`SignalVersion`] handles and
+    /// invalidate the memoized subtree whenever any dependency mutates.
+    pub fn reactive(id: impl Into<String>, deps: Vec<SignalVersion>, inner: impl View) -> Self {
+        Self::new(
+            id,
+            move || {
+                let mut h: u64 = 14695981039346656037;
+                for dep in &deps {
+                    for b in dep.get().to_le_bytes() {
+                        h ^= u64::from(b);
+                        h = h.wrapping_mul(1099511628211);
+                    }
+                }
+                h
+            },
+            inner,
+        )
+    }
+}
+
+impl View for MemoView {
+    fn render(&self, frame: &mut Frame<'_>) {
+        let ver = (self.version)();
+        let _ = frame.memo(&self.id, ver, |f| {
+            self.inner.render(f);
+        });
     }
 }
 
@@ -199,4 +257,20 @@ pub fn dyn_label(compute: impl Fn() -> String + 'static) -> ReactiveLabel {
 
 pub fn dyn_button(label: impl Into<String>, on_click: impl Fn() + 'static) -> ReactiveButton {
     ReactiveButton::new(label, on_click)
+}
+
+pub fn memo_view(
+    id: impl Into<String>,
+    version: impl Fn() -> u64 + 'static,
+    inner: impl View,
+) -> MemoView {
+    MemoView::new(id, version, inner)
+}
+
+pub fn memo_view_reactive(
+    id: impl Into<String>,
+    deps: Vec<SignalVersion>,
+    inner: impl View,
+) -> MemoView {
+    MemoView::reactive(id, deps, inner)
 }

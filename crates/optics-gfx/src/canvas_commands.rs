@@ -582,6 +582,7 @@ impl CanvasCommands<'_> {
     /// `acquire_fence` on success; Rust
     /// closes it on error. The wait is submitted to the GPU and does not
     /// block the caller.
+    #[cfg(unix)]
     pub fn wait_dmabuf_acquire(&self, image: &Image, acquire_fence: OwnedFd) -> Result<(), Error> {
         let opts = sys::optics_gfx_canvas_wait_dmabuf_acquire_opts {
             image: image.raw,
