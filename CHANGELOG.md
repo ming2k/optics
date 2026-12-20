@@ -15,6 +15,8 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.115] - 2026-12-20
+
 ### Added
 
 - `optics-app`: windowed `AppBuilder::on_event` pre-fold event interception hook, mirroring `HeadlessAppBuilder::on_event` and the C `optics_app_opts.on_event` seam (ADR-0107), so hosts of `Application::run` can claim global shortcuts or observe lifecycle events before ui folds them into frame input.
