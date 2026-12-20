@@ -256,11 +256,25 @@ pub struct Application;
 
 /// Fluent lifecycle builder for [`Application`], avoiding combinatorial
 /// `run_with_*` methods and `None::<fn(RecordHost)>` turbofish noise.
-pub struct AppBuilder<S = fn(StartHost) -> bool, T = fn(StopHost), R = fn(RecordHost)> {
+///
+/// The four optional closures mirror the C `optics_app_opts` hooks in the
+/// same order as the pre-fold event seam (`on_event`), resource setup
+/// (`on_start`), per-frame build, host canvas recording (`on_record`), and
+/// teardown (`on_stop`). A closure returning `false` from `on_event` drops
+/// the event before ui folds it into the frame input (ADR-0107); this is the
+/// only place a host can claim a global shortcut before a focused text field
+/// sees it.
+pub struct AppBuilder<
+    S = fn(StartHost) -> bool,
+    T = fn(StopHost),
+    R = fn(RecordHost),
+    E = fn(&mut window::sys::optics_window_event) -> bool,
+> {
     config: Config,
     start: Option<S>,
     stop: Option<T>,
     record: Option<R>,
+    event: Option<E>,
 }
 
 impl AppBuilder {
@@ -270,12 +284,13 @@ impl AppBuilder {
             start: None,
             stop: None,
             record: None,
+            event: None,
         }
     }
 }
 
-impl<S, T, R> AppBuilder<S, T, R> {
-    pub fn on_start<S2>(self, start: S2) -> AppBuilder<S2, T, R>
+impl<S, T, R, E> AppBuilder<S, T, R, E> {
+    pub fn on_start<S2>(self, start: S2) -> AppBuilder<S2, T, R, E>
     where
         S2: FnMut(StartHost) -> bool,
     {
@@ -284,10 +299,11 @@ impl<S, T, R> AppBuilder<S, T, R> {
             start: Some(start),
             stop: self.stop,
             record: self.record,
+            event: self.event,
         }
     }
 
-    pub fn on_stop<T2>(self, stop: T2) -> AppBuilder<S, T2, R>
+    pub fn on_stop<T2>(self, stop: T2) -> AppBuilder<S, T2, R, E>
     where
         T2: FnMut(StopHost),
     {
@@ -296,10 +312,11 @@ impl<S, T, R> AppBuilder<S, T, R> {
             start: self.start,
             stop: Some(stop),
             record: self.record,
+            event: self.event,
         }
     }
 
-    pub fn on_record<R2>(self, record: R2) -> AppBuilder<S, T, R2>
+    pub fn on_record<R2>(self, record: R2) -> AppBuilder<S, T, R2, E>
     where
         R2: FnMut(RecordHost) + 'static,
     {
@@ -308,6 +325,25 @@ impl<S, T, R> AppBuilder<S, T, R> {
             start: self.start,
             stop: self.stop,
             record: Some(record),
+            event: self.event,
+        }
+    }
+
+    /// Install a pre-fold event interception hook (ADR-0107), symmetric with
+    /// [`crate::HeadlessAppBuilder::on_event`]. Return `true` to pass the
+    /// event to the UI fold, or `false` to drop it. Undroppable events
+    /// (`OPTICS_WINDOW_EVENT_F_UNDROPPABLE`) are still observed by the
+    /// callback but window ignores a drop for them.
+    pub fn on_event<E2>(self, event: E2) -> AppBuilder<S, T, R, E2>
+    where
+        E2: FnMut(&mut window::sys::optics_window_event) -> bool,
+    {
+        AppBuilder {
+            config: self.config,
+            start: self.start,
+            stop: self.stop,
+            record: self.record,
+            event: Some(event),
         }
     }
 
@@ -317,8 +353,16 @@ impl<S, T, R> AppBuilder<S, T, R> {
         S: FnMut(StartHost) -> bool,
         T: FnMut(StopHost),
         R: FnMut(RecordHost) + 'static,
+        E: FnMut(&mut window::sys::optics_window_event) -> bool,
     {
-        Application::run_impl(self.config, self.start, self.stop, build, self.record)
+        Application::run_impl(
+            self.config,
+            self.start,
+            self.stop,
+            build,
+            self.record,
+            self.event,
+        )
     }
 }
 
@@ -341,6 +385,7 @@ impl Application {
             None::<fn(StopHost)>,
             build,
             None::<fn(RecordHost)>,
+            None::<fn(&mut window::sys::optics_window_event) -> bool>,
         )
     }
 
@@ -358,6 +403,7 @@ impl Application {
             None::<fn(StopHost)>,
             build,
             None::<fn(RecordHost)>,
+            None::<fn(&mut window::sys::optics_window_event) -> bool>,
         )
     }
 
@@ -380,7 +426,14 @@ impl Application {
         T: FnMut(StopHost),
         R: FnMut(RecordHost) + 'static,
     {
-        Self::run_impl(config, start, stop, build, record)
+        Self::run_impl(
+            config,
+            start,
+            stop,
+            build,
+            record,
+            None::<fn(&mut window::sys::optics_window_event) -> bool>,
+        )
     }
 
     /// Run an application with a host canvas recorder (ADR-0127).
@@ -403,36 +456,83 @@ impl Application {
             None::<fn(StopHost)>,
             build,
             record,
+            None::<fn(&mut window::sys::optics_window_event) -> bool>,
         )
     }
 
-    fn run_impl<B, S, T, R>(
+    fn run_impl<B, S, T, R, E>(
         config: Config,
         start: Option<S>,
         stop: Option<T>,
         build: B,
         record: Option<R>,
+        event: Option<E>,
     ) -> Result<(), RunError>
     where
         B: FnMut(&mut Frame<'_>, &Input),
         S: FnMut(StartHost) -> bool,
         T: FnMut(StopHost),
         R: FnMut(RecordHost) + 'static,
+        E: FnMut(&mut window::sys::optics_window_event) -> bool,
     {
         let build_box: Box<B> = Box::new(build);
         let start_box: Option<Box<S>> = start.map(Box::new);
         let stop_box: Option<Box<T>> = stop.map(Box::new);
         let record_box: Option<Box<R>> = record.map(Box::new);
+        let event_box: Option<Box<E>> = event.map(Box::new);
 
         let mut run_state = RunState {
             build: build_box,
             start: start_box,
             stop: stop_box,
             record: record_box,
+            event: event_box,
             panic: None,
         };
 
-        extern "C" fn build_trampoline<B, S, T, R>(
+        extern "C" fn event_trampoline<B, S, T, R, E>(
+            ev: *mut window::sys::optics_window_event,
+            user: *mut std::os::raw::c_void,
+        ) -> window::sys::optics_window_event_disposition
+        where
+            B: FnMut(&mut Frame<'_>, &Input),
+            S: FnMut(StartHost) -> bool,
+            T: FnMut(StopHost),
+            R: FnMut(RecordHost),
+            E: FnMut(&mut window::sys::optics_window_event) -> bool,
+        {
+            use window::sys::optics_window_event_disposition::{
+                OPTICS_WINDOW_EVENT_DROP, OPTICS_WINDOW_EVENT_PASS,
+            };
+            if ev.is_null() || user.is_null() {
+                return OPTICS_WINDOW_EVENT_PASS;
+            }
+            let run = unsafe { &mut *(user as *mut RunState<B, S, T, R, E>) };
+            if run.panic.is_some() {
+                return OPTICS_WINDOW_EVENT_DROP;
+            }
+            let pass = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                match run.event.as_mut() {
+                    // SAFETY: window hands us a live event for the duration of the callback.
+                    Some(filter) => filter(unsafe { &mut *ev }),
+                    None => true,
+                }
+            })) {
+                Ok(pass) => pass,
+                Err(payload) => {
+                    run.panic = Some(payload);
+                    unsafe { sys::optics_app_quit() };
+                    false
+                }
+            };
+            if pass {
+                OPTICS_WINDOW_EVENT_PASS
+            } else {
+                OPTICS_WINDOW_EVENT_DROP
+            }
+        }
+
+        extern "C" fn build_trampoline<B, S, T, R, E>(
             ui: *mut sys::optics_ui,
             in_: *const sys::optics_ui_input,
             user: *mut std::os::raw::c_void,
@@ -441,8 +541,9 @@ impl Application {
             S: FnMut(StartHost) -> bool,
             T: FnMut(StopHost),
             R: FnMut(RecordHost),
+            E: FnMut(&mut window::sys::optics_window_event) -> bool,
         {
-            let run = unsafe { &mut *(user as *mut RunState<B, S, T, R>) };
+            let run = unsafe { &mut *(user as *mut RunState<B, S, T, R, E>) };
             if run.panic.is_some() {
                 return;
             }
@@ -456,7 +557,7 @@ impl Application {
             }
         }
 
-        extern "C" fn record_trampoline<B, S, T, R>(
+        extern "C" fn record_trampoline<B, S, T, R, E>(
             enc: *mut sys::optics_gfx_encoder,
             scale: f32,
             user: *mut std::os::raw::c_void,
@@ -465,8 +566,9 @@ impl Application {
             S: FnMut(StartHost) -> bool,
             T: FnMut(StopHost),
             R: FnMut(RecordHost),
+            E: FnMut(&mut window::sys::optics_window_event) -> bool,
         {
-            let run = unsafe { &mut *(user as *mut RunState<B, S, T, R>) };
+            let run = unsafe { &mut *(user as *mut RunState<B, S, T, R, E>) };
             if run.panic.is_some() {
                 return;
             }
@@ -483,7 +585,7 @@ impl Application {
             }
         }
 
-        extern "C" fn start_trampoline<B, S, T, R>(
+        extern "C" fn start_trampoline<B, S, T, R, E>(
             ui: *mut sys::optics_ui,
             device: *mut sys::optics_gfx_device,
             user: *mut std::os::raw::c_void,
@@ -493,8 +595,9 @@ impl Application {
             S: FnMut(StartHost) -> bool,
             T: FnMut(StopHost),
             R: FnMut(RecordHost),
+            E: FnMut(&mut window::sys::optics_window_event) -> bool,
         {
-            let run = unsafe { &mut *(user as *mut RunState<B, S, T, R>) };
+            let run = unsafe { &mut *(user as *mut RunState<B, S, T, R, E>) };
             match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 match run.start.as_mut() {
                     Some(s) => s(StartHost { ui, device }),
@@ -509,7 +612,7 @@ impl Application {
             }
         }
 
-        extern "C" fn stop_trampoline<B, S, T, R>(
+        extern "C" fn stop_trampoline<B, S, T, R, E>(
             ui: *mut sys::optics_ui,
             device: *mut sys::optics_gfx_device,
             user: *mut std::os::raw::c_void,
@@ -518,8 +621,9 @@ impl Application {
             S: FnMut(StartHost) -> bool,
             T: FnMut(StopHost),
             R: FnMut(RecordHost),
+            E: FnMut(&mut window::sys::optics_window_event) -> bool,
         {
-            let run = unsafe { &mut *(user as *mut RunState<B, S, T, R>) };
+            let run = unsafe { &mut *(user as *mut RunState<B, S, T, R, E>) };
             if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 if let Some(t) = run.stop.as_mut() {
                     t(StartHost { ui, device });
@@ -533,17 +637,22 @@ impl Application {
 
         let user_ptr = &mut run_state as *mut _ as *mut std::os::raw::c_void;
         let record_fn: sys::optics_window_record_fn = if run_state.record.is_some() {
-            Some(record_trampoline::<B, S, T, R>)
+            Some(record_trampoline::<B, S, T, R, E>)
         } else {
             None
         };
         let start_fn: sys::optics_app_start_fn = if run_state.start.is_some() {
-            Some(start_trampoline::<B, S, T, R>)
+            Some(start_trampoline::<B, S, T, R, E>)
         } else {
             None
         };
         let stop_fn: sys::optics_app_stop_fn = if run_state.stop.is_some() {
-            Some(stop_trampoline::<B, S, T, R>)
+            Some(stop_trampoline::<B, S, T, R, E>)
+        } else {
+            None
+        };
+        let event_fn: window::sys::optics_window_event_fn = if run_state.event.is_some() {
+            Some(event_trampoline::<B, S, T, R, E>)
         } else {
             None
         };
@@ -556,10 +665,10 @@ impl Application {
             dark: config.dark,
             log_raw: config.log_raw,
             no_clear: false,
-            on_event: None,
+            on_event: event_fn,
             start: start_fn,
             stop: stop_fn,
-            build: Some(build_trampoline::<B, S, T, R>),
+            build: Some(build_trampoline::<B, S, T, R, E>),
             record: record_fn,
             prepare: None,
             user: user_ptr,
@@ -602,21 +711,23 @@ impl Application {
     }
 }
 
-/// Holds the closures through the C trampolines. Generic over `B`, `S`, `T`
-/// and `R` so each trampoline can cast the opaque `user` pointer back to a
-/// type that knows the concrete closure shapes. When a slot is `None` the
+/// Holds the closures through the C trampolines. Generic over `B`, `S`, `T`,
+/// `R` and `E` so each trampoline can cast the opaque `user` pointer back to
+/// a type that knows the concrete closure shapes. When a slot is `None` the
 /// matching trampoline is never installed.
-struct RunState<B, S, T, R>
+struct RunState<B, S, T, R, E>
 where
     B: FnMut(&mut Frame<'_>, &Input),
     S: FnMut(StartHost) -> bool,
     T: FnMut(StopHost),
     R: FnMut(RecordHost),
+    E: FnMut(&mut window::sys::optics_window_event) -> bool,
 {
     build: Box<B>,
     start: Option<Box<S>>,
     stop: Option<Box<T>>,
     record: Option<Box<R>>,
+    event: Option<Box<E>>,
     panic: Option<Box<dyn std::any::Any + Send>>,
 }
 

@@ -149,6 +149,9 @@ static void test_public_approach_and_node_motion(void) {
     optics_ui_test_end(ui);
 
     optics_ui_begin(ui, &hover);
+    /* Explicit observation enables easing even for a transparent hover style. */
+    const optics_ui_node_motion initial = optics_ui_node_motion_get(ui, "reincarnate_btn");
+    OT_EXPECT_NEAR(initial.hover_t, 0.0f, 1e-5f);
     optics_ui_response r1 = optics_ui_button(
         ui, &(optics_ui_button_opts){
                 .box = {.id = "reincarnate_btn", .width = 100.0f, .height = 32.0f}, .label = "Go"});
@@ -178,5 +181,5 @@ int main(void) {
     test_approach_terminates_instead_of_converging();
     test_reduced_motion_hover_stays_settled();
     test_public_approach_and_node_motion();
-    return 0;
+    return OT_REPORT();
 }

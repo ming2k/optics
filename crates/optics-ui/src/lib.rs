@@ -952,6 +952,30 @@ impl<'frame> Frame<'frame> {
         unsafe { sys::optics_ui_set_theme(self.ui, theme.0) };
     }
 
+    /// Accessibility text scale — a pure multiplier on theme font-size tokens
+    /// (same contract as [`Ui::set_text_scale`]). Exposed on `Frame` so a build
+    /// loop driven through `optics-app` can apply a persisted preference once
+    /// per frame without retaining a raw `Ui` handle.
+    pub fn set_text_scale(&mut self, factor: f32) {
+        // SAFETY: ui is live inside a frame; the scalar is validated by C.
+        unsafe { sys::optics_ui_set_text_scale(self.ui, factor) };
+    }
+
+    /// Accessibility reduced-motion policy (same contract as
+    /// [`Ui::set_reduced_motion`]): eased values settle in one frame when true.
+    pub fn set_reduced_motion(&mut self, reduced: bool) {
+        // SAFETY: ui is live inside a frame; C executes the policy.
+        unsafe { sys::optics_ui_set_reduced_motion(self.ui, reduced) };
+    }
+
+    /// Override the caret blink period in seconds (same contract as
+    /// [`Ui::set_caret_blink`]): `period <= 0.0` disables the blink without a
+    /// separate reset verb.
+    pub fn set_caret_blink(&mut self, period_seconds: f32) {
+        // SAFETY: ui is live inside a frame; C validates the scalar.
+        unsafe { sys::optics_ui_set_caret_blink(self.ui, period_seconds) };
+    }
+
     /// Set the BCP-47 language tag forwarded to the text shaper for OpenType
     /// `locl` glyph selection (e.g. `"zh-Hans"`, `"ja"`, `"en"`). Calling with
     /// the already-active tag is a zero-cost no-op.

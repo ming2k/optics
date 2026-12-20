@@ -672,7 +672,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_last_presented_generation` |  |
 | `optics_ui_snapshot_display_list` | Borrowed immutable list, valid while the snapshot is retained. |
 | `optics_ui_anim_pending` | True if an eased value (hover/active fade, …) was still in transit during the frame just built. |
-| `optics_ui_frame_needs_repaint` | True if the frame just built would paint anything different from what is already on screen: base-tree or placed-subtree damage (geometry, draw lists, lifecycle), an appearing/disappearing transient node or tooltip, an eased value still in transit, or the caret's blink phase *flipping* against the phase that is actually presented. |
+| `optics_ui_frame_needs_repaint` | True if the frame just built would paint anything different from what is already on screen: base-tree or placed-subtree damage (geometry, draw lists, lifecycle), a transient node or tooltip changing appearance or position, an eased value still in transit, or the caret's blink phase *flipping* against the phase that is actually presented. |
 | `optics_ui_damage_rects` | Returns the number of rectangles written. |
 | `optics_ui_set_reduced_motion` | Accessibility reduced-motion switch. |
 | `optics_ui_reduced_motion` |  |

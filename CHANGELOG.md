@@ -15,6 +15,17 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+### Added
+
+- `optics-app`: windowed `AppBuilder::on_event` pre-fold event interception hook, mirroring `HeadlessAppBuilder::on_event` and the C `optics_app_opts.on_event` seam (ADR-0107), so hosts of `Application::run` can claim global shortcuts or observe lifecycle events before ui folds them into frame input.
+- `optics-ui`: `Frame::set_text_scale`, `Frame::set_reduced_motion`, and `Frame::set_caret_blink` accessibility/lifecycle hooks, so an `optics-app` build loop can apply persisted host preferences (text size, reduced motion, caret policy) per frame without retaining a raw `Ui` pointer.
+- `optics-ui`: reusable modal `patterns::dialog` (`Dialog`, `DialogChrome`, `DialogSize::{Normal,Large,XLarge}`) composing the existing banded `place` primitives for scrim + centered elevated surface + title/close chrome.
+- `optics-window`: safe read-only event accessors (`optics_window::event::key_press`, `is_close`, `resize`) so hosts using `on_event` can claim global shortcuts or observe lifecycle events without writing `unsafe` code against the raw event union.
+
+### Fixed
+
+- `ui`: stationary tooltips now let the window idle. Damage follows the last presented tooltip and covers both its old and new painted bounds when it changes or moves.
+
 ## [0.0.114] - 2026-12-18
 
 ### Fixed

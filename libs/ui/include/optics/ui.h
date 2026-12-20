@@ -1216,7 +1216,7 @@ OPTICS_UI_API bool optics_ui_anim_pending(const optics_ui *ui);
 
 /* True if the frame just built would paint anything different from what is
  * already on screen: base-tree or placed-subtree damage (geometry, draw
- * lists, lifecycle), an appearing/disappearing transient node or tooltip,
+ * lists, lifecycle), a transient node or tooltip changing appearance or position,
  * an eased value still in transit, or the caret's blink phase *flipping*
  * against the phase that is actually presented.
  *
@@ -1253,8 +1253,8 @@ OPTICS_UI_API bool optics_ui_frame_needs_repaint(const optics_ui *ui);
  *     contains it, whose rect is the display;
  *   - a text run contributes the measured glyph extent, not its command
  *     rectangle, because negative `rel` extents centre the run inside the box;
- *   - the caret, the tooltip anchor, and device-space fade ghosts are added
- *     independently.
+ *   - the caret, changed tooltip paint (both old and new bounds), and
+ *     device-space fade ghosts contribute independently.
  *
  * Degradation is always toward covering more, never less. A frame that needs a
  * repaint but names no region reports the viewport. A frame whose damage exceeds

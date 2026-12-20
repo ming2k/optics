@@ -482,6 +482,15 @@ typedef struct optics_ui__icon_mask_pool {
     optics_gfx_sampler *sampler; /* NEAREST, created on first GPU bake */
 } optics_ui__icon_mask_pool;
 
+/* Only the live frame owns UTF-8 bytes. Snapshots retain the visual inputs. */
+typedef struct optics_ui_tooltip_visual {
+    optics_gfx_rect box;
+    uint64_t text_hash;
+    optics_gfx_color bg, fg, border;
+    float stroke, size, scale;
+    bool active;
+} optics_ui_tooltip_visual;
+
 struct optics_ui {
     optics_gfx_device *device; /* may be NULL (headless) */
     optics_ui_theme theme;
@@ -774,22 +783,12 @@ struct optics_ui {
     /* tooltip (frame-scoped) */
     struct {
         bool active;
-        optics_gfx_rect anchor;
-        /* The box the tooltip actually paints, measured once at
-         * `optics_ui__tooltip` time (ADR-0149). Replay paints it below the anchor with
-         * `2*pad` padding, so the anchor is not its damage — and the damage walk
-         * is a `const ui *` pass that must not re-shape text (shaping mutates
-         * the glyph cache the next submit depends on), so the measurement has to
-         * happen here, while the context is mutable and the frame is building.
-         * Survives the `active = false` reset so a disappearing tooltip still
-         * knows which pixels it vacated. */
-        optics_gfx_rect painted;
-        const char *text; /* frame arena; read only while `active` */
-        float opacity;    /* context opacity at optics_ui__tooltip time; the tooltip
-                           * paints outside the draw list, so replay applies it */
+        optics_gfx_rect painted; /* measured while shaping is allowed */
+        const char *text;        /* frame arena; read only while `active` */
+        float opacity;           /* context opacity at optics_ui__tooltip time; the tooltip
+                                  * paints outside the draw list, so replay applies it */
     } tooltip;
-    bool prev_tooltip_active; /* tooltip.active at the end of last frame;
-                               * a disappearing tooltip is damage too */
+    optics_ui_tooltip_visual current_tooltip, presented_tooltip;
 
     /* skin overrides (ADR-0059): per-kind replacement emission functions;
      * NULL entries use the built-in default. */

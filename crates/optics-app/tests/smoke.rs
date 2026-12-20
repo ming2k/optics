@@ -50,3 +50,14 @@ fn reexported_crates_are_reachable() {
     );
     assert!(spring.value > 0.0);
 }
+
+#[test]
+fn windowed_builder_exposes_pre_fold_event_hook() {
+    // Compile-time contract: the windowed lifecycle builder mirrors the
+    // headless builder's on_event hook (ADR-0107), without opening a window.
+    let cfg = optics_app::Config::new("event-hook").unwrap();
+    let _builder = optics_app::AppBuilder::new(cfg)
+        .on_event(|_ev| true)
+        .on_start(|_| true)
+        .on_stop(|_| {});
+}

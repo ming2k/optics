@@ -725,13 +725,9 @@ fn stack_default_wraps_overlay_child_instead_of_stretching() {
         ui.frame(&input, |f| {
             f.stack().width(300.0).height(180.0).show(|f| {
                 f.column().width(300.0).height(180.0).show(|_| {});
-                let (resp, ()) = f
-                    .row()
-                    .id("hud-pill")
-                    .padding_xy(8.0, 4.0)
-                    .show(|f| {
-                        f.spacer(80.0);
-                    });
+                let (resp, ()) = f.row().id("hud-pill").padding_xy(8.0, 4.0).show(|f| {
+                    f.spacer(80.0);
+                });
                 overlay_rect = resp.rect;
             });
         });
@@ -795,4 +791,28 @@ fn viewport_corner_radii_clips_display_list_corners() {
         center[0] > 220 && center[1] < 60 && center[2] < 60,
         "center (32,32) should show red display list content, got {center:?}"
     );
+}
+
+#[test]
+fn dialog_pattern_renders_scrim_and_centered_surface_cleanly() {
+    use optics_ui::patterns::{Dialog, DialogSize};
+    let mut ui = Ui::headless().expect("create headless ui");
+    let input = Input::new((960.0, 640.0), 1.0 / 60.0);
+    let mut body_ran = false;
+    let out = ui.frame(&input, |f| {
+        Dialog::new("smoke_dialog", "Smoke Dialog")
+            .size(DialogSize::NORMAL)
+            .show(f, (960.0, 640.0), |f| {
+                body_ran = true;
+                if f.button("Action") {
+                    return 7u32;
+                }
+                0
+            })
+    });
+    assert!(body_ran);
+    assert!(out.is_some());
+    let stats = ui.stats();
+    assert!(stats.overflow.is_empty(), "overflow: {:?}", stats.overflow);
+    assert_eq!(stats.duplicate_count, 0);
 }

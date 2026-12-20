@@ -2,6 +2,7 @@
 
 pub mod combobox;
 pub mod datagrid;
+pub mod dialog;
 pub mod menu;
 pub mod nav;
 pub mod palette;
@@ -14,6 +15,7 @@ pub mod virtual_grid;
 
 pub use combobox::{ComboBox, ComboBoxItem, ComboBoxResult};
 pub use datagrid::{DataGrid, DataGridAction, DataGridCol, SortDir};
+pub use dialog::{Dialog, DialogChrome, DialogSize};
 pub use menu::{MenuItem, MenubarItem, PopupMenu, menubar};
 pub use nav::{Nav, NavResult, nav_back, nav_forward, nav_push, nav_replace};
 pub use palette::{Palette, PaletteCommand, PaletteResult};

@@ -382,12 +382,10 @@ void optics_ui_pressable_end(optics_ui *ui) {
  * forced: the damage walk is a `const ui *` pass and must not re-shape text,
  * because shaping mutates glyph-cache state the next submit depends on.
  *
- * `painted` deliberately survives the `active = false` reset at `optics_ui_begin`, so a
- * dismissed tooltip still knows which band it vacated. */
+ * The snapshot retains the painted box for dismissal and movement. */
 static void optics_ui__tooltip_arm(optics_ui *ui, const char *text, optics_gfx_rect anchor) {
     const float pad = 4.0f;
     ui->tooltip.active = true;
-    ui->tooltip.anchor = anchor;
     ui->tooltip.opacity = ui->opacity;
     ui->tooltip.text = optics_ui__arena_strndup(ui, text, strlen(text));
 

@@ -55,6 +55,7 @@ struct optics_ui_scene_snapshot {
      * the surface to `theme.color_bg`, which no widget draw command paints, so
      * activation records it alongside the node state for background damage. */
     optics_gfx_color bg_color;
+    optics_ui_tooltip_visual tooltip;
     uint64_t owner_identity;
     snapshot_node *nodes;
     char *semantics_blob;
@@ -738,36 +739,26 @@ static optics_gfx_result compile_visuals(optics_ui *ui, optics_gfx_display_list 
     if (r != OPTICS_GFX_OK)
         goto done;
 
-    if (ui->tooltip.active) {
-        const optics_ui_theme *t = &ui->theme;
+    const optics_ui_tooltip_visual *tip = &ui->current_tooltip;
+    if (tip->active) {
         const float pad = 4.0f;
-        const float size = optics_ui__font_px(ui, t->font_size * 0.85f);
-        /* The box was measured at `optics_ui__tooltip` time (ADR-0149) precisely so the
-         * damage walk reports the same pixels this draws without re-shaping. */
-        const optics_gfx_rect bg = ui->tooltip.painted;
-        const float x = bg.x;
-        const float y = bg.y;
-        optics_gfx_geometry g_bg = optics_gfx_geom_rect(bg);
-        optics_gfx_color tt_bg =
-            t->color_surface_elevated ? t->color_surface_elevated : t->color_bg;
-        optics_gfx_brush b_bg =
-            optics_gfx_brush_solid(optics_ui__opacity_color(tt_bg, ui->tooltip.opacity));
+        const float x = tip->box.x;
+        const float y = tip->box.y;
+        optics_gfx_geometry g_bg = optics_gfx_geom_rect(tip->box);
+        optics_gfx_brush b_bg = optics_gfx_brush_solid(tip->bg);
         optics_gfx_encoder_draw_geometry(
             enc, &(optics_gfx_encoder_draw_geometry_opts){.geom = &g_bg, .brush = &b_bg});
 
-        if (t->border_width > 0.0f && (t->color_border & 0xFF000000u) != 0) {
-            optics_gfx_geometry g_border = optics_gfx_geom_rect(bg);
-            g_border.stroke.width = t->border_width;
-            optics_gfx_brush b_border = optics_gfx_brush_solid(
-                optics_ui__opacity_color(t->color_border, ui->tooltip.opacity));
+        if (tip->stroke > 0.0f) {
+            optics_gfx_geometry g_border = optics_gfx_geom_rect(tip->box);
+            g_border.stroke.width = tip->stroke;
+            optics_gfx_brush b_border = optics_gfx_brush_solid(tip->border);
             optics_gfx_encoder_draw_geometry(enc, &(optics_gfx_encoder_draw_geometry_opts){
                                                       .geom = &g_border, .brush = &b_border});
         }
 
         if (ui->text) {
-            optics_text_style ts = {.size_px = size,
-                                    .color =
-                                        optics_ui__opacity_color(t->color_fg, ui->tooltip.opacity)};
+            optics_text_style ts = {.size_px = tip->size, .color = tip->fg};
             r = optics_text_record(ui->text,
                                    &(optics_text_record_opts){.encoder = enc,
                                                               .x = x + pad,
@@ -865,6 +856,7 @@ optics_gfx_result optics_ui_snapshot_create(optics_ui *ui,
      * presented, and the pixels being published are this snapshot's. */
     s->caret_visible = ui->caret_visible;
     s->bg_color = ui->theme.color_bg;
+    s->tooltip = ui->current_tooltip;
     optics_gfx_result result = capture_metadata(ui, s);
     if (result == OPTICS_GFX_OK)
         result = compile_visuals(ui, &s->display_list);
@@ -1118,6 +1110,7 @@ optics_gfx_result optics_ui_snapshot_activate(optics_ui *ui, optics_ui_scene_sna
      * actually looking at. */
     ui->caret_presented_visible = snapshot->caret_visible;
     ui->presented_bg = snapshot->bg_color;
+    ui->presented_tooltip = snapshot->tooltip;
     ui->has_presented_bg = true;
     return OPTICS_GFX_OK;
 }

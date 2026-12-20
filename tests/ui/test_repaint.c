@@ -869,6 +869,41 @@ static void test_departed_damage_is_independent_of_unrelated_content(void) {
     }
 }
 
+static void tooltip_pair(optics_ui *ui, float y) {
+    optics_ui_input input = IN0;
+    input.cursor = (optics_gfx_point){4, y};
+    optics_ui_begin(ui, &input);
+    optics_ui_label(ui, &(optics_ui_label_opts){.text = "upper", .box = {.tooltip = "same"}});
+    optics_ui_spacer(ui, 70);
+    optics_ui_label(ui, &(optics_ui_label_opts){.text = "lower", .box = {.tooltip = "same"}});
+    optics_ui_end(ui);
+}
+
+static void test_tooltip_move_covers_both_boxes(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    for (int i = 0; i < 3; ++i) {
+        tooltip_pair(ui, 4);
+        optics_ui_scene_snapshot *snapshot = nullptr;
+        OT_EXPECT(optics_ui_snapshot_create(ui, &snapshot) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_ui_snapshot_activate(ui, snapshot) == OPTICS_GFX_OK);
+        optics_ui_snapshot_release(snapshot);
+    }
+    const optics_gfx_rect lower = optics_ui_node_bounds(optics_ui_node_next_sibling(
+        optics_ui_node_next_sibling(optics_ui_node_first_child(optics_ui_root(ui)))));
+    tooltip_pair(ui, lower.y + 4);
+    uint32_t count = 0;
+    const optics_gfx_rect *rects = damage_rects(ui, &count);
+    bool old_box = false, new_box = false;
+    for (uint32_t i = 0; i < count; ++i) {
+        const float bottom = rects[i].y + rects[i].h;
+        old_box |= rects[i].y < lower.y && bottom > 22;
+        new_box |= bottom > lower.y + lower.h + 4;
+    }
+    OT_EXPECT(old_box && new_box);
+    optics_ui_release(ui);
+}
+
 /* A tooltip is painted *below* its anchor, with padding — so reporting the anchor
  * reports a band the tooltip does not occupy and misses the one it does. This is
  * not hypothetical: the anchor is the widget's own rect, the painted box starts at
@@ -889,31 +924,52 @@ static void test_tooltip_dismissal_damages_the_below_anchor_band(void) {
                                                            .height = 200},
                                  &canvas) == OPTICS_GFX_OK);
 
-    /* Settle the widget, then hover it so the box's `tooltip` string arms. The
-     * pointer is inside the label's rect, which is at the display origin. */
+    optics_ui_input away = IN0;
+    away.cursor = (optics_gfx_point){380, 180};
+    optics_ui_input hover = IN0;
+    hover.cursor = (optics_gfx_point){4, 4};
+    optics_ui_label_opts label = {.text = "hover me", .box = {.id = "target", .tooltip = "1234"}};
     for (int i = 0; i < 4; i++) {
-        optics_ui_begin(ui, &IN0);
-        optics_ui_label(ui,
-                        &(optics_ui_label_opts){.text = "hover me",
-                                                .box = {.id = "target", .tooltip = "byte counts"}});
+        optics_ui_begin(ui, &away);
+        optics_ui_label(ui, &label);
         optics_ui_test_end(ui);
         render_frame(ui, canvas);
     }
 
-    optics_ui_input hover = IN0;
-    hover.cursor = (optics_gfx_point){4.0f, 4.0f};
-    optics_ui_begin(ui, &hover);
-    optics_ui_label(ui, &(optics_ui_label_opts){.text = "hover me",
-                                                .box = {.id = "target", .tooltip = "byte counts"}});
-    optics_ui_test_end(ui);
+    /* Publish one visible tooltip and let any hover motion settle. */
+    for (int i = 0; i < 60; i++) {
+        optics_ui_begin(ui, &hover);
+        optics_ui_label(ui, &label);
+        optics_ui_test_end(ui);
+    }
     render_frame(ui, canvas);
+    optics_ui_begin(ui, &hover);
+    optics_ui_label(ui, &label);
+    optics_ui_end(ui);
+    OT_EXPECT(!optics_ui_frame_needs_repaint(ui));
+    OT_EXPECT(optics_ui_damage_rects(ui, &(optics_ui_damage_opts){}) == 0);
 
-    /* Dismiss: the pointer leaves, so the tooltip disappears and
-     * `prev_tooltip_active` carries the band it vacated. */
-    optics_ui_begin(ui, &IN0);
-    optics_ui_label(ui, &(optics_ui_label_opts){.text = "hover me",
-                                                .box = {.id = "target", .tooltip = "byte counts"}});
-    optics_ui_test_end(ui);
+    /* Same label, different tooltip bytes. Skip presentation twice, then
+     * revert to the displayed text. No discarded frame becomes the baseline. */
+    label.box.tooltip = "4321";
+    for (int i = 0; i < 2; ++i) {
+        optics_ui_begin(ui, &hover);
+        optics_ui_label(ui, &label);
+        optics_ui_end(ui);
+        OT_EXPECT(optics_ui_frame_needs_repaint(ui));
+        OT_EXPECT(optics_ui_damage_rects(ui, &(optics_ui_damage_opts){}) > 0);
+    }
+    label.box.tooltip = "1234";
+    optics_ui_begin(ui, &hover);
+    optics_ui_label(ui, &label);
+    optics_ui_end(ui);
+    OT_EXPECT(!optics_ui_frame_needs_repaint(ui));
+
+    /* Dismiss. Query before activation, while the old pixels are on screen. */
+    optics_ui_begin(ui, &away);
+    optics_ui_label(ui, &label);
+    optics_ui_end(ui);
+    OT_EXPECT(optics_ui_frame_needs_repaint(ui));
 
     uint32_t count = 0;
     const optics_gfx_rect *rects = damage_rects(ui, &count);
@@ -2127,6 +2183,7 @@ int main(void) {
     test_removed_container_repaints_its_children();
     test_departed_damage_is_independent_of_unrelated_content();
     test_tooltip_dismissal_damages_the_below_anchor_band();
+    test_tooltip_move_covers_both_boxes();
     test_icon_damage_reaches_past_its_command_rect();
     test_caret_existence_is_not_damage();
     test_caret_flip_is_damage_and_damages_only_its_rect();

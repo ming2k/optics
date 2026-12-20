@@ -564,6 +564,38 @@ static bool optics_ui__bg_changed(const optics_ui *ui) {
     return ui && ui->has_presented_bg && ui->theme.color_bg != ui->presented_bg;
 }
 
+/* Freeze replay inputs. Comparing against the activated snapshot keeps
+ * damage pending across skipped or superseded builds. */
+static optics_ui_tooltip_visual tooltip_visual(const optics_ui *ui) {
+    if (!ui->tooltip.active)
+        return (optics_ui_tooltip_visual){};
+    const optics_ui_theme *t = &ui->theme;
+    const float opacity = ui->tooltip.opacity;
+    const optics_gfx_color bg = t->color_surface_elevated ? t->color_surface_elevated : t->color_bg;
+    const optics_gfx_color border = optics_ui__opacity_color(t->color_border, opacity);
+    return (optics_ui_tooltip_visual){
+        .active = true,
+        .box = ui->tooltip.painted,
+        .text_hash = optics_ui__hash(ui->tooltip.text, strlen(ui->tooltip.text), 0),
+        .bg = optics_ui__opacity_color(bg, opacity),
+        .fg = optics_ui__opacity_color(t->color_fg, opacity),
+        .border = border,
+        .stroke = (border >> 24) && t->border_width > 0 ? t->border_width : 0,
+        .size = optics_ui__font_px(ui, t->font_size * 0.85f),
+        .scale = ui->scale,
+    };
+}
+
+static bool tooltip_changed(const optics_ui *ui) {
+    const optics_ui_tooltip_visual *a = &ui->current_tooltip, *b = &ui->presented_tooltip;
+    if (!a->active || !b->active)
+        return a->active != b->active;
+    return a->text_hash != b->text_hash || a->box.x != b->box.x || a->box.y != b->box.y ||
+           a->box.w != b->box.w || a->box.h != b->box.h || a->bg != b->bg || a->fg != b->fg ||
+           a->border != b->border || a->stroke != b->stroke || a->size != b->size ||
+           a->scale != b->scale;
+}
+
 /* Read-only repaint query for damage-driven hosts (valid between optics_ui_end
  * and the next optics_ui_begin). True when anything the last snapshot publication would
  * have produced differs from what is already on screen. */
@@ -595,10 +627,7 @@ bool optics_ui_frame_needs_repaint(const optics_ui *ui) {
                  ui->bands[b][i]->visual_revision != ui->bands[b][i]->presented_revision))
                 return true;
 
-    /* Tooltip visuals are captured separately from widget nodes. Repaint
-     * while active, or when active
-     * last frame and now gone (its pixels must be erased). */
-    if (ui->tooltip.active || ui->prev_tooltip_active)
+    if (tooltip_changed(ui))
         return true;
 
     /* Time-driven state: an eased value (hover/active fade, slide) still
@@ -956,20 +985,19 @@ static uint32_t damage_resolve(const optics_ui *ui, const optics_ui_damage_opts 
      * frame, which is the same defect the repaint query carried. */
     if (optics_ui__caret_phase_changed(ui))
         damage_push(&acc, ui, ui->caret_rect);
-    /* The tooltip is painted outside the draw list, below the anchor rather than
-     * at it (replay.c: the box is `{anchor.x, anchor.y + anchor.h + 4, ...}`).
-     * Reporting the anchor would leave both the appearing box and the erased band
-     * of a disappearing one undamaged, so the painted extent is derived from the
-     * same measurements replay uses. */
-    if (ui->tooltip.active || ui->prev_tooltip_active) {
-        /* `painted` was measured at `optics_ui__tooltip` time, while the context was
-         * mutable — a damage walk cannot re-shape text. It survives the reset to
-         * `active = false`, so when a tooltip disappears the last painted box is
-         * exactly the band that has to be erased. The anchor is reported as well:
-         * it is where the widget sits, and a tooltip that moved leaves its previous
-         * position behind. */
-        damage_push(&acc, ui, ui->tooltip.painted);
-        damage_push(&acc, ui, ui->tooltip.anchor);
+    /* Cover both the vacated pixels and the new ink, including the outer
+     * half of the stroke. The anchor widget tracks its own damage. */
+    if (tooltip_changed(ui)) {
+        const optics_ui_tooltip_visual *tips[] = {&ui->presented_tooltip, &ui->current_tooltip};
+        for (size_t i = 0; i < 2; ++i) {
+            const optics_ui_tooltip_visual *tip = tips[i];
+            if (!tip->active)
+                continue;
+            const float half = tip->stroke * 0.5f;
+            damage_push(&acc, ui,
+                        (optics_gfx_rect){tip->box.x - half, tip->box.y - half,
+                                          tip->box.w + tip->stroke, tip->box.h + tip->stroke});
+        }
     }
     /* Fade ghosts paint outside the live tree (ADR-0078). Their damage must be
      * their *paint*, not their container box: a ghost's commands are the same ones
@@ -1070,7 +1098,9 @@ optics_ui_node_motion optics_ui_node_motion_get(optics_ui *ui, const char *key) 
         return (optics_ui_node_motion){0.0f, 0.0f};
     optics_ui_id id = optics_ui_current_id(ui, key);
     optics_ui_node *n = optics_ui__store_find(ui, id);
-    if (!n)
+    /* Queries run before opening the widget. A leaving incarnation still
+     * occupies its store slot, but its motion belongs to the retired node. */
+    if (!n || n->phase == OPTICS_UI_NODE_LEAVING)
         return (optics_ui_node_motion){0.0f, 0.0f};
     n->motion_observed = true;
     return (optics_ui_node_motion){.hover_t = n->hover_t, .active_t = n->active_t};
@@ -1242,7 +1272,6 @@ void optics_ui_begin(optics_ui *ui, const optics_ui_input *input) {
         ui->bands[b] = nullptr;
         ui->band_counts[b] = 0;
     }
-    ui->prev_tooltip_active = ui->tooltip.active;
     ui->tooltip.active = false;
 
 #ifdef OPTICS_UI_DEBUG_BORROWS
@@ -1332,6 +1361,7 @@ void optics_ui_end(optics_ui *ui) {
      * before damage tracking so the fitted run is what the frame reports. */
     optics_ui__text_fit_resolve(ui);
     optics_ui__text_scroll_resolve(ui);
+    ui->current_tooltip = tooltip_visual(ui);
 
     optics_ui__mark_dirty(ui);      /* compute subtree_changed for culling */
     optics_ui__ghost_capture(ui);   /* freeze leaving subtrees (ADR-0078) */

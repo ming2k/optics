@@ -100,7 +100,12 @@ impl<'a> PopupMenu<'a> {
     }
 
     /// Draw the menu if open; returns the activated item's index.
-    pub fn show(&self, frame: &mut Frame<'_>, anchor: Rect, items: &[MenuItem<'_>]) -> Option<usize> {
+    pub fn show(
+        &self,
+        frame: &mut Frame<'_>,
+        anchor: Rect,
+        items: &[MenuItem<'_>],
+    ) -> Option<usize> {
         show_menu(frame, self, anchor, items)
     }
 }
