@@ -15,6 +15,17 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.117] - 2026-12-22
+
+### Changed
+
+- `gfx` / `text` / `ui` / `crates`: `optics_gfx_color` (`0xAARRGGBB`) now stores straight (unpremultiplied) sRGB in `R, G, B` with linear alpha in `A`, premultiplying in floating-point linear light during decoding to eliminate low-alpha quantization flicker across CPU and Vulkan backends (ADR-0211).
+- `ui`: `optics_ui_hysteresis_step` now accepts a typed `const optics_ui_hysteresis_step_opts *` descriptor.
+
+### Removed
+
+- `gfx`: retired `optics_gfx_color_rgba_premul`; use `optics_gfx_color_rgba` instead (ADR-0211).
+
 ## [0.0.116] - 2026-12-22
 
 ### Added
