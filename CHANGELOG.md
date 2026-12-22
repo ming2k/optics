@@ -15,6 +15,23 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.116] - 2026-12-22
+
+### Added
+
+- `gfx`: language-agnostic `<optics/gfx/shader_abi.h>` header defining `set = 0` bindless bindings, handle bit-packing, and the 160-byte push-constant budget (ADR-0210).
+- `ui` / `optics-ui`: `optics_ui_scroll_opts.padding`, `optics_ui_theme.scrollbar_edge_inset` / `scrollbar_content_gap`, and `optics_ui_slider_opts.scroll_wheel` opt-in mouse-wheel adjustment (default off so scrolling passes through to ancestor scroll containers).
+- `optics-app`: `Application::request_frame`, `Application::post`, and `Application::geometry` safe runtime controls.
+
+### Changed
+
+- `gfx`: `optics_gfx_compute_pipeline_desc` and `optics_gfx_graphics_pipeline_desc` now accept SPIR-V word arrays, entry point, and `push_constant_bytes` directly with strict runtime validation (ADR-0210).
+- `window`: `optics_window_supports` returns C23 `bool` instead of `int`.
+
+### Removed
+
+- `gfx` / `tools` / `optics-build`: retired `tools/optics-sc`, `optics-gfx-shaders.pc`, `<optics/gfx/shader.h>`, `optics_gfx_shader_module`, `-Ddev_shader_reload`, and `optics-build::compile_shader`; `.slang` snippets are now internal-only under `libs/gfx/src/shaders/` (ADR-0210).
+
 ## [0.0.115] - 2026-12-20
 
 ### Added
