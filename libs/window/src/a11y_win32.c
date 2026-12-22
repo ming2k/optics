@@ -10,10 +10,8 @@
  * Every role decision (control type, affordance) lives in a11y_util.c, which is
  * compiled and unit-tested on all platforms; this file is only the COM adapter.
  *
- * NOT YET VERIFIED ON A REAL WINDOWS MACHINE. Compile-checked for
- * x86_64-windows-gnu by tools/ci/zig-win32-check.sh only — the same status
- * app_win32.c documents. Needs on-hardware validation: that Narrator and NVDA
- * walk the fragment tree, that pattern invocation reaches
+ * Built on native Windows CI (MSYS2 UCRT64). Needs on-hardware validation:
+ * that Narrator and NVDA walk the fragment tree, that pattern invocation reaches
  * optics_window_ui_host.a11y_activate, and that no provider is freed while a
  * client still holds it (the refcount reuses table slots). */
 

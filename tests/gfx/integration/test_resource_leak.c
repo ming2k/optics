@@ -317,12 +317,12 @@ static void leak_capture_logger(optics_gfx_log_level level, const char *file, in
         return;
     if (strncmp(msg, "leak scope=", 11) == 0)
         atomic_fetch_add(&g_any_leak_lines, 1u);
-    if (strstr(msg, "kind=vk_layout") != NULL)
+    if (strstr(msg, "kind=vk_layout") != nullptr)
         atomic_fetch_add(&g_layout_leak_lines, 1u);
     /* The trailing space is what keeps this from matching "kind=vk_layout":
      * the vocabulary has no kind that is a prefix of another today, and this
      * guard means adding one later cannot silently merge two rows here. */
-    if (strstr(msg, "kind=vk_pipeline ") != NULL) {
+    if (strstr(msg, "kind=vk_pipeline ") != nullptr) {
         atomic_fetch_add(&g_pipeline_leak_lines, 1u);
         snprintf(g_last_leak_line, sizeof g_last_leak_line, "%s", msg);
     }
@@ -480,8 +480,8 @@ static void lane_pipeline_row_reports_at_teardown(void) {
         /* And a reported site is what makes the row actionable. The label names
          * the ledger chokepoint rather than one factory, because one chokepoint
          * serves all of them (ADR-0197 §6c). */
-        OT_EXPECT(strstr(g_last_leak_line, "site=") != NULL &&
-                  strstr(g_last_leak_line, "core/device.c:optics_gfx_vk_") != NULL);
+        OT_EXPECT(strstr(g_last_leak_line, "site=") != nullptr &&
+                  strstr(g_last_leak_line, "core/device.c:optics_gfx_vk_") != nullptr);
 
         /* Consumed: the release parks the object, the drain destroys it, and the
          * report goes quiet. */

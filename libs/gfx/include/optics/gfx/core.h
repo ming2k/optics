@@ -342,6 +342,7 @@ typedef enum optics_gfx_struct_type : uint32_t {
     OPTICS_GFX_TYPE_BINDLESS_STORAGE_BUFFER_DESC = 55,
     /* 56 was the present-timing stub descriptor tag (ADR-0187) — retired. Never reuse. */
     /* 57 was shader module descriptor tag — retired. Never reuse. */
+    OPTICS_GFX_TYPE_SURFACE_NATIVE_DESC = 58,
     /* Append only. Never repurpose. */
 } optics_gfx_struct_type;
 
@@ -368,6 +369,8 @@ static_assert(OPTICS_GFX_TYPE_DEFERRED_PASS_DESC == 52,
 static_assert(OPTICS_GFX_TYPE_DISPLAY_LIST_SERIALIZE_OPTS == 53,
               "optics_gfx_struct_type: append only — never renumber");
 static_assert(OPTICS_GFX_TYPE_DISPLAY_LIST_DESERIALIZE_OPTS == 54,
+              "optics_gfx_struct_type: append only — never renumber");
+static_assert(OPTICS_GFX_TYPE_SURFACE_NATIVE_DESC == 58,
               "optics_gfx_struct_type: append only — never renumber");
 
 /* ================================================================== */
@@ -748,6 +751,17 @@ typedef struct optics_gfx_drm_device_identity {
     optics_gfx_drm_node_identity render;
 } optics_gfx_drm_device_identity;
 
+/* Platform-native presentation surface kinds (ADR-0212). Used both in
+ * optics_gfx_device_desc.presentation (to enable native presentation support
+ * without naming backend extensions) and in optics_gfx_surface_native_desc. */
+typedef enum optics_gfx_native_surface_kind : uint32_t {
+    OPTICS_GFX_NATIVE_SURFACE_NONE = 0,
+    OPTICS_GFX_NATIVE_SURFACE_WAYLAND = 1, /* handle_a = wl_display*, handle_b = wl_surface* */
+    OPTICS_GFX_NATIVE_SURFACE_WIN32 = 2,   /* handle_a = HINSTANCE,   handle_b = HWND */
+    OPTICS_GFX_NATIVE_SURFACE_COCOA =
+        3, /* handle_a = CALayer* (CAMetalLayer*), handle_b = nullptr */
+} optics_gfx_native_surface_kind;
+
 typedef struct optics_gfx_device_desc {
     optics_gfx_struct_type type; /* OPTICS_GFX_TYPE_DEVICE_DESC */
     const void *next;
@@ -776,6 +790,12 @@ typedef struct optics_gfx_device_desc {
     /* Headless if true — no surface, no swapchain, no presentation
      * queue family requirement. */
     bool headless;
+
+    /* Native window presentation kind (ADR-0212). When non-NONE, gfx enables
+     * the native backend's presentation plumbing (WSI extensions on Vulkan,
+     * DXGI Flip on D3D12, CAMetalLayer on Metal) without the caller naming
+     * backend-specific extension strings. */
+    optics_gfx_native_surface_kind presentation;
 } optics_gfx_device_desc;
 
 #define OPTICS_GFX_DEVICE_DESC_INIT {.type = OPTICS_GFX_TYPE_DEVICE_DESC}
@@ -1101,6 +1121,21 @@ typedef struct optics_gfx_surface_desc {
 } optics_gfx_surface_desc;
 
 #define OPTICS_GFX_SURFACE_DESC_INIT {.type = OPTICS_GFX_TYPE_SURFACE_DESC}
+
+/* Optional optics_gfx_surface_desc extension passing a platform-native window
+ * handle so callers (including liboptics_window) remain graphics-API-agnostic
+ * (ADR-0212). When chained on optics_gfx_surface_desc.next, liboptics_gfx
+ * creates and owns the underlying native surface/swapchain (VkSurfaceKHR on
+ * Linux Vulkan, IDXGISwapChain4 on Windows D3D12, CAMetalLayer on macOS Metal). */
+typedef struct optics_gfx_surface_native_desc {
+    optics_gfx_struct_type type; /* OPTICS_GFX_TYPE_SURFACE_NATIVE_DESC */
+    const void *next;
+    optics_gfx_native_surface_kind kind;
+    void *handle_a;
+    void *handle_b;
+} optics_gfx_surface_native_desc;
+
+#define OPTICS_GFX_SURFACE_NATIVE_DESC_INIT {.type = OPTICS_GFX_TYPE_SURFACE_NATIVE_DESC}
 
 /* Optional optics_gfx_surface_desc extension for an exportable offscreen surface.
  * `modifiers` is the consumer-supported DRM_FORMAT_MOD_* set. gfx intersects
@@ -1620,11 +1655,17 @@ OPTICS_GFX_API void optics_gfx_frame_set_present_trace(optics_gfx_frame *f,
  *                if the device was created without the
  *                bufferDeviceAddress feature; on conformant gfx
  *                devices it is always non-zero for a valid slice. */
+/* Bindless handle (32-bit packed binding + slot; see bindless section below). */
+typedef uint32_t optics_gfx_bindless_handle;
+#define OPTICS_GFX_BINDLESS_INVALID UINT32_C(0xffffffff)
+
 typedef struct optics_gfx_transient {
     void *cpu;
     uint64_t gpu_address;
     size_t size;
     size_t alignment;
+    optics_gfx_bindless_handle bindless_handle;
+    uint32_t offset;
 } optics_gfx_transient;
 
 /* `alignment` must be a power of two between 1 and 256 inclusive.
@@ -1787,6 +1828,109 @@ typedef struct optics_gfx_frame_collect_timestamps_opts {
 
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_frame_collect_timestamps(
     optics_gfx_frame *f, const optics_gfx_frame_collect_timestamps_opts *opts);
+
+/* ================================================================== */
+/*  Bindless handles & samplers (backend-agnostic, ADR-0182/ADR-0212) */
+/* ================================================================== */
+
+/* Descriptor-set bindings. Values are the shader-visible binding numbers and
+ * are ABI: append only, never renumber. The numbers live once, in
+ * <optics/gfx/shader_abi.h>, so C and shader sources share one source of truth. */
+typedef enum optics_gfx_bindless_binding : uint32_t {
+    OPTICS_GFX_BINDLESS_BINDING_SAMPLED_IMAGE = OPTICS_GFX_SHADER_BINDING_SAMPLED_IMAGE,
+    OPTICS_GFX_BINDLESS_BINDING_STORAGE_IMAGE = OPTICS_GFX_SHADER_BINDING_STORAGE_IMAGE,
+    OPTICS_GFX_BINDLESS_BINDING_SAMPLER = OPTICS_GFX_SHADER_BINDING_SAMPLER,
+    OPTICS_GFX_BINDLESS_BINDING_STORAGE_BUFFER = OPTICS_GFX_SHADER_BINDING_STORAGE_BUFFER,
+    OPTICS_GFX_BINDLESS_BINDING_COUNT = OPTICS_GFX_SHADER_BINDING_COUNT,
+    /* Returned by optics_gfx_bindless_handle_binding for a handle that names
+     * no binding (including OPTICS_GFX_BINDLESS_INVALID). Never a real
+     * binding, and never to be used as an array index. */
+    OPTICS_GFX_BINDLESS_BINDING_NONE = UINT32_C(0xffffffff),
+} optics_gfx_bindless_binding;
+
+/* Handle packing: bits 28..31 binding, bits 0..27 slot. */
+#define OPTICS_GFX_BINDLESS_BINDING_SHIFT OPTICS_GFX_SHADER_SLOT_SHIFT
+#define OPTICS_GFX_BINDLESS_SLOT_MASK ((uint32_t)OPTICS_GFX_SHADER_SLOT_MASK)
+static_assert(OPTICS_GFX_BINDLESS_BINDING_SHIFT == 28u,
+              "handle layout changed; bump OPTICS_GFX_SHADER_ABI in shader_abi.h");
+static_assert((uint32_t)OPTICS_GFX_BINDLESS_BINDING_COUNT ==
+                  (uint32_t)OPTICS_GFX_SHADER_BINDING_COUNT,
+              "bindless binding count changed; bump OPTICS_GFX_SHADER_ABI");
+#define OPTICS_GFX_BINDLESS_SLOT_LIMIT (OPTICS_GFX_BINDLESS_SLOT_MASK + 1u)
+
+/* Binding index a handle belongs to. OPTICS_GFX_BINDLESS_BINDING_NONE for
+ * OPTICS_GFX_BINDLESS_INVALID or any handle naming a binding >= COUNT. */
+OPTICS_GFX_API
+optics_gfx_bindless_binding optics_gfx_bindless_handle_binding(optics_gfx_bindless_handle h);
+
+/* Array index inside that binding — the value a shader indexes with. */
+OPTICS_GFX_API uint32_t optics_gfx_bindless_handle_slot(optics_gfx_bindless_handle h);
+
+/* Inverse of the two accessors. Returns OPTICS_GFX_BINDLESS_INVALID when
+ * `binding >= OPTICS_GFX_BINDLESS_BINDING_COUNT` or `slot` exceeds
+ * OPTICS_GFX_BINDLESS_SLOT_MASK. */
+OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_bindless_handle
+optics_gfx_bindless_handle_pack(optics_gfx_bindless_binding binding, uint32_t slot);
+
+/* Pack a (storage-buffer bindless handle, byte offset) pair into the 8-byte
+ * cross-native OpticsBufRef layout consumed by Slang shaders (ADR-0212). */
+static inline uint64_t optics_gfx_buf_ref_pack(optics_gfx_bindless_handle handle, uint32_t offset) {
+    return (uint64_t)handle | ((uint64_t)offset << 32);
+}
+
+/* Return a handle's slot to the heap. A handle that was already released, or
+ * that this device never issued, is refused and logged rather than silently
+ * recycled (ADR-0131). Safe to call with OPTICS_GFX_BINDLESS_INVALID. */
+OPTICS_GFX_API void optics_gfx_bindless_release(optics_gfx_device *d, optics_gfx_bindless_handle h);
+
+/* Lazily creates and returns the bindless handle of the device-owned
+ * default sampler (linear filtering, clamp-to-edge). Idempotent and
+ * thread-safe. Compute effects use it to sample their inputs. */
+OPTICS_GFX_API optics_gfx_bindless_handle
+optics_gfx_device_default_sampler_handle(optics_gfx_device *d);
+
+/* Refcounted, device-owned sampler. Auto-registered in the bindless
+ * heap on create — read the handle via optics_gfx_sampler_bindless_handle
+ * to reference the sampler from any shader. */
+typedef struct optics_gfx_sampler optics_gfx_sampler;
+
+typedef enum optics_gfx_filter : uint32_t {
+    OPTICS_GFX_FILTER_NEAREST = 0,
+    OPTICS_GFX_FILTER_LINEAR = 1,
+} optics_gfx_filter;
+
+typedef enum optics_gfx_address_mode : uint32_t {
+    OPTICS_GFX_ADDRESS_REPEAT = 0,
+    OPTICS_GFX_ADDRESS_CLAMP_TO_EDGE = 1,
+    OPTICS_GFX_ADDRESS_MIRRORED_REPEAT = 2,
+    OPTICS_GFX_ADDRESS_CLAMP_TO_BORDER = 3,
+} optics_gfx_address_mode;
+
+typedef struct optics_gfx_sampler_desc {
+    optics_gfx_struct_type type; /* OPTICS_GFX_TYPE_SAMPLER_DESC */
+    const void *next;
+    optics_gfx_filter min_filter;
+    optics_gfx_filter mag_filter;
+    optics_gfx_filter mipmap_mode; /* used iff the sampled image has mips */
+    optics_gfx_address_mode address_u;
+    optics_gfx_address_mode address_v;
+    optics_gfx_address_mode address_w;
+    float max_anisotropy; /* 1.0 = off; clamped to device cap */
+} optics_gfx_sampler_desc;
+
+#define OPTICS_GFX_SAMPLER_DESC_INIT {.type = OPTICS_GFX_TYPE_SAMPLER_DESC}
+
+OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_sampler_create(
+    optics_gfx_device *d, const optics_gfx_sampler_desc *desc, optics_gfx_sampler **out);
+OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_sampler *
+optics_gfx_sampler_retain(optics_gfx_sampler *s);
+/* Release is deferred through the device retire queue: the bindless slot
+ * and backend sampler are destroyed only once every in-flight batch that could
+ * still carry the slot in its push constants has retired, so callers need
+ * no keep-alive window after a draw that sampled through it. */
+OPTICS_GFX_API void optics_gfx_sampler_release(optics_gfx_sampler *s);
+OPTICS_GFX_API optics_gfx_bindless_handle
+optics_gfx_sampler_bindless_handle(const optics_gfx_sampler *s);
 
 #ifdef __cplusplus
 }

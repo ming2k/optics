@@ -11,7 +11,7 @@
 ├── examples/           getting_started/ starters and showcase/ applications (ADR-0171)
 ├── include/            Canonical umbrella C23 header <optics/optics.h> (ADR-0160)
 ├── libs/
-│   ├── gfx/            Vulkan RHI, 2D canvas, compute, effects
+│   ├── gfx/            Native GPU RHI, 2D canvas, compute, effects
 │   ├── text/           Text shaping, layout metrics, glyph atlas
 │   ├── window/         Native window, event pump, frame cadence, platform services
 │   ├── ui/             Headless UI engine (incl. header-only <optics/ui/motion.h>, ADR-0177)

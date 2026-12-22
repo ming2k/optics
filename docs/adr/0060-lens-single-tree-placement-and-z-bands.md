@@ -13,6 +13,7 @@ negative_knowledge: true
 - Status: Accepted
 - Date: 2026-08-10
 - Amended: 2026-12-08 by [ADR-0203](0203-identity-rule-typed-frame-diagnostics-and-binding-parity.md) — `optics_ui_place_opts` has one box, `layout.box`.
+- Amended: 2026-12-22 — `optics_ui_place_opts` gains opt-in `bool unclamped` (default `false`), allowing off-canvas sheets, curtains, and drawers to translate smoothly across display edges without viewport clamping while remaining clipped by `bounds` / `optics_ui_clip_begin` ([ADR-0167](0167-scoped-frame-clip-follows-placed-overlays.md)).
 - Scope: lens (L2 toolkit). Replaces the two-structure layering model
   (base tree + `overlay_layers[]`) with one tree where placement and
   z-order are node metadata. Supersedes [ADR-0037](0037-lens-overlay-layers.md);

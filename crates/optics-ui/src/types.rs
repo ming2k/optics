@@ -1380,6 +1380,10 @@ pub struct PlaceOpts {
     pub bounds: Rect,
     pub transient: bool,
     pub interactive: bool,
+    /// When `true`, skip clamping the solved rect onto the placement area so
+    /// off-canvas sheets, curtains, and drawers can translate smoothly across
+    /// display edges while remaining clipped by `bounds` / `clip_begin`.
+    pub unclamped: bool,
 }
 
 impl PlaceOpts {
@@ -1420,6 +1424,7 @@ impl PlaceOpts {
             bounds: self.bounds.to_raw(),
             transient: self.transient,
             interactive: self.interactive,
+            unclamped: self.unclamped,
         }
     }
 }
@@ -1485,9 +1490,6 @@ pub struct SliderOpts {
     pub step: f32,
     /// Vertical slider orientation when `true`; horizontal when `false`.
     pub vertical: bool,
-    /// Allow mouse-wheel / trackpad scroll over the hovered slider to adjust
-    /// its value (default `false` so ancestor scroll areas are never hijacked).
-    pub scroll_wheel: bool,
 }
 
 /// Orthogonal options for [`crate::Frame::textedit`].

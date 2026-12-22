@@ -6,6 +6,7 @@
 #ifndef CANVAS_TILE_COMMON_SLANG
 #define CANVAS_TILE_COMMON_SLANG
 
+#include "optics_gfx_bindless.slang"
 #include "optics_gfx_vector_eval.slang"
 
 #define OPTICS_GFX_TILE_SIZE     16u
@@ -24,18 +25,18 @@ struct GpuTileHeader {
 };
 
 struct GpuTileDispatch {
-    GpuSegment*    segs;
-    GpuTileHeader* tile_headers;
-    int32_t*       row_backdrops;
-    uint32_t*      tile_indices;
-    uint32_t       seg_count;
-    uint32_t       max_indices;
-    uint32_t       tile_ox;
-    uint32_t       tile_oy;
-    uint32_t       tiles_x;
-    uint32_t       tiles_y;
-    uint32_t       fill_rule;
-    uint32_t       _pad0;
+    OpticsBufRef segs;
+    OpticsBufRef tile_headers;
+    OpticsBufRef row_backdrops;
+    OpticsBufRef tile_indices;
+    uint32_t     seg_count;
+    uint32_t     max_indices;
+    uint32_t     tile_ox;
+    uint32_t     tile_oy;
+    uint32_t     tiles_x;
+    uint32_t     tiles_y;
+    uint32_t     fill_rule;
+    uint32_t     _pad0;
 };
 
 /* Compute the horizontal tile span [lx0, lx1] touched by segment `s` within
@@ -69,7 +70,7 @@ void tile_seg_row_span(GpuSegment s, int ty, uint32_t tile_ox, uint32_t tile_oy,
 }
 
 /* Shared pixel area evaluator for both tiled fragment and tile-compute tests. */
-float tile_eval_pixel_area(GpuTileDispatch* d, float2 pixel) {
+float tile_eval_pixel_area(GpuTileDispatch d, float2 pixel) {
     int px = int(floor(pixel.x));
     int py = int(floor(pixel.y));
     if (px < 0 || py < 0)
@@ -81,12 +82,14 @@ float tile_eval_pixel_area(GpuTileDispatch* d, float2 pixel) {
 
     uint32_t tidx = uint32_t(lty) * d.tiles_x + uint32_t(ltx);
     uint32_t ly = uint32_t(py) & 15u;
-    float area = float(d.row_backdrops[tidx * OPTICS_GFX_TILE_SIZE + ly]) / OPTICS_GFX_TILE_BD_SCALE;
+    int32_t bd = optics_gfx_buf_load_i32(d.row_backdrops,
+                                         (tidx * OPTICS_GFX_TILE_SIZE + ly) * 4u);
+    float area = float(bd) / OPTICS_GFX_TILE_BD_SCALE;
 
-    GpuTileHeader h = d.tile_headers[tidx];
+    GpuTileHeader h = optics_gfx_buf_load<GpuTileHeader>(d.tile_headers, tidx * 16u);
     for (uint32_t k = 0u; k < h.count; ++k) {
-        uint32_t s_idx = d.tile_indices[h.offset + k];
-        GpuSegment s = d.segs[s_idx];
+        uint32_t s_idx = optics_gfx_buf_load_u32(d.tile_indices, (h.offset + k) * 4u);
+        GpuSegment s = optics_gfx_buf_load<GpuSegment>(d.segs, s_idx * 16u);
         optics_gfx_vector_area_segment(pixel, float2(s.x0, s.y0), float2(s.x1, s.y1), area);
     }
     return area;

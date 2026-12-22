@@ -18,7 +18,7 @@ app ──┬──► window ───────────────► g
 
 | Library | Depends on | Owns |
 |---|---|---|
-| `gfx` (`liboptics_gfx`) | Vulkan | RHI, 2D canvas (GPU and CPU backends), compute, image effects, curve kernel, distance fields, color management, math. One library, one ABI: no optional modules. |
+| `gfx` (`liboptics_gfx`) | Native GPU API (Linux: Vulkan 1.3+, Windows: Direct3D 12, macOS: Metal 3/4) | RHI, 2D canvas (GPU and CPU backends), compute, image effects, curve kernel, distance fields, color management, math. One library, one ABI: no optional modules. |
 | `text` (`liboptics_text`) | gfx | Text shaping, layout metrics, glyph atlas. |
 | `window` (`liboptics_window`) | gfx | Window, event pump, frame cadence, clipboard, IME, dialogs, accessibility bridge, and the UI-host seam `<optics/window/host.h>`. |
 | `ui` (`liboptics_ui`) | gfx, text | UI engine, per-context vector icon registry, header-only motion vocabulary (`<optics/ui/motion.h>`, ADR-0177). Headless. |
@@ -41,9 +41,10 @@ alone.
    above. In particular `window` never includes a UI header and `ui` never
    includes a windowing header; `app` is the only library that links both.
    *Mechanism:* each library's Meson target lists its dependencies, so a header
-   outside them is not on the include path and the compile fails. The Windows
-   translation-unit gate in `ci-cross.yml` compiles `window` with no `ui` include
-   path. `tests/window` links no `ui`.
+   outside them is not on the include path and the compile fails. Native
+   Windows and macOS builds in `ci-cross.yml` enforce the same Meson graph,
+   `tools/check_library_purity.py` rejects graphics-API headers above `gfx`,
+   and `tests/window` links no `ui`.
 2. **The descriptor rule.** See [API design](api-design.md).
 3. **Semantic naming and unified `optics` namespace (ADR-0170).** Every library
    uses its canonical semantic name under `libs/<mod>/`, installs headers under
@@ -61,8 +62,8 @@ alone.
 - **Red-Line**: The core stack must NEVER embed external asset/document format parsers (PNG, JPEG, WebP, SVG, JSON, glTF, VRM) or branded OS aesthetic shader packs (`liquid_glass`, `frosted_glass`, `acrylic`, `mica`). Callers decode assets externally and feed `optics_gfx_image`, `optics_gfx_path`, or `optics_ui_icon_desc`.
 - **Enforcement**: `tools/check_library_purity.py` (`meson test --suite lint`) rejects retired top-level library directories (`libs/svg`, `libs/scene`, `libs/material`, `libs/motion`) and rejects branded OS material references in `libs/gfx` and `libs/ui`.
 
-### 3.2 Vulkan RHI Purity & Headless Software Fallback (ADR-0006, ADR-0019)
-- **Red-Line**: Optics maintains no runtime RHI abstraction layer. Vulkan 1.3 is the primary GPU backend.
+### 3.2 Compile-Time Native GPU Backends & Headless Software Fallback (ADR-0006, ADR-0019, ADR-0212)
+- **Red-Line**: Optics maintains no runtime-dispatched RHI vtable; each target OS selects its native GPU backend at compile time (Linux: Vulkan 1.3+, Windows: Direct3D 12, macOS: Metal 3/4). Libraries above `gfx` (`text`, `ui`, `window`, `app`) must never include graphics-API-specific headers (`<vulkan/vulkan.h>`, `<optics/gfx/vulkan.h>`, `<d3d12.h>`, `<Metal/Metal.h>`).
 - **Headless CPU Software Fallback**: `libs/gfx` provides `<optics/gfx/canvas_cpu.h>` for GPU-free execution, headless rendering, pixel testing, and continuous integration.
 
 ### 3.3 Zero Heap Allocation in a Steady-State Frame (ADR-0024, ADR-0166)

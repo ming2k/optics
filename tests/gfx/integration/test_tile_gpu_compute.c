@@ -109,8 +109,12 @@ int main(void) {
     optics_gfx_buffer *seg_buf = nullptr;
     OT_EXPECT(canvas_tile_upload_segments(d, segs, n_segs, OPTICS_GFX_FILL_NON_ZERO, bounds,
                                           &seg_buf) == OPTICS_GFX_OK);
+    optics_gfx_bindless_handle seg_h = OPTICS_GFX_BINDLESS_INVALID;
+    optics_gfx_bindless_storage_buffer_desc sbd = OPTICS_GFX_BINDLESS_STORAGE_BUFFER_DESC_INIT;
+    sbd.buffer = seg_buf;
+    OT_EXPECT(optics_gfx_bindless_register_storage_buffer(d, &sbd, &seg_h) == OPTICS_GFX_OK);
     uint64_t seg_addr =
-        optics_gfx_buffer_device_address(seg_buf) + sizeof(optics_gfx_tile_segment_header);
+        optics_gfx_buf_ref_pack(seg_h, (uint32_t)sizeof(optics_gfx_tile_segment_header));
 
     /* 3. Upload Tiles & Row-Backdrops SSBOs */
     optics_gfx_buffer_desc tile_bdesc = {
@@ -118,24 +122,28 @@ int main(void) {
         .size = total_tiles * sizeof(optics_gfx_tile_desc),
         .usage = OPTICS_GFX_BUFFER_USAGE_STORAGE,
         .location = OPTICS_GFX_BUFFER_HOST_VISIBLE,
-        .device_address = true,
         .initial_data = tiles,
     };
     optics_gfx_buffer *tile_buf = nullptr;
     OT_EXPECT(optics_gfx_buffer_create(d, &tile_bdesc, &tile_buf) == OPTICS_GFX_OK);
-    uint64_t tile_addr = optics_gfx_buffer_device_address(tile_buf);
+    optics_gfx_bindless_handle tile_h = OPTICS_GFX_BINDLESS_INVALID;
+    sbd.buffer = tile_buf;
+    OT_EXPECT(optics_gfx_bindless_register_storage_buffer(d, &sbd, &tile_h) == OPTICS_GFX_OK);
+    uint64_t tile_addr = optics_gfx_buf_ref_pack(tile_h, 0u);
 
     optics_gfx_buffer_desc bd_bdesc = {
         .type = OPTICS_GFX_TYPE_BUFFER_DESC,
         .size = (size_t)total_tiles * OPTICS_GFX_TILE_SIZE * sizeof(int32_t),
         .usage = OPTICS_GFX_BUFFER_USAGE_STORAGE,
         .location = OPTICS_GFX_BUFFER_HOST_VISIBLE,
-        .device_address = true,
         .initial_data = row_bd,
     };
     optics_gfx_buffer *bd_buf = nullptr;
     OT_EXPECT(optics_gfx_buffer_create(d, &bd_bdesc, &bd_buf) == OPTICS_GFX_OK);
-    uint64_t bd_addr = optics_gfx_buffer_device_address(bd_buf);
+    optics_gfx_bindless_handle bd_h = OPTICS_GFX_BINDLESS_INVALID;
+    sbd.buffer = bd_buf;
+    OT_EXPECT(optics_gfx_bindless_register_storage_buffer(d, &sbd, &bd_h) == OPTICS_GFX_OK);
+    uint64_t bd_addr = optics_gfx_buf_ref_pack(bd_h, 0u);
 
     /* 4. Upload Indices SSBO */
     optics_gfx_buffer_desc idx_bdesc = {
@@ -143,12 +151,14 @@ int main(void) {
         .size = (total_indices + 1) * sizeof(uint32_t),
         .usage = OPTICS_GFX_BUFFER_USAGE_STORAGE,
         .location = OPTICS_GFX_BUFFER_HOST_VISIBLE,
-        .device_address = true,
         .initial_data = indices,
     };
     optics_gfx_buffer *idx_buf = nullptr;
     OT_EXPECT(optics_gfx_buffer_create(d, &idx_bdesc, &idx_buf) == OPTICS_GFX_OK);
-    uint64_t idx_addr = optics_gfx_buffer_device_address(idx_buf);
+    optics_gfx_bindless_handle idx_h = OPTICS_GFX_BINDLESS_INVALID;
+    sbd.buffer = idx_buf;
+    OT_EXPECT(optics_gfx_bindless_register_storage_buffer(d, &sbd, &idx_h) == OPTICS_GFX_OK);
+    uint64_t idx_addr = optics_gfx_buf_ref_pack(idx_h, 0u);
 
     /* 5. Destination Coverage SSBO */
     optics_gfx_buffer_desc cov_bdesc = {
@@ -156,11 +166,13 @@ int main(void) {
         .size = (size_t)W * H * sizeof(float),
         .usage = OPTICS_GFX_BUFFER_USAGE_STORAGE | OPTICS_GFX_BUFFER_USAGE_TRANSFER_SRC,
         .location = OPTICS_GFX_BUFFER_HOST_VISIBLE,
-        .device_address = true,
     };
     optics_gfx_buffer *cov_buf = nullptr;
     OT_EXPECT(optics_gfx_buffer_create(d, &cov_bdesc, &cov_buf) == OPTICS_GFX_OK);
-    uint64_t cov_addr = optics_gfx_buffer_device_address(cov_buf);
+    optics_gfx_bindless_handle cov_h = OPTICS_GFX_BINDLESS_INVALID;
+    sbd.buffer = cov_buf;
+    OT_EXPECT(optics_gfx_bindless_register_storage_buffer(d, &sbd, &cov_h) == OPTICS_GFX_OK);
+    uint64_t cov_addr = optics_gfx_buf_ref_pack(cov_h, 0u);
 
     /* 6. Create Compute Pipeline from the embedded SPIR-V. */
     optics_gfx_compute_pipeline_desc pdesc = {
@@ -273,6 +285,11 @@ int main(void) {
 cleanup:
     if (pipe)
         optics_gfx_compute_pipeline_release(pipe);
+    optics_gfx_bindless_release(d, seg_h);
+    optics_gfx_bindless_release(d, tile_h);
+    optics_gfx_bindless_release(d, bd_h);
+    optics_gfx_bindless_release(d, idx_h);
+    optics_gfx_bindless_release(d, cov_h);
     if (seg_buf)
         optics_gfx_buffer_release(seg_buf);
     if (tile_buf)

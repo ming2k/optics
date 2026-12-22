@@ -9,11 +9,11 @@ lookup surfaces for this checkout.
 | Header                | Always available | Contents                                                              |
 |-----------------------|------------------|-----------------------------------------------------------------------|
 | `<optics/gfx.h>`       | Yes              | Umbrella; pulls in every gfx module.                                 |
-| `<optics/gfx/core.h>`       | Yes              | Device, surface, frame, buffer, sampled image, allocator, logger, results, version. |
+| `<optics/gfx/core.h>`       | Yes              | Device, surface (incl. native surface descriptor), frame, buffer, sampled image, sampler, bindless handles, allocator, logger, results, version. |
 | `<optics/gfx/math.h>`       | Yes              | Vector, matrix, quaternion, colour, corner radii, arena. No Vulkan dependency. |
 | `<optics/gfx/curve.h>`      | Yes              | Analytic Bézier curve kernel (reduction, inflections, offset, winding). |
 | `<optics/gfx/sdf.h>`        | Yes              | Analytic signed distance fields (`circle`, per-corner `rrect`/squircle) and derivatives. |
-| `<optics/gfx/vulkan.h>`     | Yes              | Raw Vulkan handle accessors, sampler, graphics pipeline, pass.        |
+| `<optics/gfx/vulkan.h>`     | Yes              | Raw Vulkan interop handle accessors, bindless registration, graphics pipeline, pass, one-shot submission. |
 | `<optics/gfx/canvas.h>`     | Yes              | 2D drawing: path, paint, image drawing, canvas.                    |
 | `<optics/gfx/canvas_cpu.h>` | Yes              | Headless software (CPU) canvas: `optics_gfx_canvas_create (CPU backend)`, pixel readback. No Vulkan. |
 | `<optics/gfx/dmabuf.h>`     | Yes (Linux-only behaviour) | Linux dma-buf import into sampled `optics_gfx_image` objects.            |

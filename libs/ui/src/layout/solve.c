@@ -107,16 +107,18 @@ optics_gfx_rect optics_ui__resolve_abs_rect(const optics_ui *ui, const optics_ui
         y = n->place_rect.y;
         break;
     }
-    float area_right = area.x + area.w;
-    float area_bottom = area.y + area.h;
-    if (area.w > 0.0f && x + w > area_right)
-        x = area_right - w;
-    if (x < area.x)
-        x = area.x;
-    if (area.h > 0.0f && y + h > area_bottom)
-        y = area_bottom - h;
-    if (y < area.y)
-        y = area.y;
+    if (!n->place_unclamped) {
+        float area_right = area.x + area.w;
+        float area_bottom = area.y + area.h;
+        if (area.w > 0.0f && x + w > area_right)
+            x = area_right - w;
+        if (x < area.x)
+            x = area.x;
+        if (area.h > 0.0f && y + h > area_bottom)
+            y = area_bottom - h;
+        if (y < area.y)
+            y = area.y;
+    }
     return (optics_gfx_rect){x, y, w, h};
 }
 

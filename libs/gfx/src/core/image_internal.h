@@ -15,6 +15,7 @@ typedef struct optics_gfx_image_color {
     atomic_uint refs;
     optics_gfx_icc_profile *icc;
     optics_gfx_buffer *color_params;
+    optics_gfx_bindless_handle color_params_bindless;
     uint64_t color_params_address;
     VkImage lut_image;
     optics_gfx_vk_alloc lut_alloc;

@@ -7,7 +7,7 @@
 
 ## 2. Core Mental Model & Subsystem Boundaries
 - **Topology**: Optics is a pure C23 2D graphics and UI stack of five orthogonal libraries under `libs/` with unified `<optics/...>` headers and `optics_<mod>_` symbols (ADR-0170, ADR-0174, ADR-0177). Dependencies point one way; the build graph is the authority (`meson.build` per library):
-  - `gfx` (`liboptics_gfx`, Vulkan only): Vulkan 1.3 RHI, 2D vector canvas (GPU & CPU backend `<optics/gfx/canvas_cpu.h>`), compute pipelines, image effects, analytic curve kernel, analytic SDF, color management. One library, one ABI, no optional modules.
+  - `gfx` (`liboptics_gfx`, compile-time native GPU backend per OS — Linux: Vulkan 1.3+, Windows: Direct3D 12, macOS: Metal 3/4, ADR-0212): RHI, 2D vector canvas (GPU & CPU backend `<optics/gfx/canvas_cpu.h>`), compute pipelines, image effects, analytic curve kernel, analytic SDF, color management. One library, one ABI, no optional modules. Libraries above `gfx` must never include graphics-API headers (`<vulkan/vulkan.h>`, `<optics/gfx/vulkan.h>`, `<d3d12.h>`, `<Metal/Metal.h>`).
   - `text` (`liboptics_text`, → gfx): HarfBuzz-backed text shaping, layout metrics, and dynamic texture atlas caching.
   - `window` (`liboptics_window`, → gfx): Native OS windowing, event pump, display pacing (Wayland, Win32, Cocoa), event seam (ADR-0107), dual-thread pipeline (ADR-0124), and the UI-host seam `<optics/window/host.h>`. Must never include a UI header.
   - `ui` (`liboptics_ui`, → gfx, text): Immediate-mode UI engine, layout (Grid/Flex/Flow), retained store, per-context format-agnostic vector icon registry, header-only closed-form motion vocabulary (`<optics/ui/motion.h>`), accessibility tree. Headless: must never include a windowing header.

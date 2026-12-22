@@ -84,11 +84,10 @@ if host_system == 'linux'
 
   wl_client_dep = dependency('wayland-client', required : false)
   xkb_dep       = dependency('xkbcommon',      required : false)
-  vulkan_dep    = dependency('vulkan',         required : false)
 
-  if wl_client_dep.found() and xkb_dep.found() and vulkan_dep.found()
+  if wl_client_dep.found() and xkb_dep.found()
     window_sources += files('src/app_wayland.c', 'src/wayland_data.c', 'src/wayland_pace_trace.c')
-    window_extra_deps += [wl_client_dep, xkb_dep, vulkan_dep]
+    window_extra_deps += [wl_client_dep, xkb_dep]
     window_c_args += '-DOPTICS_WINDOW_BACKEND_WAYLAND=1'
 
     # Generate wayland protocol glue at build time. cursor-shape-v1
@@ -157,7 +156,8 @@ elif host_system == 'windows'
 
 elif host_system == 'darwin'
   # ---- macOS: Cocoa backend ----------------------------------------------
-  # The Vulkan surface is a CAMetalLayer driven through MoltenVK (ADR-0056).
+  # The presentation surface is a CAMetalLayer handed to gfx via
+  # OPTICS_GFX_NATIVE_SURFACE_COCOA (ADR-0212).
   # a11y is an NSAccessibility element graph (src/a11y_cocoa.m).
   # Objective-C and its deployment-target flags are enabled in the root
   # meson.build (optics_macos_min).

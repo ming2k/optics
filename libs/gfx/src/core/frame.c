@@ -1712,6 +1712,8 @@ optics_gfx_frame_alloc_transient(optics_gfx_frame *f,
         .gpu_address = r->device_address + alg,
         .size = bytes,
         .alignment = alignment,
+        .bindless_handle = r->bindless_handle,
+        .offset = (uint32_t)alg,
     };
     return OPTICS_GFX_OK;
 }

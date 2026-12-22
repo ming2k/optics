@@ -1,10 +1,16 @@
 # Vulkan Backend
 
-`gfx` (`liboptics_gfx`) is implemented exclusively against Vulkan 1.3. There is no
-abstraction layer waiting to be filled in; the public API speaks
-Vulkan types directly at the seams. This document explains *how* the
-backend is structured, *why* it requires dynamic rendering, and *what*
-the per-frame lifecycle looks like.
+Vulkan 1.3+ is `gfx` (`liboptics_gfx`)'s native Linux GPU backend (and the
+transitional backend on Windows and macOS until native Direct3D 12 and
+Metal 3/4 backends land; see
+[ADR-0212](../adr/0212-native-platform-gpu-backends-and-cross-native-shader-abi.md)).
+There is no runtime-dispatched RHI vtable ([ADR-0006](../adr/0006-no-runtime-rhi.md)):
+each OS selects its native backend at compile time, `<optics/gfx/core.h>` keeps
+upper libraries (`text`, `window`, `ui`, `app`) graphics-API-agnostic, and
+`<optics/gfx/vulkan.h>` exposes raw Vulkan types directly at the explicit
+interop seam. This document explains *how* the Vulkan backend is structured,
+*why* it requires dynamic rendering, and *what* the per-frame lifecycle looks
+like.
 
 ## Why Vulkan 1.3 specifically
 

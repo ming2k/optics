@@ -4,7 +4,8 @@ Optics targets three desktop platforms from one source tree:
 
 | Layer | Linux | Windows | macOS |
 |---|---|---|---|
-| gfx rendering | Vulkan 1.3 | Vulkan 1.3 | Vulkan 1.3 via **MoltenVK ≥ 1.3** |
+| gfx rendering (target, [ADR-0212](../adr/0212-native-platform-gpu-backends-and-cross-native-shader-abi.md)) | Vulkan 1.3+ | Direct3D 12 (SM 6.6 / WARP) *(Vulkan transitional until Phase 4)* | Metal 3 / 4 *(MoltenVK transitional until Phase 5)* |
+| gfx internal shaders | Slang → SPIR-V 1.6 | Slang → DXIL SM 6.6 | Slang → Metal MSL (Argument Buffers) |
 | gfx text fonts | fontconfig | DirectWrite | CoreText |
 | window backend | Wayland (`app_wayland.c`) | Win32 (`app_win32.c`) | Cocoa (`app_cocoa.m`) |
 | ui | platform-neutral, unchanged everywhere | | |
@@ -58,7 +59,7 @@ should use. The table is in ADR-0202 §5.
 A shared TU never includes a platform header, so native constants it needs are
 written as numbers and **pinned** with `static_assert` in the backend that does
 include the header (`app_wayland.c` against xkbcommon, `app_win32.c` against
-`<winuser.h>` — checked on Linux by the zig gate — and `app_cocoa.m` against
+`<winuser.h>` — checked by the native `windows` job in `ci-cross.yml` — and `app_cocoa.m` against
 HIToolbox). A wrong number fails the build of the backend it would break.
 
 ## Platform requirements
@@ -99,34 +100,20 @@ unit selected at configure time.
 
 ## Verifying changes without Windows/macOS hardware
 
-`tools/ci/zig-win32-check.sh` compile-checks any C translation unit against
-MinGW-w64 headers using `zig cc -target x86_64-windows-gnu` (C23, including
-`#embed`). It isolates the platform-neutral Vulkan headers so host glibc
-headers never leak into the check:
+Platform-neutral policy, shader portability, and API boundaries are verified
+directly on Linux via `meson test -C build`:
 
-```bash
-tools/ci/zig-win32-check.sh -Ilibs/gfx/include -Ilibs/text/include \
-    -Ilibs/window/include -Ilibs/window/src -DOPTICS_WINDOW_BUILDING=1 \
-    libs/window/src/app_win32.c
-```
+- **Cross-native shaders (`lint - optics:shader_cross_targets`)**: compiles all
+  internal `.slang` shaders to SPIR-V 1.6 (`spirv-val`), DXIL SM 6.6 (`dxc`),
+  and Metal MSL (enforcing Argument Buffer entry signatures) on Linux.
+- **Library boundary (`lint - optics:library_purity`)**: rejects any
+  graphics-API header (`<vulkan/vulkan*.h>`, `<optics/gfx/vulkan.h>`,
+  `<d3d12.h>`, `<Metal/Metal.h>`) in `libs/{text,ui,window,app}`.
 
-Compile with the same flags CI uses, or you are verifying something else:
-`-Werror` is on (a warning is the first sign of the COM-signature and
-interface-pointer-arithmetic bugs this code is prone to — an incompatible
-pointer argument there is undefined behaviour, not a style nit), and
-`-DOPTICS_WINDOW_BUILDING=1` is set so the export macro spells `dllexport`
-instead of `dllimport` for the definitions being compiled. The script also
-deliberately omits `-Ilibs/ui/include`: `window` depends on `gfx` only, and the
-gate fails if a Windows translation unit reaches for the UI layer.
-
-Every `*_win32.c` / `*_directwrite.c` file is checked this way in CI
-(`.github/workflows/ci-cross.yml`, job `windows-zig-compile-check`); the
-file list is discovered with `git ls-files`, so new platform files join the gate
-automatically once they are tracked.
-
-macOS Objective-C sources cannot be compile-checked on Linux (no Apple
-SDK); they are gated by the native `macos` CI job instead, which means an ObjC
-mistake in `a11y_cocoa.m` is caught there and not locally.
+Windows and macOS native translation units (`*_win32.c`, `*_directwrite.c`,
+`*_cocoa.m`) are built and verified directly on native `windows-2022` and
+`macos-15` runners in `.github/workflows/ci-cross.yml` (triggerable on demand
+via `workflow_dispatch`).
 
 ## Consistency invariants
 

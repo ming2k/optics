@@ -3,6 +3,7 @@
  * (ADR-0118, ADR-0148, ADR-0175).
  */
 
+#include "optics_gfx_bindless.slang"
 #include "optics_gfx_sdf.slang"
 
 struct SdfInstance {
@@ -14,16 +15,12 @@ struct SdfInstance {
 };
 
 struct PushConstants {
-    /* The SDF instance table starts at byte 32 of the shared canvas block.
-     * Spell the padding as fields instead of [[vk::offset]]: Slang's reflection
-     * reports explicit offsets as zero for pointer fields, while the SPIR-V
-     * carries the real offset — explicit padding is the one spelling both
-     * reflection and the emitted bytecode agree on (ADR-0199). */
-    uint2 _pad0;
-    uint2 _pad1;
-    uint2 _pad2;
-    uint2 _pad3;
-    SdfInstance* sdf_instances; /* offset 32 */
+    /* The SDF instance table starts at byte 32 of the shared canvas block. */
+    uint2        _pad0;
+    uint2        _pad1;
+    uint2        _pad2;
+    uint2        _pad3;
+    OpticsBufRef sdf_instances; /* offset 32 */
 };
 
 [[vk::push_constant]]
@@ -38,7 +35,7 @@ struct FragmentInput {
 [shader("fragment")]
 float4 main(FragmentInput input) : SV_Target
 {
-    SdfInstance inst = pc.sdf_instances[input.v_sdf_idx];
+    SdfInstance inst = optics_gfx_buf_load<SdfInstance>(pc.sdf_instances, input.v_sdf_idx * 80u);
     // The canvas viewport spans the framebuffer. Sample at the pixel
     // center independently of how the outer bands were triangulated.
     float2 rel = input.sv_position.xy - inst.sdf_box.xy;

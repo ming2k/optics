@@ -15,6 +15,23 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+### Added
+
+- `gfx` / `window` / `text` / `ui`: adopted compile-time native GPU backend boundary and cross-native Slang shader ABI ([ADR-0212](docs/adr/0212-native-platform-gpu-backends-and-cross-native-shader-abi.md)):
+  - Added `optics_gfx_native_surface_kind`, `optics_gfx_device_desc.presentation`, and `optics_gfx_surface_native_desc` (`OPTICS_GFX_TYPE_SURFACE_NATIVE_DESC`) in `<optics/gfx/core.h>` so `libs/window` (Wayland, Win32, Cocoa) creates presentation surfaces without including Vulkan/D3D12/Metal headers.
+  - Moved backend-agnostic `optics_gfx_bindless_handle`, `optics_gfx_bindless_binding`, `optics_gfx_sampler`, and `optics_gfx_buf_ref_pack` into `<optics/gfx/core.h>`; enforced zero GPU-API header leakage above `libs/gfx` in `tools/check_library_purity.py`.
+  - Migrated all internal canvas and effect `.slang` shaders from BDA pointers (`T*`) to bindless storage buffers (`OpticsBufRef`), and added `tools/check_shader_targets.py` (`lint - optics:shader_cross_targets`) to verify SPIR-V 1.6, DXIL SM 6.6, and Metal MSL compilation on Linux.
+- `ui` / `optics-ui`: added `optics_ui_place_opts.unclamped` / `PlaceOpts::unclamped` (ADR-0060 amendment) so off-canvas sheets, curtains, and drawers can translate smoothly across display edges while remaining clipped by `bounds` / `clip_begin`.
+
+### Changed
+
+- `ui`: `optics_ui_place_hovered` now respects `prev_clip` so clipped portions of placed overlays do not report hover.
+
+### Removed
+
+- `ui` / `optics-ui`: removed `optics_ui_slider_opts.scroll_wheel` and `SliderOpts::scroll_wheel`; sliders never intercept mouse-wheel or trackpad scroll events so ancestor scroll containers always scroll uninterrupted.
+- `ci`: retired `tools/ci/zig-win32-check.sh` and the `windows-zig-compile-check` job in `.github/workflows/ci-cross.yml`; Windows TUs are verified directly on the native `windows` CI runner.
+
 ## [0.0.118] - 2026-12-22
 
 ### Changed

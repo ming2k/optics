@@ -1,9 +1,10 @@
-/* app_wayland.c — native Wayland window + Vulkan (via gfx) + optics_window_input.
+/* app_wayland.c — native Wayland window + gfx + optics_window_input.
  *
  * Replaces the GLFW glue the examples used to share. Pure Wayland:
  * xdg-shell for the toplevel, xdg-decoration for a server-side title bar
- * when available, xkbcommon for the keymap, and VK_KHR_wayland_surface to
- * hand gfx core a VkSurfaceKHR. Pointer and keyboard events are folded
+ * when available, xkbcommon for the keymap, and optics_gfx_surface_native_desc
+ * (OPTICS_GFX_NATIVE_SURFACE_WAYLAND) to hand gfx core the native
+ * wl_display/wl_surface (ADR-0212). Pointer and keyboard events are folded
  * into one optics_window_input per frame (ADR-0029).
  */
 
@@ -2378,35 +2379,6 @@ static bool acc_has_user_input(wp_platform *pl, double *pcx, double *pcy) {
  * updates / portal queries plug in here. */
 
 /* ------------------------------------------------------------------ */
-/*  Vulkan surface helpers (platform-specific)                        */
-/* ------------------------------------------------------------------ */
-
-static VkSurfaceKHR wp_create_vk_surface(const optics_gfx_device *device,
-                                         struct wl_display *display,
-                                         struct wl_surface *wl_surface) {
-    VkWaylandSurfaceCreateInfoKHR wsci = {
-        .sType = VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR,
-        .display = display,
-        .surface = wl_surface,
-    };
-    VkSurfaceKHR vk_surface = VK_NULL_HANDLE;
-    if (vkCreateWaylandSurfaceKHR(optics_gfx_device_vk_instance(device), &wsci, nullptr,
-                                  &vk_surface) != VK_SUCCESS)
-        return VK_NULL_HANDLE;
-    /* The VkSurfaceKHR lives until this backend destroys it, so it is a
-     * process-scope row rather than a device-scope one (ADR-0129). */
-    optics_window_process_acquire("vk_surface");
-    return vk_surface;
-}
-
-static void wp_destroy_vk_surface(const optics_gfx_device *device, VkSurfaceKHR vk_surface) {
-    if (vk_surface && device) {
-        vkDestroySurfaceKHR(optics_gfx_device_vk_instance(device), vk_surface, nullptr);
-        optics_window_process_release("vk_surface");
-    }
-}
-
-/* ------------------------------------------------------------------ */
 /*  Per-frame IM evaluation (text-input-v3)                              */
 /* ------------------------------------------------------------------ */
 
@@ -2721,7 +2693,6 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
      * a single `fail:` cleanup block can run on every exit path (error or
      * success) without referencing out-of-scope or indeterminate pointers. */
     optics_gfx_device *device = nullptr;
-    VkSurfaceKHR vk_surface = VK_NULL_HANDLE;
     optics_gfx_surface *surface = nullptr;
     optics_gfx_canvas *canvas = nullptr;
     const optics_window_ui_host *ui = nullptr; /* set once the UI host started */
@@ -2823,21 +2794,13 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
         goto fail;
     }
 
-    /* --- Vulkan instance via gfx (Wayland WSI extensions) ------- */
-    const char *inst_exts[] = {
-        VK_KHR_SURFACE_EXTENSION_NAME,
-        VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME,
-    };
-    const char *dev_exts[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    /* --- Native gfx device (Wayland presentation) ---------------- */
     optics_gfx_device_desc ddesc = {
         .type = OPTICS_GFX_TYPE_DEVICE_DESC,
         .log = optics_gfx_console_logger,
         .validation = OPTICS_GFX_VALIDATION_AUTO,
-        .required_instance_extensions = inst_exts,
-        .required_instance_extension_count = sizeof inst_exts / sizeof *inst_exts,
-        .required_device_extensions = dev_exts,
-        .required_device_extension_count = sizeof dev_exts / sizeof *dev_exts,
         .frames_in_flight = 2,
+        .presentation = OPTICS_GFX_NATIVE_SURFACE_WAYLAND,
     };
     if (optics_gfx_device_create(&ddesc, &device) != OPTICS_GFX_OK) {
         fprintf(stderr, "optics_gfx_device_create failed\n");
@@ -2897,27 +2860,27 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
         wp_emit_scale(pl.scale);
     }
 
-    /* --- Vulkan surface + gfx surface/canvas ------------------- */
-    vk_surface = wp_create_vk_surface(device, pl.display, pl.surface);
-    if (!vk_surface) {
-        fprintf(stderr, "vkCreateWaylandSurfaceKHR failed\n");
-        goto fail;
-    }
-
+    /* --- Native surface + gfx surface/canvas ------------------- */
     /* Swapchain is sized in *device* pixels while layout and
      * optics_window_input stay in logical units. No surface geometry is
      * staged here: buffer scale, viewport destination and opaque region are
      * committed with the first buffer that has them (wp_present_frame). */
     const optics_window_surface_geometry init_geometry = wp_current_geometry(&pl);
+    optics_gfx_surface_native_desc native_desc = {
+        .type = OPTICS_GFX_TYPE_SURFACE_NATIVE_DESC,
+        .kind = OPTICS_GFX_NATIVE_SURFACE_WAYLAND,
+        .handle_a = pl.display,
+        .handle_b = pl.surface,
+    };
     optics_gfx_surface_desc sdesc = {
         .type = OPTICS_GFX_TYPE_SURFACE_DESC,
-        .vk_surface_khr = vk_surface,
+        .next = &native_desc,
         .width = init_geometry.buffer_w,
         .height = init_geometry.buffer_h,
         /* Non-blocking present (MAILBOX, or IMMEDIATE as fallback — see
          * pick_present_mode in gfx). A FIFO/vsync present blocks the main
-         * thread in vkAcquireNextImageKHR until the compositor releases an
-         * image, freezing input handling and time-based UI between frames;
+         * thread in acquire until the compositor releases an image,
+         * freezing input handling and time-based UI between frames;
          * the frame loop paces itself instead (see below). */
         .vsync = false,
     };
@@ -3702,8 +3665,6 @@ fail:
         optics_gfx_canvas_release(canvas);
     if (surface)
         optics_gfx_surface_release(surface);
-    if (vk_surface)
-        wp_destroy_vk_surface(device, vk_surface);
     if (device)
         optics_gfx_device_release(device);
 

@@ -114,5 +114,29 @@ int main(void) {
     OT_EXPECT(px[12 * stride + 6 * 4 + 3] == 255);
     optics_gfx_target_release(b);
     optics_gfx_canvas_release(c);
+
+    /* ADR-0212: cross-native OpticsBufRef packing and device presentation validation. */
+    {
+        optics_gfx_bindless_handle h =
+            optics_gfx_bindless_handle_pack(OPTICS_GFX_BINDLESS_BINDING_STORAGE_BUFFER, 42u);
+        OT_EXPECT(h != OPTICS_GFX_BINDLESS_INVALID);
+        OT_EXPECT(h != 0u);
+        uint64_t ref = optics_gfx_buf_ref_pack(h, 256u);
+        OT_EXPECT((uint32_t)(ref & 0xffffffffu) == h);
+        OT_EXPECT((uint32_t)(ref >> 32) == 256u);
+
+        optics_gfx_device *dev = nullptr;
+        optics_gfx_device_desc dd = OPTICS_GFX_DEVICE_DESC_INIT;
+        dd.headless = true;
+        dd.presentation = OPTICS_GFX_NATIVE_SURFACE_WAYLAND;
+        OT_EXPECT(optics_gfx_device_create(&dd, &dev) == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+        OT_EXPECT(dev == nullptr);
+
+        dd.headless = false;
+        dd.presentation = (optics_gfx_native_surface_kind)99u;
+        OT_EXPECT(optics_gfx_device_create(&dd, &dev) == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+        OT_EXPECT(dev == nullptr);
+    }
+
     return OT_REPORT();
 }

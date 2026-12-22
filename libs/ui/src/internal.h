@@ -229,6 +229,7 @@ struct optics_ui_node {
     optics_gfx_rect place_rect;   /* EXACT: position+min extent; ANCHORED: owner anchor */
     optics_gfx_rect place_bounds; /* placement/render boundary; default = display */
     bool has_place_bounds;
+    bool place_unclamped;
     bool transient;
     bool interactive;
     optics_ui_axis axis;

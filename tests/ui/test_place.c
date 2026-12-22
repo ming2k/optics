@@ -450,6 +450,133 @@ static void test_anchor_align_center_preserves_trigger_hit_box(void) {
     optics_ui_release(ui);
 }
 
+/* Unclamped placement allows off-canvas sheets/curtains to translate smoothly
+ * past display edges without being snapped back into the viewport, while
+ * default (unclamped = false) preserves the popup keep-in-bounds contract. */
+static void test_unclamped_exact_allows_off_canvas_translation(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+
+    /* Default EXACT with full-height rect shifted down by 180px clamps to y=0. */
+    optics_ui_begin(ui, &ZERO_IN);
+    optics_ui_place_opts clamped_opts = {
+        .layout = {.box = {.id = "clamped-sheet", .width = 400.0f, .height = 300.0f}},
+        .band = OPTICS_UI_BAND_CHROME,
+        .mode = OPTICS_UI_PLACE_EXACT,
+        .rect = {0.0f, 180.0f, 400.0f, 300.0f},
+        .interactive = true,
+    };
+    if (optics_ui_place_begin(ui, &clamped_opts)) {
+        optics_ui_place_end(ui);
+    }
+    optics_ui_test_end(ui);
+
+    const optics_ui_node *n = optics_ui_find(ui, optics_ui_current_id(ui, "clamped-sheet"));
+    OT_EXPECT(n != nullptr);
+    optics_gfx_rect b = optics_ui_node_bounds(n);
+    OT_EXPECT_NEAR(b.y, 0.0f, 0.01f);
+    OT_EXPECT_NEAR(b.h, 300.0f, 0.01f);
+
+    /* Unclamped EXACT keeps y=180 and full height 300 across the bottom edge,
+     * and also supports negative coordinates for top/left drawers. */
+    optics_ui_begin(ui, &ZERO_IN);
+    optics_ui_clip_begin(ui, &(optics_ui_clip_opts){.rect = {0.0f, 0.0f, 400.0f, 300.0f}});
+    optics_ui_place_opts sheet_opts = {
+        .layout = {.box = {.id = "curtain", .width = 400.0f, .height = 300.0f}},
+        .band = OPTICS_UI_BAND_CHROME,
+        .mode = OPTICS_UI_PLACE_EXACT,
+        .rect = {0.0f, 180.0f, 400.0f, 300.0f},
+        .interactive = true,
+        .unclamped = true,
+    };
+    if (optics_ui_place_begin(ui, &sheet_opts)) {
+        optics_ui_place_end(ui);
+    }
+    optics_ui_place_opts drawer_opts = {
+        .layout = {.box = {.id = "left-drawer", .width = 200.0f, .height = 300.0f}},
+        .band = OPTICS_UI_BAND_CHROME,
+        .mode = OPTICS_UI_PLACE_EXACT,
+        .rect = {-120.0f, -40.0f, 200.0f, 300.0f},
+        .interactive = true,
+        .unclamped = true,
+    };
+    if (optics_ui_place_begin(ui, &drawer_opts)) {
+        optics_ui_place_end(ui);
+    }
+    optics_ui_clip_end(ui);
+    optics_ui_test_end(ui);
+
+    n = optics_ui_find(ui, optics_ui_current_id(ui, "curtain"));
+    OT_EXPECT(n != nullptr);
+    b = optics_ui_node_bounds(n);
+    OT_EXPECT_NEAR(b.x, 0.0f, 0.01f);
+    OT_EXPECT_NEAR(b.y, 180.0f, 0.01f);
+    OT_EXPECT_NEAR(b.w, 400.0f, 0.01f);
+    OT_EXPECT_NEAR(b.h, 300.0f, 0.01f);
+
+    n = optics_ui_find(ui, optics_ui_current_id(ui, "left-drawer"));
+    OT_EXPECT(n != nullptr);
+    b = optics_ui_node_bounds(n);
+    OT_EXPECT_NEAR(b.x, -120.0f, 0.01f);
+    OT_EXPECT_NEAR(b.y, -40.0f, 0.01f);
+    OT_EXPECT_NEAR(b.w, 200.0f, 0.01f);
+    OT_EXPECT_NEAR(b.h, 300.0f, 0.01f);
+
+    /* Hit-testing above the rising curtain (y=50 < 180) reaches the base button;
+     * inside the visible curtain (y=220 >= 180) it is occluded by the curtain. */
+    optics_ui_input press_above = ZERO_IN;
+    press_above.cursor = (optics_gfx_point){50.0f, 50.0f};
+    press_above.mouse_down[0] = true;
+    press_above.mouse_pressed[0] = true;
+
+    optics_ui_input release_above = ZERO_IN;
+    release_above.cursor = (optics_gfx_point){50.0f, 50.0f};
+    release_above.mouse_released[0] = true;
+
+    optics_ui_input press_covered = ZERO_IN;
+    press_covered.cursor = (optics_gfx_point){50.0f, 220.0f};
+    press_covered.mouse_down[0] = true;
+    press_covered.mouse_pressed[0] = true;
+
+    optics_ui_input release_covered = ZERO_IN;
+    release_covered.cursor = (optics_gfx_point){50.0f, 220.0f};
+    release_covered.mouse_released[0] = true;
+
+    const optics_ui_input *frames[5] = {
+        &ZERO_IN, &press_above, &release_above, &press_covered, &release_covered,
+    };
+    bool above_clicked = false;
+    bool covered_clicked = false;
+    for (int f = 0; f < 5; f++) {
+        optics_ui_begin(ui, frames[f]);
+        optics_ui_column_begin(ui, &(optics_ui_layout_opts){.box = {.width = 400, .height = 300}});
+        if (optics_ui_button(
+                ui, &(optics_ui_button_opts){.box = {.id = "base-top", .width = 100, .height = 80},
+                                             .label = "Top"})
+                .clicked) {
+            above_clicked = true;
+        }
+        optics_ui_spacer(ui, 120.0f);
+        if (optics_ui_button(
+                ui, &(optics_ui_button_opts){.box = {.id = "base-bot", .width = 100, .height = 80},
+                                             .label = "Bot"})
+                .clicked) {
+            covered_clicked = true;
+        }
+        optics_ui_column_end(ui);
+        optics_ui_clip_begin(ui, &(optics_ui_clip_opts){.rect = {0.0f, 0.0f, 400.0f, 300.0f}});
+        if (optics_ui_place_begin(ui, &sheet_opts)) {
+            optics_ui_place_end(ui);
+        }
+        optics_ui_clip_end(ui);
+        optics_ui_test_end(ui);
+    }
+    OT_EXPECT(above_clicked);
+    OT_EXPECT(!covered_clicked);
+
+    optics_ui_release(ui);
+}
+
 int main(void) {
     test_open_close_persist();
     test_begin_gated_by_open_state();
@@ -462,5 +589,6 @@ int main(void) {
     test_placed_node_parents_into_tree();
     test_placed_per_corner_radii_renders_and_damages();
     test_anchor_align_center_preserves_trigger_hit_box();
+    test_unclamped_exact_allows_off_canvas_translation();
     return OT_REPORT();
 }

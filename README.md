@@ -1,6 +1,6 @@
 # Optics
 
-A pure C23 2D graphics and UI stack on Vulkan 1.3.
+A pure C23 2D graphics and UI stack with compile-time native GPU backends.
 
 Optics is a restrained, orthogonal set of five libraries for desktop applications and creative tools: a GPU and CPU 2D vector canvas, text shaping, an immediate-mode UI engine with closed-form analytic motion, native windowing, and an application shell. External asset/document format parsers (PNG/JPEG/SVG/glTF) and branded OS shader packs are deliberately out of scope (ADR-0174). It is pre-1.0: there is no API or ABI stability promise yet.
 
@@ -9,10 +9,10 @@ Optics is a restrained, orthogonal set of five libraries for desktop application
 ## Highlights
 
 - **C23 throughout**: `-std=c23` with `nullptr`, `{}` zero-initialization, fixed-underlying-type enums, `[[nodiscard]]`, and `#embed` for shaders.
-- **Vulkan 1.3, no RHI abstraction**: dynamic rendering, timeline semaphores, buffer device addresses, and bindless descriptors, used directly.
+- **Compile-time native GPU backends, no runtime RHI vtable**: one `gfx` library with one ABI, selecting each OS's native GPU backend at compile time (Vulkan 1.3+ on Linux; Direct3D 12 on Windows and Metal 3/4 on macOS per ADR-0212, with Vulkan transitional on Windows/macOS) and a cross-native bindless shader ABI (SPIR-V 1.6, DXIL SM 6.6, MSL).
 - **CPU canvas backend**: a software rasterizer (`<optics/gfx/canvas_cpu.h>`) behind the same canvas API, for headless rendering, pixel tests, and CI. It is also the reference the GPU path is measured against.
 - **Immediate-mode UI over a retained core**: Flex and Grid layout, overlay z-bands, damage tracking, per-context format-agnostic vector icons, zero steady-state frame allocations, an accessibility tree, and header-only closed-form analytic motion (`ui`, `<optics/ui/motion.h>`).
-- **Native windowing**: Wayland, Win32, and Cocoa (via MoltenVK) backends (`window`); see [Platforms](#platforms) for how each is verified.
+- **Native windowing**: Wayland, Win32, and Cocoa backends (`window`), strictly graphics-API-agnostic; see [Platforms](#platforms) for how each is verified.
 - **Use what you need**: `window` + `gfx` is a window with a canvas and no UI toolkit; `ui` runs headless with no window system; `app` joins them.
 - **Rust ecosystem**: orthogonal `optics-*` safe wrappers and `optics-*-sys` bindgen crates under `crates/`, symmetric 1:1 with `libs/` under a single repository-root Cargo workspace (ADR-0169, ADR-0176).
 
@@ -24,7 +24,7 @@ One foundation library, three orthogonal libraries that build on it, and one she
 
 | Library | Depends on | Role |
 | :--- | :--- | :--- |
-| **`gfx`** (`liboptics_gfx`) | Vulkan | Rendering foundation: Vulkan 1.3 RHI, 2D canvas (GPU and CPU backends), compute, image effects, analytic curve kernel, SDF, color management. One library, one ABI, no optional modules. |
+| **`gfx`** (`liboptics_gfx`) | Native GPU API | Rendering foundation: compile-time native GPU backend (Vulkan 1.3+ / D3D12 / Metal 3–4, ADR-0212), 2D canvas (GPU and CPU backends), compute, image effects, analytic curve kernel, SDF, color management. One library, one ABI, no optional modules. |
 | **`text`** (`liboptics_text`) | gfx | Text: HarfBuzz shaping, layout metrics, glyph atlas. |
 | **`window`** (`liboptics_window`) | gfx | Platform shell: native window, event pump, frame cadence, clipboard, IME, dialogs, accessibility bridge. |
 | **`ui`** (`liboptics_ui`) | gfx, text | UI engine: immediate-mode API, layout, widgets, per-context vector icons, header-only motion vocabulary (`<optics/ui/motion.h>`), snapshots, semantic tree. Headless. |
@@ -81,9 +81,9 @@ See the [cross-platform verification matrix](docs/dev/cross-platform.md#support-
 
 | Platform | Windowing Backend | Graphics Backend | Font Discovery |
 | :--- | :--- | :--- | :--- |
-| **Linux** | Wayland (native) | Vulkan 1.3 / DRM | Fontconfig |
-| **Windows** | Win32 | Vulkan 1.3 | DirectWrite |
-| **macOS** | Cocoa (Objective-C) | Vulkan 1.3 via MoltenVK ≥ 1.3 | CoreText |
+| **Linux** | Wayland (native) | Vulkan 1.3+ / DRM | Fontconfig |
+| **Windows** | Win32 | Direct3D 12 target *(Vulkan 1.3 transitional)* | DirectWrite |
+| **macOS** | Cocoa (Objective-C) | Metal 3/4 target *(MoltenVK ≥ 1.3 transitional)* | CoreText |
 
 ---
 

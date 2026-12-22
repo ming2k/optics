@@ -305,7 +305,28 @@ def check_tree() -> list[str]:
 
     errors += check_installed_headers()
     errors += check_extern_c_guards()
+
+    # Rule 7 (ADR-0212): libraries above gfx must remain graphics-API-agnostic
+    # and never include Vulkan, Direct3D 12, or Metal headers.
+    for mod in ("text", "ui", "window", "app"):
+        mod_root = ROOT / "libs" / mod
+        if not mod_root.is_dir():
+            continue
+        for path in sorted(mod_root.rglob("*")):
+            if path.is_file() and path.suffix in {".c", ".h", ".m", ".mm"}:
+                text = path.read_text(encoding="utf-8", errors="replace")
+                for m in UPPER_GPU_API_INCLUDE_RE.finditer(text):
+                    line = text.count("\n", 0, m.start()) + 1
+                    errors.append(
+                        f"{path.relative_to(ROOT)}:{line}: graphics-API header forbidden above libs/gfx (ADR-0212): {m.group(0).strip()}"
+                    )
     return errors
+
+
+UPPER_GPU_API_INCLUDE_RE = re.compile(
+    r'^\s*#\s*(?:include|import)\s*[<"](?:vulkan/vulkan[^>"]*|optics/gfx/vulkan\.h|d3d12\.h|Metal/Metal\.h)[>"]',
+    re.MULTILINE,
+)
 
 
 # Spellings the branded-material boundary must reject. Each one is a shape the
@@ -406,6 +427,24 @@ def self_test() -> list[str]:
             errors.append(f"WSI_SURFACE_DAMAGE_RE over-matches {text!r}")
     if not (ROOT / WINDOW_BEGIN_FRAME_OWNER).is_file():
         errors.append(f"{WINDOW_BEGIN_FRAME_OWNER} (the begin-frame owner) does not exist")
+
+    # Rule 7 matcher (ADR-0212): graphics-API headers forbidden above libs/gfx.
+    for text in (
+        "#include <vulkan/vulkan.h>",
+        "#include <vulkan/vulkan_wayland.h>",
+        "#include <optics/gfx/vulkan.h>",
+        '#include "d3d12.h"',
+        "#import <Metal/Metal.h>",
+    ):
+        if not UPPER_GPU_API_INCLUDE_RE.search(text):
+            errors.append(f"UPPER_GPU_API_INCLUDE_RE misses {text!r}")
+    for text in (
+        "#include <optics/gfx.h>",
+        "#include <optics/gfx/core.h>",
+        "#include <optics/gfx/canvas.h>",
+    ):
+        if UPPER_GPU_API_INCLUDE_RE.search(text):
+            errors.append(f"UPPER_GPU_API_INCLUDE_RE over-matches {text!r}")
 
     # The gate must actually read shader sources, since that is where a
     # branded material's algorithm lives, and public include/ must stay free of

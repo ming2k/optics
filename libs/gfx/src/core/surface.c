@@ -1452,6 +1452,108 @@ static void destroy_per_frame(optics_gfx_surface *s, uint32_t slot) {
 /*  Public surface API                                                */
 /* ------------------------------------------------------------------ */
 
+/* Create a VkSurfaceKHR from a platform-native handle extension (ADR-0212)
+ * without pulling OS-specific Vulkan headers into core/surface.c. Each WSI
+ * create-info struct has a fixed Vulkan spec ABI and is invoked through
+ * vkGetInstanceProcAddr. */
+static optics_gfx_result create_native_vk_surface(optics_gfx_device *device,
+                                                  const optics_gfx_surface_native_desc *native,
+                                                  VkSurfaceKHR *out) {
+    typedef VkResult(VKAPI_PTR * pfn_create_surface)(VkInstance, const void *,
+                                                     const VkAllocationCallbacks *, VkSurfaceKHR *);
+    VkSurfaceKHR vk_surface = VK_NULL_HANDLE;
+    VkResult vr = VK_ERROR_EXTENSION_NOT_PRESENT;
+
+    switch (native->kind) {
+    case OPTICS_GFX_NATIVE_SURFACE_WAYLAND: {
+        if (!native->handle_a || !native->handle_b)
+            return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+        struct {
+            VkStructureType sType;
+            const void *pNext;
+            VkFlags flags;
+            void *display;
+            void *surface;
+        } ci = {
+            .sType =
+                (VkStructureType)1000006000, /* VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR */
+            .display = native->handle_a,
+            .surface = native->handle_b,
+        };
+        pfn_create_surface fn = (pfn_create_surface)vkGetInstanceProcAddr(
+            device->instance, "vkCreateWaylandSurfaceKHR");
+        if (!fn) {
+            OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
+                            "vkCreateWaylandSurfaceKHR not available on instance");
+            return OPTICS_GFX_ERROR_UNSUPPORTED;
+        }
+        vr = fn(device->instance, &ci, nullptr, &vk_surface);
+        break;
+    }
+    case OPTICS_GFX_NATIVE_SURFACE_WIN32: {
+        if (!native->handle_a || !native->handle_b)
+            return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+        struct {
+            VkStructureType sType;
+            const void *pNext;
+            VkFlags flags;
+            void *hinstance;
+            void *hwnd;
+        } ci = {
+            .sType =
+                (VkStructureType)1000009000, /* VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR */
+            .hinstance = native->handle_a,
+            .hwnd = native->handle_b,
+        };
+        pfn_create_surface fn =
+            (pfn_create_surface)vkGetInstanceProcAddr(device->instance, "vkCreateWin32SurfaceKHR");
+        if (!fn) {
+            OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
+                            "vkCreateWin32SurfaceKHR not available on instance");
+            return OPTICS_GFX_ERROR_UNSUPPORTED;
+        }
+        vr = fn(device->instance, &ci, nullptr, &vk_surface);
+        break;
+    }
+    case OPTICS_GFX_NATIVE_SURFACE_COCOA: {
+        if (!native->handle_a)
+            return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+        struct {
+            VkStructureType sType;
+            const void *pNext;
+            VkFlags flags;
+            const void *pLayer;
+        } ci = {
+            .sType =
+                (VkStructureType)1000217000, /* VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT */
+            .pLayer = native->handle_a,
+        };
+        pfn_create_surface fn =
+            (pfn_create_surface)vkGetInstanceProcAddr(device->instance, "vkCreateMetalSurfaceEXT");
+        if (!fn) {
+            OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
+                            "vkCreateMetalSurfaceEXT not available on instance");
+            return OPTICS_GFX_ERROR_UNSUPPORTED;
+        }
+        vr = fn(device->instance, &ci, nullptr, &vk_surface);
+        break;
+    }
+    default:
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT, "unknown native surface kind");
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    }
+
+    if (vr != VK_SUCCESS || vk_surface == VK_NULL_HANDLE) {
+        OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "native VkSurfaceKHR creation failed",
+                           vr);
+        return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+    }
+    OPTICS_GFX_OBSERVE_ACQUIRE(nullptr, OPTICS_GFX_SCOPE_PROCESS, OPTICS_GFX_LIFETIME_CONTEXT,
+                               "vk_surface", "gfx/core", 0, OPTICS_GFX_SITE_NONE);
+    *out = vk_surface;
+    return OPTICS_GFX_OK;
+}
+
 optics_gfx_result optics_gfx_surface_create(optics_gfx_device *device,
                                             const optics_gfx_surface_desc *desc,
                                             optics_gfx_surface **out) {
@@ -1474,9 +1576,11 @@ optics_gfx_result optics_gfx_surface_create(optics_gfx_device *device,
      * release the slot the new image 0 just allocated, aliasing the content
      * image and swapchain image 0 (ADR-0149). */
     s->content.bindless = OPTICS_GFX_BINDLESS_INVALID;
+    s->transient.bindless_handle = OPTICS_GFX_BINDLESS_INVALID;
     atomic_init(&s->ref_count, 1u);
     s->device = optics_gfx_device_retain(device);
     s->vk_surface = (VkSurfaceKHR)desc->vk_surface_khr;
+    s->owns_vk_surface = false;
     s->offscreen = (desc->vk_surface_khr == nullptr); /* ADR-0013 */
     s->present_mode = OPTICS_GFX_PRESENT_MODE_NONE;
     s->readback_supported = s->offscreen;
@@ -1549,6 +1653,20 @@ optics_gfx_result optics_gfx_surface_create(optics_gfx_device *device,
                 }
                 s->output_override = space;
                 s->has_output_override = true;
+            } else if (extension->type == OPTICS_GFX_TYPE_SURFACE_NATIVE_DESC) {
+                const optics_gfx_surface_native_desc *native = (const void *)extension;
+                if (s->vk_surface != VK_NULL_HANDLE) {
+                    OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                                    "surface native extension conflicts with vk_surface_khr");
+                    r = OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+                    goto fail;
+                }
+                r = create_native_vk_surface(device, native, &s->vk_surface);
+                if (r != OPTICS_GFX_OK)
+                    goto fail;
+                s->owns_vk_surface = true;
+                s->offscreen = false;
+                s->readback_supported = false;
             } else if (extension->type == OPTICS_GFX_TYPE_SURFACE_HDR_DESC) {
                 const optics_gfx_surface_hdr_desc *hdr = (const void *)extension;
                 if (!(hdr->sdr_white_nits >= 0.0f)) {
@@ -1654,6 +1772,22 @@ optics_gfx_result optics_gfx_surface_create(optics_gfx_device *device,
         if (r != OPTICS_GFX_OK)
             goto fail;
     } else {
+        /* Reject offscreen-only extensions chained on a windowed/native surface. */
+        const struct {
+            optics_gfx_struct_type type;
+            const void *next;
+        } *extension = desc->next;
+        while (extension) {
+            if (extension->type == OPTICS_GFX_TYPE_SURFACE_DMABUF_DESC ||
+                extension->type == OPTICS_GFX_TYPE_SURFACE_READBACK_DESC ||
+                extension->type == OPTICS_GFX_TYPE_SURFACE_OFFSCREEN_FORMAT_DESC) {
+                OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                                "offscreen surface extension conflicts with windowed surface");
+                r = OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+                goto fail;
+            }
+            extension = extension->next;
+        }
         /* Confirm the graphics queue can present to this surface. */
         VkBool32 supported = VK_FALSE;
         vkGetPhysicalDeviceSurfaceSupportKHR(device->physical_device, device->graphics_family,
@@ -1696,6 +1830,11 @@ fail:
         offscreen_destroy_images(s);
     else
         optics_gfx_surface_destroy_swapchain(s);
+    if (s->owns_vk_surface && s->vk_surface != VK_NULL_HANDLE) {
+        vkDestroySurfaceKHR(device->instance, s->vk_surface, nullptr);
+        OPTICS_GFX_OBSERVE_RELEASE(nullptr, OPTICS_GFX_SCOPE_PROCESS, "vk_surface", "gfx/core", 0);
+        s->vk_surface = VK_NULL_HANDLE;
+    }
     optics_gfx_internal_free(device, s->requested_spaces);
     optics_gfx_internal_free(device, s->offscreen_allowed_modifiers);
     optics_gfx_internal_free(device, s->offscreen_formats);
@@ -1767,6 +1906,11 @@ void optics_gfx_surface_release(optics_gfx_surface *s) {
     else
         optics_gfx_surface_destroy_swapchain(s);
     optics_gfx_device *dev = s->device;
+    if (s->owns_vk_surface && s->vk_surface != VK_NULL_HANDLE) {
+        vkDestroySurfaceKHR(dev->instance, s->vk_surface, nullptr);
+        OPTICS_GFX_OBSERVE_RELEASE(nullptr, OPTICS_GFX_SCOPE_PROCESS, "vk_surface", "gfx/core", 0);
+        s->vk_surface = VK_NULL_HANDLE;
+    }
     optics_gfx_internal_free(dev, s->requested_spaces);
     optics_gfx_internal_free(dev, s->offscreen_allowed_modifiers);
     optics_gfx_internal_free(dev, s->offscreen_formats);

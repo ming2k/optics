@@ -713,6 +713,50 @@ fn dropdown_anchors_popup_below_trigger_not_origin() {
     assert_eq!(anchored.rect.x, 200.0);
     assert_eq!(anchored.rect.y, 100.0);
     assert!(anchored.transient && anchored.interactive);
+    assert!(!anchored.unclamped);
+}
+
+#[test]
+fn unclamped_place_translates_across_viewport_edges() {
+    use optics_ui::{Band, PlaceMode, PlaceOpts, Rect};
+
+    let mut ui = Ui::headless().expect("create headless ui");
+    let input = Input::new((400.0, 300.0), 1.0 / 60.0);
+    let mut sheet_bounds = None;
+
+    for _ in 0..2 {
+        ui.frame(&input, |f| {
+            sheet_bounds = f.node_bounds("sheet");
+            f.clip_begin(Rect {
+                x: 0.0,
+                y: 0.0,
+                w: 400.0,
+                h: 300.0,
+            });
+            f.place(
+                "sheet",
+                &PlaceOpts {
+                    band: Band::Chrome,
+                    mode: PlaceMode::Exact,
+                    rect: Rect {
+                        x: 0.0,
+                        y: 180.0,
+                        w: 400.0,
+                        h: 300.0,
+                    },
+                    interactive: true,
+                    unclamped: true,
+                    ..PlaceOpts::default()
+                },
+                |_| {},
+            );
+            f.clip_end();
+        });
+    }
+
+    let bounds = sheet_bounds.expect("sheet bounds should be recorded");
+    assert!((bounds.y - 180.0).abs() < 0.01, "expected y=180, got {bounds:?}");
+    assert!((bounds.h - 300.0).abs() < 0.01, "expected h=300, got {bounds:?}");
 }
 
 #[test]

@@ -28,7 +28,8 @@ Registered in the Meson `lint` suite and runnable directly:
 ```bash
 python3 tools/check_versions.py           # Meson / C headers / Cargo version lockstep
 python3 tools/check_listeners.py          # Wayland listener-slot safety (ADR-0145)
-python3 tools/check_library_purity.py     # no stdout in libs, core purity boundary (ADR-0174)
+python3 tools/check_library_purity.py     # no stdout in libs, core purity & GPU-API boundary (ADR-0174/ADR-0212)
+python3 tools/check_shader_targets.py     # cross-native Slang shader gate (SPIR-V/DXIL/MSL, ADR-0212)
 python3 tools/check_canvas_parity.py      # GPU vs CPU canvas pipeline oracle parity
 python3 tools/check_gpu_object_ledger.py  # Vulkan object observation ledger coverage
 python3 tools/check_leaks.py              # leak-test lane coverage against leak-lanes.toml
@@ -54,7 +55,8 @@ tools/
 ├── format.sh                      # clang-format over C sources
 ├── check_versions.py              # Meson / C / Cargo version lockstep
 ├── check_listeners.py             # Wayland listener-slot safety check (ADR-0145)
-├── check_library_purity.py        # stdout purity + core purity boundary (ADR-0174)
+├── check_library_purity.py        # stdout purity + core purity boundary (ADR-0174/ADR-0212)
+├── check_shader_targets.py        # Cross-native Slang shader gate (SPIR-V/DXIL/MSL, ADR-0212)
 ├── check_canvas_parity.py         # GPU vs CPU canvas pipeline parity check
 ├── check_gpu_object_ledger.py     # Vulkan object ledger coverage check
 ├── check_leaks.py                 # leak-test coverage gate
@@ -63,8 +65,7 @@ tools/
 │
 ├── ci/                            # CI helpers
 │   ├── find-lavapipe-icd.sh       # Locates Lavapipe ICD JSON for headless CI
-│   ├── run-conformance-sway.sh    # Runs windowed conformance suite under headless Sway
-│   └── zig-win32-check.sh         # Win32 cross-compilation smoke check via Zig
+│   └── run-conformance-sway.sh    # Runs windowed conformance suite under headless Sway
 ├── probes/                        # Frame-pacing probes & Wayland pace capture (built with -Dexamples=true)
 │   ├── capture_wayland_pace.py    # Parses Wayland pace trace JSONL
 │   ├── frame_skip_demo.c          # Frame-skipping probe

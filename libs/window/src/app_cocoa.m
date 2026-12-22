@@ -1,14 +1,15 @@
-/* app_cocoa.m — native macOS Cocoa window + Vulkan (Metal, via gfx) +
- * optics_window_input. Mirrors app_wayland.c section-for-section:
+/* app_cocoa.m — native macOS Cocoa window + gfx + optics_window_input.
+ * Mirrors app_wayland.c section-for-section:
  *
  *   connection → window → pointer → keyboard → IME → clipboard → frame
  *   pacing → run/teardown.
  *
  * Pure AppKit: a hand-rolled NSApplication loop (no NSApplicationMain) so the
  * frame-pacing policy stays identical to the other backends (ADR-0044). The
- * view is layer-backed by a CAMetalLayer and the Vulkan surface is created
- * with VK_EXT_metal_surface (MoltenVK). Pointer and keyboard events are
- * folded into one optics_window_input per frame (ADR-0029).
+ * view is layer-backed by a CAMetalLayer handed to gfx via
+ * optics_gfx_surface_native_desc (OPTICS_GFX_NATIVE_SURFACE_COCOA, ADR-0212).
+ * Pointer and keyboard events are folded into one optics_window_input per
+ * frame (ADR-0029).
  *
  * Compiled with ARC (see the darwin branch in libs/window/meson.build).
  *
@@ -36,10 +37,9 @@
  *     text for that key — so a plain letter is both a ui key event and
  *     ui text, exactly like the Wayland backend.
  *  3. A layer-backed (wantsLayer=YES + makeBackingLayer) flipped view gets
- *     correct MoltenVK presentation orientation (AppKit marks the backing
- *     layer's contents as flipped; MoltenVK is expected to honour that). If
- *     the frame presents upside down on hardware, drop isFlipped and flip
- *     input Y coordinates manually instead.
+ *     correct presentation orientation on the CAMetalLayer (AppKit marks the
+ *     backing layer's contents as flipped). If the frame presents upside down
+ *     on hardware, drop isFlipped and flip input Y coordinates manually instead.
  *  4. Key ids come from the shared keymap (platform_keymap.h, ADR-0202):
  *     named keys by hardware key code (kVK_*), every other key by
  *     charactersByApplyingModifiers:0 — the unmodified character, the same
@@ -85,10 +85,6 @@
 #include <optics/window/theme.h>
 
 #include <optics/gfx.h>
-#include <optics/gfx/vulkan.h>
-
-#include <vulkan/vulkan.h>
-#include <vulkan/vulkan_metal.h> /* vkCreateMetalSurfaceEXT (MoltenVK) */
 
 #include <dispatch/dispatch.h>
 #include <float.h>
@@ -1451,27 +1447,6 @@ static void on_a11y_prefs(const optics_window_a11y_prefs *prefs, void *user) {
     pl->animation_frame_requested = true;
 }
 
-/* ------------------------------------------------------------------ */
-/*  Vulkan surface helpers (platform-specific)                         */
-/* ------------------------------------------------------------------ */
-
-static VkSurfaceKHR create_vk_surface(const optics_gfx_device *device, CALayer *layer) {
-    VkMetalSurfaceCreateInfoEXT msci = {
-        .sType = VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT,
-        .pLayer = (const CAMetalLayer *)layer,
-    };
-    VkSurfaceKHR vk_surface = VK_NULL_HANDLE;
-    if (vkCreateMetalSurfaceEXT(optics_gfx_device_vk_instance(device), &msci, nullptr,
-                                &vk_surface) != VK_SUCCESS)
-        return VK_NULL_HANDLE;
-    return vk_surface;
-}
-
-static void destroy_vk_surface(const optics_gfx_device *device, VkSurfaceKHR vk_surface) {
-    if (vk_surface && device)
-        vkDestroySurfaceKHR(optics_gfx_device_vk_instance(device), vk_surface, nullptr);
-}
-
 /* Drawable size in *device* pixels: view bounds × backing scale. */
 static void view_physical_size(OpticsWindowPlatform *pl, uint32_t *out_w, uint32_t *out_h) {
     NSRect backing = [pl->view convertRectToBacking:[pl->view bounds]];
@@ -1609,7 +1584,6 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
      * path; under ARC a goto may not jump over a declaration with an
      * initializer, hence the declaration block here. */
     optics_gfx_device *device = nullptr;
-    VkSurfaceKHR vk_surface = VK_NULL_HANDLE;
     optics_gfx_surface *surface = nullptr;
     optics_gfx_canvas *canvas = nullptr;
     const optics_window_ui_host *ui = nullptr; /* set once the UI host started */
@@ -1697,46 +1671,36 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
         cocoa_emit_scale(pl->scale);
         [view irisUpdateMetalLayer];
 
-        /* --- Vulkan instance via gfx (Metal WSI extensions) -------- */
-        const char *inst_exts[] = {
-            VK_KHR_SURFACE_EXTENSION_NAME,
-            VK_EXT_METAL_SURFACE_EXTENSION_NAME,
-        };
-        const char *dev_exts[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+        /* --- Native gfx device (Cocoa presentation) ---------------- */
         optics_gfx_device_desc ddesc = {
             .type = OPTICS_GFX_TYPE_DEVICE_DESC,
             .log = optics_gfx_console_logger,
             .validation = OPTICS_GFX_VALIDATION_AUTO,
-            .required_instance_extensions = inst_exts,
-            .required_instance_extension_count = sizeof inst_exts / sizeof *inst_exts,
-            .required_device_extensions = dev_exts,
-            .required_device_extension_count = sizeof dev_exts / sizeof *dev_exts,
             .frames_in_flight = 2,
+            .presentation = OPTICS_GFX_NATIVE_SURFACE_COCOA,
         };
-        /* MoltenVK's VK_KHR_portability_enumeration / _subset are handled
-         * inside optics_gfx_device_create (it auto-enables both when advertised). */
         if (optics_gfx_device_create(&ddesc, &device) != OPTICS_GFX_OK) {
-            fprintf(stderr, "optics_gfx_device_create failed (is MoltenVK installed?)\n");
+            fprintf(stderr, "optics_gfx_device_create failed\n");
             goto fail;
         }
 
-        /* --- Metal surface + gfx surface/canvas -------------------- */
+        /* --- Native Metal layer + gfx surface/canvas --------------- */
         if (![view.layer isKindOfClass:[CAMetalLayer class]]) {
             fprintf(stderr, "view backing layer is not CAMetalLayer\n");
-            goto fail;
-        }
-        vk_surface = create_vk_surface(device, view.layer);
-        if (!vk_surface) {
-            fprintf(stderr, "vkCreateMetalSurfaceEXT failed\n");
             goto fail;
         }
 
         uint32_t phys_w, phys_h;
         view_physical_size(pl, &phys_w, &phys_h);
 
+        optics_gfx_surface_native_desc native_desc = {
+            .type = OPTICS_GFX_TYPE_SURFACE_NATIVE_DESC,
+            .kind = OPTICS_GFX_NATIVE_SURFACE_COCOA,
+            .handle_a = (__bridge void *)view.layer,
+        };
         optics_gfx_surface_desc sdesc = {
             .type = OPTICS_GFX_TYPE_SURFACE_DESC,
-            .vk_surface_khr = vk_surface,
+            .next = &native_desc,
             .width = phys_w,
             .height = phys_h,
             /* Non-blocking present — same rationale as the Wayland backend:
@@ -2253,8 +2217,6 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
             optics_gfx_canvas_release(canvas);
         if (surface)
             optics_gfx_surface_release(surface);
-        if (vk_surface)
-            destroy_vk_surface(device, vk_surface);
         if (device)
             optics_gfx_device_release(device);
 

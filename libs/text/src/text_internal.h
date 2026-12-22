@@ -16,8 +16,6 @@
 #include <optics/gfx/profile.h>
 #include <optics/text.h>
 
-#include <optics/gfx/vulkan.h>
-
 #include <ft2build.h>
 #include FT_FREETYPE_H
 #include FT_GLYPH_H

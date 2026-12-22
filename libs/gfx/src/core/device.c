@@ -229,6 +229,42 @@ static optics_gfx_result create_instance(optics_gfx_device *d, const optics_gfx_
         exts[ext_count++] = desc->required_instance_extensions[i];
     }
 
+    if (desc->presentation != OPTICS_GFX_NATIVE_SURFACE_NONE) {
+        const char *wsi_ext = nullptr;
+        switch (desc->presentation) {
+        case OPTICS_GFX_NATIVE_SURFACE_WAYLAND:
+            wsi_ext = "VK_KHR_wayland_surface";
+            break;
+        case OPTICS_GFX_NATIVE_SURFACE_WIN32:
+            wsi_ext = "VK_KHR_win32_surface";
+            break;
+        case OPTICS_GFX_NATIVE_SURFACE_COCOA:
+            wsi_ext = "VK_EXT_metal_surface";
+            break;
+        default:
+            OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT, "unknown presentation surface kind");
+            return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+        }
+        const char *pres_exts[2] = {VK_KHR_SURFACE_EXTENSION_NAME, wsi_ext};
+        for (uint32_t p = 0; p < 2; ++p) {
+            bool dup = false;
+            for (uint32_t i = 0; i < ext_count; ++i) {
+                if (strcmp(exts[i], pres_exts[p]) == 0) {
+                    dup = true;
+                    break;
+                }
+            }
+            if (!dup) {
+                if (ext_count >= MAX_EXT) {
+                    OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                                    "too many instance extensions");
+                    return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+                }
+                exts[ext_count++] = pres_exts[p];
+            }
+        }
+    }
+
     /* Validation: enable VK_LAYER_KHRONOS_validation + debug-utils ext. */
     const char *layers[MAX_LAYER];
     uint32_t layer_count = 0;
@@ -458,7 +494,8 @@ static bool device_meets_requirements(VkPhysicalDevice pd, const optics_gfx_devi
     if (!has_graphics)
         return false;
 
-    if (desc->required_device_extension_count > 0 || required_features != 0) {
+    if (desc->required_device_extension_count > 0 || required_features != 0 ||
+        desc->presentation != OPTICS_GFX_NATIVE_SURFACE_NONE) {
         uint32_t count = 0;
         if (vkEnumerateDeviceExtensionProperties(pd, nullptr, &count, nullptr) != VK_SUCCESS ||
             count == 0)
@@ -470,6 +507,8 @@ static bool device_meets_requirements(VkPhysicalDevice pd, const optics_gfx_devi
         bool supported = vr == VK_SUCCESS;
         for (uint32_t i = 0; supported && i < desc->required_device_extension_count; ++i)
             supported = has_extension(available, count, desc->required_device_extensions[i]);
+        if (supported && desc->presentation != OPTICS_GFX_NATIVE_SURFACE_NONE)
+            supported = has_extension(available, count, VK_KHR_SWAPCHAIN_EXTENSION_NAME);
         if (supported)
             supported = feature_bundle_supported(available, count, required_features);
         free(available);
@@ -751,6 +790,12 @@ static optics_gfx_result create_logical_device(optics_gfx_device *d,
     for (uint32_t i = 0; i < desc->required_device_extension_count; ++i) {
         optics_gfx_result r = append_device_extension(device_exts, &device_ext_count,
                                                       desc->required_device_extensions[i]);
+        if (r != OPTICS_GFX_OK)
+            return r;
+    }
+    if (desc->presentation != OPTICS_GFX_NATIVE_SURFACE_NONE) {
+        optics_gfx_result r = append_device_extension(device_exts, &device_ext_count,
+                                                      VK_KHR_SWAPCHAIN_EXTENSION_NAME);
         if (r != OPTICS_GFX_OK)
             return r;
     }
@@ -1148,6 +1193,15 @@ optics_gfx_result optics_gfx_device_create(const optics_gfx_device_desc *desc,
     if (desc->type != OPTICS_GFX_TYPE_DEVICE_DESC) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
                         "desc->type != OPTICS_GFX_TYPE_DEVICE_DESC");
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    }
+    if (desc->headless && desc->presentation != OPTICS_GFX_NATIVE_SURFACE_NONE) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                        "headless device conflicts with native presentation surface");
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    }
+    if ((uint32_t)desc->presentation > (uint32_t)OPTICS_GFX_NATIVE_SURFACE_COCOA) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT, "unknown presentation surface kind");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
     if ((desc->required_instance_extension_count && !desc->required_instance_extensions) ||
@@ -2507,6 +2561,22 @@ optics_gfx_result optics_gfx_bindless_register_sampler(optics_gfx_device *d, VkS
                                                        optics_gfx_bindless_handle *out) {
     return write_image(d, OPTICS_GFX_BINDLESS_BINDING_SAMPLER, VK_NULL_HANDLE,
                        VK_IMAGE_LAYOUT_UNDEFINED, sampler, out);
+}
+
+optics_gfx_result optics_gfx_vk_bindless_register_raw_buffer(optics_gfx_device *d, VkBuffer buffer,
+                                                             VkDeviceSize offset,
+                                                             VkDeviceSize range,
+                                                             optics_gfx_bindless_handle *out) {
+    if (!d || buffer == VK_NULL_HANDLE || range == 0 || !out)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    *out = OPTICS_GFX_BINDLESS_INVALID;
+    VkDescriptorBufferInfo dbi = {
+        .buffer = buffer,
+        .offset = offset,
+        .range = range,
+    };
+    return bindless_write(d, OPTICS_GFX_BINDLESS_BINDING_STORAGE_BUFFER,
+                          VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &dbi, out);
 }
 
 optics_gfx_result

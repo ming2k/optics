@@ -116,6 +116,23 @@ test(
   timeout : 30,
 )
 
+# Cross-native Slang shader gate (ADR-0212): every internal shader must compile
+# cleanly to SPIR-V 1.6 (validated with spirv-val), Metal MSL (valid Argument
+# Buffer entry signatures), and DXIL SM 6.6 (required whenever dxc is present)
+# so Windows/macOS shader regressions fail immediately on Linux.
+shader_gate_args = [files('../../tools/check_shader_targets.py')]
+if find_program('dxc', required : false).found()
+  shader_gate_args += ['--require-dxil']
+endif
+test(
+  'shader_cross_targets',
+  py,
+  args : shader_gate_args,
+  workdir : meson.project_source_root(),
+  suite : 'lint',
+  timeout : 60,
+)
+
 # Verify docs/reference/symbols.md stays in sync with public headers.
 test(
   'symbol_reference',

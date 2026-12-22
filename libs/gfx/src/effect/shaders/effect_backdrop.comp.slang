@@ -55,7 +55,7 @@ void main(uint3 dispatchID : SV_DispatchThreadID)
     float2 uv = (float2(p) + 0.5f) * inv_out;
 
     if (pc.mode == 2u) {
-        optics_gfx_bindless_storage[NonUniformResourceIndex(oh)][int2(p)] = sample_input(ih, sh, uv, uv_min, uv_max);
+        optics_gfx_bindless_storage[oh][int2(p)] = sample_input(ih, sh, uv, uv_min, uv_max);
         return;
     }
 
@@ -80,5 +80,5 @@ void main(uint3 dispatchID : SV_DispatchThreadID)
         colour /= 12.0f;
     }
 
-    optics_gfx_bindless_storage[NonUniformResourceIndex(oh)][int2(p)] = colour;
+    optics_gfx_bindless_storage[oh][int2(p)] = colour;
 }

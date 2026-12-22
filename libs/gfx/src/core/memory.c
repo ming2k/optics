@@ -142,6 +142,7 @@ optics_gfx_result optics_gfx_vk_alloc_image(optics_gfx_device *d, const VkImageC
 optics_gfx_result optics_gfx_transient_ring_init(optics_gfx_transient_ring *r, optics_gfx_device *d,
                                                  VkDeviceSize per_frame) {
     memset(r, 0, sizeof(*r));
+    r->bindless_handle = OPTICS_GFX_BINDLESS_INVALID;
     if (per_frame == 0)
         per_frame = 16ull * 1024 * 1024; /* 16 MiB default */
     if (d->frames_in_flight == 0 || per_frame > UINT64_MAX / d->frames_in_flight) {
@@ -186,6 +187,12 @@ optics_gfx_result optics_gfx_transient_ring_init(optics_gfx_transient_ring *r, o
         .buffer = r->buffer,
     };
     r->device_address = vkGetBufferDeviceAddress(d->device, &bdai);
+    rr = optics_gfx_vk_bindless_register_raw_buffer(d, r->buffer, 0, r->total_size,
+                                                    &r->bindless_handle);
+    if (rr != OPTICS_GFX_OK) {
+        optics_gfx_transient_ring_destroy(r, d);
+        return rr;
+    }
     optics_gfx_vk_set_name(d, VK_OBJECT_TYPE_BUFFER, (uint64_t)r->buffer, "gfx transient ring");
     return OPTICS_GFX_OK;
 }
@@ -193,9 +200,12 @@ optics_gfx_result optics_gfx_transient_ring_init(optics_gfx_transient_ring *r, o
 void optics_gfx_transient_ring_destroy(optics_gfx_transient_ring *r, optics_gfx_device *d) {
     if (!r || !d)
         return;
+    if (r->buffer && r->bindless_handle != OPTICS_GFX_BINDLESS_INVALID)
+        optics_gfx_bindless_release(d, r->bindless_handle);
     if (r->buffer)
         vkDestroyBuffer(d->device, r->buffer, nullptr);
     if (r->alloc.memory)
         optics_gfx_vk_deallocate(d, &r->alloc);
     memset(r, 0, sizeof(*r));
+    r->bindless_handle = OPTICS_GFX_BINDLESS_INVALID;
 }

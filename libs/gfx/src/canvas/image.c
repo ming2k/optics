@@ -101,6 +101,8 @@ void optics_gfx_image_release_color(optics_gfx_device *d, optics_gfx_image_color
         lut.bindless = color->lut_bindless;
         optics_gfx_device_retire_image(d, &lut);
     }
+    if (color->color_params_bindless != OPTICS_GFX_BINDLESS_INVALID)
+        optics_gfx_device_retire_sampler(d, VK_NULL_HANDLE, color->color_params_bindless);
     if (color->color_params)
         optics_gfx_buffer_release(color->color_params);
     if (color->icc)
@@ -187,6 +189,7 @@ optics_gfx_result optics_gfx_image_init_color(optics_gfx_device *d, optics_gfx_i
         return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
     }
     *color = (optics_gfx_image_color){
+        .color_params_bindless = OPTICS_GFX_BINDLESS_INVALID,
         .lut_bindless = OPTICS_GFX_BINDLESS_INVALID,
         .icc = icc,
     };
@@ -218,20 +221,20 @@ optics_gfx_result optics_gfx_image_init_color(optics_gfx_device *d, optics_gfx_i
     bd.size = sizeof(params);
     bd.usage = OPTICS_GFX_BUFFER_USAGE_STORAGE;
     bd.location = OPTICS_GFX_BUFFER_HOST_VISIBLE;
-    bd.device_address = true;
     bd.initial_data = &params;
     optics_gfx_result r = optics_gfx_buffer_create(d, &bd, &color->color_params);
     if (r != OPTICS_GFX_OK) {
         optics_gfx_image_release_color(d, color);
         return r;
     }
-    color->color_params_address = optics_gfx_buffer_device_address(color->color_params);
-    if (color->color_params_address == 0) {
+    optics_gfx_bindless_storage_buffer_desc sbd = OPTICS_GFX_BINDLESS_STORAGE_BUFFER_DESC_INIT;
+    sbd.buffer = color->color_params;
+    r = optics_gfx_bindless_register_storage_buffer(d, &sbd, &color->color_params_bindless);
+    if (r != OPTICS_GFX_OK) {
         optics_gfx_image_release_color(d, color);
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_BACKEND_FAILURE,
-                        "color params buffer has no device address");
-        return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+        return r;
     }
+    color->color_params_address = optics_gfx_buf_ref_pack(color->color_params_bindless, 0u);
     im->color = color;
     return OPTICS_GFX_OK;
 }

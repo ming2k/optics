@@ -16,7 +16,7 @@ application
   └── direct rendering
         └── gfx canvas / compute / effect / custom pipelines
                     └── device, frame, memory, sync
-                                      └── Vulkan 1.3
+                                      └── Native GPU API (Vulkan 1.3+ / D3D12 / Metal 3–4)
 ```
 
 There are three ways in. `optics_app_run` is a complete application host: a
@@ -35,9 +35,13 @@ command buffer when graphics and compute share a submission.
 ### The Host Owns the Window
 
 In a `window` application, `window` owns the native OS window (Wayland, Win32,
-or Cocoa), event loop, and OS integration. In a direct `gfx` application, the
-application creates the `VkInstance` and `VkSurfaceKHR` through GLFW, SDL,
-Wayland, or another host. `gfx` borrows the surface handle; the host destroys it.
+or Cocoa), event loop, and OS integration, handing the native handle
+(`wl_display`+`wl_surface`, `HINSTANCE`+`HWND`, or `CAMetalLayer*`) to `gfx`
+through `optics_gfx_surface_native_desc` ([ADR-0212](../adr/0212-native-platform-gpu-backends-and-cross-native-shader-abi.md))
+without including any graphics-API header. In a direct Vulkan interop
+application, the caller may also supply an external `VkInstance` and
+`VkSurfaceKHR` via `<optics/gfx/vulkan.h>`; `gfx` borrows the surface handle
+and the host destroys it.
 
 ### ui Is Headless
 
@@ -202,13 +206,16 @@ optics_gfx_frame_present(frame);
 loads the existing framebuffer content, making the overlay pattern work
 naturally.
 
-## The Deliberate Vulkan Seam
+## The Deliberate Vulkan Interop Seam
 
-There is intentionally no abstraction over Vulkan at the public boundary.
-`optics_gfx_frame_vk_command_buffer` returns a raw `VkCommandBuffer`, and
-`optics_gfx_device_vk_device` returns a raw `VkDevice`. A module or application can
-record Vulkan commands between `optics_gfx_frame_begin_pass` and
-`optics_gfx_frame_end_pass`.
+`<optics/gfx/core.h>` is graphics-API-agnostic so `text`, `window`, `ui`, and
+`app` remain portable across compile-time native GPU backends
+([ADR-0212](../adr/0212-native-platform-gpu-backends-and-cross-native-shader-abi.md)).
+On Vulkan builds, `<optics/gfx/vulkan.h>` deliberately exposes raw Vulkan
+handles without an abstraction layer: `optics_gfx_frame_vk_command_buffer`
+returns a raw `VkCommandBuffer`, and `optics_gfx_device_vk_device` returns a
+raw `VkDevice`. A module or application can record Vulkan commands between
+`optics_gfx_frame_begin_pass` and `optics_gfx_frame_end_pass`.
 
 The modules are not privileged consumers; they use the same public API that an
 application can use to build a custom renderer on top of `gfx`. See

@@ -10,7 +10,7 @@
 #include "canvas_tile_common.slang"
 
 struct TilePush {
-    GpuTileDispatch* d;
+    OpticsBufRef d;
 };
 
 [[vk::push_constant]]
@@ -24,7 +24,7 @@ groupshared uint32_t s_carry;
 [shader("compute")]
 [numthreads(256, 1, 1)]
 void main(uint32_t tid : SV_GroupThreadID) {
-    GpuTileDispatch* d = pc.d;
+    GpuTileDispatch d = optics_gfx_buf_load<GpuTileDispatch>(pc.d, 0u);
     uint32_t num_tiles = d.tiles_x * d.tiles_y;
     if (tid == 0u)
         s_carry = 0u;
@@ -32,7 +32,8 @@ void main(uint32_t tid : SV_GroupThreadID) {
 
     for (uint32_t base = 0u; base < num_tiles; base += 256u) {
         uint32_t idx = base + tid;
-        s_vals[tid] = idx < num_tiles ? d.tile_headers[idx].count : 0u;
+        s_vals[tid] =
+            idx < num_tiles ? optics_gfx_buf_load_u32(d.tile_headers, idx * 16u + 4u) : 0u;
         GroupMemoryBarrierWithGroupSync();
 
         for (uint32_t stride = 1u; stride < 256u; stride <<= 1u) {
@@ -44,8 +45,8 @@ void main(uint32_t tid : SV_GroupThreadID) {
 
         uint32_t excl = tid > 0u ? s_vals[tid - 1u] : 0u;
         if (idx < num_tiles) {
-            d.tile_headers[idx].offset = s_carry + excl;
-            d.tile_headers[idx].cursor = 0u;
+            optics_gfx_buf_store_u32(d.tile_headers, idx * 16u, s_carry + excl);
+            optics_gfx_buf_store_u32(d.tile_headers, idx * 16u + 8u, 0u);
         }
         GroupMemoryBarrierWithGroupSync();
         if (tid == 0u)
@@ -59,7 +60,7 @@ void main(uint32_t tid : SV_GroupThreadID) {
 [shader("compute")]
 [numthreads(64, 1, 1)]
 void main(uint32_t row_idx : SV_DispatchThreadID) {
-    GpuTileDispatch* d = pc.d;
+    GpuTileDispatch d = optics_gfx_buf_load<GpuTileDispatch>(pc.d, 0u);
     uint32_t total_rows = d.tiles_y * OPTICS_GFX_TILE_SIZE;
     if (row_idx >= total_rows)
         return;
@@ -69,8 +70,8 @@ void main(uint32_t row_idx : SV_DispatchThreadID) {
     int32_t acc = 0;
     for (int tx = int(d.tiles_x) - 1; tx >= 0; --tx) {
         uint32_t slot = (ty * d.tiles_x + uint32_t(tx)) * OPTICS_GFX_TILE_SIZE + ly;
-        acc += d.row_backdrops[slot];
-        d.row_backdrops[slot] = acc;
+        acc += optics_gfx_buf_load_i32(d.row_backdrops, slot * 4u);
+        optics_gfx_buf_store_i32(d.row_backdrops, slot * 4u, acc);
     }
 }
 

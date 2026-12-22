@@ -10,7 +10,7 @@
 #include "canvas_tile_common.slang"
 
 struct TilePush {
-    GpuTileDispatch* d;
+    OpticsBufRef d;
 };
 
 [[vk::push_constant]]
@@ -19,11 +19,11 @@ TilePush pc;
 [shader("compute")]
 [numthreads(64, 1, 1)]
 void main(uint32_t seg_idx : SV_DispatchThreadID) {
-    GpuTileDispatch* d = pc.d;
+    GpuTileDispatch d = optics_gfx_buf_load<GpuTileDispatch>(pc.d, 0u);
     if (seg_idx >= d.seg_count)
         return;
 
-    GpuSegment s = d.segs[seg_idx];
+    GpuSegment s = optics_gfx_buf_load<GpuSegment>(d.segs, seg_idx * 16u);
     float dy = s.y1 - s.y0;
     if (!isfinite(dy) || dy == 0.0f || !isfinite(s.x0) || !isfinite(s.x1))
         return;
@@ -55,13 +55,15 @@ void main(uint32_t seg_idx : SV_DispatchThreadID) {
         for (int tx = lx0; tx <= lx1; ++tx) {
             uint32_t tidx = uint32_t(ty) * d.tiles_x + uint32_t(tx);
 #ifndef FOR_SCATTER
-            InterlockedAdd(d.tile_headers[tidx].count, 1u);
+            uint32_t ignored = 0u;
+            optics_gfx_buf_atomic_add_u32(d.tile_headers, tidx * 16u + 4u, 1u, ignored);
 #else
             uint32_t orig = 0u;
-            InterlockedAdd(d.tile_headers[tidx].cursor, 1u, orig);
-            uint32_t slot = d.tile_headers[tidx].offset + orig;
+            optics_gfx_buf_atomic_add_u32(d.tile_headers, tidx * 16u + 8u, 1u, orig);
+            uint32_t off = optics_gfx_buf_load_u32(d.tile_headers, tidx * 16u);
+            uint32_t slot = off + orig;
             if (slot < d.max_indices)
-                d.tile_indices[slot] = seg_idx;
+                optics_gfx_buf_store_u32(d.tile_indices, slot * 4u, seg_idx);
 #endif
         }
 
@@ -77,7 +79,9 @@ void main(uint32_t seg_idx : SV_DispatchThreadID) {
                 int fp1 = int(round(clamp(s.y1 - py, 0.0f, 1.0f) * OPTICS_GFX_TILE_BD_SCALE));
                 int delta = (fp1 - fp0) * bd_sign;
                 if (delta != 0)
-                    InterlockedAdd(d.row_backdrops[bd_tile * OPTICS_GFX_TILE_SIZE + uint32_t(ly)], delta);
+                    optics_gfx_buf_atomic_add_i32(
+                        d.row_backdrops, (bd_tile * OPTICS_GFX_TILE_SIZE + uint32_t(ly)) * 4u,
+                        delta);
             }
         }
 #endif

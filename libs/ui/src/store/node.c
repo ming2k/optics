@@ -26,6 +26,7 @@ void optics_ui__node_reset_frame(optics_ui_node *n) {
     n->place_rect = (optics_gfx_rect){0, 0, 0, 0};
     n->place_bounds = (optics_gfx_rect){0, 0, 0, 0};
     n->has_place_bounds = false;
+    n->place_unclamped = false;
     n->transient = false;
     n->interactive = false;
     n->axis = OPTICS_UI_ROW;

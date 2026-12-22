@@ -30,8 +30,7 @@
 #define NOMINMAX
 #endif
 
-/* meson supplies -DIRIS_BUILDING=1; define it so single-file compile checks
- * (tools/ci/zig-win32-check.sh) don't see dllimport on definitions. */
+/* meson supplies -DOPTICS_WINDOW_BUILDING=1; define it here for standalone compilation. */
 #ifndef OPTICS_WINDOW_BUILDING
 #define OPTICS_WINDOW_BUILDING 1
 #endif

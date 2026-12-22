@@ -181,9 +181,10 @@ CLASSIFICATION: dict[str, tuple[str, str]] = {
     "vkResetFences": ("module_owned", "host-side reset of surface/queue-owned fences"),
     "vkDestroyQueryPool": ("module_owned", "device teardown"),
 
-    "vkCreateWaylandSurfaceKHR": ("module_owned", "window/backend-owned surface"),
-    "vkCreateWin32SurfaceKHR": ("module_owned", "window/backend-owned surface"),
-    "vkCreateSurfaceKHR": ("module_owned", "window/backend-owned surface"),
+    "vkCreateWaylandSurfaceKHR": ("module_owned", "gfx/surface-owned native surface"),
+    "vkCreateWin32SurfaceKHR": ("module_owned", "gfx/surface-owned native surface"),
+    "vkCreateMetalSurfaceEXT": ("module_owned", "gfx/surface-owned native surface"),
+    "vkCreateSurfaceKHR": ("module_owned", "gfx/surface-owned native surface"),
     "vkDestroySurfaceKHR": ("module_owned", "surface teardown"),
     "vkCreateDebugUtilsMessengerEXT": ("module_owned", "device-owned messenger"),
     "vkDestroyDebugUtilsMessengerEXT": ("module_owned", "device teardown"),

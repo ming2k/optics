@@ -967,6 +967,11 @@ void optics_gfx_device_retire_buffer(optics_gfx_device *d, VkBuffer buffer,
  * and violates VUID-vkDestroySampler-sampler-01070. Thread-safe. */
 void optics_gfx_device_retire_sampler(optics_gfx_device *d, VkSampler sampler, uint32_t bindless);
 
+optics_gfx_result optics_gfx_vk_bindless_register_raw_buffer(optics_gfx_device *d, VkBuffer buffer,
+                                                             VkDeviceSize offset,
+                                                             VkDeviceSize range,
+                                                             optics_gfx_bindless_handle *out);
+
 /* vkDeviceWaitIdle serialised against concurrent queue submissions via
  * queue_lock. Every wait-idle in the library must go through this helper
  * (see the queue_lock comment in optics_gfx_device). */
@@ -1087,6 +1092,7 @@ typedef struct optics_gfx_transient_ring {
     VkDeviceSize per_frame_size;
     uint8_t *mapped;
     VkDeviceAddress device_address;
+    optics_gfx_bindless_handle bindless_handle;
     /* Per-frame cursor (bytes used in slot, 0 at frame start). */
     VkDeviceSize cursor[OPTICS_GFX_MAX_FRAMES_IN_FLIGHT];
 } optics_gfx_transient_ring;
@@ -1340,6 +1346,7 @@ struct optics_gfx_surface {
     optics_gfx_device *device; /* retained */
 
     VkSurfaceKHR vk_surface; /* VK_NULL_HANDLE for offscreen surfaces */
+    bool owns_vk_surface;    /* true when created from OPTICS_GFX_TYPE_SURFACE_NATIVE_DESC */
     bool vsync;
     bool hdr_preferred;
     bool offscreen; /* ADR-0013: no swapchain, surface-owned images */

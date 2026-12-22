@@ -6,18 +6,18 @@
 #include "canvas_tile_common.slang"
 
 struct PushConstants {
-    GpuSegment*    segs;
-    GpuTileHeader* tiles;
-    int32_t*       row_backdrops;
-    uint32_t*      indices;
-    float*         cov_data;
-    uint32_t       tiles_x;
-    uint32_t       tiles_y;
-    uint32_t       width;
-    uint32_t       height;
-    uint32_t       fill_rule; /* 0 = NonZero, 1 = EvenOdd */
-    float          ox;
-    float          oy;
+    OpticsBufRef segs;
+    OpticsBufRef tiles;
+    OpticsBufRef row_backdrops;
+    OpticsBufRef indices;
+    OpticsBufRef cov_data;
+    uint32_t     tiles_x;
+    uint32_t     tiles_y;
+    uint32_t     width;
+    uint32_t     height;
+    uint32_t     fill_rule; /* 0 = NonZero, 1 = EvenOdd */
+    float        ox;
+    float        oy;
 };
 
 [[vk::push_constant]]
@@ -37,15 +37,18 @@ void main(uint3 groupID : SV_GroupID, uint3 localID : SV_GroupThreadID) {
         return;
 
     uint32_t tidx = ty * pc.tiles_x + tx;
-    float area = float(pc.row_backdrops[tidx * OPTICS_GFX_TILE_SIZE + localID.y]) / OPTICS_GFX_TILE_BD_SCALE;
+    int32_t bd = optics_gfx_buf_load_i32(pc.row_backdrops,
+                                         (tidx * OPTICS_GFX_TILE_SIZE + localID.y) * 4u);
+    float area = float(bd) / OPTICS_GFX_TILE_BD_SCALE;
 
-    GpuTileHeader td = pc.tiles[tidx];
+    GpuTileHeader td = optics_gfx_buf_load<GpuTileHeader>(pc.tiles, tidx * 16u);
     float2 pixel = float2(pc.ox + float(gx), pc.oy + float(gy));
     for (uint32_t k = 0u; k < td.count; ++k) {
-        uint32_t s_idx = pc.indices[td.offset + k];
-        GpuSegment s = pc.segs[s_idx];
+        uint32_t s_idx = optics_gfx_buf_load_u32(pc.indices, (td.offset + k) * 4u);
+        GpuSegment s = optics_gfx_buf_load<GpuSegment>(pc.segs, s_idx * 16u);
         optics_gfx_vector_area_segment(pixel, float2(s.x0, s.y0), float2(s.x1, s.y1), area);
     }
 
-    pc.cov_data[gy * pc.width + gx] = optics_gfx_vector_area_coverage(area, pc.fill_rule);
+    optics_gfx_buf_store<float>(pc.cov_data, (gy * pc.width + gx) * 4u,
+                                optics_gfx_vector_area_coverage(area, pc.fill_rule));
 }

@@ -1,7 +1,7 @@
 # Architecture implementation status
 
 This ledger tracks the live capability closure program (ADR-0186 through
-ADR-0211) and the active 2D rasterizer routes. It is updated in the same commit
+ADR-0212) and the active 2D rasterizer routes. It is updated in the same commit
 as the code it describes. Historical pre-ADR-0174 ledgers for retired
 subsystems (`libs/scene`, `libs/svg`, `libs/material`, `tools/gate`) live in
 git history and the individual ADRs under `docs/adr/`.
@@ -33,6 +33,7 @@ program; it is updated in the same commit as the code it describes.
 | Custom font registration | `optics_ui_register_font_family` / `optics_text_register_font_family` runtime font-family registration across C and Rust (ADR-0208) | `tests/text/unit/test_font_registration.c`, `tests/ui/test_custom_font.c` |
 | Pure SPIR-V shader boundary | Retired `optics-sc` and runtime/SDK shader compilation; `<optics/gfx/shader_abi.h>` + offline SPIR-V via `optics_gfx_pipeline_create_compute` / `optics_gfx_graphics_pipeline_create` (ADR-0210) | `tests/gfx/integration/test_compute.c`, `test_shader_window_pixels.c`, `spirv-val` (`--suite tooling`) |
 | Straight sRGB color contract | `optics_gfx_color` (`0xAARRGGBB`) stores straight sRGB and premultiplies in linear light on entry; `optics_gfx_color_rgba_premul` retired; low-alpha monotonicity and CPU/GPU parity locked across all 5 pipelines (ADR-0211) | `tests/gfx/unit/test_math.c`, `test_canvas_cpu.c`, `tests/gfx/integration/test_canvas_render.c`, `test_canvas_consistency.c` |
+| Native GPU boundary & cross-native shader ABI (phases 1–3) | Zero graphics-API headers above `libs/gfx`; `optics_gfx_surface_native_desc` + backend-agnostic bindless/sampler in `<optics/gfx/core.h>`; internal `.slang` shaders migrated from BDA pointers to bindless storage buffers and verified against SPIR-V 1.6, DXIL SM 6.6, and Metal MSL (ADR-0212) | `tests/optics/meson.build` (`library_purity`, `shader_cross_targets`), `tests/gfx/unit/test_public_contracts.c` |
 
 **Scaffolding (public and test-covered, but no non-test caller in this tree):**
 
@@ -60,6 +61,12 @@ its gate):**
   Win32/Cocoa pulse capture, gated on a headless-weston windowed lane. Stage 1
   (mode reporting, named clock, one monotonic clock) is landed and tested; no
   present-id/wait/timing symbol exists in the headers.
+- **Native D3D12 (Windows) & Metal 3/4 (macOS) backends** (ADR-0212, phases 4–5):
+  the graphics-API-agnostic boundary above `gfx` and the cross-native Slang
+  shader ABI (SPIR-V 1.6, DXIL SM 6.6, MSL) are landed and gated; the native
+  D3D12 (WARP + Debug Layer) and Metal 3/4 (`CAMetalLayer`) `gfx` backend
+  implementations remain planned (Windows and macOS currently run on the
+  transitional Vulkan/MoltenVK path).
 - **Native transient surfaces** (ADR-0190 §4): no `wl_subsurface`, no layered
   window, no child `NSWindow`. Every overlay stays an in-surface layer.
 - **UIA / NSAccessibility** (ADR-0191 §4): both transports are **implemented**
@@ -69,8 +76,7 @@ its gate):**
   `NSAccessibilityElement` graph rebuilt from the walk, `AXPress` →
   `host.a11y_activate`). **Neither is behaviourally validated yet**, which is
   the remaining gate, and both are marked so in their file headers:
-  - Windows: compile-checked for x86_64-windows-gnu by
-    `tools/ci/zig-win32-check.sh` (the same bar `app_win32.c` meets). Needs
+  - Windows: compiled by the native `windows` CI lane (MSYS2 UCRT64). Needs
     Narrator/NVDA on hardware.
   - macOS: compiled by the `macos` CI lane only. Needs VoiceOver.
   Both consume the same platform-neutral mapping (`a11y_util.c`: affordances,

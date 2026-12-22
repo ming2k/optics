@@ -14,22 +14,22 @@ struct GradStop {
 };
 
 struct PushConstants {
-    uint2            verts;
-    float2           inv_window_size;
-    ColorParams*     color_params;
-    uint32_t         kind; /* lower byte: 0 solid, 1 linear, 2 radial, 3 image pattern */
-    uint32_t         num_stops;
-    float2           grad_from;
-    float2           grad_to;
-    float            grad_radius;
-    float            _pad1;
-    GradStop         stops[8];
-    GpuTileDispatch* tile_dispatch;
-    uint32_t         image_handle;
-    uint32_t         sampler_handle;
-    float2           uv_row0;
-    float2           uv_row1;
-    float2           uv_off;
+    uint2        verts;
+    float2       inv_window_size;
+    OpticsBufRef color_params;
+    uint32_t     kind; /* lower byte: 0 solid, 1 linear, 2 radial, 3 image pattern */
+    uint32_t     num_stops;
+    float2       grad_from;
+    float2       grad_to;
+    float        grad_radius;
+    float        _pad1;
+    GradStop     stops[8];
+    OpticsBufRef tile_dispatch;
+    uint32_t     image_handle;
+    uint32_t     sampler_handle;
+    float2       uv_row0;
+    float2       uv_row1;
+    float2       uv_off;
 };
 
 [[vk::push_constant]]
@@ -71,7 +71,7 @@ float4 main(FragmentInput input) : SV_Target {
     float2 p = input.v_pos;
     float2 pixel = floor(p);
 
-    GpuTileDispatch* d = pc.tile_dispatch;
+    GpuTileDispatch d = optics_gfx_buf_load<GpuTileDispatch>(pc.tile_dispatch, 0u);
     float area = tile_eval_pixel_area(d, pixel);
     float coverage = optics_gfx_vector_area_coverage(area, d.fill_rule);
 

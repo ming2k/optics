@@ -56,16 +56,6 @@ static bool adjust_from_keys(optics_ui *ui, const optics_ui_response *r, float *
     return handled && set_slider_value(value, next, min, max);
 }
 
-static bool adjust_from_scroll(optics_ui *ui, bool hovered, float *value, float min, float max,
-                               float step) {
-    float delta = ui->input.scroll_y + ui->input.scroll_pixels_y / 40.0f;
-    if (!hovered || !value || fabsf(delta) <= 0.0001f)
-        return false;
-    ui->input.scroll_y = 0.0f;
-    ui->input.scroll_pixels_y = 0.0f;
-    return set_slider_value(value, *value + delta * slider_step(min, max, step), min, max);
-}
-
 optics_ui_response optics_ui_slider(optics_ui *ui, const optics_ui_slider_opts *opts) {
     optics_ui_slider_opts default_opts = {};
     if (!opts)
@@ -160,8 +150,6 @@ optics_ui_response optics_ui_slider(optics_ui *ui, const optics_ui_slider_opts *
         }
 
         r.changed = adjust_from_keys(ui, &r, value, min, max, step) || r.changed;
-        if (opts->scroll_wheel)
-            r.changed = adjust_from_scroll(ui, r.hovered, value, min, max, step) || r.changed;
     }
 
     cur = value ? *value : min;

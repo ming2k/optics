@@ -14,7 +14,7 @@ struct GradStop {
 struct PushConstants {
     uint2        verts;
     float2       inv_window_size;
-    ColorParams* color_params;
+    OpticsBufRef color_params;
     uint32_t     kind;
     uint32_t     num_stops;
     float2       grad_from;

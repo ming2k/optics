@@ -1,16 +1,16 @@
-/* app_win32.c — native Win32 window + Vulkan (via gfx) + optics_window_input.
+/* app_win32.c — native Win32 window + gfx + optics_window_input.
  *
  * The Windows backend for window, mirroring app_wayland.c's structure and
  * behaviour: one overlapped window, a MsgWaitForMultipleObjectsEx + PeekMessage
  * pump that carries the same frame-pacing state machine (active ~60 Hz after
  * input, ~4 Hz idle while a caret blinks, fully event-driven when static),
  * IMM32 for IME, CF_UNICODETEXT for the clipboard, and
- * VK_KHR_win32_surface to hand gfx core a VkSurfaceKHR. Pointer and
- * keyboard events are folded into one optics_window_input per frame (ADR-0029).
+ * optics_gfx_surface_native_desc (OPTICS_GFX_NATIVE_SURFACE_WIN32) to hand gfx
+ * core the native HINSTANCE/HWND (ADR-0212). Pointer and keyboard events are
+ * folded into one optics_window_input per frame (ADR-0029).
  *
- * NOT YET VERIFIED ON A REAL WINDOWS MACHINE. Everything in this file is
- * compile-checked for x86_64-windows-gnu via tools/ci/zig-win32-check.sh only.
- * The parts that most need on-hardware validation:
+ * Built and tested on native Windows CI (MSYS2 UCRT64); parts that still
+ * need manual on-hardware validation:
  *   - IMM32 composition/candidate behaviour against real IMEs (MS Pinyin,
  *     Japanese IME, Korean IME): GCS_CURSORPOS units, ATTR target-clause
  *     runs, candidate-window placement via CFS_POINT / CFS_CANDIDATEPOS.
@@ -38,9 +38,8 @@
 #define _UNICODE
 #endif
 
-/* meson supplies -DOPTICS_WINDOW_BUILDING=1 (window_c_args) so OPTICS_WINDOW_API spells
- * dllexport; define it here as well so single-file compile checks
- * (tools/ci/zig-win32-check.sh) don't see dllimport on definitions. */
+/* meson supplies -DOPTICS_WINDOW_BUILDING=1 (window_c_args) so OPTICS_WINDOW_API
+ * spells dllexport; define it here as well for standalone compilation. */
 #ifndef OPTICS_WINDOW_BUILDING
 #define OPTICS_WINDOW_BUILDING 1
 #endif
@@ -67,10 +66,9 @@
 #include <optics/window/theme.h>
 
 #include <optics/gfx.h>
-#include <optics/gfx/vulkan.h>
 
 /* clang-format off */
-/* windows.h MUST precede imm.h, ole2.h, shellapi.h, and vulkan_win32.h:
+/* windows.h MUST precede imm.h, ole2.h, and shellapi.h:
  * imm.h uses the base handle macros (DECLARE_HANDLE, HKL, UINT, DWORD,
  * POINT, RECT) without defining them. MinGW-w64 headers tolerate the
  * reverse order by accident; zig cc's bundled MinGW headers do not. */
@@ -82,12 +80,6 @@
 #include <shellapi.h>
 #include <shlobj.h>
 /* clang-format on */
-
-/* Win32 platform surface glue: included as the platform child header (the
- * way app_wayland.c pulls <vulkan/vulkan_wayland.h>), after windows.h has
- * provided the native handle types. */
-#include <vulkan/vulkan.h>
-#include <vulkan/vulkan_win32.h>
 
 #include <math.h>
 #include <stdatomic.h>
@@ -1792,34 +1784,6 @@ static bool acc_has_user_input(w32_platform *pl, double *pcx, double *pcy) {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Vulkan surface helpers (platform-specific)                        */
-/* ------------------------------------------------------------------ */
-
-static VkSurfaceKHR w32_create_vk_surface(const optics_gfx_device *device, HINSTANCE hinstance,
-                                          HWND hwnd) {
-    VkWin32SurfaceCreateInfoKHR ci = {
-        .sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR,
-        .hinstance = hinstance,
-        .hwnd = hwnd,
-    };
-    VkSurfaceKHR vk_surface = VK_NULL_HANDLE;
-    if (vkCreateWin32SurfaceKHR(optics_gfx_device_vk_instance(device), &ci, nullptr, &vk_surface) !=
-        VK_SUCCESS)
-        return VK_NULL_HANDLE;
-    /* The VkSurfaceKHR lives until this backend destroys it, so it is a
-     * process-scope row rather than a device-scope one (ADR-0129). */
-    optics_window_process_acquire("vk_surface");
-    return vk_surface;
-}
-
-static void w32_destroy_vk_surface(const optics_gfx_device *device, VkSurfaceKHR vk_surface) {
-    if (vk_surface && device) {
-        vkDestroySurfaceKHR(optics_gfx_device_vk_instance(device), vk_surface, nullptr);
-        optics_window_process_release("vk_surface");
-    }
-}
-
-/* ------------------------------------------------------------------ */
 /*  Run                                                                */
 /* ------------------------------------------------------------------ */
 
@@ -1948,7 +1912,6 @@ int optics_window_run_win32(const optics_window_opts *cfg) {
      * a single `fail:` cleanup block can run on every exit path (error or
      * success) without referencing out-of-scope or indeterminate pointers. */
     optics_gfx_device *device = nullptr;
-    VkSurfaceKHR vk_surface = VK_NULL_HANDLE;
     optics_gfx_surface *surface = nullptr;
     optics_gfx_canvas *canvas = nullptr;
     const optics_window_ui_host *ui = nullptr; /* set once the UI host started */
@@ -2046,46 +2009,37 @@ int optics_window_run_win32(const optics_window_opts *cfg) {
                      SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
 
-    /* --- Vulkan instance via gfx (Win32 WSI extensions) ------------ */
-    const char *inst_exts[] = {
-        VK_KHR_SURFACE_EXTENSION_NAME,
-        VK_KHR_WIN32_SURFACE_EXTENSION_NAME,
-    };
-    const char *dev_exts[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    /* --- Native gfx device (Win32 presentation) -------------------- */
     optics_gfx_device_desc ddesc = {
         .type = OPTICS_GFX_TYPE_DEVICE_DESC,
         .log = optics_gfx_console_logger,
         .validation = OPTICS_GFX_VALIDATION_AUTO,
-        .required_instance_extensions = inst_exts,
-        .required_instance_extension_count = sizeof inst_exts / sizeof *inst_exts,
-        .required_device_extensions = dev_exts,
-        .required_device_extension_count = sizeof dev_exts / sizeof *dev_exts,
         .frames_in_flight = 2,
+        .presentation = OPTICS_GFX_NATIVE_SURFACE_WIN32,
     };
     if (optics_gfx_device_create(&ddesc, &device) != OPTICS_GFX_OK) {
         fprintf(stderr, "optics_gfx_device_create failed\n");
         goto fail;
     }
 
-    /* --- Vulkan surface + gfx surface/canvas ----------------------- */
-    vk_surface = w32_create_vk_surface(device, pl.hinstance, pl.hwnd);
-    if (!vk_surface) {
-        fprintf(stderr, "vkCreateWin32SurfaceKHR failed\n");
-        goto fail;
-    }
-
+    /* --- Native surface + gfx surface/canvas ----------------------- */
     /* Swapchain is sized in *device* pixels — logical × scale — while
      * layout and optics_window_input stay in logical units. */
+    optics_gfx_surface_native_desc native_desc = {
+        .type = OPTICS_GFX_TYPE_SURFACE_NATIVE_DESC,
+        .kind = OPTICS_GFX_NATIVE_SURFACE_WIN32,
+        .handle_a = pl.hinstance,
+        .handle_b = pl.hwnd,
+    };
     optics_gfx_surface_desc sdesc = {
         .type = OPTICS_GFX_TYPE_SURFACE_DESC,
-        .vk_surface_khr = vk_surface,
+        .next = &native_desc,
         .width = (uint32_t)lroundf((float)pl.width * pl.scale),
         .height = (uint32_t)lroundf((float)pl.height * pl.scale),
-        /* Non-blocking present (MAILBOX, or IMMEDIATE as fallback — see
-         * pick_present_mode in gfx). A FIFO/vsync present blocks the main
-         * thread in vkAcquireNextImageKHR, freezing input handling and
-         * time-based UI between frames; the frame loop paces itself
-         * instead (see below). */
+        /* Non-blocking present: a FIFO/vsync present blocks the main
+         * thread until the compositor releases an image, freezing input
+         * handling and time-based UI between frames; the frame loop
+         * paces itself instead (see below). */
         .vsync = false,
     };
     if (optics_gfx_surface_create(device, &sdesc, &surface) != OPTICS_GFX_OK) {
@@ -2620,8 +2574,6 @@ fail:
         optics_gfx_canvas_release(canvas);
     if (surface)
         optics_gfx_surface_release(surface);
-    if (vk_surface)
-        w32_destroy_vk_surface(device, vk_surface);
     if (device)
         optics_gfx_device_release(device);
     if (pl.hwnd) {

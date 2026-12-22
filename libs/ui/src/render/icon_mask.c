@@ -28,7 +28,6 @@
 #include <optics/gfx/canvas_cpu.h>
 #include <optics/gfx/canvas_helpers.h>
 #include <optics/gfx/math.h>
-#include <optics/gfx/vulkan.h>
 #include <stdlib.h>
 #include <string.h>
 

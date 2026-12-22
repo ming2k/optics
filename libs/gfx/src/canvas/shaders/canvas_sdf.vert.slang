@@ -8,6 +8,7 @@
  */
 
 #include "canvas_color.slang"
+#include "optics_gfx_bindless.slang"
 
 struct Vertex {
     float2   pos;
@@ -16,9 +17,9 @@ struct Vertex {
 };
 
 struct PushConstants {
-    Vertex*  verts;
-    float2   inv_window_size;
-    float2   _pad0;
+    OpticsBufRef verts;
+    float2       inv_window_size;
+    float2       _pad0;
 };
 
 [[vk::push_constant]]
@@ -34,8 +35,11 @@ struct VertexOutput {
 VertexOutput main(uint vertexIndex : SV_VertexID)
 {
     VertexOutput output;
-    Vertex v = pc.verts[vertexIndex];
+    Vertex v = optics_gfx_buf_load<Vertex>(pc.verts, vertexIndex * 16u);
     float2 ndc = v.pos * pc.inv_window_size - float2(1.0f, 1.0f);
+#if defined(OPTICS_GFX_TARGET_DXIL) || defined(OPTICS_GFX_TARGET_METAL)
+    ndc.y = -ndc.y;
+#endif
     output.sv_position = float4(ndc, 0.0f, 1.0f);
 
     output.v_color = optics_gfx_unpack_color(v.color);

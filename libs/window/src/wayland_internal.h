@@ -24,10 +24,6 @@
 #include <optics/window/theme.h>
 
 #include <optics/gfx.h>
-#include <optics/gfx/vulkan.h>
-
-#include <vulkan/vulkan.h>
-#include <vulkan/vulkan_wayland.h>
 
 #include "primary-selection-unstable-v1-client-protocol.h"
 #include "tablet-unstable-v2-client-protocol.h"

@@ -1,8 +1,6 @@
 name: ci-cross
 
-# Cross-platform gate: native Windows + macOS builds, plus a Linux-hosted
-# zig-cc compile check that keeps Windows-only translation units honest
-# without needing a Windows runner for every iteration.
+# Cross-platform gate: native Windows + macOS builds and tests.
 #
 # Each job is the gate for one platform support tier (ADR-0202):
 #   Builds  — native compile + unit/e2e/lint            (windows, macos)
@@ -12,6 +10,7 @@ name: ci-cross
 # (unverified on hosted runners). 'bench'/'fuzz' are Linux-only.
 
 on:
+  workflow_dispatch:
   push:
     branches: [main, master]
   pull_request:
@@ -158,39 +157,3 @@ jobs:
           export VK_ICD_FILENAMES="$(brew --prefix)/share/vulkan/icd.d/MoltenVK_icd.json"
           meson test -C build --print-errorlogs \
             --suite unit --suite e2e --suite lint --suite tooling
-
-  windows-zig-compile-check:
-    name: windows TU compile check (zig cc, ubuntu-24.04)
-    runs-on: ubuntu-24.04
-    env:
-      DEBIAN_FRONTEND: noninteractive
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install Vulkan + FreeType headers
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
-            libvulkan-dev libfreetype-dev
-
-      - uses: mlugg/setup-zig@v2
-        with:
-          version: 0.16.0
-
-      # Compile-check every Windows-only translation unit (Win32 backend,
-      # DirectWrite font resolution) against zig's bundled MinGW headers.
-      # Discovery-based: new *_win32.c / *_directwrite.c files join the gate
-      # automatically.
-      - name: Compile-check Windows translation units
-        run: |
-          files=$(git ls-files 'libs/**/*.c' | grep -E '_(win32|directwrite)\.c$' || true)
-          if [ -z "$files" ]; then
-            echo "no Windows-only TUs yet — nothing to check"
-            exit 0
-          fi
-          # No ui include path on purpose: window and text depend on gfx
-          # only, and this gate fails if a Windows TU reaches for the UI layer.
-          echo "$files" | xargs tools/ci/zig-win32-check.sh \
-            -Ilibs/gfx/include -Ilibs/text/include -Ilibs/text/src \
-            -Ilibs/window/include -Ilibs/window/src -DOPTICS_WINDOW_BUILDING=1 \
-            -I/usr/include/freetype2

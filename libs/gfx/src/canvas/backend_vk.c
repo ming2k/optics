@@ -21,12 +21,13 @@
 #include <stdalign.h>
 #include <string.h>
 
-/* Each tile compute shader takes a single 64-bit buffer device address. */
+/* Each tile compute shader takes a single 8-byte packed OpticsBufRef
+ * (storage-buffer bindless handle + byte offset, ADR-0212). */
 typedef struct canvas_tile_addr_push {
     uint64_t addr;
 } canvas_tile_addr_push;
 static_assert(sizeof(canvas_tile_addr_push) == sizeof(uint64_t),
-              "tile compute push must be one device address");
+              "tile compute push must be one packed OpticsBufRef");
 
 /* ------------------------------------------------------------------ */
 /*  Backend-private per-canvas state                                  */
@@ -141,8 +142,9 @@ typedef struct optics_gfx_vk_canvas {
     struct {
         VkPipeline pipeline;
         optics_gfx_recti scissor;
-        optics_gfx_canvas_push push; /* verts_address = run base          */
-        VkDeviceSize end;            /* gpu address one past the run      */
+        optics_gfx_canvas_push push;       /* verts_address = run base (OpticsBufRef) */
+        optics_gfx_bindless_handle handle; /* transient ring storage-buffer handle    */
+        uint32_t end_offset;               /* byte offset one past the run in handle  */
         uint32_t vertex_count;
         uint32_t tile_job_idx;
         bool is_sdf;
@@ -165,6 +167,7 @@ typedef struct optics_gfx_vk_canvas {
 
     /* Growable per-slot device-local tile scratch buffers and cached compute pipes. */
     optics_gfx_buffer *tile_scratch[OPTICS_GFX_MAX_FRAMES_IN_FLIGHT];
+    optics_gfx_bindless_handle tile_scratch_handle[OPTICS_GFX_MAX_FRAMES_IN_FLIGHT];
     size_t tile_scratch_cap[OPTICS_GFX_MAX_FRAMES_IN_FLIGHT];
     optics_gfx_compute_pipeline *tile_pipes[CANVAS_TILE_PIPE_COUNT];
 
@@ -439,6 +442,8 @@ static optics_gfx_result vk_canvas_init(const optics_gfx_canvas_backend *self,
         c->backend_data = nullptr;
         return OPTICS_GFX_ERROR_BACKEND_FAILURE;
     }
+    for (uint32_t i = 0; i < OPTICS_GFX_MAX_FRAMES_IN_FLIGHT; ++i)
+        v->tile_scratch_handle[i] = OPTICS_GFX_BINDLESS_INVALID;
     v->pending_tile_job_idx = UINT32_MAX;
     v->batch.tile_job_idx = UINT32_MAX;
     return OPTICS_GFX_OK;
@@ -460,6 +465,10 @@ static void vk_canvas_destroy(const optics_gfx_canvas_backend *self, optics_gfx_
             attachments_destroy(c, &ts->entries[j].attachments);
         }
         ts->count = 0;
+        if (v->tile_scratch_handle[i] != OPTICS_GFX_BINDLESS_INVALID) {
+            optics_gfx_device_retire_sampler(c->device, VK_NULL_HANDLE, v->tile_scratch_handle[i]);
+            v->tile_scratch_handle[i] = OPTICS_GFX_BINDLESS_INVALID;
+        }
         if (v->tile_scratch[i]) {
             optics_gfx_buffer_release(v->tile_scratch[i]);
             v->tile_scratch[i] = nullptr;
@@ -1018,15 +1027,25 @@ static bool ensure_tile_scratch(optics_gfx_canvas *c, optics_gfx_vk_canvas *v, u
         .size = new_cap,
         .usage = OPTICS_GFX_BUFFER_USAGE_STORAGE,
         .location = OPTICS_GFX_BUFFER_GPU_LOCAL,
-        .device_address = true,
     };
     optics_gfx_buffer *buf = nullptr;
     optics_gfx_result r = optics_gfx_buffer_create(c->device, &bdesc, &buf);
     if (r != OPTICS_GFX_OK)
         return false;
+    optics_gfx_bindless_storage_buffer_desc sbd = OPTICS_GFX_BINDLESS_STORAGE_BUFFER_DESC_INIT;
+    sbd.buffer = buf;
+    optics_gfx_bindless_handle bh = OPTICS_GFX_BINDLESS_INVALID;
+    r = optics_gfx_bindless_register_storage_buffer(c->device, &sbd, &bh);
+    if (r != OPTICS_GFX_OK) {
+        optics_gfx_buffer_release(buf);
+        return false;
+    }
+    if (v->tile_scratch_handle[slot] != OPTICS_GFX_BINDLESS_INVALID)
+        optics_gfx_device_retire_sampler(c->device, VK_NULL_HANDLE, v->tile_scratch_handle[slot]);
     if (v->tile_scratch[slot])
         optics_gfx_buffer_release(v->tile_scratch[slot]);
     v->tile_scratch[slot] = buf;
+    v->tile_scratch_handle[slot] = bh;
     v->tile_scratch_cap[slot] = new_cap;
     return true;
 }
@@ -1073,7 +1092,7 @@ static bool vk_run_tile_compute(optics_gfx_canvas *c, optics_gfx_vk_canvas *v,
         return false;
     }
 
-    uint64_t scratch_gpu = optics_gfx_buffer_device_address(v->tile_scratch[slot]);
+    optics_gfx_bindless_handle scratch_h = v->tile_scratch_handle[slot];
     optics_gfx_gpu_tile_dispatch *disps = disp_slice.cpu;
 
     size_t hdr_cursor = 0;
@@ -1087,9 +1106,9 @@ static bool vk_run_tile_compute(optics_gfx_canvas *c, optics_gfx_vk_canvas *v,
 
         disps[i] = (optics_gfx_gpu_tile_dispatch){
             .segs = j->segs_gpu,
-            .tile_headers = scratch_gpu + hdr_cursor,
-            .row_backdrops = scratch_gpu + hdr_cursor + hdr_sz,
-            .tile_indices = scratch_gpu + idx_cursor,
+            .tile_headers = optics_gfx_buf_ref_pack(scratch_h, (uint32_t)hdr_cursor),
+            .row_backdrops = optics_gfx_buf_ref_pack(scratch_h, (uint32_t)(hdr_cursor + hdr_sz)),
+            .tile_indices = optics_gfx_buf_ref_pack(scratch_h, (uint32_t)idx_cursor),
             .seg_count = j->seg_count,
             .max_indices = j->max_indices,
             .tile_ox = j->tile_ox,
@@ -1105,9 +1124,10 @@ static bool vk_run_tile_compute(optics_gfx_canvas *c, optics_gfx_vk_canvas *v,
     for (uint32_t i = 0; i < v->ops_count; ++i) {
         vk_canvas_op *op = &v->ops[i];
         if (op->kind == VK_OP_DRAW && op->draw.tile_job_idx != UINT32_MAX) {
-            op->draw.push.vector.tile_dispatch =
-                disp_slice.gpu_address +
-                (uint64_t)op->draw.tile_job_idx * sizeof(optics_gfx_gpu_tile_dispatch);
+            op->draw.push.vector.tile_dispatch = optics_gfx_buf_ref_pack(
+                disp_slice.bindless_handle,
+                disp_slice.offset +
+                    op->draw.tile_job_idx * (uint32_t)sizeof(optics_gfx_gpu_tile_dispatch));
         }
     }
 
@@ -1123,7 +1143,7 @@ static bool vk_run_tile_compute(optics_gfx_canvas *c, optics_gfx_vk_canvas *v,
     for (size_t offset = 0; offset < clear_bytes;) {
         size_t groups = (clear_bytes - offset) / 256u;
         uint32_t count = groups > 65535u ? 65535u : (uint32_t)groups;
-        canvas_tile_addr_push push = {.addr = scratch_gpu + offset};
+        canvas_tile_addr_push push = {.addr = optics_gfx_buf_ref_pack(scratch_h, (uint32_t)offset)};
         optics_gfx_compute_dispatch(&(optics_gfx_compute_dispatch_opts){
             .cmd = cmd,
             .pipeline = v->tile_pipes[CANVAS_TILE_PIPE_CLEAR],
@@ -1140,7 +1160,9 @@ static bool vk_run_tile_compute(optics_gfx_canvas *c, optics_gfx_vk_canvas *v,
                     VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
 
     for (uint32_t i = 0; i < v->tile_job_count; ++i) {
-        uint64_t addr = disp_slice.gpu_address + (uint64_t)i * sizeof(optics_gfx_gpu_tile_dispatch);
+        uint64_t addr = optics_gfx_buf_ref_pack(
+            disp_slice.bindless_handle,
+            disp_slice.offset + i * (uint32_t)sizeof(optics_gfx_gpu_tile_dispatch));
         canvas_tile_addr_push push = {.addr = addr};
         uint32_t gx = (v->tile_jobs[i].seg_count + 63u) / 64u;
         optics_gfx_compute_dispatch(&(optics_gfx_compute_dispatch_opts){
@@ -1158,7 +1180,9 @@ static bool vk_run_tile_compute(optics_gfx_canvas *c, optics_gfx_vk_canvas *v,
                     VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
 
     for (uint32_t i = 0; i < v->tile_job_count; ++i) {
-        uint64_t addr = disp_slice.gpu_address + (uint64_t)i * sizeof(optics_gfx_gpu_tile_dispatch);
+        uint64_t addr = optics_gfx_buf_ref_pack(
+            disp_slice.bindless_handle,
+            disp_slice.offset + i * (uint32_t)sizeof(optics_gfx_gpu_tile_dispatch));
         canvas_tile_addr_push push = {.addr = addr};
         optics_gfx_compute_dispatch(&(optics_gfx_compute_dispatch_opts){
             .cmd = cmd,
@@ -1171,7 +1195,9 @@ static bool vk_run_tile_compute(optics_gfx_canvas *c, optics_gfx_vk_canvas *v,
         });
     }
     for (uint32_t i = 0; i < v->tile_job_count; ++i) {
-        uint64_t addr = disp_slice.gpu_address + (uint64_t)i * sizeof(optics_gfx_gpu_tile_dispatch);
+        uint64_t addr = optics_gfx_buf_ref_pack(
+            disp_slice.bindless_handle,
+            disp_slice.offset + i * (uint32_t)sizeof(optics_gfx_gpu_tile_dispatch));
         canvas_tile_addr_push backdrop_push = {.addr = addr};
         uint32_t row_gx = (v->tile_jobs[i].tiles_y * OPTICS_GFX_TILE_SIZE + 63u) / 64u;
         optics_gfx_compute_dispatch(&(optics_gfx_compute_dispatch_opts){
@@ -1189,7 +1215,9 @@ static bool vk_run_tile_compute(optics_gfx_canvas *c, optics_gfx_vk_canvas *v,
                     VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
 
     for (uint32_t i = 0; i < v->tile_job_count; ++i) {
-        uint64_t addr = disp_slice.gpu_address + (uint64_t)i * sizeof(optics_gfx_gpu_tile_dispatch);
+        uint64_t addr = optics_gfx_buf_ref_pack(
+            disp_slice.bindless_handle,
+            disp_slice.offset + i * (uint32_t)sizeof(optics_gfx_gpu_tile_dispatch));
         canvas_tile_addr_push scatter_push = {.addr = addr};
         uint32_t gx = (v->tile_jobs[i].seg_count + 63u) / 64u;
         optics_gfx_compute_dispatch(&(optics_gfx_compute_dispatch_opts){
@@ -1249,8 +1277,8 @@ static void vk_end_pass(const optics_gfx_canvas_backend *self, optics_gfx_canvas
     bool compute_ok = vk_run_tile_compute(c, v, cmd);
 
     /* Upload all SDF shape instances for this pass in one contiguous transient
-     * allocation so batched SDF draws index directly into it via BDA. */
-    uint64_t sdf_gpu_address = 0;
+     * allocation so batched SDF draws index into it via OpticsBufRef (ADR-0212). */
+    uint64_t sdf_buf_ref = 0;
     if (v->sdf_instance_count > 0) {
         optics_gfx_transient sdf_slice;
         optics_gfx_result sr = optics_gfx_frame_alloc_transient(
@@ -1262,7 +1290,7 @@ static void vk_end_pass(const optics_gfx_canvas_backend *self, optics_gfx_canvas
         if (sr == OPTICS_GFX_OK) {
             memcpy(sdf_slice.cpu, v->sdf_instances,
                    (size_t)v->sdf_instance_count * sizeof(optics_gfx_sdf_instance));
-            sdf_gpu_address = sdf_slice.gpu_address;
+            sdf_buf_ref = optics_gfx_buf_ref_pack(sdf_slice.bindless_handle, sdf_slice.offset);
         }
     }
 
@@ -1306,11 +1334,11 @@ static void vk_end_pass(const optics_gfx_canvas_backend *self, optics_gfx_canvas
             case VK_OP_DRAW: {
                 optics_gfx_canvas_push push = op->draw.push;
                 if (op->draw.is_sdf) {
-                    if (sdf_gpu_address == 0) {
+                    if (sdf_buf_ref == 0) {
                         c->dropped_draws++;
                         break;
                     }
-                    memcpy(&push.sdf.inv[0], &sdf_gpu_address, sizeof(sdf_gpu_address));
+                    memcpy(&push.sdf.inv[0], &sdf_buf_ref, sizeof(sdf_buf_ref));
                 }
                 if (op->draw.pipeline != cur_pipe) {
                     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, op->draw.pipeline);
@@ -1680,7 +1708,7 @@ static void vk_submit(const optics_gfx_canvas_backend *self, optics_gfx_canvas *
     }
 
     /* Vertices travel through the frame's transient ring; the shader reads
-     * them by buffer-reference address (push.verts_address). */
+     * them by packed OpticsBufRef (push.verts_address, ADR-0212). */
     optics_gfx_transient slice;
     optics_gfx_result r = optics_gfx_frame_alloc_transient(
         c->frame, &(optics_gfx_frame_alloc_transient_opts){
@@ -1703,7 +1731,7 @@ static void vk_submit(const optics_gfx_canvas_backend *self, optics_gfx_canvas *
     }
 
     optics_gfx_canvas_push pc = *push;
-    pc.verts_address = slice.gpu_address;
+    pc.verts_address = optics_gfx_buf_ref_pack(slice.bindless_handle, slice.offset);
     if (is_sdf) {
         /* Per-shape SDF parameters live in v->sdf_instances; zeroing pc.sdf
          * makes consecutive SDF draws share identical push constants and
@@ -1718,11 +1746,12 @@ static void vk_submit(const optics_gfx_canvas_backend *self, optics_gfx_canvas *
      * interleaved allocation or a wrap breaks contiguity and flushes. */
     if (tile_job_idx == UINT32_MAX && v->batch.tile_job_idx == UINT32_MAX &&
         v->batch.is_sdf == is_sdf && v->batch.pipeline == v->bound_pipeline &&
-        v->batch.end == slice.gpu_address && v->batch.scissor.x == clip.x &&
-        v->batch.scissor.y == clip.y && v->batch.scissor.w == clip.w &&
-        v->batch.scissor.h == clip.h && push_params_equal(&v->batch.push, &pc)) {
+        v->batch.handle == slice.bindless_handle && v->batch.end_offset == slice.offset &&
+        v->batch.scissor.x == clip.x && v->batch.scissor.y == clip.y &&
+        v->batch.scissor.w == clip.w && v->batch.scissor.h == clip.h &&
+        push_params_equal(&v->batch.push, &pc)) {
         v->batch.vertex_count += vertex_count;
-        v->batch.end += vertex_count * sizeof(optics_gfx_canvas_vertex);
+        v->batch.end_offset += vertex_count * (uint32_t)sizeof(optics_gfx_canvas_vertex);
         return;
     }
 
@@ -1732,7 +1761,8 @@ static void vk_submit(const optics_gfx_canvas_backend *self, optics_gfx_canvas *
     v->batch.pipeline = v->bound_pipeline;
     v->batch.scissor = clip;
     v->batch.push = pc;
-    v->batch.end = slice.gpu_address + vertex_count * sizeof(optics_gfx_canvas_vertex);
+    v->batch.handle = slice.bindless_handle;
+    v->batch.end_offset = slice.offset + vertex_count * (uint32_t)sizeof(optics_gfx_canvas_vertex);
     v->batch.vertex_count = vertex_count;
     v->batch.tile_job_idx = tile_job_idx;
     v->batch.is_sdf = is_sdf;
@@ -2046,8 +2076,9 @@ static optics_gfx_result vk_submit_cover(const optics_gfx_canvas_backend *self,
         return r;
     (void)canvas_tile_extract_segments(pts, cons, ncons, slice.cpu, n_segs, nullptr);
 
-    cover_draw(self, c, paint, paint->color, slice.cpu, slice.gpu_address, n_segs, rule, x0, y0, x1,
-               y1);
+    cover_draw(self, c, paint, paint->color, slice.cpu,
+               optics_gfx_buf_ref_pack(slice.bindless_handle, slice.offset), n_segs, rule, x0, y0,
+               x1, y1);
     return OPTICS_GFX_OK;
 }
 

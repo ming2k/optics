@@ -32,6 +32,7 @@ typedef struct optics_ui__memo_node {
     optics_gfx_rect place_rect;
     optics_gfx_rect place_bounds;
     bool has_place_bounds;
+    bool place_unclamped;
     bool transient;
     bool interactive;
     optics_ui_axis axis;
@@ -282,6 +283,7 @@ static bool memo_capture_node(optics_ui *ui, optics_ui__memo_cache *m, const opt
         .place_rect = n->place_rect,
         .place_bounds = n->place_bounds,
         .has_place_bounds = n->has_place_bounds,
+        .place_unclamped = n->place_unclamped,
         .transient = n->transient,
         .interactive = n->interactive,
         .axis = n->axis,
@@ -457,6 +459,7 @@ static void memo_replay(optics_ui *ui, optics_ui_node *m_node, const optics_ui__
         n->place_rect = src->place_rect;
         n->place_bounds = src->place_bounds;
         n->has_place_bounds = src->has_place_bounds;
+        n->place_unclamped = src->place_unclamped;
         n->transient = src->transient;
         n->interactive = src->interactive;
         n->axis = src->axis;

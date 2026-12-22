@@ -65,7 +65,7 @@ static inline void optics_window_fd_release_record(const char *kind) {
 
 /* --- process-scope protocol / GPU handles ---------------------------- */
 
-/* Wayland objects and the VkSurfaceKHR are not fds, but they are
+/* Wayland objects and the native presentation surface are not fds, but they are
  * process-scoped, unbounded, and leak in exactly the same way. Counting them by
  * kind ("wl_surface", "wl_buffer", "xdg_toplevel", "vk_surface", …) is what
  * turns "the compositor eventually ran out of buffer slots" into a named row. */

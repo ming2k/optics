@@ -213,6 +213,15 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_frame_timestamp_end` |  |
 | `optics_gfx_frame_timestamp_uploads` | Opt in once before recording uploads. |
 | `optics_gfx_frame_collect_timestamps` |  |
+| `optics_gfx_bindless_handle_binding` | Binding index a handle belongs to. |
+| `optics_gfx_bindless_handle_slot` | Array index inside that binding — the value a shader indexes with. |
+| `optics_gfx_bindless_handle_pack` | Inverse of the two accessors. |
+| `optics_gfx_bindless_release` | Return a handle's slot to the heap. |
+| `optics_gfx_device_default_sampler_handle` | Lazily creates and returns the bindless handle of the device-owned default sampler (linear filtering, clamp-to-edge). |
+| `optics_gfx_sampler_create` |  |
+| `optics_gfx_sampler_retain` |  |
+| `optics_gfx_sampler_release` | Release is deferred through the device retire queue: the bindless slot and backend sampler are destroyed only once every in-flight batch that could still carry the slot in its push constants has retired, so callers need no keep-alive window after a draw that sampled through it. |
+| `optics_gfx_sampler_bindless_handle` |  |
 
 ### `<optics/gfx/curve.h>`
 
@@ -406,17 +415,12 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_frame_vk_transient_buffer` | The transient ring buffer underlying optics_gfx_frame_alloc_transient. |
 | `optics_gfx_format_to_vk` | VK_FORMAT_UNDEFINED for a format with no single-plane VkFormat, including the planar YCbCr formats (NV12, P010), which exist only as dma-buf imports. |
 | `optics_gfx_format_from_vk` |  |
-| `optics_gfx_bindless_handle_binding` | Binding index a handle belongs to. |
-| `optics_gfx_bindless_handle_slot` | Array index inside that binding — the value a shader indexes with. |
-| `optics_gfx_bindless_handle_pack` | Inverse of the two accessors. |
 | `optics_gfx_bindless_register_image` | Register a sampled-image view. |
 | `optics_gfx_bindless_register_storage_image` | Register a storage-image view (writable from shaders). |
 | `optics_gfx_bindless_register_sampler` |  |
 | `optics_gfx_bindless_register_storage_buffer` | Register a storage (read-write) buffer window. |
-| `optics_gfx_bindless_release` | Return a handle's slot to the heap. |
 | `optics_gfx_device_bindless_set` |  |
 | `optics_gfx_device_bindless_layout` |  |
-| `optics_gfx_device_default_sampler_handle` | Lazily creates and returns the bindless handle of the device-owned default sampler (linear filtering, clamp-to-edge). |
 | `optics_gfx_oneshot_begin` | Begin a one-shot recording. |
 | `optics_gfx_oneshot_submit_and_end` | Submit `cmd` on the device's graphics queue and WAIT for completion (fence with a finite timeout, queue-idle fallback), then recycle the buffer. |
 | `optics_gfx_oneshot_run` | Single-recording convenience: begin, call `record` (non-nullptr), submit, wait, recycle. |
@@ -428,11 +432,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_graphics_pipeline_vk_pipeline` |  |
 | `optics_gfx_graphics_pipeline_vk_layout` |  |
 | `optics_gfx_graphics_pipeline_bind` |  |
-| `optics_gfx_sampler_create` |  |
-| `optics_gfx_sampler_retain` |  |
-| `optics_gfx_sampler_release` | Release is deferred through the device retire queue: the bindless slot and VkSampler are destroyed only once every in-flight batch that could still carry the slot in its push constants has retired, so callers need no keep-alive window after a draw that sampled through it. |
-| `optics_gfx_sampler_vk_sampler` |  |
-| `optics_gfx_sampler_bindless_handle` |  |
+| `optics_gfx_sampler_vk_sampler` | Sampler Vulkan interop (optics_gfx_sampler itself lives in <optics/gfx/core.h>). |
 | `optics_gfx_frame_begin_pass` |  |
 | `optics_gfx_frame_end_pass` |  |
 | `optics_gfx_frame_set_viewport` |  |

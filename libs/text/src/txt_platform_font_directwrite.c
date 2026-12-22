@@ -1,10 +1,9 @@
 /* txt_platform_font_directwrite.c — Windows font-discovery backend for
  * glyph, implementing txt_platform_font.h over DirectWrite (C COM).
  *
- * Compile-verified with `zig cc` against real MinGW-w64 headers
- * (tools/ci/zig-win32-check.sh), so every lpVtbl call site matches the true
- * SDK vtable signatures. NOT runtime-tested on a Windows machine: the
- * logic is written defensively — every HRESULT is checked, every COM
+ * Built and tested on native Windows CI (MSYS2 UCRT64) against real MinGW-w64
+ * DirectWrite headers, so every lpVtbl call site matches the SDK vtable
+ * signatures. Every HRESULT is checked, every COM
  * pointer is NULL-guarded, and every AddRef is paired with a Release.
  *
  * Mapping to the interface:

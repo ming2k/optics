@@ -111,7 +111,8 @@ bool optics_ui_place_hovered(const optics_ui *ui, const char *id) {
     if (!optics_ui__place_is_open_id(ui, place_id))
         return false;
     optics_ui_node *n = optics_ui__store_find(ui, place_id);
-    return n && n->has_prev && optics_ui__point_in(ui->input.cursor, n->prev_rect);
+    return n && n->has_prev && optics_ui__point_in(ui->input.cursor, n->prev_rect) &&
+           (!n->has_prev_clip || optics_ui__point_in(ui->input.cursor, n->prev_clip));
 }
 
 bool optics_ui_has_open_overlay(const optics_ui *ui) {
@@ -168,6 +169,7 @@ bool optics_ui_place_begin(optics_ui *ui, const optics_ui_place_opts *opts) {
         n->place_bounds = opts->bounds;
         n->has_place_bounds = true;
     }
+    n->place_unclamped = opts->unclamped;
     n->transient = opts->transient;
     n->interactive = opts->interactive;
 

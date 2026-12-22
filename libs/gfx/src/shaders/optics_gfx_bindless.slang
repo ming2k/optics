@@ -66,19 +66,39 @@ static const uint32_t OPTICS_GFX_BINDLESS_BINDING_SAMPLER = OPTICS_GFX_SHADER_BI
 static const uint32_t OPTICS_GFX_BINDLESS_BINDING_STORAGE_BUFFER =
     OPTICS_GFX_SHADER_BINDING_STORAGE_BUFFER;
 
+#ifdef OPTICS_GFX_TARGET_METAL
+/* Metal 3/4 bindless Argument Buffer (ADR-0212): fixed-capacity descriptor
+ * arrays matching the host bindless heap defaults, bound at [[buffer(0)]]
+ * while push constants ride [[buffer(1)]] via setBytes. */
+struct OpticsBindlessHeap {
+    Texture2D<float4>   sampled[16384];
+    RWTexture2D<float4> storage[4096];
+    SamplerState        samplers[256];
+    RWByteAddressBuffer storage_buffers[4096];
+};
+ParameterBlock<OpticsBindlessHeap> optics_gfx_bindless_heap;
+#define optics_gfx_bindless_sampled         optics_gfx_bindless_heap.sampled
+#define optics_gfx_bindless_storage         optics_gfx_bindless_heap.storage
+#define optics_gfx_bindless_samplers        optics_gfx_bindless_heap.samplers
+#define optics_gfx_bindless_storage_buffers optics_gfx_bindless_heap.storage_buffers
+#else
+/* Vulkan: set 0, bindings 0..3 (unbounded descriptor indexing).
+ * D3D12: explicit register spaces space1..space4 so every shader shares one
+ * deterministic Root Signature (Root Constants at b0 space0). */
 [[vk::binding(OPTICS_GFX_SHADER_BINDING_SAMPLED_IMAGE, 0)]] Texture2D<float4>
-    optics_gfx_bindless_sampled[];
+    optics_gfx_bindless_sampled[] : register(t0, space1);
 #ifdef OPTICS_GFX_BINDLESS_STORAGE_RGBA16F
 [[vk::binding(OPTICS_GFX_SHADER_BINDING_STORAGE_IMAGE, 0)]] [[vk::image_format("rgba16f")]]
-RWTexture2D<float4> optics_gfx_bindless_storage[];
+RWTexture2D<float4> optics_gfx_bindless_storage[] : register(u0, space2);
 #else
 [[vk::binding(OPTICS_GFX_SHADER_BINDING_STORAGE_IMAGE, 0)]] [[vk::image_format("rgba8")]]
-RWTexture2D<float4> optics_gfx_bindless_storage[];
+RWTexture2D<float4> optics_gfx_bindless_storage[] : register(u0, space2);
 #endif
 [[vk::binding(OPTICS_GFX_SHADER_BINDING_SAMPLER, 0)]] SamplerState
-    optics_gfx_bindless_samplers[];
+    optics_gfx_bindless_samplers[] : register(s0, space3);
 [[vk::binding(OPTICS_GFX_SHADER_BINDING_STORAGE_BUFFER, 0)]] RWByteAddressBuffer
-    optics_gfx_bindless_storage_buffers[];
+    optics_gfx_bindless_storage_buffers[] : register(u0, space4);
+#endif
 
 /* Array index of a packed handle, in the binding that handle names. */
 uint32_t optics_gfx_bindless_slot(uint32_t handle)
@@ -117,11 +137,71 @@ float4 optics_gfx_bindless_fetch(uint32_t image_handle, int2 pixel)
 }
 
 /* Write one texel to the storage image named by `image_handle`, in the
- * pipeline's storage format. */
+ * pipeline's storage format. Handles come from dynamically uniform push
+ * constants across a dispatch, so direct indexing works identically on
+ * Vulkan, Direct3D 12, and Metal (ADR-0212). */
 void optics_gfx_bindless_store(uint32_t image_handle, int2 pixel, float4 value)
 {
-    optics_gfx_bindless_storage[NonUniformResourceIndex(optics_gfx_bindless_slot(image_handle))]
-                               [pixel] = value;
+    optics_gfx_bindless_storage[optics_gfx_bindless_slot(image_handle)][pixel] = value;
+}
+
+/* Cross-native 8-byte buffer reference (ADR-0212): low 32 bits carry the
+ * packed storage-buffer bindless handle, high 32 bits carry the byte offset
+ * within that buffer. Replaces raw BDA pointers (`T*`) so the same Slang
+ * shader compiles cleanly to SPIR-V 1.6, DXIL SM 6.6, and Metal MSL. */
+struct OpticsBufRef {
+    uint32_t handle;
+    uint32_t offset;
+};
+
+T optics_gfx_buf_load<T>(OpticsBufRef ref, uint32_t byte_offset)
+{
+    return optics_gfx_bindless_storage_buffers[optics_gfx_bindless_slot(ref.handle)]
+        .Load<T>(ref.offset + byte_offset);
+}
+
+void optics_gfx_buf_store<T>(OpticsBufRef ref, uint32_t byte_offset, T value)
+{
+    optics_gfx_bindless_storage_buffers[optics_gfx_bindless_slot(ref.handle)]
+        .Store<T>(ref.offset + byte_offset, value);
+}
+
+uint32_t optics_gfx_buf_load_u32(OpticsBufRef ref, uint32_t byte_offset)
+{
+    return optics_gfx_bindless_storage_buffers[optics_gfx_bindless_slot(ref.handle)]
+        .Load(ref.offset + byte_offset);
+}
+
+void optics_gfx_buf_store_u32(OpticsBufRef ref, uint32_t byte_offset, uint32_t value)
+{
+    optics_gfx_bindless_storage_buffers[optics_gfx_bindless_slot(ref.handle)]
+        .Store(ref.offset + byte_offset, value);
+}
+
+int32_t optics_gfx_buf_load_i32(OpticsBufRef ref, uint32_t byte_offset)
+{
+    return asint(optics_gfx_bindless_storage_buffers[optics_gfx_bindless_slot(ref.handle)]
+                     .Load(ref.offset + byte_offset));
+}
+
+void optics_gfx_buf_store_i32(OpticsBufRef ref, uint32_t byte_offset, int32_t value)
+{
+    optics_gfx_bindless_storage_buffers[optics_gfx_bindless_slot(ref.handle)]
+        .Store(ref.offset + byte_offset, asuint(value));
+}
+
+void optics_gfx_buf_atomic_add_u32(OpticsBufRef ref, uint32_t byte_offset, uint32_t value,
+                                   out uint32_t original)
+{
+    optics_gfx_bindless_storage_buffers[optics_gfx_bindless_slot(ref.handle)]
+        .InterlockedAdd(ref.offset + byte_offset, value, original);
+}
+
+void optics_gfx_buf_atomic_add_i32(OpticsBufRef ref, uint32_t byte_offset, int32_t value)
+{
+    uint32_t ignored = 0u;
+    optics_gfx_bindless_storage_buffers[optics_gfx_bindless_slot(ref.handle)]
+        .InterlockedAdd(ref.offset + byte_offset, asuint(value), ignored);
 }
 
 #endif /* OPTICS_GFX_BINDLESS_SLANG */

@@ -20,7 +20,7 @@ typedef struct optics_gfx_tile_segment {
 static_assert(sizeof(optics_gfx_tile_segment) == 16,
               "optics_gfx_tile_segment must match GPU GpuSegment");
 
-/* Header for GPU Segment SSBO upload (align to 16 bytes for BDA). */
+/* Header for GPU Segment SSBO upload (16-byte aligned). */
 typedef struct optics_gfx_tile_segment_header {
     uint32_t segment_count;
     uint32_t fill_rule; /* 0 = NonZero, 1 = EvenOdd */

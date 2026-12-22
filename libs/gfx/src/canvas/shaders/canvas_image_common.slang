@@ -34,9 +34,10 @@ float3 optics_gfx_canvas_sample_lut3d(uint32_t ih, uint32_t sh, float n, float3 
     return lerp(s0, s1, c.b - b0);
 }
 
-float4 optics_gfx_canvas_decode_texel(float4 texel, uint32_t kind, uint32_t sh, ColorParams* color_params) {
+float4 optics_gfx_canvas_decode_texel(float4 texel, uint32_t kind, uint32_t sh,
+                                      OpticsBufRef color_params) {
     if ((kind & OPTICS_GFX_CANVAS_PUSH_HAS_COLOR_PARAMS) != 0u) {
-        ColorParams cp = *color_params;
+        ColorParams cp = optics_gfx_buf_load<ColorParams>(color_params, 0u);
         float a = texel.a;
         float3 straight = a > 0.0f ? texel.rgb / a : float3(0.0f, 0.0f, 0.0f);
         if (cp.lut_handle != 0xFFFFFFFFu) {

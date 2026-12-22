@@ -1529,6 +1529,10 @@ typedef struct optics_ui_place_opts {
     optics_gfx_rect bounds;
     bool transient;
     bool interactive;
+    /* When true, skip clamping the solved rect onto the placement area so
+     * off-canvas sheets, curtains, and drawers can translate smoothly across
+     * any display edge while remaining clipped by `bounds` / `clip_begin`. */
+    bool unclamped;
 } optics_ui_place_opts;
 
 OPTICS_UI_API bool optics_ui_place_begin(optics_ui *ui, const optics_ui_place_opts *opts);
@@ -1688,11 +1692,6 @@ typedef struct optics_ui_slider_opts {
     float step;
     optics_ui_axis axis;
     const char *format;
-    /* When true, mouse-wheel / trackpad scroll over the hovered slider adjusts
-     * the value and consumes the scroll event. False (default) lets scroll
-     * events pass through to ancestor scroll containers so scrolling never
-     * accidentally mutates slider values. */
-    bool scroll_wheel;
 } optics_ui_slider_opts;
 
 OPTICS_UI_API optics_ui_response optics_ui_slider(optics_ui *ui, const optics_ui_slider_opts *opts);

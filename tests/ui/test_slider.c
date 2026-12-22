@@ -165,12 +165,13 @@ static void test_vertical_slider_drag_and_wheel(void) {
     OT_EXPECT(value > 0.8f);
     bool changed = false;
 
-    /* By default (scroll_wheel = false), wheel events over a hovered slider
-     * neither mutate the value nor consume scroll_y for ancestor scroll areas. */
+    /* Sliders never intercept wheel / trackpad scroll events so ancestor
+     * scroll containers always scroll smoothly without drive-by value edits. */
     value = 0.5f;
     optics_ui_input wheel = IN0;
     wheel.cursor = (optics_gfx_point){22.0f, 80.0f};
     wheel.scroll_y = 1.0f;
+    wheel.scroll_pixels_y = 40.0f;
     optics_ui_begin(ui, &wheel);
     changed =
         optics_ui_slider(ui, &(optics_ui_slider_opts){.label = "Volume",
@@ -184,23 +185,7 @@ static void test_vertical_slider_drag_and_wheel(void) {
     OT_EXPECT(!changed);
     OT_EXPECT_NEAR(value, 0.5f, 0.001f);
     OT_EXPECT_NEAR(ui->input.scroll_y, 1.0f, 0.001f);
-    optics_ui_test_end(ui);
-
-    /* Explicit opt-in (scroll_wheel = true) adjusts the value and consumes wheel. */
-    optics_ui_begin(ui, &wheel);
-    changed =
-        optics_ui_slider(ui, &(optics_ui_slider_opts){.label = "Volume",
-                                                      .value = &value,
-                                                      .min = 0.0f,
-                                                      .max = 1.0f,
-                                                      .step = 0.05f,
-                                                      .axis = OPTICS_UI_COLUMN,
-                                                      .scroll_wheel = true,
-                                                      .box = {.width = 44.0f, .height = 160.0f}})
-            .changed;
-    OT_EXPECT(changed);
-    OT_EXPECT_NEAR(value, 0.55f, 0.001f);
-    OT_EXPECT_NEAR(ui->input.scroll_y, 0.0f, 0.001f);
+    OT_EXPECT_NEAR(ui->input.scroll_pixels_y, 40.0f, 0.001f);
     optics_ui_test_end(ui);
 
     optics_ui_release(ui);
@@ -377,6 +362,122 @@ static void test_slider_drag_without_prev_rect_preserves_value(void) {
     optics_ui_release(ui);
 }
 
+static void test_slider_never_hijacks_ancestor_scroll(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+
+    float h_val = 0.5f;
+    float v_val = 0.5f;
+    optics_ui_id h_id = 0;
+    optics_ui_id v_id = 0;
+
+    /* Frame 1: lay out a scroll container containing both a horizontal and a
+     * vertical slider plus tall trailing content so the container can scroll. */
+    optics_ui_begin(ui, &IN0);
+    optics_ui_scroll_begin(
+        ui, &(optics_ui_scroll_opts){.box = {.id = "s_scroll", .width = 300.0f, .height = 220.0f}});
+    optics_ui_column_begin(ui, &(optics_ui_layout_opts){.box = {.width = 280.0f}, .gap = 8.0f});
+    h_id = optics_ui_slider(ui, &(optics_ui_slider_opts){.label = "Horiz",
+                                                         .value = &h_val,
+                                                         .min = 0.0f,
+                                                         .max = 1.0f,
+                                                         .step = 0.05f,
+                                                         .box = {.width = 200.0f, .height = 28.0f}})
+               .id;
+    v_id = optics_ui_slider(ui, &(optics_ui_slider_opts){.label = "Vert",
+                                                         .value = &v_val,
+                                                         .min = 0.0f,
+                                                         .max = 1.0f,
+                                                         .step = 0.05f,
+                                                         .axis = OPTICS_UI_COLUMN,
+                                                         .box = {.width = 28.0f, .height = 120.0f}})
+               .id;
+    optics_ui_spacer(ui, 600.0f);
+    optics_ui_column_end(ui);
+    optics_ui_scroll_end(ui);
+    optics_ui_test_end(ui);
+
+    const optics_ui_node *hn = optics_ui_find(ui, h_id);
+    const optics_ui_node *vn = optics_ui_find(ui, v_id);
+    OT_EXPECT(hn != nullptr && vn != nullptr);
+
+    /* Frame 2: discrete wheel scroll directly over the horizontal slider. */
+    optics_ui_input wheel_h = IN0;
+    wheel_h.cursor = (optics_gfx_point){hn->final_rect.x + hn->final_rect.w * 0.5f,
+                                        hn->final_rect.y + hn->final_rect.h * 0.5f};
+    wheel_h.scroll_y = -2.0f;
+    optics_ui_begin(ui, &wheel_h);
+    optics_ui_scroll_begin(
+        ui, &(optics_ui_scroll_opts){.box = {.id = "s_scroll", .width = 300.0f, .height = 220.0f}});
+    optics_ui_column_begin(ui, &(optics_ui_layout_opts){.box = {.width = 280.0f}, .gap = 8.0f});
+    optics_ui_response hr =
+        optics_ui_slider(ui, &(optics_ui_slider_opts){.label = "Horiz",
+                                                      .value = &h_val,
+                                                      .min = 0.0f,
+                                                      .max = 1.0f,
+                                                      .step = 0.05f,
+                                                      .box = {.width = 200.0f, .height = 28.0f}});
+    optics_ui_slider(ui, &(optics_ui_slider_opts){.label = "Vert",
+                                                  .value = &v_val,
+                                                  .min = 0.0f,
+                                                  .max = 1.0f,
+                                                  .step = 0.05f,
+                                                  .axis = OPTICS_UI_COLUMN,
+                                                  .box = {.width = 28.0f, .height = 120.0f}});
+    optics_ui_spacer(ui, 600.0f);
+    optics_ui_column_end(ui);
+    optics_ui_scroll_end(ui);
+    float scroll_after_h = 0.0f;
+    OT_EXPECT(optics_ui_scroll_offset(
+        ui, &(optics_ui_scroll_offset_opts){.id = "s_scroll", .out_y = &scroll_after_h}));
+    optics_ui_test_end(ui);
+
+    OT_EXPECT(hr.hovered);
+    OT_EXPECT(!hr.changed);
+    OT_EXPECT_NEAR(h_val, 0.5f, 0.001f);
+    OT_EXPECT(scroll_after_h > 0.0f);
+
+    /* Frame 3: continuous touchpad pixel scroll directly over the vertical slider. */
+    vn = optics_ui_find(ui, v_id);
+    OT_EXPECT(vn != nullptr);
+    optics_ui_input wheel_v = IN0;
+    wheel_v.cursor = (optics_gfx_point){vn->final_rect.x + vn->final_rect.w * 0.5f,
+                                        vn->final_rect.y + vn->final_rect.h * 0.5f};
+    wheel_v.scroll_pixels_y = -40.0f;
+    optics_ui_begin(ui, &wheel_v);
+    optics_ui_scroll_begin(
+        ui, &(optics_ui_scroll_opts){.box = {.id = "s_scroll", .width = 300.0f, .height = 220.0f}});
+    optics_ui_column_begin(ui, &(optics_ui_layout_opts){.box = {.width = 280.0f}, .gap = 8.0f});
+    optics_ui_slider(ui, &(optics_ui_slider_opts){.label = "Horiz",
+                                                  .value = &h_val,
+                                                  .min = 0.0f,
+                                                  .max = 1.0f,
+                                                  .step = 0.05f,
+                                                  .box = {.width = 200.0f, .height = 28.0f}});
+    optics_ui_response vr =
+        optics_ui_slider(ui, &(optics_ui_slider_opts){.label = "Vert",
+                                                      .value = &v_val,
+                                                      .min = 0.0f,
+                                                      .max = 1.0f,
+                                                      .step = 0.05f,
+                                                      .axis = OPTICS_UI_COLUMN,
+                                                      .box = {.width = 28.0f, .height = 120.0f}});
+    optics_ui_spacer(ui, 600.0f);
+    optics_ui_column_end(ui);
+    optics_ui_scroll_end(ui);
+    float scroll_after_v = 0.0f;
+    OT_EXPECT(optics_ui_scroll_offset(
+        ui, &(optics_ui_scroll_offset_opts){.id = "s_scroll", .out_y = &scroll_after_v}));
+    optics_ui_test_end(ui);
+
+    OT_EXPECT(vr.hovered);
+    OT_EXPECT(!vr.changed);
+    OT_EXPECT_NEAR(v_val, 0.5f, 0.001f);
+    OT_EXPECT(scroll_after_v > scroll_after_h + 30.0f);
+
+    optics_ui_release(ui);
+}
+
 int main(void) {
     test_slider_drag();
     test_slider_disabled();
@@ -385,5 +486,6 @@ int main(void) {
     test_vertical_slider_drag_and_wheel();
     test_slider_flush_alignment_and_hit_mapping();
     test_slider_drag_without_prev_rect_preserves_value();
+    test_slider_never_hijacks_ancestor_scroll();
     return OT_REPORT();
 }

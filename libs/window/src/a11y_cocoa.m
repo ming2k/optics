@@ -3,7 +3,7 @@
  *
  * macOS accessibility is a pull-based object graph: VoiceOver asks a view for its
  * accessibility children, then asks each child for its role, label, value, frame
- * and actions. The window draws through MoltenVK into a plain NSView, so the graph
+ * and actions. The window draws into a CAMetalLayer-backed NSView, so the graph
  * is built here from the ui layer's semantic walk — one element per semantic node,
  * rebuilt whenever optics_window_a11y_update() sees the tree.
  *

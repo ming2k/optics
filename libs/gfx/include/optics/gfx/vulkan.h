@@ -111,49 +111,11 @@ OPTICS_GFX_API optics_gfx_format optics_gfx_format_from_vk(VkFormat vf);
  * pipeline: `rgba8` for SDR content, `rgba16f` when the pipeline was built
  * for 16F working space. A dispatch may therefore write only images of the
  * matching format; mixing them in one pipeline is undefined. This mirrors
- * the two SPIR-V variants every gfx effect already ships (ADR-0069). */
-
-typedef uint32_t optics_gfx_bindless_handle;
-#define OPTICS_GFX_BINDLESS_INVALID UINT32_C(0xffffffff)
-
-/* Descriptor-set bindings. Values are the shader-visible binding numbers and
- * are ABI: append only, never renumber. The numbers live once, in
- * <optics/gfx/shader_abi.h>, so C and shader sources share one source of truth. */
-typedef enum optics_gfx_bindless_binding : uint32_t {
-    OPTICS_GFX_BINDLESS_BINDING_SAMPLED_IMAGE = OPTICS_GFX_SHADER_BINDING_SAMPLED_IMAGE,
-    OPTICS_GFX_BINDLESS_BINDING_STORAGE_IMAGE = OPTICS_GFX_SHADER_BINDING_STORAGE_IMAGE,
-    OPTICS_GFX_BINDLESS_BINDING_SAMPLER = OPTICS_GFX_SHADER_BINDING_SAMPLER,
-    OPTICS_GFX_BINDLESS_BINDING_STORAGE_BUFFER = OPTICS_GFX_SHADER_BINDING_STORAGE_BUFFER,
-    OPTICS_GFX_BINDLESS_BINDING_COUNT = OPTICS_GFX_SHADER_BINDING_COUNT,
-    /* Returned by optics_gfx_bindless_handle_binding for a handle that names
-     * no binding (including OPTICS_GFX_BINDLESS_INVALID). Never a real
-     * binding, and never to be used as an array index. */
-    OPTICS_GFX_BINDLESS_BINDING_NONE = UINT32_C(0xffffffff),
-} optics_gfx_bindless_binding;
-
-/* Handle packing: bits 28..31 binding, bits 0..27 slot. */
-#define OPTICS_GFX_BINDLESS_BINDING_SHIFT OPTICS_GFX_SHADER_SLOT_SHIFT
-#define OPTICS_GFX_BINDLESS_SLOT_MASK ((uint32_t)OPTICS_GFX_SHADER_SLOT_MASK)
-static_assert(OPTICS_GFX_BINDLESS_BINDING_SHIFT == 28u,
-              "handle layout changed; bump OPTICS_GFX_SHADER_ABI in shader_abi.h");
-static_assert((uint32_t)OPTICS_GFX_BINDLESS_BINDING_COUNT ==
-                  (uint32_t)OPTICS_GFX_SHADER_BINDING_COUNT,
-              "bindless binding count changed; bump OPTICS_GFX_SHADER_ABI");
-#define OPTICS_GFX_BINDLESS_SLOT_LIMIT (OPTICS_GFX_BINDLESS_SLOT_MASK + 1u)
-
-/* Binding index a handle belongs to. OPTICS_GFX_BINDLESS_INVALID for
- * OPTICS_GFX_BINDLESS_INVALID or any handle naming a binding >= COUNT. */
-OPTICS_GFX_API optics_gfx_bindless_binding
-optics_gfx_bindless_handle_binding(optics_gfx_bindless_handle h);
-
-/* Array index inside that binding — the value a shader indexes with. */
-OPTICS_GFX_API uint32_t optics_gfx_bindless_handle_slot(optics_gfx_bindless_handle h);
-
-/* Inverse of the two accessors. Returns OPTICS_GFX_BINDLESS_INVALID when
- * `binding >= OPTICS_GFX_BINDLESS_BINDING_COUNT` or `slot` exceeds
- * OPTICS_GFX_BINDLESS_SLOT_MASK. */
-OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_bindless_handle
-optics_gfx_bindless_handle_pack(optics_gfx_bindless_binding binding, uint32_t slot);
+ * the two SPIR-V variants every gfx effect already ships (ADR-0069).
+ *
+ * The backend-agnostic handle type, binding enum, pack/unpack accessors,
+ * optics_gfx_bindless_release, and optics_gfx_device_default_sampler_handle
+ * live in <optics/gfx/core.h> (ADR-0212). */
 
 /* Register a sampled-image view. `layout` is the layout the shader samples
  * from; gfx does not transition the view, so the caller keeps it valid. */
@@ -207,19 +169,8 @@ OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_bindless_regist
     optics_gfx_device *d, const optics_gfx_bindless_storage_buffer_desc *desc,
     optics_gfx_bindless_handle *out_handle);
 
-/* Return a handle's slot to the heap. A handle that was already released, or
- * that this device never issued, is refused and logged rather than silently
- * recycled (ADR-0131). Safe to call with OPTICS_GFX_BINDLESS_INVALID. */
-OPTICS_GFX_API void optics_gfx_bindless_release(optics_gfx_device *d, optics_gfx_bindless_handle h);
-
 OPTICS_GFX_API VkDescriptorSet optics_gfx_device_bindless_set(optics_gfx_device *d);
 OPTICS_GFX_API VkDescriptorSetLayout optics_gfx_device_bindless_layout(optics_gfx_device *d);
-
-/* Lazily creates and returns the bindless handle of the device-owned
- * default sampler (linear filtering, clamp-to-edge). Idempotent and
- * thread-safe. Compute effects use it to sample their inputs. */
-OPTICS_GFX_API optics_gfx_bindless_handle
-optics_gfx_device_default_sampler_handle(optics_gfx_device *d);
 
 /* ================================================================== */
 /*  One-shot submission (public)                                      */
@@ -399,51 +350,8 @@ optics_gfx_graphics_pipeline_bind(optics_gfx_frame *f,
 /*  Sampler                                                           */
 /* ================================================================== */
 
-/* Refcounted, device-owned sampler. Auto-registered in the bindless
- * heap on create — read the handle via optics_gfx_sampler_bindless_handle
- * to reference the sampler from any shader. */
-typedef struct optics_gfx_sampler optics_gfx_sampler;
-
-typedef enum optics_gfx_filter : uint32_t {
-    OPTICS_GFX_FILTER_NEAREST = 0,
-    OPTICS_GFX_FILTER_LINEAR = 1,
-} optics_gfx_filter;
-
-typedef enum optics_gfx_address_mode : uint32_t {
-    OPTICS_GFX_ADDRESS_REPEAT = 0,
-    OPTICS_GFX_ADDRESS_CLAMP_TO_EDGE = 1,
-    OPTICS_GFX_ADDRESS_MIRRORED_REPEAT = 2,
-    OPTICS_GFX_ADDRESS_CLAMP_TO_BORDER = 3,
-} optics_gfx_address_mode;
-
-typedef struct optics_gfx_sampler_desc {
-    optics_gfx_struct_type type; /* OPTICS_GFX_TYPE_SAMPLER_DESC */
-    const void *next;
-    optics_gfx_filter min_filter;
-    optics_gfx_filter mag_filter;
-    optics_gfx_filter mipmap_mode; /* used iff the sampled image has mips */
-    optics_gfx_address_mode address_u;
-    optics_gfx_address_mode address_v;
-    optics_gfx_address_mode address_w;
-    float max_anisotropy; /* 1.0 = off; clamped to device cap */
-} optics_gfx_sampler_desc;
-
-#define OPTICS_GFX_SAMPLER_DESC_INIT {.type = OPTICS_GFX_TYPE_SAMPLER_DESC}
-
-OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_sampler_create(
-    optics_gfx_device *d, const optics_gfx_sampler_desc *desc, optics_gfx_sampler **out);
-
-OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_sampler *
-optics_gfx_sampler_retain(optics_gfx_sampler *s);
-/* Release is deferred through the device retire queue: the bindless slot
- * and VkSampler are destroyed only once every in-flight batch that could
- * still carry the slot in its push constants has retired, so callers need
- * no keep-alive window after a draw that sampled through it. */
-OPTICS_GFX_API void optics_gfx_sampler_release(optics_gfx_sampler *s);
-
+/* Sampler Vulkan interop (optics_gfx_sampler itself lives in <optics/gfx/core.h>). */
 OPTICS_GFX_API VkSampler optics_gfx_sampler_vk_sampler(const optics_gfx_sampler *s);
-OPTICS_GFX_API optics_gfx_bindless_handle
-optics_gfx_sampler_bindless_handle(const optics_gfx_sampler *s);
 
 /* ================================================================== */
 /*  Dynamic-rendering pass                                            */
