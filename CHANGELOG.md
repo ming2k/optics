@@ -15,6 +15,13 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.118] - 2026-12-22
+
+### Changed
+
+- `ui`: resolve hover cursors declaratively post-layout against final widget geometry, scroll/frame clips, and z-order bands, while preserving per-node cursor hints across subtree memoization and keeping `optics_ui_set_cursor_hint` as an explicit frame-level override.
+- `ui`: schedule a follow-up frame when scroll offsets change so child hover visuals settle under a stationary pointer without waiting for unrelated input.
+
 ## [0.0.117] - 2026-12-22
 
 ### Changed
