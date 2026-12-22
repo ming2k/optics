@@ -15,6 +15,8 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.119] - 2026-12-22
+
 ### Added
 
 - `gfx` / `window` / `text` / `ui`: adopted compile-time native GPU backend boundary and cross-native Slang shader ABI ([ADR-0212](docs/adr/0212-native-platform-gpu-backends-and-cross-native-shader-abi.md)):
