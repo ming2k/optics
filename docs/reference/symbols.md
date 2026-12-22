@@ -156,7 +156,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_buffer_create` |  |
 | `optics_gfx_buffer_retain` |  |
 | `optics_gfx_buffer_release` | Destruction is deferred: a released buffer may still be referenced by in-flight frames, so the VkBuffer and its memory are destroyed by the device retire queue only after the GPU provably passed every batch that could reference them. |
-| `optics_gfx_buffer_mapped` | Persistent mapped pointer; NULL on a GPU_LOCAL buffer. |
+| `optics_gfx_buffer_mapped` | Persistent mapped pointer; nullptr on a GPU_LOCAL buffer. |
 | `optics_gfx_buffer_size` |  |
 | `optics_gfx_target_create` |  |
 | `optics_gfx_target_create_cpu` |  |
@@ -191,7 +191,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_surface_begin_frame` |  |
 | `optics_gfx_frame_get_state` |  |
 | `optics_gfx_frame_has_active_pass` | True between optics_gfx_frame_begin_pass and optics_gfx_frame_end_pass. |
-| `optics_gfx_frame_device` | The device of the surface this frame was begun on, borrowed (not retained); NULL for a frame that has not begun. |
+| `optics_gfx_frame_device` | The device of the surface this frame was begun on, borrowed (not retained); nullptr for a frame that has not begun. |
 | `optics_gfx_frame_get_target_info` | Read the extent and pixel format of the target this frame records into. |
 | `optics_gfx_frame_request_readback` | Capture the exact color attachment produced by this recording frame. |
 | `optics_gfx_frame_request_readback_region` | Capture only `region` from this frame into tightly packed staging. |
@@ -324,7 +324,6 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_quat_rotate` |  |
 | `optics_gfx_quat_slerp` |  |
 | `optics_gfx_color_rgba` |  |
-| `optics_gfx_color_rgba_premul` |  |
 | `optics_gfx_color_unpack` |  |
 | `optics_gfx_color_to_linear` |  |
 | `optics_gfx_color_from_linear` |  |
@@ -420,7 +419,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_device_default_sampler_handle` | Lazily creates and returns the bindless handle of the device-owned default sampler (linear filtering, clamp-to-edge). |
 | `optics_gfx_oneshot_begin` | Begin a one-shot recording. |
 | `optics_gfx_oneshot_submit_and_end` | Submit `cmd` on the device's graphics queue and WAIT for completion (fence with a finite timeout, queue-idle fallback), then recycle the buffer. |
-| `optics_gfx_oneshot_run` | Single-recording convenience: begin, call `record` (non-NULL), submit, wait, recycle. |
+| `optics_gfx_oneshot_run` | Single-recording convenience: begin, call `record` (non-nullptr), submit, wait, recycle. |
 | `optics_gfx_image_bindless_handle` | The sampled bindless handle the image was registered into at create time. |
 | `optics_gfx_image_bindless_storage_handle` | The storage bindless handle of the image, valid only for images created with optics_gfx_image_create (OPTICS_GFX_IMAGE_USAGE_COMPUTE_WRITE) (OPTICS_GFX_BINDLESS_INVALID otherwise). |
 | `optics_gfx_graphics_pipeline_create` |  |
@@ -467,7 +466,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_text_set_default_family` |  |
 | `optics_text_register_font_family` | Register a custom typeface family from in-memory TTF/OTF/TTC bytes (ADR-0208). |
 | `optics_text_set_language` | BCP-47 language tag used for HarfBuzz OpenType `locl` shaping (e.g. "zh-Hans", "ja", "en"). |
-| `optics_text_language` | Returns the active explicit BCP-47 tag, or NULL when using the default locale. |
+| `optics_text_language` | Returns the active explicit BCP-47 tag, or nullptr when using the default locale. |
 | `optics_text_compact` |  |
 | `optics_text_get_stats` |  |
 | `optics_text_measure` |  |
@@ -619,7 +618,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_register_font_family` | Register a custom typeface family from in-memory TTF/OTF/TTC bytes (ADR-0208). |
 | `optics_ui_text_measure` | The only text entry point layout (ADR-0028 pass 1) may call. |
 | `optics_ui_text_compact` | Release the text engine's high-water scratch and shaping cache (the shared engine's `glyph_compact`). |
-| `optics_ui_set_skin` | Replace the skin for a widget kind context-wide; NULL restores the built-in default. |
+| `optics_ui_set_skin` | Replace the skin for a widget kind context-wide; nullptr restores the built-in default. |
 | `optics_ui_set_skin_userdata` | Same, with a closure pointer delivered to the skin on every emission. |
 | `optics_ui_default_skin` | The built-in default skin for a kind — for wrapping: call it from a custom skin to keep the stock chrome, then add your own. |
 | `optics_ui_skin_scratch` |  |

@@ -61,7 +61,7 @@ fn unified_factory_selects_cpu() {
 }
 
 #[test]
-fn rgba_premultiplies_translucent_colours_for_src_over() {
+fn rgba_blends_translucent_colours_in_linear_space() {
     let mut c = Canvas::new_cpu(1, 1, 1.0).unwrap();
     let session = c
         .begin_session(
@@ -384,7 +384,9 @@ fn save_layer_rrect_clips_asymmetric_squircle_at_hidpi() {
             },
         )
         .expect("begin session");
-    session.submit_display_list(&dl).expect("submit display list");
+    session
+        .submit_display_list(&dl)
+        .expect("submit display list");
     session.end().expect("end session");
 
     let (_, _, stride, px) = c.read_pixels().expect("read pixels");
@@ -397,15 +399,24 @@ fn save_layer_rrect_clips_asymmetric_squircle_at_hidpi() {
     // Bounds in device pixels: x=[16, 112), y=[12, 108).
     // Top-left (17, 13) is outside the 40px-radius squircle corner -> black.
     let tl = at(17, 13);
-    assert!(tl[0] < 16 && tl[1] < 16 && tl[2] < 16, "TL should clip: {tl:?}");
+    assert!(
+        tl[0] < 16 && tl[1] < 16 && tl[2] < 16,
+        "TL should clip: {tl:?}"
+    );
 
     // Top-right (110, 13) has radius 0 -> sharp red corner.
     let tr = at(110, 13);
-    assert!(tr[0] > 220 && tr[1] < 60 && tr[2] < 60, "TR should stay sharp: {tr:?}");
+    assert!(
+        tr[0] > 220 && tr[1] < 60 && tr[2] < 60,
+        "TR should stay sharp: {tr:?}"
+    );
 
     // Bottom-right (110, 106) has radius 0 -> sharp red corner.
     let br = at(110, 106);
-    assert!(br[0] > 220 && br[1] < 60 && br[2] < 60, "BR should stay sharp: {br:?}");
+    assert!(
+        br[0] > 220 && br[1] < 60 && br[2] < 60,
+        "BR should stay sharp: {br:?}"
+    );
 
     // Invalid corner radius / curvature must fail encoder validation cleanly.
     let mut bad = Encoder::new().expect("encoder");

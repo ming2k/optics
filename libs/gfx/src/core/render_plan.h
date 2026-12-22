@@ -50,7 +50,7 @@ typedef enum optics_gfx_render_access_mode : uint32_t {
 
 /* Capability bits a target or node may require. Backends map these to their
  * own feature checks; the plan validator only enforces subset relationships. */
-enum {
+enum : uint64_t {
     OPTICS_GFX_RENDER_CAP_SAMPLED_IMAGE = 1ull << 0,
     OPTICS_GFX_RENDER_CAP_STORAGE_IMAGE = 1ull << 1,
     OPTICS_GFX_RENDER_CAP_STORAGE_BUFFER = 1ull << 2,

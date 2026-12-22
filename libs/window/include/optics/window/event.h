@@ -26,7 +26,7 @@
  *
  * Lifetime: an `optics_window_event` and any string it points at are valid only for
  * the duration of one `on_event` callback. Hosts that need to retain data
- * must copy it. Pointers are NULL / zero for event kinds without that
+ * must copy it. Pointers are nullptr / zero for event kinds without that
  * payload.
  */
 #ifndef OPTICS_WINDOW_EVENT_H
@@ -188,9 +188,9 @@ typedef struct optics_window_event_tablet {
 
 typedef struct optics_window_event_dnd {
     float x, y;       /* logical surface-local pixels        */
-    const char *text; /* dropped text, or NULL               */
+    const char *text; /* dropped text, or nullptr               */
     size_t len;
-    const char *mime; /* offered MIME type, or NULL          */
+    const char *mime; /* offered MIME type, or nullptr          */
     bool active;      /* enter/motion = true, leave = false  */
 } optics_window_event_dnd;
 

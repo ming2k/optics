@@ -26,10 +26,10 @@ Replace the drawing inside `on_record` (between `optics_gfx_encoder_save` and
 
 ```c
 fill_geom(enc, optics_gfx_geom_rect((optics_gfx_rect){0, 0, (float)w, (float)h}),
-          optics_gfx_color_rgba_premul(18, 21, 28, 255));
+          optics_gfx_color_rgba(18, 21, 28, 255));
 
 fill_geom(enc, optics_gfx_geom_rect((optics_gfx_rect){100, 100, 400, 300}),
-          optics_gfx_color_rgba_premul(60, 140, 220, 255));
+          optics_gfx_color_rgba(60, 140, 220, 255));
 ```
 
 Build and run:
@@ -48,7 +48,7 @@ top of the rectangle:
 
 ```c
 fill_geom(enc, optics_gfx_geom_circle(400.0f, 300.0f, 80.0f),
-          optics_gfx_color_rgba_premul(255, 200, 80, 255));
+          optics_gfx_color_rgba(255, 200, 80, 255));
 ```
 
 For arbitrary vector paths, create an `optics_gfx_arena` once, reset it per
@@ -74,7 +74,7 @@ optics_gfx_encoder_translate(enc, &(optics_gfx_encoder_translate_opts){.x = -400
 fill_geom(enc,
           optics_gfx_geom_rrect((optics_gfx_rect){360, 260, 80, 80},
                                 optics_gfx_corner_radii_uniform(12.0f), 0.0f),
-          optics_gfx_color_rgba_premul(255, 200, 80, 255));
+          optics_gfx_color_rgba(255, 200, 80, 255));
 
 optics_gfx_encoder_restore(enc);
 optics_window_request_animation_frame();

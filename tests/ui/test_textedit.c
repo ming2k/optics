@@ -711,7 +711,7 @@ static void test_default_surface_is_the_well_and_hover_washes_over_it(void) {
               OPTICS_GFX_OK);
     optics_ui_theme theme = optics_ui_theme_dark();
     /* A wash token: hovering must composite, not substitute. */
-    theme.color_hover = optics_gfx_color_rgba_premul(0xff, 0xff, 0xff, 0x14);
+    theme.color_hover = optics_gfx_color_rgba(0xff, 0xff, 0xff, 0x14);
     optics_ui_set_theme(ui, theme);
     char buf[16] = "";
 

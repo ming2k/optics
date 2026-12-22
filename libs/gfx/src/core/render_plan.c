@@ -77,7 +77,7 @@ static void index_writers(const optics_gfx_render_plan *plan, writer_index *writ
 /* Build reachability once per validation. A Canvas can sample every upload
  * in a batch, so walking the graph afresh for each hazard is expensive.
  * Direct edges double as the duplicate check before expansion. */
-enum { DEP_WORDS = (OPTICS_GFX_RENDER_PLAN_MAX_NODES + 63u) / 64u };
+enum : uint32_t { DEP_WORDS = (OPTICS_GFX_RENDER_PLAN_MAX_NODES + 63u) / 64u };
 typedef struct dependency_set {
     uint64_t bits[DEP_WORDS];
 } dependency_set;

@@ -65,7 +65,7 @@ typedef struct wp_pace_trace_sample {
     };
 } wp_pace_trace_sample;
 
-enum { WP_PACE_TRACE_CAPACITY = 16384 };
+enum : uint32_t { WP_PACE_TRACE_CAPACITY = 16384 };
 
 /* One writer per ring. The loop reads both rings only after joining the
  * presenter and disconnecting Wayland. */

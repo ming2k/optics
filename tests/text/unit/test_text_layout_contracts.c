@@ -34,17 +34,17 @@ static size_t render_recorded_text(optics_text_ctx *text, const char *utf8, size
     optics_gfx_encoder *enc = nullptr;
     OT_REQUIRE(optics_gfx_encoder_create(&(optics_gfx_encoder_desc){}, &enc) == OPTICS_GFX_OK);
 
-    optics_gfx_result rec = optics_text_record(
-        text, &(optics_text_record_opts){
-                  .encoder = enc,
-                  .x = 8.0f,
-                  .y = 32.0f,
-                  .utf8 = utf8,
-                  .len = len,
-                  .style = style,
-                  .outline_color = optics_gfx_color_rgba_premul(255, 64, 64, 255),
-                  .outline_width = outline_width,
-              });
+    optics_gfx_result rec =
+        optics_text_record(text, &(optics_text_record_opts){
+                                     .encoder = enc,
+                                     .x = 8.0f,
+                                     .y = 32.0f,
+                                     .utf8 = utf8,
+                                     .len = len,
+                                     .style = style,
+                                     .outline_color = optics_gfx_color_rgba(255, 64, 64, 255),
+                                     .outline_width = outline_width,
+                                 });
     OT_EXPECT(rec == OPTICS_GFX_OK);
 
     optics_gfx_display_list *list = nullptr;
@@ -56,7 +56,7 @@ static size_t render_recorded_text(optics_text_ctx *text, const char *utf8, size
         canvas_desc, .backend = OPTICS_GFX_CANVAS_BACKEND_CPU, .width = w, .height = h);
     OT_REQUIRE(optics_gfx_canvas_create(&cd, &canvas) == OPTICS_GFX_OK);
 
-    optics_gfx_color clear = optics_gfx_color_rgba_premul(0, 0, 0, 255);
+    optics_gfx_color clear = optics_gfx_color_rgba(0, 0, 0, 255);
     OT_REQUIRE(optics_gfx_canvas_begin(
                    canvas, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                           .clear_color = &clear}) == OPTICS_GFX_OK);
@@ -275,7 +275,7 @@ static void test_record_and_cpu_replay(optics_text_ctx *text) {
     optics_text_style style = {
         .size_px = 28.0f,
         .weight = 400.0f,
-        .color = optics_gfx_color_rgba_premul(255, 255, 255, 255),
+        .color = optics_gfx_color_rgba(255, 255, 255, 255),
         .family = OPTICS_TEXT_FAMILY_SANS,
     };
     size_t lit_fill = render_recorded_text(text, "Optics", 6, style, 0.0f, 180, 64);
@@ -291,7 +291,7 @@ static void test_five_weight_tiers(optics_text_ctx *text) {
             optics_text_style s = {
                 .size_px = 18.0f,
                 .weight = weights[i],
-                .color = optics_gfx_color_rgba_premul(255, 255, 255, 255),
+                .color = optics_gfx_color_rgba(255, 255, 255, 255),
                 .family = OPTICS_TEXT_FAMILY_SANS,
                 .italic = (it != 0),
             };

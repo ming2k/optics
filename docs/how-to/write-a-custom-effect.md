@@ -34,7 +34,7 @@ set-0 bindless descriptor bindings, handle bit-packing, and push-constant budget
 
 - **Handle packing**: `(binding << OPTICS_GFX_SHADER_SLOT_SHIFT) | slot`, where
   `OPTICS_GFX_SHADER_SLOT_MASK = 0x0fffffffu`.
-- **Push constants**: guaranteed up to `OPTICS_GFX_PUSH_CONSTANT_BYTES` (160 bytes).
+- **Push constants**: guaranteed up to `OPTICS_GFX_SHADER_PUSH_CONSTANT_BYTES` (160 bytes; mirrored as `OPTICS_GFX_PUSH_CONSTANT_BYTES` in `<optics/gfx/core.h>`).
 - **Storage-image format**: `rgba8` for 8-bit SDR targets, `rgba16f` for linear
   16F working-space targets (ADR-0069).
 

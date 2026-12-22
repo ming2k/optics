@@ -2199,7 +2199,7 @@ static bool pump_events(wp_platform *pl, int timeout_ms) {
 /*  Display pacing (ADR-0122)                                          */
 /* ------------------------------------------------------------------ */
 
-enum { WP_FRAME_CALLBACK_TIMEOUT_MS = 200 };
+enum : uint32_t { WP_FRAME_CALLBACK_TIMEOUT_MS = 200 };
 
 /* wl_surface.frame — the compositor granting us the next frame. This is the
  * clock the whole loop runs on: we do not decide when to draw, the display

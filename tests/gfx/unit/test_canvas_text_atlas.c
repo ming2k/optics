@@ -59,7 +59,7 @@ static uint8_t *snapshot(optics_gfx_canvas *c) {
 }
 
 static void begin_clear(optics_gfx_canvas *c) {
-    optics_gfx_color clear = optics_gfx_color_rgba_premul(0, 0, 0, 255);
+    optics_gfx_color clear = optics_gfx_color_rgba(0, 0, 0, 255);
     OT_EXPECT(optics_gfx_canvas_begin(
                   c, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                     .clear_color = &clear}) == OPTICS_GFX_OK);
@@ -89,7 +89,7 @@ int main(void) {
 
     optics_text_style style = {};
     style.size_px = 64.0f;
-    style.color = optics_gfx_color_rgba_premul(255, 255, 255, 255);
+    style.color = optics_gfx_color_rgba(255, 255, 255, 255);
 
     optics_text_stats st_before, st_after;
     optics_text_get_stats(t, &st_before);

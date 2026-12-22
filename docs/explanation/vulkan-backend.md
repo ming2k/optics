@@ -1,6 +1,6 @@
 # Vulkan Backend
 
-`gfx-core` is implemented exclusively against Vulkan 1.3. There is no
+`gfx` (`liboptics_gfx`) is implemented exclusively against Vulkan 1.3. There is no
 abstraction layer waiting to be filled in; the public API speaks
 Vulkan types directly at the seams. This document explains *how* the
 backend is structured, *why* it requires dynamic rendering, and *what*
@@ -91,8 +91,7 @@ Swapchain `OUT_OF_DATE` and `SUBOPTIMAL` are surfaced to the caller as
 `OPTICS_GFX_ERROR_SURFACE_LOST` from either `optics_gfx_surface_begin_frame` or
 `optics_gfx_frame_present`. gfx does **not** silently rebuild the swapchain
 — the caller must invoke `optics_gfx_surface_resize(s, w, h)` with the new
-framebuffer extent (typically pulled from
-`glfwGetFramebufferSize`) before the next frame.
+framebuffer extent (for example from the platform window's resize event) before the next frame.
 
 Teardown waits are surface-scoped (`surface_wait_quiescent`): offscreen
 release/resize waits only the surface's own per-slot `in_flight`

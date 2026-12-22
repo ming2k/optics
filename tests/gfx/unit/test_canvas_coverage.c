@@ -49,8 +49,7 @@ static void draw_stroked_path(optics_gfx_canvas *c) {
         optics_gfx_path_add_circle(p, CANVAS_W * 0.5f, CANVAS_H * 0.5f, 16.0f);
         optics_gfx_geometry g = {.kind = OPTICS_GFX_GEOM_PATH, .path = {.path = p}};
         g.stroke.width = 1.2f;
-        optics_gfx_brush b =
-            optics_gfx_brush_solid(optics_gfx_color_rgba_premul(255, 255, 255, 255));
+        optics_gfx_brush b = optics_gfx_brush_solid(optics_gfx_color_rgba(255, 255, 255, 255));
         optics_gfx_canvas_draw_geometry(
             c, &(optics_gfx_canvas_draw_geometry_opts){.geom = &g, .brush = &b});
     }

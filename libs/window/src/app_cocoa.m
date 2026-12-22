@@ -1622,7 +1622,7 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
     NSWindow *window = nil;
     OpticsWindowView *view = nil;
     OpticsWindowDelegate *win_delegate = nil;
-    cocoa_present_context pctx = {0};
+    cocoa_present_context pctx = {};
 
     @autoreleasepool {
         pl = [OpticsWindowPlatform new];

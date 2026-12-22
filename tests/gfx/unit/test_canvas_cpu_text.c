@@ -62,9 +62,9 @@ static bool render_size_probe(bool interleaved, uint8_t out[W * H * 4]) {
         return false;
 
     optics_text_style small = {.size_px = 17.0f,
-                               .color = optics_gfx_color_rgba_premul(255, 255, 255, 255)};
+                               .color = optics_gfx_color_rgba(255, 255, 255, 255)};
     optics_text_style large = {.size_px = 33.0f,
-                               .color = optics_gfx_color_rgba_premul(255, 255, 255, 255)};
+                               .color = optics_gfx_color_rgba(255, 255, 255, 255)};
     if (measure(text, "sf", 2, &small).width <= 0.0f) {
         optics_text_release(text);
         return false;
@@ -85,7 +85,7 @@ static bool render_size_probe(bool interleaved, uint8_t out[W * H * 4]) {
         optics_text_release(text);
         return false;
     }
-    optics_gfx_color black = optics_gfx_color_rgba_premul(0, 0, 0, 255);
+    optics_gfx_color black = optics_gfx_color_rgba(0, 0, 0, 255);
     if (optics_gfx_canvas_begin(
             canvas, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                    .clear_color = &black}) != OPTICS_GFX_OK) {
@@ -130,8 +130,8 @@ int main(void) {
                                  &c) == OPTICS_GFX_OK);
     OT_EXPECT(c != nullptr);
 
-    optics_gfx_color black = optics_gfx_color_rgba_premul(0, 0, 0, 255);
-    optics_gfx_color white = optics_gfx_color_rgba_premul(255, 255, 255, 255);
+    optics_gfx_color black = optics_gfx_color_rgba(0, 0, 0, 255);
+    optics_gfx_color white = optics_gfx_color_rgba(255, 255, 255, 255);
     OT_EXPECT(optics_gfx_canvas_begin(
                   c, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                     .clear_color = &black}) == OPTICS_GFX_OK);
@@ -141,7 +141,7 @@ int main(void) {
     style.color = white;
     draw(t, c, nullptr, 8.0f, 8.0f, "Aa", 2, &style);
     draw_outlined(t, c, nullptr, 72.0f, 8.0f, "Aa", 2, &style,
-                  optics_gfx_color_rgba_premul(255, 0, 0, 255), 2.0f);
+                  optics_gfx_color_rgba(255, 0, 0, 255), 2.0f);
 
     OT_EXPECT(optics_gfx_canvas_end(c) == OPTICS_GFX_OK);
 

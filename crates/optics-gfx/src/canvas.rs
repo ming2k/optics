@@ -327,15 +327,12 @@ impl Drop for Canvas {
     }
 }
 
-/// Convert straight RGBA components (0–255) into gfx's premultiplied
-/// `optics_gfx_color` representation.
-///
-/// Canvas blending is premultiplied SRC_OVER, so public callers should pass
-/// ordinary straight-alpha colour components here and let the binding enforce
-/// the storage contract. Calling the raw `optics_gfx_color_rgba` packer with a
-/// translucent colour would otherwise create bright opaque-looking fringes.
+/// Pack straight sRGB RGBA components (0–255) into `optics_gfx_color`
+/// (`0xAARRGGBB`). Shaders and the CPU backend decode straight sRGB to
+/// premultiplied linear light on entry into the working space, preserving full
+/// chroma precision at low alpha.
 pub fn rgba(r: u8, g: u8, b: u8, a: u8) -> u32 {
-    unsafe { sys::optics_gfx_color_rgba_premul(r, g, b, a) }
+    unsafe { sys::optics_gfx_color_rgba(r, g, b, a) }
 }
 
 /// Bucket an extent value to the nearest multiple of `step` (e.g. 128px),

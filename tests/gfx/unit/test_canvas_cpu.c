@@ -34,8 +34,8 @@ int main(void) {
                                  &c) == OPTICS_GFX_OK);
     OT_EXPECT(c != nullptr);
 
-    optics_gfx_color black = optics_gfx_color_rgba_premul(0, 0, 0, 255);
-    optics_gfx_color red = optics_gfx_color_rgba_premul(255, 0, 0, 255);
+    optics_gfx_color black = optics_gfx_color_rgba(0, 0, 0, 255);
+    optics_gfx_color red = optics_gfx_color_rgba(255, 0, 0, 255);
     OT_EXPECT(optics_gfx_canvas_begin(
                   c, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                     .clear_color = &black}) == OPTICS_GFX_OK);
@@ -60,7 +60,7 @@ int main(void) {
                   c, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                     .clear_color = &(optics_gfx_color){}}) ==
               OPTICS_GFX_OK);
-    optics_gfx_color white = optics_gfx_color_rgba_premul(255, 255, 255, 255);
+    optics_gfx_color white = optics_gfx_color_rgba(255, 255, 255, 255);
     optics_gfx_canvas_fill_rrect(c, (optics_gfx_rect){0, 0, 64, 64},
                                  optics_gfx_corner_radii_uniform(20.0f), 0.0f, white);
     OT_EXPECT(optics_gfx_canvas_end(c) == OPTICS_GFX_OK);
@@ -88,7 +88,7 @@ int main(void) {
                   c, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                     .clear_color = &(optics_gfx_color){}}) ==
               OPTICS_GFX_OK);
-    optics_gfx_color half_red = optics_gfx_color_rgba_premul(255, 0, 0, 128);
+    optics_gfx_color half_red = optics_gfx_color_rgba(255, 0, 0, 128);
     optics_gfx_canvas_fill_rect_color(c, (optics_gfx_rect){16, 16, 32, 32}, half_red);
     OT_EXPECT(optics_gfx_canvas_end(c) == OPTICS_GFX_OK);
     fb = optics_gfx_canvas_cpu_pixels(c, &w, &h, &stride);
@@ -106,7 +106,7 @@ int main(void) {
     optics_gfx_brush replace_red = optics_gfx_brush_solid(red);
     replace_red.blend = OPTICS_GFX_BLEND_SRC;
     optics_gfx_canvas_fill_rect(c, (optics_gfx_rect){0, 0, W, H}, &replace_red);
-    optics_gfx_color half_black = optics_gfx_color_rgba_premul(0, 0, 0, 128);
+    optics_gfx_color half_black = optics_gfx_color_rgba(0, 0, 0, 128);
     optics_gfx_canvas_stroke_rrect(c, (optics_gfx_rect){16, 16, 32, 32},
                                    optics_gfx_corner_radii_uniform(0.0f), 0.0f, half_black, 2.0f);
     OT_EXPECT(optics_gfx_canvas_end(c) == OPTICS_GFX_OK);
@@ -149,8 +149,8 @@ int main(void) {
                                                            .height = H},
                                  &c) == OPTICS_GFX_OK);
     optics_gfx_gradient_stop stops[2] = {
-        {0.0f, optics_gfx_color_rgba_premul(255, 0, 0, 255)},
-        {1.0f, optics_gfx_color_rgba_premul(0, 0, 255, 255)},
+        {0.0f, optics_gfx_color_rgba(255, 0, 0, 255)},
+        {1.0f, optics_gfx_color_rgba(0, 0, 255, 255)},
     };
     optics_gfx_brush g = optics_gfx_brush_linear_gradient(
         (optics_gfx_point){0, 0}, (optics_gfx_point){(float)W, 0}, stops, 2);
@@ -205,7 +205,7 @@ int main(void) {
     px(fb, stride, 32, 32, p);
     OT_EXPECT(p[0] > 250 && p[1] < 5 && p[2] < 5 && p[3] > 250);
 
-    optics_gfx_color blue = optics_gfx_color_rgba_premul(0, 0, 255, 255);
+    optics_gfx_color blue = optics_gfx_color_rgba(0, 0, 255, 255);
     pd.clear_color = &blue;
     pd.frame = nullptr;
     OT_EXPECT(optics_gfx_canvas_begin(c, &pd) == OPTICS_GFX_OK);
@@ -335,7 +335,7 @@ int main(void) {
                                                          .clear_color = &black}) == OPTICS_GFX_OK);
         optics_gfx_geometry fg = {.kind = OPTICS_GFX_GEOM_PATH,
                                   .path = {.path = many, .fill_rule = OPTICS_GFX_FILL_NON_ZERO}};
-        optics_gfx_brush rb = optics_gfx_brush_solid(optics_gfx_color_rgba_premul(255, 0, 0, 255));
+        optics_gfx_brush rb = optics_gfx_brush_solid(optics_gfx_color_rgba(255, 0, 0, 255));
         optics_gfx_canvas_draw_geometry(
             ac, &(optics_gfx_canvas_draw_geometry_opts){.geom = &fg, .brush = &rb});
         OT_EXPECT(optics_gfx_canvas_end(ac) == OPTICS_GFX_OK);
@@ -440,15 +440,14 @@ int main(void) {
         OT_EXPECT(cp[0] > 250);
 
         /* 5. PLUS, MULTIPLY, and SRC blend modes on analytic path fills. */
-        optics_gfx_color yellow = optics_gfx_color_rgba_premul(180, 180, 0, 255);
+        optics_gfx_color yellow = optics_gfx_color_rgba(180, 180, 0, 255);
         optics_gfx_path *sq = nullptr;
         OT_EXPECT(optics_gfx_path_create(&sq, &arena) == OPTICS_GFX_OK);
         optics_gfx_path_add_rect(sq, (optics_gfx_rect){10.0f, 10.0f, 30.0f, 30.0f});
         optics_gfx_geometry sqg = {.kind = OPTICS_GFX_GEOM_PATH, .path = {.path = sq}};
 
         /* PLUS blue over yellow -> whiteish/bright RGB */
-        optics_gfx_brush b_plus =
-            optics_gfx_brush_solid(optics_gfx_color_rgba_premul(0, 0, 255, 255));
+        optics_gfx_brush b_plus = optics_gfx_brush_solid(optics_gfx_color_rgba(0, 0, 255, 255));
         b_plus.blend = OPTICS_GFX_BLEND_PLUS;
         OT_EXPECT(optics_gfx_canvas_begin(
                       ac, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
@@ -461,8 +460,7 @@ int main(void) {
         OT_EXPECT(cp[0] > 170 && cp[1] > 170 && cp[2] > 250);
 
         /* MULTIPLY red over yellow -> keeps R, zeroes G */
-        optics_gfx_brush b_mul =
-            optics_gfx_brush_solid(optics_gfx_color_rgba_premul(255, 0, 0, 255));
+        optics_gfx_brush b_mul = optics_gfx_brush_solid(optics_gfx_color_rgba(255, 0, 0, 255));
         b_mul.blend = OPTICS_GFX_BLEND_MULTIPLY;
         OT_EXPECT(optics_gfx_canvas_begin(
                       ac, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
@@ -475,8 +473,7 @@ int main(void) {
         OT_EXPECT(cp[0] > 170 && cp[0] < 190 && cp[1] < 5 && cp[2] < 5);
 
         /* SRC semi-transparent cyan over yellow -> overwrites yellow cleanly */
-        optics_gfx_brush b_src =
-            optics_gfx_brush_solid(optics_gfx_color_rgba_premul(0, 128, 128, 128));
+        optics_gfx_brush b_src = optics_gfx_brush_solid(optics_gfx_color_rgba(0, 128, 128, 128));
         b_src.blend = OPTICS_GFX_BLEND_SRC;
         OT_EXPECT(optics_gfx_canvas_begin(
                       ac, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
@@ -490,6 +487,51 @@ int main(void) {
 
         optics_gfx_arena_deinit(&arena);
         optics_gfx_canvas_release(ac);
+    }
+
+    /* ---- Low-alpha hover transition ramp is strictly monotonic (no flicker) ---- */
+    {
+        optics_gfx_canvas *mc = nullptr;
+        OT_EXPECT(optics_gfx_canvas_create(
+                      &(optics_gfx_canvas_desc){.type = OPTICS_GFX_TYPE_CANVAS_DESC,
+                                                .backend = OPTICS_GFX_CANVAS_BACKEND_CPU,
+                                                .scale = 1.0f,
+                                                .width = 32,
+                                                .height = 32},
+                      &mc) == OPTICS_GFX_OK);
+        const optics_gfx_color bg = optics_gfx_color_rgba(9, 10, 13, 255);
+        const optics_gfx_vec4 target =
+            optics_gfx_color_to_linear(optics_gfx_color_rgba(120, 132, 162, 10));
+
+        uint8_t prev_solid[3] = {9, 10, 13};
+        uint8_t prev_sdf[3] = {9, 10, 13};
+        for (int step = 0; step <= 20; ++step) {
+            const float t = (float)step / 20.0f;
+            const optics_gfx_color col =
+                optics_gfx_color_from_linear(optics_gfx_vec4_scale(target, t));
+            OT_EXPECT(optics_gfx_canvas_begin(mc, &(optics_gfx_canvas_pass_desc){
+                                                      .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
+                                                      .clear_color = &bg}) == OPTICS_GFX_OK);
+            optics_gfx_canvas_fill_rect_color(mc, (optics_gfx_rect){0, 0, 16, 32}, col);
+            optics_gfx_canvas_fill_rrect(mc, (optics_gfx_rect){16, 0, 16, 32},
+                                         optics_gfx_corner_radii_uniform(4.0f), 0.0f, col);
+            OT_EXPECT(optics_gfx_canvas_end(mc) == OPTICS_GFX_OK);
+
+            uint32_t mw = 0, mh = 0, mst = 0;
+            const uint8_t *mfb = optics_gfx_canvas_cpu_pixels(mc, &mw, &mh, &mst);
+            uint8_t ps[4], pr[4];
+            px(mfb, mst, 8, 16, ps);
+            px(mfb, mst, 24, 16, pr);
+            for (int ch = 0; ch < 3; ++ch) {
+                OT_EXPECT(ps[ch] >= prev_solid[ch]);
+                OT_EXPECT(pr[ch] >= prev_sdf[ch]);
+                OT_EXPECT(ps[ch] == pr[ch]);
+                prev_solid[ch] = ps[ch];
+                prev_sdf[ch] = pr[ch];
+            }
+        }
+        OT_EXPECT(prev_solid[0] > 9 && prev_solid[1] > 10 && prev_solid[2] > 13);
+        optics_gfx_canvas_release(mc);
     }
 
     return OT_REPORT();

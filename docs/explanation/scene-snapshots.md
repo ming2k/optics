@@ -47,8 +47,9 @@ must uphold Canvas state, target exclusivity and device requirements.
 
 There is no live-tree render call or borrowed draw-list compatibility path.
 Frame-scoped node opacity (`optics_ui_set_opacity`) is modulated directly into each
-node's compiled draw commands using premultiplied sRGB channel scaling
-([ADR-0109](../adr/0109-premultiplied-command-opacity-scissor-bounded-layers-and-glyph-run-batching.md)),
+node's compiled draw commands by scaling the straight sRGB alpha byte
+([ADR-0109](../adr/0109-premultiplied-command-opacity-scissor-bounded-layers-and-glyph-run-batching.md),
+[ADR-0211](../adr/0211-straight-srgb-color-contract-and-linear-premultiplication.md)),
 so animated panel and HUD fades execute inside the single active Canvas pass
 without spawning per-node offscreen render passes.
 Remaining resource-version, execution-plan and specialized-input milestones are

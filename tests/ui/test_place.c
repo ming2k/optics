@@ -164,7 +164,7 @@ static void test_higher_band_blocks_base(void) {
     OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
 
     optics_ui_place_opts cover = anchored("cov", (optics_gfx_rect){0, 0, 200, 200}, 8, 200);
-    cover.layout.bg = optics_gfx_color_rgba_premul(0, 0, 0, 255);
+    cover.layout.bg = optics_gfx_color_rgba(0, 0, 0, 255);
 
     /* Frame 1: build base button + open popup covering it. */
     optics_ui_begin(ui, &ZERO_IN);
@@ -327,7 +327,7 @@ static void test_placed_per_corner_radii_renders_and_damages(void) {
                                  .transient = false,
                                  .layout = {
                                      .box = {.id = "corner"},
-                                     .bg = optics_gfx_color_rgba_premul(255, 255, 255, 255),
+                                     .bg = optics_gfx_color_rgba(255, 255, 255, 255),
                                      .corner_radii = optics_gfx_corner_radii_all(0, 0, 22, 0),
                                      .corner_curvature = 0.6f,
                                  }};

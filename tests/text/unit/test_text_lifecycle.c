@@ -89,7 +89,7 @@ int main(void) {
     optics_text_style style = {
         .size_px = 24.0f,
         .weight = 400.0f,
-        .color = optics_gfx_color_rgba_premul(255, 255, 255, 255),
+        .color = optics_gfx_color_rgba(255, 255, 255, 255),
         .family = OPTICS_TEXT_FAMILY_SANS,
     };
     optics_text_metrics measured = measure(text, "A", 1, &style);

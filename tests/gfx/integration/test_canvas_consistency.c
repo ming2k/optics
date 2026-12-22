@@ -222,6 +222,61 @@ static void draw_scene(optics_gfx_canvas *canvas, optics_gfx_arena *arena, optic
                                                 .color = 0xffffffff});
 }
 
+/* Second parity scene (ADR-0211): low-alpha straight sRGB draws across every
+ * parity-covered pipeline (solid, gradient, sdf, vector, glyph). Opaque draws
+ * (a = 255) cannot distinguish straight from premultiplied decoding; low-alpha
+ * draws immediately expose any straight/premul mismatch between CPU and GPU. */
+static void draw_low_alpha_parity_scene(optics_gfx_canvas *canvas, optics_gfx_arena *arena,
+                                        optics_gfx_image *atlas, optics_gfx_sampler *sampler) {
+    /* Solid (CANVAS_PIPE_SOLID): top-left */
+    optics_gfx_canvas_fill_rect_color(canvas, (optics_gfx_rect){4, 4, 36, 52},
+                                      optics_gfx_color_rgba(255, 90, 40, 24));
+
+    /* Linear gradient (CANVAS_PIPE_GRADIENT): top-middle */
+    optics_gfx_gradient_stop gstops[2] = {
+        {0.0f, optics_gfx_color_rgba(120, 132, 162, 12)},
+        {1.0f, optics_gfx_color_rgba(240, 180, 60, 48)},
+    };
+    optics_gfx_brush gbrush = optics_gfx_brush_linear_gradient(
+        (optics_gfx_point){44, 4}, (optics_gfx_point){84, 4}, gstops, 2);
+    optics_gfx_canvas_fill_rect(canvas, (optics_gfx_rect){44, 4, 40, 52}, &gbrush);
+
+    /* Analytic SDF rrect (CANVAS_PIPE_SDF): top-right */
+    optics_gfx_canvas_fill_rrect(canvas, (optics_gfx_rect){88, 4, 36, 52},
+                                 optics_gfx_corner_radii_uniform(8.0f), 0.0f,
+                                 optics_gfx_color_rgba(120, 132, 162, 16));
+
+    /* Vector path (CANVAS_PIPE_VECTOR): bottom-left */
+    optics_gfx_path *vp = nullptr;
+    if (optics_gfx_path_create(&vp, arena) == OPTICS_GFX_OK) {
+        optics_gfx_path_add_rect(vp, (optics_gfx_rect){4, 68, 56, 52});
+        optics_gfx_brush vbrush = optics_gfx_brush_solid(optics_gfx_color_rgba(90, 220, 180, 32));
+        optics_gfx_canvas_fill_path(canvas, vp, OPTICS_GFX_FILL_NON_ZERO, &vbrush);
+    }
+
+    /* Glyph run (CANVAS_PIPE_GLYPH): bottom-right (cell 0 = full coverage 255) */
+    optics_gfx_glyph_quad gq = {
+        .sx = 68,
+        .sy = 68,
+        .sw = 52,
+        .sh = 52,
+        .ax = 0,
+        .ay = 0,
+        .aw = 1,
+        .ah = 1,
+        .color = optics_gfx_color_rgba(120, 200, 255, 32),
+    };
+    optics_gfx_glyph_run_desc grun = OPTICS_GFX_GLYPH_RUN_DESC_INIT;
+    grun.atlas = atlas;
+    grun.host_coverage = glyph_atlas_r8;
+    grun.host_atlas_w = GLYPH_ATLAS_W;
+    grun.host_atlas_h = GLYPH_ATLAS_H;
+    grun.sampler = sampler;
+    grun.quads = &gq;
+    grun.quad_count = 1;
+    optics_gfx_canvas_draw_glyph_run(canvas, &grun);
+}
+
 /* Tight per-channel probes at flat interiors / exact gradient stops. */
 typedef struct probe {
     uint32_t x, y;
@@ -369,6 +424,54 @@ int main(void) {
     if (mean > MEAN_TOL || edge_frac > EDGE_FRAC_MAX)
         fprintf(stderr, "  mean|diff|=%.4f edge_frac=%.4f (edges=%u)\n", mean, edge_frac,
                 edge_pixels);
+
+    /* ---- Low-alpha straight sRGB parity across all 5 covered pipelines (ADR-0211) ---- */
+    {
+        optics_gfx_arena_reset(&arena);
+        optics_gfx_color dark_bg = optics_gfx_color_rgba(9, 10, 13, 255);
+        OT_EXPECT(optics_gfx_canvas_begin(cpu, &(optics_gfx_canvas_pass_desc){
+                                                   .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
+                                                   .clear_color = &dark_bg}) == OPTICS_GFX_OK);
+        draw_low_alpha_parity_scene(cpu, &arena, nullptr, nullptr);
+        OT_EXPECT(optics_gfx_canvas_end(cpu) == OPTICS_GFX_OK);
+        cpu_px = optics_gfx_canvas_cpu_pixels(cpu, &cpu_w, &cpu_h, &cpu_stride);
+
+        optics_gfx_arena_reset(&arena);
+        optics_gfx_frame *frame = nullptr;
+        OT_EXPECT(optics_gfx_surface_begin_frame(s, nullptr, &frame) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_canvas_begin(gpu, &(optics_gfx_canvas_pass_desc){
+                                                   .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
+                                                   .frame = frame,
+                                                   .clear_color = &dark_bg}) == OPTICS_GFX_OK);
+        draw_low_alpha_parity_scene(gpu, &arena, atlas, atlas_sampler);
+        OT_EXPECT(optics_gfx_canvas_end(gpu) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_frame_submit(frame) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_frame_present(frame) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_surface_read_pixels(s, gpu_px, BYTES) == OPTICS_GFX_OK);
+
+        static const struct {
+            uint32_t x, y;
+            const char *name;
+        } low_alpha_probes[] = {
+            {22, 30, "solid"},  {64, 30, "gradient"}, {106, 30, "sdf"},
+            {32, 94, "vector"}, {94, 94, "glyph"},
+        };
+        for (size_t i = 0; i < sizeof(low_alpha_probes) / sizeof(low_alpha_probes[0]); ++i) {
+            const uint8_t *ref =
+                cpu_px + low_alpha_probes[i].y * cpu_stride + low_alpha_probes[i].x * 4;
+            const uint8_t *got = px_at(gpu_px, low_alpha_probes[i].x, low_alpha_probes[i].y);
+            /* Must actually brighten over dark_bg (9, 10, 13) and match CPU↔GPU within 2 LSB. */
+            OT_EXPECT(ref[0] > 9 || ref[1] > 10 || ref[2] > 13);
+            for (int ch = 0; ch < 4; ++ch) {
+                int diff = abs((int)got[ch] - (int)ref[ch]);
+                OT_EXPECT(diff <= 2);
+                if (diff > 2)
+                    fprintf(stderr, "  low-alpha probe %s (%u,%u) ch%d: gpu=%u cpu=%u\n",
+                            low_alpha_probes[i].name, low_alpha_probes[i].x, low_alpha_probes[i].y,
+                            ch, got[ch], ref[ch]);
+            }
+        }
+    }
 
     optics_gfx_sampler_release(atlas_sampler);
     optics_gfx_image_release(atlas);

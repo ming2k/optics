@@ -34,7 +34,7 @@ static void fixture_close(fixture *f) {
 }
 
 static void render_frame(fixture *f) {
-    optics_gfx_color clear = optics_gfx_color_rgba_premul(0, 0, 0, 255);
+    optics_gfx_color clear = optics_gfx_color_rgba(0, 0, 0, 255);
     OT_EXPECT(optics_gfx_canvas_begin(f->canvas, &(optics_gfx_canvas_pass_desc){
                                                      .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                      .clear_color = &clear}) == OPTICS_GFX_OK);
@@ -198,7 +198,7 @@ static void test_hidpi_scroll_clip_alignment(void) {
     optics_ui_scroll_end(f.ui);
     optics_ui_test_end(f.ui);
 
-    optics_gfx_color clear = optics_gfx_color_rgba_premul(0, 0, 0, 255);
+    optics_gfx_color clear = optics_gfx_color_rgba(0, 0, 0, 255);
     OT_EXPECT(optics_gfx_canvas_begin(f.canvas, &(optics_gfx_canvas_pass_desc){
                                                     .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                     .clear_color = &clear}) == OPTICS_GFX_OK);

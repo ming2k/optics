@@ -329,7 +329,7 @@ int main(void) {
                                                       .frame = frame,
                                                       .clear_color = nullptr}) == OPTICS_GFX_OK);
         optics_gfx_canvas_fill_rect_color(canvas, (optics_gfx_rect){2, 2, 8, 8},
-                                          optics_gfx_color_rgba_premul(0, 255, 0, 255));
+                                          optics_gfx_color_rgba(0, 255, 0, 255));
         OT_EXPECT(optics_gfx_canvas_end(canvas) == OPTICS_GFX_OK);
         OT_EXPECT(optics_gfx_frame_submit(frame) == OPTICS_GFX_OK);
         OT_EXPECT(optics_gfx_frame_present(frame) == OPTICS_GFX_OK);

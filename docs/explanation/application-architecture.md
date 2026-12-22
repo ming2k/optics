@@ -52,16 +52,16 @@ UI host's `frame`, and presents the snapshot the host publishes; what the host
 is made of is not its concern. `app` is the single place where ui and
 window meet, so the binding exists once rather than once per platform backend.
 
-### gfx-core Owns the Frame
+### `gfx` Owns the Frame
 
-Per frame, `gfx-core` acquires the swapchain image, manages synchronisation,
-and provides the command buffer. Modules or the application supply a
+Per frame, `gfx` acquires the swapchain image, manages synchronisation,
+and provides the command buffer. Modules or the application supply an
 `optics_gfx_pass_desc` describing the colour attachments and any depth-stencil view
 they want bound. See [ADR-0001](../adr/0001-project-foundations.md).
 
 A caller-owned custom pipeline can supply a depth attachment, `optics_gfx_canvas`
 does not need one, and a post-processing pipeline can supply its own colour
-attachments without changing `gfx-core`.
+attachments without changing `gfx`'s frame core.
 
 ### gfx Modules Do Not See Each Other
 
@@ -211,7 +211,7 @@ record Vulkan commands between `optics_gfx_frame_begin_pass` and
 `optics_gfx_frame_end_pass`.
 
 The modules are not privileged consumers; they use the same public API that an
-application can use to build a custom renderer on top of `gfx-core`. See
+application can use to build a custom renderer on top of `gfx`. See
 [ADR-0001](../adr/0001-project-foundations.md).
 
 ## See Also

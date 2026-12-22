@@ -65,14 +65,14 @@ typedef struct optics_gfx_observe_counters {
 } optics_gfx_observe_counters;
 
 /* One row of a report. Strings are library-owned literals; they outlive
- * the device. `name` is NULL unless OPTICS_GFX_OBSERVE_NAMES was requested;
- * `site` is NULL unless OPTICS_GFX_OBSERVE_SITES was requested. */
+ * the device. `name` is nullptr unless OPTICS_GFX_OBSERVE_NAMES was requested;
+ * `site` is nullptr unless OPTICS_GFX_OBSERVE_SITES was requested. */
 typedef struct optics_gfx_observe_entry {
     optics_gfx_scope scope;
     optics_gfx_observe_lifetime lifetime;
     const char *kind;  /* closed library vocabulary: "host", "vk_memory", … */
     const char *owner; /* subsystem: "gfx/core", "ui/store", "window/wayland" */
-    const char *name;  /* newest named instance of this kind; NULL if off */
+    const char *name;  /* newest named instance of this kind; nullptr if off */
     uint32_t instance; /* that instance's id; 0 when naming is off */
     const char *site;  /* fixed site vocabulary, see <optics/gfx/observe_sites.h> */
     uint64_t live;
@@ -116,7 +116,7 @@ typedef struct optics_gfx_observe_opts {
     const void *next;
     uint32_t capabilities;  /* OR of optics_gfx_observe_capability */
     uint32_t name_capacity; /* bounded name/site rows; 0 = library default */
-    optics_gfx_log_fn log;  /* NULL = no teardown report (tests read the ledger) */
+    optics_gfx_log_fn log;  /* nullptr = no teardown report (tests read the ledger) */
     void *log_user;
 } optics_gfx_observe_opts;
 
@@ -138,7 +138,7 @@ typedef struct optics_gfx_observe_opts {
  * kind table is full, in which case the ledger's `overflowed_kinds` is
  * incremented and a later report says so.
  *
- * `site` is the literal returned by optics_gfx_site_label(site_) or NULL. */
+ * `site` is the literal returned by optics_gfx_site_label(site_) or nullptr. */
 typedef struct optics_gfx_observe_acquire_opts {
     optics_gfx_scope scope;
     optics_gfx_observe_lifetime lifetime;

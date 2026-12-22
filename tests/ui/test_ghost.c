@@ -46,7 +46,7 @@ static void snapshot(const fixture *f, uint8_t *out) {
 }
 
 static void render_frame(const fixture *f) {
-    optics_gfx_color clear = optics_gfx_color_rgba_premul(0, 0, 0, 255);
+    optics_gfx_color clear = optics_gfx_color_rgba(0, 0, 0, 255);
     OT_EXPECT(optics_gfx_canvas_begin(f->canvas, &(optics_gfx_canvas_pass_desc){
                                                      .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                      .clear_color = &clear}) == OPTICS_GFX_OK);

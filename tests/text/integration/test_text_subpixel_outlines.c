@@ -6,13 +6,12 @@ enum { width = 72, height = 72, bytes = width * height * 4 };
 
 static void render(optics_text_ctx *text, optics_gfx_canvas *canvas, float size, float x,
                    uint8_t pixels[bytes]) {
-    optics_gfx_color black = optics_gfx_color_rgba_premul(0, 0, 0, 255);
+    optics_gfx_color black = optics_gfx_color_rgba(0, 0, 0, 255);
     OT_REQUIRE(optics_gfx_canvas_begin(canvas, &(optics_gfx_canvas_pass_desc){
                                                    .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                    .clear_color = &black,
                                                }) == OPTICS_GFX_OK);
-    optics_text_style style = {.size_px = size,
-                               .color = optics_gfx_color_rgba_premul(255, 255, 255, 255)};
+    optics_text_style style = {.size_px = size, .color = optics_gfx_color_rgba(255, 255, 255, 255)};
     optics_text_draw(text, &(optics_text_draw_opts){
                                .canvas = canvas,
                                .style = &style,

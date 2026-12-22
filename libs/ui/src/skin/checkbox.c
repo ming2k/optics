@@ -112,7 +112,7 @@ void optics_ui__skin_checkbox(optics_ui *ui, optics_ui_node *n,
         /* Knob — slides smoothly along the track via active_t and stays visibly
          * distinct even when disabled so the ON/OFF state reads at a glance. */
         float knob_inset_end = pad_x + 3.0f + (1.0f - on_t) * travel;
-        optics_gfx_color knob_white = optics_gfx_color_rgba_premul(0xf8, 0xfa, 0xfc, 0xff);
+        optics_gfx_color knob_white = optics_gfx_color_rgba(0xf8, 0xfa, 0xfc, 0xff);
         optics_gfx_color knob_col =
             disabled ? optics_ui__lerp_color(knob_white, ui->theme.color_bg, 0.45f) : knob_white;
 
@@ -242,7 +242,7 @@ void optics_ui__skin_checkbox(optics_ui *ui, optics_ui_node *n,
          * for this size (it stays legible down to ~12 device pixels) and its
          * stroke scales with the box, so the mark keeps the same weight at
          * every text scale. */
-        optics_gfx_color on_color = optics_gfx_color_rgba_premul(255, 255, 255, 255);
+        optics_gfx_color on_color = optics_gfx_color_rgba(255, 255, 255, 255);
         optics_gfx_color mark_col =
             disabled ? optics_ui__lerp_color(rs->disabled, on_color, 0.45f) : on_color;
         optics_ui__drawlist_push(ui, n,

@@ -223,73 +223,6 @@ static VkPipelineStageFlags2 swapchain_acquire_stage(const optics_gfx_surface *s
                             : VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
 }
 
-typedef struct copy_box_i32 {
-    int32_t x0, y0, x1, y1;
-} copy_box_i32;
-
-/* Decompose integer copy box `box` against `out[0..*count)` so the resulting
- * `VkImageCopy` regions are strictly pairwise-disjoint, satisfying
- * VUID-vkCmdCopyImage-pRegions-00124 even when adjacent float rects share a
- * pixel boundary after outward rounding. */
-static bool append_disjoint_copy_box(copy_box_i32 *out, uint32_t *count, uint32_t capacity,
-                                     copy_box_i32 box) {
-    enum { WORKLIST_CAP = OPTICS_GFX_FRAME_DAMAGE_CAPACITY * 4u };
-    copy_box_i32 pending[WORKLIST_CAP];
-    copy_box_i32 next[WORKLIST_CAP];
-    pending[0] = box;
-    uint32_t pending_count = 1;
-
-    const uint32_t existing_count = *count;
-    for (uint32_t i = 0; i < existing_count && pending_count > 0; i++) {
-        const copy_box_i32 e = out[i];
-        uint32_t next_count = 0;
-        for (uint32_t p = 0; p < pending_count; p++) {
-            const copy_box_i32 c = pending[p];
-            const int32_t ix0 = c.x0 > e.x0 ? c.x0 : e.x0;
-            const int32_t iy0 = c.y0 > e.y0 ? c.y0 : e.y0;
-            const int32_t ix1 = c.x1 < e.x1 ? c.x1 : e.x1;
-            const int32_t iy1 = c.y1 < e.y1 ? c.y1 : e.y1;
-
-            if (!(ix0 < ix1 && iy0 < iy1)) {
-                if (next_count >= WORKLIST_CAP)
-                    return false;
-                next[next_count++] = c;
-                continue;
-            }
-            if (c.y0 < iy0) {
-                if (next_count >= WORKLIST_CAP)
-                    return false;
-                next[next_count++] = (copy_box_i32){c.x0, c.y0, c.x1, iy0};
-            }
-            if (iy1 < c.y1) {
-                if (next_count >= WORKLIST_CAP)
-                    return false;
-                next[next_count++] = (copy_box_i32){c.x0, iy1, c.x1, c.y1};
-            }
-            if (c.x0 < ix0) {
-                if (next_count >= WORKLIST_CAP)
-                    return false;
-                next[next_count++] = (copy_box_i32){c.x0, iy0, ix0, iy1};
-            }
-            if (ix1 < c.x1) {
-                if (next_count >= WORKLIST_CAP)
-                    return false;
-                next[next_count++] = (copy_box_i32){ix1, iy0, c.x1, iy1};
-            }
-        }
-        memcpy(pending, next, next_count * sizeof(copy_box_i32));
-        pending_count = next_count;
-    }
-
-    if (pending_count == 0)
-        return true;
-    if (*count + pending_count > capacity)
-        return false;
-    memcpy(&out[*count], pending, pending_count * sizeof(copy_box_i32));
-    *count += pending_count;
-    return true;
-}
-
 optics_gfx_result optics_gfx_surface_sync_content(optics_gfx_surface *s, optics_gfx_frame *f) {
     if (!s || !f || s->offscreen || !s->content.image)
         return OPTICS_GFX_OK;
@@ -311,7 +244,7 @@ optics_gfx_result optics_gfx_surface_sync_content(optics_gfx_surface *s, optics_
         .dstSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .layerCount = 1},
         .extent = {s->extent.width, s->extent.height, 1},
     };
-    copy_box_i32 boxes[OPTICS_GFX_FRAME_DAMAGE_CAPACITY];
+    optics_gfx_recti boxes[OPTICS_GFX_FRAME_DAMAGE_CAPACITY];
     uint32_t n = 0;
     if (!whole && count > 0) {
         for (uint32_t i = 0; i < count; i++) {
@@ -329,8 +262,11 @@ optics_gfx_result optics_gfx_surface_sync_content(optics_gfx_surface *s, optics_
                 y1 = (int32_t)s->extent.height;
             if (x1 <= x0 || y1 <= y0)
                 continue;
-            if (!append_disjoint_copy_box(boxes, &n, OPTICS_GFX_FRAME_DAMAGE_CAPACITY,
-                                          (copy_box_i32){x0, y0, x1, y1})) {
+            const optics_gfx_recti box = {x0, y0, (uint32_t)(x1 - x0), (uint32_t)(y1 - y0)};
+            /* Decompose against existing boxes so VkImageCopy regions are
+             * strictly pairwise-disjoint (VUID-vkCmdCopyImage-pRegions-00124). */
+            if (!optics_gfx_append_disjoint_recti(boxes, &n, OPTICS_GFX_FRAME_DAMAGE_CAPACITY,
+                                                  box)) {
                 whole = true;
                 break;
             }
@@ -348,9 +284,8 @@ optics_gfx_result optics_gfx_surface_sync_content(optics_gfx_surface *s, optics_
             region.full = false;
             region.count = n;
             for (uint32_t i = 0; i < n; ++i) {
-                region.rects[i] = (optics_gfx_rect){(float)boxes[i].x0, (float)boxes[i].y0,
-                                                    (float)(boxes[i].x1 - boxes[i].x0),
-                                                    (float)(boxes[i].y1 - boxes[i].y0)};
+                region.rects[i] = (optics_gfx_rect){(float)boxes[i].x, (float)boxes[i].y,
+                                                    (float)boxes[i].w, (float)boxes[i].h};
             }
         }
         optics_gfx_render_access accesses[2] = {
@@ -400,11 +335,10 @@ optics_gfx_result optics_gfx_surface_sync_content(optics_gfx_surface *s, optics_
         for (uint32_t i = 0; i < n; i++) {
             copies[i] = (VkImageCopy){
                 .srcSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .layerCount = 1},
-                .srcOffset = {boxes[i].x0, boxes[i].y0, 0},
+                .srcOffset = {boxes[i].x, boxes[i].y, 0},
                 .dstSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .layerCount = 1},
-                .dstOffset = {boxes[i].x0, boxes[i].y0, 0},
-                .extent = {(uint32_t)(boxes[i].x1 - boxes[i].x0),
-                           (uint32_t)(boxes[i].y1 - boxes[i].y0), 1},
+                .dstOffset = {boxes[i].x, boxes[i].y, 0},
+                .extent = {boxes[i].w, boxes[i].h, 1},
             };
         }
         vkCmdCopyImage(cmd, s->content.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, s->images[idx],

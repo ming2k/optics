@@ -60,7 +60,7 @@ typedef enum optics_gfx_blend_mode : uint32_t {
 
 typedef struct optics_gfx_gradient_stop {
     float t;                /* [0, 1] along the gradient axis */
-    optics_gfx_color color; /* premultiplied */
+    optics_gfx_color color; /* straight sRGB */
 } optics_gfx_gradient_stop;
 
 typedef struct optics_gfx_gradient_stops {
@@ -168,7 +168,7 @@ typedef struct optics_gfx_canvas_pass_desc {
     const void *next;
     optics_gfx_frame *frame; /* GPU recording context; nullptr on CPU. Borrowed until end. */
     optics_gfx_canvas_attachment attachment; /* resources retained until end */
-    const optics_gfx_color *clear_color;     /* non-NULL: clear; NULL: load */
+    const optics_gfx_color *clear_color;     /* non-nullptr: clear; nullptr: load */
     /* Rectangles this pass may write, in destination physical pixels. The
      * destination must already hold a complete frame outside them — a skipped
      * region is not repainted. Empty selects the full destination extent.
@@ -602,24 +602,24 @@ optics_gfx_canvas_get_plan_stats(const optics_gfx_canvas *c);
 /* ------------------------------------------------------------------ */
 
 /* One glyph blit: a screen-space rectangle sampled from a texel
- * sub-rect of the run's atlas, tinted by a premultiplied colour.
+ * sub-rect of the run's atlas, tinted by a straight sRGB colour.
  * Maps 1:1 onto a shaped glyph (e.g. one HarfBuzz glyph position). */
 typedef struct optics_gfx_glyph_quad {
     float sx, sy;           /* screen-space top-left (canvas transform applies) */
     float sw, sh;           /* destination size in pixels */
     uint16_t ax, ay;        /* atlas top-left, texels */
     uint16_t aw, ah;        /* atlas extent,   texels */
-    optics_gfx_color color; /* premultiplied per-glyph tint */
+    optics_gfx_color color; /* straight sRGB per-glyph tint */
 } optics_gfx_glyph_quad;
 
 typedef struct optics_gfx_glyph_run_desc {
     optics_gfx_struct_type type; /* OPTICS_GFX_TYPE_GLYPH_RUN_DESC */
     const void *next;
     optics_gfx_image *atlas; /* caller-owned; R8 coverage (.r × tint).
-                              * NULL on a device-less CPU canvas — set
+                              * nullptr on a device-less CPU canvas — set
                               * host_coverage instead. */
     /* Host-resident R8 coverage atlas, the CPU-backend alternative to
-     * `atlas` (ADR-0019): when non-NULL the CPU rasteriser samples
+     * `atlas` (ADR-0019): when non-nullptr the CPU rasteriser samples
      * coverage straight from this buffer with no GPU image, so a
      * device-less canvas (optics_gfx_canvas_create (CPU backend)) can render glyph runs.
      * Ignored when a device/atlas is present. `host_atlas_w/h` are the
@@ -635,7 +635,7 @@ typedef struct optics_gfx_glyph_run_desc {
     const uint8_t *host_coverage;
     uint32_t host_atlas_w;
     uint32_t host_atlas_h;
-    optics_gfx_sampler *sampler; /* optional; NULL = canvas default (linear).
+    optics_gfx_sampler *sampler; /* optional; nullptr = canvas default (linear).
                                   * Pass a NEAREST sampler for crisp blits. */
     const optics_gfx_glyph_quad *quads;
     uint32_t quad_count;
@@ -665,7 +665,7 @@ typedef struct optics_gfx_glyph_run_host_atlas_desc {
  * library does no shaping, kerning, or atlas management (ADR-0010):
  * quads arrive positioned, the atlas is caller-owned and updated via
  * optics_gfx_image_update_region. The atlas's R channel is alpha coverage
- * multiplied by each quad's premultiplied tint, blended SRC_OVER —
+ * multiplied by each quad's straight sRGB tint, blended SRC_OVER —
  * the same R8-coverage × tint contract, without per-glyph draw calls.
  *
  * On a device-less CPU canvas (optics_gfx_canvas_create (CPU backend)) there is no

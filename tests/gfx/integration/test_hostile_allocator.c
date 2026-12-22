@@ -245,7 +245,7 @@ static void lane_ui_uses_funnel(optics_gfx_device *d) {
     const optics_ui_icon_run ic_runs[] = {
         {.first_cmd = 0u,
          .count = 1u,
-         .color = optics_gfx_color_rgba_premul(255, 255, 255, 255),
+         .color = optics_gfx_color_rgba(255, 255, 255, 255),
          .paint = OPTICS_UI_ICON_PAINT_FILL},
     };
     optics_ui_icon_id ic = optics_ui_icon_register(ui, &(optics_ui_icon_desc){

@@ -87,7 +87,7 @@ static optics_ui_response build(fixture *f, widget kind, char *buf, size_t cap, 
 }
 
 static void paint(fixture *f) {
-    optics_gfx_color white = optics_gfx_color_rgba_premul(255, 255, 255, 255);
+    optics_gfx_color white = optics_gfx_color_rgba(255, 255, 255, 255);
     OT_EXPECT(optics_gfx_canvas_begin(f->canvas, &(optics_gfx_canvas_pass_desc){
                                                      .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                      .clear_color = &white}) == OPTICS_GFX_OK);

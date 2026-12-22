@@ -311,7 +311,7 @@ impl Image {
 
     /// Upload straight (non-premultiplied) RGBA8 pixels, premultiplying
     /// during the upload with the exact integer math of
-    /// `optics_gfx_color_rgba_premul` — `(c * a + 127) / 255` and the
+    /// premultiplied alpha — `(c * a + 127) / 255` and the
     /// `a == 255` / `a == 0` fast paths.
     ///
     /// The canvas samples premultiplied texels, so this is the correct

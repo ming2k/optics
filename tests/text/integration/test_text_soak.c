@@ -79,7 +79,7 @@ static uint64_t draw_window(optics_text_ctx *t, optics_gfx_canvas *c, uint32_t s
         }
         optics_text_style style = {};
         style.size_px = size_px;
-        style.color = optics_gfx_color_rgba_premul(255, 255, 255, 255);
+        style.color = optics_gfx_color_rgba(255, 255, 255, 255);
         draw(t, c, nullptr, 8.0f, 8.0f, utf8, len, &style);
         draws++;
     }
@@ -119,7 +119,7 @@ int main(void) {
 
     /* --- Phase 1: oversize working set (forces evictions, maybe pages). */
     for (uint32_t round = 0; round < 3; round++) {
-        optics_gfx_color bg = optics_gfx_color_rgba_premul(0, 0, 0, 255);
+        optics_gfx_color bg = optics_gfx_color_rgba(0, 0, 0, 255);
         OT_EXPECT(optics_gfx_canvas_begin(
                       c, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                         .clear_color = &bg}) == OPTICS_GFX_OK);
@@ -139,7 +139,7 @@ int main(void) {
      *     Frames: 1 miss pass (≤256) + 63 hit frames; a re-rasterise
      *     storm would add 256 misses per frame (64 x 256 = 16384). */
     for (int frame = 0; frame < 64; frame++) {
-        optics_gfx_color bg = optics_gfx_color_rgba_premul(0, 0, 0, 255);
+        optics_gfx_color bg = optics_gfx_color_rgba(0, 0, 0, 255);
         OT_EXPECT(optics_gfx_canvas_begin(
                       c, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                         .clear_color = &bg}) == OPTICS_GFX_OK);
@@ -156,7 +156,7 @@ int main(void) {
      *      counters (high-water steady state; no per-frame growth). */
     optics_text_stats wa, wb;
     for (int frame = 0; frame < 8; frame++) {
-        optics_gfx_color bg = optics_gfx_color_rgba_premul(0, 0, 0, 255);
+        optics_gfx_color bg = optics_gfx_color_rgba(0, 0, 0, 255);
         OT_EXPECT(optics_gfx_canvas_begin(
                       c, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                         .clear_color = &bg}) == OPTICS_GFX_OK);
@@ -165,7 +165,7 @@ int main(void) {
     }
     optics_text_get_stats(t, &wa);
     for (int frame = 0; frame < 8; frame++) {
-        optics_gfx_color bg = optics_gfx_color_rgba_premul(0, 0, 0, 255);
+        optics_gfx_color bg = optics_gfx_color_rgba(0, 0, 0, 255);
         OT_EXPECT(optics_gfx_canvas_begin(
                       c, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                         .clear_color = &bg}) == OPTICS_GFX_OK);

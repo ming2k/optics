@@ -64,9 +64,13 @@ skip when the environment cannot supply that boundary. A skip is Meson exit code
 77, reported by `OT_SKIP` / `OT_SKIP_IF`, never a silent `return 0`.
 
 `canvas_consistency` remains the portability gate for the GPU canvas: it
-compares the GPU backend against the CPU oracle pixel-by-pixel and is expected
-to pass on every platform's Vulkan driver (MoltenVK >= 1.3 on macOS). See
-[Cross-platform](cross-platform.md).
+compares the GPU backend against the CPU oracle pixel-by-pixel across both
+opaque geometry and low-alpha straight sRGB draws on every parity-covered
+pipeline (`solid`, `gradient`, `sdf`, `vector`, `glyph`, per [ADR-0211](../adr/0211-straight-srgb-color-contract-and-linear-premultiplication.md))
+and is expected to pass on every platform's Vulkan driver (MoltenVK >= 1.3 on
+macOS). Low-alpha transition monotonicity (preventing quantization flicker at
+$A \in [1, 12]$) is additionally gated end-to-end on both CPU (`test_canvas_cpu`)
+and GPU (`test_canvas_render`). See [Cross-platform](cross-platform.md).
 
 When the integration suite runs on a software Vulkan ICD (Lavapipe), set
 `OPTICS_GFX_ALLOW_SOFTWARE_DEVICE=1`. The `device_hardware` Phase B0 gate otherwise

@@ -120,7 +120,7 @@ static void render_composed_frame(compose_env *env, float card_x,
     OT_REQUIRE(optics_gfx_frame_materialize_image(frame, blurred) == OPTICS_GFX_OK);
 
     /* 2. Composite backdrop -> blurred panel -> spring-animated card -> UI snapshot. */
-    optics_gfx_color clear = optics_gfx_color_rgba_premul(0, 0, 0, 255);
+    optics_gfx_color clear = optics_gfx_color_rgba(0, 0, 0, 255);
     OT_REQUIRE(optics_gfx_canvas_begin(env->canvas, &(optics_gfx_canvas_pass_desc){
                                                         .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                         .frame = frame,
@@ -139,8 +139,7 @@ static void render_composed_frame(compose_env *env, float card_x,
     optics_gfx_geometry card_geom =
         optics_gfx_geom_rrect((optics_gfx_rect){card_x, 56.0f, 96.0f, 96.0f},
                               optics_gfx_corner_radii_uniform(20.0f), 0.0f);
-    optics_gfx_brush card_brush =
-        optics_gfx_brush_solid(optics_gfx_color_rgba_premul(32, 72, 160, 220));
+    optics_gfx_brush card_brush = optics_gfx_brush_solid(optics_gfx_color_rgba(32, 72, 160, 220));
     optics_gfx_canvas_draw_geometry(env->canvas, &(optics_gfx_canvas_draw_geometry_opts){
                                                      .geom = &card_geom, .brush = &card_brush});
 
@@ -185,13 +184,13 @@ int main(void) {
         {
             .first_cmd = 0u,
             .count = 1u,
-            .color = optics_gfx_color_rgba_premul(0xff, 0x40, 0x60, 0xff),
+            .color = optics_gfx_color_rgba(0xff, 0x40, 0x60, 0xff),
             .paint = OPTICS_UI_ICON_PAINT_FILL,
         },
         {
             .first_cmd = 1u,
             .count = 1u,
-            .color = optics_gfx_color_rgba_premul(0xff, 0xff, 0xff, 0xff),
+            .color = optics_gfx_color_rgba(0xff, 0xff, 0xff, 0xff),
             .paint = OPTICS_UI_ICON_PAINT_FILL,
         },
     };

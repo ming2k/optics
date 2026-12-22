@@ -30,14 +30,14 @@ Bracket the drawing with `optics_gfx_canvas_begin` / `optics_gfx_canvas_end`
 (leaving `frame` as `nullptr`). The drawing verbs are the same as the GPU backend:
 
 ```c
-optics_gfx_color bg = optics_gfx_color_rgba_premul(20, 20, 30, 255);
+optics_gfx_color bg = optics_gfx_color_rgba(20, 20, 30, 255);
 optics_gfx_canvas_begin(c, &(optics_gfx_canvas_pass_desc){
                                .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                .clear_color = &bg,
                            });
 optics_gfx_canvas_fill_rrect(c, (optics_gfx_rect){16, 16, 224, 224},
                              optics_gfx_corner_radii_uniform(24.0f), 0.0f,
-                             optics_gfx_color_rgba_premul(255, 90, 40, 255));
+                             optics_gfx_color_rgba(255, 90, 40, 255));
 optics_gfx_canvas_end(c);
 ```
 
@@ -62,7 +62,7 @@ optics_gfx_canvas_release(c);
 ```
 
 `optics_gfx_canvas_read_pixels` is backend-polymorphic: it returns the framebuffer
-on a CPU canvas and `NULL` on a GPU canvas (use the offscreen surface /
+on a CPU canvas and `nullptr` on a GPU canvas (use the offscreen surface /
 [render-offscreen](render-offscreen.md) path for GPU readback).
 
 ## Bake a coverage mask

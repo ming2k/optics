@@ -9,7 +9,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-enum { WP_PACE_LINE_SIZE = 512 };
+enum : uint32_t { WP_PACE_LINE_SIZE = 512 };
 
 static int format_event(char *line, size_t capacity, const wp_pace_trace_sample *s) {
     switch (s->event) {

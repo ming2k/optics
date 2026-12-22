@@ -61,7 +61,7 @@ typedef enum optics_window_role : uint32_t {
 } optics_window_role;
 
 /* State bits for optics_window_semantics.flags. */
-enum {
+enum : uint32_t {
     OPTICS_WINDOW_A11Y_FOCUSED = 1u << 0,
     OPTICS_WINDOW_A11Y_DISABLED = 1u << 1,
     OPTICS_WINDOW_A11Y_CHECKED = 1u << 2,

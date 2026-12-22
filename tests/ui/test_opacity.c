@@ -70,11 +70,11 @@ int main(void) {
     OT_EXPECT(dim_cmd != nullptr);
     OT_EXPECT(alpha_of(dim_cmd->color) == (uint8_t)full);
 
-    /* Premultiplied sRGB invariant (ADR-0109): optics_ui__opacity_color scales all
-     * four channels proportionally so R, G, B <= A holds for linear decoding. */
-    optics_gfx_color white = optics_gfx_color_rgba_premul(255, 200, 100, 255);
+    /* Straight sRGB contract: optics_ui__opacity_color scales only alpha while
+     * preserving straight RGB verbatim (canonicalizing a == 0 to 0). */
+    optics_gfx_color white = optics_gfx_color_rgba(255, 200, 100, 255);
     optics_gfx_color half_white = optics_ui__opacity_color(white, 0.5f);
-    OT_EXPECT(half_white == optics_gfx_color_rgba_premul(255, 200, 100, 128));
+    OT_EXPECT(half_white == optics_gfx_color_rgba(255, 200, 100, 128));
     OT_EXPECT(optics_ui__opacity_color(white, 0.0f) == 0u);
     OT_EXPECT(optics_ui__opacity_color(white, 1.0f) == white);
 

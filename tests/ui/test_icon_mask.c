@@ -331,15 +331,15 @@ int main(void) {
         optics_ui_icon_run runs[] = {
             {.first_cmd = 0,
              .count = 3,
-             .color = optics_gfx_color_rgba_premul(255, 0, 0, 255),
+             .color = optics_gfx_color_rgba(255, 0, 0, 255),
              .paint = OPTICS_UI_ICON_PAINT_STROKE},
             {.first_cmd = 3,
              .count = 1,
-             .color = optics_gfx_color_rgba_premul(0, 255, 0, 255),
+             .color = optics_gfx_color_rgba(0, 255, 0, 255),
              .paint = OPTICS_UI_ICON_PAINT_FILL},
             {.first_cmd = 4,
              .count = 3,
-             .color = optics_gfx_color_rgba_premul(0, 0, 255, 255),
+             .color = optics_gfx_color_rgba(0, 0, 255, 255),
              .paint = OPTICS_UI_ICON_PAINT_STROKE},
         };
         optics_ui_icon_desc desc = {
@@ -355,7 +355,7 @@ int main(void) {
             OT_EXPECT(spans[0].first_cmd == 0 && spans[0].count == 3 && !spans[0].fill);
             OT_EXPECT(spans[1].first_cmd == 3 && spans[1].count == 1 && spans[1].fill);
             OT_EXPECT(spans[2].first_cmd == 4 && spans[2].count == 3 && !spans[2].fill);
-            optics_gfx_color theme = optics_gfx_color_rgba_premul(1, 2, 3, 255);
+            optics_gfx_color theme = optics_gfx_color_rgba(1, 2, 3, 255);
             OT_EXPECT(optics_ui__icon_run_color(spans[0].color, theme) != theme);
             OT_EXPECT(optics_ui__icon_run_color(spans[1].color, theme) != theme);
             OT_EXPECT(optics_ui__icon_run_color(spans[2].color, theme) != theme);

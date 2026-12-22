@@ -335,7 +335,7 @@ static void test_scale_paste_quiesce_and_cpu_submit(void) {
     optics_gfx_canvas_desc cd = OPTICS_GFX_INIT(
         canvas_desc, .backend = OPTICS_GFX_CANVAS_BACKEND_CPU, .width = 400, .height = 240);
     OT_REQUIRE(optics_gfx_canvas_create(&cd, &canvas) == OPTICS_GFX_OK);
-    optics_gfx_color clear = optics_gfx_color_rgba_premul(0, 0, 0, 255);
+    optics_gfx_color clear = optics_gfx_color_rgba(0, 0, 0, 255);
     OT_REQUIRE(optics_gfx_canvas_begin(
                    canvas, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                           .clear_color = &clear}) == OPTICS_GFX_OK);

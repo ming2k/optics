@@ -43,8 +43,8 @@ impl Rect {
     }
 }
 
-/// An sRGB colour with a premultiplied alpha channel, packed into a `u32` (0xAABBGGRR
-/// little-endian). Mirrors `optics_gfx_color`.
+/// A straight-sRGB colour with an 8-bit linear alpha channel, packed into a
+/// `u32` (`0xAARRGGBB`). Mirrors `optics_gfx_color`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Color(pub sys::optics_gfx_color);
 
@@ -57,7 +57,7 @@ impl Color {
 
     pub fn rgba(r: u8, g: u8, b: u8, a: u8) -> Color {
         // SAFETY: pure packing function, no state.
-        Color(unsafe { sys::optics_gfx_color_rgba_premul(r, g, b, a) })
+        Color(unsafe { sys::optics_gfx_color_rgba(r, g, b, a) })
     }
 
     pub fn from_rgba(r: u8, g: u8, b: u8, a: u8) -> Color {
@@ -65,13 +65,10 @@ impl Color {
     }
 
     pub fn with_alpha(self, a: u8) -> Color {
-        let (pr, pg, pb, a0) = self.components();
-        if a0 == 255 || a0 == 0 {
-            Color::rgba(pr, pg, pb, a)
+        if a == 0 {
+            Color::TRANSPARENT
         } else {
-            let unpremul =
-                |c: u8| -> u8 { ((c as u32 * 255 + (a0 as u32 / 2)) / a0 as u32).min(255) as u8 };
-            Color::rgba(unpremul(pr), unpremul(pg), unpremul(pb), a)
+            Color(((a as u32) << 24) | (self.0 & 0x00FF_FFFF))
         }
     }
 
@@ -99,23 +96,28 @@ impl Color {
         ((self.0 >> 24) & 0xFF) as u8
     }
 
-    /// Linearly interpolate between `self` and `other` in premultiplied RGBA
-    /// space with `t` clamped to `[0.0, 1.0]`.
+    /// Interpolate between `self` and `other` in premultiplied linear light
+    /// (matching `optics_ui__lerp_color`) with `t` clamped to `[0.0, 1.0]`.
+    /// Preserves exact hue when fading to/from `Color::TRANSPARENT`.
     #[must_use]
     pub fn lerp(self, other: Color, t: f32) -> Color {
         let t = if t.is_nan() { 0.0 } else { t.clamp(0.0, 1.0) };
-        let (r0, g0, b0, a0) = self.components();
-        let (r1, g1, b1, a1) = other.components();
-        let mix = |c0: u8, c1: u8| -> u32 {
-            (c0 as f32 + (c1 as f32 - c0 as f32) * t)
-                .round()
-                .clamp(0.0, 255.0) as u32
+        if t <= 0.0 {
+            return self;
+        }
+        if t >= 1.0 {
+            return other;
+        }
+        // SAFETY: pure math functions, no state.
+        let la = unsafe { sys::optics_gfx_color_to_linear(self.0) };
+        let lb = unsafe { sys::optics_gfx_color_to_linear(other.0) };
+        let mixed = sys::optics_gfx_vec4 {
+            x: la.x + (lb.x - la.x) * t,
+            y: la.y + (lb.y - la.y) * t,
+            z: la.z + (lb.z - la.z) * t,
+            w: la.w + (lb.w - la.w) * t,
         };
-        let a = mix(a0, a1);
-        let r = mix(r0, r1).min(a);
-        let g = mix(g0, g1).min(a);
-        let b = mix(b0, b1).min(a);
-        Color((a << 24) | (r << 16) | (g << 8) | b)
+        Color(unsafe { sys::optics_gfx_color_from_linear(mixed) })
     }
 
     pub fn raw(self) -> sys::optics_gfx_color {
@@ -132,7 +134,7 @@ mod color_tests {
     use super::Color;
 
     #[test]
-    fn color_lerp_endpoints_midpoint_and_premultiplied_invariants() {
+    fn color_lerp_endpoints_midpoint_and_low_alpha_monotonicity() {
         let black = Color::rgb(0, 0, 0);
         let white = Color::rgb(255, 255, 255);
         assert_eq!(black.lerp(white, 0.0), black);
@@ -141,17 +143,30 @@ mod color_tests {
         assert_eq!(black.lerp(white, 2.0), white);
         assert_eq!(black.lerp(white, f32::NAN), black);
 
+        // Linear-light midpoint of black and white is ~0.5 linear (~188 sRGB).
         let mid = black.lerp(white, 0.5);
         assert_eq!(mid.a(), 255);
-        assert!((mid.r() as i32 - 128).abs() <= 1);
-        assert!((mid.g() as i32 - 128).abs() <= 1);
-        assert!((mid.b() as i32 - 128).abs() <= 1);
+        assert!((mid.r() as i32 - 188).abs() <= 1);
+        assert!((mid.g() as i32 - 188).abs() <= 1);
+        assert!((mid.b() as i32 - 188).abs() <= 1);
 
-        // Premultiplied invariant: r, g, b <= a even when lerping with transparent.
-        let half_clear = Color::TRANSPARENT.lerp(white, 0.5);
-        assert!(half_clear.r() <= half_clear.a());
-        assert!(half_clear.g() <= half_clear.a());
-        assert!(half_clear.b() <= half_clear.a());
+        // Fading from transparent preserves straight RGB hue and is strictly
+        // monotonic in linear luminance (regression for 8-bit premul flicker).
+        let wash = Color::rgba(120, 132, 162, 10);
+        let mut prev_lin_sum = -1.0f32;
+        for step in 0..=100 {
+            let c = Color::TRANSPARENT.lerp(wash, step as f32 / 100.0);
+            if c.a() > 0 {
+                assert_eq!((c.r(), c.g(), c.b()), (120, 132, 162));
+            }
+            let lin = unsafe { crate::sys::optics_gfx_color_to_linear(c.0) };
+            let sum = lin.x + lin.y + lin.z;
+            assert!(
+                sum >= prev_lin_sum - 1e-6,
+                "non-monotonic luminance at step {step}: {sum} < {prev_lin_sum}"
+            );
+            prev_lin_sum = sum;
+        }
     }
 }
 

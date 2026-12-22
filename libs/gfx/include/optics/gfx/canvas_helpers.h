@@ -1,5 +1,5 @@
 /*
- * gfx/canvas_helpers.h — Zero-cost inline convenience layer (RFC-0094 / ADR-0087).
+ * gfx/canvas_helpers.h — Zero-cost inline convenience layer (ADR-0087).
  *
  * Orthogonal Core with Inline Layers: Dynamic libraries (.so / .dylib / .dll)
  * export ONLY orthogonal unified drawing primitives (optics_gfx_canvas_draw_geometry

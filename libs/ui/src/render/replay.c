@@ -383,7 +383,7 @@ optics_gfx_result optics_ui__compile_commands(optics_ui *ui, optics_gfx_encoder 
              * does: a partially masked icon would mix two rasterisations inside
              * one glyph. Cache the acquired masks for the common small-span
              * case so the emission loop does not hash-probe each run twice. */
-            enum { ICON_MASK_STACK_CAP = 16 };
+            enum : uint32_t { ICON_MASK_STACK_CAP = 16 };
             optics_ui__icon_mask *body_masks[ICON_MASK_STACK_CAP];
             optics_ui__icon_mask *outline_masks[ICON_MASK_STACK_CAP];
             bool all_masks = true;

@@ -29,8 +29,8 @@ enum : int32_t { WG_CONTENT_MAX_WIDTH = 820 };
 
 typedef struct wg_app {
     /* Shell state */
-    wg_page page;       /* derived from nav_route; kept for readable switches */
-    uint32_t nav_route; /* the nav stack's in-out route index (ADR-0188) */
+    wg_page page;          /* derived from nav_route; kept for readable switches */
+    uint32_t nav_route;    /* the nav stack's in-out route index (ADR-0188) */
     int32_t pending_route; /* >= 0: push this route after the nav scope opens */
     int8_t pending_nav;    /* 0 = none, 1 = back, 2 = forward */
     float sidebar_width;
@@ -52,10 +52,10 @@ typedef struct wg_app {
     int32_t combo_choice; /* combobox selection: 0..2 */
     char note_buf[256];
     size_t note_len;
-    char search_buf[64]; /* the search-shaped field on the controls page */
+    char search_buf[64];           /* the search-shaped field on the controls page */
     optics_ui_icon_id search_icon; /* its magnifier, registered on first use */
-    optics_ui_toast_queue toasts; /* ADR-0188 toast queue, rendered by the shell */
-    bool palette_open;            /* Ctrl/Cmd+K command palette */
+    optics_ui_toast_queue toasts;  /* ADR-0188 toast queue, rendered by the shell */
+    bool palette_open;             /* Ctrl/Cmd+K command palette */
     char palette_query[64];
 
     /* Layout & Data page */

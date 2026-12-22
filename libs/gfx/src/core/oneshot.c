@@ -1237,8 +1237,7 @@ static void record_image_upload(VkCommandBuffer cmd, VkBuffer staging, VkImage d
 
 /* Pack `src` into the mapped staging memory: one memcpy when the rows are
  * already tight and straight, otherwise row by row (premultiplying straight
- * RGBA8 alpha with the same rounding and fast paths as
- * optics_gfx_color_rgba_premul). */
+ * RGBA8 alpha with `(c * a + 127) / 255` for GPU texture sampling). */
 static void upload_pack_rows(uint8_t *dst, uint32_t width, uint32_t height,
                              const optics_gfx_vk_upload_src *src) {
     const size_t row_min = src->bytes / height;

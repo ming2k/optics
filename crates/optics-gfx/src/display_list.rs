@@ -151,7 +151,7 @@ impl Encoder {
         Error::check(unsafe { sys::optics_gfx_encoder_draw_display_list(self.raw, list.raw) })
     }
 
-    /// Fill an axis-aligned rectangle with a packed premultiplied sRGB colour.
+    /// Fill an axis-aligned rectangle with a packed straight sRGB colour.
     pub fn fill_rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: u32) {
         let geom = sys::optics_gfx_geometry {
             kind: sys::optics_gfx_geom_kind::OPTICS_GFX_GEOM_RECT,
@@ -169,7 +169,7 @@ impl Encoder {
         self.draw_solid_geometry(&geom, color);
     }
 
-    /// Stroke an axis-aligned rectangle with a packed premultiplied sRGB colour.
+    /// Stroke an axis-aligned rectangle with a packed straight sRGB colour.
     pub fn stroke_rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: u32, width: f32) {
         let geom = sys::optics_gfx_geometry {
             kind: sys::optics_gfx_geom_kind::OPTICS_GFX_GEOM_RECT,

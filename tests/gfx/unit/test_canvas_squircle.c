@@ -159,9 +159,8 @@ static void test_analytic_dispatch_matches_path(void) {
         if (!analytic || !tessellated)
             return;
 
-        optics_gfx_color clear = optics_gfx_color_rgba_premul(0, 0, 0, 255);
-        optics_gfx_brush brush =
-            optics_gfx_brush_solid(optics_gfx_color_rgba_premul(255, 255, 255, 255));
+        optics_gfx_color clear = optics_gfx_color_rgba(0, 0, 0, 255);
+        optics_gfx_brush brush = optics_gfx_brush_solid(optics_gfx_color_rgba(255, 255, 255, 255));
         optics_gfx_geometry geom =
             optics_gfx_geom_rrect(box, optics_gfx_corner_radii_uniform(radius), curv);
 
@@ -265,9 +264,8 @@ static void run_dispatch_case(optics_gfx_mat3x2 tx, float curvature, bool expect
     if (!analytic || !tessellated)
         return;
 
-    optics_gfx_color clear = optics_gfx_color_rgba_premul(0, 0, 0, 255);
-    optics_gfx_brush brush =
-        optics_gfx_brush_solid(optics_gfx_color_rgba_premul(255, 255, 255, 255));
+    optics_gfx_color clear = optics_gfx_color_rgba(0, 0, 0, 255);
+    optics_gfx_brush brush = optics_gfx_brush_solid(optics_gfx_color_rgba(255, 255, 255, 255));
     optics_gfx_geometry geom =
         optics_gfx_geom_rrect(box, optics_gfx_corner_radii_uniform(radius), curvature);
 

@@ -73,8 +73,6 @@ jobs:
         run: |
           sudo python3 -m pip install --break-system-packages --ignore-installed 'meson>=1.8.0'
 
-      # clang-tidy configures and compiles the shader-bearing libraries, so
-      # the compiler and Slang toolchain must exist before the analysis step.
       - name: Install build dependencies
         run: |
           sudo apt-get update -qq
@@ -82,7 +80,7 @@ jobs:
             build-essential clang-19 lld ninja-build pkg-config libclang-rt-19-dev \
             libvulkan-dev vulkan-validationlayers mesa-vulkan-drivers spirv-tools \
             libfreetype-dev libharfbuzz-dev libfontconfig1-dev libfribidi-dev \
-            libglfw3-dev libwayland-dev wayland-protocols libxkbcommon-dev \
+            libwayland-dev wayland-protocols libxkbcommon-dev \
             libsystemd-dev fonts-noto-cjk sway
 
       - name: Install Slang compiler
@@ -114,10 +112,10 @@ jobs:
 
       # The pyramid runs as named gates. A failure names the layer instead of
       # disappearing inside one aggregate run.
-      - name: "Test (headless: unit + e2e + lint)"
+      - name: "Test (headless: unit + e2e + lint + tooling)"
         run: |
           meson test -C build --print-errorlogs \
-            --suite unit --suite e2e --suite lint
+            --suite unit --suite e2e --suite lint --suite tooling
 
       # Require the native manifest, a working device, and Lavapipe's Vulkan driver ID.
       - name: "Test (integration: Lavapipe)"
@@ -264,7 +262,7 @@ jobs:
             build-essential clang-19 lld ninja-build pkg-config \
             libvulkan-dev vulkan-validationlayers mesa-vulkan-drivers spirv-tools \
             libfreetype-dev libharfbuzz-dev libfontconfig1-dev libfribidi-dev \
-            libglfw3-dev libwayland-dev wayland-protocols libxkbcommon-dev \
+            libwayland-dev wayland-protocols libxkbcommon-dev \
             libsystemd-dev fonts-noto-cjk sway
 
       - name: Install Slang compiler
@@ -283,7 +281,7 @@ jobs:
       - name: Test (headless)
         run: |
           meson test -C build --print-errorlogs \
-            --suite unit --suite e2e --suite lint
+            --suite unit --suite e2e --suite lint --suite tooling
 
   gcc-build:
     # GCC 15 is the other #embed-capable compiler. ubuntu-24.04 has none, so
@@ -322,10 +320,10 @@ jobs:
       - name: Compile
         run: meson compile -C build
 
-      - name: "Test (headless: unit + e2e + lint)"
+      - name: "Test (headless: unit + e2e + lint + tooling)"
         run: |
           meson test -C build --print-errorlogs \
-            --suite unit --suite e2e --suite lint
+            --suite unit --suite e2e --suite lint --suite tooling
 
       - name: "Test (integration: Lavapipe)"
         env:
@@ -393,7 +391,7 @@ jobs:
             build-essential clang-19 lld ninja-build pkg-config \
             libvulkan-dev vulkan-validationlayers mesa-vulkan-drivers spirv-tools \
             libfreetype-dev libharfbuzz-dev libfontconfig1-dev libfribidi-dev \
-            libglfw3-dev libwayland-dev wayland-protocols libxkbcommon-dev \
+            libwayland-dev wayland-protocols libxkbcommon-dev \
             libsystemd-dev
 
       - name: Install Slang compiler
@@ -442,7 +440,7 @@ jobs:
             build-essential clang-19 lld ninja-build pkg-config \
             libvulkan-dev vulkan-validationlayers mesa-vulkan-drivers spirv-tools \
             libfreetype-dev libharfbuzz-dev libfontconfig1-dev libfribidi-dev \
-            libglfw3-dev libwayland-dev wayland-protocols libxkbcommon-dev \
+            libwayland-dev wayland-protocols libxkbcommon-dev \
             libsystemd-dev
 
       - name: Install Slang compiler

@@ -1144,7 +1144,7 @@ void draw_image_with_sampler_handle(optics_gfx_canvas *c, optics_gfx_image *img,
     /* UVs live on the vertices instead of being reconstructed from the
      * destination's screen-space AABB. That keeps sampling correct under
      * every affine canvas transform, including rotation and skew. The colour
-     * carries a premultiplied tint for plain images and coverage glyphs. */
+     * carries a straight sRGB tint for plain images and coverage glyphs. */
     optics_gfx_canvas_vertex v[6];
     push_vertex(&v[0], p0, tx, tint);
     push_vertex(&v[1], p1, tx, tint);
@@ -1630,6 +1630,13 @@ void canvas_fail(optics_gfx_canvas *c, optics_gfx_result result, const char *mes
     }
 }
 
+static inline optics_gfx_color canvas_scale_color_alpha(optics_gfx_color color, float alpha_scale) {
+    if (alpha_scale >= 1.0f)
+        return color;
+    uint32_t a = (uint32_t)(((color >> 24) & 0xFFu) * alpha_scale + 0.5f);
+    return a == 0u ? 0u : ((a << 24) | (color & 0x00FFFFFFu));
+}
+
 void optics_gfx_canvas_draw_geometry(optics_gfx_canvas *c,
                                      const optics_gfx_canvas_draw_geometry_opts *opts) {
     if (!c || !c->recording) {
@@ -1706,14 +1713,7 @@ void optics_gfx_canvas_draw_geometry(optics_gfx_canvas *c,
         optics_gfx_bindless_handle sh = b.image.sampler
                                             ? optics_gfx_sampler_bindless_handle(b.image.sampler)
                                             : optics_gfx_device_default_sampler_handle(c->device);
-        uint32_t tint_color = b.image.tint;
-        if (alpha_scale < 1.0f) {
-            uint32_t a = (uint32_t)(((tint_color >> 24) & 0xFF) * alpha_scale + 0.5f);
-            uint32_t r = (uint32_t)(((tint_color >> 16) & 0xFF) * alpha_scale + 0.5f);
-            uint32_t g = (uint32_t)(((tint_color >> 8) & 0xFF) * alpha_scale + 0.5f);
-            uint32_t bl = (uint32_t)((tint_color & 0xFF) * alpha_scale + 0.5f);
-            tint_color = (a << 24) | (r << 16) | (g << 8) | bl;
-        }
+        uint32_t tint_color = canvas_scale_color_alpha(b.image.tint, alpha_scale);
 
         bool clipped = b.image.clip_rect.w > 0.0f && b.image.clip_rect.h > 0.0f;
         /* A pixel-aligned circular-corner clip under uniform scale needs only
@@ -1782,16 +1782,7 @@ void optics_gfx_canvas_draw_geometry(optics_gfx_canvas *c,
         }
     } else if (b.kind == OPTICS_GFX_BRUSH_SOLID) {
         p.kind = CANVAS_PAINT_SOLID;
-        uint32_t color = b.solid.color;
-        if (alpha_scale < 1.0f) {
-            uint32_t a = (uint32_t)(((color >> 24) & 0xFF) * alpha_scale + 0.5f);
-            uint32_t r = (uint32_t)(((color >> 16) & 0xFF) * alpha_scale + 0.5f);
-            uint32_t g = (uint32_t)(((color >> 8) & 0xFF) * alpha_scale + 0.5f);
-            uint32_t bl = (uint32_t)((color & 0xFF) * alpha_scale + 0.5f);
-            p.color = (a << 24) | (r << 16) | (g << 8) | bl;
-        } else {
-            p.color = color;
-        }
+        p.color = canvas_scale_color_alpha(b.solid.color, alpha_scale);
     } else if (b.kind == OPTICS_GFX_BRUSH_LINEAR_GRADIENT) {
         p.kind = CANVAS_PAINT_LINEAR_GRADIENT;
         p.gradient.linear.from = b.gradient.start;
@@ -1799,12 +1790,8 @@ void optics_gfx_canvas_draw_geometry(optics_gfx_canvas *c,
         p.gradient.linear.stops = b.gradient.stops;
         if (alpha_scale < 1.0f) {
             for (uint32_t i = 0; i < p.gradient.linear.stops.count && i < 8; ++i) {
-                uint32_t color = p.gradient.linear.stops.stops[i].color;
-                uint32_t a = (uint32_t)(((color >> 24) & 0xFF) * alpha_scale + 0.5f);
-                uint32_t r = (uint32_t)(((color >> 16) & 0xFF) * alpha_scale + 0.5f);
-                uint32_t g = (uint32_t)(((color >> 8) & 0xFF) * alpha_scale + 0.5f);
-                uint32_t bl = (uint32_t)((color & 0xFF) * alpha_scale + 0.5f);
-                p.gradient.linear.stops.stops[i].color = (a << 24) | (r << 16) | (g << 8) | bl;
+                p.gradient.linear.stops.stops[i].color =
+                    canvas_scale_color_alpha(p.gradient.linear.stops.stops[i].color, alpha_scale);
             }
         }
     } else if (b.kind == OPTICS_GFX_BRUSH_RADIAL_GRADIENT) {
@@ -1814,12 +1801,8 @@ void optics_gfx_canvas_draw_geometry(optics_gfx_canvas *c,
         p.gradient.radial.stops = b.gradient.stops;
         if (alpha_scale < 1.0f) {
             for (uint32_t i = 0; i < p.gradient.radial.stops.count && i < 8; ++i) {
-                uint32_t color = p.gradient.radial.stops.stops[i].color;
-                uint32_t a = (uint32_t)(((color >> 24) & 0xFF) * alpha_scale + 0.5f);
-                uint32_t r = (uint32_t)(((color >> 16) & 0xFF) * alpha_scale + 0.5f);
-                uint32_t g = (uint32_t)(((color >> 8) & 0xFF) * alpha_scale + 0.5f);
-                uint32_t bl = (uint32_t)((color & 0xFF) * alpha_scale + 0.5f);
-                p.gradient.radial.stops.stops[i].color = (a << 24) | (r << 16) | (g << 8) | bl;
+                p.gradient.radial.stops.stops[i].color =
+                    canvas_scale_color_alpha(p.gradient.radial.stops.stops[i].color, alpha_scale);
             }
         }
     }

@@ -115,7 +115,7 @@ OPTICS_GFX_NODISCARD OPTICS_GFX_API const char *optics_gfx_result_string(optics_
  * The string fields are owned by gfx (typically literals or static
  * buffers); never free them. The strings remain valid until the next
  * non-OK return on the same thread, after which they may be
- * overwritten in place. Any pointer may be NULL.
+ * overwritten in place. Any pointer may be nullptr.
  *
  * Call after a non-OK return for context. */
 typedef struct optics_gfx_error_info {
@@ -123,7 +123,7 @@ typedef struct optics_gfx_error_info {
     const char *function; /* "optics_gfx_device_create" */
     const char *file;     /* source file inside gfx */
     int line;
-    const char *message;  /* human-readable detail; may be NULL */
+    const char *message;  /* human-readable detail; may be nullptr */
     int32_t backend_code; /* e.g. VkResult cast to int when relevant */
 } optics_gfx_error_info;
 
@@ -371,7 +371,7 @@ static_assert(OPTICS_GFX_TYPE_DISPLAY_LIST_DESERIALIZE_OPTS == 54,
               "optics_gfx_struct_type: append only — never renumber");
 
 /* ================================================================== */
-/*  C23 Type-Safe Compound Literal Initializer (RFC-0094 / ADR-0087)  */
+/*  C23 Type-Safe Compound Literal Initializer (ADR-0087)             */
 /* ================================================================== */
 
 /* `TypeName` is the type's suffix as spelled: OPTICS_GFX_INIT(buffer_desc,
@@ -668,14 +668,14 @@ OPTICS_GFX_API void optics_gfx_device_log(optics_gfx_device *d, optics_gfx_log_l
  *
  *   load  — return a malloc()-allocated seed blob (the library frees
  *           it with free() after feeding it to VkPipelineCache). Set
- *           *out_size = 0 / return NULL when there is no prior cache;
- *           the cache then starts cold. May be NULL even if save is
+ *           *out_size = 0 / return nullptr when there is no prior cache;
+ *           the cache then starts cold. May be nullptr even if save is
  *           set (read-only cache).
  *   save  — receives the blob produced by vkGetPipelineCacheData. The
  *           library owns `data` for the call's duration; copy it if
  *           you need it beyond the return. Called once, at
  *           optics_gfx_device_release, after all GPU work has drained. May
- *           be NULL (write-only / fresh cache each run).
+ *           be nullptr (write-only / fresh cache each run).
  *
  * Both callbacks receive the same `userdata` pointer set on the desc.
  * They are invoked from the thread calling optics_gfx_device_create /
@@ -753,11 +753,11 @@ typedef struct optics_gfx_device_desc {
     const void *next;
 
     optics_gfx_allocator allocator; /* zero-init = libc malloc */
-    optics_gfx_log_fn log;          /* NULL = silent */
+    optics_gfx_log_fn log;          /* nullptr = silent */
     void *log_user;
 
     /* Optional pipeline-cache persistence (see the typedefs above).
-     * NULL throughout = pure in-memory cache, discarded at release. */
+     * nullptr throughout = pure in-memory cache, discarded at release. */
     optics_gfx_pipeline_cache_load_fn pipeline_cache_load;
     optics_gfx_pipeline_cache_save_fn pipeline_cache_save;
     void *pipeline_cache_userdata;
@@ -798,7 +798,7 @@ optics_gfx_device_queue_global_priority(const optics_gfx_device *d);
 /* Device limits relevant to gfx callers — the query the API previously
  * lacked (feature discovery was "try it and watch it fail"). Values come
  * from the Vulkan physical device; every field is zeroed when `d` is
- * NULL. Out-param form so the struct can grow: zero-init, fill what you
+ * nullptr. Out-param form so the struct can grow: zero-init, fill what you
  * know, pass a pointer; unknown-to-the-caller trailing fields are simply
  * not written by older headers' expectations (the library writes the
  * whole struct as it knows it, so link against matching headers or rely
@@ -823,7 +823,7 @@ typedef struct optics_gfx_device_limits {
 #define OPTICS_GFX_DEVICE_LIMITS_INIT {.struct_size = sizeof(optics_gfx_device_limits)}
 
 /* Fill `out` with the device's limits. Returns OPTICS_GFX_ERROR_INVALID_ARGUMENT
- * if `out` is NULL; never fails otherwise. */
+ * if `out` is nullptr; never fails otherwise. */
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result
 optics_gfx_device_get_limits(const optics_gfx_device *d, optics_gfx_device_limits *out);
 
@@ -1004,7 +1004,7 @@ optics_gfx_buffer_retain(optics_gfx_buffer *b);
  * that could reference them. */
 OPTICS_GFX_API void optics_gfx_buffer_release(optics_gfx_buffer *b);
 
-/* Persistent mapped pointer; NULL on a GPU_LOCAL buffer. */
+/* Persistent mapped pointer; nullptr on a GPU_LOCAL buffer. */
 OPTICS_GFX_API void *optics_gfx_buffer_mapped(const optics_gfx_buffer *b);
 OPTICS_GFX_API size_t optics_gfx_buffer_size(const optics_gfx_buffer *b);
 
@@ -1041,7 +1041,7 @@ typedef struct optics_gfx_cpu_target_desc {
     uint32_t width;
     uint32_t height;
     optics_gfx_format format; /* RGBA8_UNORM only; UNDEFINED selects RGBA8_UNORM. */
-    void *user_buffer;        /* optional external host memory; if NULL, target allocates */
+    void *user_buffer;        /* optional external host memory; if nullptr, target allocates */
     size_t buffer_bytes;      /* required capacity when user_buffer is supplied */
     size_t stride_bytes;      /* optional row pitch (0 = tightly packed) */
 } optics_gfx_cpu_target_desc;
@@ -1064,7 +1064,7 @@ OPTICS_GFX_API void optics_gfx_target_release(optics_gfx_target *t);
 OPTICS_GFX_API uint32_t optics_gfx_target_width(const optics_gfx_target *t);
 OPTICS_GFX_API uint32_t optics_gfx_target_height(const optics_gfx_target *t);
 
-/* Return host memory buffer for CPU targets. Returns NULL if `t` is a GPU target. */
+/* Return host memory buffer for CPU targets. Returns nullptr if `t` is a GPU target. */
 OPTICS_GFX_API const uint8_t *optics_gfx_target_cpu_pixels(const optics_gfx_target *t,
                                                            uint32_t *out_width,
                                                            uint32_t *out_height,
@@ -1087,7 +1087,7 @@ typedef struct optics_gfx_surface_desc {
     optics_gfx_struct_type type; /* OPTICS_GFX_TYPE_SURFACE_DESC */
     const void *next;
     void *vk_surface_khr; /* VkSurfaceKHR; caller-created via GLFW/SDL/raw.
-                           * NULL selects an OFFSCREEN surface (ADR-0013):
+                           * nullptr selects an OFFSCREEN surface (ADR-0013):
                            * no swapchain or window; gfx owns RGBA8 color
                            * images at width x height (both required
                            * non-zero). The frame loop is unchanged —
@@ -1353,7 +1353,7 @@ optics_gfx_surface_take_readback(optics_gfx_surface *s, optics_gfx_readback **ou
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result
 optics_gfx_readback_read_pixels(const optics_gfx_readback *readback, void *dst, size_t bytes);
 /* Return the exact surface region captured by an immutable readback. `out_region`
- * is zeroed when `readback` is NULL. */
+ * is zeroed when `readback` is nullptr. */
 OPTICS_GFX_API void optics_gfx_readback_get_region(const optics_gfx_readback *readback,
                                                    optics_gfx_readback_region *out_region);
 OPTICS_GFX_API void optics_gfx_readback_release(optics_gfx_readback *readback);
@@ -1476,7 +1476,7 @@ typedef struct optics_gfx_frame_begin_desc {
      *
      * `damage_full` means "the whole extent changed / could not be
      * localised". Empty damage with damage_full=false means "no new damage"
-     * (a history-repair or capture-only frame), not "full". A NULL `desc`
+     * (a history-repair or capture-only frame), not "full". A nullptr `desc`
      * keeps the conservative pre-damage contract: full repaint. */
     optics_gfx_damage damage;
     bool damage_full;
@@ -1532,7 +1532,7 @@ OPTICS_GFX_API optics_gfx_frame_state optics_gfx_frame_get_state(const optics_gf
  * active pass is the "frame pass boundary" effect APIs require. */
 OPTICS_GFX_API bool optics_gfx_frame_has_active_pass(const optics_gfx_frame *f);
 /* The device of the surface this frame was begun on, borrowed (not
- * retained); NULL for a frame that has not begun. */
+ * retained); nullptr for a frame that has not begun. */
 OPTICS_GFX_API optics_gfx_device *optics_gfx_frame_device(const optics_gfx_frame *f);
 
 /* What a recording frame renders into (ADR-0200): the frame's default colour
@@ -1549,8 +1549,8 @@ OPTICS_GFX_API optics_gfx_device *optics_gfx_frame_device(const optics_gfx_frame
  * the two differ by the scale.
  *
  * One struct rather than positional getters, so extent and format come from a
- * single snapshot and cannot straddle a resize. A NULL or not-yet-begun frame
- * yields a zeroed struct; a NULL `out` is a no-op. */
+ * single snapshot and cannot straddle a resize. A nullptr or not-yet-begun frame
+ * yields a zeroed struct; a nullptr `out` is a no-op. */
 typedef struct optics_gfx_frame_target_info {
     uint32_t width;  /* device pixels */
     uint32_t height; /* device pixels */

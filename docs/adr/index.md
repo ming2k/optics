@@ -150,7 +150,7 @@ them; the current names are:
 | 0106 | [Monorepo Identity Unification — glyph, vista, and transit](0106-monorepo-identity-unification-glyph-vista-transit.md) | Accepted |
 | 0107 | [Iris pre-lens event seam — ordered iris_event interception before snapshot folding](0107-iris-pre-lens-event-seam.md) | Accepted |
 | 0108 | [Motion Sub-stepping Integration and Render Target Bucket Allocation for Realtime Animation Safety](0108-motion-substepping-and-render-target-bucket-allocation.md) | Accepted |
-| 0109 | [Premultiplied Command Opacity Modulation, Scissor-Bounded Vulkan Layer Passes, and GPU Glyph Run Batching](0109-premultiplied-command-opacity-scissor-bounded-layers-and-glyph-run-batching.md) | Accepted |
+| 0109 | [Premultiplied Command Opacity Modulation, Scissor-Bounded Vulkan Layer Passes, and GPU Glyph Run Batching](0109-premultiplied-command-opacity-scissor-bounded-layers-and-glyph-run-batching.md) | Accepted (color storage amended by [0211](0211-straight-srgb-color-contract-and-linear-premultiplication.md)) |
 | 0110 | [Frame-Slot Abandonment Without Ring Advance and Region-Clamped Backdrop Sampling](0110-frame-slot-abandonment-without-ring-advance.md) | Accepted |
 | 0111 | [Lens Runtime SVG Mixed Paint Runs and Orthogonal Icon Sizing](0111-lens-runtime-svg-mixed-paint-runs-and-orthogonal-icon-sizing.md) | Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md) |
 | 0112 | [Device-Resolution Icon Coverage Masks and Explicit Supersampling for the Software Rasteriser](0112-device-resolution-icon-coverage-masks.md) | Superseded as the default by [ADR-0116](0116-coverage-contract-canvas-rasterization.md); technique deposited as an explicit opt-in by [ADR-0118](0118-coverage-strategy-placement-distance-fields-and-curve-kernel.md) |
@@ -252,3 +252,4 @@ them; the current names are:
 | 0208 | [Runtime Custom Font Family Registration and Extensible `FontFamily` Handles](0208-custom-font-family-registration.md) | Accepted |
 | 0209 | [Prefer HOST_CACHED memory for retained upload buffers with explicit flush](0209-host-cached-upload-buffers-with-explicit-flush.md) | Accepted (amends [0206](0206-retained-upload-buffers.md)) |
 | 0210 | [Retire `optics-sc` and enforce a pure SPIR-V shader boundary](0210-retire-optics-sc-and-pure-spirv-shader-boundary.md) | Accepted (supersedes [0197](0197-shader-support-three-layer-contract-and-offline-compiler.md), [0199](0199-shader-contract-completion-vertex-output-and-layout-ties.md)) |
+| 0211 | [Straight sRGB `optics_gfx_color` Contract and Linear-Light Premultiplication](0211-straight-srgb-color-contract-and-linear-premultiplication.md) | Accepted (amends [0109](0109-premultiplied-command-opacity-scissor-bounded-layers-and-glyph-run-batching.md)) |

@@ -6,7 +6,7 @@
  *   - look_at: eye+forward -> camera-space origin on -Z
  *   - invert: m * m^-1 == identity (within eps)
  *   - quat round-trip: axis-angle, normalize, rotate
- *   - color: pack -> unpack round-trip; premul math
+ *   - color: pack -> unpack round-trip; straight sRGB <-> premul linear math
  *   - mat3x2: identity, translate, scale, rotate composition
  */
 #include "optics_test.h"
@@ -175,20 +175,41 @@ int main(void) {
         OT_EXPECT(a == 0x78);
     }
 
-    /* --- color premul: 50% alpha halves channels --- */
+    /* --- straight sRGB preserves RGB verbatim at translucent alpha --- */
     {
-        optics_gfx_color c = optics_gfx_color_rgba_premul(200, 100, 50, 128);
+        optics_gfx_color c = optics_gfx_color_rgba(200, 100, 50, 128);
         uint8_t r, g, b, a;
         optics_gfx_color_unpack(c, &r, &g, &b, &a);
         OT_EXPECT(a == 128);
-        OT_EXPECT(r >= 99 && r <= 101); /* 200 * 128 / 255 ~= 100 */
-        OT_EXPECT(g >= 49 && g <= 51);
-        OT_EXPECT(b >= 24 && b <= 26);
+        OT_EXPECT(r == 200);
+        OT_EXPECT(g == 100);
+        OT_EXPECT(b == 50);
+    }
+
+    /* --- low-alpha linear fade is strictly monotonic (no premul sawtooth) --- */
+    {
+        optics_gfx_color wash = optics_gfx_color_rgba(120, 132, 162, 10);
+        optics_gfx_vec4 target = optics_gfx_color_to_linear(wash);
+        float prev_sum = -1.0f;
+        for (int step = 0; step <= 100; ++step) {
+            float t = (float)step / 100.0f;
+            optics_gfx_vec4 mixed = {target.x * t, target.y * t, target.z * t, target.w * t};
+            optics_gfx_color packed = optics_gfx_color_from_linear(mixed);
+            uint8_t r, g, b, a;
+            optics_gfx_color_unpack(packed, &r, &g, &b, &a);
+            if (a > 0) {
+                OT_EXPECT(r == 120 && g == 132 && b == 162);
+            }
+            optics_gfx_vec4 decoded = optics_gfx_color_to_linear(packed);
+            float sum = decoded.x + decoded.y + decoded.z;
+            OT_EXPECT(sum >= prev_sum - 1e-6f);
+            prev_sum = sum;
+        }
     }
 
     /* --- color round-trip through linear (opaque) --- */
     {
-        optics_gfx_color c1 = optics_gfx_color_rgba_premul(180, 90, 45, 255);
+        optics_gfx_color c1 = optics_gfx_color_rgba(180, 90, 45, 255);
         optics_gfx_vec4 lin = optics_gfx_color_to_linear(c1);
         optics_gfx_color c2 = optics_gfx_color_from_linear(lin);
         uint8_t r1, g1, b1, a1, r2, g2, b2, a2;
@@ -247,18 +268,23 @@ int main(void) {
         OT_EXPECT(optics_gfx_vec4_dot(a, b) == (1.0f * 5 + 2.0f * 6 + 3.0f * 7 + 4.0f * 8));
     }
 
-    /* --- color: premul with a=255 is identity --- */
+    /* --- color: straight sRGB pack/unpack round-trip --- */
     {
-        optics_gfx_color c = optics_gfx_color_rgba_premul(0x12, 0x34, 0x56, 0xFF);
+        optics_gfx_color c = optics_gfx_color_rgba(0x12, 0x34, 0x56, 0xFF);
         uint8_t r, g, b, a;
         optics_gfx_color_unpack(c, &r, &g, &b, &a);
         OT_EXPECT(r == 0x12 && g == 0x34 && b == 0x56 && a == 0xFF);
     }
 
-    /* --- color: premul with a=0 zeros the channels --- */
+    /* --- color: a=0 produces zero linear light, sub-LSB alpha canonicalizes to 0 --- */
     {
-        optics_gfx_color c = optics_gfx_color_rgba_premul(0xFF, 0xFF, 0xFF, 0);
-        OT_EXPECT(c == 0);
+        optics_gfx_color c = optics_gfx_color_rgba(0xFF, 0xFF, 0xFF, 0);
+        optics_gfx_vec4 lin = optics_gfx_color_to_linear(c);
+        OT_EXPECT(lin.x == 0.0f && lin.y == 0.0f && lin.z == 0.0f && lin.w == 0.0f);
+
+        /* Tiny positive alpha that rounds to 8-bit 0 must return canonical 0x00000000. */
+        optics_gfx_vec4 tiny = optics_gfx_vec4_make(0.0005f, 0.0005f, 0.0005f, 0.001f);
+        OT_EXPECT(optics_gfx_color_from_linear(tiny) == 0u);
     }
 
     return OT_REPORT();

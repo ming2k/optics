@@ -121,7 +121,7 @@ static void test_compact_outlined_label_preserves_intrinsic_metrics(void) {
 
     optics_ui_style outline = optics_ui_style_init();
     outline.fields = OPTICS_UI_STYLE_OUTLINE_COLOR | OPTICS_UI_STYLE_OUTLINE_WIDTH;
-    outline.outline_color = optics_gfx_color_rgba_premul(0, 0, 0, 180);
+    outline.outline_color = optics_gfx_color_rgba(0, 0, 0, 180);
     outline.outline_width = 0.75f;
 
     optics_ui_begin(ui, &in);

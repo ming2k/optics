@@ -81,8 +81,8 @@ static void test_selected_surface_uses_theme(void) {
     optics_ui *ui = nullptr;
     OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
     optics_ui_theme theme = optics_ui_theme_dark();
-    theme.color_active = optics_gfx_color_rgba_premul(0, 255, 0, 255);
-    theme.color_accent = optics_gfx_color_rgba_premul(255, 0, 0, 255);
+    theme.color_active = optics_gfx_color_rgba(0, 255, 0, 255);
+    theme.color_accent = optics_gfx_color_rgba(255, 0, 0, 255);
     theme.corner_radius = 10.0f;
     optics_ui_set_theme(ui, theme);
 
@@ -100,7 +100,7 @@ static void test_selected_surface_uses_theme(void) {
                                                            .width = 100,
                                                            .height = 40},
                                  &canvas) == OPTICS_GFX_OK);
-    optics_gfx_color black = optics_gfx_color_rgba_premul(0, 0, 0, 255);
+    optics_gfx_color black = optics_gfx_color_rgba(0, 0, 0, 255);
     OT_EXPECT(optics_gfx_canvas_begin(
                   canvas, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                          .clear_color = &black}) == OPTICS_GFX_OK);
@@ -127,12 +127,12 @@ static void test_selectable_hover_blends_from_transparent(void) {
     optics_ui *ui = nullptr;
     OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
     optics_ui_theme theme = optics_ui_theme_default();
-    theme.color_bg = optics_gfx_color_rgba_premul(255, 255, 255, 255);
-    theme.color_hover = optics_gfx_color_rgba_premul(20, 24, 36, 48);
+    theme.color_bg = optics_gfx_color_rgba(255, 255, 255, 255);
+    theme.color_hover = optics_gfx_color_rgba(20, 24, 36, 48);
     theme.corner_radius = 6.0f;
     optics_ui_set_theme(ui, theme);
 
-    const optics_gfx_color sidebar_bg = optics_gfx_color_rgba_premul(210, 214, 224, 255);
+    const optics_gfx_color sidebar_bg = optics_gfx_color_rgba(210, 214, 224, 255);
     optics_ui_input input = {.display_size = {120, 40}, .dt_seconds = 0.016f};
     optics_ui_begin(ui, &input);
     optics_ui_column_begin(
@@ -226,7 +226,7 @@ static void test_selectable_ink_hierarchy(void) {
     const optics_ui_theme th = optics_ui_theme_dark();
     optics_ui_set_theme(ui, th);
 
-    const optics_gfx_color explicit_fg = optics_gfx_color_rgba_premul(0x11, 0xaa, 0x44, 0xff);
+    const optics_gfx_color explicit_fg = optics_gfx_color_rgba(0x11, 0xaa, 0x44, 0xff);
     optics_ui_begin(ui, &IN0);
     optics_ui_id sel_id =
         optics_ui_selectable(

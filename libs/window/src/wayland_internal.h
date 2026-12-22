@@ -112,7 +112,7 @@ static_assert(sizeof((wp_accum *)0)->preedit == sizeof((optics_window_input *)0)
 
 /* One wl_output binding so we can read its scale. */
 #define WP_MAX_OUTPUTS 8
-enum { WP_MAX_PENDING_PRESENTATION_FEEDBACK = 16 };
+enum : uint32_t { WP_MAX_PENDING_PRESENTATION_FEEDBACK = 16 };
 typedef struct wp_output {
     struct wl_output *wl;
     uint32_t name; /* registry global name (for global_remove) */

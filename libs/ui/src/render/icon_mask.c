@@ -158,7 +158,7 @@ static void bake_run_layer(optics_gfx_canvas *canvas, optics_gfx_arena *arena,
     }
     /* White ink: a mask stores coverage only, and the draw-time per-quad tint
      * supplies the colour. Anything else would bake widget state into the cache. */
-    optics_gfx_brush b = optics_gfx_brush_solid(optics_gfx_color_rgba_premul(255, 255, 255, 255));
+    optics_gfx_brush b = optics_gfx_brush_solid(optics_gfx_color_rgba(255, 255, 255, 255));
     optics_gfx_canvas_draw_geometry(
         canvas, &(optics_gfx_canvas_draw_geometry_opts){.geom = &g, .brush = &b});
 }

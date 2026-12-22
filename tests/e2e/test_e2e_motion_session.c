@@ -54,7 +54,7 @@ static size_t render_ui_frame(optics_ui *ui, float progress, bool active_badge, 
         canvas_desc, .backend = OPTICS_GFX_CANVAS_BACKEND_CPU, .width = W, .height = H);
     OT_REQUIRE(optics_gfx_canvas_create(&cd, &canvas) == OPTICS_GFX_OK);
 
-    optics_gfx_color clear = optics_gfx_color_rgba_premul(12, 14, 18, 255);
+    optics_gfx_color clear = optics_gfx_color_rgba(12, 14, 18, 255);
     OT_REQUIRE(optics_gfx_canvas_begin(
                    canvas, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                           .clear_color = &clear}) == OPTICS_GFX_OK);
@@ -126,7 +126,13 @@ int main(void) {
         OT_EXPECT(v <= 1.0001f);
         prev_val = v;
 
-        bool high = optics_ui_hysteresis_step(&badge, false, 0.65f, 0.85f, v, 0.05f, dt, false);
+        bool high = optics_ui_hysteresis_step(&badge, &(optics_ui_hysteresis_step_opts){
+                                                          .low_threshold = 0.65f,
+                                                          .high_threshold = 0.85f,
+                                                          .measurement = v,
+                                                          .dwell_seconds = 0.05f,
+                                                          .dt_seconds = dt,
+                                                      });
         if (f == 8) {
             OT_EXPECT(v > 0.2f && v < 0.9f);
             (void)render_ui_frame(ui_anim, v, high, px_mid);
@@ -156,8 +162,14 @@ int main(void) {
     optics_ui_spring r_spring = optics_ui_spring_at(0.0f);
     optics_ui_hysteresis r_badge = optics_ui_hysteresis_init(false);
     float rv = optics_ui_spring_advance(&r_spring, 1.0f, params, 1.0f / 60.0f, true);
-    bool rhigh =
-        optics_ui_hysteresis_step(&r_badge, false, 0.65f, 0.85f, rv, 0.05f, 1.0f / 60.0f, true);
+    bool rhigh = optics_ui_hysteresis_step(&r_badge, &(optics_ui_hysteresis_step_opts){
+                                                         .low_threshold = 0.65f,
+                                                         .high_threshold = 0.85f,
+                                                         .measurement = rv,
+                                                         .dwell_seconds = 0.05f,
+                                                         .dt_seconds = 1.0f / 60.0f,
+                                                         .reduced_motion = true,
+                                                     });
     OT_EXPECT_NEAR(rv, 1.0f, 1e-6);
     OT_EXPECT(rhigh == true);
 

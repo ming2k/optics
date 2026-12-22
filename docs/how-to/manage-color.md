@@ -14,8 +14,8 @@ wide-gamut and HDR content, tagging images, and ICC profiles.
 ## Prerequisites
 
 Nothing to enable — the pipeline is always on. `optics_gfx_color` values are
-sRGB (as always); the change is that they are now *converted* correctly
-instead of passed through raw.
+straight (unpremultiplied) sRGB ([ADR-0211](../adr/0211-straight-srgb-color-contract-and-linear-premultiplication.md)),
+decoded into linear light and premultiplied automatically at the entry edge.
 
 ## Pick the surface's color space
 

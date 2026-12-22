@@ -57,7 +57,7 @@ typedef enum optics_ui__icon_mask_layer : uint32_t {
 typedef struct optics_ui__icon_run_span {
     uint32_t first_cmd;
     uint32_t count;
-    optics_gfx_color color; /* premultiplied 0xAARRGGBB; 0 = follow the caller's colour */
+    optics_gfx_color color; /* straight sRGB 0xAARRGGBB; 0 = follow the caller's colour */
     bool fill;
 } optics_ui__icon_run_span;
 
@@ -73,7 +73,7 @@ void optics_ui__emit_run_path(optics_gfx_path *p, const optics_ui_icon_cmd *cmds
                               uint32_t count, float s, float ox, float oy);
 
 /* Resolve one run's colour: a run carrying `color == 0` follows the caller's
- * (theme) colour; otherwise returns the run's premultiplied `optics_gfx_color`. */
+ * (theme) colour; otherwise returns the run's straight sRGB `optics_gfx_color`. */
 optics_gfx_color optics_ui__icon_run_color(optics_gfx_color run_color,
                                            optics_gfx_color theme_color);
 

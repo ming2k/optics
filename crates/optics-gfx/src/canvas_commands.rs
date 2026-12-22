@@ -23,7 +23,7 @@ pub struct ImageDrawOpts<'a> {
     pub radii: CornerRadii,
     /// Corner curvature (`0.0` = circular, `1.0` = G2 squircle) for the destination rectangle.
     pub curvature: f32,
-    /// Premultiplied tint color (default: opaque white `0xFFFFFFFF`).
+    /// Straight sRGB tint color (default: opaque white `0xFFFFFFFF`).
     pub tint: u32,
     /// Scalar opacity multiplier in `[0.0, 1.0]` applied on top of `tint` (default: `1.0`).
     pub opacity: f32,
@@ -295,7 +295,7 @@ impl CanvasCommands<'_> {
     }
 
     /// Stroke an analytic rounded rectangle or continuous-curvature squircle
-    /// with a premultiplied colour.
+    /// with a straight sRGB colour.
     #[allow(clippy::too_many_arguments)]
     pub fn stroke_rrect(
         &self,

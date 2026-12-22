@@ -21,7 +21,7 @@ extern "C" {
 #endif
 
 /* A name + glob pair such as {"Text", "*.txt"}. `pattern` may be a single
- * glob ("*.txt") or a semicolon-separated list ("*.txt;*.md"). A NULL or
+ * glob ("*.txt") or a semicolon-separated list ("*.txt;*.md"). A nullptr or
  * empty pattern means "any file". */
 typedef struct optics_window_file_filter {
     const char *name;    /* human label, UTF-8 (optional)            */
@@ -31,7 +31,7 @@ typedef struct optics_window_file_filter {
 typedef struct optics_window_file_dialog_opts {
     const char *title;                        /* dialog title (UTF-8, optional)        */
     const char *initial_uri;                  /* file:// URI to start at (optional)    */
-    const optics_window_file_filter *filters; /* NULL-terminated array (opt)   */
+    const optics_window_file_filter *filters; /* nullptr-terminated array (opt)   */
     bool multiple_selection;                  /* allow more than one (open mode only)  */
     bool directory_only;                      /* restrict to directories               */
     const char *default_name;                 /* suggested filename for save (opt)     */

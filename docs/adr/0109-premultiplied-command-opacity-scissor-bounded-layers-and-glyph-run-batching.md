@@ -10,7 +10,7 @@ negative_knowledge: true
 
 # ADR-0109: Premultiplied Command Opacity Modulation, Scissor-Bounded Vulkan Layer Passes, and GPU Glyph Run Batching
 
-- Status: Accepted
+- Status: Accepted (premultiplied `optics_gfx_color` clause amended by [ADR-0211](0211-straight-srgb-color-contract-and-linear-premultiplication.md))
 - Date: 2026-10-14
 - Scope: `libs/lens`, `libs/flux`, `libs/glyph`, `bindings/lens-rs`, `tests/lens`, `tests/flux`.
 - Amends: [ADR-0068](0068-lens-frame-scoped-node-stamped-opacity.md), [ADR-0078](0078-lens-ghost-replay-leave-surface.md), [ADR-0091](0091-drawing-group-and-effect-semantics.md), [ADR-0094](0094-lens-scene-snapshots-and-invalidation.md).

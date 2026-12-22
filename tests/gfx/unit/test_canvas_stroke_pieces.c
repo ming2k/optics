@@ -15,9 +15,8 @@
  *     one contour it would cancel itself, so it must be split. Either failure
  *     shows as uncovered pixels on the centreline.
  *
- * Paint is premultiplied white at alpha 128 on a transparent clear, so a
- * pixel's alpha reads its coverage: 128 inside the band, ~192 where two
- * coverages stack, 0 in a hole.
+ * Paint is white at alpha 128 on a transparent clear, so a pixel's alpha reads
+ * its coverage: 128 inside the band, ~192 where two coverages stack, 0 in a hole.
  */
 #include "optics_test.h"
 #include <optics/gfx/canvas.h>
@@ -44,9 +43,8 @@ static const uint8_t *stroke_polyline(optics_gfx_canvas *c, optics_gfx_arena *ar
     for (int i = 1; i < n; ++i)
         optics_gfx_path_line_to(p, v[i].x, v[i].y);
 
-    optics_gfx_color clear = optics_gfx_color_rgba_premul(0, 0, 0, 0);
-    optics_gfx_brush brush =
-        optics_gfx_brush_solid(optics_gfx_color_rgba_premul(INK, INK, INK, INK));
+    optics_gfx_color clear = optics_gfx_color_rgba(0, 0, 0, 0);
+    optics_gfx_brush brush = optics_gfx_brush_solid(optics_gfx_color_rgba(255, 255, 255, INK));
     OT_EXPECT(optics_gfx_canvas_begin(
                   c, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                     .clear_color = &clear}) == OPTICS_GFX_OK);

@@ -44,19 +44,19 @@ static ink_counts render_and_classify(bool use_multi_run, optics_ui_icon_id buil
             {
                 .first_cmd = 0u,
                 .count = 1u,
-                .color = optics_gfx_color_rgba_premul(255, 0, 0, 255),
+                .color = optics_gfx_color_rgba(255, 0, 0, 255),
                 .paint = OPTICS_UI_ICON_PAINT_STROKE,
             },
             {
                 .first_cmd = 1u,
                 .count = 1u,
-                .color = optics_gfx_color_rgba_premul(0, 255, 0, 255),
+                .color = optics_gfx_color_rgba(0, 255, 0, 255),
                 .paint = OPTICS_UI_ICON_PAINT_FILL,
             },
             {
                 .first_cmd = 2u,
                 .count = 3u,
-                .color = optics_gfx_color_rgba_premul(0, 0, 255, 255),
+                .color = optics_gfx_color_rgba(0, 0, 255, 255),
                 .paint = OPTICS_UI_ICON_PAINT_STROKE,
             },
         };

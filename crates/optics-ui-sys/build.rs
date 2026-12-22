@@ -29,7 +29,7 @@ fn main() {
         // under `optics_ui::motion` (ADR-0177); exclude them from FFI bindings.
         .blocklist_type("optics_ui_spring")
         .blocklist_type("optics_ui_spring_params")
-        .blocklist_type("optics_ui_hysteresis")
+        .blocklist_type("optics_ui_hysteresis.*")
         .blocklist_function("optics_ui_spring_.*")
         .blocklist_function("optics_ui_hysteresis_.*")
         .blocklist_function("optics_ui_motion_.*")
@@ -51,8 +51,9 @@ fn main() {
         .blocklist_function("optics_gfx_.*")
         .blocklist_var("OPTICS_GFX_.*")
         .raw_line(
-            "pub use optics_gfx_sys::{optics_gfx_canvas, optics_gfx_color_rgba_premul, \
-             optics_gfx_device, optics_gfx_image, optics_gfx_result};",
+            "pub use optics_gfx_sys::{optics_gfx_canvas, optics_gfx_color_from_linear, \
+             optics_gfx_color_rgba, optics_gfx_color_to_linear, optics_gfx_device, \
+             optics_gfx_image, optics_gfx_result, optics_gfx_vec4};",
         )
         // optics_ui_icon_id and optics_ui_text_family are extensible at runtime
         // (optics_ui_icon_register / optics_ui_register_font_family hand out

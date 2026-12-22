@@ -104,7 +104,7 @@ static void test_scrollbar_gutter_clips_overflowing_descendants(void) {
     theme.scrollbar_width = 8.0f;
     theme.scrollbar_radius = 0.0f;
     theme.scrollbar_edge_inset = 0.0f;
-    theme.color_scrollbar_track = optics_gfx_color_rgba_premul(0, 255, 0, 255);
+    theme.color_scrollbar_track = optics_gfx_color_rgba(0, 255, 0, 255);
     theme.color_scrollbar_thumb = theme.color_scrollbar_track;
     theme.color_scrollbar_thumb_hover = theme.color_scrollbar_track;
     theme.color_scrollbar_thumb_active = theme.color_scrollbar_track;
@@ -119,7 +119,7 @@ static void test_scrollbar_gutter_clips_overflowing_descendants(void) {
         optics_ui_row_begin(ui, &(optics_ui_layout_opts){.gap = 0.0f, .cross = OPTICS_UI_STRETCH});
         optics_ui_size(ui, 100.0f, 30.0f);
         optics_ui_column_begin(
-            ui, &(optics_ui_layout_opts){.bg = optics_gfx_color_rgba_premul(255, 255, 255, 255)});
+            ui, &(optics_ui_layout_opts){.bg = optics_gfx_color_rgba(255, 255, 255, 255)});
         optics_ui_close(ui);
         optics_ui_close(ui);
     }
@@ -134,7 +134,7 @@ static void test_scrollbar_gutter_clips_overflowing_descendants(void) {
                                                            .width = 100,
                                                            .height = 40},
                                  &canvas) == OPTICS_GFX_OK);
-    optics_gfx_color black = optics_gfx_color_rgba_premul(0, 0, 0, 255);
+    optics_gfx_color black = optics_gfx_color_rgba(0, 0, 0, 255);
     OT_EXPECT(optics_gfx_canvas_begin(
                   canvas, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                          .clear_color = &black}) == OPTICS_GFX_OK);
@@ -215,7 +215,7 @@ static bool column_has_green(optics_ui *ui, uint32_t w, uint32_t h, uint32_t x0,
                                                            .width = w,
                                                            .height = h},
                                  &canvas) == OPTICS_GFX_OK);
-    optics_gfx_color black = optics_gfx_color_rgba_premul(0, 0, 0, 255);
+    optics_gfx_color black = optics_gfx_color_rgba(0, 0, 0, 255);
     OT_EXPECT(optics_gfx_canvas_begin(
                   canvas, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                          .clear_color = &black}) == OPTICS_GFX_OK);
@@ -288,7 +288,7 @@ static void test_scrollbar_auto_hide_is_scoped_per_container(void) {
     theme.scrollbar_width = 8.0f;
     theme.scrollbar_radius = 0.0f;
     theme.color_scrollbar_track = 0;
-    theme.color_scrollbar_thumb = optics_gfx_color_rgba_premul(0, 255, 0, 255);
+    theme.color_scrollbar_thumb = optics_gfx_color_rgba(0, 255, 0, 255);
     theme.color_scrollbar_thumb_hover = theme.color_scrollbar_thumb;
     theme.color_scrollbar_thumb_active = theme.color_scrollbar_thumb;
     theme.scrollbar_auto_hide = true;
@@ -344,7 +344,7 @@ static void test_subpixel_overflow_does_not_reserve_gutter_or_draw_scrollbar(voi
         theme.scrollbar_width = 8.0f;
         theme.scrollbar_radius = 0.0f;
         theme.color_scrollbar_track = 0;
-        theme.color_scrollbar_thumb = optics_gfx_color_rgba_premul(0, 255, 0, 255);
+        theme.color_scrollbar_thumb = optics_gfx_color_rgba(0, 255, 0, 255);
         theme.color_scrollbar_thumb_hover = theme.color_scrollbar_thumb;
         theme.color_scrollbar_thumb_active = theme.color_scrollbar_thumb;
         theme.scrollbar_auto_hide = false;
@@ -387,7 +387,7 @@ static void test_subpixel_overflow_does_not_reserve_gutter_or_draw_scrollbar(voi
     theme.scrollbar_width = 8.0f;
     theme.scrollbar_radius = 0.0f;
     theme.color_scrollbar_track = 0;
-    theme.color_scrollbar_thumb = optics_gfx_color_rgba_premul(0, 255, 0, 255);
+    theme.color_scrollbar_thumb = optics_gfx_color_rgba(0, 255, 0, 255);
     theme.color_scrollbar_thumb_hover = theme.color_scrollbar_thumb;
     theme.color_scrollbar_thumb_active = theme.color_scrollbar_thumb;
     theme.scrollbar_auto_hide = false;

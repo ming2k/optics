@@ -56,11 +56,11 @@ int main(void) {
     optics_gfx_path_move_to(p, 84.0f, 84.0f);
     optics_gfx_path_cubic_to(p, 76.0f, 76.0f, 70.0f, 70.0f, 64.0f, 64.0f);
 
-    optics_gfx_color white = optics_gfx_color_rgba_premul(255, 255, 255, 255);
+    optics_gfx_color white = optics_gfx_color_rgba(255, 255, 255, 255);
     optics_gfx_brush stroke = optics_gfx_brush_solid(white);
     optics_gfx_stroke_style stroke_stroke = {.width = 3.0f};
 
-    optics_gfx_color clear = optics_gfx_color_rgba_premul(0, 0, 0, 255);
+    optics_gfx_color clear = optics_gfx_color_rgba(0, 0, 0, 255);
     OT_EXPECT(optics_gfx_canvas_begin(
                   c, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                     .clear_color = &clear}) == OPTICS_GFX_OK);

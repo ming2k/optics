@@ -236,7 +236,7 @@ int main(int argc, char **argv) {
         }
         for (int i = 0; i < 6; ++i) {
             float x = 30.0f + (float)i * 74.0f;
-            optics_gfx_brush b = optics_gfx_brush_solid(optics_gfx_color_rgba_premul(
+            optics_gfx_brush b = optics_gfx_brush_solid(optics_gfx_color_rgba(
                 (uint8_t)(40 + i * 30), (uint8_t)(200 - i * 20), (uint8_t)(120 + i * 18), 255));
             optics_gfx_geometry g = optics_gfx_geom_rrect(
                 (optics_gfx_rect){x, 60.0f + (float)(i % 3) * 70.0f, 60.0f, 60.0f},

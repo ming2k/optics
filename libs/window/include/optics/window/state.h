@@ -69,7 +69,7 @@ OPTICS_WINDOW_API void optics_window_close(void);
 OPTICS_WINDOW_API void optics_window_start_move(void);
 
 /* Update the active window's title (UTF-8). No-op when no window is active or
- * when `title` is NULL. */
+ * when `title` is nullptr. */
 OPTICS_WINDOW_API void optics_window_set_title(const char *title);
 
 /* ================================================================== */
@@ -97,14 +97,14 @@ OPTICS_WINDOW_API void optics_window_set_max_size(const optics_window_set_max_si
 /* ================================================================== */
 
 /* Snapshot of the active window's logical geometry. Out params are
- * optional (pass NULL to skip). Returns false when no app is active. */
+ * optional (pass nullptr to skip). Returns false when no app is active. */
 OPTICS_WINDOW_API bool optics_window_get_geometry(int32_t *out_width, int32_t *out_height);
 
 /* Query the user's preferred system locale as a NUL-terminated BCP-47 tag
  * (e.g. "zh-CN", "en-US").
  *
  * Returns the number of bytes written (excluding the NUL terminator), or 0
- * when no locale is discoverable or `out_buf` is NULL / `out_cap` < 2.
+ * when no locale is discoverable or `out_buf` is nullptr / `out_cap` < 2.
  * Linux reads LC_ALL / LC_MESSAGES / LANGUAGE / LANG; Win32 queries
  * GetUserDefaultLocaleName; macOS queries NSLocale.preferredLanguages. */
 OPTICS_WINDOW_API size_t optics_window_query_system_locale(char *out_buf, size_t out_cap);
@@ -131,4 +131,4 @@ optics_window_create_activation_token(const optics_window_create_activation_toke
 }
 #endif
 
-#endif /* OPTICS_WINDOW_H */
+#endif /* OPTICS_WINDOW_STATE_H */

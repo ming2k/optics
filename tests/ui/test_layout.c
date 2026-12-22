@@ -862,7 +862,7 @@ static void test_viewport_layout_and_localized_damage(void) {
     optics_gfx_display_list *dl = nullptr;
     OT_REQUIRE(optics_gfx_encoder_create(&(optics_gfx_encoder_desc){}, &enc) == OPTICS_GFX_OK);
     optics_gfx_geometry g = optics_gfx_geom_rect((optics_gfx_rect){0, 0, 120, 40});
-    optics_gfx_brush b = optics_gfx_brush_solid(optics_gfx_color_rgba_premul(80, 140, 240, 255));
+    optics_gfx_brush b = optics_gfx_brush_solid(optics_gfx_color_rgba(80, 140, 240, 255));
     optics_gfx_encoder_draw_geometry(
         enc, &(optics_gfx_encoder_draw_geometry_opts){.geom = &g, .brush = &b});
     OT_REQUIRE(optics_gfx_encoder_finish(enc, &dl) == OPTICS_GFX_OK);

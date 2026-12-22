@@ -152,7 +152,7 @@ int main(void) {
                                   .clear_color = &black}) == OPTICS_GFX_OK);
         optics_gfx_canvas_fill_rect_color(
             canvas, (optics_gfx_rect){(float)(W / 2u), 0.0f, (float)(W / 2u), (float)H},
-            optics_gfx_color_rgba_premul(255, 255, 255, 255));
+            optics_gfx_color_rgba(255, 255, 255, 255));
         OT_EXPECT(optics_gfx_canvas_end(canvas) == OPTICS_GFX_OK);
 
         optics_gfx_effect_blur_desc bd = OPTICS_GFX_EFFECT_BLUR_DESC_INIT;

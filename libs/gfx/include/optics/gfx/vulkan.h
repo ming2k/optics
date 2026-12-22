@@ -64,7 +64,7 @@ OPTICS_GFX_API VkImageView optics_gfx_image_vk_image_view(const optics_gfx_image
  * because it returns optics_gfx_bindless_handle, which is typedef'd there. */
 
 /* Render-target image view: hand this to optics_gfx_pass_attachment.view /
- * optics_gfx_pass_depth_attachment.view. NULL → VK_NULL_HANDLE. */
+ * optics_gfx_pass_depth_attachment.view. nullptr → VK_NULL_HANDLE. */
 OPTICS_GFX_API VkImageView optics_gfx_target_vk_view(const optics_gfx_target *t);
 OPTICS_GFX_API VkImage optics_gfx_target_vk_image(const optics_gfx_target *t);
 
@@ -269,7 +269,7 @@ optics_gfx_oneshot_begin(optics_gfx_device *d, VkCommandBuffer *out_cmd);
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result
 optics_gfx_oneshot_submit_and_end(optics_gfx_device *d, VkCommandBuffer cmd);
 
-/* Single-recording convenience: begin, call `record` (non-NULL), submit,
+/* Single-recording convenience: begin, call `record` (non-nullptr), submit,
  * wait, recycle. */
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result
 optics_gfx_oneshot_run(optics_gfx_device *d, optics_gfx_oneshot_record_fn record, void *userdata);
@@ -347,7 +347,7 @@ typedef struct optics_gfx_graphics_pipeline_desc {
     const char *fragment_entry;   /* nullptr => "main" */
     uint32_t push_constant_bytes; /* 0..OPTICS_GFX_PUSH_CONSTANT_BYTES */
 
-    /* Vertex input. NULL ⇒ no vertex input state (caller pulls via
+    /* Vertex input. nullptr ⇒ no vertex input state (caller pulls via
      * buffer-device-address or uses gl_VertexIndex). */
     const optics_gfx_vertex_binding *vertex_binding;
 
@@ -383,7 +383,7 @@ OPTICS_GFX_API VkPipelineLayout
 optics_gfx_graphics_pipeline_vk_layout(const optics_gfx_graphics_pipeline *p);
 
 /* Bind the pipeline and push `push_bytes` of `push_constants` (may be
- * NULL/0). Records into the frame's command buffer. The device
+ * nullptr/0). Records into the frame's command buffer. The device
  * bindless set is bound at slot 0 to match the pipeline layout. */
 typedef struct optics_gfx_graphics_pipeline_bind_opts {
     optics_gfx_graphics_pipeline *pipeline;
@@ -469,7 +469,7 @@ typedef struct optics_gfx_pass_attachment {
      * into the frame's swapchain image at end of rendering — for MSAA canvas
      * output. The multisample colour is not stored. */
     bool resolve_to_surface;
-    /* When non-NULL, the pass resolves the multisample `view` into this image
+    /* When non-nullptr, the pass resolves the multisample `view` into this image
      * view instead of the swapchain — used by canvas target capture
      * (ADR-0017), which resolves into a caller-owned optics_gfx_image. Takes
      * precedence over resolve_to_surface. */
@@ -548,7 +548,7 @@ OPTICS_GFX_API void optics_gfx_frame_set_scissor(optics_gfx_frame *f,
                                                  const optics_gfx_frame_set_scissor_opts *opts);
 
 /* ================================================================== */
-/*  Explicit Pipeline Barriers & Queue Transitions (RFC-0094 / ADR-0087) */
+/*  Explicit Pipeline Barriers & Queue Transitions (ADR-0087)         */
 /* ================================================================== */
 
 typedef enum optics_gfx_pipeline_stage : uint32_t {

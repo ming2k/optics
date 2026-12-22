@@ -32,7 +32,7 @@ pub(crate) fn check(rc: optics_text_sys::optics_gfx_result) -> Result<(), Error>
     Error::check_raw(rc)
 }
 
-/// How a run looks: size, weight, family, and (premultiplied) colour.
+/// How a run looks: size, weight, family, and straight sRGB colour.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Style {
     pub size_px: f32,

@@ -1,7 +1,7 @@
 /*
  * canvas_sdf.vert.slang — Batched SDF vertex shader in Slang.
  *
- * Pulls per-vertex position, premultiplied sRGB colour, and per-shape SDF
+ * Pulls per-vertex position, straight sRGB colour, and per-shape SDF
  * instance index (`_pad`) from the frame's transient ring via BDA. Passing the
  * shape index as a flat (nointerpolation) integer lets consecutive rounded
  * rects, circles, rings, and shadows coalesce into a single vkCmdDraw.
@@ -38,14 +38,7 @@ VertexOutput main(uint vertexIndex : SV_VertexID)
     float2 ndc = v.pos * pc.inv_window_size - float2(1.0f, 1.0f);
     output.sv_position = float4(ndc, 0.0f, 1.0f);
 
-    uint32_t c = v.color;
-    float4 packed_srgb = float4(
-        float((c >> 16) & 0xFFu),
-        float((c >>  8) & 0xFFu),
-        float((c >>  0) & 0xFFu),
-        float((c >> 24) & 0xFFu)
-    ) / 255.0f;
-    output.v_color = optics_gfx_decode_premul_srgb(packed_srgb);
+    output.v_color = optics_gfx_unpack_color(v.color);
     output.v_sdf_idx = v.sdf_idx;
     return output;
 }

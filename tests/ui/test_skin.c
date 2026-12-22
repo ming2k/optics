@@ -309,14 +309,13 @@ static void test_every_kind_dispatches_and_is_replaceable(void) {
 }
 
 /* Selection highlight tint derived from `rs->accent` via `optics_ui__color_alpha`
- * must preserve the premultiplied sRGB invariant (R, G, B <= A). Replacing only
- * the alpha byte produced R,G,B > A, which rendered as opaque-looking grey. */
-static void test_textedit_selection_color_is_premultiplied(void) {
+ * must preserve straight sRGB RGB channels verbatim while replacing only alpha. */
+static void test_textedit_selection_color_preserves_straight_rgb(void) {
     optics_ui *ui = nullptr;
     OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
 
     optics_ui_theme theme = optics_ui_get_theme(ui);
-    theme.color_accent = optics_gfx_color_rgba_premul(102, 156, 255, 255);
+    theme.color_accent = optics_gfx_color_rgba(102, 156, 255, 255);
     optics_ui_set_theme(ui, theme);
 
     char buf[32] = "/home/user";
@@ -352,11 +351,27 @@ static void test_textedit_selection_color_is_premultiplied(void) {
         const uint32_t g = (col >> 8) & 0xFFu;
         const uint32_t b = col & 0xFFu;
         OT_EXPECT(a == 0x55u);
-        OT_EXPECT(r <= a && g <= a && b <= a);
+        /* Straight sRGB preserves the theme accent's RGB verbatim at low alpha. */
+        OT_EXPECT((col & 0x00FFFFFFu) == (ui->theme.color_accent & 0x00FFFFFFu));
         OT_EXPECT(b > g && g > r);
     }
 
     optics_ui_release(ui);
+}
+
+/* Straight sRGB luminance must not divide RGB by alpha: a dark translucent
+ * fill (e.g. rgba(20, 22, 28, 30)) has low luminance and picks white ink. */
+static void test_translucent_contrast_ink_uses_straight_rgb(void) {
+    const optics_gfx_color dark_translucent = optics_gfx_color_rgba(20, 22, 28, 30);
+    const float lum = optics_ui__color_luminance(dark_translucent);
+    OT_EXPECT(lum > 0.0f && lum < 0.05f);
+    OT_EXPECT(optics_ui__contrast_ink(dark_translucent) ==
+              optics_gfx_color_rgba(255, 255, 255, 255));
+
+    const optics_gfx_color light_translucent = optics_gfx_color_rgba(235, 240, 248, 30);
+    const float light_lum = optics_ui__color_luminance(light_translucent);
+    OT_EXPECT(light_lum > 0.8f && light_lum <= 1.0f);
+    OT_EXPECT(optics_ui__contrast_ink(light_translucent) == optics_gfx_color_rgba(0, 0, 0, 255));
 }
 
 /* The image skin rounds its draw only when the caller set an explicit corner
@@ -404,7 +419,7 @@ static void test_well_controls_take_their_bg_atom_literally(void) {
             want = 0;
         } else if (explicit_bg == 2) {
             box.style.fields = OPTICS_UI_STYLE_BG;
-            box.style.bg = optics_gfx_color_rgba_premul(0x10, 0x20, 0x30, 0xff);
+            box.style.bg = optics_gfx_color_rgba(0x10, 0x20, 0x30, 0xff);
             want = box.style.bg;
         }
         bool value = false;
@@ -529,6 +544,7 @@ int main(void) {
     test_custom_skin_record_and_output();
     test_context_skin_override();
     test_every_kind_dispatches_and_is_replaceable();
-    test_textedit_selection_color_is_premultiplied();
+    test_textedit_selection_color_preserves_straight_rgb();
+    test_translucent_contrast_ink_uses_straight_rgb();
     return OT_REPORT();
 }

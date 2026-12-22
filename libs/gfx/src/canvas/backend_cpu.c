@@ -13,7 +13,7 @@
  * scRGB working space, exactly like the GPU's RGBA16F intermediate. Packed
  * sRGB colours (vertex colours, gradient stops, clear, glyph tints) decode
  * at the edges via optics_gfx_color_to_linear — the same curve the shaders'
- * optics_gfx_decode_premul_srgb applies — and the 8-bit readback performs the
+ * optics_gfx_decode_straight_srgb applies — and the 8-bit readback performs the
  * output transform once (un-premultiply, sRGB-encode, re-premultiply). The
  * CPU backend deliberately does NOT dither: it is the deterministic oracle;
  * the GPU's ±1 LSB TPDF dither is absorbed by test tolerances.
@@ -98,11 +98,27 @@ typedef struct vec4f {
     float r, g, b, a;
 } vec4f;
 
-/* Packed premultiplied sRGB -> premultiplied linear (working space).
- * Same semantics as the GPU vertex shader's optics_gfx_decode_premul_srgb. */
-static inline vec4f unpack_premul(optics_gfx_color c) {
+/* Packed straight sRGB (optics_gfx_color) -> premultiplied linear (working space).
+ * Same semantics as the GPU vertex shader's optics_gfx_decode_straight_srgb. */
+static inline vec4f unpack_color(optics_gfx_color c) {
     optics_gfx_vec4 l = optics_gfx_color_to_linear(c);
     return (vec4f){l.x, l.y, l.z, l.w};
+}
+
+/* Premultiplied RGBA8 framebuffer texel -> premultiplied linear (working space).
+ * Same semantics as the GPU output shader's decode path for RGBA8 targets. */
+static inline vec4f decode_premul_rgba8(const uint8_t px[4]) {
+    float a = (float)px[3] / 255.0f;
+    if (a <= 0.0f)
+        return (vec4f){0.0f, 0.0f, 0.0f, 0.0f};
+    float inv_a = 1.0f / a;
+    float r =
+        optics_gfx_transfer_decode(OPTICS_GFX_TRANSFER_SRGB, 0.0f, (float)px[0] / 255.0f * inv_a);
+    float g =
+        optics_gfx_transfer_decode(OPTICS_GFX_TRANSFER_SRGB, 0.0f, (float)px[1] / 255.0f * inv_a);
+    float b =
+        optics_gfx_transfer_decode(OPTICS_GFX_TRANSFER_SRGB, 0.0f, (float)px[2] / 255.0f * inv_a);
+    return (vec4f){r * a, g * a, b * a, a};
 }
 
 static inline float clampf(float x, float lo, float hi) {
@@ -133,21 +149,21 @@ static vec4f frag_gradient(const optics_gfx_canvas_push *pc, float px, float py)
     if (n == 0u)
         return (vec4f){0, 0, 0, 0};
     if (t <= pc->stops[0].t)
-        return unpack_premul(pc->stops[0].color);
+        return unpack_color(pc->stops[0].color);
     if (t >= pc->stops[n - 1u].t)
-        return unpack_premul(pc->stops[n - 1u].color);
+        return unpack_color(pc->stops[n - 1u].color);
     for (uint32_t i = 1u; i < n; ++i) {
         float t1 = pc->stops[i].t;
         if (t <= t1) {
             float t0 = pc->stops[i - 1u].t;
             float u = (t1 > t0) ? (t - t0) / (t1 - t0) : 0.0f;
-            vec4f c0 = unpack_premul(pc->stops[i - 1u].color);
-            vec4f c1 = unpack_premul(pc->stops[i].color);
+            vec4f c0 = unpack_color(pc->stops[i - 1u].color);
+            vec4f c1 = unpack_color(pc->stops[i].color);
             return (vec4f){c0.r + (c1.r - c0.r) * u, c0.g + (c1.g - c0.g) * u,
                            c0.b + (c1.b - c0.b) * u, c0.a + (c1.a - c0.a) * u};
         }
     }
-    return unpack_premul(pc->stops[n - 1u].color);
+    return unpack_color(pc->stops[n - 1u].color);
 }
 
 static vec4f frag_sdf(const optics_gfx_canvas_push *pc, vec4f vcol, float px, float py) {
@@ -475,8 +491,7 @@ static void raster_tri(optics_gfx_cpu_canvas *v, optics_gfx_recti clip, canvas_p
         area = -area;
     }
     float inv_area = 1.0f / area;
-    vec4f ca = unpack_premul(va->color), cb = unpack_premul(vb->color),
-          cc = unpack_premul(vc->color);
+    vec4f ca = unpack_color(va->color), cb = unpack_color(vb->color), cc = unpack_color(vc->color);
 
     bool edge0_inclusive = edge_is_top_left(bx, by, cx, cy);
     bool edge1_inclusive = edge_is_top_left(cx, cy, ax, ay);
@@ -611,7 +626,7 @@ static void raster_glyph_quad(optics_gfx_cpu_canvas *v, optics_gfx_recti clip,
     if (sy1 > (int)v->height)
         sy1 = (int)v->height;
 
-    vec4f tint = unpack_premul(verts[0].color);
+    vec4f tint = unpack_color(verts[0].color);
 
     const optics_gfx_canvas_vertex *ta[3] = {&verts[0], &verts[1], &verts[2]};
     const optics_gfx_canvas_vertex *tb[3] = {&verts[3], &verts[4], &verts[5]};
@@ -895,8 +910,7 @@ static void cpu_load_target(optics_gfx_cpu_canvas *v, const optics_gfx_target *t
     for (uint32_t y = 0; y < v->height; ++y) {
         for (uint32_t x = 0; x < v->width; ++x) {
             const uint8_t *px = target->cpu_buffer + y * target->cpu_stride + x * 4;
-            vec4f color = unpack_premul(((uint32_t)px[3] << 24) | ((uint32_t)px[0] << 16) |
-                                        ((uint32_t)px[1] << 8) | px[2]);
+            vec4f color = decode_premul_rgba8(px);
             float *dst = v->fb + ((size_t)y * v->width + x) * 4;
             dst[0] = color.r;
             dst[1] = color.g;
@@ -963,7 +977,7 @@ static optics_gfx_result cpu_begin_pass(const optics_gfx_canvas_backend *self, o
         cpu_load_target(v, host);
     }
     if (config->clear_color) {
-        vec4f cc = unpack_premul(*config->clear_color);
+        vec4f cc = unpack_color(*config->clear_color);
         /* ADR-0149: clear only the damage rectangles, exactly as the Vulkan
          * path restricts its clear. Pixels between two damage bands belong to
          * other widgets and must survive this pass. */
@@ -1224,7 +1238,7 @@ static optics_gfx_result cpu_submit_cover(const optics_gfx_canvas_backend *self,
 
     optics_gfx_canvas_push pc;
     build_push(c, paint, &pc);
-    vec4f solid_col = unpack_premul(paint->color);
+    vec4f solid_col = unpack_color(paint->color);
 
     for (uint32_t y = 0; y < h; ++y) {
         int py = y0 + (int)y;

@@ -55,7 +55,7 @@ static void render_gpu_text_draw(optics_gfx_surface *surface, optics_gfx_canvas 
     optics_gfx_frame *frame = nullptr;
     OT_REQUIRE(optics_gfx_surface_begin_frame(surface, nullptr, &frame) == OPTICS_GFX_OK);
 
-    optics_gfx_color black = optics_gfx_color_rgba_premul(0, 0, 0, 255);
+    optics_gfx_color black = optics_gfx_color_rgba(0, 0, 0, 255);
     OT_REQUIRE(optics_gfx_canvas_begin(
                    canvas, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                           .frame = frame,
@@ -67,7 +67,7 @@ static void render_gpu_text_draw(optics_gfx_surface *surface, optics_gfx_canvas 
                                .utf8 = utf8,
                                .len = len,
                                .style = style,
-                               .outline_color = optics_gfx_color_rgba_premul(255, 0, 0, 255),
+                               .outline_color = optics_gfx_color_rgba(255, 0, 0, 255),
                                .outline_width = outline_width,
                            });
     OT_REQUIRE(optics_gfx_canvas_end(canvas) == OPTICS_GFX_OK);
@@ -167,7 +167,7 @@ int main(void) {
         if (optics_text_has_pending_uploads(text))
             OT_EXPECT(optics_text_flush_atlas(
                           text, &(optics_text_flush_atlas_opts){.frame = frame}) == OPTICS_GFX_OK);
-        optics_gfx_color black = optics_gfx_color_rgba_premul(0, 0, 0, 255);
+        optics_gfx_color black = optics_gfx_color_rgba(0, 0, 0, 255);
         OT_REQUIRE(optics_gfx_canvas_begin(canvas, &(optics_gfx_canvas_pass_desc){
                                                        .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                        .frame = frame,
@@ -295,7 +295,7 @@ int main(void) {
 
         optics_gfx_frame *frame = nullptr;
         OT_REQUIRE(optics_gfx_surface_begin_frame(surface, nullptr, &frame) == OPTICS_GFX_OK);
-        optics_gfx_color black = optics_gfx_color_rgba_premul(0, 0, 0, 255);
+        optics_gfx_color black = optics_gfx_color_rgba(0, 0, 0, 255);
         OT_REQUIRE(optics_gfx_canvas_begin(canvas, &(optics_gfx_canvas_pass_desc){
                                                        .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                        .frame = frame,

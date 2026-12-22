@@ -323,27 +323,35 @@ optics_ui_hysteresis_init(bool initial_high) {
     return h;
 }
 
-/* Advance the latch. `reduced_motion` latches to the input's request in one
- * step, bypassing the dwell timer. */
-OPTICS_UI_INLINE bool optics_ui_hysteresis_step(optics_ui_hysteresis *h, bool input_high,
-                                                float low_threshold, float high_threshold,
-                                                float measurement, float dwell_seconds,
-                                                float dt_seconds, bool reduced_motion) {
-    if (!h)
-        return false;
+typedef struct optics_ui_hysteresis_step_opts {
+    bool input_high;      /* binary request when low_threshold >= high_threshold */
+    float low_threshold;  /* drop-below threshold (active when low < high) */
+    float high_threshold; /* rise-above threshold (active when low < high) */
+    float measurement;    /* scalar input compared against thresholds */
+    float dwell_seconds;  /* minimum seconds candidate must hold before latching */
+    float dt_seconds;     /* elapsed frame delta in seconds */
+    bool reduced_motion;  /* bypass dwell/dead-band and latch immediately */
+} optics_ui_hysteresis_step_opts;
+
+/* Advance the latch. `opts->reduced_motion` latches to the input's request in
+ * one step, bypassing the dwell timer. */
+OPTICS_UI_INLINE bool optics_ui_hysteresis_step(optics_ui_hysteresis *h,
+                                                const optics_ui_hysteresis_step_opts *opts) {
+    if (!h || !opts)
+        return h ? h->high : false;
 
     bool wants;
-    if (low_threshold < high_threshold && measurement == measurement) {
+    if (opts->low_threshold < opts->high_threshold && opts->measurement == opts->measurement) {
         if (h->high) {
-            wants = measurement >= low_threshold ? true : false;
+            wants = opts->measurement >= opts->low_threshold ? true : false;
         } else {
-            wants = measurement > high_threshold ? true : false;
+            wants = opts->measurement > opts->high_threshold ? true : false;
         }
     } else {
-        wants = input_high;
+        wants = opts->input_high;
     }
 
-    if (reduced_motion) {
+    if (opts->reduced_motion) {
         /* Bypass the dwell/dead band entirely: latch to the request now. */
         h->high = wants;
         h->candidate = wants;
@@ -351,8 +359,8 @@ OPTICS_UI_INLINE bool optics_ui_hysteresis_step(optics_ui_hysteresis *h, bool in
         return h->high;
     }
 
-    float dt = optics_ui_motion_dt_clamp(dt_seconds);
-    float dwell_req = dwell_seconds > 0.0f ? dwell_seconds : 0.0f;
+    float dt = optics_ui_motion_dt_clamp(opts->dt_seconds);
+    float dwell_req = opts->dwell_seconds > 0.0f ? opts->dwell_seconds : 0.0f;
 
     if (wants != h->high) {
         h->candidate = wants;

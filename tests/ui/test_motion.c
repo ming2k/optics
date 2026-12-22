@@ -234,13 +234,20 @@ static void test_smoothstep(void) {
 static void test_hysteresis_dwell_blocks_flip(void) {
     optics_ui_hysteresis h = optics_ui_hysteresis_init(true);
     const float dt = 1.0f / 60.0f;
+    const optics_ui_hysteresis_step_opts opts = {
+        .low_threshold = 0.38f,
+        .high_threshold = 0.42f,
+        .measurement = 0.30f,
+        .dwell_seconds = 0.150f,
+        .dt_seconds = dt,
+    };
     for (int f = 0; f < 4; f++)
-        optics_ui_hysteresis_step(&h, false, 0.38f, 0.42f, 0.30f, 0.150f, dt, false);
+        optics_ui_hysteresis_step(&h, &opts);
     OT_EXPECT(h.high == true);
     int flips = 0;
     bool prev = h.high;
     for (int f = 0; f < 20; f++) {
-        bool now = optics_ui_hysteresis_step(&h, false, 0.38f, 0.42f, 0.30f, 0.150f, dt, false);
+        bool now = optics_ui_hysteresis_step(&h, &opts);
         if (now != prev)
             flips++;
         prev = now;
@@ -251,34 +258,50 @@ static void test_hysteresis_dwell_blocks_flip(void) {
 
 static void test_hysteresis_dead_band_holds(void) {
     optics_ui_hysteresis h = optics_ui_hysteresis_init(false);
+    const optics_ui_hysteresis_step_opts opts = {
+        .input_high = true,
+        .low_threshold = 0.38f,
+        .high_threshold = 0.42f,
+        .measurement = 0.40f,
+        .dt_seconds = 1.0f / 60.0f,
+    };
     for (int f = 0; f < 60; f++)
-        optics_ui_hysteresis_step(&h, true, 0.38f, 0.42f, 0.40f, 0.0f, 1.0f / 60.0f, false);
+        optics_ui_hysteresis_step(&h, &opts);
     OT_EXPECT(h.high == false);
 }
 
 static void test_hysteresis_zero_dwell_tracks_input(void) {
     optics_ui_hysteresis h = optics_ui_hysteresis_init(false);
-    bool v = optics_ui_hysteresis_step(&h, true, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f / 60.0f, false);
+    bool v = optics_ui_hysteresis_step(
+        &h, &(optics_ui_hysteresis_step_opts){.input_high = true, .dt_seconds = 1.0f / 60.0f});
     OT_EXPECT(v == true);
 }
 
 static void test_hysteresis_reduced_motion_latches_in_one_step(void) {
     optics_ui_hysteresis h = optics_ui_hysteresis_init(false);
-    OT_EXPECT(optics_ui_hysteresis_step(&h, true, 0.0f, 0.0f, 0.0f, 10.0f, 0.0f, true) == true);
+    OT_EXPECT(optics_ui_hysteresis_step(
+                  &h, &(optics_ui_hysteresis_step_opts){.input_high = true,
+                                                        .dwell_seconds = 10.0f,
+                                                        .reduced_motion = true}) == true);
     OT_EXPECT(h.high == true);
     OT_EXPECT(h.dwell == 0.0f);
-    OT_EXPECT(optics_ui_hysteresis_step(&h, false, 0.0f, 0.0f, 0.0f, 10.0f, 0.0f, true) == false);
+    OT_EXPECT(optics_ui_hysteresis_step(
+                  &h, &(optics_ui_hysteresis_step_opts){.input_high = false,
+                                                        .dwell_seconds = 10.0f,
+                                                        .reduced_motion = true}) == false);
     OT_EXPECT(h.high == false);
 }
 
 static void test_hysteresis_nan_dwell_does_not_lock(void) {
     optics_ui_hysteresis h = optics_ui_hysteresis_init(false);
-    OT_EXPECT(optics_ui_hysteresis_step(&h, true, 0.0f, 0.0f, 0.0f, NAN, 1.0f / 60.0f, false) ==
-              true);
+    OT_EXPECT(optics_ui_hysteresis_step(
+                  &h, &(optics_ui_hysteresis_step_opts){.input_high = true,
+                                                        .dwell_seconds = NAN,
+                                                        .dt_seconds = 1.0f / 60.0f}) == true);
     OT_EXPECT(h.high == true);
 }
 
-/* ---- NULL safety -------------------------------------------------------- */
+/* ---- nullptr safety ----------------------------------------------------- */
 
 static void test_null_safety(void) {
     OT_EXPECT(optics_ui_spring_advance(nullptr, 1.0f, optics_ui_spring_snappy(), 0.016f, false) ==
@@ -287,8 +310,11 @@ static void test_null_safety(void) {
                                                0.016f, false) == 1.0f);
     OT_EXPECT(optics_ui_spring_settled(nullptr, 0.0f, 0.0f, 0.0f) == false);
     OT_EXPECT(optics_ui_spring_snap_to(nullptr, 2.0f) == 2.0f);
-    OT_EXPECT(optics_ui_hysteresis_step(nullptr, true, 0.0f, 0.0f, 0.0f, 0.0f, 0.016f, false) ==
-              false);
+    OT_EXPECT(
+        optics_ui_hysteresis_step(nullptr, &(optics_ui_hysteresis_step_opts){
+                                               .input_high = true, .dt_seconds = 0.016f}) == false);
+    optics_ui_hysteresis h = optics_ui_hysteresis_init(true);
+    OT_EXPECT(optics_ui_hysteresis_step(&h, nullptr) == true);
 }
 
 int main(void) {

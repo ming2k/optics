@@ -100,7 +100,7 @@ static void test_cpu_target_and_canvas_polymorphism(void) {
     optics_gfx_canvas_release(c_retained);
 
     /* 3. Polymorphic Target-Driven pass bracket */
-    optics_gfx_color clear = optics_gfx_color_rgba_premul(10, 20, 30, 255);
+    optics_gfx_color clear = optics_gfx_color_rgba(10, 20, 30, 255);
     r = optics_gfx_canvas_begin(
         canvas, &(optics_gfx_canvas_pass_desc){
                     .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
@@ -110,11 +110,11 @@ static void test_cpu_target_and_canvas_polymorphism(void) {
 
     /* 4. Use inline canvas helpers from <optics/gfx/canvas_helpers.h> */
     optics_gfx_rect rect = {4.0f, 4.0f, 24.0f, 24.0f};
-    optics_gfx_color rect_color = optics_gfx_color_rgba_premul(255, 0, 0, 255);
+    optics_gfx_color rect_color = optics_gfx_color_rgba(255, 0, 0, 255);
     optics_gfx_canvas_fill_rect_color(canvas, rect, rect_color);
 
     optics_gfx_rect rrect = {32.0f, 4.0f, 24.0f, 24.0f};
-    optics_gfx_color rrect_color = optics_gfx_color_rgba_premul(0, 255, 0, 255);
+    optics_gfx_color rrect_color = optics_gfx_color_rgba(0, 255, 0, 255);
     optics_gfx_canvas_fill_rrect(canvas, rrect, optics_gfx_corner_radii_uniform(4.0f), 0.0f,
                                  rrect_color);
 
@@ -163,7 +163,7 @@ static void test_adr0088_clean_break(void) {
     OT_EXPECT(sizeof(optics_gfx_geometry) <= 64);
 
     /* 2. Brush and geometry construction */
-    optics_gfx_brush solid_b = optics_gfx_brush_solid(optics_gfx_color_rgba_premul(255, 0, 0, 255));
+    optics_gfx_brush solid_b = optics_gfx_brush_solid(optics_gfx_color_rgba(255, 0, 0, 255));
     OT_EXPECT(solid_b.kind == OPTICS_GFX_BRUSH_SOLID);
     OT_EXPECT(solid_b.opacity == 1.0f);
 
@@ -252,7 +252,7 @@ static void test_adr0090_display_list_immutable_capture(void) {
     OT_EXPECT(optics_gfx_encoder_create(nullptr, &enc) == OPTICS_GFX_OK);
 
     optics_gfx_geometry p_geom = {.kind = OPTICS_GFX_GEOM_PATH, .path = {.path = path}};
-    optics_gfx_brush solid_b = optics_gfx_brush_solid(optics_gfx_color_rgba_premul(0, 255, 0, 255));
+    optics_gfx_brush solid_b = optics_gfx_brush_solid(optics_gfx_color_rgba(0, 255, 0, 255));
     optics_gfx_encoder_draw_geometry(
         enc, &(optics_gfx_encoder_draw_geometry_opts){.geom = &p_geom, .brush = &solid_b});
 
@@ -331,7 +331,7 @@ static void test_adr0091_save_layer_opacity_group(void) {
      * Rect 2: [20, 8, 24, 24]  -> overlap is [20..32, 8..32] */
     optics_gfx_canvas_save_layer(
         c, &(optics_gfx_canvas_save_layer_opts){.bounds = nullptr, .opacity = 0.5f});
-    optics_gfx_color red = optics_gfx_color_rgba_premul(255, 0, 0, 255);
+    optics_gfx_color red = optics_gfx_color_rgba(255, 0, 0, 255);
     optics_gfx_canvas_fill_rect_color(c, (optics_gfx_rect){8.0f, 8.0f, 24.0f, 24.0f}, red);
     optics_gfx_canvas_fill_rect_color(c, (optics_gfx_rect){20.0f, 8.0f, 24.0f, 24.0f}, red);
     optics_gfx_canvas_restore(c);
@@ -374,7 +374,7 @@ static void test_adr0091_squircle_distinct_geometry(void) {
     OT_EXPECT(optics_gfx_canvas_create(&c_desc, &c) == OPTICS_GFX_OK);
 
     optics_gfx_color clear = 0;
-    optics_gfx_color white = optics_gfx_color_rgba_premul(255, 255, 255, 255);
+    optics_gfx_color white = optics_gfx_color_rgba(255, 255, 255, 255);
     optics_gfx_rect box = {4.0f, 4.0f, 56.0f, 56.0f};
 
     /* Draw squircle */
@@ -454,7 +454,7 @@ static void test_adr0093_target_exclusive_borrow_and_readback(void) {
     OT_EXPECT(optics_gfx_canvas_create(&c_desc, &c2) == OPTICS_GFX_OK);
 
     /* 1. Begin on target with c1 */
-    optics_gfx_color red = optics_gfx_color_rgba_premul(255, 0, 0, 255);
+    optics_gfx_color red = optics_gfx_color_rgba(255, 0, 0, 255);
     OT_EXPECT(
         optics_gfx_canvas_begin(c1, &(optics_gfx_canvas_pass_desc){
                                         .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
@@ -486,7 +486,7 @@ static void test_adr0093_target_exclusive_borrow_and_readback(void) {
     OT_EXPECT(px[0] == 255); /* Red clear color */
 
     /* 7. Target can now be bound to c2 */
-    optics_gfx_color blue = optics_gfx_color_rgba_premul(0, 0, 255, 255);
+    optics_gfx_color blue = optics_gfx_color_rgba(0, 0, 255, 255);
     OT_EXPECT(
         optics_gfx_canvas_begin(c2, &(optics_gfx_canvas_pass_desc){
                                         .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,

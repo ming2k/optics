@@ -165,7 +165,7 @@ void optics_ui__skin_button(optics_ui *ui, optics_ui_node *n, const optics_ui_wi
                                      .rel = {0, 0, is, is},
                                      .center_x = true,
                                      .center_y = true,
-                                     .color = optics_gfx_color_rgba_premul(255, 255, 255, 255),
+                                     .color = optics_gfx_color_rgba(255, 255, 255, 255),
                                      .image = rec->content.image,
                                  });
     } else if (has_icon && !has_label) {

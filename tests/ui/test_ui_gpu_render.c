@@ -183,13 +183,13 @@ int main(void) {
         {
             .first_cmd = 0u,
             .count = 1u,
-            .color = optics_gfx_color_rgba_premul(0x20, 0xc0, 0x60, 0xff),
+            .color = optics_gfx_color_rgba(0x20, 0xc0, 0x60, 0xff),
             .paint = OPTICS_UI_ICON_PAINT_FILL,
         },
         {
             .first_cmd = 1u,
             .count = 3u,
-            .color = optics_gfx_color_rgba_premul(0xff, 0xff, 0xff, 0xff),
+            .color = optics_gfx_color_rgba(0xff, 0xff, 0xff, 0xff),
             .paint = OPTICS_UI_ICON_PAINT_STROKE,
         },
     };

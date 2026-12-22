@@ -40,16 +40,16 @@ enum : int32_t {
 };
 
 typedef struct ds_palette {
-    optics_gfx_color canvas_bg;      /* page / window background */
-    optics_gfx_color sidebar_bg;     /* navigation rail, one plane above the canvas */
-    optics_gfx_color card_bg;        /* resting container surface */
+    optics_gfx_color canvas_bg;  /* page / window background */
+    optics_gfx_color sidebar_bg; /* navigation rail, one plane above the canvas */
+    optics_gfx_color card_bg;    /* resting container surface */
     optics_gfx_color card_border;
-    optics_gfx_color subtle_bg;      /* faintest tint: badges, zebra rows */
-    optics_gfx_color hover_bg;       /* pointer-over control surface */
-    optics_gfx_color active_bg;      /* pressed / selected control surface */
-    optics_gfx_color sunken_bg;      /* wells: inputs, tracks, unchecked boxes */
-    optics_gfx_color control_bg;     /* resting surface of a control on a card */
-    optics_gfx_color elevated_bg;    /* popups, menus, tooltips */
+    optics_gfx_color subtle_bg;   /* faintest tint: badges, zebra rows */
+    optics_gfx_color hover_bg;    /* pointer-over control surface */
+    optics_gfx_color active_bg;   /* pressed / selected control surface */
+    optics_gfx_color sunken_bg;   /* wells: inputs, tracks, unchecked boxes */
+    optics_gfx_color control_bg;  /* resting surface of a control on a card */
+    optics_gfx_color elevated_bg; /* popups, menus, tooltips */
     optics_gfx_color text_primary;
     optics_gfx_color text_secondary;
     optics_gfx_color text_muted;
@@ -71,10 +71,10 @@ static inline ds_palette ds_palette_for(bool dark) {
             .canvas_bg = optics_gfx_color_rgba(12, 14, 19, 255),
             .sidebar_bg = optics_gfx_color_rgba(22, 26, 34, 255),
             .card_bg = optics_gfx_color_rgba(30, 35, 45, 255),
-            .card_border = optics_gfx_color_rgba_premul(255, 255, 255, 26),
-            .subtle_bg = optics_gfx_color_rgba_premul(255, 255, 255, 14),
+            .card_border = optics_gfx_color_rgba(255, 255, 255, 26),
+            .subtle_bg = optics_gfx_color_rgba(255, 255, 255, 14),
             .hover_bg = optics_gfx_color_rgba(44, 51, 65, 255),
-            .active_bg = optics_gfx_color_rgba_premul(96, 165, 250, 40),
+            .active_bg = optics_gfx_color_rgba(96, 165, 250, 40),
             .sunken_bg = optics_gfx_color_rgba(10, 12, 16, 255),
             .control_bg = optics_gfx_color_rgba(40, 46, 60, 255),
             .elevated_bg = optics_gfx_color_rgba(52, 60, 78, 255),
@@ -83,18 +83,18 @@ static inline ds_palette ds_palette_for(bool dark) {
             .text_muted = optics_gfx_color_rgba(107, 122, 143, 255),
             .text_disabled = optics_gfx_color_rgba(96, 108, 126, 255),
             .accent = optics_gfx_color_rgba(96, 165, 250, 255),
-            .accent_soft = optics_gfx_color_rgba_premul(59, 130, 246, 38),
-            .accent_border = optics_gfx_color_rgba_premul(96, 165, 250, 96),
+            .accent_soft = optics_gfx_color_rgba(59, 130, 246, 38),
+            .accent_border = optics_gfx_color_rgba(96, 165, 250, 96),
         };
     }
     return (ds_palette){
         .canvas_bg = optics_gfx_color_rgba(240, 243, 248, 255),
         .sidebar_bg = optics_gfx_color_rgba(255, 255, 255, 255),
         .card_bg = optics_gfx_color_rgba(255, 255, 255, 255),
-        .card_border = optics_gfx_color_rgba_premul(15, 23, 42, 26),
-        .subtle_bg = optics_gfx_color_rgba_premul(15, 23, 42, 12),
+        .card_border = optics_gfx_color_rgba(15, 23, 42, 26),
+        .subtle_bg = optics_gfx_color_rgba(15, 23, 42, 12),
         .hover_bg = optics_gfx_color_rgba(233, 238, 245, 255),
-        .active_bg = optics_gfx_color_rgba_premul(37, 99, 235, 30),
+        .active_bg = optics_gfx_color_rgba(37, 99, 235, 30),
         .sunken_bg = optics_gfx_color_rgba(219, 225, 235, 255),
         .control_bg = optics_gfx_color_rgba(244, 246, 250, 255),
         .elevated_bg = optics_gfx_color_rgba(255, 255, 255, 255),
@@ -103,8 +103,8 @@ static inline ds_palette ds_palette_for(bool dark) {
         .text_muted = optics_gfx_color_rgba(100, 116, 139, 255),
         .text_disabled = optics_gfx_color_rgba(148, 163, 184, 255),
         .accent = optics_gfx_color_rgba(37, 99, 235, 255),
-        .accent_soft = optics_gfx_color_rgba_premul(37, 99, 235, 24),
-        .accent_border = optics_gfx_color_rgba_premul(37, 99, 235, 72),
+        .accent_soft = optics_gfx_color_rgba(37, 99, 235, 24),
+        .accent_border = optics_gfx_color_rgba(37, 99, 235, 72),
     };
 }
 
@@ -131,12 +131,12 @@ static inline void ds_apply_showcase_theme(optics_ui *ui, bool dark) {
      * as a second gutter next to the content and doubles the visual weight
      * of every scroll area. */
     th.color_scrollbar_track = 0;
-    th.color_scrollbar_thumb = dark ? optics_gfx_color_rgba_premul(148, 163, 184, 70)
-                                    : optics_gfx_color_rgba_premul(15, 23, 42, 60);
-    th.color_scrollbar_thumb_hover = dark ? optics_gfx_color_rgba_premul(148, 163, 184, 110)
-                                          : optics_gfx_color_rgba_premul(15, 23, 42, 100);
-    th.color_scrollbar_thumb_active = dark ? optics_gfx_color_rgba_premul(148, 163, 184, 150)
-                                           : optics_gfx_color_rgba_premul(15, 23, 42, 140);
+    th.color_scrollbar_thumb =
+        dark ? optics_gfx_color_rgba(148, 163, 184, 70) : optics_gfx_color_rgba(15, 23, 42, 60);
+    th.color_scrollbar_thumb_hover =
+        dark ? optics_gfx_color_rgba(148, 163, 184, 110) : optics_gfx_color_rgba(15, 23, 42, 100);
+    th.color_scrollbar_thumb_active =
+        dark ? optics_gfx_color_rgba(148, 163, 184, 150) : optics_gfx_color_rgba(15, 23, 42, 140);
 
     th.color_slider_track = p.sunken_bg;
     th.color_slider_fill = p.accent;
@@ -234,13 +234,13 @@ static inline void ds_card_begin(optics_ui *ui, const ds_palette *p, const char 
     optics_ui_push_style(ui, ds_control_surface(p));
     if (title && title[0]) {
         optics_ui_column_begin(ui, &(optics_ui_layout_opts){.gap = DS_SPACE_XS});
-        optics_ui_label(
-            ui, &(optics_ui_label_opts){
-                    .text = title,
-                    .size = (float)DS_TYPE_CARD_TITLE,
-                    .weight = 600.0f,
-                    .box = {.style = {.fields = OPTICS_UI_STYLE_FG, .fg = p->text_primary}},
-                });
+        optics_ui_label(ui,
+                        &(optics_ui_label_opts){
+                            .text = title,
+                            .size = (float)DS_TYPE_CARD_TITLE,
+                            .weight = 600.0f,
+                            .box = {.style = {.fields = OPTICS_UI_STYLE_FG, .fg = p->text_primary}},
+                        });
         if (caption && caption[0]) {
             optics_ui_label(
                 ui, &(optics_ui_label_opts){

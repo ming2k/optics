@@ -68,7 +68,7 @@ static void test_merge_is_per_field(void) {
 static void test_scope_reaches_terse_widgets(void) {
     optics_ui *ui = nullptr;
     OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
-    optics_gfx_color red = optics_gfx_color_rgba_premul(0xFF, 0x20, 0x20, 0xFF);
+    optics_gfx_color red = optics_gfx_color_rgba(0xFF, 0x20, 0x20, 0xFF);
 
     optics_ui_begin(ui, &IN0);
     optics_ui_label(ui, &(optics_ui_label_opts){.text = "before", .box = {.id = "before"}});
@@ -88,8 +88,8 @@ static void test_scope_reaches_terse_widgets(void) {
 static void test_nested_scopes_merge_and_nearest_wins(void) {
     optics_ui *ui = nullptr;
     OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
-    optics_gfx_color red = optics_gfx_color_rgba_premul(0xFF, 0x20, 0x20, 0xFF);
-    optics_gfx_color green = optics_gfx_color_rgba_premul(0x20, 0xC0, 0x20, 0xFF);
+    optics_gfx_color red = optics_gfx_color_rgba(0xFF, 0x20, 0x20, 0xFF);
+    optics_gfx_color green = optics_gfx_color_rgba(0x20, 0xC0, 0x20, 0xFF);
 
     optics_ui_style outer = fg_only(red);
     outer.fields |= OPTICS_UI_STYLE_FONT_SIZE;
@@ -121,7 +121,7 @@ static void test_nested_scopes_merge_and_nearest_wins(void) {
 static void test_forgotten_pop_cannot_leak_across_frames(void) {
     optics_ui *ui = nullptr;
     OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
-    optics_gfx_color red = optics_gfx_color_rgba_premul(0xFF, 0x20, 0x20, 0xFF);
+    optics_gfx_color red = optics_gfx_color_rgba(0xFF, 0x20, 0x20, 0xFF);
 
     optics_ui_begin(ui, &IN0);
     optics_ui_push_style(ui, fg_only(red));
@@ -160,8 +160,8 @@ static optics_gfx_color first_rect_color(const optics_ui_node *n) {
 static void test_box_style_beats_scope_beats_theme(void) {
     optics_ui *ui = nullptr;
     OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
-    optics_gfx_color red = optics_gfx_color_rgba_premul(0xC0, 0x20, 0x20, 0xFF);
-    optics_gfx_color blue = optics_gfx_color_rgba_premul(0x20, 0x20, 0xC0, 0xFF);
+    optics_gfx_color red = optics_gfx_color_rgba(0xC0, 0x20, 0x20, 0xFF);
+    optics_gfx_color blue = optics_gfx_color_rgba(0x20, 0x20, 0xC0, 0xFF);
 
     optics_ui_begin(ui, &IN0);
     optics_ui_button(ui, &(optics_ui_button_opts){.label = "themed"});
@@ -184,7 +184,7 @@ static void test_box_style_beats_scope_beats_theme(void) {
 static void test_outline_atoms_reach_draw_commands(void) {
     optics_ui *ui = nullptr;
     OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
-    optics_gfx_color contour = optics_gfx_color_rgba_premul(0, 0, 0, 180);
+    optics_gfx_color contour = optics_gfx_color_rgba(0, 0, 0, 180);
 
     optics_ui_style s = optics_ui_style_init();
     s.fields = OPTICS_UI_STYLE_OUTLINE_COLOR | OPTICS_UI_STYLE_OUTLINE_WIDTH;

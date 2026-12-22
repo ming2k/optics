@@ -62,10 +62,9 @@ static const uint8_t *render_circle_stroke(optics_gfx_arena *arena, optics_gfx_c
     }
     optics_gfx_path_add_circle(p, (float)W * 0.5f, (float)H * 0.5f, radius);
 
-    optics_gfx_brush brush =
-        optics_gfx_brush_solid(optics_gfx_color_rgba_premul(255, 255, 255, 128));
+    optics_gfx_brush brush = optics_gfx_brush_solid(optics_gfx_color_rgba(255, 255, 255, 128));
     optics_gfx_stroke_style style = {.width = width};
-    optics_gfx_color clear = optics_gfx_color_rgba_premul(0, 0, 0, 255);
+    optics_gfx_color clear = optics_gfx_color_rgba(0, 0, 0, 255);
 
     if (optics_gfx_canvas_begin(
             c, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,

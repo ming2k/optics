@@ -29,7 +29,7 @@ static void snapshot(optics_gfx_canvas *c, uint8_t *out) {
 }
 
 static void begin_clear(optics_gfx_canvas *c) {
-    optics_gfx_color clear = optics_gfx_color_rgba_premul(0, 0, 0, 255);
+    optics_gfx_color clear = optics_gfx_color_rgba(0, 0, 0, 255);
     OT_EXPECT(optics_gfx_canvas_begin(
                   c, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                     .clear_color = &clear}) == OPTICS_GFX_OK);
@@ -40,11 +40,11 @@ static void begin_clear(optics_gfx_canvas *c) {
 static optics_gfx_canvas_cache_entry record_ui(optics_gfx_canvas *c) {
     OT_EXPECT(optics_gfx_canvas_cache_begin(c));
     optics_gfx_canvas_fill_rect_color(c, (optics_gfx_rect){4, 4, 40, 24},
-                                      optics_gfx_color_rgba_premul(200, 40, 40, 255));
+                                      optics_gfx_color_rgba(200, 40, 40, 255));
     optics_gfx_canvas_save(c);
     optics_gfx_canvas_clip_rect(c, (optics_gfx_rect){0, 0, 20, H});
     optics_gfx_canvas_fill_rect_color(c, (optics_gfx_rect){8, 32, 48, 24},
-                                      optics_gfx_color_rgba_premul(40, 200, 40, 255));
+                                      optics_gfx_color_rgba(40, 200, 40, 255));
     optics_gfx_canvas_restore(c);
     optics_gfx_canvas_cache_entry rec = optics_gfx_canvas_cache_end(c);
     OT_EXPECT(rec.slot != nullptr);
@@ -195,7 +195,7 @@ static void test_nested_recording_captures_replay(void) {
     begin_clear(c);
     OT_EXPECT(optics_gfx_canvas_cache_begin(c));
     optics_gfx_canvas_fill_rect_color(c, (optics_gfx_rect){8, 8, 16, 16},
-                                      optics_gfx_color_rgba_premul(40, 40, 220, 255));
+                                      optics_gfx_color_rgba(40, 40, 220, 255));
     optics_gfx_canvas_cache_entry inner = optics_gfx_canvas_cache_end(c);
     OT_EXPECT(inner.slot != nullptr);
     OT_EXPECT(optics_gfx_canvas_end(c) == OPTICS_GFX_OK);
@@ -205,7 +205,7 @@ static void test_nested_recording_captures_replay(void) {
     begin_clear(c);
     OT_EXPECT(optics_gfx_canvas_cache_begin(c));
     optics_gfx_canvas_fill_rect_color(c, (optics_gfx_rect){32, 32, 16, 16},
-                                      optics_gfx_color_rgba_premul(220, 180, 40, 255));
+                                      optics_gfx_color_rgba(220, 180, 40, 255));
     OT_EXPECT(optics_gfx_canvas_cache_replay(c, inner));
     optics_gfx_canvas_cache_entry outer = optics_gfx_canvas_cache_end(c);
     OT_EXPECT(outer.slot != nullptr);

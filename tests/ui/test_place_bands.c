@@ -359,7 +359,7 @@ static uint8_t sample(optics_gfx_canvas *canvas, uint32_t x, uint32_t y) {
 }
 
 static void render(optics_ui *ui, optics_gfx_canvas *canvas) {
-    optics_gfx_color clear = optics_gfx_color_rgba_premul(0, 0, 0, 255);
+    optics_gfx_color clear = optics_gfx_color_rgba(0, 0, 0, 255);
     OT_EXPECT(optics_gfx_canvas_begin(
                   canvas, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                          .clear_color = &clear}) == OPTICS_GFX_OK);

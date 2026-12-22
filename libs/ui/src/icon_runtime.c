@@ -12,7 +12,7 @@
 
 #include <string.h>
 
-enum {
+enum : uint32_t {
     OPTICS_UI_ICON_MAX_CMDS = 8192u,
     OPTICS_UI_ICON_MAX_REGISTERED = 4096u,
     OPTICS_UI_ICON_SLOT_MASK = 0xFFFFu,

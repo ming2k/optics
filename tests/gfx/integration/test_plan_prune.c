@@ -332,7 +332,7 @@ int main(void) {
             .kind = OPTICS_GFX_BRUSH_IMAGE_PATTERN,
             .blend = OPTICS_GFX_BLEND_SRC_OVER,
             .opacity = 1.0f,
-            .image = {.image = blurred, .tint = optics_gfx_color_rgba_premul(255, 255, 255, 255)},
+            .image = {.image = blurred, .tint = optics_gfx_color_rgba(255, 255, 255, 255)},
         };
         optics_gfx_encoder_draw_geometry(
             enc, &(optics_gfx_encoder_draw_geometry_opts){.geom = &geom, .brush = &brush});

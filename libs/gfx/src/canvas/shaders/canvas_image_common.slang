@@ -49,7 +49,7 @@ float4 optics_gfx_canvas_decode_texel(float4 texel, uint32_t kind, uint32_t sh, 
         return float4(straight * a, a);
     }
     if ((kind & OPTICS_GFX_CANVAS_PUSH_DECODE_SRGB) != 0u)
-        return optics_gfx_decode_premul_srgb(texel);
+        return optics_gfx_decode_premul_texel_srgb(texel);
     return texel;
 }
 

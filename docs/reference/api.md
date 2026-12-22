@@ -161,7 +161,8 @@ encoding with immutable publication (ADR-0089 through ADR-0094):
    an analytic Gaussian shadow on CPU and Vulkan canvases.
    `optics_gfx_encoder_draw_rrect_shadow` records the same operation for replay.
    Both take `optics_gfx_rrect_shadow_opts` with per-corner radii, curvature,
-   offset, blur, spread, and a premultiplied colour. The caster masks the
+   offset, blur, spread, and a straight sRGB colour (`optics_gfx_color`,
+   [ADR-0211](../adr/0211-straight-srgb-color-contract-and-linear-premultiplication.md)). The caster masks the
    shadow interior, with antialiasing along its boundary. Non-positive blur
    or zero alpha disables the shadow. Serializing a list with a shadow
    command writes DisplayList format v3. Other lists still write v2, and

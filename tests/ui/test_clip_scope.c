@@ -92,7 +92,7 @@ static size_t rendered_ink(optics_ui *ui) {
                                                            .width = 200,
                                                            .height = 200},
                                  &canvas) == OPTICS_GFX_OK);
-    optics_gfx_color black = optics_gfx_color_rgba_premul(0, 0, 0, 255);
+    optics_gfx_color black = optics_gfx_color_rgba(0, 0, 0, 255);
     OT_EXPECT(optics_gfx_canvas_begin(
                   canvas, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                          .clear_color = &black}) == OPTICS_GFX_OK);

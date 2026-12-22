@@ -10,10 +10,10 @@
  * No type punning between dimensions.
  *
  * optics_gfx_color is a packed 32-bit value: bits 31..24 = A, 23..16 = R,
- * 15..8 = G, 7..0 = B (premultiplied). The value is portable across
- * endianness — optics_gfx_color_unpack is the only sanctioned decoder; do
- * not memcpy the bytes into a GPU buffer expecting a particular
- * component layout.
+ * 15..8 = G, 7..0 = B (straight sRGB RGB, linear alpha). The value is portable
+ * across endianness — optics_gfx_color_unpack is the only sanctioned decoder;
+ * do not memcpy the bytes into a GPU buffer expecting a particular component
+ * layout.
  */
 
 #ifndef OPTICS_GFX_MATH_H
@@ -202,14 +202,12 @@ OPTICS_GFX_API optics_gfx_vec3 optics_gfx_quat_rotate(optics_gfx_quat q, optics_
 OPTICS_GFX_API optics_gfx_quat optics_gfx_quat_slerp(optics_gfx_quat a, optics_gfx_quat b, float t);
 
 /* ================================================================== */
-/*  Colour — packed AARRGGBB premultiplied, 8-bit per channel         */
+/*  Colour — packed AARRGGBB straight sRGB, 8-bit per channel         */
 /* ================================================================== */
 
 typedef uint32_t optics_gfx_color;
 
 OPTICS_GFX_API optics_gfx_color optics_gfx_color_rgba(uint8_t r, uint8_t g, uint8_t b, uint8_t a);
-OPTICS_GFX_API optics_gfx_color optics_gfx_color_rgba_premul(uint8_t r, uint8_t g, uint8_t b,
-                                                             uint8_t a);
 OPTICS_GFX_API void optics_gfx_color_unpack(optics_gfx_color c, uint8_t *r, uint8_t *g, uint8_t *b,
                                             uint8_t *a);
 OPTICS_GFX_API optics_gfx_vec4 optics_gfx_color_to_linear(optics_gfx_color c);

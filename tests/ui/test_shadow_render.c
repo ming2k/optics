@@ -81,14 +81,14 @@ static void render_card(fixture *f, optics_ui_shadow shadow) {
                            });
     optics_ui_column_begin(f->ui, &(optics_ui_layout_opts){
                                       .box = {.id = "card", .width = CARD_W, .height = CARD_H},
-                                      .bg = optics_gfx_color_rgba_premul(240, 240, 240, 255),
+                                      .bg = optics_gfx_color_rgba(240, 240, 240, 255),
                                       .shadow = shadow,
                                   });
     optics_ui_column_end(f->ui);
     optics_ui_column_end(f->ui);
     optics_ui_test_end(f->ui);
 
-    optics_gfx_color white = optics_gfx_color_rgba_premul(BG, BG, BG, 255);
+    optics_gfx_color white = optics_gfx_color_rgba(BG, BG, BG, 255);
     OT_EXPECT(optics_gfx_canvas_begin(f->canvas, &(optics_gfx_canvas_pass_desc){
                                                      .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                      .clear_color = &white}) == OPTICS_GFX_OK);
@@ -159,7 +159,7 @@ int main(void) {
         render_card(&f, (optics_ui_shadow){.offset_y = 24.0f,
                                            .blur = 4.0f,
                                            .spread = 0.0f,
-                                           .color = optics_gfx_color_rgba_premul(0, 0, 0, 160)});
+                                           .color = optics_gfx_color_rgba(0, 0, 0, 160)});
         const framebuffer fb = grab(&f);
         const optics_gfx_rect card = card_rect(&f);
         const int cx = (int)(card.x + card.w / 2.0f);
@@ -184,7 +184,7 @@ int main(void) {
         render_card(&f, (optics_ui_shadow){.offset_y = 6.0f,
                                            .blur = 0.0f,
                                            .spread = 4.0f,
-                                           .color = optics_gfx_color_rgba_premul(0, 0, 0, 160)});
+                                           .color = optics_gfx_color_rgba(0, 0, 0, 160)});
         const framebuffer fb = grab(&f);
         const optics_gfx_rect card = card_rect(&f);
         const int cx = (int)(card.x + card.w / 2.0f);
@@ -211,7 +211,7 @@ int main(void) {
         render_card(&f, (optics_ui_shadow){.offset_y = 0.0f,
                                            .blur = 4.0f,
                                            .spread = 0.0f,
-                                           .color = optics_gfx_color_rgba_premul(0, 0, 0, 160)});
+                                           .color = optics_gfx_color_rgba(0, 0, 0, 160)});
         framebuffer fb = grab(&f);
         optics_gfx_rect card = card_rect(&f);
         const int narrow_left = (int)card.x;
@@ -228,7 +228,7 @@ int main(void) {
         render_card(&f, (optics_ui_shadow){.offset_y = 0.0f,
                                            .blur = 24.0f,
                                            .spread = 0.0f,
-                                           .color = optics_gfx_color_rgba_premul(0, 0, 0, 160)});
+                                           .color = optics_gfx_color_rgba(0, 0, 0, 160)});
         fb = grab(&f);
         card = card_rect(&f);
         int wide_extent = 0;
@@ -258,22 +258,21 @@ int main(void) {
                                    .box = {.id = "root", .width = W, .height = H},
                                    .padding = optics_ui_insets_trbl(PAD_TOP, 0.0f, 0.0f, PAD_LEFT),
                                });
-        optics_ui_column_begin(f.ui,
-                               &(optics_ui_layout_opts){
-                                   .box = {.id = "card", .width = CARD_W, .height = CARD_H},
-                                   .bg = 0u, /* fully transparent interior */
-                                   .corner_radii = {12.0f, 12.0f, 12.0f, 12.0f},
-                                   .shadow = {.offset_x = 0.0f,
-                                              .offset_y = 6.0f,
-                                              .blur = 14.0f,
-                                              .spread = 0.0f,
-                                              .color = optics_gfx_color_rgba_premul(0, 0, 0, 160)},
-                               });
+        optics_ui_column_begin(f.ui, &(optics_ui_layout_opts){
+                                         .box = {.id = "card", .width = CARD_W, .height = CARD_H},
+                                         .bg = 0u, /* fully transparent interior */
+                                         .corner_radii = {12.0f, 12.0f, 12.0f, 12.0f},
+                                         .shadow = {.offset_x = 0.0f,
+                                                    .offset_y = 6.0f,
+                                                    .blur = 14.0f,
+                                                    .spread = 0.0f,
+                                                    .color = optics_gfx_color_rgba(0, 0, 0, 160)},
+                                     });
         optics_ui_column_end(f.ui);
         optics_ui_column_end(f.ui);
         optics_ui_test_end(f.ui);
 
-        optics_gfx_color white = optics_gfx_color_rgba_premul(BG, BG, BG, 255);
+        optics_gfx_color white = optics_gfx_color_rgba(BG, BG, BG, 255);
         OT_EXPECT(optics_gfx_canvas_begin(f.canvas, &(optics_gfx_canvas_pass_desc){
                                                         .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                         .clear_color = &white}) == OPTICS_GFX_OK);

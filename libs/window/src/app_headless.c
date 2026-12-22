@@ -660,7 +660,7 @@ OPTICS_WINDOW_API optics_gfx_result optics_window_headless_step(optics_window_he
     s->input.dt_seconds = (isfinite(dt_seconds) && dt_seconds > 0.0f) ? dt_seconds : HL_DEFAULT_DT;
 
     optics_window_ui_frame report = {
-        .clear_color = optics_gfx_color_rgba_premul(0, 0, 0, 255),
+        .clear_color = optics_gfx_color_rgba(0, 0, 0, 255),
     };
     if (s->ui && s->ui->frame)
         s->ui->frame(s->ui->user, &s->input, &report);

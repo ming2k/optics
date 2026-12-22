@@ -23,7 +23,7 @@ extern "C" {
 /* ================================================================== */
 
 typedef struct optics_ui_segmented_item {
-    const char *label;      /* text or label string (NULL if icon-only) */
+    const char *label;      /* text or label string (nullptr if icon-only) */
     optics_ui_icon_id icon; /* OPTICS_UI_ICON_NONE if text-only */
     bool disabled;
 } optics_ui_segmented_item;
@@ -208,7 +208,7 @@ typedef struct optics_ui_tree_item {
     bool is_leaf;           /* True if leaf (no expansion chevron) */
     bool expanded;          /* In-out: subtree expanded */
     bool selected;          /* True if row is selected */
-    const char *badge;      /* Optional trailing metadata string (NULL if none) */
+    const char *badge;      /* Optional trailing metadata string (nullptr if none) */
     /* Stable identity of this item, unique within the array; 0 = unnamed.
      *
      * Rows are keyed on it, so focus, hover and the keyboard cursor follow the
@@ -270,7 +270,7 @@ OPTICS_UI_API optics_ui_tree_action optics_ui_tree_view(optics_ui *ui,
 typedef struct optics_ui_menu_item {
     const char *label;
     optics_ui_icon_id icon;
-    const char *shortcut; /* Trailing shortcut label, e.g. "Ctrl+S" (NULL if none) */
+    const char *shortcut; /* Trailing shortcut label, e.g. "Ctrl+S" (nullptr if none) */
     bool disabled;
     bool is_separator;
 } optics_ui_menu_item;

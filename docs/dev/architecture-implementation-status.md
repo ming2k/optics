@@ -1,12 +1,12 @@
 # Architecture implementation status
 
 This ledger tracks the live capability closure program (ADR-0186 through
-ADR-0201) and the active 2D rasterizer routes. It is updated in the same commit
+ADR-0211) and the active 2D rasterizer routes. It is updated in the same commit
 as the code it describes. Historical pre-ADR-0174 ledgers for retired
 subsystems (`libs/scene`, `libs/svg`, `libs/material`, `tools/gate`) live in
 git history and the individual ADRs under `docs/adr/`.
 
-## Capability closure program (2026-11-30)
+## Capability closure program (2026-12-22)
 
 ADR-0186 through ADR-0192 record the industrial-grade target for the twelve
 capabilities the stack claims. This section is the status ledger for that
@@ -25,6 +25,14 @@ program; it is updated in the same commit as the code it describes.
 | Present timing (stage 1) | `surface_info.present_mode`; pacer names its clock; one monotonic clock `optics_window_now_ns` for every backend and the app shell (ADR-0187) | `tests/gfx/integration/test_offscreen.c`, `tests/window/test_display_pacer.c`, `tests/window/test_clock.c` |
 | Capability truth | `OPTICS_WINDOW_CAP_A11Y` is the linked bridge's answer, not a table literal (ADR-0191) | `tests/window/test_capability.c` |
 | Frame target | `optics_gfx_frame_get_target_info` (device-pixel extent + negotiated format, one snapshot); caller: `examples/getting_started/shader_window.c` builds its pipeline from it (ADR-0200) | `tests/gfx/integration/test_frame_target_info.c`, `test_shader_window_pixels.c` |
+| Platform conformance | Wayland (headless `sway` + Lavapipe) and Win32 (real window + Lavapipe) Conforms-tier lanes with native input injection and `OPTICS_WINDOW_CAPTURE` pixel verification (ADR-0202) | `tests/window/integration/test_window_conformance.c` |
+| Identity & frame diagnostics | Explicit widget identity rules, typed frame diagnostics, and C/Rust binding parity (ADR-0203) | `tests/ui/test_devtools.c`, `crates/optics-ui` |
+| Styled text spans | `optics_ui_rich_text` multi-span styled paragraphs in C and Rust (ADR-0204) | `tests/ui/test_rich_text.c`, `crates/optics-ui` |
+| Presenter damage ledger | Window presenters record committed damage into the `gfx` frame ledger, enforced by `tools/check_library_purity.py` (ADR-0205) | `tests/optics/meson.build` (`library_purity`) |
+| Retained & host-cached upload buffers | `optics_gfx_upload_buffer` + `optics_gfx_upload_timer` for zero-staging-churn streaming uploads, explicit flush on host-cached memory, and GPU batch timestamps (ADR-0206, ADR-0207, ADR-0209) | `tests/gfx/integration/test_upload_buffer.c`, `test_upload_batch.c` |
+| Custom font registration | `optics_ui_register_font_family` / `optics_text_register_font_family` runtime font-family registration across C and Rust (ADR-0208) | `tests/text/unit/test_font_registration.c`, `tests/ui/test_custom_font.c` |
+| Pure SPIR-V shader boundary | Retired `optics-sc` and runtime/SDK shader compilation; `<optics/gfx/shader_abi.h>` + offline SPIR-V via `optics_gfx_pipeline_create_compute` / `optics_gfx_graphics_pipeline_create` (ADR-0210) | `tests/gfx/integration/test_compute.c`, `test_shader_window_pixels.c`, `spirv-val` (`--suite tooling`) |
+| Straight sRGB color contract | `optics_gfx_color` (`0xAARRGGBB`) stores straight sRGB and premultiplies in linear light on entry; `optics_gfx_color_rgba_premul` retired; low-alpha monotonicity and CPU/GPU parity locked across all 5 pipelines (ADR-0211) | `tests/gfx/unit/test_math.c`, `test_canvas_cpu.c`, `tests/gfx/integration/test_canvas_render.c`, `test_canvas_consistency.c` |
 
 **Scaffolding (public and test-covered, but no non-test caller in this tree):**
 

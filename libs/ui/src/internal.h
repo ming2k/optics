@@ -964,10 +964,9 @@ static inline float optics_ui__color_luminance(optics_gfx_color col) {
     optics_gfx_color_unpack(col, &r, &g, &b, &a);
     if (a == 0)
         return 0.0f;
-    float fa = (float)a / 255.0f;
-    float fr = (float)r / 255.0f / fa;
-    float fg = (float)g / 255.0f / fa;
-    float fb = (float)b / 255.0f / fa;
+    float fr = (float)r / 255.0f;
+    float fg = (float)g / 255.0f;
+    float fb = (float)b / 255.0f;
     return 0.2126f * optics_ui__channel_luminance(fr) + 0.7152f * optics_ui__channel_luminance(fg) +
            0.0722f * optics_ui__channel_luminance(fb);
 }
@@ -976,8 +975,8 @@ static inline optics_gfx_color optics_ui__contrast_ink(optics_gfx_color bg) {
     float lum = optics_ui__color_luminance(bg);
     float on_white = 1.05f / (lum + 0.05f);
     float on_black = (lum + 0.05f) / 0.05f;
-    return on_black > on_white ? optics_gfx_color_rgba_premul(0, 0, 0, 255)
-                               : optics_gfx_color_rgba_premul(255, 255, 255, 255);
+    return on_black > on_white ? optics_gfx_color_rgba(0, 0, 0, 255)
+                               : optics_gfx_color_rgba(255, 255, 255, 255);
 }
 
 /* Scrollbar geometry helpers shared across flex layout (gutter reservation),
@@ -1704,40 +1703,23 @@ static inline optics_gfx_color optics_ui__lerp_color(optics_gfx_color a, optics_
     return optics_gfx_color_from_linear(r);
 }
 
-/* Retarget a premultiplied colour to alpha `a`, rescaling RGB proportionally so
- * the premultiplied sRGB invariant (R, G, B <= A) holds. Replacing only the
- * alpha byte left RGB > A, which decoded as overdriven grey instead of a
- * translucent tint. */
+/* Retarget a straight-sRGB colour to alpha `a`. Straight RGB stays untouched,
+ * preserving full chroma precision down to a == 1. */
 static inline optics_gfx_color optics_ui__color_alpha(optics_gfx_color c, uint8_t a) {
-    uint32_t old_a = (c >> 24) & 0xFFu;
-    if (old_a == 0 || a == 0)
+    if (((c >> 24) & 0xFFu) == 0 || a == 0)
         return 0;
-    float s = (float)a / (float)old_a;
-    uint32_t r = (uint32_t)((float)((c >> 16) & 0xFFu) * s + 0.5f);
-    uint32_t g = (uint32_t)((float)((c >> 8) & 0xFFu) * s + 0.5f);
-    uint32_t b = (uint32_t)((float)(c & 0xFFu) * s + 0.5f);
-    if (r > a)
-        r = a;
-    if (g > a)
-        g = a;
-    if (b > a)
-        b = a;
-    return ((uint32_t)a << 24) | (r << 16) | (g << 8) | b;
+    return ((uint32_t)a << 24) | (c & 0x00FFFFFFu);
 }
 
-/* Scale a premultiplied colour's RGBA channels by `o` (clamped 0..1) — the
- * fade bake behind optics_ui_set_opacity. Preserves the premultiplied sRGB
- * invariant (R, G, B <= A) required by optics_gfx_decode_premul_srgb. */
+/* Scale a straight-sRGB colour's alpha channel by `o` (clamped 0..1) — the
+ * fade bake behind optics_ui_set_opacity. Straight RGB is preserved verbatim. */
 static inline optics_gfx_color optics_ui__opacity_color(optics_gfx_color c, float o) {
     if (o <= 0.0f)
         return 0;
     if (o >= 1.0f)
         return c;
     uint32_t a = (uint32_t)((float)((c >> 24) & 0xFFu) * o + 0.5f);
-    uint32_t r = (uint32_t)((float)((c >> 16) & 0xFFu) * o + 0.5f);
-    uint32_t g = (uint32_t)((float)((c >> 8) & 0xFFu) * o + 0.5f);
-    uint32_t b = (uint32_t)((float)(c & 0xFFu) * o + 0.5f);
-    return (a << 24) | (r << 16) | (g << 8) | b;
+    return a == 0 ? 0 : ((a << 24) | (c & 0x00FFFFFFu));
 }
 
 #if OPTICS_DEVTOOLS_ENABLED

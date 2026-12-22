@@ -1,8 +1,9 @@
 //! Raw FFI bindings to `liboptics_gfx`.
 //!
 //! Generated at build time by bindgen from the gfx public headers
-//! (`core.h`, `math.h`, `canvas.h`, `vulkan.h`, `dmabuf.h`, `scene.h`,
-//! `compute.h`, `effect.h`), so the bindings always match the C headers
+//! (`canvas.h`, `canvas_cpu.h`, `compute.h`, `core.h`, `curve.h`, `dmabuf.h`,
+//! `effect.h`, `math.h`, `observe.h`, `profile.h`, `sdf.h`, `shader_abi.h`,
+//! `vulkan.h`), so the bindings always match the C headers
 //! pkg-config resolves. Set `OPTICS_GFX_SOURCE_DIR` to pin a specific checkout.
 //! This crate is `unsafe` by nature; prefer the safe `optics-gfx` wrapper crate
 //! for application code.

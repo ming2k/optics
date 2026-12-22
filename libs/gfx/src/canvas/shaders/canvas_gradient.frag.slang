@@ -32,13 +32,7 @@ struct FragmentInput {
 
 float4 unpack_color(uint32_t c)
 {
-    float4 packed_srgb = float4(
-        float((c >> 16) & 0xFFu),
-        float((c >>  8) & 0xFFu),
-        float((c >>  0) & 0xFFu),
-        float((c >> 24) & 0xFFu)
-    ) / 255.0f;
-    return optics_gfx_decode_premul_srgb(packed_srgb);
+    return optics_gfx_unpack_color(c);
 }
 
 [shader("fragment")]

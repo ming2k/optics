@@ -66,7 +66,7 @@ static optics_gfx_result render_frame(optics_gfx_surface *s, optics_gfx_canvas *
 static void draw_half_white(optics_gfx_canvas *canvas, void *user) {
     (void)user;
     optics_gfx_canvas_fill_rect_color(canvas, (optics_gfx_rect){0, 0, (float)W, (float)H},
-                                      optics_gfx_color_rgba_premul(255, 255, 255, 128));
+                                      optics_gfx_color_rgba(255, 255, 255, 128));
 }
 
 static void draw_red(optics_gfx_canvas *canvas, void *user) {

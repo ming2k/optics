@@ -142,7 +142,7 @@ static void capture_cpu_frame(optics_ui *ui, uint8_t *out_pixels) {
                                                            .width = FRAME_W,
                                                            .height = FRAME_H},
                                  &canvas) == OPTICS_GFX_OK);
-    optics_gfx_color clear = optics_gfx_color_rgba_premul(0, 0, 0, 255);
+    optics_gfx_color clear = optics_gfx_color_rgba(0, 0, 0, 255);
     OT_REQUIRE(optics_gfx_canvas_begin(
                    canvas, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                           .clear_color = &clear}) == OPTICS_GFX_OK);

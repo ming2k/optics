@@ -230,8 +230,8 @@ static bool on_start(optics_gfx_device *device, void *user) {
 static void on_record(optics_gfx_encoder *enc, float scale, void *user) {
     conformance_state *st = user;
     const int phase = atomic_load_explicit(&st->phase, memory_order_acquire);
-    const optics_gfx_color fill = (phase == 0) ? optics_gfx_color_rgba_premul(200, 40, 40, 255)
-                                               : optics_gfx_color_rgba_premul(40, 200, 40, 255);
+    const optics_gfx_color fill = (phase == 0) ? optics_gfx_color_rgba(200, 40, 40, 255)
+                                               : optics_gfx_color_rgba(40, 200, 40, 255);
     optics_gfx_geometry geom =
         optics_gfx_geom_rect((optics_gfx_rect){0.0f, 0.0f, 4096.0f, 4096.0f});
     optics_gfx_brush brush = optics_gfx_brush_solid(fill);

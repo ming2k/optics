@@ -41,8 +41,8 @@ int main(void) {
                                  &c) == OPTICS_GFX_OK);
     OT_EXPECT(c != nullptr);
 
-    const optics_gfx_color black = optics_gfx_color_rgba_premul(0, 0, 0, 255);
-    const optics_gfx_color red = optics_gfx_color_rgba_premul(255, 0, 0, 255);
+    const optics_gfx_color black = optics_gfx_color_rgba(0, 0, 0, 255);
+    const optics_gfx_color red = optics_gfx_color_rgba(255, 0, 0, 255);
 
     /* Frame 1: a full-extent red fill inside a layer bounded to 16..32 must
      * only blend inside 16..32. */

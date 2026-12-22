@@ -27,8 +27,7 @@ static void record(optics_gfx_encoder *enc, float scale, void *user) {
     (void)scale;
     (void)user;
     const optics_gfx_geometry rect = optics_gfx_geom_rect((optics_gfx_rect){0, 0, 80, 60});
-    const optics_gfx_brush brush =
-        optics_gfx_brush_solid(optics_gfx_color_rgba_premul(255, 32, 32, 255));
+    const optics_gfx_brush brush = optics_gfx_brush_solid(optics_gfx_color_rgba(255, 32, 32, 255));
     optics_gfx_encoder_draw_geometry(
         enc, &(optics_gfx_encoder_draw_geometry_opts){.geom = &rect, .brush = &brush});
 }

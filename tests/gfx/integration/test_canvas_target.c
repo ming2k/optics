@@ -113,7 +113,7 @@ int main(void) {
                                   .clear_color = &black}) == OPTICS_GFX_OK);
         optics_gfx_canvas_fill_rect_color(
             canvas, (optics_gfx_rect){(float)(W / 2), 0.0f, (float)(W / 2), (float)H},
-            optics_gfx_color_rgba_premul(255, 255, 255, 255));
+            optics_gfx_color_rgba(255, 255, 255, 255));
         OT_EXPECT(optics_gfx_canvas_end(canvas) == OPTICS_GFX_OK);
 
         /* Blur the captured target (compute, no active pass). */
@@ -241,7 +241,7 @@ int main(void) {
                                                  .image = target},
                                   .clear_color = nullptr}) == OPTICS_GFX_OK);
         optics_gfx_canvas_fill_rect_color(canvas, (optics_gfx_rect){2, 2, 8, 8},
-                                          optics_gfx_color_rgba_premul(0, 255, 0, 255));
+                                          optics_gfx_color_rgba(0, 255, 0, 255));
         OT_EXPECT(optics_gfx_canvas_end(canvas) == OPTICS_GFX_OK);
 
         optics_gfx_color black = optics_gfx_color_rgba(0, 0, 0, 255);
@@ -328,7 +328,7 @@ int main(void) {
             optics_gfx_canvas_fill_rect_color(
                 canvas,
                 (optics_gfx_rect){(float)(W / 4), (float)(H / 4), (float)(W / 2), (float)(H / 2)},
-                optics_gfx_color_rgba_premul(255, 255, 255, 255));
+                optics_gfx_color_rgba(255, 255, 255, 255));
             OT_EXPECT(optics_gfx_canvas_end(canvas) == OPTICS_GFX_OK);
 
             optics_gfx_effect_shadow_desc sd = OPTICS_GFX_EFFECT_SHADOW_DESC_INIT;

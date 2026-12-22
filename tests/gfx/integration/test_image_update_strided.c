@@ -1,7 +1,7 @@
 /*
  * optics_gfx_image_update_region with stride_bytes / premultiply: bounds + stride
  * validation, strided repack correctness, and premultiply math parity with
- * optics_gfx_color_rgba_premul (bit-exact, via an offscreen blit + readback).
+ * optics_gfx_color_rgba (bit-exact, via an offscreen blit + readback).
  * Skips if no Vulkan device.
  */
 #include "gfx_test.h"
@@ -249,7 +249,7 @@ int main(void) {
         optics_gfx_image_release(grey);
     }
 
-    /* --- premultiply: bit-exact parity with optics_gfx_color_rgba_premul across
+    /* --- premultiply: bit-exact parity with optics_gfx_color_rgba across
      * alpha buckets and channels, from a strided source region. --- */
     {
         static const uint8_t chans[6] = {0, 1, 127, 128, 254, 255};
@@ -280,10 +280,9 @@ int main(void) {
                 uint32_t n = srow * 16 + scol;
                 uint8_t r = chans[n % 6], g = chans[(n / 6) % 6], b = chans[(n / 12) % 6];
                 uint8_t a = (uint8_t)((n * 7u) % 256u);
-                uint32_t want_premul = optics_gfx_color_rgba_premul(r, g, b, a);
-                uint8_t wr = (uint8_t)((want_premul >> 16) & 0xffu);
-                uint8_t wg = (uint8_t)((want_premul >> 8) & 0xffu);
-                uint8_t wb = (uint8_t)(want_premul & 0xffu);
+                uint8_t wr = a == 0 ? 0 : (uint8_t)((r * (uint32_t)a + 127u) / 255u);
+                uint8_t wg = a == 0 ? 0 : (uint8_t)((g * (uint32_t)a + 127u) / 255u);
+                uint8_t wb = a == 0 ? 0 : (uint8_t)((b * (uint32_t)a + 127u) / 255u);
                 uint32_t got = rb[(4 + srow) * SURF_W + (4 + scol)];
                 OT_EXPECT(near8(px_r(got), wr) && near8(px_g(got), wg) && near8(px_b(got), wb) &&
                           near8(px_a(got), a));
@@ -305,10 +304,10 @@ int main(void) {
                                                           .bytes = sizeof(src),
                                                           .premultiply = true}) == OPTICS_GFX_OK);
         BLIT_AND_READ();
-        /* straight RGBA(200,100,50,128) -> premul per optics_gfx_color_rgba_premul */
-        uint32_t want = optics_gfx_color_rgba_premul(200, 100, 50, 128);
-        uint8_t wr = (uint8_t)((want >> 16) & 0xff), wg = (uint8_t)((want >> 8) & 0xff),
-                wb = (uint8_t)(want & 0xff);
+        /* straight RGBA(200,100,50,128) -> premul RGBA8 texel */
+        uint8_t wr = (uint8_t)((200u * 128u + 127u) / 255u);
+        uint8_t wg = (uint8_t)((100u * 128u + 127u) / 255u);
+        uint8_t wb = (uint8_t)((50u * 128u + 127u) / 255u);
         for (uint32_t i = 0; i < 8; ++i) {
             uint32_t got = rb[(i / 4) * SURF_W + (i % 4)];
             OT_EXPECT(near8(px_r(got), wr) && near8(px_g(got), wg) && near8(px_b(got), wb) &&

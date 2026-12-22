@@ -4,9 +4,8 @@
 
 void optics_ui__skin_image(optics_ui *ui, optics_ui_node *n, const optics_ui_widget_record *rec) {
     const optics_ui_style_resolved *rs = &rec->style;
-    optics_gfx_color tint = (rec->content.tint == 0)
-                                ? optics_gfx_color_rgba_premul(255, 255, 255, 255)
-                                : rec->content.tint;
+    optics_gfx_color tint =
+        (rec->content.tint == 0) ? optics_gfx_color_rgba(255, 255, 255, 255) : rec->content.tint;
 
     /* Rounded corners are opt-in through an explicit per-call or scoped
      * CORNER_RADIUS atom: the theme's control radius would otherwise round

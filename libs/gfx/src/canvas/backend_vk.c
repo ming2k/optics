@@ -1814,7 +1814,7 @@ static void vk_restore_layer(const optics_gfx_canvas_backend *self, optics_gfx_c
     if (layer->area.w > 0 && layer->area.h > 0 && c->fb_width > 0 && c->fb_height > 0) {
         float opacity = fminf(fmaxf(layer->opacity, 0.0f), 1.0f);
         uint32_t a = (uint32_t)(255.0f * opacity + 0.5f);
-        uint32_t tint = (a << 24) | (a << 16) | (a << 8) | a;
+        uint32_t tint = a == 0 ? 0u : ((a << 24) | 0x00FFFFFFu);
 
         optics_gfx_mat3x2 saved_tx = c->states[c->state_top].transform;
         c->states[c->state_top].transform = optics_gfx_mat3x2_identity();

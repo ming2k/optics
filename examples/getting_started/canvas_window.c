@@ -34,7 +34,7 @@ static void on_record(optics_gfx_encoder *enc, float scale, void *user) {
     optics_gfx_encoder_scale(enc, &(optics_gfx_encoder_scale_opts){.sx = scale, .sy = scale});
 
     fill_geom(enc, optics_gfx_geom_rect((optics_gfx_rect){0, 0, (float)w, (float)h}),
-              optics_gfx_color_rgba_premul(18, 21, 28, 255));
+              optics_gfx_color_rgba(18, 21, 28, 255));
 
     const float cx = (float)w * 0.5f;
     const float cy = (float)h * 0.5f;
@@ -45,14 +45,14 @@ static void on_record(optics_gfx_encoder *enc, float scale, void *user) {
         const uint8_t shade = (uint8_t)(85 + i * 14);
         fill_geom(enc,
                   optics_gfx_geom_circle(cx + cosf(angle) * orbit, cy + sinf(angle) * orbit, 13.0f),
-                  optics_gfx_color_rgba_premul(shade, 158, 255 - shade, 255));
+                  optics_gfx_color_rgba(shade, 158, 255 - shade, 255));
     }
 
     fill_geom(enc,
               optics_gfx_geom_rrect(
                   (optics_gfx_rect){app->pointer_x - 18.0f, app->pointer_y - 18.0f, 36.0f, 36.0f},
                   optics_gfx_corner_radii_uniform(10.0f), 0.0f),
-              optics_gfx_color_rgba_premul(255, 200, 84, 224));
+              optics_gfx_color_rgba(255, 200, 84, 224));
 
     optics_gfx_encoder_restore(enc);
     optics_window_request_animation_frame();

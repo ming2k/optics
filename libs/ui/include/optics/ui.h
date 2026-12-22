@@ -374,7 +374,7 @@ typedef enum optics_ui_role : uint32_t {
 } optics_ui_role;
 
 /* State bits for optics_ui_semantics.flags. */
-enum {
+enum : uint32_t {
     OPTICS_UI_A11Y_FOCUSED = 1u << 0,
     OPTICS_UI_A11Y_DISABLED = 1u << 1,
     OPTICS_UI_A11Y_CHECKED = 1u << 2,
@@ -400,10 +400,10 @@ typedef struct optics_ui_semantics {
  * Zeroed fields are left at the widget's default; `flags` are OR'd on. */
 typedef struct optics_ui_a11y_desc {
     optics_ui_role role;     /* OPTICS_UI_ROLE_NONE = keep the widget default */
-    const char *name;        /* NULL = keep                            */
-    const char *value;       /* NULL = keep                            */
+    const char *name;        /* nullptr = keep                            */
+    const char *value;       /* nullptr = keep                            */
     uint32_t flags;          /* added to the existing state bits        */
-    const char *description; /* NULL = keep; appended (see api.md)  */
+    const char *description; /* nullptr = keep; appended (see api.md)  */
 } optics_ui_a11y_desc;
 
 OPTICS_UI_API void optics_ui_a11y(optics_ui *ui, const optics_ui_a11y_desc *desc);
@@ -682,7 +682,7 @@ typedef enum optics_ui_text_family : uint32_t {
     OPTICS_UI_TEXT_FAMILY_CUSTOM_BASE = 4,
 } optics_ui_text_family;
 
-enum {
+enum : uint32_t {
     OPTICS_UI_MAX_CUSTOM_FAMILIES = 16,
     OPTICS_UI_MAX_FACES_PER_FAMILY = 32,
 };
@@ -746,7 +746,7 @@ OPTICS_UI_API void optics_ui_text_compact(optics_ui *ui);
 /*  interaction, animation, and accessibility; the skin receives a    */
 /*  plain-data record (kind + state + bounds + resolved style +       */
 /*  content) and is the only code that writes draw commands. Skins    */
-/*  are replaceable context-wide (optics_ui_set_skin); NULL restores the   */
+/*  are replaceable context-wide (optics_ui_set_skin); nullptr restores the   */
 /*  built-in default, so default rendering is unchanged.              */
 /* ================================================================== */
 
@@ -917,15 +917,15 @@ typedef void (*optics_ui_skin_fn)(optics_ui *ui, optics_ui_node *node,
 typedef void (*optics_ui_skin_userdata_fn)(optics_ui *ui, optics_ui_node *node,
                                            const optics_ui_widget_record *rec, void *user);
 
-/* Replace the skin for a widget kind context-wide; NULL restores the
+/* Replace the skin for a widget kind context-wide; nullptr restores the
  * built-in default. The context is the single override granularity
  * (ADR-0061 retired the per-call *_skinned forms): for a one-off override,
- * set the skin, build the widget, restore NULL. */
+ * set the skin, build the widget, restore nullptr. */
 OPTICS_UI_API void optics_ui_set_skin(optics_ui *ui, optics_ui_widget_kind kind,
                                       optics_ui_skin_fn fn);
 /* Same, with a closure pointer delivered to the skin on every emission.
  * `user` is stored verbatim and passed back unmodified; the library never
- * dereferences it. NULL fn restores the default (user is then ignored).
+ * dereferences it. nullptr fn restores the default (user is then ignored).
  * Registered userdata skins also receive first-touch zeroes from
  * optics_ui_skin_scratch like any other skin. */
 OPTICS_UI_API void optics_ui_set_skin_userdata(optics_ui *ui, optics_ui_widget_kind kind,
@@ -1018,7 +1018,7 @@ OPTICS_UI_API void optics_ui_skin_clip_pop(optics_ui *ui, optics_ui_node *node);
  * with their own records; going around them here would bypass their
  * semantics). Content fields default as in optics_ui_widget_record; set what
  * the skin needs via `content`. No-op (not an error) when the node is
- * NULL or no skin is registered for the kind. */
+ * nullptr or no skin is registered for the kind. */
 typedef struct optics_ui_skin_emit_user_opts {
     optics_ui_node *node;
     optics_ui_widget_kind kind;
@@ -1059,7 +1059,7 @@ typedef struct optics_ui_desc {
     uint32_t size;
 
     optics_gfx_device *device;     /* retained; persistent allocator source.
-                                NULL = use libc malloc (headless/tests,
+                                nullptr = use libc malloc (headless/tests,
                                 render unavailable). */
     optics_ui_theme theme;         /* initial token set; zeroed = default */
     size_t arena_bytes;            /* per-frame arena capacity; 0 = default */
@@ -1170,7 +1170,7 @@ OPTICS_UI_API void optics_ui_set_text_scale(optics_ui *ui, float factor);
 OPTICS_UI_API float optics_ui_text_scale(const optics_ui *ui);
 
 /* BCP-47 language tag forwarded to the underlying text context for OpenType
- * `locl` shaping (e.g. "zh-Hans", "ja", "en"). Passing NULL or "" resets to
+ * `locl` shaping (e.g. "zh-Hans", "ja", "en"). Passing nullptr or "" resets to
  * the process default locale. Calling with the active tag is a no-op. */
 OPTICS_UI_API void optics_ui_set_language(optics_ui *ui, const char *bcp47);
 OPTICS_UI_API const char *optics_ui_language(const optics_ui *ui);
@@ -1326,7 +1326,7 @@ OPTICS_UI_API optics_ui_id optics_ui_current_id(const optics_ui *ui, const char 
  * no floating "applies to the next/last widget" modifiers, so there is
  * no ordering hazard. Zeroed fields take the widget default. */
 typedef struct optics_ui_box {
-    const char *id;        /* explicit identity; NULL = derive from label/content */
+    const char *id;        /* explicit identity; nullptr = derive from label/content */
     float flex;            /* main-axis grow factor; 0 = don't grow       */
     float width;           /* fixed width, logical px;  0 = intrinsic      */
     float height;          /* fixed height, logical px; 0 = intrinsic      */
@@ -1894,7 +1894,7 @@ OPTICS_UI_API bool optics_ui_caret_clock_live(const optics_ui *ui);
 /* Surrounding-text and content-hint context of the focused text widget,
  * for the host's IME integration (text-input-v3 set_surrounding_text /
  * set_content_type). Refreshed every frame by the focused text widget
- * alongside the caret rect; `utf8 == NULL` when no text widget is focused.
+ * alongside the caret rect; `utf8 == nullptr` when no text widget is focused.
  * The buffer is BORROWED from the widget — valid until the next
  * optics_ui_begin. `cursor` is the caret byte offset in `utf8`. */
 typedef struct optics_ui_text_context {

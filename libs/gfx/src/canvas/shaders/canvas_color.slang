@@ -150,8 +150,26 @@ float3 optics_gfx_decode_to_working(int tf, float gamma, float3 e) {
     return lin;
 }
 
-/* Premultiplied sRGB -> premultiplied linear (working space). */
-float4 optics_gfx_decode_premul_srgb(float4 c) {
+/* Straight sRGB (optics_gfx_color) -> premultiplied linear (working space). */
+float4 optics_gfx_decode_straight_srgb(float4 c) {
+    return float4(optics_gfx_tf_decode3(OPTICS_GFX_TF_SRGB, 0.0f, c.rgb) * c.a, c.a);
+}
+
+/* Single canonical decoder for packed uint32_t optics_gfx_color (0xAARRGGBB,
+ * straight sRGB) -> premultiplied linear working space (ADR-0211). */
+float4 optics_gfx_unpack_color(uint32_t c) {
+    float4 packed_srgb = float4(
+        float((c >> 16) & 0xFFu),
+        float((c >>  8) & 0xFFu),
+        float((c >>  0) & 0xFFu),
+        float((c >> 24) & 0xFFu)
+    ) / 255.0f;
+    return optics_gfx_decode_straight_srgb(packed_srgb);
+}
+
+/* Premultiplied sRGB texels (sampled GPU textures / framebuffers only — NEVER
+ * use for unpacked `optics_gfx_color`, which is straight sRGB). */
+float4 optics_gfx_decode_premul_texel_srgb(float4 c) {
     float a = c.a;
     float3 straight = a > 0.0f ? c.rgb / a : float3(0.0f, 0.0f, 0.0f);
     return float4(optics_gfx_tf_decode3(OPTICS_GFX_TF_SRGB, 0.0f, straight) * a, a);

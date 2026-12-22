@@ -133,7 +133,7 @@ static void draw_rotated_rect(optics_gfx_canvas *c, optics_gfx_arena *arena) {
 static void draw_rect_fractional_geom(optics_gfx_canvas *c, optics_gfx_arena *arena) {
     (void)arena;
     optics_gfx_canvas_fill_rect_color(c, (optics_gfx_rect){16.0f, 20.25f, 96.0f, 80.0f},
-                                      optics_gfx_color_rgba_premul(255, 255, 255, 255));
+                                      optics_gfx_color_rgba(255, 255, 255, 255));
 }
 
 /* Distinct green values in the band that contains the slanted edges. */

@@ -74,7 +74,7 @@ jobs:
         run: |
           export PATH="/c/slang/bin:$PATH"
           meson test -C build --print-errorlogs \
-            --suite unit --suite e2e --suite lint
+            --suite unit --suite e2e --suite lint --suite tooling
 
       # Renders tier (ADR-0202): the same lavapipe the Linux lane uses, so a
       # failure here is a Windows bug, not a driver difference.
@@ -157,7 +157,7 @@ jobs:
         run: |
           export VK_ICD_FILENAMES="$(brew --prefix)/share/vulkan/icd.d/MoltenVK_icd.json"
           meson test -C build --print-errorlogs \
-            --suite unit --suite e2e --suite lint
+            --suite unit --suite e2e --suite lint --suite tooling
 
   windows-zig-compile-check:
     name: windows TU compile check (zig cc, ubuntu-24.04)

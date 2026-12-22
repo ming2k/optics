@@ -63,41 +63,41 @@ static dt_palette dt_palette_for(const optics_ui_theme *th) {
 
     if (dark) {
         return (dt_palette){
-            .surface = optics_gfx_color_rgba_premul(0x13, 0x16, 0x1d, 0xff),
-            .header = optics_gfx_color_rgba_premul(0x19, 0x1d, 0x26, 0xff),
-            .card = optics_gfx_color_rgba_premul(0x1a, 0x1e, 0x28, 0xff),
-            .well = optics_gfx_color_rgba_premul(0x10, 0x13, 0x19, 0xff),
-            .border = optics_gfx_color_rgba_premul(0x2a, 0x30, 0x40, 0xff),
-            .text = optics_gfx_color_rgba_premul(0xe6, 0xea, 0xf2, 0xff),
-            .text_dim = optics_gfx_color_rgba_premul(0x9a, 0xa4, 0xb8, 0xff),
-            .text_muted = optics_gfx_color_rgba_premul(0x6c, 0x76, 0x8c, 0xff),
-            .blue = optics_gfx_color_rgba_premul(0x3b, 0x82, 0xf6, 0xff),
-            .blue_soft = optics_gfx_color_rgba_premul(0x3b, 0x82, 0xf6, 0x2a),
-            .cyan = optics_gfx_color_rgba_premul(0x38, 0xbd, 0xf8, 0xff),
-            .amber = optics_gfx_color_rgba_premul(0xf5, 0x9e, 0x0b, 0xff),
-            .amber_soft = optics_gfx_color_rgba_premul(0xf5, 0x9e, 0x0b, 0x22),
-            .green = optics_gfx_color_rgba_premul(0x10, 0xb9, 0x81, 0xff),
-            .green_soft = optics_gfx_color_rgba_premul(0x10, 0xb9, 0x81, 0x22),
-            .red = optics_gfx_color_rgba_premul(0xef, 0x44, 0x44, 0xff),
+            .surface = optics_gfx_color_rgba(0x13, 0x16, 0x1d, 0xff),
+            .header = optics_gfx_color_rgba(0x19, 0x1d, 0x26, 0xff),
+            .card = optics_gfx_color_rgba(0x1a, 0x1e, 0x28, 0xff),
+            .well = optics_gfx_color_rgba(0x10, 0x13, 0x19, 0xff),
+            .border = optics_gfx_color_rgba(0x2a, 0x30, 0x40, 0xff),
+            .text = optics_gfx_color_rgba(0xe6, 0xea, 0xf2, 0xff),
+            .text_dim = optics_gfx_color_rgba(0x9a, 0xa4, 0xb8, 0xff),
+            .text_muted = optics_gfx_color_rgba(0x6c, 0x76, 0x8c, 0xff),
+            .blue = optics_gfx_color_rgba(0x3b, 0x82, 0xf6, 0xff),
+            .blue_soft = optics_gfx_color_rgba(0x3b, 0x82, 0xf6, 0x2a),
+            .cyan = optics_gfx_color_rgba(0x38, 0xbd, 0xf8, 0xff),
+            .amber = optics_gfx_color_rgba(0xf5, 0x9e, 0x0b, 0xff),
+            .amber_soft = optics_gfx_color_rgba(0xf5, 0x9e, 0x0b, 0x22),
+            .green = optics_gfx_color_rgba(0x10, 0xb9, 0x81, 0xff),
+            .green_soft = optics_gfx_color_rgba(0x10, 0xb9, 0x81, 0x22),
+            .red = optics_gfx_color_rgba(0xef, 0x44, 0x44, 0xff),
         };
     }
     return (dt_palette){
-        .surface = optics_gfx_color_rgba_premul(0xf6, 0xf7, 0xfa, 0xff),
-        .header = optics_gfx_color_rgba_premul(0xff, 0xff, 0xff, 0xff),
-        .card = optics_gfx_color_rgba_premul(0xff, 0xff, 0xff, 0xff),
-        .well = optics_gfx_color_rgba_premul(0xee, 0xf1, 0xf6, 0xff),
-        .border = optics_gfx_color_rgba_premul(0xd9, 0xdf, 0xea, 0xff),
-        .text = optics_gfx_color_rgba_premul(0x16, 0x1b, 0x26, 0xff),
-        .text_dim = optics_gfx_color_rgba_premul(0x4b, 0x55, 0x68, 0xff),
-        .text_muted = optics_gfx_color_rgba_premul(0x76, 0x81, 0x96, 0xff),
-        .blue = optics_gfx_color_rgba_premul(0x25, 0x63, 0xeb, 0xff),
-        .blue_soft = optics_gfx_color_rgba_premul(0x25, 0x63, 0xeb, 0x1c),
-        .cyan = optics_gfx_color_rgba_premul(0x02, 0x84, 0xc7, 0xff),
-        .amber = optics_gfx_color_rgba_premul(0xd9, 0x77, 0x06, 0xff),
-        .amber_soft = optics_gfx_color_rgba_premul(0xd9, 0x77, 0x06, 0x18),
-        .green = optics_gfx_color_rgba_premul(0x05, 0x96, 0x69, 0xff),
-        .green_soft = optics_gfx_color_rgba_premul(0x05, 0x96, 0x69, 0x1c),
-        .red = optics_gfx_color_rgba_premul(0xdc, 0x26, 0x26, 0xff),
+        .surface = optics_gfx_color_rgba(0xf6, 0xf7, 0xfa, 0xff),
+        .header = optics_gfx_color_rgba(0xff, 0xff, 0xff, 0xff),
+        .card = optics_gfx_color_rgba(0xff, 0xff, 0xff, 0xff),
+        .well = optics_gfx_color_rgba(0xee, 0xf1, 0xf6, 0xff),
+        .border = optics_gfx_color_rgba(0xd9, 0xdf, 0xea, 0xff),
+        .text = optics_gfx_color_rgba(0x16, 0x1b, 0x26, 0xff),
+        .text_dim = optics_gfx_color_rgba(0x4b, 0x55, 0x68, 0xff),
+        .text_muted = optics_gfx_color_rgba(0x76, 0x81, 0x96, 0xff),
+        .blue = optics_gfx_color_rgba(0x25, 0x63, 0xeb, 0xff),
+        .blue_soft = optics_gfx_color_rgba(0x25, 0x63, 0xeb, 0x1c),
+        .cyan = optics_gfx_color_rgba(0x02, 0x84, 0xc7, 0xff),
+        .amber = optics_gfx_color_rgba(0xd9, 0x77, 0x06, 0xff),
+        .amber_soft = optics_gfx_color_rgba(0xd9, 0x77, 0x06, 0x18),
+        .green = optics_gfx_color_rgba(0x05, 0x96, 0x69, 0xff),
+        .green_soft = optics_gfx_color_rgba(0x05, 0x96, 0x69, 0x1c),
+        .red = optics_gfx_color_rgba(0xdc, 0x26, 0x26, 0xff),
     };
 }
 
@@ -1274,7 +1274,7 @@ static void emit_overlays_to_sink(const optics_ui *ui, const optics_ui_devtools_
         uint32_t top = 0;
         stack[top++] = ui->root;
         uint32_t visited = 0;
-        const optics_gfx_color wire = optics_gfx_color_rgba_premul(0x38, 0xbd, 0xf8, 0x70);
+        const optics_gfx_color wire = optics_gfx_color_rgba(0x38, 0xbd, 0xf8, 0x70);
         while (top > 0 && visited < 256u) {
             optics_ui_node *n = stack[--top];
             if (is_inside(n, st->root_id))
@@ -1290,8 +1290,8 @@ static void emit_overlays_to_sink(const optics_ui *ui, const optics_ui_devtools_
     }
 
     if ((st->overlays & OPTICS_UI_DEVTOOLS_OVERLAY_DAMAGE) != 0) {
-        const optics_gfx_color fill = optics_gfx_color_rgba_premul(0xef, 0x44, 0x44, 0x24);
-        const optics_gfx_color stroke = optics_gfx_color_rgba_premul(0xef, 0x44, 0x44, 0xcc);
+        const optics_gfx_color fill = optics_gfx_color_rgba(0xef, 0x44, 0x44, 0x24);
+        const optics_gfx_color stroke = optics_gfx_color_rgba(0xef, 0x44, 0x44, 0xcc);
         for (uint32_t i = 0; i < st->last_damage_count; ++i)
             sink_draw_rect(sink, st->last_damage[i], fill, stroke, 1.5f);
     }
@@ -1301,11 +1301,10 @@ static void emit_overlays_to_sink(const optics_ui *ui, const optics_ui_devtools_
         if (sel && !is_inside(sel, st->root_id)) {
             const optics_gfx_rect box = optics_ui_node_bounds(sel);
             const optics_gfx_rect paint = optics_ui_node_paint_rect(sel);
-            sink_draw_rect(sink, box, optics_gfx_color_rgba_premul(0x3b, 0x82, 0xf6, 0x28),
-                           optics_gfx_color_rgba_premul(0x3b, 0x82, 0xf6, 0xf0), 1.5f);
+            sink_draw_rect(sink, box, optics_gfx_color_rgba(0x3b, 0x82, 0xf6, 0x28),
+                           optics_gfx_color_rgba(0x3b, 0x82, 0xf6, 0xf0), 1.5f);
             if (paint.w > 0.0f && paint.h > 0.0f) {
-                sink_draw_rect(sink, paint, 0, optics_gfx_color_rgba_premul(0xf5, 0x9e, 0x0b, 0xe0),
-                               1.0f);
+                sink_draw_rect(sink, paint, 0, optics_gfx_color_rgba(0xf5, 0x9e, 0x0b, 0xe0), 1.0f);
             }
         }
     }

@@ -68,8 +68,7 @@ static void on_record(optics_gfx_encoder *enc, float scale, void *user) {
     (void)user;
     optics_gfx_encoder_scale(enc, &(optics_gfx_encoder_scale_opts){.sx = scale, .sy = scale});
     optics_gfx_geometry bar = optics_gfx_geom_rect((optics_gfx_rect){0.0f, 0.0f, 480.0f, 8.0f});
-    optics_gfx_brush brush =
-        optics_gfx_brush_solid(optics_gfx_color_rgba_premul(40, 120, 220, 255));
+    optics_gfx_brush brush = optics_gfx_brush_solid(optics_gfx_color_rgba(40, 120, 220, 255));
     optics_gfx_encoder_draw_geometry(
         enc, &(optics_gfx_encoder_draw_geometry_opts){.geom = &bar, .brush = &brush});
 }

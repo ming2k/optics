@@ -103,7 +103,7 @@ typedef struct optics_gfx_effect_blur_desc {
 
 /* Optional `optics_gfx_effect_blur_desc.next` payload for region-aware reusable
  * blur. Keeping this in the extension chain preserves the binary size and
- * layout of optics_gfx_effect_blur_desc. A NULL extension means the full input.
+ * layout of optics_gfx_effect_blur_desc. A nullptr extension means the full input.
  * This extension is accepted by optics_gfx_blur_filter_apply only; the exact
  * optics_gfx_effect_blur operator rejects it. */
 typedef struct optics_gfx_effect_blur_regions_desc {
@@ -231,7 +231,7 @@ OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_blur_filter_cur
 
 typedef struct optics_gfx_effect_shadow_desc {
     optics_gfx_struct_type type; /* OPTICS_GFX_TYPE_EFFECT_SHADOW_DESC */
-    const void *next;            /* must be NULL (no extensions yet) */
+    const void *next;            /* must be nullptr (no extensions yet) */
     optics_gfx_image *input;     /* borrowed, not retained; safe to release right
                                   * after the call — destruction defers through the
                                   * device retire queue past the recorded dispatch */
@@ -273,7 +273,7 @@ optics_gfx_effect_shadow(const optics_gfx_effect_shadow_opts *opts);
  * without pipeline churn (ADR-0074).
  *
  * Accepts the same optics_gfx_effect_shadow_desc as optics_gfx_effect_shadow (its `next`
- * must be NULL). The image returned by apply is borrowed from the filter and
+ * must be nullptr). The image returned by apply is borrowed from the filter and
  * remains valid until the same slot is applied again, the filter is
  * released, or its input extent/format changes. Do not release it.
  *

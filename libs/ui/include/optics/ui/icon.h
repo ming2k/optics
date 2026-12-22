@@ -64,7 +64,7 @@ typedef struct optics_ui_icon_cmd {
 
 /* A contiguous sub-range of an icon's command stream painted with its own
  * colour and fill/stroke mode. `color == 0` follows the widget/theme
- * foreground colour; non-zero is a premultiplied `optics_gfx_color`
+ * foreground colour; non-zero is a straight sRGB `optics_gfx_color`
  * (0xAARRGGBB). */
 typedef struct optics_ui_icon_run {
     uint32_t first_cmd;

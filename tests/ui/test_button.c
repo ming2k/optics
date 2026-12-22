@@ -116,7 +116,7 @@ static size_t rendered_icon_pixels_with_outline(const optics_ui_icon_desc *custo
     optics_ui *ui = nullptr;
     OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
     optics_ui_theme theme = optics_ui_theme_dark();
-    theme.color_fg = optics_gfx_color_rgba_premul(255, 255, 255, 255);
+    theme.color_fg = optics_gfx_color_rgba(255, 255, 255, 255);
     optics_ui_set_theme(ui, theme);
 
     optics_ui_icon_id icon = custom ? optics_ui_icon_register(ui, custom) : builtin_icon;
@@ -127,7 +127,7 @@ static size_t rendered_icon_pixels_with_outline(const optics_ui_icon_desc *custo
     if (with_outline) {
         optics_ui_style outline = optics_ui_style_init();
         outline.fields = OPTICS_UI_STYLE_OUTLINE_COLOR | OPTICS_UI_STYLE_OUTLINE_WIDTH;
-        outline.outline_color = optics_gfx_color_rgba_premul(255, 0, 0, 255);
+        outline.outline_color = optics_gfx_color_rgba(255, 0, 0, 255);
         outline.outline_width = 2.0f;
         optics_ui_push_style(ui, outline);
         optics_ui_icon(ui, &(optics_ui_icon_opts){.id = icon, .size = 24.0f});
@@ -145,7 +145,7 @@ static size_t rendered_icon_pixels_with_outline(const optics_ui_icon_desc *custo
                                                            .width = 24,
                                                            .height = 24},
                                  &canvas) == OPTICS_GFX_OK);
-    optics_gfx_color black = optics_gfx_color_rgba_premul(0, 0, 0, 255);
+    optics_gfx_color black = optics_gfx_color_rgba(0, 0, 0, 255);
     OT_EXPECT(optics_gfx_canvas_begin(
                   canvas, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                          .clear_color = &black}) == OPTICS_GFX_OK);
@@ -208,7 +208,7 @@ static void test_icon_outline_adds_a_contour_without_changing_intrinsic_size(voi
 
     optics_ui_style outline = optics_ui_style_init();
     outline.fields = OPTICS_UI_STYLE_OUTLINE_COLOR | OPTICS_UI_STYLE_OUTLINE_WIDTH;
-    outline.outline_color = optics_gfx_color_rgba_premul(255, 0, 0, 255);
+    outline.outline_color = optics_gfx_color_rgba(255, 0, 0, 255);
     outline.outline_width = 2.0f;
 
     optics_ui_begin(ui, &IN0);

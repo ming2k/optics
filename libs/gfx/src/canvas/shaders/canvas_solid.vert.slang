@@ -38,14 +38,7 @@ VertexOutput main(uint vertexIndex : SV_VertexID)
     float2 ndc = v.pos * pc.inv_window_size - float2(1.0f, 1.0f);
     output.sv_position = float4(ndc, 0.0f, 1.0f);
 
-    uint32_t c = v.color;
-    float4 packed_srgb = float4(
-        float((c >> 16) & 0xFFu),
-        float((c >>  8) & 0xFFu),
-        float((c >>  0) & 0xFFu),
-        float((c >> 24) & 0xFFu)
-    ) / 255.0f;
-    output.v_color = optics_gfx_decode_premul_srgb(packed_srgb);
+    output.v_color = optics_gfx_unpack_color(v.color);
     output.v_pos = v.pos;
     output.v_uv = float2(float(v._pad & 0xFFFFu), float(v._pad >> 16)) / 65535.0f;
     return output;

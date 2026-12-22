@@ -40,7 +40,7 @@ static void build_frame(optics_ui *ui, float value) {
 }
 
 static void render_frame(optics_ui *ui, optics_gfx_canvas *canvas) {
-    optics_gfx_color clear = optics_gfx_color_rgba_premul(0, 0, 0, 255);
+    optics_gfx_color clear = optics_gfx_color_rgba(0, 0, 0, 255);
     OT_EXPECT(optics_gfx_canvas_begin(
                   canvas, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                          .clear_color = &clear}) == OPTICS_GFX_OK);
@@ -437,7 +437,7 @@ static void test_flow_leaf_reports_its_glyphs_not_its_column(void) {
         optics_ui_begin(ui, &BIG);
         optics_ui_label(ui, &(optics_ui_label_opts){.text = "cell"});
         optics_ui_test_end(ui);
-        optics_gfx_color clear = optics_gfx_color_rgba_premul(0, 0, 0, 255);
+        optics_gfx_color clear = optics_gfx_color_rgba(0, 0, 0, 255);
         OT_EXPECT(optics_gfx_canvas_begin(canvas, &(optics_gfx_canvas_pass_desc){
                                                       .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                       .clear_color = &clear}) == OPTICS_GFX_OK);
@@ -598,7 +598,7 @@ static void test_overflow_collapses_to_one_bounding_box(void) {
         }
         optics_ui_row_end(ui);
         optics_ui_test_end(ui);
-        optics_gfx_color clear = optics_gfx_color_rgba_premul(0, 0, 0, 255);
+        optics_gfx_color clear = optics_gfx_color_rgba(0, 0, 0, 255);
         OT_EXPECT(optics_gfx_canvas_begin(canvas, &(optics_gfx_canvas_pass_desc){
                                                       .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                       .clear_color = &clear}) == OPTICS_GFX_OK);
@@ -1290,10 +1290,10 @@ static void check_textfield_blur_border_case(float scale, float border_width, fl
                                  &canvas) == OPTICS_GFX_OK);
 
     optics_ui_theme theme = optics_ui_get_theme(ui);
-    theme.color_bg = optics_gfx_color_rgba_premul(21, 24, 35, 255);
+    theme.color_bg = optics_gfx_color_rgba(21, 24, 35, 255);
     theme.color_surface_sunken = theme.color_bg;
     theme.color_border = 0; /* transparent at rest; accent border only while focused */
-    theme.color_accent = optics_gfx_color_rgba_premul(102, 156, 255, 255);
+    theme.color_accent = optics_gfx_color_rgba(102, 156, 255, 255);
     theme.border_width = border_width;
     theme.focus_ring_width = 1.5f;
     theme.corner_radius = 8.0f;
@@ -1303,7 +1303,7 @@ static void check_textfield_blur_border_case(float scale, float border_width, fl
     char buf_b[64] = "";
     optics_gfx_rect rect_a = {};
     optics_gfx_rect rect_b = {};
-    const optics_gfx_color bg_clear = optics_gfx_color_rgba_premul(32, 36, 51, 255);
+    const optics_gfx_color bg_clear = optics_gfx_color_rgba(32, 36, 51, 255);
 
     for (int i = 0; i < 3; i++) {
         optics_ui_begin(ui, &IN0);
@@ -1714,12 +1714,12 @@ static void test_selectable_unhover_erases_full_row_background(void) {
                                  &canvas) == OPTICS_GFX_OK);
 
     optics_ui_theme theme = optics_ui_theme_dark();
-    theme.color_bg = optics_gfx_color_rgba_premul(25, 28, 40, 255);
-    theme.color_hover = optics_gfx_color_rgba_premul(255, 255, 255, 48);
+    theme.color_bg = optics_gfx_color_rgba(25, 28, 40, 255);
+    theme.color_hover = optics_gfx_color_rgba(255, 255, 255, 48);
     theme.corner_radius = 8.0f;
     optics_ui_set_theme(ui, theme);
 
-    const optics_gfx_color sidebar_bg = optics_gfx_color_rgba_premul(28, 32, 46, 255);
+    const optics_gfx_color sidebar_bg = optics_gfx_color_rgba(28, 32, 46, 255);
     const optics_ui_input base_in = {.display_size = {240, 100}, .dt_seconds = 0.016f};
     optics_gfx_rect row_rect = {};
 
@@ -1859,7 +1859,7 @@ static void test_container_bg_clear_damages_vacated_box(void) {
     optics_ui *ui = nullptr;
     OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
 
-    const optics_gfx_color sel = optics_gfx_color_rgba_premul(102, 156, 255, 80);
+    const optics_gfx_color sel = optics_gfx_color_rgba(102, 156, 255, 80);
     optics_ui_begin(ui, &IN0);
     optics_ui_row_begin(ui, &(optics_ui_layout_opts){
                                 .box = {.id = "row", .width = 180.0f, .height = 36.0f}, .bg = sel});

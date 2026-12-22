@@ -1174,12 +1174,10 @@ mod tests {
 
     #[test]
     fn version_string_matches_buildtime_macros() {
-        // The bindings and the C library are versioned independently (the
-        // Cargo workspace is 0.1.0; liboptics_window is 0.0.30) — so we cannot
-        // assert equality against a Cargo version, but we CAN assert the
-        // runtime string parses and the compile-time C macros the -sys
-        // crate exports agree with it. A drifted build (bindings compiled
-        // against a different liboptics_window) must fail here, not in production.
+        // The Cargo workspace and C libraries are versioned in lockstep
+        // (`tools/check_versions.py`). A drifted build (bindings compiled
+        // against a different liboptics_window) must fail here, not in
+        // production.
         let runtime = version();
         assert!(
             runtime.split('.').count() == 3,
@@ -1190,6 +1188,7 @@ mod tests {
                 .split('.')
                 .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
         );
+        assert_eq!(runtime, env!("CARGO_PKG_VERSION"));
     }
 
     #[test]

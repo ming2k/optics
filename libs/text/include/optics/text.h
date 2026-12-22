@@ -112,7 +112,7 @@ typedef struct optics_text_xrange {
 
 /* Construction parameters. */
 typedef struct optics_text_desc {
-    optics_gfx_device *device; /* uploads the glyph atlas; NULL = measure-only */
+    optics_gfx_device *device; /* uploads the glyph atlas; nullptr = measure-only */
     float scale;               /* initial device-pixel scale; 0 => 1.0        */
 } optics_text_desc;
 
@@ -160,10 +160,10 @@ OPTICS_GFX_NODISCARD OPTICS_TEXT_API optics_gfx_result optics_text_register_font
     optics_text_ctx *t, const optics_text_font_family_desc *desc, optics_text_family *out_family);
 
 /* BCP-47 language tag used for HarfBuzz OpenType `locl` shaping (e.g. "zh-Hans",
- * "ja", "en"). Passing NULL or "" resets to HarfBuzz's process-default locale.
+ * "ja", "en"). Passing nullptr or "" resets to HarfBuzz's process-default locale.
  * Calling with the already-active tag is a zero-cost no-op. */
 OPTICS_TEXT_API void optics_text_set_language(optics_text_ctx *t, const char *bcp47);
-/* Returns the active explicit BCP-47 tag, or NULL when using the default locale. */
+/* Returns the active explicit BCP-47 tag, or nullptr when using the default locale. */
 OPTICS_TEXT_API const char *optics_text_language(const optics_text_ctx *t);
 
 OPTICS_TEXT_API void optics_text_compact(optics_text_ctx *t);
