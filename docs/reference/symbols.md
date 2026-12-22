@@ -160,7 +160,6 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_buffer_size` |  |
 | `optics_gfx_target_create` |  |
 | `optics_gfx_target_create_cpu` |  |
-| `optics_gfx_target_create_from_image` |  |
 | `optics_gfx_target_retain` |  |
 | `optics_gfx_target_release` | Destruction is deferred: a released target may still be an attachment of in-flight frames, so the image, view, and memory are destroyed by the device retire queue only after the GPU provably passed every batch that could reference them. |
 | `optics_gfx_target_width` |  |
@@ -377,17 +376,6 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_sdf_smooth_union` | Composition: the polynomial smooth-minimum of two fields — the metaball union a fused body is made of. |
 | `optics_gfx_sdf_smooth_union_gradient` | Unit gradient of optics_gfx_sdf_smooth_union with respect to position, from the two fields' unit gradients and their values. |
 | `optics_gfx_sdf_coverage` | Analytic coverage from a signed distance and the screen-space gradient magnitude of the field (`aa`, i.e. how many caller units one pixel spans; pass the result of the transform's scale extraction). |
-
-### `<optics/gfx/shader.h>`
-
-| Symbol | Description |
-|--------|-------------|
-| `optics_gfx_shader_module_create` | Errors: OPTICS_GFX_ERROR_INVALID_ARGUMENT — null out, wrong `type`, non-null `next`, null/misaligned/empty `spirv`, unknown `stage`, push extent above OPTICS_GFX_PUSH_CONSTANT_BYTES, or an unaccepted storage format. |
-| `optics_gfx_shader_module_retain` |  |
-| `optics_gfx_shader_module_release` |  |
-| `optics_gfx_shader_module_info` | The reflected facts, by value. |
-| `optics_gfx_shader_module_spirv` | Bytecode the module was created from — borrowed, valid while the module lives. |
-| `optics_gfx_shader_module_entry_point` | Entry point name (never null; "main" when the descriptor left it unset). |
 
 ### `<optics/gfx/vulkan.h>`
 

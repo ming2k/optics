@@ -47,16 +47,18 @@ static void optics_ui__skin_scrollbar(optics_ui *ui, optics_ui_node *n) {
         const optics_ui_theme *t = &ui->theme;
         float sb_w = t->scrollbar_width;
         float min_thumb = t->scrollbar_min_thumb_h;
-        thumb_h = viewport_h * viewport_h / content_h;
+        const float sb_edge = optics_ui__scrollbar_edge_inset(t);
+        float track_y = 0.0f, track_h = 0.0f;
+        optics_ui__scrollbar_track_span(n->final_rect.h, sb_edge, &track_y, &track_h);
+        thumb_h = track_h * (viewport_h / content_h);
         if (thumb_h < min_thumb)
             thumb_h = min_thumb;
-        if (thumb_h > viewport_h)
-            thumb_h = viewport_h;
-        track_len = viewport_h - thumb_h;
+        if (thumb_h > track_h)
+            thumb_h = track_h;
+        track_len = track_h - thumb_h;
         scroll_range = content_h - viewport_h;
-        thumb_pos = (scroll_range > 0.0f ? n->scroll_y / scroll_range : 0.0f) * track_len;
-        const float sb_margin = optics_ui__scrollbar_margin(t);
-        float sb_x = fmaxf(n->final_rect.w - sb_w - sb_margin, 0.0f);
+        thumb_pos = track_y + (scroll_range > 0.0f ? n->scroll_y / scroll_range : 0.0f) * track_len;
+        float sb_x = fmaxf(n->final_rect.w - sb_w - sb_edge, 0.0f);
         float sb_y = thumb_pos;
         float radius = t->scrollbar_radius;
 
@@ -91,7 +93,7 @@ static void optics_ui__skin_scrollbar(optics_ui *ui, optics_ui_node *n) {
                     ui, n,
                     (optics_ui_draw_cmd){
                         .kind = OPTICS_UI_DRAW_RECT,
-                        .rel = {sb_x, 0.0f, sb_w, viewport_h},
+                        .rel = {sb_x, track_y, sb_w, track_h},
                         .color = optics_ui__opacity_color(t->color_scrollbar_track, vis),
                         .corner_radii = optics_gfx_corner_radii_uniform(radius)});
             }

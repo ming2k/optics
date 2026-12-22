@@ -9,9 +9,9 @@
  * (matching every other gfx pipeline) plus the caller's push range.
  */
 #include "internal.h"
-#include "shader_internal.h"
 #include <optics/gfx/vulkan.h>
 
+#include <stdalign.h>
 #include <stdatomic.h>
 #include <string.h>
 
@@ -21,10 +21,6 @@ struct optics_gfx_graphics_pipeline {
     VkPipelineLayout layout;
     VkPipeline pipeline;
     uint32_t push_bytes;
-    /* Kept so both modules outlive the pipeline even if the caller drops its own
-     * references at once (ADR-0197). */
-    optics_gfx_shader_module *vertex_module;
-    optics_gfx_shader_module *fragment_module;
 };
 
 static VkPrimitiveTopology to_vk_topology(optics_gfx_primitive_topology t) {
@@ -87,153 +83,44 @@ static VkPipelineColorBlendAttachmentState blend_for(optics_gfx_blend_preset p) 
     return b;
 }
 
-/* The pipeline's vertex binding and the vertex shader's reflected inputs are one
- * contract seen from two sides. Compare both directions: a missing attribute,
- * an extra one, a different format and a duplicate location each get a message
- * that names the location, because "black triangle" is not a diagnosis. */
-static bool vertex_binding_matches(const optics_gfx_vertex_binding *binding,
-                                   const optics_gfx_shader_info *info) {
-    if (info->vertex_input_count == 0) {
-        if (binding) {
-            OPTICS_GFX_FAIL(
-                OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                "vertex_binding is set but the vertex shader declares no vertex inputs");
-            return false;
-        }
-        return true;
-    }
-    if (!binding || !binding->attributes) {
-        OPTICS_GFX_FAILF(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                         "the vertex shader declares %u inputs but no vertex_binding was supplied",
-                         info->vertex_input_count);
-        return false;
-    }
-    if (binding->attribute_count != info->vertex_input_count) {
-        OPTICS_GFX_FAILF(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                         "vertex_binding has %u attributes but the vertex shader declares %u",
-                         binding->attribute_count, info->vertex_input_count);
-        return false;
-    }
-    if (binding->stride == 0) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT, "vertex_binding.stride is zero");
-        return false;
-    }
-
-    for (uint32_t i = 0; i < info->vertex_input_count; ++i) {
-        const optics_gfx_shader_vertex_attribute *input = &info->vertex_attributes[i];
-        const optics_gfx_vertex_attribute *found = nullptr;
-        for (uint32_t k = 0; k < binding->attribute_count; ++k) {
-            if (binding->attributes[k].location != input->location)
-                continue;
-            if (found) {
-                OPTICS_GFX_FAILF(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                                 "vertex_binding declares location %u more than once",
-                                 input->location);
-                return false;
-            }
-            found = &binding->attributes[k];
-        }
-        if (!found) {
-            OPTICS_GFX_FAILF(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                             "the vertex shader reads location %u but vertex_binding does not "
-                             "provide it",
-                             input->location);
-            return false;
-        }
-        uint32_t expected = optics_gfx_shader_vertex_format_components(input->format);
-        uint32_t actual = optics_gfx_shader_vertex_format_components(found->format);
-        if (expected == 0 || actual != expected) {
-            OPTICS_GFX_FAILF(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                             "vertex location %u: the shader declares %u float32 component(s) "
-                             "but vertex_binding format %u supplies %u",
-                             input->location, expected, (uint32_t)found->format, actual);
-            return false;
-        }
-    }
-    return true;
-}
-
-/* Every fragment input must have a vertex output at the same location with the
- * same scalar class and component count. Extra vertex outputs are legal (a
- * shader may compute something the fragment does not read). */
-static bool varyings_match(const optics_gfx_shader_info *vertex,
-                           const optics_gfx_shader_info *fragment) {
-    for (uint32_t i = 0; i < fragment->fragment_input_count; ++i) {
-        const optics_gfx_shader_varying *input = &fragment->fragment_inputs[i];
-        const optics_gfx_shader_varying *found = nullptr;
-        for (uint32_t k = 0; k < vertex->vertex_output_count; ++k) {
-            if (vertex->vertex_outputs[k].location == input->location) {
-                found = &vertex->vertex_outputs[k];
-                break;
-            }
-        }
-        if (!found) {
-            OPTICS_GFX_FAILF(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                             "fragment input location %u has no vertex output", input->location);
-            return false;
-        }
-        if (found->components != input->components || found->scalar != input->scalar) {
-            OPTICS_GFX_FAILF(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                             "varying location %u: vertex output is %u component(s) of scalar %u "
-                             "but the fragment input is %u component(s) of scalar %u",
-                             input->location, found->components, (uint32_t)found->scalar,
-                             input->components, (uint32_t)input->scalar);
-            return false;
-        }
-    }
-    return true;
-}
-
 optics_gfx_result optics_gfx_graphics_pipeline_create(optics_gfx_device *d,
                                                       const optics_gfx_graphics_pipeline_desc *desc,
                                                       optics_gfx_graphics_pipeline **out) {
     if (!d || !desc || !out)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    if (desc->type != OPTICS_GFX_TYPE_GRAPHICS_PIPELINE_DESC) {
+    if (desc->type != OPTICS_GFX_TYPE_GRAPHICS_PIPELINE_DESC || desc->next) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                        "desc->type != OPTICS_GFX_TYPE_GRAPHICS_PIPELINE_DESC");
+                        "desc->type != OPTICS_GFX_TYPE_GRAPHICS_PIPELINE_DESC or non-null next");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
-    if (!desc->vertex_module || !desc->fragment_module) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                        "graphics pipeline needs a vertex and a fragment shader module");
-        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    }
-    if (optics_gfx_shader_module_stage(desc->vertex_module) != OPTICS_GFX_SHADER_STAGE_VERTEX ||
-        optics_gfx_shader_module_stage(desc->fragment_module) != OPTICS_GFX_SHADER_STAGE_FRAGMENT) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                        "graphics pipeline modules are not (vertex, fragment) in that order");
-        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    }
-    optics_gfx_shader_info vertex_info = optics_gfx_shader_module_info(desc->vertex_module);
-    optics_gfx_shader_info fragment_info = optics_gfx_shader_module_info(desc->fragment_module);
-    /* One pipeline layout serves both stages, so the two blocks must agree on
-     * where they end. A disagreement means the two shaders were written against
-     * different push layouts. */
-    if (vertex_info.push_constant_bytes != fragment_info.push_constant_bytes) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                        "vertex and fragment modules declare different push-constant extents");
+    if (!optics_gfx_validate_spirv(desc->vertex_spirv, desc->vertex_spirv_word_count, "vertex") ||
+        !optics_gfx_validate_spirv(desc->fragment_spirv, desc->fragment_spirv_word_count,
+                                   "fragment")) {
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
     if (desc->color_format == OPTICS_GFX_FORMAT_UNDEFINED) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT, "color_format is required");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
-    if (fragment_info.color_output_count != 1u) {
-        OPTICS_GFX_FAILF(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                         "the fragment shader writes %u colour outputs; a gfx graphics pipeline "
-                         "has exactly one colour attachment",
-                         fragment_info.color_output_count);
+    if (desc->depth > OPTICS_GFX_DEPTH_TEST_READONLY) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT, "invalid depth mode");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
-    if (!vertex_binding_matches(desc->vertex_binding, &vertex_info))
+    if (desc->push_constant_bytes > OPTICS_GFX_PUSH_CONSTANT_BYTES ||
+        desc->push_constant_bytes > d->props.limits.maxPushConstantsSize) {
+        OPTICS_GFX_FAIL(
+            OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+            "push_constant_bytes exceeds OPTICS_GFX_PUSH_CONSTANT_BYTES or device limit");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    if (!varyings_match(&vertex_info, &fragment_info))
-        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    if (vertex_info.push_constant_bytes > d->props.limits.maxPushConstantsSize) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                        "shader push-constant extent exceeds device maxPushConstantsSize");
-        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    }
+    if (desc->vertex_binding) {
+        const optics_gfx_vertex_binding *vb = desc->vertex_binding;
+        if (vb->attribute_count > 16u || (vb->attribute_count > 0 && !vb->attributes) ||
+            (vb->attribute_count > 0 && vb->stride == 0)) {
+            OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                            "invalid vertex_binding (stride, attributes, or count > 16)");
+            return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+        }
     }
     *out = nullptr;
 
@@ -246,11 +133,7 @@ optics_gfx_result optics_gfx_graphics_pipeline_create(optics_gfx_device *d,
     /* Declared here, not at first use, so the single `fail:` epilogue can clean
      * them whatever step failed. */
     VkShaderModule vs = VK_NULL_HANDLE, fs = VK_NULL_HANDLE;
-    p->push_bytes = vertex_info.push_constant_bytes;
-    p->vertex_module =
-        optics_gfx_shader_module_retain((optics_gfx_shader_module *)desc->vertex_module);
-    p->fragment_module =
-        optics_gfx_shader_module_retain((optics_gfx_shader_module *)desc->fragment_module);
+    p->push_bytes = desc->push_constant_bytes;
 
     /* Pipeline layout: bindless set + caller's push range.
      *
@@ -284,16 +167,11 @@ optics_gfx_result optics_gfx_graphics_pipeline_create(optics_gfx_device *d,
     optics_gfx_vk_layout_object_created(d, p->layout);
 
     /* Shader modules — temporaries, destroyed after pipeline creation. */
-    size_t vertex_words = 0, fragment_words = 0;
-    const uint32_t *vertex_spirv =
-        optics_gfx_shader_module_words(desc->vertex_module, &vertex_words);
-    const uint32_t *fragment_spirv =
-        optics_gfx_shader_module_words(desc->fragment_module, &fragment_words);
     {
         VkShaderModuleCreateInfo smv = {
             .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-            .codeSize = vertex_words * sizeof(uint32_t),
-            .pCode = vertex_spirv,
+            .codeSize = desc->vertex_spirv_word_count * sizeof(uint32_t),
+            .pCode = desc->vertex_spirv,
         };
         vr = vkCreateShaderModule(d->device, &smv, nullptr, &vs);
         if (vr != VK_SUCCESS) {
@@ -303,8 +181,8 @@ optics_gfx_result optics_gfx_graphics_pipeline_create(optics_gfx_device *d,
         }
         VkShaderModuleCreateInfo smf = {
             .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-            .codeSize = fragment_words * sizeof(uint32_t),
-            .pCode = fragment_spirv,
+            .codeSize = desc->fragment_spirv_word_count * sizeof(uint32_t),
+            .pCode = desc->fragment_spirv,
         };
         vr = vkCreateShaderModule(d->device, &smf, nullptr, &fs);
         if (vr != VK_SUCCESS) {
@@ -318,11 +196,11 @@ optics_gfx_result optics_gfx_graphics_pipeline_create(optics_gfx_device *d,
         {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
          .stage = VK_SHADER_STAGE_VERTEX_BIT,
          .module = vs,
-         .pName = optics_gfx_shader_module_entry(desc->vertex_module)},
+         .pName = desc->vertex_entry ? desc->vertex_entry : "main"},
         {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
          .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
          .module = fs,
-         .pName = optics_gfx_shader_module_entry(desc->fragment_module)},
+         .pName = desc->fragment_entry ? desc->fragment_entry : "main"},
     };
 
     /* Vertex input — caller-supplied or empty (BDA-style pulling). */
@@ -450,8 +328,6 @@ fail:
         vkDestroyShaderModule(d->device, vs, nullptr);
     if (fs != VK_NULL_HANDLE)
         vkDestroyShaderModule(d->device, fs, nullptr);
-    optics_gfx_shader_module_release(p->vertex_module);
-    optics_gfx_shader_module_release(p->fragment_module);
     optics_gfx_device_release(p->device);
     optics_gfx_internal_free(d, p);
     return OPTICS_GFX_ERROR_BACKEND_FAILURE;
@@ -476,8 +352,6 @@ void optics_gfx_graphics_pipeline_release(optics_gfx_graphics_pipeline *p) {
     }
     optics_gfx_device *pd = p->device;
     optics_gfx_vk_layout_object_destroyed(pd, p->layout);
-    optics_gfx_shader_module_release(p->vertex_module);
-    optics_gfx_shader_module_release(p->fragment_module);
     /* No "vk_pipeline" release here: the row follows the VkPipeline object, which
      * the retire queue owns from this point. The wrapper's host bytes are the
      * "host" row, cleared by optics_gfx_internal_free below. */

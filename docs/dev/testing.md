@@ -42,11 +42,9 @@ orthogonal lane (`tooling`, `conformance`, `bench`, `fuzz`, `lint`).
 test with a timer; a fuzz harness is not an integration test with random input.
 They are registered under their own suites and run in dedicated jobs.
 
-`tooling` covers a build-time tool's own contracts: the `shader_artifact_*`
-entries run `optics-sc check` over every compiled shader artifact, asserting that
-each one still matches the installed shader contract, and
-`shader_external_consumer` compiles a shader and links a consumer through
-pkg-config alone (ADR-0197). They need `slangc`/`spirv-val` on the build machine
+`tooling` covers build-time validation and helper checks: the `spirv_val_*`
+entries run `spirv-val --target-env vulkan1.3` over every compiled internal and
+test `.spv` artifact (ADR-0210). They need `spirv-val` on the build machine
 and no Vulkan device, which is why they are neither `unit` (a library contract)
 nor `integration` (a runtime boundary).
 
@@ -206,7 +204,7 @@ meson test -C build --suite unit           # CPU-only, no ICD required
 meson test -C build --suite integration    # Vulkan/font/environment seams
 meson test -C build --suite e2e            # public API -> observable output
 meson test -C build --suite lint           # tree-level checks
-meson test -C build --suite tooling        # build-tool contracts (artifacts, external consumer)
+meson test -C build --suite tooling        # SPIR-V validation and tooling selftests
 meson test -C build --suite bench -v       # benchmarks only
 OPTICS_TEST_REQUIRE_CONFORMS=1 \
   meson test -C build --suite conformance  # real OS window / compositor conformance (opt-in)
@@ -378,7 +376,7 @@ Use this decision tree:
    only inside the chokepoint; `tools/check_leaks.py` requires every public
    resource kind to have a leak lane or a reasoned exemption, and reads the build
    directory for its capability check); `tooling` holds the ones that run a
-   build-time tool (`optics-sc`). A gate whose own rules could silently rot
+   build-time validator or helper (`spirv-val`, Wayland pace collector). A gate whose own rules could silently rot
    ships a `--self-test` that drives its matchers over synthetic sources —
    `library_purity_selftest` and `gpu_object_ledger_selftest` do.
 

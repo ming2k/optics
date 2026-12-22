@@ -86,7 +86,7 @@ static bool depends_on(const dependency_set *set, uint32_t target) {
     return (set->bits[target / 64] & (UINT64_C(1) << (target % 64))) != 0;
 }
 
-enum visit_state { UNSEEN, ACTIVE, COMPLETE };
+enum visit_state : uint8_t { UNSEEN, ACTIVE, COMPLETE };
 
 static bool expand_dependencies(const optics_gfx_render_plan *plan, uint32_t i,
                                 dependency_set *sets, enum visit_state *state,

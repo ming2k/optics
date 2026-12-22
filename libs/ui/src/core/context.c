@@ -175,6 +175,8 @@ static bool optics_ui__theme_equal(const optics_ui_theme *a, const optics_ui_the
            optics_ui__float_equal(a->scrollbar_width, b->scrollbar_width) &&
            optics_ui__float_equal(a->scrollbar_radius, b->scrollbar_radius) &&
            optics_ui__float_equal(a->scrollbar_min_thumb_h, b->scrollbar_min_thumb_h) &&
+           optics_ui__float_equal(a->scrollbar_edge_inset, b->scrollbar_edge_inset) &&
+           optics_ui__float_equal(a->scrollbar_content_gap, b->scrollbar_content_gap) &&
            a->color_scrollbar_track == b->color_scrollbar_track &&
            a->color_scrollbar_thumb == b->color_scrollbar_thumb &&
            a->color_scrollbar_thumb_hover == b->color_scrollbar_thumb_hover &&
@@ -362,6 +364,10 @@ static void optics_ui__theme_normalize(optics_ui_theme *t) {
         t->scrollbar_radius = t->scrollbar_width * 0.5f;
     if (t->scrollbar_min_thumb_h <= 0.0f)
         t->scrollbar_min_thumb_h = 28.0f;
+    if (t->scrollbar_edge_inset < 0.0f || !isfinite(t->scrollbar_edge_inset))
+        t->scrollbar_edge_inset = 0.0f;
+    if (t->scrollbar_content_gap < 0.0f || !isfinite(t->scrollbar_content_gap))
+        t->scrollbar_content_gap = 0.0f;
     if (t->slider_track_thickness <= 0.0f)
         t->slider_track_thickness = 6.0f;
     if (t->slider_knob_size <= 0.0f)

@@ -9,16 +9,12 @@
  *   pc.time       — seconds, advanced once per presented frame
  *   pc.pointer    — pointer position in the shader's [-1,1] square, aspect-correct
  *
- * Rebuild and rerun to see a change: `meson compile -C build`. optics-sc
- * compiles this at build time and fails the build if the push block outgrows
- * the budget, if a field has no unambiguous C layout, or if spirv-val rejects
- * the result.
+ * Rebuild and rerun to see a change: `meson compile -C build`.
  *
  * Try, in order of difficulty:
  *   1. change the colour constants in `palette`;
  *   2. replace `wave` with a different field;
- *   3. add a field to Push (and to `shader_window_push` in the .c file — the
- *      reflected offsets in the generated header will tell you exactly where).
+ *   3. add a field to Push (and to `shader_window_push` in the .c file).
  */
 
 struct Push {

@@ -102,29 +102,29 @@ static const int capability_caps_cocoa[] = {
  * here rather than reading out of bounds at runtime. (The no-backend
  * fallback answers 0 inline in optics_window_supports below.) */
 #if defined(OPTICS_WINDOW_BACKEND_WIN32)
-_Static_assert(sizeof(capability_caps_win32) == sizeof(capability_caps_wayland),
-               "capability table drift");
+static_assert(sizeof(capability_caps_win32) == sizeof(capability_caps_wayland),
+              "capability table drift");
 #endif
 #if defined(OPTICS_WINDOW_BACKEND_COCOA)
-_Static_assert(sizeof(capability_caps_cocoa) == sizeof(capability_caps_wayland),
-               "capability table drift");
+static_assert(sizeof(capability_caps_cocoa) == sizeof(capability_caps_wayland),
+              "capability table drift");
 #endif
 
-int optics_window_supports(optics_window_capability cap) {
+bool optics_window_supports(optics_window_capability cap) {
     if ((int)cap < 0 || (int)cap >= OPTICS_WINDOW_CAP_COUNT)
-        return 0; /* forward-compat: unknown newer values */
+        return false; /* forward-compat: unknown newer values */
     /* A11Y is answered by the linked bridge, not by a table literal: a Wayland
-     * build without libsystemd compiles a11y_stub.c and must answer 0
+     * build without libsystemd compiles a11y_stub.c and must answer false
      * (ADR-0191). The symbol is const, so the answer stays static per build. */
     if (cap == OPTICS_WINDOW_CAP_A11Y)
-        return optics_window_a11y_bridge_present ? 1 : 0;
+        return optics_window_a11y_bridge_present;
 #if defined(OPTICS_WINDOW_BACKEND_WAYLAND)
-    return capability_caps_wayland[(int)cap];
+    return capability_caps_wayland[(int)cap] != 0;
 #elif defined(OPTICS_WINDOW_BACKEND_WIN32)
-    return capability_caps_win32[(int)cap];
+    return capability_caps_win32[(int)cap] != 0;
 #elif defined(OPTICS_WINDOW_BACKEND_COCOA)
-    return capability_caps_cocoa[(int)cap];
+    return capability_caps_cocoa[(int)cap] != 0;
 #else
-    return 0; /* no backend compiled in: every capability unsupported */
+    return false; /* no backend compiled in: every capability unsupported */
 #endif
 }

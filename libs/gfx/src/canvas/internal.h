@@ -175,7 +175,7 @@ typedef struct optics_gfx_host_atlas_gen {
     uint64_t gen;
 } optics_gfx_host_atlas_gen;
 
-enum optics_gfx_record_slot_state {
+enum optics_gfx_record_slot_state : uint8_t {
     OPTICS_GFX_RECORD_SLOT_FREE = 0,
     OPTICS_GFX_RECORD_SLOT_RECORDING,
     OPTICS_GFX_RECORD_SLOT_VALID,
@@ -849,7 +849,6 @@ void optics_gfx_canvas_free_scratch(optics_gfx_canvas *c);
 void push_vertex(optics_gfx_canvas_vertex *v, optics_gfx_point p, optics_gfx_mat3x2 tx,
                  optics_gfx_color c);
 void build_push(optics_gfx_canvas *c, const canvas_paint *paint, optics_gfx_canvas_push *out);
-bool ensure_pipeline_bound_id(optics_gfx_canvas *c, canvas_pipe_id id);
 void submit_triangles(optics_gfx_canvas *c, const canvas_paint *paint,
                       const optics_gfx_canvas_vertex *verts, uint32_t vertex_count);
 void submit_triangles_id(optics_gfx_canvas *c, const canvas_paint *paint, canvas_pipe_id id,

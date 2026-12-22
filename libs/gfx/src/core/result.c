@@ -29,8 +29,6 @@ const char *optics_gfx_result_string(optics_gfx_result r) {
         return "OPTICS_GFX_ERROR_TIMEOUT";
     case OPTICS_GFX_ERROR_BUSY:
         return "OPTICS_GFX_ERROR_BUSY";
-    case OPTICS_GFX_ERROR_FORMAT_MISMATCH:
-        return "OPTICS_GFX_ERROR_FORMAT_MISMATCH";
     }
     return "OPTICS_GFX_ERROR_UNKNOWN";
 }

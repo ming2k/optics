@@ -12,10 +12,9 @@
 4. Every public header declaring `OPTICS_<MOD>_API` or `OPTICS_<MOD>_INLINE`
    symbols must carry an `extern "C"` guard for C++ consumers.
 
-5. No hand-written C23 `#embed` may exist outside a build product. Shader
-   bytecode enters a binary only through a header optics-sc generated, which
-   embeds the `.spv` next to it (ADR-0197). A source file that embeds a `.spv`
-   itself has re-created the boilerplate the tool exists to delete.
+5. No `.slang` or other shader source files may be placed under `include/` or
+   `libs/*/include/`: Slang is strictly an internal build-time implementation
+   detail of `libs/gfx`, never part of the installed public ABI.
 
 6. Window presenters describe their damage to gfx (ADR-0205). Under
    `libs/window`, a frame begins only through `optics_window_frame_begin`
@@ -84,11 +83,6 @@ RETIRED_MOTION_RE = re.compile(
     r"|OPTICS_MOTION_"
     r"|#\s*include\s*[<\"]optics/motion(?:\.h|/)"
 )
-
-# A hand-written byte embedding. Matched on the comment- and literal-stripped
-# text, where the operand is already blanked: what remains is a real `#embed`
-# directive, while prose that merely names one is a comment and cannot match.
-HAND_EMBED_RE = re.compile(r'^\s*#\s*embed\b', re.MULTILINE)
 
 # Rule 6 (ADR-0205). The begin-frame call is matched as a call, so the
 # descriptor type `optics_gfx_frame_begin_desc` and prose naming the function
@@ -298,19 +292,16 @@ def check_tree() -> list[str]:
                 f"libs/{forbidden_mod}: retired top-level library must not exist in the core stack"
             )
 
-    # Shader bytecode may only enter a translation unit through a header that
-    # optics-sc generated into the build tree (ADR-0197). `libs/`, `tests/` and
-    # `examples/` are the source tree: nothing there may name a `.spv`.
-    for tree in ("libs", "tests", "examples"):
-        for path in sorted((ROOT / tree).glob("**/*")):
-            if path.suffix not in (".c", ".h"):
-                continue
-            errors += check_file(
-                path,
-                HAND_EMBED_RE,
-                "hand-written #embed: compile the shader with optics-sc and include "
-                "the generated <stem>.shader.h (ADR-0197)",
-            )
+    # Public include trees must not ship shader sources (.slang/.glsl):
+    # Slang is an internal build-time implementation detail of libs/gfx.
+    for inc_root in [ROOT / "include", *sorted((ROOT / "libs").glob("*/include"))]:
+        if not inc_root.is_dir():
+            continue
+        for path in sorted(inc_root.rglob("*")):
+            if path.is_file() and path.suffix in {".slang", ".glsl", ".comp", ".frag", ".vert"}:
+                errors.append(
+                    f"{path.relative_to(ROOT)}: shader source must not live in public include/"
+                )
 
     errors += check_installed_headers()
     errors += check_extern_c_guards()
@@ -417,9 +408,18 @@ def self_test() -> list[str]:
         errors.append(f"{WINDOW_BEGIN_FRAME_OWNER} (the begin-frame owner) does not exist")
 
     # The gate must actually read shader sources, since that is where a
-    # branded material's algorithm lives.
+    # branded material's algorithm lives, and public include/ must stay free of
+    # shader source files (ADR-0210).
     if ".slang" not in BOUNDARY_SUFFIXES:
         errors.append("BOUNDARY_SUFFIXES must include .slang")
+    for inc_root in [ROOT / "include", *sorted((ROOT / "libs").glob("*/include"))]:
+        if not inc_root.is_dir():
+            continue
+        for path in sorted(inc_root.rglob("*")):
+            if path.is_file() and path.suffix in {".slang", ".glsl", ".comp", ".frag", ".vert"}:
+                errors.append(
+                    f"public include/ unexpectedly contains shader source: {path.relative_to(ROOT)}"
+                )
     return errors
 
 
@@ -447,8 +447,8 @@ def main() -> int:
 
     print(
         "library purity ok: no stdout in libs, no branded materials or retired top-level "
-        "libraries, all public headers installed with extern \"C\" guards, no hand-written "
-        "#embed outside generated shader headers, window frames record their damage"
+        "libraries, all public headers installed with extern \"C\" guards, no shader sources "
+        "in public include/, window frames record their damage"
     )
     return 0
 

@@ -987,7 +987,7 @@ impl Capability {
 /// callable before `optics_app::Application::run`, from any thread. Branch your UI
 /// on this — not on platform names.
 pub fn supports(capability: Capability) -> bool {
-    unsafe { sys::optics_window_supports(capability.raw()) != 0 }
+    unsafe { sys::optics_window_supports(capability.raw()) }
 }
 
 /// The backend this liboptics_window was built with: `"wayland"`, `"win32"`,

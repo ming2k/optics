@@ -1,16 +1,16 @@
 ---
 id: ADR-0199
 title: "Shader contracts are complete: vertex inputs, colour outputs, and every layout is tied to the artifact"
-status: accepted
+status: superseded
 date: 2026-12-04
 scope: [gfx, tools, crates/optics-build, tests, docs]
-superseded_by: null
+superseded_by: ADR-0210
 negative_knowledge: true
 ---
 
 # ADR-0199: Shader contracts are complete: vertex inputs, colour outputs, and every layout is tied to the artifact
 
-- Status: Accepted
+- Status: Superseded by [ADR-0210](0210-retire-optics-sc-and-pure-spirv-shader-boundary.md)
 - Date: 2026-12-04
 - Deciders: Optics Architecture Working Group
 - Consulted: `libs/gfx` (shader modules, graphics pipeline, canvas, tile compute),

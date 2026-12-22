@@ -25,8 +25,8 @@
 #include <stdint.h>
 
 /* The shader-visible contract numbers (bindings, handle layout, push budget).
- * Preprocessor-only, so both C and Slang include the same file (ADR-0197). */
-#include <optics/gfx/shaders/optics_gfx_abi.h>
+ * Preprocessor-only, so both C and shaders include the same file. */
+#include <optics/gfx/shader_abi.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -102,10 +102,7 @@ typedef enum optics_gfx_result : uint32_t {
     /* The surface ring slot cannot be reused yet: an exported image lease is
      * still held by an external consumer. */
     OPTICS_GFX_ERROR_BUSY = 10,
-    /* A shader's reflected storage-image format disagrees with the image a pass
-     * would write (ADR-0197). Reported before the dispatch, so a mismatch is a
-     * message instead of a black frame. */
-    OPTICS_GFX_ERROR_FORMAT_MISMATCH = 11,
+    /* 11 was OPTICS_GFX_ERROR_FORMAT_MISMATCH — retired. Never reuse. */
 } optics_gfx_result;
 
 OPTICS_GFX_NODISCARD OPTICS_GFX_API const char *optics_gfx_result_string(optics_gfx_result r);
@@ -344,7 +341,7 @@ typedef enum optics_gfx_struct_type : uint32_t {
     OPTICS_GFX_TYPE_DISPLAY_LIST_DESERIALIZE_OPTS = 54,
     OPTICS_GFX_TYPE_BINDLESS_STORAGE_BUFFER_DESC = 55,
     /* 56 was the present-timing stub descriptor tag (ADR-0187) — retired. Never reuse. */
-    OPTICS_GFX_TYPE_SHADER_MODULE_DESC = 57,
+    /* 57 was shader module descriptor tag — retired. Never reuse. */
     /* Append only. Never repurpose. */
 } optics_gfx_struct_type;
 
@@ -404,7 +401,6 @@ static_assert(OPTICS_GFX_TYPE_DISPLAY_LIST_DESERIALIZE_OPTS == 54,
 #define OPTICS_GFX_TYPE_device_free_opts OPTICS_GFX_TYPE_DEVICE_FREE_OPTS
 #define OPTICS_GFX_TYPE_display_list_serialize_opts OPTICS_GFX_TYPE_DISPLAY_LIST_SERIALIZE_OPTS
 #define OPTICS_GFX_TYPE_display_list_deserialize_opts OPTICS_GFX_TYPE_DISPLAY_LIST_DESERIALIZE_OPTS
-#define OPTICS_GFX_TYPE_shader_module_desc OPTICS_GFX_TYPE_SHADER_MODULE_DESC
 
 /* ================================================================== */
 /*  Allocation scope (ADR-0129; declared here because core.h owns the
@@ -1056,8 +1052,6 @@ OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_target_create(
     optics_gfx_device *d, const optics_gfx_target_desc *desc, optics_gfx_target **out);
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result
 optics_gfx_target_create_cpu(const optics_gfx_cpu_target_desc *desc, optics_gfx_target **out);
-OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_target_create_from_image(
-    optics_gfx_device *d, optics_gfx_image *image, optics_gfx_target **out);
 
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_target *
 optics_gfx_target_retain(optics_gfx_target *t);
@@ -1518,13 +1512,10 @@ OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_surface_begin_f
  * practice reports >= 256.
  *
  * The shader-visible spelling of this budget is
- * `OPTICS_GFX_SHADER_PUSH_CONSTANT_BYTES` in
- * <optics/gfx/shaders/optics_gfx_abi.h>; optics-sc sizes reflected push blocks
- * against that value, so the two must agree (ADR-0197). */
+ * `OPTICS_GFX_SHADER_PUSH_CONSTANT_BYTES` in <optics/gfx/shader_abi.h>. */
 #define OPTICS_GFX_PUSH_CONSTANT_BYTES 160u
 static_assert(OPTICS_GFX_PUSH_CONSTANT_BYTES == OPTICS_GFX_SHADER_PUSH_CONSTANT_BYTES,
-              "push-constant budget drifted from the shader-visible contract; "
-              "bump OPTICS_GFX_SHADER_ABI in optics_gfx_abi.h");
+              "push-constant budget drifted from shader_abi.h");
 
 /* Frame lifecycle state. Frames follow a strict single-use machine:
  * INVALID -> RECORDING (begin_frame) -> SUBMITTED -> PRESENTED. */

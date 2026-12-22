@@ -39,8 +39,7 @@ bool optics_ui_split_handle(optics_ui *ui, const char *id, float *size,
     for (const optics_ui_node *parent = hit->parent; parent; parent = parent->parent)
         disabled = disabled || parent->box_disabled;
     hit->box_disabled = disabled;
-    const optics_ui_response r = optics_ui__interact(ui, hit, true, true, disabled);
-    ui->last_response = r;
+    optics_ui_response r = optics_ui__interact(ui, hit, true, true, disabled);
     optics_ui__node_semantics(ui, hit, OPTICS_UI_ROLE_BUTTON, "Resize", nullptr,
                               (r.focused ? OPTICS_UI_A11Y_FOCUSED : 0) |
                                   (disabled ? OPTICS_UI_A11Y_DISABLED : 0));
@@ -68,6 +67,7 @@ bool optics_ui_split_handle(optics_ui *ui, const char *id, float *size,
     const float cursor = side_by_side ? ui->input.cursor.x : ui->input.cursor.y;
     bool changed = false;
     if (drag && r.pressed) {
+        r.state |= OPTICS_UI_STATE_DRAGGED;
         if (!drag->dragging) {
             *drag = (split_drag){.start_cursor = cursor, .start_size = *size, .dragging = true};
         }
@@ -80,6 +80,7 @@ bool optics_ui_split_handle(optics_ui *ui, const char *id, float *size,
     } else if (drag) {
         drag->dragging = false;
     }
+    ui->last_response = r;
     if (r.focused && !r.pressed) {
         const int less = side_by_side ? OPTICS_UI_KEY_LEFT : OPTICS_UI_KEY_UP;
         const int more = side_by_side ? OPTICS_UI_KEY_RIGHT : OPTICS_UI_KEY_DOWN;

@@ -181,29 +181,6 @@ optics_gfx_result optics_gfx_target_create_cpu(const optics_gfx_cpu_target_desc 
     return OPTICS_GFX_OK;
 }
 
-optics_gfx_result optics_gfx_target_create_from_image(optics_gfx_device *d, optics_gfx_image *image,
-                                                      optics_gfx_target **out) {
-    if (out)
-        *out = nullptr;
-    if (!d || !image || !out || image->device != d)
-        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    *out = nullptr;
-
-    optics_gfx_target *t = optics_gfx_internal_alloc(d, sizeof(*t));
-    if (!t)
-        return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
-    atomic_init(&t->ref_count, 1u);
-    t->device = optics_gfx_device_retain(d);
-    t->from_image = optics_gfx_image_retain(image);
-    t->image = image->image;
-    t->view = image->view;
-    t->width = image->width;
-    t->height = image->height;
-    t->usage = OPTICS_GFX_TARGET_COLOR;
-    *out = t;
-    return OPTICS_GFX_OK;
-}
-
 const uint8_t *optics_gfx_target_cpu_pixels(const optics_gfx_target *t, uint32_t *out_width,
                                             uint32_t *out_height, uint32_t *out_stride) {
     if (!t || !t->is_cpu || t->in_use)
@@ -233,14 +210,6 @@ void optics_gfx_target_release(optics_gfx_target *t) {
         if (t->owns_cpu_buffer && t->cpu_buffer)
             free(t->cpu_buffer);
         free(t);
-        return;
-    }
-
-    if (t->from_image) {
-        optics_gfx_image_release(t->from_image);
-        optics_gfx_device *d = t->device;
-        optics_gfx_internal_free(d, t);
-        optics_gfx_device_release(d);
         return;
     }
 

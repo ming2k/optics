@@ -41,9 +41,9 @@ static void test_scroll_thumb_drag(void) {
     float y_after_scroll = optics_ui_node_bounds(first).y;
     OT_EXPECT(y_after_scroll < 0.0f);
 
-    /* frame 3: press on scrollbar thumb (right edge) */
+    /* frame 3: press on scrollbar thumb (inset from right edge by scrollbar_edge_inset) */
     optics_ui_input in3 = in;
-    in3.cursor = (optics_gfx_point){197, 30};
+    in3.cursor = (optics_gfx_point){193, 30};
     in3.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = true;
     in3.mouse_down[OPTICS_UI_MOUSE_LEFT] = true;
     optics_ui_begin(ui, &in3);
@@ -59,7 +59,7 @@ static void test_scroll_thumb_drag(void) {
 
     /* frame 4: drag thumb down */
     optics_ui_input in4 = in;
-    in4.cursor = (optics_gfx_point){197, 50};
+    in4.cursor = (optics_gfx_point){193, 50};
     in4.mouse_down[OPTICS_UI_MOUSE_LEFT] = true;
     optics_ui_begin(ui, &in4);
     optics_ui_size(ui, 0, 80);

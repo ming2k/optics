@@ -26,7 +26,7 @@ bool optics_ui_scroll_begin(optics_ui *ui, const optics_ui_scroll_opts *opts) {
     n->scroll_anchor_end = opts->anchor == OPTICS_UI_SCROLL_ANCHOR_END;
     n->axis = OPTICS_UI_COLUMN;
     n->gap = t->gap;
-    n->pad = (optics_ui_insets){};
+    n->pad = optics_ui__insets_sanitize(opts->padding);
     n->cross = OPTICS_UI_STRETCH;
 
     if (opts->box.max_width > 0.0f)

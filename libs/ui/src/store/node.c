@@ -52,6 +52,7 @@ void optics_ui__node_reset_frame(optics_ui_node *n) {
 
     n->measured = (optics_gfx_point){0, 0};
     n->final_rect = (optics_gfx_rect){0, 0, 0, 0};
+    n->wrap_label = nullptr;
 
     n->last_cmd_hash = n->cmd_hash;
     n->cmd_hash = 0;

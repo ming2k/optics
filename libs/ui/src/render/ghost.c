@@ -283,9 +283,7 @@ static optics_gfx_result compile_ghost_node(optics_ui *ui, optics_gfx_encoder *e
         return result;
     bool pushed = g->is_scroll && g->first_child;
     if (pushed) {
-        float width = fmaxf(0.0f, box.w - optics_ui__insets_h(g->pad) - g->scroll_gutter);
-        optics_gfx_rect viewport = {box.x + g->pad.left, box.y + g->pad.top, width,
-                                    fmaxf(0.0f, box.h - optics_ui__insets_v(g->pad))};
+        optics_gfx_rect viewport = optics_ui__scroll_clip_rect(box, g->scroll_gutter);
         clip = rect_intersect(clip, viewport);
         if (clip.w <= 0 || clip.h <= 0)
             return OPTICS_GFX_OK;

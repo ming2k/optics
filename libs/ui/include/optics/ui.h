@@ -488,17 +488,21 @@ typedef struct optics_ui_theme {
     float font_weight;
     float font_weight_bold;
 
-    /* Scrollbar styling for scroll areas. The thumb is drawn flush against
-     * the right edge of a scroll container; `scrollbar_width` plus a small
-     * gutter is also reserved on the content's cross axis so nothing paints
-     * underneath the thumb and the bar never touches the content. `scrollbar_radius` is the pill
-     * corner roundness (use width*0.5 for a fully rounded pill). `scrollbar_min_thumb_h` keeps very
-     * long lists grabbable. The three thumb colours are the rest / hover / drag states;
-     * `color_scrollbar_track` fills the full viewport height — set its alpha to 0 to hide the track
-     * entirely. Defaults are applied via theme normalisation. */
+    /* Scrollbar styling for scroll areas. The thumb sits inset from the
+     * container's trailing edge by `scrollbar_edge_inset` and keeps at least
+     * `scrollbar_content_gap` of clear breathing room from scrollable content
+     * (`scrollbar_width + scrollbar_edge_inset + scrollbar_content_gap` total
+     * trailing reservation, satisfied by any trailing scroll padding first).
+     * `scrollbar_radius` is the pill corner roundness (use width*0.5 for a
+     * fully rounded pill). `scrollbar_min_thumb_h` keeps very long lists
+     * grabbable. The three thumb colours are the rest / hover / drag states;
+     * `color_scrollbar_track` fills the track height — set its alpha to 0 to
+     * hide the track entirely. Defaults are applied via theme normalisation. */
     float scrollbar_width;
     float scrollbar_radius;
     float scrollbar_min_thumb_h;
+    float scrollbar_edge_inset;
+    float scrollbar_content_gap;
     optics_gfx_color color_scrollbar_track;
     optics_gfx_color color_scrollbar_thumb;
     optics_gfx_color color_scrollbar_thumb_hover;
@@ -1433,6 +1437,7 @@ typedef enum optics_ui_scroll_anchor : uint32_t {
 
 typedef struct optics_ui_scroll_opts {
     optics_ui_box box;
+    optics_ui_insets padding; /* inside the scroll viewport, per-edge logical px */
     bool autohide;
     optics_ui_scroll_anchor anchor;
 } optics_ui_scroll_opts;
@@ -1683,6 +1688,11 @@ typedef struct optics_ui_slider_opts {
     float step;
     optics_ui_axis axis;
     const char *format;
+    /* When true, mouse-wheel / trackpad scroll over the hovered slider adjusts
+     * the value and consumes the scroll event. False (default) lets scroll
+     * events pass through to ancestor scroll containers so scrolling never
+     * accidentally mutates slider values. */
+    bool scroll_wheel;
 } optics_ui_slider_opts;
 
 OPTICS_UI_API optics_ui_response optics_ui_slider(optics_ui *ui, const optics_ui_slider_opts *opts);

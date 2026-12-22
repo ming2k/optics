@@ -113,9 +113,10 @@ built from `optics_gfx_frame_get_target_info`, so it draws correctly on an HDR o
 RGB10A2 surface and at any device-pixel ratio without a hard-coded container
 (ADR-0200). Edit
 [`examples/getting_started/shaders/shader_window.frag.slang`](../../examples/getting_started/shaders/shader_window.frag.slang),
-then `meson compile -C build` and rerun: that is the whole loop. The push block
-is reflected into `shader_window_frag_push`, so a renamed field is a build error,
-not a black frame.
+then `meson compile -C build` and rerun: that is the whole loop. The host push
+struct `shader_window_push` in
+[`examples/getting_started/shader_window.c`](../../examples/getting_started/shader_window.c)
+checks its size against the shader block with `static_assert`.
 
 ```bash
 ./build/examples/showcase/widget_gallery

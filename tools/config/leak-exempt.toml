@@ -35,13 +35,6 @@ reason = "borrows from the caller's arena; there is no device or host resource t
 replaces = "tests/gfx/unit/test_arena.c"
 no_release_twin = "a path is arena-allocated by design, so it has no release function; the arena reset releases it"
 
-# Host-only refcounted wrapper, not a GPU object: a module allocates its
-# bookkeeping with libc so LSan sees it, and its release semantics (pipeline
-# retention keeps it alive, refcount drops it) are asserted directly.
-[kind.optics_gfx_shader_module_create]
-reason = "host-only refcounted wrapper with no GPU object; LSan covers the allocation and the retention rules are asserted directly"
-replaces = "tests/gfx/integration/test_compute.c"
-
 # Both of the following allocate through the same host funnel as everything else
 # but their release is exercised inside shared test helpers rather than one named
 # lane function, so a lane row would have to name `main`.

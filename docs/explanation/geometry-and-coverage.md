@@ -39,7 +39,7 @@ from an exact path.
 | Distance field (device) | Rounded-rect field, border ring adjustment, one-pixel analytic coverage | `libs/gfx/src/canvas/shaders/canvas_sdf.frag.slang` |
 | Distance field (host) | The same field via the shared primitive | `libs/gfx/src/canvas/backend_cpu.c` (`frag_sdf`) |
 | Strategy dispatch | Which geometry class takes the analytic path and under which paint/blend/transform. Rounded rect, circle and squircle are analytic when solid + SRC_OVER + axis-uniform | `libs/gfx/src/canvas/canvas.c` (`canvas_draw_geometry`, `draw_sdf_shape`) |
-| Shared SDF shader snippet | Analytic rounded-rect and squircle signed distance + derivatives for custom Slang consumers | `libs/gfx/include/optics/gfx/shaders/optics_gfx_sdf.slang` |
+| Internal SDF shader snippet | Analytic rounded-rect and squircle signed distance + derivatives shared across internal shaders | `libs/gfx/src/shaders/optics_gfx_sdf.slang` |
 | Baked coverage (opt-in) | Device-resolution icon coverage mask, rasterized once per icon size by the CPU canvas | `libs/ui/src/render/icon_mask.c` |
 | Glyph coverage | FreeType-rasterised coverage atlas (host-resident or device) | `libs/text/src/atlas.c` |
 | Icon vector source | Format-agnostic per-context vector command streams (`optics_ui_icon_desc`) | `libs/ui/src/icon_runtime.c` |

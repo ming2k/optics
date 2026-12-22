@@ -47,8 +47,16 @@ optics_gfx_blur_filter_create(d, &filter);
 optics_gfx_image *blurred = nullptr; /* borrowed from filter */
 optics_gfx_blur_filter_apply(filter, &(optics_gfx_blur_filter_apply_opts){
                                          .frame = frame, .desc = &bd, .out = &blurred});
-optics_gfx_canvas_draw_image(canvas, blurred,
-    (optics_gfx_rect){ 0, 0, (float)w, (float)h }, nullptr);
+/* Materialize the deferred blur pass before sampling `blurred` in a canvas pass. */
+optics_gfx_frame_materialize_image(frame, blurred);
+
+optics_gfx_canvas_pass_desc pass = OPTICS_GFX_CANVAS_PASS_DESC_INIT;
+pass.frame = frame;
+if (optics_gfx_canvas_begin(canvas, &pass) == OPTICS_GFX_OK) {
+    optics_gfx_canvas_draw_image(canvas, blurred,
+        (optics_gfx_rect){ 0, 0, (float)w, (float)h }, nullptr);
+    optics_gfx_canvas_end(canvas);
+}
 ```
 
 Keep one filter per surface/frame stream. Release it after the last referencing

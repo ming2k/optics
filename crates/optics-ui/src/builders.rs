@@ -8,7 +8,7 @@
 use crate::types::{clamp_curvature, raw_corner_radii};
 use crate::{
     Align, BorderEdges, ButtonVariant, CSTR_INLINE, Color, CornerRadii, CursorHint, CursorPolicy,
-    FontFamily, Frame, NulTerminated, Response, Style, TextBuf, TextOverflow, cstr,
+    FontFamily, Frame, Insets, NulTerminated, Response, Style, TextBuf, TextOverflow, cstr,
 };
 use optics_ui_sys as sys;
 
@@ -910,6 +910,7 @@ pub struct ScrollBuilder<'a, 'frame> {
     frame: &'a mut Frame<'frame>,
     id: &'a str,
     box_: sys::optics_ui_box,
+    padding: Insets,
     autohide: bool,
     anchor: ScrollAnchor,
 }
@@ -920,6 +921,7 @@ impl<'a, 'frame> ScrollBuilder<'a, 'frame> {
             frame,
             id,
             box_: sys::optics_ui_box::default(),
+            padding: Insets::ZERO,
             autohide: false,
             anchor: ScrollAnchor::Start,
         }
@@ -944,6 +946,24 @@ impl<'a, 'frame> ScrollBuilder<'a, 'frame> {
     }
 
     #[inline]
+    pub fn padding(mut self, p: f32) -> Self {
+        self.padding = Insets::all(p);
+        self
+    }
+
+    #[inline]
+    pub fn padding_xy(mut self, h: f32, v: f32) -> Self {
+        self.padding = Insets::xy(h, v);
+        self
+    }
+
+    #[inline]
+    pub fn padding_insets(mut self, insets: Insets) -> Self {
+        self.padding = insets;
+        self
+    }
+
+    #[inline]
     pub fn autohide(mut self, enabled: bool) -> Self {
         self.autohide = enabled;
         self
@@ -961,6 +981,7 @@ impl<'a, 'frame> ScrollBuilder<'a, 'frame> {
         self.box_.id = c_id.as_ptr();
         let opts = sys::optics_ui_scroll_opts {
             box_: self.box_,
+            padding: self.padding.to_raw(),
             autohide: self.autohide,
             anchor: match self.anchor {
                 ScrollAnchor::Start => sys::optics_ui_scroll_anchor::OPTICS_UI_SCROLL_ANCHOR_START,

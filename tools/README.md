@@ -18,7 +18,7 @@ Format all C sources in-place using `clang-format`:
 meson test -C build --suite unit          # CPU-only unit layer
 meson test -C build --suite integration   # Vulkan / font / cross-library seams
 meson test -C build --suite e2e           # public-API end-to-end scenarios
-meson test -C build --suite tooling       # optics-sc shader compiler & probes
+meson test -C build --suite tooling       # SPIR-V validation & tooling checks
 meson test -C build --suite lint          # essential tree-level checks
 ```
 
@@ -61,7 +61,6 @@ tools/
 ├── gen_symbols.py                 # generates docs/reference/symbols.md
 ├── README.md                      # Tooling documentation
 │
-├── optics-sc/                     # Offline Slang → SPIR-V + contract shader compiler (ADR-0197)
 ├── ci/                            # CI helpers
 │   ├── find-lavapipe-icd.sh       # Locates Lavapipe ICD JSON for headless CI
 │   ├── run-conformance-sway.sh    # Runs windowed conformance suite under headless Sway

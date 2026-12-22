@@ -696,6 +696,46 @@ impl Application {
         unsafe { sys::optics_app_quit() };
     }
 
+    /// Request one more frame at the display's active animation cadence.
+    pub fn request_frame() {
+        unsafe { sys::optics_app_request_frame() };
+    }
+
+    /// Thread-safe: post a closure to run on the application main thread.
+    /// Returns `true` if queued, `false` if no application loop is active.
+    pub fn post<F: FnOnce() + Send + 'static>(f: F) -> bool {
+        extern "C" fn trampoline<F: FnOnce() + Send + 'static>(user: *mut std::os::raw::c_void) {
+            if user.is_null() {
+                return;
+            }
+            // SAFETY: pointer was created by `Box::into_raw` below and is delivered once.
+            let closure = unsafe { Box::from_raw(user as *mut F) };
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(closure));
+        }
+        let raw = Box::into_raw(Box::new(f)) as *mut std::os::raw::c_void;
+        let rc = unsafe { sys::optics_app_post(Some(trampoline::<F>), raw) };
+        if rc == 0 {
+            true
+        } else {
+            // SAFETY: C did not accept ownership; reclaim the boxed closure.
+            unsafe { drop(Box::from_raw(raw as *mut F)) };
+            false
+        }
+    }
+
+    /// Query the active application window's logical size (`(width, height)`).
+    /// Returns `None` outside an active run.
+    #[must_use]
+    pub fn geometry() -> Option<(i32, i32)> {
+        let mut w: i32 = 0;
+        let mut h: i32 = 0;
+        if unsafe { sys::optics_app_get_geometry(&mut w, &mut h) } {
+            Some((w, h))
+        } else {
+            None
+        }
+    }
+
     /// Toggle runtime DevTools on the active application (ADR-0195).
     /// No-op when DevTools are compiled out or disabled for the run.
     pub fn toggle_devtools() {
@@ -844,6 +884,13 @@ mod tests {
             true,
         );
         assert_eq!(v, 1.0);
+    }
+
+    #[test]
+    fn runtime_controls_outside_active_loop_are_safe() {
+        assert_eq!(Application::geometry(), None);
+        assert!(!Application::post(|| {}));
+        Application::request_frame();
     }
 
     /// Compile-only check that the full-lifecycle entry point keeps its

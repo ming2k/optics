@@ -60,7 +60,7 @@ Run the smallest binary that exercises the change:
 | Change | First program to run |
 | :--- | :--- |
 | `gfx` canvas, effects, readback | `./build/examples/getting_started/custom_effect /tmp/out.ppm` (headless) |
-| `gfx` graphics pipeline, shader modules, frame target | `./build/examples/getting_started/shader_window` |
+| `gfx` graphics pipeline, custom SPIR-V, frame target | `./build/examples/getting_started/shader_window` |
 | `window` event loop, presentation | `./build/examples/getting_started/canvas_window` |
 | `ui` widgets, layout, text | `./build/examples/showcase/widget_gallery` |
 | `app` shell, frame cadence | `./build/examples/getting_started/hello_app` |
@@ -270,14 +270,14 @@ image tool, for example `magick /tmp/frame.ppm frame.png`.
 ## 5. Hot Reload and the Edit Loop
 
 Optics has no in-process hot reload. Nothing swaps a widget tree, a shader
-module, or a shared library under a running process, and application state is not
+pipeline, or a shared library under a running process, and application state is not
 serialized across launches. The supported loop is **rebuild, relaunch, restore
 the state you need**.
 
 | Edit | Rebuild command | Then |
 | :--- | :--- | :--- |
 | `.c` / `.h` under `libs/` or `examples/` | `meson compile -C build` | Relaunch the binary. |
-| `.slang` shader | `meson compile -C build` | Relaunch the binary; `optics-sc` compiles, reflects and embeds the SPIR-V at build time (ADR-0156, ADR-0197). |
+| `.slang` shader | `meson compile -C build` | Relaunch the binary; Meson compiles to SPIR-V and embeds it via C23 `#embed` (ADR-0156, ADR-0210). |
 | Rust binding or example | `cargo run -p optics-app --example hello` | Cargo rebuilds the Rust side. If the C libraries changed too, run the Meson compile first. |
 | Build option or dependency | `meson setup --reconfigure build ...` | `meson compile -C build`. |
 
@@ -286,19 +286,11 @@ matters (selected page, slider positions, loaded document) in a small explicit
 struct and seed it from a file or environment variable while iterating. That is
 application code, not a framework feature.
 
-A shader's reflected facts are visible without running anything: the generated
-`<stem>.shader.json` beside the `.spv` carries the push-block offsets, the
-workgroup size, the storage-image format and the contract ABI, and
-`optics-sc build --debug` keeps source lines for a frame capture.
-
-**Reload without relaunching.** `-Ddev_shader_reload=true` compiles a
-development-only helper into `liboptics_gfx` (`libs/gfx/dev/reload.h`, not
-installed, absent from a normal build). It reads a freshly compiled `.spv` and
-creates a module from the generated header's reflected facts; publishing the new
-pipeline and releasing the old one is still the caller's three lines, and that
-swap is safe with frames in flight (ADR-0197,
-`tests/gfx/integration/test_pipeline_swap.c`). Pair it with a file watcher
-running `optics-sc build` on save.
+When `-Dbuildtype=debug` is set, Meson passes `-g -O0` to `slangc` so captured
+frames retain shader source lines. Applications that want hot-reload can load
+fresh SPIR-V words from disk, create a new pipeline, publish it, and release
+the old one — pipeline release is frame-in-flight safe
+(`tests/gfx/integration/test_pipeline_swap.c`).
 
 Optional file-watcher automation, if the tool is installed:
 

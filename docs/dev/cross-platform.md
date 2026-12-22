@@ -87,10 +87,10 @@ HIToolbox). A wrong number fails the build of the backend it would break.
   requires Objective-C (`add_languages('objc')` is handled in the root
   `meson.build`).
 - **Linux**: unchanged (gcc ≥ 15 or clang ≥ 19, wayland-client, xkbcommon).
-- **Building from source, all platforms**: a shader toolchain for the *build*
-  machine — `slangc` and `spirv-val`. `optics-sc` (installed to `${bindir}`)
-  invokes both and is the only place their flags live (ADR-0197). Building
-  *against* an installed tree needs neither: the libraries carry baked SPIR-V.
+- **Building from source, all platforms**: `slangc` (and `spirv-val` for tests)
+  on the *build* machine to compile `liboptics_gfx`'s internal shaders into
+  baked SPIR-V. Building *against* an installed tree needs neither: the
+  libraries carry baked SPIR-V and expose a pure SPIR-V boundary (ADR-0210).
 
 The dma-buf subsystem (`gfx/dmabuf.h`, zero-copy import/export) is
 Linux-only. On Windows/macOS the same entry points exist but return

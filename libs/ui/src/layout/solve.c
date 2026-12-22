@@ -123,7 +123,12 @@ optics_gfx_rect optics_ui__resolve_abs_rect(const optics_ui *ui, const optics_ui
 void optics_ui__arrange_node(optics_ui_node *n, optics_gfx_rect rect) {
     n->final_rect = rect;
 
-    if (!n->is_container || !n->first_child)
+    if (!n->is_container) {
+        if (n->wrap_label)
+            optics_ui__label_reflow(n, rect.w);
+        return;
+    }
+    if (!n->first_child)
         return;
 
     optics_gfx_rect inner = {
@@ -183,8 +188,9 @@ static void shift_subtree(optics_ui_node *n, float dx, float dy) {
 
 static void scroll_clamp_node(optics_ui_node *n) {
     if (n->is_scroll && n->first_child) {
-        float viewport_w = n->final_rect.w - optics_ui__insets_h(n->pad);
-        float viewport_h = n->final_rect.h - optics_ui__insets_v(n->pad);
+        float extra_w = fmaxf(0.0f, n->scroll_gutter - n->pad.right);
+        float viewport_w = fmaxf(0.0f, n->final_rect.w - optics_ui__insets_h(n->pad) - extra_w);
+        float viewport_h = fmaxf(0.0f, n->final_rect.h - optics_ui__insets_v(n->pad));
         float max_scroll_x = 0.0f;
         float max_scroll_y = 0.0f;
         optics_gfx_point extent = {};

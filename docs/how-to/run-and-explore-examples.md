@@ -62,8 +62,8 @@ Renders Optics' built-in `Dark` and `Light` themes with zero per-widget style ov
 
 `shader_window` is the starting point for *graphics* shaders (triangles, raster
 state, a fragment stage); `custom_effect` is the starting point for *compute*
-shaders over an image. Both take the same `optics-sc`-compiled artifacts and the
-same law: no hand-written `slangc` command, no re-typed push layout.
+shaders over an image. Both pass baked SPIR-V bytecode directly to the pipeline
+factories (ADR-0210).
 
 ---
 

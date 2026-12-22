@@ -1,14 +1,20 @@
 /*
  * custom_effect.comp.slang — a caller-owned image-domain effect.
  *
- * Every binding, mask, and pixel format comes from the installed contract
- * header (ADR-0182). Nothing here is gfx-internal: this is exactly what an
- * out-of-tree effect compiles against.
+ * Uses only the published <optics/gfx/shader_abi.h> binding numbers and handle
+ * mask. Any shader language that compiles to Vulkan 1.3 SPIR-V works the same.
  *
  * Reads the blurred backdrop, mixes in a warm tint, writes the result.
  */
 
-#include "optics_gfx_bindless.slang"
+#include "optics/gfx/shader_abi.h"
+
+[[vk::binding(OPTICS_GFX_SHADER_BINDING_SAMPLED_IMAGE, 0)]]
+Texture2D<float4> bindless_sampled[];
+[[vk::binding(OPTICS_GFX_SHADER_BINDING_STORAGE_IMAGE, 0)]] [[vk::image_format("rgba8")]]
+RWTexture2D<float4> bindless_storage[];
+[[vk::binding(OPTICS_GFX_SHADER_BINDING_SAMPLER, 0)]]
+SamplerState bindless_samplers[];
 
 struct PushConstants {
     uint32_t input_handle;
@@ -33,7 +39,11 @@ void main(uint3 id : SV_DispatchThreadID)
         return;
 
     float2 uv = (float2(id.xy) + 0.5f) / float2(float(pc.width), float(pc.height));
-    float4 src = optics_gfx_bindless_sample_level(pc.input_handle, pc.sampler_handle, uv, 0.0f);
+    uint32_t ih = pc.input_handle & OPTICS_GFX_SHADER_SLOT_MASK;
+    uint32_t sh = pc.sampler_handle & OPTICS_GFX_SHADER_SLOT_MASK;
+    uint32_t oh = pc.output_handle & OPTICS_GFX_SHADER_SLOT_MASK;
+    float4 src = bindless_sampled[NonUniformResourceIndex(ih)].SampleLevel(
+        bindless_samplers[NonUniformResourceIndex(sh)], uv, 0.0f);
 
     /* Straight-alpha tint: keep the capture's premultiplied RGB, tint the
      * luminance, restore alpha. Alpha stays premultiplied in the output so a
@@ -43,6 +53,6 @@ void main(uint3 id : SV_DispatchThreadID)
     float luma = dot(straight, float3(0.2126f, 0.7152f, 0.0722f));
     float3 tinted = lerp(straight, tint * (0.35f + 0.9f * luma), saturate(pc.strength));
 
-    optics_gfx_bindless_store(pc.output_handle, int2(id.xy),
-                              float4(tinted * src.a, src.a));
+    bindless_storage[NonUniformResourceIndex(oh)][int2(id.xy)] =
+        float4(tinted * src.a, src.a);
 }

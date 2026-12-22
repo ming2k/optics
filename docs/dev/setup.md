@@ -75,7 +75,6 @@ Useful feature options are defined in `meson_options.txt`:
 | `tests` | `false` | Build C tests and benchmarks. |
 | `fuzz` | `false` | Build fuzz harnesses (libFuzzer when available). |
 | `devtools` | `auto` | Compile in-process runtime DevTools (`auto` = debug builds only). |
-| `dev_shader_reload` | `false` | Compile the development-only shader reload helper into `liboptics_gfx` (header not installed). |
 | `observe_attribution` | `false` | Compile object-name and creation-site attribution into the observation ledger. |
 | `tracy` | `false` | Compile Tracy profiler instrumentation into the libraries. |
 

@@ -136,6 +136,8 @@ static uint64_t hash_theme(const optics_ui_theme *t) {
     MEMO_HASH_FIELD(h, t->scrollbar_width);
     MEMO_HASH_FIELD(h, t->scrollbar_radius);
     MEMO_HASH_FIELD(h, t->scrollbar_min_thumb_h);
+    MEMO_HASH_FIELD(h, t->scrollbar_edge_inset);
+    MEMO_HASH_FIELD(h, t->scrollbar_content_gap);
     MEMO_HASH_FIELD(h, t->color_scrollbar_track);
     MEMO_HASH_FIELD(h, t->color_scrollbar_thumb);
     MEMO_HASH_FIELD(h, t->color_scrollbar_thumb_hover);

@@ -151,19 +151,22 @@ static void test_vertical_slider_drag_and_wheel(void) {
     drag.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = true;
     drag.mouse_down[OPTICS_UI_MOUSE_LEFT] = true;
     optics_ui_begin(ui, &drag);
-    bool changed =
+    optics_ui_response drag_r =
         optics_ui_slider(ui, &(optics_ui_slider_opts){.label = "Volume",
                                                       .value = &value,
                                                       .min = 0.0f,
                                                       .max = 1.0f,
                                                       .step = 0.05f,
                                                       .axis = OPTICS_UI_COLUMN,
-                                                      .box = {.width = 44.0f, .height = 160.0f}})
-            .changed;
+                                                      .box = {.width = 44.0f, .height = 160.0f}});
     optics_ui_test_end(ui);
-    OT_EXPECT(changed);
+    OT_EXPECT(drag_r.changed);
+    OT_EXPECT((drag_r.state & OPTICS_UI_STATE_DRAGGED) != 0);
     OT_EXPECT(value > 0.8f);
+    bool changed = false;
 
+    /* By default (scroll_wheel = false), wheel events over a hovered slider
+     * neither mutate the value nor consume scroll_y for ancestor scroll areas. */
     value = 0.5f;
     optics_ui_input wheel = IN0;
     wheel.cursor = (optics_gfx_point){22.0f, 80.0f};
@@ -178,9 +181,27 @@ static void test_vertical_slider_drag_and_wheel(void) {
                                                       .axis = OPTICS_UI_COLUMN,
                                                       .box = {.width = 44.0f, .height = 160.0f}})
             .changed;
+    OT_EXPECT(!changed);
+    OT_EXPECT_NEAR(value, 0.5f, 0.001f);
+    OT_EXPECT_NEAR(ui->input.scroll_y, 1.0f, 0.001f);
     optics_ui_test_end(ui);
+
+    /* Explicit opt-in (scroll_wheel = true) adjusts the value and consumes wheel. */
+    optics_ui_begin(ui, &wheel);
+    changed =
+        optics_ui_slider(ui, &(optics_ui_slider_opts){.label = "Volume",
+                                                      .value = &value,
+                                                      .min = 0.0f,
+                                                      .max = 1.0f,
+                                                      .step = 0.05f,
+                                                      .axis = OPTICS_UI_COLUMN,
+                                                      .scroll_wheel = true,
+                                                      .box = {.width = 44.0f, .height = 160.0f}})
+            .changed;
     OT_EXPECT(changed);
     OT_EXPECT_NEAR(value, 0.55f, 0.001f);
+    OT_EXPECT_NEAR(ui->input.scroll_y, 0.0f, 0.001f);
+    optics_ui_test_end(ui);
 
     optics_ui_release(ui);
 }

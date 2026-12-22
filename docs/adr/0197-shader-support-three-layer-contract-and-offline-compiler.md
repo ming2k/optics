@@ -1,16 +1,16 @@
 ---
 id: ADR-0197
 title: "Shader support is three layers — contract, offline compiler, runtime artifact consumer"
-status: accepted
+status: superseded
 date: 2026-12-05
 scope: [gfx, build-system, tools, docs, examples, tests]
-superseded_by: null
+superseded_by: ADR-0210
 negative_knowledge: true
 ---
 
 # ADR-0197: Shader support is three layers — contract, offline compiler, runtime artifact consumer
 
-- Status: Accepted
+- Status: Superseded by [ADR-0210](0210-retire-optics-sc-and-pure-spirv-shader-boundary.md)
 - Date: 2026-12-05
 - Deciders: Optics Architecture Working Group
 - Consulted: `libs/gfx` (RHI, compute, effect, canvas), build system, tooling,

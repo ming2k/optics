@@ -33,6 +33,8 @@ static bool build(optics_ui *ui, const optics_ui_input *in, optics_ui_axis axis,
                                                     .handle_width = 1.0f,
                                                     .hit_expand = 4.0f,
                                                 });
+    const optics_ui_response split_r = optics_ui_get_response(ui);
+    OT_EXPECT(((split_r.state & OPTICS_UI_STATE_DRAGGED) != 0) == split_r.pressed);
     optics_ui_column_begin(ui, &(optics_ui_layout_opts){
                                    .box = {.id = "trailing", .flex = 1.0f},
                                    .cross = OPTICS_UI_STRETCH,

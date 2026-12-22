@@ -27,7 +27,7 @@
 | Stroker             | Algorithm expanding a centreline path into filled geometry following a stroke width.  |
 | Surface             | A gfx handle wrapping a `VkSurfaceKHR` plus its swapchain and per-frame state.       |
 | Swapchain           | Vulkan ring of presentable images backing a `VkSurfaceKHR`.                           |
-| Tessellator         | Algorithm converting a path (with curves) into triangles for the GPU.                 |
+| Tessellator         | Legacy algorithm converting a path into triangles for the GPU; retired in favour of analytic SDFs and tiled analytic coverage ([ADR-0173](../adr/0173-gpu-tiled-analytic-coverage-and-ear-clipping-retirement.md)). |
 | Tone mapping        | Compressing scene-referred luminance into a display's range (e.g. HDR → SDR), applied in the output transform ([ADR-0069](../adr/0069-color-management.md)). |
 | Transfer function   | The per-component curve (sRGB, gamma, PQ, HLG, linear) mapping encoded values to linear light and back. |
 | Transient memory    | gfx-core's per-frame GPU-visible ring buffer for vertex/index/uniform data.          |

@@ -20,8 +20,8 @@ int main(void) {
     OT_EXPECT(strcmp(backend, "wayland") == 0 || strcmp(backend, "win32") == 0 ||
               strcmp(backend, "cocoa") == 0 || strcmp(backend, "none") == 0);
 
-    int is_wayland = strcmp(backend, "wayland") == 0;
-    int is_win32 = strcmp(backend, "win32") == 0;
+    bool is_wayland = strcmp(backend, "wayland") == 0;
+    bool is_win32 = strcmp(backend, "win32") == 0;
 
     /* Platform-designed capability answers are load-bearing: an app that
      * shows a "primary selection" affordance on Windows would be wrong. */
@@ -32,29 +32,29 @@ int main(void) {
 
     /* The window/file-dialog/DnD capability is backend-level, not OS-level:
      * only the linkable shell (no backend) lacks them. */
-    int has_backend = strcmp(backend, "none") != 0;
+    bool has_backend = strcmp(backend, "none") != 0;
     OT_EXPECT(optics_window_supports(OPTICS_WINDOW_CAP_WINDOW_CONTROL) == has_backend);
     OT_EXPECT(optics_window_supports(OPTICS_WINDOW_CAP_FILE_DIALOG) == has_backend);
     OT_EXPECT(optics_window_supports(OPTICS_WINDOW_CAP_DROP_TARGET) == has_backend);
     OT_EXPECT(optics_window_supports(OPTICS_WINDOW_CAP_DRAG_SOURCE) == has_backend);
 
     /* ADR-0191: the a11y capability is the linked bridge's answer, never a table
-     * literal — a build that compiles a11y_stub.c says 0, and one that links
+     * literal — a build that compiles a11y_stub.c says false, and one that links
      * AT-SPI (Linux + libsystemd), UI Automation (Windows) or NSAccessibility
-     * (macOS) says 1. Each platform predicate below is the same one meson uses to
+     * (macOS) says true. Each platform predicate below is the same one meson uses to
      * pick the bridge file. */
 #if defined(OPTICS_WINDOW_HAVE_ATSPI) || defined(_WIN32) || defined(__APPLE__)
-    OT_EXPECT(optics_window_supports(OPTICS_WINDOW_CAP_A11Y) == 1);
+    OT_EXPECT(optics_window_supports(OPTICS_WINDOW_CAP_A11Y));
 #else
-    OT_EXPECT(optics_window_supports(OPTICS_WINDOW_CAP_A11Y) == 0);
+    OT_EXPECT(!optics_window_supports(OPTICS_WINDOW_CAP_A11Y));
 #endif
 
     /* Forward compatibility: values a newer liboptics_window might define must not
      * index past the table. Exercise well beyond the current range. */
     for (int v = 100; v < 200; v++)
-        OT_EXPECT(optics_window_supports((optics_window_capability)v) == 0);
-    OT_EXPECT(optics_window_supports((optics_window_capability)-1) == 0);
-    OT_EXPECT(optics_window_supports((optics_window_capability)-100000) == 0);
+        OT_EXPECT(!optics_window_supports((optics_window_capability)v));
+    OT_EXPECT(!optics_window_supports((optics_window_capability)-1));
+    OT_EXPECT(!optics_window_supports((optics_window_capability)-100000));
 
     return OT_REPORT();
 }

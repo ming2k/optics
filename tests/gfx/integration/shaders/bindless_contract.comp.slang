@@ -1,16 +1,23 @@
 /*
  * bindless_contract.comp.slang — conformance kernel for the published
- * bindless descriptor contract (ADR-0182).
+ * bindless descriptor ABI (<optics/gfx/shader_abi.h>, ADR-0182 / ADR-0210).
  *
- * Deliberately includes ONLY the installed header and writes no binding
- * number, mask, or pixel format of its own. If the header and the host-side
- * accessors ever disagree, the pixels this kernel produces stop matching
- * `test_bindless_contract.c`'s expectation.
+ * Deliberately includes ONLY the installed <optics/gfx/shader_abi.h> header
+ * and writes no binding number or handle mask literal of its own.
  *
  * Output: texel (0,0) = sampled(0,0).r + table[0]; every other texel zero.
  */
 
-#include "optics_gfx_bindless.slang"
+#include "optics/gfx/shader_abi.h"
+
+[[vk::binding(OPTICS_GFX_SHADER_BINDING_SAMPLED_IMAGE, 0)]]
+Texture2D<float4> bindless_sampled[];
+[[vk::binding(OPTICS_GFX_SHADER_BINDING_STORAGE_IMAGE, 0)]] [[vk::image_format("rgba8")]]
+RWTexture2D<float4> bindless_storage[];
+[[vk::binding(OPTICS_GFX_SHADER_BINDING_SAMPLER, 0)]]
+SamplerState bindless_samplers[];
+[[vk::binding(OPTICS_GFX_SHADER_BINDING_STORAGE_BUFFER, 0)]]
+RWByteAddressBuffer bindless_storage_buffers[];
 
 struct PushConstants {
     uint32_t sampled_handle;
@@ -32,18 +39,18 @@ void main(uint3 dispatchID : SV_DispatchThreadID)
         return;
 
     float2 uv = float2(0.5f, 0.5f) / float2(float(pc.width), float(pc.height));
-    float4 sampled = optics_gfx_bindless_sample_level(pc.sampled_handle, pc.sampler_handle, uv, 0.0f);
+    uint32_t ih = pc.sampled_handle & OPTICS_GFX_SHADER_SLOT_MASK;
+    uint32_t sh = pc.sampler_handle & OPTICS_GFX_SHADER_SLOT_MASK;
+    uint32_t oh = pc.storage_handle & OPTICS_GFX_SHADER_SLOT_MASK;
+    uint32_t bh = pc.table_handle & OPTICS_GFX_SHADER_SLOT_MASK;
 
-    /* Binding 3 through the same packed-handle rule as the images: the handle
-     * names the array slot of the buffer *descriptor*, and the shader indexes
-     * inside that buffer with a byte offset of its own. */
-    uint buffer_slot = optics_gfx_bindless_slot(pc.table_handle);
-    uint table_value =
-        optics_gfx_bindless_storage_buffers[NonUniformResourceIndex(buffer_slot)].Load(0u);
+    float4 sampled = bindless_sampled[NonUniformResourceIndex(ih)].SampleLevel(
+        bindless_samplers[NonUniformResourceIndex(sh)], uv, 0.0f);
+    uint table_value = bindless_storage_buffers[NonUniformResourceIndex(bh)].Load(0u);
 
     float4 value = float4((sampled.r * 255.0f + float(table_value)) / 255.0f, 0.0f, 0.0f, 1.0f);
     if (dispatchID.x != 0u || dispatchID.y != 0u)
         value = float4(0.0f, 0.0f, 0.0f, 0.0f);
 
-    optics_gfx_bindless_store(pc.storage_handle, int2(dispatchID.xy), value);
+    bindless_storage[NonUniformResourceIndex(oh)][int2(dispatchID.xy)] = value;
 }

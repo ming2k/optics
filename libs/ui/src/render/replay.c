@@ -618,14 +618,7 @@ static optics_gfx_result optics_ui__compile_node_body(optics_ui *ui, optics_gfx_
 
     bool pushed_clip = false;
     if (n->is_scroll && n->first_child) {
-        float viewport_w = box.w - optics_ui__insets_h(n->pad) - n->scroll_gutter;
-        if (viewport_w < 0.0f)
-            viewport_w = 0.0f;
-        float viewport_h = box.h - optics_ui__insets_v(n->pad);
-        if (viewport_h < 0.0f)
-            viewport_h = 0.0f;
-        optics_gfx_rect viewport = {box.x + n->pad.left, box.y + n->pad.top, viewport_w,
-                                    viewport_h};
+        optics_gfx_rect viewport = optics_ui__scroll_clip_rect(box, n->scroll_gutter);
         clip = rect_intersect(clip, viewport);
         if (clip.w <= 0.0f || clip.h <= 0.0f) {
             return OPTICS_GFX_OK;
@@ -978,12 +971,14 @@ static optics_gfx_result capture_node(optics_ui *ui, optics_ui_scene_snapshot *s
             n->state_bytes == sizeof(optics_ui_scroll_state) ? n->state : nullptr;
         if (ss) {
             float width = ui->theme.scrollbar_width;
-            float margin = optics_ui__scrollbar_margin(&ui->theme);
-            float x = n->final_rect.x + fmaxf(n->final_rect.w - width - margin, 0.0f);
+            float edge = optics_ui__scrollbar_edge_inset(&ui->theme);
+            float track_y = 0.0f, track_h = 0.0f;
+            optics_ui__scrollbar_track_span(n->final_rect.h, edge, &track_y, &track_h);
+            float x = n->final_rect.x + fmaxf(n->final_rect.w - width - edge, 0.0f);
             entry->is_scroll = true;
             entry->scroll = (optics_ui_scroll_geometry){
                 .thumb = {x, n->final_rect.y + ss->thumb_y, width, ss->thumb_h},
-                .track = {x, n->final_rect.y, width, ss->track_len + ss->thumb_h},
+                .track = {x, n->final_rect.y + track_y, width, track_h},
                 .offset_y = ss->offset_y,
                 .track_len = ss->track_len,
                 .scroll_range = ss->scroll_range,
@@ -1005,11 +1000,7 @@ static optics_gfx_result capture_node(optics_ui *ui, optics_ui_scene_snapshot *s
     if (n->semantics.role != OPTICS_UI_ROLE_NONE)
         semantic_parent = n->id;
     if (n->is_scroll) {
-        optics_gfx_rect box = n->final_rect;
-        optics_gfx_rect viewport = {
-            box.x + n->pad.left, box.y + n->pad.top,
-            fmaxf(0, box.w - optics_ui__insets_h(n->pad) - n->scroll_gutter),
-            fmaxf(0, box.h - optics_ui__insets_v(n->pad))};
+        optics_gfx_rect viewport = optics_ui__scroll_clip_rect(n->final_rect, n->scroll_gutter);
         clip = rect_intersect(clip, viewport);
     }
     for (optics_ui_node *child = n->first_child; child; child = child->next_sibling) {

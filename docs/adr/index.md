@@ -36,8 +36,8 @@ them; the current names are:
 
 | Codename | Module | Codename | Module | Codename | Module |
 |---|---|---|---|---|---|
-| `flux` | `gfx` | `glyph` | `text` | `reticle` | `svg` |
-| `vista` | `scene` | `prism` | `material` | `transit` | `motion` |
+| `flux` | `gfx` | `glyph` | `text` | `reticle` | `svg` *(retired, ADR-0174)* |
+| `vista` | `scene` *(retired, ADR-0174)* | `prism` | `material` *(retired, ADR-0174)* | `transit` | `motion` *(absorbed into `ui`, ADR-0177)* |
 | `iris` | `window` | `lens` | `ui` | `aperture` | `app` |
 
 | #    | Title                                                                          | Status   |
@@ -238,9 +238,9 @@ them; the current names are:
 | 0194 | [Text-Scaled Control Metrics and Single-Row Stretched Grid Tracks](0194-text-scaled-control-metrics-and-single-row-grid-tracks.md) | Accepted |
 | 0195 | [Runtime DevTools architecture, compile-time gating, platform-idiomatic activation, and zero-damage visual overlays](0195-runtime-devtools-architecture-and-gating.md) | Accepted (supersedes [0189](0189-introspection-contract-and-runtime-inspector.md)) |
 | 0196 | [A field is one widget, and a theme is a literal palette](0196-a-field-is-one-widget-and-themes-are-literal.md) | Accepted (amends [0105](0105-lens-flow-wrap-and-stack-layout-and-surface-tokens.md), [0061](0061-lens-style-cascade-mechanism-neutral-flavor.md)) |
-| 0197 | [Shader support is three layers — contract, offline compiler, runtime artifact consumer](0197-shader-support-three-layer-contract-and-offline-compiler.md) | Accepted (amends [0182](0182-published-bindless-contract-and-custom-effect-seam.md), [0156](0156-slang-first-shader-architecture.md)) |
+| 0197 | [Shader support is three layers — contract, offline compiler, runtime artifact consumer](0197-shader-support-three-layer-contract-and-offline-compiler.md) | Superseded by [0210](0210-retire-optics-sc-and-pure-spirv-shader-boundary.md) |
 | 0198 | [Retained state has a destructor, and navigation reports the routes it can reach](0198-retained-state-destructors-and-reachable-routes.md) | Accepted (amends [0038](0038-lens-node-state-gc.md), [0188](0188-interaction-patterns-and-navigation-stack.md)) |
-| 0199 | [Shader contracts are complete: vertex inputs, colour outputs, and every layout is tied to the artifact](0199-shader-contract-completion-vertex-output-and-layout-ties.md) | Accepted (amends [0197](0197-shader-support-three-layer-contract-and-offline-compiler.md)) |
+| 0199 | [Shader contracts are complete: vertex inputs, colour outputs, and every layout is tied to the artifact](0199-shader-contract-completion-vertex-output-and-layout-ties.md) | Superseded by [0210](0210-retire-optics-sc-and-pure-spirv-shader-boundary.md) |
 | 0200 | [The recording frame describes its own target](0200-frame-target-info-and-caller-owned-pipeline-starter.md) | Accepted (extends [0149](0149-damage-scoped-windowed-frames.md)) |
 | 0201 | [Planar YCbCr and multi-plane dma-buf import](0201-planar-ycbcr-and-multi-plane-dmabuf-import.md) | Accepted |
 | 0202 | [Platform support is a tier CI proves; backends translate, shared code decides](0202-platform-support-tiers-and-thin-backends.md) | Accepted (amends [0056](0056-win32-cocoa-backends-and-moltenvk.md), [0107](0107-iris-pre-lens-event-seam.md), [0195](0195-runtime-devtools-architecture-and-gating.md)) |
@@ -251,3 +251,4 @@ them; the current names are:
 | 0207 | [Measure graphics upload batches separately from frame commands](0207-upload-batch-timestamps.md) | Accepted |
 | 0208 | [Runtime Custom Font Family Registration and Extensible `FontFamily` Handles](0208-custom-font-family-registration.md) | Accepted |
 | 0209 | [Prefer HOST_CACHED memory for retained upload buffers with explicit flush](0209-host-cached-upload-buffers-with-explicit-flush.md) | Accepted (amends [0206](0206-retained-upload-buffers.md)) |
+| 0210 | [Retire `optics-sc` and enforce a pure SPIR-V shader boundary](0210-retire-optics-sc-and-pure-spirv-shader-boundary.md) | Accepted (supersedes [0197](0197-shader-support-three-layer-contract-and-offline-compiler.md), [0199](0199-shader-contract-completion-vertex-output-and-layout-ties.md)) |

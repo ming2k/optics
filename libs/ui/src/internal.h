@@ -181,6 +181,7 @@ typedef enum optics_ui_button_join : uint8_t {
 } optics_ui_button_join;
 
 typedef struct optics_ui__memo_cache optics_ui__memo_cache;
+typedef struct optics_ui_wrap_label optics_ui_wrap_label;
 
 struct optics_ui_node {
     optics_ui_id id;
@@ -264,9 +265,10 @@ struct optics_ui_node {
     optics_gfx_rect frame_clip;
 
     /* layout outputs */
-    optics_gfx_point measured;  /* measure pass */
-    optics_gfx_rect final_rect; /* arrange pass (this frame) */
-    optics_gfx_rect prev_rect;  /* last frame's final_rect (hit-test) */
+    optics_gfx_point measured;        /* measure pass */
+    optics_gfx_rect final_rect;       /* arrange pass (this frame) */
+    optics_gfx_rect prev_rect;        /* last frame's final_rect (hit-test) */
+    optics_ui_wrap_label *wrap_label; /* arena-backed auto-wrap state */
 
     /* draw list (per frame, arena-allocated) */
     optics_ui_draw_cmd *cmds;
@@ -978,12 +980,64 @@ static inline optics_gfx_color optics_ui__contrast_ink(optics_gfx_color bg) {
                                : optics_gfx_color_rgba_premul(255, 255, 255, 255);
 }
 
-/* Trailing breathing margin for floating overlay scrollbars (no track gutter).
- * Shared between skin/scrollbar.c (draw) and render/replay.c (hit-test) so
- * visual geometry and pointer hit-testing stay locked on one source of truth. */
-static inline float optics_ui__scrollbar_margin(const optics_ui_theme *t) {
-    return (t && (t->color_scrollbar_track & 0xff000000u)) ? 0.0f : 2.0f;
+/* Scrollbar geometry helpers shared across flex layout (gutter reservation),
+ * skin/scrollbar.c (drawing), and render/replay.c (hit-testing) so visual
+ * placement, content clearance, and pointer targeting share one source of truth. */
+static inline float optics_ui__scrollbar_edge_inset(const optics_ui_theme *t) {
+    return (t && isfinite(t->scrollbar_edge_inset) && t->scrollbar_edge_inset > 0.0f)
+               ? t->scrollbar_edge_inset
+               : 0.0f;
 }
+
+static inline void optics_ui__scrollbar_track_span(float box_h, float edge_inset, float *out_y,
+                                                   float *out_h) {
+    float track_y = edge_inset;
+    float track_h = fmaxf(box_h - 2.0f * edge_inset, 0.0f);
+    if (track_h < 4.0f) {
+        track_y = 0.0f;
+        track_h = box_h;
+    }
+    *out_y = track_y;
+    *out_h = track_h;
+}
+
+static inline float optics_ui__scrollbar_content_gap(const optics_ui_theme *t) {
+    return (t && isfinite(t->scrollbar_content_gap) && t->scrollbar_content_gap > 0.0f)
+               ? t->scrollbar_content_gap
+               : 0.0f;
+}
+
+static inline float optics_ui__scrollbar_reserve(const optics_ui_theme *t) {
+    if (!t || !(t->scrollbar_width > 0.0f))
+        return 0.0f;
+    return t->scrollbar_width + optics_ui__scrollbar_edge_inset(t) +
+           optics_ui__scrollbar_content_gap(t);
+}
+
+/* Clip rect for a scrolling container: spans the full vertical and leading
+ * bounds so content glides cleanly through scroll padding, trimmed on the
+ * trailing edge by `scroll_gutter` so overflowing children never paint into
+ * the scrollbar gap or under the thumb. */
+static inline optics_gfx_rect optics_ui__scroll_clip_rect(optics_gfx_rect box,
+                                                          float scroll_gutter) {
+    return (optics_gfx_rect){box.x, box.y, fmaxf(0.0f, box.w - scroll_gutter), box.h};
+}
+
+struct optics_ui_wrap_label {
+    const char *text;
+    float text_size;
+    float text_weight;
+    float padding;
+    float laid_width;
+    optics_ui_align align;
+    bool justify;
+    int text_family;
+    optics_ui_style_resolved style;
+    uint32_t style_fields;
+    optics_ui_text_metrics intrinsic;
+};
+
+void optics_ui__label_reflow(optics_ui_node *n, float avail_w);
 
 /* Highlight fill for keyboard/pointer-driven rows inside popups (combobox,
  * menu, command palette). Falls back to `color_active` when `color_hover` is
@@ -1479,14 +1533,7 @@ static inline optics_gfx_rect optics_ui__node_child_clip(const optics_ui_node *n
     optics_gfx_rect clip = n->has_frame_clip ? n->frame_clip : n->final_rect;
     if (!n->is_scroll || !n->first_child)
         return clip;
-    float viewport_w = n->final_rect.w - optics_ui__insets_h(n->pad) - n->scroll_gutter;
-    if (viewport_w < 0.0f)
-        viewport_w = 0.0f;
-    float viewport_h = n->final_rect.h - optics_ui__insets_v(n->pad);
-    if (viewport_h < 0.0f)
-        viewport_h = 0.0f;
-    optics_gfx_rect viewport = {n->final_rect.x + n->pad.left, n->final_rect.y + n->pad.top,
-                                viewport_w, viewport_h};
+    optics_gfx_rect viewport = optics_ui__scroll_clip_rect(n->final_rect, n->scroll_gutter);
     return optics_ui__rect_intersect(clip, viewport);
 }
 

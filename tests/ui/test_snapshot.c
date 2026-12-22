@@ -181,8 +181,9 @@ static void scrollbar_input_uses_presented_geometry(void) {
     optics_ui_snapshot_release(snapshot);
     const optics_ui_scroll_state *initial = optics_ui_node_state(node, sizeof(*initial), nullptr);
     float width = ui->theme.scrollbar_width;
+    float edge = ui->theme.scrollbar_edge_inset;
     optics_ui_scroll_geometry visible = {
-        .thumb = {node->final_rect.x + node->final_rect.w - width,
+        .thumb = {node->final_rect.x + node->final_rect.w - width - edge,
                   node->final_rect.y + initial->thumb_y, width, initial->thumb_h},
         .track_len = initial->track_len,
         .scroll_range = initial->scroll_range,

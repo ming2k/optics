@@ -60,7 +60,7 @@ optics_gfx_canvas_draw_geometry(optics_gfx_canvas *c,
 * **`optics_gfx_geometry` (Spatial Boundary & Topology)**:
   * Shape Kind: `Rect`, `RRect` (unified with G2 superellipse squircles via `curvature`, ADR-0175), `Circle`, `Line`, `Path`.
   * Stroke Style: `width` (0 = fill, > 0 = stroke), `cap` (butt, round, square), `join` (miter, round, bevel), and `miter_limit`.
-  * *Purity*: Geometry knows nothing about colors, textures, or shaders. It only dictates CPU tessellation or GPU distance fields.
+  * *Purity*: Geometry knows nothing about colors, textures, or shaders. It only dictates analytic SDF evaluation or tiled analytic coverage.
 
 * **`optics_gfx_brush` (Optics & Material)**:
   * Material Kind: `Solid` color, `LinearGradient`, `RadialGradient`, `ImagePattern`.
@@ -92,7 +92,7 @@ VSR operates across three distinct, physically decoupled phases:
   Phase 1: Recording (CPU)            Phase 2: Freezing (Value)          Phase 3: Execution (GPU)
 ┌───────────────────────────┐       ┌───────────────────────────┐      ┌───────────────────────────┐
 │ optics_gfx_encoder              │       │ optics_gfx_display_list         │      │ optics_gfx_canvas               │
-│ • Linear Byte Buffer      │ ───►  │ • Immutable Byte Slice    │ ──►  │ • Tessellation Cache hit  │
+│ • Linear Byte Buffer      │ ───►  │ • Immutable Byte Slice    │ ──►  │ • Analytic SDF / Tile Bin │
 │ • Zero GPU interaction    │       │ • Atomic refcount         │      │ • Push Constants BDA      │
 │ • Retains image resources │       │ • Relocatable & threadsafe│      │ • Vulkan 1.3 vkCmdDraw    │
 └───────────────────────────┘       └───────────────────────────┘      └───────────────────────────┘
@@ -165,6 +165,6 @@ gfx's Value-Semantic Rendering is not an isolated experiment. It is the C23 nati
 
 Value-Semantic Rendering provides:
 * **The Ergonomic Clarity of Immediate Mode**: Clean, procedural, state-free call sites.
-* **The High Throughput of Retained Mode**: Static subtree display lists, LRU tessellation reuse, and zero redundant CPU math.
+* **The High Throughput of Retained Mode**: Static subtree display lists, hardware submission cache reuse, and zero redundant CPU math.
 * **Thread-Safe Architecture**: Immutable values that can be generated on thread pools and consumed without locks.
 * **Hardware Native Execution**: Direct mapping to Vulkan 1.3 dynamic rendering and command buffer recording.

@@ -179,9 +179,10 @@ optics_gfx_pass_desc pass = {
 optics_gfx_frame_begin_pass(frame, &pass);
 
 /* Bind a caller-defined optics_gfx_graphics_pipeline and record custom draws. */
-optics_gfx_graphics_pipeline_bind(cmd, &(optics_gfx_graphics_pipeline_bind_opts){
+optics_gfx_graphics_pipeline_bind(frame, &(optics_gfx_graphics_pipeline_bind_opts){
     .pipeline = my_pipeline,
 });
+VkCommandBuffer cmd = optics_gfx_frame_vk_command_buffer(frame);
 vkCmdDraw(cmd, 3, 1, 0, 0);
 
 optics_gfx_frame_end_pass(frame);

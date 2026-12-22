@@ -2,12 +2,6 @@
 
 #include "../internal.h"
 
-/* Breathing room between a scroll container's content and its scrollbar
- * chrome. The chrome hugs the trailing edge, so without this gap the thumb
- * sits flush against the content's last pixel and the column reads as
- * cramped; reserving one small step keeps the bar visually separate. */
-#define OPTICS_UI_SCROLL_CHROME_GAP 4.0f
-
 /* Axis projections: "main" follows the container axis, "cross" is perpendicular */
 static inline float pt_main(optics_gfx_point p, optics_ui_axis a) {
     return a == OPTICS_UI_ROW ? p.x : p.y;
@@ -355,11 +349,13 @@ optics_gfx_point optics_ui__flex_measure(optics_ui_node *n) {
      * aligned value) under the thumb. */
     if (n->is_scroll) {
         float view = (n->axis == OPTICS_UI_COLUMN) ? n->fixed_h : n->fixed_w;
-        if (view > 0.0f && optics_ui__scroll_overflows(main + pv, view)) {
+        float view_inner = view - ((n->axis == OPTICS_UI_COLUMN) ? pv : ph);
+        if (view > 0.0f && optics_ui__scroll_overflows(main, view_inner)) {
+            const float reserve = optics_ui__scrollbar_reserve(&n->ui->theme);
             if (n->axis == OPTICS_UI_COLUMN)
-                m.x += n->ui->theme.scrollbar_width + OPTICS_UI_SCROLL_CHROME_GAP;
+                m.x += fmaxf(0.0f, reserve - n->pad.right);
             else
-                m.y += n->ui->theme.scrollbar_width + OPTICS_UI_SCROLL_CHROME_GAP;
+                m.y += fmaxf(0.0f, reserve - n->pad.bottom);
         }
     }
     return m;
@@ -391,14 +387,18 @@ void optics_ui__flex_arrange(optics_ui_node *n, optics_gfx_rect inner) {
     float grow_level = flex_level(n, ax, grow_space, true);
     float shrink_level = flex_level(n, ax, shrink_space, false);
 
-    /* Reserve scrollbar width (plus a small gap) so content doesn't render
-     * underneath the chrome nor touch it */
+    /* Reserve trailing space for scrollbar + edge inset + content gap so
+     * content never renders underneath or crowds the thumb. Trailing scroll
+     * padding already counts toward this reservation. */
     if (n->is_scroll && ax == OPTICS_UI_COLUMN && optics_ui__scroll_overflows(base, inner_main)) {
-        n->scroll_gutter = n->ui->theme.scrollbar_width + OPTICS_UI_SCROLL_CHROME_GAP;
-        inner.w -= n->scroll_gutter;
+        const float reserve = optics_ui__scrollbar_reserve(&n->ui->theme);
+        n->scroll_gutter = reserve;
+        inner.w -= fmaxf(0.0f, reserve - n->pad.right);
         if (inner.w < 0.0f)
             inner.w = 0.0f;
         inner_cross = inner.w;
+    } else if (n->is_scroll) {
+        n->scroll_gutter = 0.0f;
     }
 
     float used_adjustment = 0;

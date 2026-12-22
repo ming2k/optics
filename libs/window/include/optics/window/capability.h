@@ -103,7 +103,7 @@ typedef enum optics_window_capability : uint32_t {
 /* Does this build implement `cap`? Static per-build answer: callable
  * before optics_window_run, from any thread, with no window. Always safe to
  * call with unknown/newer values (returns false). */
-OPTICS_WINDOW_API int optics_window_supports(optics_window_capability cap);
+OPTICS_WINDOW_API bool optics_window_supports(optics_window_capability cap);
 
 /* Backend this build was configured with (ADR-0044). One of
  * "wayland", "win32", "cocoa", or "none" (linkable shell). Useful for

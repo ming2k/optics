@@ -172,8 +172,8 @@ OPTICS_UI_API void optics_ui_devtools_record_announcement(optics_ui_devtools_sta
 
 #else
 
-[[nodiscard]] static inline bool optics_ui_devtools(optics_ui *ui,
-                                                    const optics_ui_devtools_opts *opts) {
+OPTICS_UI_NODISCARD static inline bool optics_ui_devtools(optics_ui *ui,
+                                                          const optics_ui_devtools_opts *opts) {
     (void)ui;
     (void)opts;
     return false;

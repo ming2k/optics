@@ -53,11 +53,18 @@
  * than "it did not crash today". */
 #include "../../../libs/gfx/src/core/internal.h"
 
+#include <stdalign.h>
 #include <stdatomic.h>
 
-#include "fill_pattern.comp.shader.h"
-#include "triangle.frag.shader.h"
-#include "triangle.vert.shader.h"
+alignas(uint32_t) static const unsigned char fill_pattern_comp_spv[] = {
+#embed "fill_pattern.comp.spv"
+};
+alignas(uint32_t) static const unsigned char triangle_vert_spv[] = {
+#embed "triangle.vert.spv"
+};
+alignas(uint32_t) static const unsigned char triangle_frag_spv[] = {
+#embed "triangle.frag.spv"
+};
 
 #define SURF_W 64u
 #define SURF_H 64u
@@ -67,15 +74,14 @@
 #define COMPUTE_SWAPS 32u
 /* The fixture's own push block: a device address for the output buffer. */
 #define FILL_COUNT 256u
+#define FILL_WG 64u
 
 typedef struct fill_push {
     uint64_t out_buffer_address;
     uint32_t count;
     uint32_t _pad;
 } fill_push;
-
-static_assert(sizeof(fill_push) == FILL_PATTERN_COMP_PUSH_BYTES,
-              "fill_push no longer matches fill_pattern.comp");
+static_assert(sizeof(fill_push) == 16, "fill_push size must be 16");
 
 static optics_gfx_observe_counters row_of(optics_gfx_device *d, const char *kind) {
     optics_gfx_observe_counters c = {};
@@ -89,13 +95,16 @@ static optics_gfx_observe_counters row_of(optics_gfx_device *d, const char *kind
     return c;
 }
 
-static optics_gfx_compute_pipeline *
-make_compute_pipeline(optics_gfx_device *d, optics_gfx_shader_module *module, bool *ok) {
+static optics_gfx_compute_pipeline *make_compute_pipeline(optics_gfx_device *d, bool *ok) {
     optics_gfx_compute_pipeline *p = nullptr;
     optics_gfx_result r = optics_gfx_compute_pipeline_create(
         d,
-        &(optics_gfx_compute_pipeline_desc){.type = OPTICS_GFX_TYPE_COMPUTE_PIPELINE_DESC,
-                                            .module = module},
+        &(optics_gfx_compute_pipeline_desc){
+            .type = OPTICS_GFX_TYPE_COMPUTE_PIPELINE_DESC,
+            .spirv = (const uint32_t *)fill_pattern_comp_spv,
+            .spirv_word_count = sizeof(fill_pattern_comp_spv) / sizeof(uint32_t),
+            .push_constant_bytes = sizeof(fill_push),
+        },
         &p);
     *ok = (r == OPTICS_GFX_OK);
     return p;
@@ -139,18 +148,6 @@ int main(void) {
         OT_EXPECT(optics_gfx_surface_create(d, &sd, &s) == OPTICS_GFX_OK);
     }
 
-    optics_gfx_shader_module *vertex =
-        optics_gfx_test_make_module(&(optics_gfx_shader_module_desc)TRIANGLE_VERT_MODULE_DESC);
-    optics_gfx_shader_module *fragment =
-        optics_gfx_test_make_module(&(optics_gfx_shader_module_desc)TRIANGLE_FRAG_MODULE_DESC);
-    optics_gfx_shader_module *fill =
-        optics_gfx_test_make_module(&(optics_gfx_shader_module_desc)FILL_PATTERN_COMP_MODULE_DESC);
-    OT_EXPECT(vertex != nullptr && fragment != nullptr && fill != nullptr);
-    if (!vertex || !fragment || !fill) {
-        OT_REPORT();
-        return 1;
-    }
-
     /* A compute pipeline registers in the same `vk_pipeline` ledger row as a
      * graphics one, so one baseline covers both halves of this test. */
     const optics_gfx_observe_counters baseline = row_of(d, "vk_pipeline");
@@ -163,8 +160,10 @@ int main(void) {
     optics_gfx_graphics_pipeline *current = nullptr;
     for (uint32_t frame_no = 0; frame_no < SWAP_FRAMES; ++frame_no) {
         optics_gfx_graphics_pipeline_desc pd = OPTICS_GFX_GRAPHICS_PIPELINE_DESC_INIT;
-        pd.vertex_module = vertex;
-        pd.fragment_module = fragment;
+        pd.vertex_spirv = (const uint32_t *)triangle_vert_spv;
+        pd.vertex_spirv_word_count = sizeof(triangle_vert_spv) / sizeof(uint32_t);
+        pd.fragment_spirv = (const uint32_t *)triangle_frag_spv;
+        pd.fragment_spirv_word_count = sizeof(triangle_frag_spv) / sizeof(uint32_t);
         pd.topology = OPTICS_GFX_TOPOLOGY_TRIANGLE_LIST;
         pd.cull = OPTICS_GFX_CULL_NONE;
         pd.blend = OPTICS_GFX_BLEND_PRESET_NONE;
@@ -238,7 +237,7 @@ int main(void) {
         optics_gfx_compute_pipeline *current_compute = nullptr;
         for (uint32_t i = 0; i < COMPUTE_SWAPS; ++i) {
             bool created = false;
-            optics_gfx_compute_pipeline *fresh = make_compute_pipeline(d, fill, &created);
+            optics_gfx_compute_pipeline *fresh = make_compute_pipeline(d, &created);
             OT_EXPECT(created);
             OT_EXPECT(fresh != nullptr);
 
@@ -256,8 +255,7 @@ int main(void) {
                 .pipeline = current_compute,
                 .push_constants = &push,
                 .push_bytes = sizeof push,
-                .group_x = (FILL_COUNT + FILL_PATTERN_COMP_WORKGROUP_X - 1u) /
-                           FILL_PATTERN_COMP_WORKGROUP_X,
+                .group_x = (FILL_COUNT + FILL_WG - 1u) / FILL_WG,
                 .group_y = 1u,
                 .group_z = 1u,
             });
@@ -357,9 +355,6 @@ int main(void) {
 
     if (out_buf)
         optics_gfx_buffer_release(out_buf);
-    optics_gfx_shader_module_release(fill);
-    optics_gfx_shader_module_release(fragment);
-    optics_gfx_shader_module_release(vertex);
     optics_gfx_device_release(d);
     return OT_REPORT();
 }

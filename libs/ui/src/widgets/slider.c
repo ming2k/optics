@@ -137,6 +137,7 @@ optics_ui_response optics_ui_slider(optics_ui *ui, const optics_ui_slider_opts *
     if (!disabled && value) {
         if (n->has_prev && (r.pressed || ui->active_id == id) &&
             ui->input.mouse_down[OPTICS_UI_MOUSE_LEFT]) {
+            r.state |= OPTICS_UI_STATE_DRAGGED;
             float axis_pad = (eff.fields & OPTICS_UI_STYLE_PADDING) != 0 ? padding : 0.0f;
             float knob_extent = t->slider_knob_size;
             float knob_r = knob_extent * 0.5f;
@@ -158,7 +159,8 @@ optics_ui_response optics_ui_slider(optics_ui *ui, const optics_ui_slider_opts *
         }
 
         r.changed = adjust_from_keys(ui, &r, value, min, max, step) || r.changed;
-        r.changed = adjust_from_scroll(ui, r.hovered, value, min, max, step) || r.changed;
+        if (opts->scroll_wheel)
+            r.changed = adjust_from_scroll(ui, r.hovered, value, min, max, step) || r.changed;
     }
 
     cur = value ? *value : min;

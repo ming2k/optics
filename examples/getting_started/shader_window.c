@@ -25,11 +25,9 @@
  *                              vertex buffer, no vertex inputs.
  *   shader_window.frag.slang — the part you edit. Edit it, rebuild, rerun.
  *
- * `optics-sc` compiles both at build time (never at runtime, ADR-0156) and
- * reflects the push block into `*_PUSH_OFFSET_*` macros plus a `static_assert`
- * on its size and every offset. `shader_window_frag_push` below is that
- * reflected struct; a field renamed or reordered in the .slang file fails the C
- * build rather than silently feeding the GPU the wrong floats.
+ * Both shaders are compiled offline to Vulkan 1.3 SPIR-V and baked via C23
+ * `#embed` (ADR-0156, ADR-0210). `shader_window_push` below matches the Push
+ * struct in `shader_window.frag.slang`.
  *
  * Time is read from `optics_window_now_ns`, the clock the frame loop paces
  * against, not counted in frames: the shader runs at the same speed on a 60 Hz
@@ -45,25 +43,22 @@
 #include <stdbool.h>
 #include <stdio.h>
 
-/* Generated headers: the bytecode (`#embed`ed), the reflected module
- * descriptors, and — from the fragment stage only — the reflected push block.
- * The vertex stage is compiled with `--no-push-struct`: it mirrors the extent,
- * not the layout, so there is exactly one C struct to keep in step. */
-#include "shader_window.frag.shader.h"
-#include "shader_window.vert.shader.h"
+alignas(uint32_t) static const unsigned char shader_window_vert_spv[] = {
+#embed "shader_window.vert.spv"
+};
+alignas(uint32_t) static const unsigned char shader_window_frag_spv[] = {
+#embed "shader_window.frag.spv"
+};
 
-/* A graphics pipeline has ONE layout for both stages, so the two push blocks
- * must have the same extent. The reflected constants are the authority on that;
- * the assertion is what makes a mismatch a build error instead of a black frame
- * at run time. */
-static_assert(SHADER_WINDOW_VERT_PUSH_BYTES == SHADER_WINDOW_FRAG_PUSH_BYTES,
-              "vertex and fragment push blocks must agree; a graphics pipeline has one layout");
-static_assert(sizeof(shader_window_frag_push) == SHADER_WINDOW_FRAG_PUSH_BYTES,
-              "shader_window_frag_push drifted from the shader's reflected block");
+typedef struct shader_window_push {
+    float resolution[2];
+    float aspect;
+    float time;
+    float pointer[2];
+} shader_window_push;
+static_assert(sizeof(shader_window_push) == 24, "shader_window_push must match shader Push block");
 
 typedef struct shader_window_state {
-    optics_gfx_shader_module *vertex;
-    optics_gfx_shader_module *fragment;
     optics_gfx_graphics_pipeline *pipeline;
     /* The format the pipeline was built for. If the surface ever reports a
      * different one (a resize that renegotiates the container), the loop
@@ -98,8 +93,11 @@ static bool pipeline_create(shader_window_state *app, optics_gfx_device *device,
                             optics_gfx_format format) {
     pipeline_destroy(app);
     optics_gfx_graphics_pipeline_desc desc = OPTICS_GFX_GRAPHICS_PIPELINE_DESC_INIT;
-    desc.vertex_module = app->vertex;
-    desc.fragment_module = app->fragment;
+    desc.vertex_spirv = (const uint32_t *)shader_window_vert_spv;
+    desc.vertex_spirv_word_count = sizeof(shader_window_vert_spv) / sizeof(uint32_t);
+    desc.fragment_spirv = (const uint32_t *)shader_window_frag_spv;
+    desc.fragment_spirv_word_count = sizeof(shader_window_frag_spv) / sizeof(uint32_t);
+    desc.push_constant_bytes = sizeof(shader_window_push);
     desc.topology = OPTICS_GFX_TOPOLOGY_TRIANGLE_LIST;
     desc.cull = OPTICS_GFX_CULL_NONE;
     desc.blend = OPTICS_GFX_BLEND_PRESET_NONE; /* the shader writes every pixel */
@@ -116,20 +114,9 @@ static bool pipeline_create(shader_window_state *app, optics_gfx_device *device,
 }
 
 static bool on_start(optics_gfx_device *device, void *user) {
+    (void)device;
     shader_window_state *app = user;
     app->start_ns = optics_window_now_ns();
-    optics_gfx_result r = optics_gfx_shader_module_create(
-        &(optics_gfx_shader_module_desc)SHADER_WINDOW_VERT_MODULE_DESC, &app->vertex);
-    if (r != OPTICS_GFX_OK) {
-        report("shader_module_create(vertex)", r);
-        return false;
-    }
-    r = optics_gfx_shader_module_create(
-        &(optics_gfx_shader_module_desc)SHADER_WINDOW_FRAG_MODULE_DESC, &app->fragment);
-    if (r != OPTICS_GFX_OK) {
-        report("shader_module_create(fragment)", r);
-        return false;
-    }
     /* The pipeline itself waits for the first frame: the target format is a
      * negotiation result that only exists once a frame is running. */
     return true;
@@ -139,8 +126,6 @@ static void on_stop(optics_gfx_device *device, void *user) {
     shader_window_state *app = user;
     (void)device;
     pipeline_destroy(app);
-    optics_gfx_shader_module_release(app->vertex);
-    optics_gfx_shader_module_release(app->fragment);
 }
 
 /* Draw one full-screen triangle into the frame's default attachment. */
@@ -184,7 +169,7 @@ static void on_prepare(optics_gfx_frame *frame, optics_gfx_canvas *canvas,
     /* The reflected push block, filled from the frame's own clock and pointer.
      * `aspect` keeps circles round when the window is not; the shader does not
      * have to know the window ratio. */
-    shader_window_frag_push push = {
+    shader_window_push push = {
         .resolution = {(float)target.width, (float)target.height},
         .aspect = target.height > 0u ? (float)target.width / (float)target.height : 1.0f,
         .time = (float)((double)(optics_window_now_ns() - app->start_ns) * 1e-9),

@@ -52,6 +52,8 @@ optics_ui_theme optics_ui_theme_dark(void) {
     t.scrollbar_width = 6.0f;
     t.scrollbar_radius = 3.0f;
     t.scrollbar_min_thumb_h = 32.0f;
+    t.scrollbar_edge_inset = 4.0f;
+    t.scrollbar_content_gap = 8.0f;
     /* Colors are PREMULTIPLIED (see optics_gfx_color): a translucent white
      * must go through _premul, or its RGB stays 255 and the "subtle" thumb
      * composites as an opaque white slab over the content. */
@@ -115,6 +117,8 @@ optics_ui_theme optics_ui_theme_default(void) {
     t.scrollbar_width = 6.0f;
     t.scrollbar_radius = 3.0f;
     t.scrollbar_min_thumb_h = 32.0f;
+    t.scrollbar_edge_inset = 4.0f;
+    t.scrollbar_content_gap = 8.0f;
     t.color_scrollbar_track = 0;
     t.color_scrollbar_thumb = optics_gfx_color_rgba_premul(0x16, 0x18, 0x1d, 0x20);
     t.color_scrollbar_thumb_hover = optics_gfx_color_rgba_premul(0x16, 0x18, 0x1d, 0x38);

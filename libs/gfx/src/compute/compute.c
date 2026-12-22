@@ -7,10 +7,10 @@
  * caller asked, so the SPIR-V matches.
  */
 #include "../core/internal.h"
-#include "../core/shader_internal.h"
 #include "internal.h"
 #include <optics/gfx/compute.h>
 
+#include <stdalign.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,10 +23,6 @@ struct optics_gfx_compute_pipeline {
     VkPipelineLayout layout;
     VkPipeline pipeline;
     uint32_t push_bytes;
-    /* Kept so the module outlives the pipeline even if the caller drops its own
-     * reference at once (ADR-0197). Modules are device-independent and immutable,
-     * so this is a refcount, not a GPU resource. */
-    optics_gfx_shader_module *module;
 };
 
 optics_gfx_result optics_gfx_compute_pipeline_create(optics_gfx_device *d,
@@ -34,29 +30,18 @@ optics_gfx_result optics_gfx_compute_pipeline_create(optics_gfx_device *d,
                                                      optics_gfx_compute_pipeline **out) {
     if (!d || !desc || !out)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    if (desc->type != OPTICS_GFX_TYPE_COMPUTE_PIPELINE_DESC) {
+    if (desc->type != OPTICS_GFX_TYPE_COMPUTE_PIPELINE_DESC || desc->next) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                        "desc->type != OPTICS_GFX_TYPE_COMPUTE_PIPELINE_DESC");
+                        "desc->type != OPTICS_GFX_TYPE_COMPUTE_PIPELINE_DESC or non-null next");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
-    if (!desc->module) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                        "compute pipeline needs a shader module");
+    if (!optics_gfx_validate_spirv(desc->spirv, desc->spirv_word_count, "compute"))
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    }
-    if (optics_gfx_shader_module_stage(desc->module) != OPTICS_GFX_SHADER_STAGE_COMPUTE) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                        "compute pipeline needs a compute shader module");
-        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    }
-    optics_gfx_shader_info info = optics_gfx_shader_module_info(desc->module);
-    /* The module bounded this at creation against the published budget; this
-     * catches the remaining case, a device whose limit is below it (gfx refuses
-     * such a device at creation, so this is unreachable in practice and cheap
-     * insurance). */
-    if (info.push_constant_bytes > d->props.limits.maxPushConstantsSize) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                        "shader push-constant extent exceeds device maxPushConstantsSize");
+    if (desc->push_constant_bytes > OPTICS_GFX_PUSH_CONSTANT_BYTES ||
+        desc->push_constant_bytes > d->props.limits.maxPushConstantsSize) {
+        OPTICS_GFX_FAIL(
+            OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+            "push_constant_bytes exceeds OPTICS_GFX_PUSH_CONSTANT_BYTES or device limit");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
     *out = nullptr;
@@ -65,12 +50,9 @@ optics_gfx_result optics_gfx_compute_pipeline_create(optics_gfx_device *d,
     if (!p)
         return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
     atomic_init(&p->ref_count, 1u);
-    /* Declared here, not at first use, so the single `fail:` epilogue can clean
-     * it whatever step failed (ADR-0197 §6c). */
     VkShaderModule module = VK_NULL_HANDLE;
     p->device = optics_gfx_device_retain(d);
-    p->push_bytes = info.push_constant_bytes;
-    p->module = optics_gfx_shader_module_retain((optics_gfx_shader_module *)desc->module);
+    p->push_bytes = desc->push_constant_bytes;
 
     /* Pipeline layout: bindless set + caller's push constants. */
     VkDescriptorSetLayout bindless_layout = d->bindless.layout;
@@ -99,12 +81,10 @@ optics_gfx_result optics_gfx_compute_pipeline_create(optics_gfx_device *d,
     optics_gfx_vk_layout_object_created(d, p->layout);
 
     /* Vulkan shader module, from the validated bytes. */
-    size_t spirv_words = 0;
-    const uint32_t *spirv = optics_gfx_shader_module_words(desc->module, &spirv_words);
     VkShaderModuleCreateInfo smci = {
         .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-        .codeSize = spirv_words * sizeof(uint32_t),
-        .pCode = spirv,
+        .codeSize = desc->spirv_word_count * sizeof(uint32_t),
+        .pCode = desc->spirv,
     };
     vr = vkCreateShaderModule(d->device, &smci, nullptr, &module);
     if (vr != VK_SUCCESS) {
@@ -119,7 +99,7 @@ optics_gfx_result optics_gfx_compute_pipeline_create(optics_gfx_device *d,
         .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
         .stage = VK_SHADER_STAGE_COMPUTE_BIT,
         .module = module,
-        .pName = optics_gfx_shader_module_entry(desc->module),
+        .pName = desc->entry_point ? desc->entry_point : "main",
     };
     VkComputePipelineCreateInfo cpci = {
         .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
@@ -156,7 +136,6 @@ fail:
     p->layout = VK_NULL_HANDLE;
     if (module != VK_NULL_HANDLE)
         vkDestroyShaderModule(d->device, module, nullptr);
-    optics_gfx_shader_module_release(p->module);
     optics_gfx_device_release(p->device);
     optics_gfx_internal_free(d, p);
     return OPTICS_GFX_ERROR_BACKEND_FAILURE;
@@ -184,7 +163,6 @@ void optics_gfx_compute_pipeline_release(optics_gfx_compute_pipeline *p) {
     optics_gfx_device *pd = p->device;
     bool weak = p->device_weak;
     optics_gfx_vk_layout_object_destroyed(pd, p->layout);
-    optics_gfx_shader_module_release(p->module);
     optics_gfx_internal_free(pd, p);
     if (!weak)
         optics_gfx_device_release(pd);

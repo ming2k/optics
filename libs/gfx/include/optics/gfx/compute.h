@@ -17,7 +17,6 @@
 #define OPTICS_GFX_COMPUTE_H
 
 #include <optics/gfx/core.h>
-#include <optics/gfx/shader.h>
 #include <optics/gfx/vulkan.h>
 
 #ifdef __cplusplus
@@ -29,11 +28,11 @@ typedef struct optics_gfx_compute_pipeline optics_gfx_compute_pipeline;
 typedef struct optics_gfx_compute_pipeline_desc {
     optics_gfx_struct_type type; /* OPTICS_GFX_TYPE_COMPUTE_PIPELINE_DESC */
     const void *next;
-    /* The validated bytecode plus its reflected facts (ADR-0197). Its stage must
-     * be OPTICS_GFX_SHADER_STAGE_COMPUTE; the pipeline layout's push range is
-     * taken from `module->info.push_constant_bytes`. Retained until the pipeline
-     * is released, so the caller may release its own reference immediately. */
-    const optics_gfx_shader_module *module;
+    /* Validated Vulkan 1.3 SPIR-V bytecode (4-byte aligned uint32 words). */
+    const uint32_t *spirv;
+    size_t spirv_word_count;
+    const char *entry_point;      /* nullptr => "main" */
+    uint32_t push_constant_bytes; /* 0..OPTICS_GFX_PUSH_CONSTANT_BYTES */
 } optics_gfx_compute_pipeline_desc;
 
 #define OPTICS_GFX_COMPUTE_PIPELINE_DESC_INIT {.type = OPTICS_GFX_TYPE_COMPUTE_PIPELINE_DESC}

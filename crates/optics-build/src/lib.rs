@@ -19,12 +19,6 @@ use std::time::{Duration, Instant};
 pub use bindgen;
 pub use pkg_config;
 
-mod shader;
-pub use shader::{
-    ShaderCompile, ShaderOutputs, ShaderStage, compile_shader, shader_contract, shader_dir,
-    shader_tool,
-};
-
 const OPTICS_LIBS: &[&str] = &[
     "optics_app",
     "optics_window",
@@ -341,6 +335,10 @@ pub fn probe_and_link(cfg: &SysLibConfig<'_>) -> ProbedLib {
 /// When `republish` is `true`, emits `cargo:rpaths=...` so downstream crates
 /// depending on this crate (via its `links` key) can relay the same set.
 pub fn relay_rpaths(dep_vars: &[&str], republish: bool) {
+    // Declare an explicit rerun input so callers whose build.rs only invokes
+    // `relay_rpaths` do not fall back to Cargo's default full-crate directory
+    // scan. Upstream `DEP_*` metadata changes are tracked by Cargo itself.
+    println!("cargo:rerun-if-changed=build.rs");
     let os = target_os();
     if os == "windows" {
         if republish {

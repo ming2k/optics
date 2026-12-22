@@ -33,22 +33,29 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "shader_window.frag.shader.h"
-#include "shader_window.vert.shader.h"
+alignas(uint32_t) static const unsigned char shader_window_vert_spv[] = {
+#embed "shader_window.vert.spv"
+};
+alignas(uint32_t) static const unsigned char shader_window_frag_spv[] = {
+#embed "shader_window.frag.spv"
+};
 
 #define W 64u
 #define H 48u
 #define BYTES ((size_t)W * H * 4u)
 
-static_assert(SHADER_WINDOW_VERT_PUSH_BYTES == SHADER_WINDOW_FRAG_PUSH_BYTES,
-              "the two stages must declare the same push extent");
-static_assert(sizeof(shader_window_frag_push) == SHADER_WINDOW_FRAG_PUSH_BYTES,
-              "the example's push struct must match the reflected block");
+typedef struct shader_window_push {
+    float resolution[2];
+    float aspect;
+    float time;
+    float pointer[2];
+} shader_window_push;
+static_assert(sizeof(shader_window_push) == 24, "shader_window_push must match shader Push block");
 
 /* Render one frame with the given push block and return the readback. The caller
  * owns the buffer. Returns nullptr on a failed step, after reporting it. */
 static uint8_t *render_once(optics_gfx_device *d, optics_gfx_surface *s,
-                            optics_gfx_graphics_pipeline *pipeline, shader_window_frag_push push) {
+                            optics_gfx_graphics_pipeline *pipeline, shader_window_push push) {
     optics_gfx_frame *frame = nullptr;
     if (optics_gfx_surface_begin_frame(s, nullptr, &frame) != OPTICS_GFX_OK)
         return nullptr;
@@ -127,13 +134,6 @@ int main(void) {
         OT_REQUIRE(optics_gfx_surface_create(d, &sd, &s) == OPTICS_GFX_OK);
     }
 
-    optics_gfx_shader_module *vertex =
-        optics_gfx_test_make_module(&(optics_gfx_shader_module_desc)SHADER_WINDOW_VERT_MODULE_DESC);
-    optics_gfx_shader_module *fragment =
-        optics_gfx_test_make_module(&(optics_gfx_shader_module_desc)SHADER_WINDOW_FRAG_MODULE_DESC);
-    OT_REQUIRE(vertex != nullptr);
-    OT_REQUIRE(fragment != nullptr);
-
     /* The pipeline's format comes from the frame, never from a constant — the
      * same rule the starter itself follows. The probe frame is completed (not
      * abandoned: abandon only accepts a submitted frame) so the next
@@ -148,8 +148,11 @@ int main(void) {
     OT_REQUIRE(optics_gfx_frame_present(probe_frame) == OPTICS_GFX_OK);
 
     optics_gfx_graphics_pipeline_desc pd = OPTICS_GFX_GRAPHICS_PIPELINE_DESC_INIT;
-    pd.vertex_module = vertex;
-    pd.fragment_module = fragment;
+    pd.vertex_spirv = (const uint32_t *)shader_window_vert_spv;
+    pd.vertex_spirv_word_count = sizeof(shader_window_vert_spv) / sizeof(uint32_t);
+    pd.fragment_spirv = (const uint32_t *)shader_window_frag_spv;
+    pd.fragment_spirv_word_count = sizeof(shader_window_frag_spv) / sizeof(uint32_t);
+    pd.push_constant_bytes = sizeof(shader_window_push);
     pd.topology = OPTICS_GFX_TOPOLOGY_TRIANGLE_LIST;
     pd.cull = OPTICS_GFX_CULL_NONE;
     pd.blend = OPTICS_GFX_BLEND_PRESET_NONE;
@@ -160,7 +163,7 @@ int main(void) {
     optics_gfx_graphics_pipeline *pipeline = nullptr;
     OT_REQUIRE(optics_gfx_graphics_pipeline_create(d, &pd, &pipeline) == OPTICS_GFX_OK);
 
-    const shader_window_frag_push base = {
+    const shader_window_push base = {
         .resolution = {(float)W, (float)H},
         .aspect = (float)W / (float)H,
         .time = 0.75f,
@@ -190,7 +193,7 @@ int main(void) {
 
     /* --- The clock reaches the shader. --- */
     {
-        shader_window_frag_push later = base;
+        shader_window_push later = base;
         later.time = base.time + 3.0f;
         uint8_t *second = render_once(d, s, pipeline, later);
         OT_REQUIRE(second != nullptr);
@@ -201,7 +204,7 @@ int main(void) {
 
     /* --- The pointer reaches the shader. --- */
     {
-        shader_window_frag_push moved = base;
+        shader_window_push moved = base;
         moved.pointer[0] = 0.6f;
         moved.pointer[1] = -0.4f;
         uint8_t *third = render_once(d, s, pipeline, moved);
@@ -213,8 +216,6 @@ int main(void) {
 
     free(first);
     optics_gfx_graphics_pipeline_release(pipeline);
-    optics_gfx_shader_module_release(vertex);
-    optics_gfx_shader_module_release(fragment);
     optics_gfx_surface_release(s);
     optics_gfx_device_release(d);
     return OT_REPORT();

@@ -656,6 +656,16 @@ impl Theme {
         self
     }
 
+    pub fn with_scrollbar_edge_inset(mut self, inset: f32) -> Theme {
+        self.0.scrollbar_edge_inset = inset;
+        self
+    }
+
+    pub fn with_scrollbar_content_gap(mut self, gap: f32) -> Theme {
+        self.0.scrollbar_content_gap = gap;
+        self
+    }
+
     pub fn with_font_size(mut self, size: f32) -> Theme {
         self.0.font_size = size;
         self
@@ -680,20 +690,12 @@ impl Theme {
         self
     }
 
-    pub fn with_scrollbar_pad(self, _pad: f32) -> Theme {
-        self
-    }
-
     pub fn font_size_sm(&self) -> f32 {
         self.0.font_size_h3
     }
 
     pub fn font_size_lg(&self) -> f32 {
         self.0.font_size_title
-    }
-
-    pub fn scrollbar_pad(&self) -> f32 {
-        0.0
     }
 
     pub fn with_padding(mut self, padding: f32) -> Theme {
@@ -811,6 +813,14 @@ impl Theme {
 
     pub fn scrollbar_min_thumb_h(&self) -> f32 {
         self.0.scrollbar_min_thumb_h
+    }
+
+    pub fn scrollbar_edge_inset(&self) -> f32 {
+        self.0.scrollbar_edge_inset
+    }
+
+    pub fn scrollbar_content_gap(&self) -> f32 {
+        self.0.scrollbar_content_gap
     }
 
     pub fn scrollbar_auto_hide(&self) -> bool {
@@ -1460,6 +1470,9 @@ pub struct SliderOpts {
     pub step: f32,
     /// Vertical slider orientation when `true`; horizontal when `false`.
     pub vertical: bool,
+    /// Allow mouse-wheel / trackpad scroll over the hovered slider to adjust
+    /// its value (default `false` so ancestor scroll areas are never hijacked).
+    pub scroll_wheel: bool,
 }
 
 /// Orthogonal options for [`crate::Frame::textedit`].

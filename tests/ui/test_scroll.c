@@ -103,6 +103,7 @@ static void test_scrollbar_gutter_clips_overflowing_descendants(void) {
     theme.gap = 0.0f;
     theme.scrollbar_width = 8.0f;
     theme.scrollbar_radius = 0.0f;
+    theme.scrollbar_edge_inset = 0.0f;
     theme.color_scrollbar_track = optics_gfx_color_rgba_premul(0, 255, 0, 255);
     theme.color_scrollbar_thumb = theme.color_scrollbar_track;
     theme.color_scrollbar_thumb_hover = theme.color_scrollbar_track;
@@ -419,6 +420,166 @@ static void test_subpixel_overflow_does_not_reserve_gutter_or_draw_scrollbar(voi
     optics_ui_release(ui);
 }
 
+static void test_scrollbar_default_spacing_and_padding_reservation(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+
+    /* Default theme reserves width (6) + edge_inset (4) + content_gap (8) = 18px. */
+    optics_ui_theme theme = optics_ui_theme_dark();
+    OT_EXPECT_NEAR(theme.scrollbar_edge_inset, 4.0f, 0.001f);
+    OT_EXPECT_NEAR(theme.scrollbar_content_gap, 8.0f, 0.001f);
+    theme.gap = 0.0f;
+    optics_ui_set_theme(ui, theme);
+
+    optics_ui_input in = {.display_size = {300, 300}, .dt_seconds = 0.016f};
+
+    /* 1) No scroll padding: content width = 200 - 18 = 182. */
+    optics_ui_begin(ui, &in);
+    optics_ui_size(ui, 200.0f, 80.0f);
+    optics_ui_scroll_begin(ui, &(optics_ui_scroll_opts){.box = {.id = "no-pad"}});
+    optics_ui_column_begin(ui, &(optics_ui_layout_opts){.box = {.height = 200.0f}});
+    optics_ui_close(ui);
+    optics_ui_scroll_end(ui);
+    optics_ui_test_end(ui);
+    {
+        optics_ui_node *sc = optics_ui_node_first_child(optics_ui_root(ui));
+        optics_ui_node *child = sc ? optics_ui_node_first_child(sc) : nullptr;
+        OT_EXPECT(child != nullptr);
+        OT_EXPECT_NEAR(optics_ui_node_bounds(child).w, 182.0f, 0.01f);
+    }
+
+    /* 2) Small scroll padding (12 < 18): trailing pad counts toward reserve ->
+     * content width = 200 - 12 (left) - 18 (right reserve) = 170. */
+    optics_ui_begin(ui, &in);
+    optics_ui_size(ui, 200.0f, 80.0f);
+    optics_ui_scroll_begin(ui, &(optics_ui_scroll_opts){.box = {.id = "small-pad"},
+                                                        .padding = {12.0f, 12.0f, 12.0f, 12.0f}});
+    optics_ui_column_begin(ui, &(optics_ui_layout_opts){.box = {.height = 200.0f}});
+    optics_ui_close(ui);
+    optics_ui_scroll_end(ui);
+    optics_ui_test_end(ui);
+    {
+        optics_ui_node *sc = optics_ui_node_first_child(optics_ui_root(ui));
+        optics_ui_node *child = sc ? optics_ui_node_first_child(sc) : nullptr;
+        OT_EXPECT(child != nullptr);
+        OT_EXPECT_NEAR(optics_ui_node_bounds(child).x, 12.0f, 0.01f);
+        OT_EXPECT_NEAR(optics_ui_node_bounds(child).w, 170.0f, 0.01f);
+    }
+
+    /* 3) Generous scroll padding (24 >= 18): zero extra gutter -> symmetric 200 - 48 = 152. */
+    optics_ui_begin(ui, &in);
+    optics_ui_size(ui, 200.0f, 80.0f);
+    optics_ui_scroll_begin(ui, &(optics_ui_scroll_opts){.box = {.id = "wide-pad"},
+                                                        .padding = {16.0f, 24.0f, 16.0f, 24.0f}});
+    optics_ui_column_begin(ui, &(optics_ui_layout_opts){.box = {.height = 200.0f}});
+    optics_ui_close(ui);
+    optics_ui_scroll_end(ui);
+    optics_ui_test_end(ui);
+    {
+        optics_ui_node *sc = optics_ui_node_first_child(optics_ui_root(ui));
+        optics_ui_node *child = sc ? optics_ui_node_first_child(sc) : nullptr;
+        OT_EXPECT(child != nullptr);
+        OT_EXPECT_NEAR(optics_ui_node_bounds(child).x, 24.0f, 0.01f);
+        OT_EXPECT_NEAR(optics_ui_node_bounds(child).w, 152.0f, 0.01f);
+    }
+
+    optics_ui_release(ui);
+}
+
+static void test_wrap_label_reflows_without_explicit_max_width(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+
+    optics_ui_input in = {.display_size = {300, 300}, .dt_seconds = 0.016f};
+    optics_ui_begin(ui, &in);
+    optics_ui_column_begin(ui, &(optics_ui_layout_opts){.box = {.width = 140.0f},
+                                                        .gap = 4.0f,
+                                                        .cross = OPTICS_UI_STRETCH});
+    optics_ui_label(
+        ui, &(optics_ui_label_opts){
+                .text = "Soft volumetric northern-lights curtains drifting smoothly with music",
+                .wrap = true});
+    optics_ui_label(ui, &(optics_ui_label_opts){.text = "After"});
+    optics_ui_close(ui);
+    optics_ui_test_end(ui);
+
+    optics_ui_node *col = optics_ui_node_first_child(optics_ui_root(ui));
+    optics_ui_node *wrapped = col ? optics_ui_node_first_child(col) : nullptr;
+    optics_ui_node *after = wrapped ? optics_ui_node_next_sibling(wrapped) : nullptr;
+    OT_EXPECT(wrapped != nullptr && after != nullptr);
+
+    optics_gfx_rect wb = optics_ui_node_bounds(wrapped);
+    optics_gfx_rect ab = optics_ui_node_bounds(after);
+    /* Wrapped label fits within the 140px column, grows taller than one line,
+     * and pushes the following sibling cleanly below it on frame 1. */
+    OT_EXPECT(wb.w <= 140.5f);
+    OT_EXPECT(wb.h > 32.0f);
+    OT_EXPECT(ab.y >= wb.y + wb.h + 3.5f);
+
+    optics_ui_release(ui);
+}
+
+static void test_wrap_label_reflows_inside_padded_scroll_and_flex_row(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+
+    optics_ui_theme theme = optics_ui_theme_dark();
+    theme.gap = 0.0f;
+    optics_ui_set_theme(ui, theme);
+
+    optics_ui_input in = {.display_size = {300, 300}, .dt_seconds = 0.016f};
+
+    /* 1) Inside a padded overflowing scroll area: label wraps to W - pad.left - reserve
+     * (200 - 12 - 18 = 170) without horizontal overflow. */
+    optics_ui_begin(ui, &in);
+    optics_ui_size(ui, 200.0f, 80.0f);
+    optics_ui_scroll_begin(ui, &(optics_ui_scroll_opts){.box = {.id = "wrap-sc"},
+                                                        .padding = {12.0f, 12.0f, 12.0f, 12.0f}});
+    optics_ui_column_begin(ui, &(optics_ui_layout_opts){.gap = 4.0f, .cross = OPTICS_UI_STRETCH});
+    optics_ui_label(
+        ui, &(optics_ui_label_opts){
+                .text = "Post-process atmosphere rendered over both background and GPU lyrics",
+                .wrap = true});
+    optics_ui_column_begin(ui, &(optics_ui_layout_opts){.box = {.height = 120.0f}});
+    optics_ui_close(ui);
+    optics_ui_close(ui);
+    optics_ui_scroll_end(ui);
+    optics_ui_test_end(ui);
+    {
+        optics_ui_node *sc = optics_ui_node_first_child(optics_ui_root(ui));
+        optics_ui_node *col = sc ? optics_ui_node_first_child(sc) : nullptr;
+        optics_ui_node *lbl = col ? optics_ui_node_first_child(col) : nullptr;
+        OT_EXPECT(lbl != nullptr);
+        optics_gfx_rect lb = optics_ui_node_bounds(lbl);
+        OT_EXPECT(lb.w <= 170.5f);
+        OT_EXPECT(lb.h > 32.0f);
+    }
+
+    /* 2) Inside a fixed-width row with flex(1.0): label shrinks to remaining width and wraps. */
+    optics_ui_begin(ui, &in);
+    optics_ui_row_begin(ui, &(optics_ui_layout_opts){.box = {.width = 180.0f}, .gap = 8.0f});
+    optics_ui_column_begin(ui, &(optics_ui_layout_opts){.box = {.width = 24.0f, .height = 24.0f}});
+    optics_ui_close(ui);
+    optics_ui_label(
+        ui, &(optics_ui_label_opts){
+                .box = {.flex = 1.0f},
+                .text = "All files stay local on your device and are never uploaded anywhere",
+                .wrap = true});
+    optics_ui_close(ui);
+    optics_ui_test_end(ui);
+    {
+        optics_ui_node *row = optics_ui_node_first_child(optics_ui_root(ui));
+        optics_ui_node *icon = row ? optics_ui_node_first_child(row) : nullptr;
+        optics_ui_node *lbl = icon ? optics_ui_node_next_sibling(icon) : nullptr;
+        OT_EXPECT(lbl != nullptr);
+        optics_gfx_rect lb = optics_ui_node_bounds(lbl);
+        OT_EXPECT(lb.w <= 148.5f);
+        OT_EXPECT(lb.h > 32.0f);
+    }
+
+    optics_ui_release(ui);
+}
+
 int main(void) {
     test_end_anchor_follows_growth_until_user_scrolls_away();
     test_scroll_offset();
@@ -427,5 +588,8 @@ int main(void) {
     test_scrollbar_gutter_clips_overflowing_descendants();
     test_scrollbar_auto_hide_is_scoped_per_container();
     test_subpixel_overflow_does_not_reserve_gutter_or_draw_scrollbar();
+    test_scrollbar_default_spacing_and_padding_reservation();
+    test_wrap_label_reflows_without_explicit_max_width();
+    test_wrap_label_reflows_inside_padded_scroll_and_flex_row();
     return OT_REPORT();
 }

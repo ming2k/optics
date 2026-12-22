@@ -461,12 +461,9 @@ optics_gfx_result optics_gfx_canvas_begin(optics_gfx_canvas *c,
             return OPTICS_GFX_ERROR_INVALID_STATE;
         }
         if (!target->is_cpu) {
-            image = target->from_image;
-            if (!image) {
-                OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
-                                "Canvas requires a sampleable color target");
-                return OPTICS_GFX_ERROR_UNSUPPORTED;
-            }
+            OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
+                            "GPU canvas requires OPTICS_GFX_CANVAS_ATTACHMENT_IMAGE or SURFACE");
+            return OPTICS_GFX_ERROR_UNSUPPORTED;
         }
         break;
     default:

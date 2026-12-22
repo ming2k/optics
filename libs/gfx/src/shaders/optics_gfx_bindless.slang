@@ -46,11 +46,11 @@
 #ifndef OPTICS_GFX_BINDLESS_SLANG
 #define OPTICS_GFX_BINDLESS_SLANG
 
-#include "optics_gfx_abi.h"
+#include "optics/gfx/shader_abi.h"
 
 /* Binding numbers inside set 0. ABI: append only, never renumber.
  *
- * The numbers live once, in optics_gfx_abi.h, which the host headers include
+ * The numbers live once, in <optics/gfx/shader_abi.h>, which the host headers include
  * and tie to their enums with static_assert (ADR-0197). These are this
  * translation unit's names for them, kept because shaders read better with a
  * `OPTICS_GFX_BINDLESS_` prefix and because a mask is a value here, not a

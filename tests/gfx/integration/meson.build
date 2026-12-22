@@ -187,18 +187,17 @@ test_upload_batch = executable('test_upload_batch',
 )
 test('upload_batch', test_upload_batch, suite : 'integration')
 
-# SDF derivative parity (ADR-0148 / INV-SDF-02): dispatch the real
+# SDF derivative parity (ADR-0148 / INV-SDF-02): dispatch the internal
 # optics_gfx_sdf.slang and compare distance + normal against <optics/gfx/sdf.h>.
-sdf_parity_spv = custom_target('test_sdf_parity_shader',
+sdf_parity_spv = custom_target('test_sdf_parity_spv',
   input        : 'shaders/sdf_parity.comp.slang',
-  depend_files : [gfx_sdf_slang, gfx_contract],
-  output       : ['sdf_parity.comp.spv', 'sdf_parity.comp.shader.h'],
-  command      : [optics_sc, 'build',
-                  '--slangc', slangc, '--spirv-val', spirv_val,
-                  '--source', '@INPUT@', '--stage', 'compute', '--entry', 'main',
-                  '--contract', gfx_contract,
-                  '--out-spv', '@OUTPUT0@', '--out-c', '@OUTPUT1@',
-                  '--include', meson.project_source_root() / 'libs/gfx/include/optics/gfx/shaders'],
+  depend_files : [gfx_sdf_slang],
+  output       : 'sdf_parity.comp.spv',
+  command      : [slangc, '@INPUT@',
+                  '-target', 'spirv', '-profile', 'spirv_1_6', '-Wno-41012',
+                  '-entry', 'main', '-stage', 'compute',
+                  '-I', gfx_internal_shader_dir, '-I', gfx_public_inc_dir,
+                  '-o', '@OUTPUT@'],
 )
 test_sdf_parity = executable('test_sdf_parity',
   'test_sdf_parity.c',
@@ -207,23 +206,18 @@ test_sdf_parity = executable('test_sdf_parity',
 )
 test('sdf_parity', test_sdf_parity, suite : 'integration')
 
-# Bindless descriptor contract (ADR-0182): the published shader header
-# <optics/gfx/shaders/optics_gfx_bindless.slang> dispatched against the
-# published host accessors, plus the storage-buffer registration that makes
-# binding 3 reachable.
-gfx_bindless_slang = files(
-  meson.project_source_root() / 'libs/gfx/include/optics/gfx/shaders/optics_gfx_bindless.slang',
-)
-bindless_contract_spv = custom_target('test_bindless_contract_shader',
+# Bindless descriptor contract (ADR-0182 / ADR-0210): compiled with ONLY the
+# public include directory (<optics/gfx/shader_abi.h>), proving an external
+# shader needs no internal .slang snippets.
+bindless_contract_spv = custom_target('test_bindless_contract_spv',
   input        : 'shaders/bindless_contract.comp.slang',
-  depend_files : [gfx_bindless_slang, gfx_contract],
-  output       : ['bindless_contract.comp.spv', 'bindless_contract.comp.shader.h'],
-  command      : [optics_sc, 'build',
-                  '--slangc', slangc, '--spirv-val', spirv_val,
-                  '--source', '@INPUT@', '--stage', 'compute', '--entry', 'main',
-                  '--contract', gfx_contract,
-                  '--out-spv', '@OUTPUT0@', '--out-c', '@OUTPUT1@',
-                  '--include', meson.project_source_root() / 'libs/gfx/include/optics/gfx/shaders'],
+  depend_files : [files(gfx_public_inc_dir / 'optics/gfx/shader_abi.h')],
+  output       : 'bindless_contract.comp.spv',
+  command      : [slangc, '@INPUT@',
+                  '-target', 'spirv', '-profile', 'spirv_1_6', '-Wno-41012',
+                  '-entry', 'main', '-stage', 'compute',
+                  '-I', gfx_public_inc_dir,
+                  '-o', '@OUTPUT@'],
 )
 test_bindless_contract = executable('test_bindless_contract',
   'test_bindless_contract.c',
@@ -231,20 +225,6 @@ test_bindless_contract = executable('test_bindless_contract',
   dependencies : [optics_gfx_test_support_dep],
 )
 test('bindless_contract', test_bindless_contract, suite : 'integration')
-
-# Developer-loop shader reload (ADR-0197). Only in a tree configured with
-# -Ddev_shader_reload=true: in an ordinary build the symbol does not exist, and a
-# test that compiled against it would be asserting a capability the shipped
-# library deliberately does not have.
-if get_option('dev_shader_reload')
-  test_dev_shader_reload = executable('test_dev_shader_reload',
-    'test_dev_shader_reload.c',
-    c_args          : ['-DOPTICS_GFX_DEV_RELOAD=1'],
-    include_directories : include_directories('../../../libs/gfx'),
-    dependencies : [optics_gfx_test_support_dep],
-  )
-  test('dev_shader_reload', test_dev_shader_reload, suite : 'integration')
-endif
 
 # Pipeline replacement under frames in flight (ADR-0197): the mechanism a
 # developer-loop hot reload is built on, and the one that would otherwise be

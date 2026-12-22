@@ -1848,6 +1848,7 @@ impl<'frame> Frame<'frame> {
             } else {
                 sys::optics_ui_axis::OPTICS_UI_ROW
             },
+            scroll_wheel: opts.scroll_wheel,
             ..Default::default()
         };
         unsafe { sys::optics_ui_slider(self.ui, &raw).changed }
