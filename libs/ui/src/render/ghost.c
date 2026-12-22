@@ -275,27 +275,46 @@ static optics_gfx_result compile_ghost_node(optics_ui *ui, optics_gfx_encoder *e
         clip = rect_intersect(clip, g->frame_clip);
     if (clip.w <= 0.0f || clip.h <= 0.0f)
         return OPTICS_GFX_OK;
+    bool pushed_frame_clip = false;
+    if (g->has_frame_clip) {
+        optics_gfx_encoder_save(encoder);
+        optics_gfx_encoder_clip_rect(encoder, clip);
+        pushed_frame_clip = true;
+    }
     float effective_alpha = ghost_alpha * g->opacity;
     optics_gfx_result result = optics_ui__compile_commands(ui, encoder, box, clip,
                                                            g->cmd_count ? &g->cmds[0].cmd : nullptr,
                                                            g->cmd_count, effective_alpha);
-    if (result != OPTICS_GFX_OK)
+    if (result != OPTICS_GFX_OK) {
+        if (pushed_frame_clip)
+            optics_gfx_encoder_restore(encoder);
         return result;
+    }
     bool pushed = g->is_scroll && g->first_child;
     if (pushed) {
         optics_gfx_rect viewport = optics_ui__scroll_clip_rect(box, g->scroll_gutter);
         clip = rect_intersect(clip, viewport);
-        if (clip.w <= 0 || clip.h <= 0)
+        if (clip.w <= 0 || clip.h <= 0) {
+            if (pushed_frame_clip)
+                optics_gfx_encoder_restore(encoder);
             return OPTICS_GFX_OK;
+        }
         optics_gfx_encoder_save(encoder);
         optics_gfx_encoder_clip_rect(encoder, clip);
     }
     for (const optics_ui_ghost_node *c = g->first_child; c; c = c->next_sibling) {
         result = compile_ghost_node(ui, encoder, c, clip, ghost_alpha);
-        if (result != OPTICS_GFX_OK)
+        if (result != OPTICS_GFX_OK) {
+            if (pushed)
+                optics_gfx_encoder_restore(encoder);
+            if (pushed_frame_clip)
+                optics_gfx_encoder_restore(encoder);
             return result;
+        }
     }
     if (pushed)
+        optics_gfx_encoder_restore(encoder);
+    if (pushed_frame_clip)
         optics_gfx_encoder_restore(encoder);
     return OPTICS_GFX_OK;
 }

@@ -83,7 +83,7 @@ static void test_placed_node_is_clipped_for_hit_testing(void) {
     optics_ui_release(ui);
 }
 
-static size_t rendered_ink(optics_ui *ui) {
+static size_t rendered_ink_in_rect(optics_ui *ui, optics_gfx_rect region) {
     optics_gfx_canvas *canvas = nullptr;
     OT_EXPECT(
         optics_gfx_canvas_create(&(optics_gfx_canvas_desc){.type = OPTICS_GFX_TYPE_CANVAS_DESC,
@@ -104,8 +104,16 @@ static size_t rendered_ink(optics_ui *ui) {
     OT_EXPECT(fb != nullptr && width == 200 && height == 200);
     size_t ink = 0;
     if (fb) {
-        for (uint32_t y = 0; y < height; y++) {
-            for (uint32_t x = 0; x < width; x++) {
+        uint32_t x0 = region.x > 0.0f ? (uint32_t)region.x : 0u;
+        uint32_t y0 = region.y > 0.0f ? (uint32_t)region.y : 0u;
+        uint32_t x1 = (uint32_t)(region.x + region.w);
+        uint32_t y1 = (uint32_t)(region.y + region.h);
+        if (x1 > width)
+            x1 = width;
+        if (y1 > height)
+            y1 = height;
+        for (uint32_t y = y0; y < y1; y++) {
+            for (uint32_t x = x0; x < x1; x++) {
                 const uint8_t *p = fb + (size_t)y * stride + (size_t)x * 4;
                 if (p[0] || p[1] || p[2])
                     ink++;
@@ -114,6 +122,34 @@ static size_t rendered_ink(optics_ui *ui) {
     }
     optics_gfx_canvas_release(canvas);
     return ink;
+}
+
+static size_t rendered_ink(optics_ui *ui) {
+    return rendered_ink_in_rect(ui, (optics_gfx_rect){0, 0, 200, 200});
+}
+
+static void test_partially_overlapping_placed_node_is_pixel_clipped(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    optics_ui_clip_opts clip = {.rect = {10, 60, 180, 120}};
+    optics_gfx_rect straddling = {20, 30, 160, 50}; /* y=30..59 outside clip, y=60..79 inside */
+
+    optics_ui_begin(ui, &IN0);
+    optics_ui_clip_begin(ui, &clip);
+    optics_ui_place_open(ui, "pill");
+    optics_ui_place_opts opts = placed_at("pill", straddling, OPTICS_UI_BAND_CHROME);
+    opts.layout.bg = 0xFFFFFFFFu;
+    opts.layout.corner_radii = (optics_gfx_corner_radii){8, 8, 8, 8};
+    if (optics_ui_place_begin(ui, &opts)) {
+        optics_ui_place_end(ui);
+    }
+    optics_ui_clip_end(ui);
+    optics_ui_test_end(ui);
+
+    OT_EXPECT(rendered_ink_in_rect(ui, (optics_gfx_rect){0, 0, 200, 60}) == 0);
+    OT_EXPECT(rendered_ink_in_rect(ui, (optics_gfx_rect){20, 60, 160, 20}) > 0);
+
+    optics_ui_release(ui);
 }
 
 static void build_placed_label(optics_ui *ui, optics_gfx_rect rect, optics_ui_clip_opts *clip) {
@@ -151,5 +187,6 @@ static void test_placed_node_is_clipped_for_rendering(void) {
 int main(void) {
     test_placed_node_is_clipped_for_hit_testing();
     test_placed_node_is_clipped_for_rendering();
+    test_partially_overlapping_placed_node_is_pixel_clipped();
     return OT_REPORT();
 }

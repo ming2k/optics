@@ -611,16 +611,31 @@ static optics_gfx_result optics_ui__compile_node(optics_ui *ui, optics_gfx_encod
 static optics_gfx_result optics_ui__compile_node_body(optics_ui *ui, optics_gfx_encoder *enc,
                                                       optics_ui_node *n, optics_gfx_rect clip) {
     optics_gfx_rect box = n->final_rect;
+    bool pushed_frame_clip = false;
+    if (n->has_frame_clip) {
+        if (clip.w <= 0.0f || clip.h <= 0.0f) {
+            return OPTICS_GFX_OK;
+        }
+        optics_gfx_encoder_save(enc);
+        optics_gfx_encoder_clip_rect(enc, clip);
+        pushed_frame_clip = true;
+    }
+
     optics_gfx_result result =
         optics_ui__compile_commands(ui, enc, box, clip, n->cmds, n->cmd_count, n->opacity);
-    if (result != OPTICS_GFX_OK)
+    if (result != OPTICS_GFX_OK) {
+        if (pushed_frame_clip)
+            optics_gfx_encoder_restore(enc);
         return result;
+    }
 
     bool pushed_clip = false;
     if (n->is_scroll && n->first_child) {
         optics_gfx_rect viewport = optics_ui__scroll_clip_rect(box, n->scroll_gutter);
         clip = rect_intersect(clip, viewport);
         if (clip.w <= 0.0f || clip.h <= 0.0f) {
+            if (pushed_frame_clip)
+                optics_gfx_encoder_restore(enc);
             return OPTICS_GFX_OK;
         }
         optics_gfx_encoder_save(enc);
@@ -632,11 +647,18 @@ static optics_gfx_result optics_ui__compile_node_body(optics_ui *ui, optics_gfx_
         if (c->place == OPTICS_UI_PLACE_ABS)
             continue;
         result = optics_ui__compile_node(ui, enc, c, clip);
-        if (result != OPTICS_GFX_OK)
+        if (result != OPTICS_GFX_OK) {
+            if (pushed_clip)
+                optics_gfx_encoder_restore(enc);
+            if (pushed_frame_clip)
+                optics_gfx_encoder_restore(enc);
             return result;
+        }
     }
 
     if (pushed_clip)
+        optics_gfx_encoder_restore(enc);
+    if (pushed_frame_clip)
         optics_gfx_encoder_restore(enc);
     return OPTICS_GFX_OK;
 }
@@ -650,6 +672,8 @@ static optics_gfx_result optics_ui__compile_node(optics_ui *ui, optics_gfx_encod
      * when an ABS node escapes its parent's viewport. */
     if (n->has_frame_clip)
         clip = optics_ui__rect_intersect(clip, n->frame_clip);
+    if (clip.w <= 0.0f || clip.h <= 0.0f)
+        return OPTICS_GFX_OK;
     if (n->cached_dl && n->cached_revision == n->visual_revision && n->cached_scale == ui->scale &&
         rect_equal(n->cached_clip, clip))
         return optics_gfx_encoder_draw_display_list(enc, n->cached_dl);
