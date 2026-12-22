@@ -1763,6 +1763,9 @@ optics_ui_textedit_set_selection(optics_ui *ui, const optics_ui_textedit_set_sel
 OPTICS_UI_API bool
 optics_ui_textedit_get_selection(const optics_ui *ui,
                                  const optics_ui_textedit_get_selection_opts *opts);
+/* Pin an explicit frame-level cursor override (e.g. during a custom drag or
+ * canvas interaction). Overrides declarative widget hover cursors for the
+ * current frame and resets automatically at the next optics_ui_begin. */
 OPTICS_UI_API void optics_ui_set_cursor_hint(optics_ui *ui, optics_ui_cursor_hint hint);
 
 /* 9. Viewport — first-class embedded immutable gfx display list (ADR-0181).
@@ -1831,6 +1834,7 @@ static_assert(offsetof(optics_ui_viewport_opts, box) == 0,
 /* ================================================================== */
 
 OPTICS_UI_API optics_ui_response optics_ui_get_response(const optics_ui *ui); /* last widget */
+/* Resolved semantic cursor for the frame (authoritative after optics_ui_end). */
 OPTICS_UI_API optics_ui_cursor_hint optics_ui_get_cursor_hint(const optics_ui *ui);
 OPTICS_UI_API bool optics_ui_focused(const optics_ui *ui, optics_ui_id id);
 OPTICS_UI_API void optics_ui_set_focus(optics_ui *ui, optics_ui_id id);

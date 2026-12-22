@@ -58,6 +58,8 @@ typedef struct optics_ui__memo_node {
     float opacity;
     bool has_frame_clip;
     optics_gfx_rect frame_clip;
+    optics_ui_cursor_hint cursor_hint;
+    bool has_cursor_hint;
     optics_gfx_point measured;
 
     /* Draw command slice in memo->cmds */
@@ -310,6 +312,8 @@ static bool memo_capture_node(optics_ui *ui, optics_ui__memo_cache *m, const opt
         .opacity = n->opacity,
         .has_frame_clip = n->has_frame_clip,
         .frame_clip = n->frame_clip,
+        .cursor_hint = n->cursor_hint,
+        .has_cursor_hint = n->has_cursor_hint,
         .measured = n->measured,
         .cmd_start = m->cmd_count,
         .cmd_count = n->cmd_count,
@@ -483,6 +487,8 @@ static void memo_replay(optics_ui *ui, optics_ui_node *m_node, const optics_ui__
         n->opacity = src->opacity;
         n->has_frame_clip = src->has_frame_clip;
         n->frame_clip = src->frame_clip;
+        n->cursor_hint = src->cursor_hint;
+        n->has_cursor_hint = src->has_cursor_hint;
         n->measured = src->measured;
 
         n->semantics = src->semantics;

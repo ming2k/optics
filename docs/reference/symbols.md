@@ -719,10 +719,10 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_textedit_get_caret` |  |
 | `optics_ui_textedit_set_selection` |  |
 | `optics_ui_textedit_get_selection` |  |
-| `optics_ui_set_cursor_hint` |  |
+| `optics_ui_set_cursor_hint` | Pin an explicit frame-level cursor override (e.g. during a custom drag or canvas interaction). |
 | `optics_ui_viewport` |  |
 | `optics_ui_get_response` |  |
-| `optics_ui_get_cursor_hint` |  |
+| `optics_ui_get_cursor_hint` | Resolved semantic cursor for the frame (authoritative after optics_ui_end). |
 | `optics_ui_focused` |  |
 | `optics_ui_set_focus` |  |
 | `optics_ui_active` |  |

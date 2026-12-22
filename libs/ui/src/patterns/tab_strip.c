@@ -198,7 +198,7 @@ optics_ui_tab_action optics_ui_tab_strip(optics_ui *ui, const optics_ui_tab_stri
             }
 
             if (mine && drag->active)
-                ui->cursor_hint = OPTICS_UI_CURSOR_POINTER;
+                optics_ui_set_cursor_hint(ui, OPTICS_UI_CURSOR_POINTER);
         }
 
         /* Draw close button inside tab pill (progressive disclosure: visible on hover) */
@@ -215,7 +215,6 @@ optics_ui_tab_action optics_ui_tab_strip(optics_ui *ui, const optics_ui_tab_stri
                 };
 
                 if (close_hovered) {
-                    ui->cursor_hint = OPTICS_UI_CURSOR_POINTER;
                     optics_gfx_color hover_bg = ui->theme.color_hover;
                     optics_ui__drawlist_push(
                         ui, n,

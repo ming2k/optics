@@ -1265,6 +1265,8 @@ void optics_ui_begin(optics_ui *ui, const optics_ui_input *input) {
     ui->theme_changed_this_frame = false;
     ui->scroll_hot_id = 0;
     ui->cursor_hint = OPTICS_UI_CURSOR_DEFAULT;
+    ui->cursor_hint_override = OPTICS_UI_CURSOR_DEFAULT;
+    ui->has_cursor_hint_override = false;
     ui->tab_order = nullptr;
     ui->tab_count = 0; /* tab_cap retained: see the node cmd_cap note */
     ui->last_response = (optics_ui_response){};
@@ -1329,9 +1331,11 @@ void optics_ui_end(optics_ui *ui) {
     if (ui->active_id && ui->input.mouse_down[OPTICS_UI_MOUSE_LEFT]) {
         const optics_ui_node *active = optics_ui__store_find(ui, ui->active_id);
         if (active && active->place == OPTICS_UI_PLACE_SPLIT && !active->box_disabled)
-            ui->cursor_hint = active->axis == OPTICS_UI_ROW ? OPTICS_UI_CURSOR_RESIZE_EW
-                                                            : OPTICS_UI_CURSOR_RESIZE_NS;
+            optics_ui_set_cursor_hint(ui, active->axis == OPTICS_UI_ROW
+                                              ? OPTICS_UI_CURSOR_RESIZE_EW
+                                              : OPTICS_UI_CURSOR_RESIZE_NS);
     }
+    optics_ui__cursor_resolve(ui);
 
     /* Click outside any focusable widget clears focus. */
     if (ui->input.mouse_pressed[OPTICS_UI_MOUSE_LEFT] && !ui->click_hit_focusable) {
@@ -1436,8 +1440,11 @@ optics_ui_cursor_hint optics_ui_get_cursor_hint(const optics_ui *ui) {
     return ui ? ui->cursor_hint : OPTICS_UI_CURSOR_DEFAULT;
 }
 void optics_ui_set_cursor_hint(optics_ui *ui, optics_ui_cursor_hint hint) {
-    if (ui)
+    if (ui) {
         ui->cursor_hint = hint;
+        ui->cursor_hint_override = hint;
+        ui->has_cursor_hint_override = true;
+    }
 }
 
 optics_ui_node *optics_ui_root(optics_ui *ui) {

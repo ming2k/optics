@@ -16,6 +16,8 @@ void optics_ui__node_reset_frame(optics_ui_node *n) {
     n->is_container = false;
     n->is_scroll = false;
     n->has_frame_clip = false;
+    n->cursor_hint = OPTICS_UI_CURSOR_DEFAULT;
+    n->has_cursor_hint = false;
     n->is_grid = false;
     n->button_join = OPTICS_UI_BUTTON_JOIN_NONE;
     n->place = OPTICS_UI_PLACE_FLOW;

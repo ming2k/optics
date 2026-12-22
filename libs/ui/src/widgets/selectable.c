@@ -68,14 +68,13 @@ optics_ui_response optics_ui_selectable(optics_ui *ui, const optics_ui_selectabl
         }
         n->active_t =
             optics_ui__approach(ui, n->active_t, (ui->active_id == id) ? 1.0f : 0.0f, dt, 18.0f);
-        /* The interaction seam already asked for the hand on every focusable
-         * widget under the pointer; AUTO leaves that request in place. Only an
-         * explicit policy touches the frame's hint — a row must not steal the
-         * cursor from the container it sits in. */
-        if (r.hovered && opts->cursor == OPTICS_UI_CURSOR_POLICY_ARROW)
-            ui->cursor_hint = OPTICS_UI_CURSOR_DEFAULT;
-        else if (r.hovered && opts->cursor == OPTICS_UI_CURSOR_POLICY_POINTER)
-            ui->cursor_hint = OPTICS_UI_CURSOR_POINTER;
+        /* The interaction seam already declared the hand on every focusable
+         * node; AUTO keeps that declaration. Only an explicit policy overrides
+         * the node's cursor hint. */
+        if (opts->cursor == OPTICS_UI_CURSOR_POLICY_ARROW)
+            optics_ui__node_set_cursor(n, OPTICS_UI_CURSOR_DEFAULT);
+        else if (opts->cursor == OPTICS_UI_CURSOR_POLICY_POINTER)
+            optics_ui__node_set_cursor(n, OPTICS_UI_CURSOR_POINTER);
     }
     r.hover_t = n->hover_t;
     r.active_t = n->active_t;

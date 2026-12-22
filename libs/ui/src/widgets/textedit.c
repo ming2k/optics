@@ -581,8 +581,11 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
     optics_ui_response r = optics_ui__interact(ui, n, true, true, disabled);
 
     /* Text cursor hint on hover or drag */
-    if (!disabled && (r.hovered || ts->dragging))
-        ui->cursor_hint = OPTICS_UI_CURSOR_TEXT;
+    if (!disabled) {
+        optics_ui__node_set_cursor(n, OPTICS_UI_CURSOR_TEXT);
+        if (ts->dragging)
+            optics_ui_set_cursor_hint(ui, OPTICS_UI_CURSOR_TEXT);
+    }
 
     optics_ui_style_resolved rs = optics_ui__style_resolve(ui, &eff, t, r.state);
 

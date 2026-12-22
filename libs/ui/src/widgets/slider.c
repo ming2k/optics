@@ -138,6 +138,7 @@ optics_ui_response optics_ui_slider(optics_ui *ui, const optics_ui_slider_opts *
         if (n->has_prev && (r.pressed || ui->active_id == id) &&
             ui->input.mouse_down[OPTICS_UI_MOUSE_LEFT]) {
             r.state |= OPTICS_UI_STATE_DRAGGED;
+            optics_ui_set_cursor_hint(ui, OPTICS_UI_CURSOR_POINTER);
             float axis_pad = (eff.fields & OPTICS_UI_STYLE_PADDING) != 0 ? padding : 0.0f;
             float knob_extent = t->slider_knob_size;
             float knob_r = knob_extent * 0.5f;

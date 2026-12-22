@@ -1366,7 +1366,8 @@ static optics_gfx_rect compute_panel_rect(optics_ui *ui, optics_ui_devtools_stat
                : (cx >= vw - extent - DT_RESIZE_HIT_PX && cx <= vw - extent + DT_RESIZE_HIT_PX);
 
     if (on_edge || st->resizing)
-        ui->cursor_hint = bottom ? OPTICS_UI_CURSOR_RESIZE_NS : OPTICS_UI_CURSOR_RESIZE_EW;
+        optics_ui_set_cursor_hint(ui,
+                                  bottom ? OPTICS_UI_CURSOR_RESIZE_NS : OPTICS_UI_CURSOR_RESIZE_EW);
 
     if (!st->picking && on_edge && ui->input.mouse_pressed[OPTICS_UI_MOUSE_LEFT]) {
         st->resizing = true;

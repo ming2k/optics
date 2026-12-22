@@ -55,6 +55,7 @@ bool optics_ui_scroll_begin(optics_ui *ui, const optics_ui_scroll_opts *opts) {
                     float dscroll = dy * ss->drag_ratio;
                     ss->offset_y = ss->drag_start_offset + dscroll;
                     ss->activity_hold_s = OPTICS_UI_SCROLLBAR_HOLD_S;
+                    optics_ui_set_cursor_hint(ui, OPTICS_UI_CURSOR_DEFAULT);
                 } else if (!ui->input.mouse_down[L]) {
                     ui->active_id = 0;
                     ss->dragging = false;
@@ -69,6 +70,7 @@ bool optics_ui_scroll_begin(optics_ui *ui, const optics_ui_scroll_opts *opts) {
                     presented.track_len > 0 ? presented.scroll_range / presented.track_len : 0;
                 ss->drag_start_y = ui->input.cursor.y;
                 ui->input.mouse_pressed[L] = false;
+                optics_ui_set_cursor_hint(ui, OPTICS_UI_CURSOR_DEFAULT);
             } else if (!occluded && optics_ui__point_in(ui->input.cursor, track_rect) &&
                        ui->input.mouse_pressed[L]) {
                 float page = track_rect.h * 0.9f;

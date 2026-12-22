@@ -275,8 +275,10 @@ optics_ui_datagrid_action optics_ui_datagrid(optics_ui *ui, const optics_ui_data
                         .thickness = 1.0f,
                     });
 
-            if (sep_r.hovered || (drag && drag->resize_col == (int32_t)i)) {
-                ui->cursor_hint = OPTICS_UI_CURSOR_RESIZE_EW;
+            optics_ui__node_set_cursor(optics_ui__store_find(ui, sep_r.id),
+                                       OPTICS_UI_CURSOR_RESIZE_EW);
+            if (drag && drag->resize_col == (int32_t)i) {
+                optics_ui_set_cursor_hint(ui, OPTICS_UI_CURSOR_RESIZE_EW);
             }
 
             if (sep_r.pressed && drag && drag->resize_col < 0) {

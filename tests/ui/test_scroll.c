@@ -580,6 +580,286 @@ static void test_wrap_label_reflows_inside_padded_scroll_and_flex_row(void) {
     optics_ui_release(ui);
 }
 
+/* Stationary cursor over clickable items must remain OPTICS_UI_CURSOR_POINTER
+ * across scroll frames, newly mounted virtualized rows, and memoized subtrees,
+ * while respecting scrollbar gutter clipping, ABS occlusion, and explicit
+ * overrides. */
+static void test_cursor_hint_stable_while_scrolling(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+
+    optics_ui_theme theme = optics_ui_theme_dark();
+    theme.gap = 0.0f;
+    theme.scrollbar_width = 8.0f;
+    theme.scrollbar_edge_inset = 2.0f;
+    theme.scrollbar_content_gap = 2.0f;
+    theme.scrollbar_auto_hide = false;
+    optics_ui_set_theme(ui, theme);
+
+    const optics_gfx_point hover_pt = {40.0f, 15.0f};
+
+    /* 1) Virtualized clickable list: scrolling mounts fresh rows (has_prev == false)
+     *    under the stationary pointer; cursor_hint must stay POINTER every frame
+     *    and anim_pending must schedule a settle frame for child hover visuals. */
+    float scroll_y = 0.0f;
+    for (int step = 0; step < 5; step++) {
+        optics_ui_input in = {.display_size = {200, 120}, .dt_seconds = 0.016f};
+        in.cursor = hover_pt;
+        if (step > 0)
+            in.scroll_pixels_y = -30.0f;
+
+        optics_ui_begin(ui, &in);
+        if (optics_ui_scroll_begin(ui,
+                                   &(optics_ui_scroll_opts){
+                                       .box = {.id = "vlist", .width = 200.0f, .height = 90.0f}})) {
+            uint32_t first = (uint32_t)(scroll_y / 30.0f);
+            if (first > 0)
+                optics_ui_spacer(ui, (float)first * 30.0f);
+            for (uint32_t i = first; i < first + 6; i++) {
+                char id[32];
+                snprintf(id, sizeof id, "row_%u", i);
+                optics_ui_button(ui, &(optics_ui_button_opts){
+                                         .box = {.id = id, .width = 180.0f, .height = 30.0f},
+                                         .label = id,
+                                     });
+            }
+            optics_ui_spacer(ui, 300.0f);
+            optics_ui_scroll_end(ui);
+        }
+        optics_ui_test_end(ui);
+
+        OT_EXPECT(optics_ui_get_cursor_hint(ui) == OPTICS_UI_CURSOR_POINTER);
+        if (step > 0)
+            OT_EXPECT(optics_ui_anim_pending(ui));
+
+        OT_EXPECT(optics_ui_scroll_offset(
+            ui, &(optics_ui_scroll_offset_opts){.id = "vlist", .out_y = &scroll_y}));
+    }
+
+    /* 2) Cursor over the trailing scrollbar gutter must not inherit clipped
+     *    child POINTER cursor. */
+    {
+        optics_ui_input in = {.display_size = {200, 120}, .dt_seconds = 0.016f};
+        in.cursor = (optics_gfx_point){195.0f, 15.0f};
+        optics_ui_begin(ui, &in);
+        if (optics_ui_scroll_begin(ui,
+                                   &(optics_ui_scroll_opts){
+                                       .box = {.id = "vlist", .width = 200.0f, .height = 90.0f}})) {
+            for (uint32_t i = 0; i < 10; i++) {
+                char id[32];
+                snprintf(id, sizeof id, "row_%u", i);
+                optics_ui_button(ui, &(optics_ui_button_opts){
+                                         .box = {.id = id, .width = 200.0f, .height = 30.0f},
+                                         .label = id,
+                                     });
+            }
+            optics_ui_scroll_end(ui);
+        }
+        optics_ui_test_end(ui);
+        OT_EXPECT(optics_ui_get_cursor_hint(ui) == OPTICS_UI_CURSOR_DEFAULT);
+    }
+
+    /* 3) Memoized clickable block scrolled under a stationary pointer (cache hit)
+     *    still resolves to POINTER on the very frame it enters under the cursor. */
+    {
+        optics_ui_input warm = {.display_size = {200, 120}, .dt_seconds = 0.016f};
+        warm.cursor = (optics_gfx_point){40.0f, 15.0f};
+        for (int frame = 0; frame < 3; frame++) {
+            optics_ui_input in = warm;
+            if (frame == 2)
+                in.scroll_pixels_y = -60.0f;
+            optics_ui_begin(ui, &in);
+            if (optics_ui_scroll_begin(
+                    ui, &(optics_ui_scroll_opts){
+                            .box = {.id = "mlist", .width = 200.0f, .height = 90.0f}})) {
+                optics_ui_spacer(ui, 60.0f);
+                if (optics_ui_memo_begin(ui, &(optics_ui_memo_opts){.id = "mcard", .version = 1})) {
+                    optics_ui_button(ui,
+                                     &(optics_ui_button_opts){
+                                         .box = {.id = "mbtn", .width = 180.0f, .height = 40.0f},
+                                         .label = "Memo",
+                                     });
+                    optics_ui_memo_end(ui);
+                }
+                optics_ui_spacer(ui, 120.0f);
+                optics_ui_scroll_end(ui);
+            }
+            optics_ui_test_end(ui);
+
+            if (frame < 2)
+                OT_EXPECT(optics_ui_get_cursor_hint(ui) == OPTICS_UI_CURSOR_DEFAULT);
+            else
+                OT_EXPECT(optics_ui_get_cursor_hint(ui) == OPTICS_UI_CURSOR_POINTER);
+        }
+    }
+
+    /* 4) ABS modal occluding a base button resets cursor to DEFAULT on its very
+     *    first frame, while an explicit optics_ui_set_cursor_hint still wins. */
+    {
+        optics_ui_input in = {.display_size = {200, 120}, .dt_seconds = 0.016f};
+        in.cursor = (optics_gfx_point){40.0f, 15.0f};
+        optics_ui_begin(ui, &in);
+        optics_ui_button(ui, &(optics_ui_button_opts){
+                                 .box = {.id = "base_btn", .width = 160.0f, .height = 40.0f},
+                                 .label = "Base",
+                             });
+        if (optics_ui_place_begin(ui, &(optics_ui_place_opts){
+                                          .band = OPTICS_UI_BAND_MODAL,
+                                          .mode = OPTICS_UI_PLACE_EXACT,
+                                          .rect = {0.0f, 0.0f, 200.0f, 120.0f},
+                                          .layout = {.box = {.id = "modal"}},
+                                      })) {
+            optics_ui_label(ui, &(optics_ui_label_opts){.text = "Modal body"});
+            optics_ui_place_end(ui);
+        }
+        optics_ui_test_end(ui);
+        OT_EXPECT(optics_ui_get_cursor_hint(ui) == OPTICS_UI_CURSOR_DEFAULT);
+
+        optics_ui_begin(ui, &in);
+        optics_ui_button(ui, &(optics_ui_button_opts){
+                                 .box = {.id = "base_btn", .width = 160.0f, .height = 40.0f},
+                                 .label = "Base",
+                             });
+        optics_ui_set_cursor_hint(ui, OPTICS_UI_CURSOR_GRABBING);
+        optics_ui_test_end(ui);
+        OT_EXPECT(optics_ui_get_cursor_hint(ui) == OPTICS_UI_CURSOR_GRABBING);
+    }
+
+    /* 5) Dragging a scrollbar thumb over clickable buttons pins DEFAULT cursor. */
+    {
+        optics_ui_input in = {.display_size = {200, 120}, .dt_seconds = 0.016f};
+        /* Warm up scroll thumb geometry. */
+        in.cursor = (optics_gfx_point){194.0f, 10.0f};
+        optics_ui_begin(ui, &in);
+        if (optics_ui_scroll_begin(
+                ui, &(optics_ui_scroll_opts){
+                        .box = {.id = "sb_drag", .width = 200.0f, .height = 90.0f}})) {
+            for (uint32_t i = 0; i < 10; i++) {
+                char id[32];
+                snprintf(id, sizeof id, "sbtn_%u", i);
+                optics_ui_button(ui, &(optics_ui_button_opts){
+                                         .box = {.id = id, .width = 180.0f, .height = 30.0f},
+                                         .label = id,
+                                     });
+            }
+            optics_ui_scroll_end(ui);
+        }
+        optics_ui_test_end(ui);
+
+        /* Press thumb, then drag horizontally into the button area. */
+        in.mouse_down[OPTICS_UI_MOUSE_LEFT] = true;
+        in.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = true;
+        optics_ui_begin(ui, &in);
+        if (optics_ui_scroll_begin(
+                ui, &(optics_ui_scroll_opts){
+                        .box = {.id = "sb_drag", .width = 200.0f, .height = 90.0f}})) {
+            for (uint32_t i = 0; i < 10; i++) {
+                char id[32];
+                snprintf(id, sizeof id, "sbtn_%u", i);
+                optics_ui_button(ui, &(optics_ui_button_opts){
+                                         .box = {.id = id, .width = 180.0f, .height = 30.0f},
+                                         .label = id,
+                                     });
+            }
+            optics_ui_scroll_end(ui);
+        }
+        optics_ui_test_end(ui);
+        OT_EXPECT(optics_ui_get_cursor_hint(ui) == OPTICS_UI_CURSOR_DEFAULT);
+
+        in.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = false;
+        in.cursor = (optics_gfx_point){40.0f, 40.0f};
+        optics_ui_begin(ui, &in);
+        if (optics_ui_scroll_begin(
+                ui, &(optics_ui_scroll_opts){
+                        .box = {.id = "sb_drag", .width = 200.0f, .height = 90.0f}})) {
+            for (uint32_t i = 0; i < 10; i++) {
+                char id[32];
+                snprintf(id, sizeof id, "sbtn_%u", i);
+                optics_ui_button(ui, &(optics_ui_button_opts){
+                                         .box = {.id = id, .width = 180.0f, .height = 30.0f},
+                                         .label = id,
+                                     });
+            }
+            optics_ui_scroll_end(ui);
+        }
+        optics_ui_test_end(ui);
+        OT_EXPECT(optics_ui_get_cursor_hint(ui) == OPTICS_UI_CURSOR_DEFAULT);
+    }
+
+    /* 6) Dragging a slider outside its bounds keeps POINTER cursor. */
+    {
+        float val = 0.5f;
+        optics_ui_input in = {.display_size = {200, 120}, .dt_seconds = 0.016f};
+        in.cursor = (optics_gfx_point){50.0f, 15.0f};
+        optics_ui_begin(ui, &in);
+        optics_ui_slider(ui, &(optics_ui_slider_opts){
+                                 .box = {.id = "sl", .width = 120.0f, .height = 30.0f},
+                                 .value = &val,
+                                 .min = 0.0f,
+                                 .max = 1.0f,
+                             });
+        optics_ui_test_end(ui);
+
+        in.mouse_down[OPTICS_UI_MOUSE_LEFT] = true;
+        in.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = true;
+        optics_ui_begin(ui, &in);
+        optics_ui_slider(ui, &(optics_ui_slider_opts){
+                                 .box = {.id = "sl", .width = 120.0f, .height = 30.0f},
+                                 .value = &val,
+                                 .min = 0.0f,
+                                 .max = 1.0f,
+                             });
+        optics_ui_test_end(ui);
+        OT_EXPECT(optics_ui_get_cursor_hint(ui) == OPTICS_UI_CURSOR_POINTER);
+
+        in.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = false;
+        in.cursor = (optics_gfx_point){150.0f, 90.0f}; /* far outside slider */
+        optics_ui_begin(ui, &in);
+        optics_ui_slider(ui, &(optics_ui_slider_opts){
+                                 .box = {.id = "sl", .width = 120.0f, .height = 30.0f},
+                                 .value = &val,
+                                 .min = 0.0f,
+                                 .max = 1.0f,
+                             });
+        optics_ui_test_end(ui);
+        OT_EXPECT(optics_ui_get_cursor_hint(ui) == OPTICS_UI_CURSOR_POINTER);
+    }
+
+    /* 7) Disabled parent container suppresses cached memo button's POINTER cursor. */
+    {
+        optics_ui_input in = {.display_size = {200, 120}, .dt_seconds = 0.016f};
+        in.cursor = (optics_gfx_point){180.0f, 100.0f}; /* away so memo captures */
+        optics_ui_begin(ui, &in);
+        optics_ui_column_begin(ui, &(optics_ui_layout_opts){.box = {.id = "dwrap"}});
+        if (optics_ui_memo_begin(ui, &(optics_ui_memo_opts){.id = "dmemo", .version = 1})) {
+            optics_ui_button(ui, &(optics_ui_button_opts){
+                                     .box = {.id = "dbtn", .width = 100.0f, .height = 30.0f},
+                                     .label = "Dis",
+                                 });
+            optics_ui_memo_end(ui);
+        }
+        optics_ui_column_end(ui);
+        optics_ui_test_end(ui);
+
+        in.cursor = (optics_gfx_point){40.0f, 15.0f};
+        optics_ui_begin(ui, &in);
+        optics_ui_column_begin(ui,
+                               &(optics_ui_layout_opts){.box = {.id = "dwrap", .disabled = true}});
+        if (optics_ui_memo_begin(ui, &(optics_ui_memo_opts){.id = "dmemo", .version = 1})) {
+            optics_ui_button(ui, &(optics_ui_button_opts){
+                                     .box = {.id = "dbtn", .width = 100.0f, .height = 30.0f},
+                                     .label = "Dis",
+                                 });
+            optics_ui_memo_end(ui);
+        }
+        optics_ui_column_end(ui);
+        optics_ui_test_end(ui);
+        OT_EXPECT(optics_ui_get_cursor_hint(ui) == OPTICS_UI_CURSOR_DEFAULT);
+    }
+
+    optics_ui_release(ui);
+}
+
 int main(void) {
     test_end_anchor_follows_growth_until_user_scrolls_away();
     test_scroll_offset();
@@ -591,5 +871,6 @@ int main(void) {
     test_scrollbar_default_spacing_and_padding_reservation();
     test_wrap_label_reflows_without_explicit_max_width();
     test_wrap_label_reflows_inside_padded_scroll_and_flex_row();
+    test_cursor_hint_stable_while_scrolling();
     return OT_REPORT();
 }

@@ -198,24 +198,24 @@ static void test_selectable_hover_cursor_policy(void) {
     in.cursor = (optics_gfx_point){20, 12};
     optics_ui_begin(ui, &in);
     optics_ui_selectable(ui, &(optics_ui_selectable_opts){.box = {.id = "auto"}, .label = "Auto"});
-    OT_EXPECT(optics_ui_get_cursor_hint(ui) == OPTICS_UI_CURSOR_POINTER);
     optics_ui_test_end(ui);
+    OT_EXPECT(optics_ui_get_cursor_hint(ui) == OPTICS_UI_CURSOR_POINTER);
 
     /* Hovered, ARROW: standard arrow. */
     optics_ui_begin(ui, &in);
     optics_ui_selectable(ui, &(optics_ui_selectable_opts){.box = {.id = "auto"},
                                                           .label = "Auto",
                                                           .cursor = OPTICS_UI_CURSOR_POLICY_ARROW});
-    OT_EXPECT(optics_ui_get_cursor_hint(ui) == OPTICS_UI_CURSOR_DEFAULT);
     optics_ui_test_end(ui);
+    OT_EXPECT(optics_ui_get_cursor_hint(ui) == OPTICS_UI_CURSOR_DEFAULT);
 
     /* Pointer away: nothing claims the hand. */
     optics_ui_input away = IN0;
     away.cursor = (optics_gfx_point){300, 150};
     optics_ui_begin(ui, &away);
     optics_ui_selectable(ui, &(optics_ui_selectable_opts){.box = {.id = "auto"}, .label = "Auto"});
-    OT_EXPECT(optics_ui_get_cursor_hint(ui) == OPTICS_UI_CURSOR_DEFAULT);
     optics_ui_test_end(ui);
+    OT_EXPECT(optics_ui_get_cursor_hint(ui) == OPTICS_UI_CURSOR_DEFAULT);
 
     optics_ui_release(ui);
 }

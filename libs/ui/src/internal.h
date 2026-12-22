@@ -263,6 +263,11 @@ struct optics_ui_node {
      * so absolute overlays cannot escape a scoped clip. */
     bool has_frame_clip;
     optics_gfx_rect frame_clip;
+    /* Declarative per-node hover cursor (per frame, resolved post-layout in
+     * optics_ui__cursor_resolve against solved final_rect, clips, and z bands).
+     * When has_cursor_hint is false the node inherits its parent's cursor. */
+    optics_ui_cursor_hint cursor_hint;
+    bool has_cursor_hint;
 
     /* layout outputs */
     optics_gfx_point measured;        /* measure pass */
@@ -670,8 +675,10 @@ struct optics_ui {
                                   * mid/post-build focus transitions that need a
                                   * follow-up frame to settle visuals */
     bool focus_visible_at_begin;
-    optics_ui_id scroll_hot_id;        /* deepest scroll container under cursor */
-    optics_ui_cursor_hint cursor_hint; /* semantic cursor for the top hovered control */
+    optics_ui_id scroll_hot_id;                 /* deepest scroll container under cursor */
+    optics_ui_cursor_hint cursor_hint;          /* resolved semantic cursor for the frame */
+    optics_ui_cursor_hint cursor_hint_override; /* explicit/drag frame override */
+    bool has_cursor_hint_override;
     optics_ui_response last_response;
     optics_ui_node *last_node; /* most recently linked node (for optics_ui_a11y) */
 
@@ -849,6 +856,11 @@ typedef struct optics_ui_ghost_node {
     bool has_place_bounds;
     bool has_frame_clip;
     optics_gfx_rect frame_clip;
+    /* Declarative per-node hover cursor (per frame, resolved post-layout in
+     * optics_ui__cursor_resolve against solved final_rect, clips, and z bands).
+     * When has_cursor_hint is false the node inherits its parent's cursor. */
+    optics_ui_cursor_hint cursor_hint;
+    bool has_cursor_hint;
     optics_ui_ghost_cmd *cmds;
     uint32_t cmd_count;
     struct optics_ui_ghost_node *first_child;
@@ -1185,6 +1197,13 @@ void optics_ui__stack_arrange(optics_ui_node *n, optics_gfx_rect inner);
 /* input / interaction (input.c, focus.c) */
 optics_ui_response optics_ui__interact(optics_ui *ui, optics_ui_node *n, bool focusable,
                                        bool tab_stop, bool disabled);
+void optics_ui__cursor_resolve(optics_ui *ui);
+static inline void optics_ui__node_set_cursor(optics_ui_node *n, optics_ui_cursor_hint hint) {
+    if (n) {
+        n->cursor_hint = hint;
+        n->has_cursor_hint = true;
+    }
+}
 void optics_ui__focus_tab(optics_ui *ui);
 
 /* style resolution + cascade (style/style.c, ADR-0058/0061) — see the file

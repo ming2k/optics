@@ -37,8 +37,8 @@ optics_ui_response optics_ui_viewport(optics_ui *ui, const optics_ui_viewport_op
     n->measured = (optics_gfx_point){w, h};
 
     optics_ui_response r = optics_ui__interact(ui, n, opts->focusable, opts->focusable, disabled);
-    if (!disabled && r.hovered && opts->cursor != OPTICS_UI_CURSOR_DEFAULT) {
-        ui->cursor_hint = opts->cursor;
+    if (!disabled && opts->cursor != OPTICS_UI_CURSOR_DEFAULT) {
+        optics_ui__node_set_cursor(n, opts->cursor);
     }
 
     uint32_t sem_flags =

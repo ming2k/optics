@@ -29,9 +29,17 @@ static void optics_ui__skin_scrollbar(optics_ui *ui, optics_ui_node *n) {
     float content_h = extent.y;
     float viewport_h = n->final_rect.h - optics_ui__insets_v(n->pad);
 
-    if (ss->has_prev_offset && (fabsf(n->scroll_x - ss->prev_offset_x) > 0.5f ||
-                                fabsf(n->scroll_y - ss->prev_offset_y) > 0.5f)) {
-        ss->activity_hold_s = OPTICS_UI_SCROLLBAR_HOLD_S;
+    if (ss->has_prev_offset && (fabsf(n->scroll_x - ss->prev_offset_x) > 0.001f ||
+                                fabsf(n->scroll_y - ss->prev_offset_y) > 0.001f)) {
+        if (fabsf(n->scroll_x - ss->prev_offset_x) > 0.5f ||
+            fabsf(n->scroll_y - ss->prev_offset_y) > 0.5f) {
+            ss->activity_hold_s = OPTICS_UI_SCROLLBAR_HOLD_S;
+        }
+        /* Scroll offsets are applied at scroll_end and clamped after children
+         * ran optics_ui__interact against last frame's geometry. Request one
+         * follow-up frame so child hover visuals settle under a stationary
+         * pointer without waiting for unrelated input. */
+        ui->anim_pending = true;
     }
     ss->prev_offset_x = n->scroll_x;
     ss->prev_offset_y = n->scroll_y;

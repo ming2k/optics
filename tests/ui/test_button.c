@@ -250,15 +250,15 @@ static void test_icon_button_requests_pointer_cursor(void) {
     hover.cursor = (optics_gfx_point){10.0f, 10.0f};
     optics_ui_begin(ui, &hover);
     optics_ui_button(ui, &(optics_ui_button_opts){.icon = OPTICS_UI_ICON_CHEVRON_RIGHT});
-    OT_EXPECT(optics_ui_get_cursor_hint(ui) == OPTICS_UI_CURSOR_POINTER);
     optics_ui_test_end(ui);
+    OT_EXPECT(optics_ui_get_cursor_hint(ui) == OPTICS_UI_CURSOR_POINTER);
 
     optics_ui_input away = IN0;
     away.cursor = (optics_gfx_point){300.0f, 150.0f};
     optics_ui_begin(ui, &away);
     optics_ui_button(ui, &(optics_ui_button_opts){.icon = OPTICS_UI_ICON_CHEVRON_RIGHT});
-    OT_EXPECT(optics_ui_get_cursor_hint(ui) == OPTICS_UI_CURSOR_DEFAULT);
     optics_ui_test_end(ui);
+    OT_EXPECT(optics_ui_get_cursor_hint(ui) == OPTICS_UI_CURSOR_DEFAULT);
 
     optics_ui_release(ui);
 }

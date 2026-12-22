@@ -107,8 +107,13 @@ bool optics_ui_split_handle(optics_ui *ui, const char *id, float *size,
             }
         }
     }
-    if (r.hovered || r.pressed)
-        ui->cursor_hint = side_by_side ? OPTICS_UI_CURSOR_RESIZE_EW : OPTICS_UI_CURSOR_RESIZE_NS;
+    if (!disabled) {
+        const optics_ui_cursor_hint resize_cursor =
+            side_by_side ? OPTICS_UI_CURSOR_RESIZE_EW : OPTICS_UI_CURSOR_RESIZE_NS;
+        optics_ui__node_set_cursor(hit, resize_cursor);
+        if (r.pressed)
+            optics_ui_set_cursor_hint(ui, resize_cursor);
+    }
 
     if (changed) {
         /* The caller already built the leading pane. Update its authored
