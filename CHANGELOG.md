@@ -15,6 +15,8 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.120] - 2026-12-23
+
 ### Fixed
 
 - `ui`: push and restore the encoder clip rect when rendering live and ghost nodes with `has_frame_clip` (`optics_ui_clip_begin` / `optics_ui_clip_end`) so partially overlapping placed nodes are pixel-clipped, and skip empty clip rects before display-list cache lookup.
