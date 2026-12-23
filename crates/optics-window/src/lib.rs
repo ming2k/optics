@@ -1219,14 +1219,14 @@ mod tests {
                 assert!(!supports(Capability::PrimarySelection));
                 assert!(supports(Capability::FractionalScale));
                 assert!(supports(Capability::Decorations));
-                assert!(!supports(Capability::A11y)); // stub, ADR-0056 D5
+                assert!(supports(Capability::A11y));
                 assert!(supports(Capability::DropTarget));
                 assert!(supports(Capability::DragSource));
                 assert!(!supports(Capability::ActivationToken));
             }
             "cocoa" => {
                 assert!(!supports(Capability::PrimarySelection));
-                assert!(!supports(Capability::A11y)); // stub, ADR-0056 D5
+                assert!(supports(Capability::A11y));
                 assert!(supports(Capability::Decorations));
                 assert!(supports(Capability::DropTarget));
                 assert!(supports(Capability::DragSource));

@@ -91,10 +91,10 @@ VSR operates across three distinct, physically decoupled phases:
 ```text
   Phase 1: Recording (CPU)            Phase 2: Freezing (Value)          Phase 3: Execution (GPU)
 ┌───────────────────────────┐       ┌───────────────────────────┐      ┌───────────────────────────┐
-│ optics_gfx_encoder              │       │ optics_gfx_display_list         │      │ optics_gfx_canvas               │
+│ optics_gfx_encoder        │       │ optics_gfx_display_list   │      │ optics_gfx_canvas         │
 │ • Linear Byte Buffer      │ ───►  │ • Immutable Byte Slice    │ ──►  │ • Analytic SDF / Tile Bin │
-│ • Zero GPU interaction    │       │ • Atomic refcount         │      │ • Push Constants BDA      │
-│ • Retains image resources │       │ • Relocatable & threadsafe│      │ • Vulkan 1.3 vkCmdDraw    │
+│ • Zero GPU interaction    │       │ • Atomic refcount         │      │ • Bindless Storage Buffers│
+│ • Retains image resources │       │ • Relocatable & threadsafe│      │ • Native GPU Draw         │
 └───────────────────────────┘       └───────────────────────────┘      └───────────────────────────┘
 ```
 
@@ -131,9 +131,9 @@ Per [ADR-0095](../adr/0095-flux-public-contract-convergence.md), gfx strictly se
 
 ---
 
-## 6. Vulkan 1.3 Hardware Alignment & Low-Latency Mechanics
+## 6. Native GPU Hardware Alignment & Low-Latency Mechanics
 
-VSR maps directly to modern explicit graphics APIs (Vulkan 1.3, Metal 3, DirectX 12). Traditional APIs forced continuous driver state changes; gfx aligns with hardware pipelines:
+VSR maps directly to modern explicit graphics APIs (Vulkan 1.3+ on Linux, Direct3D 12 on Windows, Metal 3/4 on macOS — [ADR-0212](../adr/0212-native-platform-gpu-backends-and-cross-native-shader-abi.md)). Traditional APIs forced continuous driver state changes; gfx aligns with hardware pipelines:
 
 ### 1. Deterministic Hot-Path (Zero Heap Allocations)
 * Dynamic per-frame scratch memory uses per-frame ring buffers (`optics_gfx_frame_alloc_transient`). Allocation is a single atomic pointer bump ($< 1\text{ ns}$).
@@ -143,10 +143,10 @@ VSR maps directly to modern explicit graphics APIs (Vulkan 1.3, Metal 3, DirectX
 * In `libs/gfx/src/core/surface.c`, `pick_present_mode` selects `VK_PRESENT_MODE_FIFO_KHR` when `vsync = true` (the default in `OPTICS_GFX_SURFACE_DESC_INIT`) for tear-free, vblank-paced presentation.
 * When `vsync = false`, gfx prioritises `VK_PRESENT_MODE_MAILBOX_KHR` (falling back to `IMMEDIATE` / `FIFO` if unavailable). Mailbox does not build a deep present queue; it replaces the pending backbuffer with the newest completed frame before vblank, reducing input-to-photon latency.
 
-### 3. Register-Direct Data Flow (BDA & Push Constants)
-* **Buffer Device Address (BDA)**: Vertices are addressed directly via 64-bit device addresses stored in push constants, eliminating descriptor set and vertex buffer binding overhead.
-* **Device-Wide Bindless Sets**: All sampled images live in a shared descriptor set at `set = 0`, eliminating pipeline stalls from texture slot swapping.
-* **Dynamic Rendering**: Rendering passes begin directly with `vkCmdBeginRendering`, bypassing legacy render pass and framebuffer object management.
+### 3. Register-Direct Data Flow (Bindless Storage Buffers & Push Constants)
+* **Bindless Storage Buffer Handles**: Per-draw vertex and tile streams are addressed via packed bindless storage-buffer handles (`ByteAddressBuffer` / `RWByteAddressBuffer`) passed in push constants rather than raw 64-bit BDA pointers, keeping the internal Slang shader ABI portable across SPIR-V 1.6, DXIL SM 6.6, and Metal MSL while avoiding per-draw descriptor or vertex-buffer rebinding.
+* **Device-Wide Bindless Sets**: All sampled images, storage images, and storage buffers live in a shared descriptor heap (`set = 0` in Vulkan), eliminating pipeline stalls from texture slot swapping.
+* **Dynamic Rendering**: Rendering passes begin directly without legacy render-pass or framebuffer object churn (`vkCmdBeginRendering` on Vulkan, and equivalent native pass encoders on D3D12/Metal).
 
 ---
 
@@ -167,4 +167,4 @@ Value-Semantic Rendering provides:
 * **The Ergonomic Clarity of Immediate Mode**: Clean, procedural, state-free call sites.
 * **The High Throughput of Retained Mode**: Static subtree display lists, hardware submission cache reuse, and zero redundant CPU math.
 * **Thread-Safe Architecture**: Immutable values that can be generated on thread pools and consumed without locks.
-* **Hardware Native Execution**: Direct mapping to Vulkan 1.3 dynamic rendering and command buffer recording.
+* **Hardware Native Execution**: Direct mapping to explicit native GPU dynamic rendering and command buffer recording (Vulkan 1.3+, Direct3D 12, Metal 3/4).

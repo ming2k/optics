@@ -83,7 +83,7 @@ const uint8_t *coverage = optics_gfx_canvas_cpu_coverage(c, &w, &h, &stride);
 
 Blit a finished mask 1:1 with a NEAREST sampler — filtering it reintroduces the
 blur the mask exists to remove. `ui` builds its icon cache on this pair
-(ADR-0112).
+(ADR-0118).
 
 ## Rust
 

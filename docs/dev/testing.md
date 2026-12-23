@@ -67,8 +67,9 @@ skip when the environment cannot supply that boundary. A skip is Meson exit code
 compares the GPU backend against the CPU oracle pixel-by-pixel across both
 opaque geometry and low-alpha straight sRGB draws on every parity-covered
 pipeline (`solid`, `gradient`, `sdf`, `vector`, `glyph`, per [ADR-0211](../adr/0211-straight-srgb-color-contract-and-linear-premultiplication.md))
-and is expected to pass on every platform's Vulkan driver (MoltenVK >= 1.3 on
-macOS). Low-alpha transition monotonicity (preventing quantization flicker at
+and is expected to pass on every platform's native GPU backend (Vulkan 1.3+ on
+Linux, and transitional Vulkan/MoltenVK on Windows/macOS until ADR-0212 Phases
+4–5 land native D3D12 and Metal 3/4). Low-alpha transition monotonicity (preventing quantization flicker at
 $A \in [1, 12]$) is additionally gated end-to-end on both CPU (`test_canvas_cpu`)
 and GPU (`test_canvas_render`). See [Cross-platform](cross-platform.md).
 
@@ -183,8 +184,9 @@ The `lint` lane runs essential tree-level gates that no single test binary can o
 |------|----------------|
 | `wayland_listeners` | Every Wayland listener event has a non-NULL slot (prevents `libwayland` aborts). |
 | `version_lockstep_tree` | Meson, the umbrella header, every library header, and the Cargo workspace name one version. |
-| `library_purity` | Shared libraries do not write to stdout; no retired top-level libraries or branded materials in `.c`, `.h` **or `.slang`**; every public header is installed with an `extern "C"` guard. |
+| `library_purity` | Shared libraries do not write to stdout; no retired top-level libraries or branded materials in `.c`, `.h` **or `.slang`**; zero graphics-API headers above `libs/gfx` (ADR-0212); window presenters record damage in the gfx ledger (ADR-0205); every public header is installed with an `extern "C"` guard. |
 | `library_purity_selftest` | The branded-material matchers still reject every spelling the rule claims to forbid, and still accept prose and unrelated identifiers (ADR-0183). |
+| `shader_cross_targets` | Every internal `.slang` shader compiles cleanly to SPIR-V 1.6, DXIL SM 6.6, and Metal MSL under the cross-native shader ABI (ADR-0212). |
 | `canvas_pipeline_parity` | Every GPU canvas pipeline is witnessed by the CPU oracle or carries a live documented exemption. |
 | `gpu_object_ledger` | Every Vulkan object allocation in `liboptics_gfx` is accounted for in the observation ledger. |
 | `gpu_object_ledger_selftest` | The GPU object ledger scanner still catches unrecorded Vulkan creations and accepts clean TUs. |

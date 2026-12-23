@@ -323,6 +323,18 @@ static void ap_frame(void *user, const optics_window_input *in, optics_window_ui
         }
     }
 
+    /* Drain the semantic interaction feedback ring (ADR-0213): every event
+     * emitted during this frame (including post-build Tab focus moves) reaches
+     * the host once in FIFO order. Always drain even when no sink is installed
+     * so stale events never carry into a later frame. */
+    {
+        optics_ui_feedback_event ev = {};
+        while (optics_ui_take_feedback(app->ui, &ev)) {
+            if (app->opts->feedback)
+                app->opts->feedback(&ev, app->opts->user);
+        }
+    }
+
     const optics_ui_text_context text = optics_ui_text_context_get(app->ui);
     *out = (optics_window_ui_frame){
         .damaged = optics_ui_frame_needs_repaint(app->ui),

@@ -274,3 +274,66 @@ fn headless_app_propagates_callback_panics_cleanly() {
         panic!("build panic must propagate");
     });
 }
+
+#[test]
+fn headless_app_delivers_semantic_feedback_events() {
+    use optics_app::{FeedbackEvent, FeedbackKind};
+    use optics_ui::A11yRole;
+
+    let log: Rc<RefCell<Vec<FeedbackEvent>>> = Rc::new(RefCell::new(Vec::new()));
+    let log_cb = Rc::clone(&log);
+    let checked = Rc::new(RefCell::new(false));
+    let checked_b = Rc::clone(&checked);
+
+    let mut app = HeadlessApp::builder(
+        Config::new("Feedback E2E").expect("title").size(320, 200),
+        HeadlessConfig::cpu(),
+    )
+    .on_feedback(move |ev| {
+        log_cb.borrow_mut().push(ev);
+    })
+    .start(move |f, _| {
+        if f.button("Play") {
+            f.emit_feedback(FeedbackEvent::custom(77, 0.5));
+        }
+        let mut on = *checked_b.borrow();
+        let _ = f.checkbox("Mute", &mut on);
+        *checked_b.borrow_mut() = on;
+    })
+    .expect("create feedback headless app");
+
+    log.borrow_mut().clear();
+
+    // Clicking "Play" delivers HoverEnter, Press, Click (Role::Button), and Custom(77, 0.5).
+    app.click(A11yRole::Button, "Play").expect("click Play");
+    {
+        let evs = log.borrow();
+        assert!(
+            evs.iter()
+                .any(|e| e.kind == FeedbackKind::Click && e.role == A11yRole::Button),
+            "expected Click on Button, got {evs:?}"
+        );
+        assert!(
+            evs.iter()
+                .any(|e| e.kind == FeedbackKind::Custom && e.tag == 77 && (e.value - 0.5).abs() < 1e-5),
+            "expected Custom(77, 0.5), got {evs:?}"
+        );
+    }
+
+    log.borrow_mut().clear();
+
+    // Clicking "Mute" upgrades Click -> ToggleOn (never double-firing Click).
+    app.click(A11yRole::Checkbox, "Mute").expect("click Mute");
+    {
+        let evs = log.borrow();
+        assert!(
+            evs.iter()
+                .any(|e| e.kind == FeedbackKind::ToggleOn && e.role == A11yRole::Checkbox),
+            "expected ToggleOn on Checkbox, got {evs:?}"
+        );
+        assert!(
+            !evs.iter().any(|e| e.kind == FeedbackKind::Click),
+            "checkbox toggle must not double-fire Click, got {evs:?}"
+        );
+    }
+}

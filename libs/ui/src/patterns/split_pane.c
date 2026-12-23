@@ -40,6 +40,8 @@ bool optics_ui_split_handle(optics_ui *ui, const char *id, float *size,
         disabled = disabled || parent->box_disabled;
     hit->box_disabled = disabled;
     optics_ui_response r = optics_ui__interact(ui, hit, true, true, disabled);
+    /* Split handles are drag boundaries, never click buttons on drag release. */
+    optics_ui__feedback_drop(ui, hit->id, OPTICS_UI_FEEDBACK_CLICK);
     optics_ui__node_semantics(ui, hit, OPTICS_UI_ROLE_BUTTON, "Resize", nullptr,
                               (r.focused ? OPTICS_UI_A11Y_FOCUSED : 0) |
                                   (disabled ? OPTICS_UI_A11Y_DISABLED : 0));

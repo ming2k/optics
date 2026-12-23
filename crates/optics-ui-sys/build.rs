@@ -11,7 +11,6 @@ fn main() {
         extra_pkg_config_includes: &[],
         headers: &[
             "ui.h",
-            "ui/devtools.h",
             "ui/export.h",
             "ui/icon.h",
             "ui/motion.h",

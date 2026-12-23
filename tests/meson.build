@@ -16,7 +16,7 @@
 subdir('support')
 
 subdir('gfx')
-if get_option('text')
+if opt_text
   subdir('text')
 endif
 subdir('window')

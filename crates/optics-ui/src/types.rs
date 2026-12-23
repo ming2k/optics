@@ -1584,6 +1584,7 @@ pub struct Stats {
     pub text_glyphs: u32,
     pub text_atlas_pages: u32,
     pub text_atlas_uploads: u64,
+    pub pending_feedback: u32,
 }
 
 impl Stats {
@@ -1611,6 +1612,7 @@ impl Stats {
             text_glyphs,
             text_atlas_pages,
             text_atlas_uploads,
+            pending_feedback,
         } = raw;
         Self {
             live_nodes,
@@ -1632,6 +1634,7 @@ impl Stats {
             text_glyphs,
             text_atlas_pages,
             text_atlas_uploads,
+            pending_feedback,
         }
     }
 }

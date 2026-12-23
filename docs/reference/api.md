@@ -13,7 +13,7 @@ lookup surfaces for this checkout.
 | `<optics/gfx/math.h>`       | Yes              | Vector, matrix, quaternion, colour, corner radii, arena. No Vulkan dependency. |
 | `<optics/gfx/curve.h>`      | Yes              | Analytic Bézier curve kernel (reduction, inflections, offset, winding). |
 | `<optics/gfx/sdf.h>`        | Yes              | Analytic signed distance fields (`circle`, per-corner `rrect`/squircle) and derivatives. |
-| `<optics/gfx/vulkan.h>`     | Yes              | Raw Vulkan interop handle accessors, bindless registration, graphics pipeline, pass, one-shot submission. |
+| `<optics/gfx/vulkan.h>`     | Yes              | Raw Vulkan interop handle accessors, graphics pipeline, pass, one-shot submission. |
 | `<optics/gfx/canvas.h>`     | Yes              | 2D drawing: path, paint, image drawing, canvas.                    |
 | `<optics/gfx/canvas_cpu.h>` | Yes              | Headless software (CPU) canvas: `optics_gfx_canvas_create (CPU backend)`, pixel readback. No Vulkan. |
 | `<optics/gfx/dmabuf.h>`     | Yes (Linux-only behaviour) | Linux dma-buf import into sampled `optics_gfx_image` objects.            |
@@ -71,6 +71,7 @@ pointer is **retained by the constructor**:
 |-----------------------------------------|-----------|
 | `optics_gfx_canvas_desc.surface`              | Yes       |
 | `optics_gfx_surface_desc.vk_surface_khr`      | No (raw Vulkan handle, caller-owned) |
+| `optics_gfx_surface_native_desc`              | No (OS window/layer handles are caller-owned; gfx creates and owns the native swapchain surface, ADR-0212) |
 | `optics_gfx_image_desc.initial_data`          | No (copied once at upload time) |
 | `optics_gfx_dmabuf_image_desc.planes[].fd`    | Yes, only when `optics_gfx_image_import_dmabuf` returns `OPTICS_GFX_OK` |
 
@@ -396,6 +397,13 @@ The Rust binding mirrors it as `Frame::target_info()`.
   main axis. Zero (`OPTICS_UI_ROW`) keeps the historical row;
   `OPTICS_UI_COLUMN` stacks children vertically so an interactive card does not
   have to nest a column inside a row. `optics_ui_pressable_end` closes either.
+- **Semantic interaction feedback** (ADR-0213): built-in widgets and custom
+  controls emit bounded, zero-alloc interaction feedback events via
+  `optics_ui_emit_feedback` (`optics_ui_feedback_kind`, `optics_ui_feedback_event`).
+  Hosts drain the ring with `optics_ui_take_feedback` or receive events directly
+  through `optics_app_opts.feedback` (Rust: `FeedbackEvent`, `Ui::take_feedback`,
+  `AppBuilder::on_feedback`, `HeadlessAppBuilder::on_feedback`). Pending count is
+  exposed on `optics_ui_stats.pending_feedback`.
 
 ## Application appearance
 

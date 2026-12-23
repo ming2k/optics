@@ -497,6 +497,96 @@ static void test_devtools_binding(optics_ui_key_convention conv) {
 #endif
 }
 
+static void feedback_sink_cb(const optics_ui_feedback_event *ev, void *user) {
+    struct feedback_log {
+        optics_ui_feedback_event items[16];
+        size_t count;
+    } *log = user;
+    if (log && ev && log->count < 16)
+        log->items[log->count++] = *ev;
+}
+
+static void feedback_build(optics_ui *ui, const optics_ui_input *in, void *user) {
+    (void)in;
+    (void)user;
+    (void)optics_ui_button(
+        ui, &(optics_ui_button_opts){.label = "Ping", .box = {.width = 120.0f, .height = 36.0f}});
+}
+
+static void test_feedback_sink(void) {
+    /* 1. Installed sink receives drained events with resolved roles. */
+    {
+        struct {
+            optics_ui_feedback_event items[16];
+            size_t count;
+        } log = {};
+        ap_app app;
+        const optics_app_opts opts = {
+            .build = feedback_build,
+            .feedback = feedback_sink_cb,
+            .user = &log,
+        };
+        const optics_window_ui_host host = optics_app__bind(&app, &opts);
+        OT_REQUIRE(host.start(host.user, &(optics_window_ui_start_info){.scale = 1.0f}));
+
+        /* Warm up geometry and activate snapshot so hit-test has prev_rect. */
+        optics_window_input in = input_at(-100.0f, -100.0f);
+        (void)run_frame(&host, &in);
+        optics_window_ui_snapshot *snap = nullptr;
+        OT_REQUIRE(host.snapshot_create(host.user, &snap) == OPTICS_GFX_OK);
+        OT_REQUIRE(host.snapshot_activate(host.user, snap) == OPTICS_GFX_OK);
+        host.snapshot_release(snap);
+        OT_EXPECT(log.count == 0);
+
+        /* Fast tap on the button at (20, 18). */
+        in = input_at(20.0f, 18.0f);
+        in.mouse_pressed[OPTICS_WINDOW_BUTTON_LEFT] = true;
+        in.mouse_released[OPTICS_WINDOW_BUTTON_LEFT] = true;
+        (void)run_frame(&host, &in);
+
+        OT_REQUIRE(log.count == 3);
+        OT_EXPECT(log.items[0].kind == OPTICS_UI_FEEDBACK_HOVER_ENTER);
+        OT_EXPECT(log.items[1].kind == OPTICS_UI_FEEDBACK_PRESS);
+        OT_EXPECT(log.items[2].kind == OPTICS_UI_FEEDBACK_CLICK);
+        OT_EXPECT(log.items[2].role == OPTICS_UI_ROLE_BUTTON);
+
+        /* Ring is completely drained by ap_frame. */
+        optics_ui_stats stats = {};
+        OT_EXPECT(optics_ui_get_stats(app.ui, &stats));
+        OT_EXPECT(stats.pending_feedback == 0);
+
+        host.stop(host.user);
+        host.destroy(host.user);
+    }
+
+    /* 2. Null sink still drains and discards so stale events never accumulate. */
+    {
+        ap_app app;
+        const optics_app_opts opts = {.build = feedback_build};
+        const optics_window_ui_host host = optics_app__bind(&app, &opts);
+        OT_REQUIRE(host.start(host.user, &(optics_window_ui_start_info){.scale = 1.0f}));
+
+        optics_window_input in = input_at(-100.0f, -100.0f);
+        (void)run_frame(&host, &in);
+        optics_window_ui_snapshot *snap = nullptr;
+        OT_REQUIRE(host.snapshot_create(host.user, &snap) == OPTICS_GFX_OK);
+        OT_REQUIRE(host.snapshot_activate(host.user, snap) == OPTICS_GFX_OK);
+        host.snapshot_release(snap);
+
+        in = input_at(20.0f, 18.0f);
+        in.mouse_pressed[OPTICS_WINDOW_BUTTON_LEFT] = true;
+        in.mouse_released[OPTICS_WINDOW_BUTTON_LEFT] = true;
+        (void)run_frame(&host, &in);
+
+        optics_ui_stats stats = {};
+        OT_EXPECT(optics_ui_get_stats(app.ui, &stats));
+        OT_EXPECT(stats.pending_feedback == 0);
+
+        host.stop(host.user);
+        host.destroy(host.user);
+    }
+}
+
 int main(void) {
     OT_EXPECT(optics_app_run(nullptr) != 0);
     optics_app_toggle_devtools(); /* safe no-op outside active loop */
@@ -509,5 +599,6 @@ int main(void) {
     test_empty_callbacks_config();
     test_devtools_binding(OPTICS_UI_KEYS_PC);
     test_devtools_binding(OPTICS_UI_KEYS_MAC);
+    test_feedback_sink();
     return OT_REPORT();
 }

@@ -98,6 +98,8 @@ optics_ui_response optics_ui_slider(optics_ui *ui, const optics_ui_slider_opts *
     n->measured = (optics_gfx_point){w, h};
 
     optics_ui_response r = optics_ui__interact(ui, n, true, true, disabled);
+    /* Sliders emit PRESS and VALUE_CHANGE, never a button CLICK on drag release or Space/Return. */
+    optics_ui__feedback_drop(ui, n->id, OPTICS_UI_FEEDBACK_CLICK);
 
     float dt = ui->input.dt_seconds;
     optics_ui_style_resolved rs = optics_ui__style_resolve(ui, &eff, t, r.state);
@@ -155,6 +157,10 @@ optics_ui_response optics_ui_slider(optics_ui *ui, const optics_ui_slider_opts *
     cur = value ? *value : min;
     float span = slider_span(min, max);
     float ratio = span > 0.0f ? (cur - min) / span : 0.0f;
+    if (r.changed) {
+        optics_ui__feedback_push(ui, OPTICS_UI_FEEDBACK_VALUE_CHANGE, n->id, OPTICS_UI_ROLE_SLIDER,
+                                 0, ratio);
+    }
 
     char val_str[32];
     snprintf(val_str, sizeof(val_str), opts->format ? opts->format : "%.2f", (double)cur);

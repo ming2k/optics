@@ -5,9 +5,7 @@
  * full-texture reclaim), glyph_cache.c (open-addressing glyph hash table
  * with bounded LRU eviction), itemize.c (BiDi + script + face run
  * itemisation) and layout.c (shaping + subpixel positioning + the public
- * measure/draw/caret entry points).
- *
- * Only compiled when OPTICS_TEXT_HAVE_FTHB is defined. */
+ * measure/draw/caret entry points). */
 
 #ifndef OPTICS_GFX_TEXT_INTERNAL_H
 #define OPTICS_GFX_TEXT_INTERNAL_H

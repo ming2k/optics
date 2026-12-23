@@ -1175,6 +1175,7 @@ void optics_ui_begin(optics_ui *ui, const optics_ui_input *input) {
 #endif
     ui->focus_at_begin = ui->focused_id;
     ui->focus_visible_at_begin = ui->focus_visible;
+    ui->feedback_suppressed = false;
     /* The previous frame's commands die with the arena; so do the references
      * they held on host images / display lists (and the pending text fits). */
     optics_ui__frame_refs_release(ui);
@@ -1326,6 +1327,14 @@ void optics_ui_end(optics_ui *ui) {
     optics_ui__place_bucket(ui);  /* bucket ABS nodes into z bands (ADR-0060)  */
     optics_ui__place_dismiss(ui); /* click-outside + Escape, post-build        */
     optics_ui__focus_tab(ui);     /* Tab / Shift+Tab focus traversal     */
+
+    /* Single authority for keyboard focus transitions (Tab traversal as well as
+     * roving arrow-key navigation in menus, trees, and grids, ADR-0213). */
+    if (ui->focus_visible && ui->focused_id != 0 && ui->focused_id != ui->focus_at_begin) {
+        optics_ui__feedback_push(ui, OPTICS_UI_FEEDBACK_FOCUS_MOVE, ui->focused_id,
+                                 OPTICS_UI_ROLE_NONE, 0, 0.0f);
+    }
+    optics_ui__feedback_resolve_roles(ui); /* stamp final roles (ADR-0213) */
 
     /* Keep the resize cursor while a drag moves over widgets in either pane. */
     if (ui->active_id && ui->input.mouse_down[OPTICS_UI_MOUSE_LEFT]) {
@@ -1491,6 +1500,7 @@ bool optics_ui_get_stats(const optics_ui *ui, optics_ui_stats *out) {
         .text_glyphs = tstats.glyph_count,
         .text_atlas_pages = tstats.atlas_pages,
         .text_atlas_uploads = tstats.atlas_uploads,
+        .pending_feedback = ui->feedback_count,
     };
     /* Between end and the next begin the live answer is exact (a theme change
      * after end can still widen it); during a build the cached count from the

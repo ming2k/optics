@@ -13,21 +13,17 @@
  * returns to its baseline once the retire queue drains — a leak shows up
  * as monotonic growth in live_allocations across clears.
  */
-#include <optics/gfx.h>
-#include <optics/gfx/vulkan.h>
-#if defined(OPTICS_TEXT_HAVE_FTHB)
-#include <optics/text.h>
-#endif
 #include "gfx_test.h"
 #include "optics_test.h"
+#include <optics/gfx.h>
+#include <optics/gfx/vulkan.h>
+#include <optics/text.h>
 
 #include <stdlib.h>
 #include <string.h>
 
 #define W 512u
 #define H 512u
-
-#if defined(OPTICS_TEXT_HAVE_FTHB)
 
 /* Printable ASCII, each glyph rasterised at a distinct subpixel phase.
  * 512px cells in a 4096px atlas fill four pages in a handful of rounds. */
@@ -275,11 +271,3 @@ int main(void) {
     optics_gfx_device_release(d);
     return OT_REPORT();
 }
-
-#else /* !OPTICS_TEXT_HAVE_FTHB */
-
-int main(void) {
-    return OT_REPORT();
-}
-
-#endif

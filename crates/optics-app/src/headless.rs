@@ -108,6 +108,7 @@ type StartFn<'a> = Box<dyn FnMut(StartHost) -> bool + 'a>;
 type StopFn<'a> = Box<dyn FnMut(StopHost) + 'a>;
 type RecordFn<'a> = Box<dyn FnMut(RecordHost) + 'a>;
 type EventFn<'a> = Box<dyn FnMut(&mut wsys::optics_window_event) -> bool + 'a>;
+type FeedbackFn<'a> = Box<dyn FnMut(crate::FeedbackEvent) + 'a>;
 
 struct HeadlessState<'a> {
     build: BuildFn<'a>,
@@ -115,6 +116,7 @@ struct HeadlessState<'a> {
     stop: Option<StopFn<'a>>,
     record: Option<RecordFn<'a>>,
     on_event: Option<EventFn<'a>>,
+    on_feedback: Option<FeedbackFn<'a>>,
     panic_payload: Option<Box<dyn std::any::Any + Send>>,
     _title: CString,
     _app_id: CString,
@@ -221,8 +223,25 @@ unsafe extern "C" fn record_trampoline(
     }
 }
 
+unsafe extern "C" fn feedback_trampoline(
+    ev: *const sys::optics_ui_feedback_event,
+    user: *mut c_void,
+) {
+    if ev.is_null() || user.is_null() {
+        return;
+    }
+    let state = unsafe { &mut *(user as *mut HeadlessState<'_>) };
+    if let Err(err) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if let Some(f) = state.on_feedback.as_mut() {
+            f(crate::FeedbackEvent::from_raw(unsafe { *ev }));
+        }
+    })) {
+        store_panic(state, err);
+    }
+}
+
 /// Fluent builder for [`HeadlessApp`] supporting optional `on_start`,
-/// `on_stop`, `on_record`, and `on_event` lifecycle callbacks.
+/// `on_stop`, `on_record`, `on_event`, and `on_feedback` lifecycle callbacks.
 pub struct HeadlessAppBuilder<'a> {
     config: Config,
     headless: HeadlessConfig,
@@ -230,6 +249,7 @@ pub struct HeadlessAppBuilder<'a> {
     stop: Option<StopFn<'a>>,
     record: Option<RecordFn<'a>>,
     on_event: Option<EventFn<'a>>,
+    on_feedback: Option<FeedbackFn<'a>>,
 }
 
 impl<'a> HeadlessAppBuilder<'a> {
@@ -243,6 +263,7 @@ impl<'a> HeadlessAppBuilder<'a> {
             stop: None,
             record: None,
             on_event: None,
+            on_feedback: None,
         }
     }
 
@@ -275,21 +296,20 @@ impl<'a> HeadlessAppBuilder<'a> {
         self
     }
 
+    /// Install a semantic interaction feedback sink (ADR-0213).
+    #[must_use]
+    pub fn on_feedback(mut self, f: impl FnMut(crate::FeedbackEvent) + 'a) -> Self {
+        self.on_feedback = Some(Box::new(f));
+        self
+    }
+
     /// Create the headless session and step one initial frame so the semantic
     /// accessibility tree and rendered pixels are immediately ready.
     pub fn start(
         self,
         build: impl FnMut(&mut Frame<'_>, &Input) + 'a,
     ) -> Result<HeadlessApp<'a>, HeadlessError> {
-        HeadlessApp::create_inner(
-            self.config,
-            self.headless,
-            Box::new(build),
-            self.start,
-            self.stop,
-            self.record,
-            self.on_event,
-        )
+        HeadlessApp::create_inner(self, Box::new(build))
     }
 }
 
@@ -315,28 +335,34 @@ impl<'a> HeadlessApp<'a> {
         headless: HeadlessConfig,
         build: impl FnMut(&mut Frame<'_>, &Input) + 'a,
     ) -> Result<Self, HeadlessError> {
-        Self::create_inner(config, headless, Box::new(build), None, None, None, None)
+        HeadlessAppBuilder::new(config, headless).start(build)
     }
 
     fn create_inner(
-        config: Config,
-        headless: HeadlessConfig,
+        builder: HeadlessAppBuilder<'a>,
         build: BuildFn<'a>,
-        start: Option<StartFn<'a>>,
-        stop: Option<StopFn<'a>>,
-        record: Option<RecordFn<'a>>,
-        on_event: Option<EventFn<'a>>,
     ) -> Result<Self, HeadlessError> {
+        let HeadlessAppBuilder {
+            config,
+            headless,
+            start,
+            stop,
+            record,
+            on_event,
+            on_feedback,
+        } = builder;
         let has_start = start.is_some();
         let has_stop = stop.is_some();
         let has_record = record.is_some();
         let has_event = on_event.is_some();
+        let has_feedback = on_feedback.is_some();
         let state = Box::into_raw(Box::new(HeadlessState {
             build,
             start,
             stop,
             record,
             on_event,
+            on_feedback,
             panic_payload: None,
             _title: config.title,
             _app_id: config.app_id,
@@ -385,6 +411,11 @@ impl<'a> HeadlessApp<'a> {
             },
             announce: None,
             key_convention: key_convention_raw(config.key_convention),
+            feedback: if has_feedback {
+                Some(feedback_trampoline)
+            } else {
+                None
+            },
         };
 
         let hl_opts = sys::optics_app_headless_opts {

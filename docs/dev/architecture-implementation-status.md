@@ -1,12 +1,12 @@
 # Architecture implementation status
 
 This ledger tracks the live capability closure program (ADR-0186 through
-ADR-0212) and the active 2D rasterizer routes. It is updated in the same commit
+ADR-0213) and the active 2D rasterizer routes. It is updated in the same commit
 as the code it describes. Historical pre-ADR-0174 ledgers for retired
 subsystems (`libs/scene`, `libs/svg`, `libs/material`, `tools/gate`) live in
 git history and the individual ADRs under `docs/adr/`.
 
-## Capability closure program (2026-12-22)
+## Capability closure program (2026-12-24)
 
 ADR-0186 through ADR-0192 record the industrial-grade target for the twelve
 capabilities the stack claims. This section is the status ledger for that
@@ -31,11 +31,22 @@ program; it is updated in the same commit as the code it describes.
 | Presenter damage ledger | Window presenters record committed damage into the `gfx` frame ledger, enforced by `tools/check_library_purity.py` (ADR-0205) | `tests/optics/meson.build` (`library_purity`) |
 | Retained & host-cached upload buffers | `optics_gfx_upload_buffer` + `optics_gfx_upload_timer` for zero-staging-churn streaming uploads, explicit flush on host-cached memory, and GPU batch timestamps (ADR-0206, ADR-0207, ADR-0209) | `tests/gfx/integration/test_upload_buffer.c`, `test_upload_batch.c` |
 | Custom font registration | `optics_ui_register_font_family` / `optics_text_register_font_family` runtime font-family registration across C and Rust (ADR-0208) | `tests/text/unit/test_font_registration.c`, `tests/ui/test_custom_font.c` |
-| Pure SPIR-V shader boundary | Retired `optics-sc` and runtime/SDK shader compilation; `<optics/gfx/shader_abi.h>` + offline SPIR-V via `optics_gfx_pipeline_create_compute` / `optics_gfx_graphics_pipeline_create` (ADR-0210) | `tests/gfx/integration/test_compute.c`, `test_shader_window_pixels.c`, `spirv-val` (`--suite tooling`) |
+| Pure SPIR-V shader boundary | Retired `optics-sc` and runtime/SDK shader compilation; `<optics/gfx/shader_abi.h>` + offline SPIR-V via `optics_gfx_compute_pipeline_create` / `optics_gfx_graphics_pipeline_create` (ADR-0210) | `tests/gfx/integration/test_compute.c`, `test_shader_window_pixels.c`, `spirv-val` (`--suite tooling`) |
 | Straight sRGB color contract | `optics_gfx_color` (`0xAARRGGBB`) stores straight sRGB and premultiplies in linear light on entry; `optics_gfx_color_rgba_premul` retired; low-alpha monotonicity and CPU/GPU parity locked across all 5 pipelines (ADR-0211) | `tests/gfx/unit/test_math.c`, `test_canvas_cpu.c`, `tests/gfx/integration/test_canvas_render.c`, `test_canvas_consistency.c` |
 | Native GPU boundary & cross-native shader ABI (phases 1–3) | Zero graphics-API headers above `libs/gfx`; `optics_gfx_surface_native_desc` + backend-agnostic bindless/sampler in `<optics/gfx/core.h>`; internal `.slang` shaders migrated from BDA pointers to bindless storage buffers and verified against SPIR-V 1.6, DXIL SM 6.6, and Metal MSL (ADR-0212) | `tests/optics/meson.build` (`library_purity`, `shader_cross_targets`), `tests/gfx/unit/test_public_contracts.c` |
 
 **Scaffolding (public and test-covered, but no non-test caller in this tree):**
+
+- **Semantic interaction feedback seam** (ADR-0213): `optics_ui_emit_feedback`,
+  `optics_ui_take_feedback`, `optics_ui_stats.pending_feedback`,
+  `optics_app_opts.feedback`, and Rust `FeedbackEvent` / `Ui::take_feedback` /
+  `on_feedback` publish a bounded, zero-alloc interaction feedback ring for
+  host-owned audio or haptic engines without pulling audio/haptic drivers into
+  the core stack. Built-in widgets emit semantic events; host sinks are
+  application-owned. Tests: `tests/ui/test_feedback.c`,
+  `tests/app/test_host_binding.c` (`test_feedback_sink`), and
+  `crates/optics-app/tests/headless_e2e.rs`
+  (`headless_app_delivers_semantic_feedback_events`).
 
 - **Planar YCbCr / multi-plane dma-buf import** (ADR-0201): NV12 and P010
   imports, multi-plane modifiers and disjoint planes through

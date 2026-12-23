@@ -1315,6 +1315,12 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
 
     r.changed = changed;
     r.submitted = submitted;
+    if (submitted) {
+        optics_ui__feedback_replace(ui, n->id, OPTICS_UI_FEEDBACK_CLICK, OPTICS_UI_FEEDBACK_SUBMIT);
+    } else if (r.clicked && !ui->input.mouse_released[OPTICS_UI_MOUSE_LEFT]) {
+        /* Space / Return inside a text editor is text input, never a button click. */
+        optics_ui__feedback_drop(ui, n->id, OPTICS_UI_FEEDBACK_CLICK);
+    }
     r.tabbed = tabbed;
     ui->last_response = r;
     return r;

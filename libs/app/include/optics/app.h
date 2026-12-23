@@ -68,6 +68,10 @@ typedef void (*optics_app_stop_fn)(optics_ui *ui, optics_gfx_device *device, voi
 typedef void (*optics_app_announce_fn)(const char *text, optics_ui_announcement_priority priority,
                                        void *user);
 
+/* Semantic interaction feedback sink (ADR-0213). `event` is borrowed for the
+ * call; map it to audio, haptics, or telemetry in host code. */
+typedef void (*optics_app_feedback_fn)(const optics_ui_feedback_event *event, void *user);
+
 /* Runtime DevTools activation policy (ADR-0195). Only takes effect when the
  * library is built with DevTools enabled (-Ddevtools=enabled, or auto in debug
  * builds). Release builds compile DevTools out completely. */
@@ -103,6 +107,11 @@ typedef struct optics_app_opts {
     /* Text-editing and shortcut key bindings for the ui context (ADR-0202);
      * zero = the platform's own. It also selects the devtools toggle above. */
     optics_ui_key_convention key_convention;
+    /* Interaction feedback sink (ADR-0213). The app drains ui's bounded
+     * feedback ring once per frame after optics_ui_end and hands each event
+     * to this callback. Null = events are drained and discarded so stale
+     * entries never carry into the next frame. */
+    optics_app_feedback_fn feedback;
 } optics_app_opts;
 
 /* Run the application until its window closes. Returns 0 on success, non-zero

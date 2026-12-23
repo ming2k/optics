@@ -46,7 +46,7 @@ pub use optics_ui as ui;
 pub use optics_window as window;
 
 /// UI types that appear directly in `optics-app` function signatures.
-pub use optics_ui::{CursorHint, Frame, Input, Ui};
+pub use optics_ui::{CursorHint, FeedbackEvent, FeedbackKind, Frame, Input, Ui};
 
 pub mod headless;
 pub use headless::{HeadlessApp, HeadlessAppBuilder, HeadlessConfig, HeadlessError};
@@ -269,12 +269,14 @@ pub struct AppBuilder<
     T = fn(StopHost),
     R = fn(RecordHost),
     E = fn(&mut window::sys::optics_window_event) -> bool,
+    F = fn(FeedbackEvent),
 > {
     config: Config,
     start: Option<S>,
     stop: Option<T>,
     record: Option<R>,
     event: Option<E>,
+    feedback: Option<F>,
 }
 
 impl AppBuilder {
@@ -285,12 +287,13 @@ impl AppBuilder {
             stop: None,
             record: None,
             event: None,
+            feedback: None,
         }
     }
 }
 
-impl<S, T, R, E> AppBuilder<S, T, R, E> {
-    pub fn on_start<S2>(self, start: S2) -> AppBuilder<S2, T, R, E>
+impl<S, T, R, E, F> AppBuilder<S, T, R, E, F> {
+    pub fn on_start<S2>(self, start: S2) -> AppBuilder<S2, T, R, E, F>
     where
         S2: FnMut(StartHost) -> bool,
     {
@@ -300,10 +303,11 @@ impl<S, T, R, E> AppBuilder<S, T, R, E> {
             stop: self.stop,
             record: self.record,
             event: self.event,
+            feedback: self.feedback,
         }
     }
 
-    pub fn on_stop<T2>(self, stop: T2) -> AppBuilder<S, T2, R, E>
+    pub fn on_stop<T2>(self, stop: T2) -> AppBuilder<S, T2, R, E, F>
     where
         T2: FnMut(StopHost),
     {
@@ -313,10 +317,11 @@ impl<S, T, R, E> AppBuilder<S, T, R, E> {
             stop: Some(stop),
             record: self.record,
             event: self.event,
+            feedback: self.feedback,
         }
     }
 
-    pub fn on_record<R2>(self, record: R2) -> AppBuilder<S, T, R2, E>
+    pub fn on_record<R2>(self, record: R2) -> AppBuilder<S, T, R2, E, F>
     where
         R2: FnMut(RecordHost) + 'static,
     {
@@ -326,6 +331,7 @@ impl<S, T, R, E> AppBuilder<S, T, R, E> {
             stop: self.stop,
             record: Some(record),
             event: self.event,
+            feedback: self.feedback,
         }
     }
 
@@ -334,7 +340,7 @@ impl<S, T, R, E> AppBuilder<S, T, R, E> {
     /// event to the UI fold, or `false` to drop it. Undroppable events
     /// (`OPTICS_WINDOW_EVENT_F_UNDROPPABLE`) are still observed by the
     /// callback but window ignores a drop for them.
-    pub fn on_event<E2>(self, event: E2) -> AppBuilder<S, T, R, E2>
+    pub fn on_event<E2>(self, event: E2) -> AppBuilder<S, T, R, E2, F>
     where
         E2: FnMut(&mut window::sys::optics_window_event) -> bool,
     {
@@ -344,6 +350,24 @@ impl<S, T, R, E> AppBuilder<S, T, R, E> {
             stop: self.stop,
             record: self.record,
             event: Some(event),
+            feedback: self.feedback,
+        }
+    }
+
+    /// Install a semantic interaction feedback sink (ADR-0213), called once per
+    /// drained UI interaction cue after each frame build (click, toggle, hover
+    /// enter, focus move, value change, submit, disabled rejection, or custom).
+    pub fn on_feedback<F2>(self, feedback: F2) -> AppBuilder<S, T, R, E, F2>
+    where
+        F2: FnMut(FeedbackEvent),
+    {
+        AppBuilder {
+            config: self.config,
+            start: self.start,
+            stop: self.stop,
+            record: self.record,
+            event: self.event,
+            feedback: Some(feedback),
         }
     }
 
@@ -354,6 +378,7 @@ impl<S, T, R, E> AppBuilder<S, T, R, E> {
         T: FnMut(StopHost),
         R: FnMut(RecordHost) + 'static,
         E: FnMut(&mut window::sys::optics_window_event) -> bool,
+        F: FnMut(FeedbackEvent),
     {
         Application::run_impl(
             self.config,
@@ -362,6 +387,7 @@ impl<S, T, R, E> AppBuilder<S, T, R, E> {
             build,
             self.record,
             self.event,
+            self.feedback,
         )
     }
 }
@@ -386,6 +412,7 @@ impl Application {
             build,
             None::<fn(RecordHost)>,
             None::<fn(&mut window::sys::optics_window_event) -> bool>,
+            None::<fn(FeedbackEvent)>,
         )
     }
 
@@ -404,6 +431,7 @@ impl Application {
             build,
             None::<fn(RecordHost)>,
             None::<fn(&mut window::sys::optics_window_event) -> bool>,
+            None::<fn(FeedbackEvent)>,
         )
     }
 
@@ -433,6 +461,7 @@ impl Application {
             build,
             record,
             None::<fn(&mut window::sys::optics_window_event) -> bool>,
+            None::<fn(FeedbackEvent)>,
         )
     }
 
@@ -457,16 +486,18 @@ impl Application {
             build,
             record,
             None::<fn(&mut window::sys::optics_window_event) -> bool>,
+            None::<fn(FeedbackEvent)>,
         )
     }
 
-    fn run_impl<B, S, T, R, E>(
+    fn run_impl<B, S, T, R, E, F>(
         config: Config,
         start: Option<S>,
         stop: Option<T>,
         build: B,
         record: Option<R>,
         event: Option<E>,
+        feedback: Option<F>,
     ) -> Result<(), RunError>
     where
         B: FnMut(&mut Frame<'_>, &Input),
@@ -474,12 +505,14 @@ impl Application {
         T: FnMut(StopHost),
         R: FnMut(RecordHost) + 'static,
         E: FnMut(&mut window::sys::optics_window_event) -> bool,
+        F: FnMut(FeedbackEvent),
     {
         let build_box: Box<B> = Box::new(build);
         let start_box: Option<Box<S>> = start.map(Box::new);
         let stop_box: Option<Box<T>> = stop.map(Box::new);
         let record_box: Option<Box<R>> = record.map(Box::new);
         let event_box: Option<Box<E>> = event.map(Box::new);
+        let feedback_box: Option<Box<F>> = feedback.map(Box::new);
 
         let mut run_state = RunState {
             build: build_box,
@@ -487,10 +520,11 @@ impl Application {
             stop: stop_box,
             record: record_box,
             event: event_box,
+            feedback: feedback_box,
             panic: None,
         };
 
-        extern "C" fn event_trampoline<B, S, T, R, E>(
+        extern "C" fn event_trampoline<B, S, T, R, E, F>(
             ev: *mut window::sys::optics_window_event,
             user: *mut std::os::raw::c_void,
         ) -> window::sys::optics_window_event_disposition
@@ -500,6 +534,7 @@ impl Application {
             T: FnMut(StopHost),
             R: FnMut(RecordHost),
             E: FnMut(&mut window::sys::optics_window_event) -> bool,
+            F: FnMut(FeedbackEvent),
         {
             use window::sys::optics_window_event_disposition::{
                 OPTICS_WINDOW_EVENT_DROP, OPTICS_WINDOW_EVENT_PASS,
@@ -507,7 +542,7 @@ impl Application {
             if ev.is_null() || user.is_null() {
                 return OPTICS_WINDOW_EVENT_PASS;
             }
-            let run = unsafe { &mut *(user as *mut RunState<B, S, T, R, E>) };
+            let run = unsafe { &mut *(user as *mut RunState<B, S, T, R, E, F>) };
             if run.panic.is_some() {
                 return OPTICS_WINDOW_EVENT_DROP;
             }
@@ -532,7 +567,7 @@ impl Application {
             }
         }
 
-        extern "C" fn build_trampoline<B, S, T, R, E>(
+        extern "C" fn build_trampoline<B, S, T, R, E, F>(
             ui: *mut sys::optics_ui,
             in_: *const sys::optics_ui_input,
             user: *mut std::os::raw::c_void,
@@ -542,8 +577,9 @@ impl Application {
             T: FnMut(StopHost),
             R: FnMut(RecordHost),
             E: FnMut(&mut window::sys::optics_window_event) -> bool,
+            F: FnMut(FeedbackEvent),
         {
-            let run = unsafe { &mut *(user as *mut RunState<B, S, T, R, E>) };
+            let run = unsafe { &mut *(user as *mut RunState<B, S, T, R, E, F>) };
             if run.panic.is_some() {
                 return;
             }
@@ -557,7 +593,7 @@ impl Application {
             }
         }
 
-        extern "C" fn record_trampoline<B, S, T, R, E>(
+        extern "C" fn record_trampoline<B, S, T, R, E, F>(
             enc: *mut sys::optics_gfx_encoder,
             scale: f32,
             user: *mut std::os::raw::c_void,
@@ -567,8 +603,9 @@ impl Application {
             T: FnMut(StopHost),
             R: FnMut(RecordHost),
             E: FnMut(&mut window::sys::optics_window_event) -> bool,
+            F: FnMut(FeedbackEvent),
         {
-            let run = unsafe { &mut *(user as *mut RunState<B, S, T, R, E>) };
+            let run = unsafe { &mut *(user as *mut RunState<B, S, T, R, E, F>) };
             if run.panic.is_some() {
                 return;
             }
@@ -585,7 +622,7 @@ impl Application {
             }
         }
 
-        extern "C" fn start_trampoline<B, S, T, R, E>(
+        extern "C" fn start_trampoline<B, S, T, R, E, F>(
             ui: *mut sys::optics_ui,
             device: *mut sys::optics_gfx_device,
             user: *mut std::os::raw::c_void,
@@ -596,8 +633,9 @@ impl Application {
             T: FnMut(StopHost),
             R: FnMut(RecordHost),
             E: FnMut(&mut window::sys::optics_window_event) -> bool,
+            F: FnMut(FeedbackEvent),
         {
-            let run = unsafe { &mut *(user as *mut RunState<B, S, T, R, E>) };
+            let run = unsafe { &mut *(user as *mut RunState<B, S, T, R, E, F>) };
             match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 match run.start.as_mut() {
                     Some(s) => s(StartHost { ui, device }),
@@ -612,7 +650,7 @@ impl Application {
             }
         }
 
-        extern "C" fn stop_trampoline<B, S, T, R, E>(
+        extern "C" fn stop_trampoline<B, S, T, R, E, F>(
             ui: *mut sys::optics_ui,
             device: *mut sys::optics_gfx_device,
             user: *mut std::os::raw::c_void,
@@ -622,8 +660,9 @@ impl Application {
             T: FnMut(StopHost),
             R: FnMut(RecordHost),
             E: FnMut(&mut window::sys::optics_window_event) -> bool,
+            F: FnMut(FeedbackEvent),
         {
-            let run = unsafe { &mut *(user as *mut RunState<B, S, T, R, E>) };
+            let run = unsafe { &mut *(user as *mut RunState<B, S, T, R, E, F>) };
             if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 if let Some(t) = run.stop.as_mut() {
                     t(StartHost { ui, device });
@@ -635,24 +674,59 @@ impl Application {
             }
         }
 
+        extern "C" fn feedback_trampoline<B, S, T, R, E, F>(
+            ev: *const sys::optics_ui_feedback_event,
+            user: *mut std::os::raw::c_void,
+        ) where
+            B: FnMut(&mut Frame<'_>, &Input),
+            S: FnMut(StartHost) -> bool,
+            T: FnMut(StopHost),
+            R: FnMut(RecordHost),
+            E: FnMut(&mut window::sys::optics_window_event) -> bool,
+            F: FnMut(FeedbackEvent),
+        {
+            if ev.is_null() || user.is_null() {
+                return;
+            }
+            let run = unsafe { &mut *(user as *mut RunState<B, S, T, R, E, F>) };
+            if run.panic.is_some() {
+                return;
+            }
+            if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if let Some(f) = run.feedback.as_mut() {
+                    f(FeedbackEvent::from_raw(unsafe { *ev }));
+                }
+            })) {
+                if run.panic.is_none() {
+                    run.panic = Some(payload);
+                }
+                unsafe { sys::optics_app_quit() };
+            }
+        }
+
         let user_ptr = &mut run_state as *mut _ as *mut std::os::raw::c_void;
         let record_fn: sys::optics_window_record_fn = if run_state.record.is_some() {
-            Some(record_trampoline::<B, S, T, R, E>)
+            Some(record_trampoline::<B, S, T, R, E, F>)
         } else {
             None
         };
         let start_fn: sys::optics_app_start_fn = if run_state.start.is_some() {
-            Some(start_trampoline::<B, S, T, R, E>)
+            Some(start_trampoline::<B, S, T, R, E, F>)
         } else {
             None
         };
         let stop_fn: sys::optics_app_stop_fn = if run_state.stop.is_some() {
-            Some(stop_trampoline::<B, S, T, R, E>)
+            Some(stop_trampoline::<B, S, T, R, E, F>)
         } else {
             None
         };
         let event_fn: window::sys::optics_window_event_fn = if run_state.event.is_some() {
-            Some(event_trampoline::<B, S, T, R, E>)
+            Some(event_trampoline::<B, S, T, R, E, F>)
+        } else {
+            None
+        };
+        let feedback_fn: sys::optics_app_feedback_fn = if run_state.feedback.is_some() {
+            Some(feedback_trampoline::<B, S, T, R, E, F>)
         } else {
             None
         };
@@ -668,7 +742,7 @@ impl Application {
             on_event: event_fn,
             start: start_fn,
             stop: stop_fn,
-            build: Some(build_trampoline::<B, S, T, R, E>),
+            build: Some(build_trampoline::<B, S, T, R, E, F>),
             record: record_fn,
             prepare: None,
             user: user_ptr,
@@ -679,6 +753,7 @@ impl Application {
             },
             announce: None,
             key_convention: key_convention_raw(config.key_convention),
+            feedback: feedback_fn,
         };
 
         let rc = unsafe { sys::optics_app_run(&cfg) };
@@ -755,19 +830,21 @@ impl Application {
 /// `R` and `E` so each trampoline can cast the opaque `user` pointer back to
 /// a type that knows the concrete closure shapes. When a slot is `None` the
 /// matching trampoline is never installed.
-struct RunState<B, S, T, R, E>
+struct RunState<B, S, T, R, E, F>
 where
     B: FnMut(&mut Frame<'_>, &Input),
     S: FnMut(StartHost) -> bool,
     T: FnMut(StopHost),
     R: FnMut(RecordHost),
     E: FnMut(&mut window::sys::optics_window_event) -> bool,
+    F: FnMut(FeedbackEvent),
 {
     build: Box<B>,
     start: Option<Box<S>>,
     stop: Option<Box<T>>,
     record: Option<Box<R>>,
     event: Option<Box<E>>,
+    feedback: Option<Box<F>>,
     panic: Option<Box<dyn std::any::Any + Send>>,
 }
 

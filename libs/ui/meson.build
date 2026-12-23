@@ -18,6 +18,7 @@ ui_sources = files(
   'src/layout/grid.c',
   'src/input/input.c',
   'src/input/focus.c',
+  'src/input/feedback.c',
   'src/input/clipboard.c',
   'src/input/dnd.c',
   'src/render/drawlist.c',

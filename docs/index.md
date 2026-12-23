@@ -1,6 +1,6 @@
 # Optics Documentation
 
-Optics is a pure, high-performance C23 2D graphics and UI stack powered by Vulkan 1.3. The five core C libraries (`gfx`, `text`, `window`, `ui`, `app`), interactive examples, tests, and Rust bindings live in this repository.
+Optics is a pure, high-performance C23 2D graphics and UI stack with compile-time native GPU backends (Vulkan 1.3+ on Linux, Direct3D 12 on Windows, Metal 3/4 on macOS). The five core C libraries (`gfx`, `text`, `window`, `ui`, `app`), interactive examples, tests, and Rust bindings live in this repository.
 
 ---
 

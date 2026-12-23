@@ -90,7 +90,6 @@ endif
 # installed or exposed in the public ABI.
 # ---------------------------------------------------------------------------
 slangc = find_program('slangc', required : true)
-spirv_val = find_program('spirv-val', required : true)
 
 gfx_shader_inc = [
   meson.current_source_dir() / 'src/canvas/shaders',

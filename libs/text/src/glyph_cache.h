@@ -35,8 +35,7 @@
  * must not depend on the growth trigger (which always fires at
  * saturation and would otherwise starve the sweep — see put()).
  *
- * Only compiled when OPTICS_TEXT_HAVE_FTHB is defined; consumers include
- * it via text_internal.h.
+ * Consumers include it via text_internal.h.
  */
 
 #ifndef OPTICS_TEXT_GLYPH_CACHE_H

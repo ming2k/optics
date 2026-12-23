@@ -70,7 +70,7 @@ static void wg_init(wg_app *app) {
                                                .depth = 0,
                                                .is_leaf = false,
                                                .expanded = true,
-                                               .badge = "4 bins"};
+                                               .badge = "6 bins"};
     app->tree_items[6] = (optics_ui_tree_item){.id = 7,
                                                .label = "showcase/widget_gallery",
                                                .depth = 1,

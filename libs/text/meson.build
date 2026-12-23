@@ -46,7 +46,7 @@ text_sources = files(
   'src/paragraph.c',
 ) + text_platform_sources
 
-text_c_args = ['-DOPTICS_TEXT_BUILDING=1', '-DOPTICS_TEXT_HAVE_FTHB=1']
+text_c_args = ['-DOPTICS_TEXT_BUILDING=1']
 
 text_lib = library('optics_text',
   text_sources,
@@ -61,12 +61,9 @@ text_lib = library('optics_text',
 
 install_headers('include/optics/text.h', subdir : 'optics')
 
-text_public_defines = ['-DOPTICS_TEXT_HAVE_FTHB=1']
-
 text_dep = declare_dependency(
   link_with           : text_lib,
   include_directories : text_inc,
-  compile_args        : text_public_defines,
   dependencies        : [gfx_dep],
 )
 
@@ -77,5 +74,4 @@ pkg.generate(
   description  : 'HarfBuzz shaping and dynamic glyph atlas runtime over gfx',
   version      : meson.project_version(),
   requires     : ['optics-gfx >= ' + meson.project_version()],
-  extra_cflags : text_public_defines,
 )

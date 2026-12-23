@@ -1420,6 +1420,11 @@ OPTICS_UI_API bool optics_ui_devtools(optics_ui *ui, const optics_ui_devtools_op
 
     record_frame_traces(ui, st, metrics);
 
+    /* Internal inspector chrome must never leak feedback events into the
+     * host application's audio/haptics sink (ADR-0213). */
+    const bool prev_feedback_suppressed = ui->feedback_suppressed;
+    ui->feedback_suppressed = true;
+
     optics_ui_push_id(ui, opts->id ? opts->id : "devtools");
     const optics_ui_id root_id = optics_ui__gen_widget_id(ui, "panel");
     st->root_id = root_id;
@@ -1579,6 +1584,7 @@ OPTICS_UI_API bool optics_ui_devtools(optics_ui *ui, const optics_ui_devtools_op
 
     optics_ui_place_end(ui);
     optics_ui_pop_id(ui);
+    ui->feedback_suppressed = prev_feedback_suppressed;
 
     /* Arm next frame's begin to take a picking press from the application. */
     ui->devtools_root_id = root_id;

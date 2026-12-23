@@ -164,6 +164,23 @@ int main(void) {
     /* Failed presentation: last presented generation MUST NOT advance! */
     OT_EXPECT(optics_ui_last_presented_generation(ui) == g1);
 
+    /* Same-frame press+release (fast tap / frame-paced input batch) must
+     * complete the click and clear active_id instead of dropping it. */
+    optics_ui_input tap = {.display_size = {500, 300}, .dt_seconds = 0.016f, .cursor = {20, 20}};
+    optics_ui_begin(ui, &tap);
+    optics_ui_button(ui,
+                     &(optics_ui_button_opts){.label = "Tap", .box = {.width = 100, .height = 40}});
+    optics_ui_test_end(ui);
+    tap.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = true;
+    tap.mouse_released[OPTICS_UI_MOUSE_LEFT] = true;
+    optics_ui_begin(ui, &tap);
+    optics_ui_response tap_r = optics_ui_button(
+        ui, &(optics_ui_button_opts){.label = "Tap", .box = {.width = 100, .height = 40}});
+    optics_ui_test_end(ui);
+    OT_EXPECT(tap_r.clicked);
+    OT_EXPECT(!tap_r.pressed);
+    OT_EXPECT(optics_ui_active(ui) == 0);
+
     optics_ui_release(ui);
     optics_ui_fit(nullptr);
     optics_ui_space_between(nullptr);

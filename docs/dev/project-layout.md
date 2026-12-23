@@ -51,10 +51,11 @@ development commands.
 - Add public declarations under the owning library's `include/` tree and
   implementation under its `src/` tree.
 - Add C regression coverage under the layer that matches the boundary being
-  tested: `tests/<library>/unit/` for CPU-only library contracts,
-  `tests/<library>/integration/` for Vulkan/font/environment seams, and
-  `tests/e2e/` for public-API scenarios. Every test must declare exactly one
-  of `unit`, `integration`, or `e2e` (or a `bench`/`fuzz` lane); see
+  tested: `tests/<library>/` (or `tests/<library>/unit/` for `gfx` and `text`)
+  for CPU-only library contracts, `tests/<library>/integration/` for
+  GPU/font/native-window seams, and `tests/e2e/` for public-API scenarios. Every
+  test must declare exactly one of `unit`, `integration`, or `e2e` (or a
+  `bench`/`fuzz` lane); see
   [Testing](testing.md) and [ADR-0162](../adr/0162-layered-test-architecture-one-harness-three-layers-public-api-e2e.md).
 - Add runnable demonstrations under `examples/getting_started/` for a
   single-concept starter, or `examples/showcase/` for a multi-layer flagship

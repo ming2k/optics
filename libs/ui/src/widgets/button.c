@@ -83,9 +83,19 @@ optics_ui_response optics_ui__button(optics_ui *ui, const optics_ui_button_opts 
 
     optics_ui_response r = optics_ui__interact(ui, n, true, !opts->skip_tab, disabled);
     if (opts->mouse_button == OPTICS_UI_MOUSE_RIGHT) {
+        optics_ui__feedback_drop(ui, n->id, OPTICS_UI_FEEDBACK_CLICK);
         r.clicked = r.right_clicked;
+        if (r.clicked) {
+            optics_ui__feedback_replace(ui, n->id, OPTICS_UI_FEEDBACK_SECONDARY_CLICK,
+                                        OPTICS_UI_FEEDBACK_CLICK);
+        }
     } else if (opts->mouse_button == OPTICS_UI_MOUSE_MIDDLE) {
+        optics_ui__feedback_drop(ui, n->id, OPTICS_UI_FEEDBACK_CLICK);
         r.clicked = r.middle_clicked;
+        if (r.clicked) {
+            optics_ui__feedback_push(ui, OPTICS_UI_FEEDBACK_CLICK, n->id, OPTICS_UI_ROLE_NONE, 0,
+                                     0.0f);
+        }
     }
 
     uint32_t sem_flags =

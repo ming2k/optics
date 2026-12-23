@@ -60,7 +60,7 @@ and mirrors the one-way dependency graph of `libs/`:
   with the `static` feature, `OPTICS_STATIC` / `OPTICS_DYNAMIC` overrides, rpath
   relay, Windows DLL staging, and `bindgen` defaults). See
   [Choose a Static or Shared Link](../how-to/choose-a-static-or-shared-link.md).
-- `optics-gfx-sys` / `optics-gfx`: Vulkan 1.3 RHI, 2D vector canvas, CPU fallback.
+- `optics-gfx-sys` / `optics-gfx`: Compile-time native GPU RHI (Vulkan 1.3+ / D3D12 / Metal 3–4), 2D vector canvas, CPU fallback.
 - `optics-text-sys` / `optics-text`: HarfBuzz text layout and glyph atlas.
 - `optics-ui-sys` / `optics-ui`: Declarative immediate-mode UI, Flex/Grid layout, retained state machine, and pure Safe Rust closed-form motion (`optics_ui::motion`, [ADR-0177](../adr/0177-absorb-motion-into-ui.md)).
 - `optics-window-sys` / `optics-window`: Native Wayland, Win32, and Cocoa windowing and display pacing.

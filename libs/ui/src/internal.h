@@ -32,6 +32,7 @@
 #define OPTICS_UI_STYLE_STACK_MAX OPTICS_UI_STYLE_DEPTH_MAX /* ADR-0061 */
 #define OPTICS_UI_CLIP_STACK_MAX OPTICS_UI_CLIP_DEPTH_MAX   /* nested optics_ui_clip_begin depth */
 #define OPTICS_UI_ANNOUNCE_SLOTS 4u                         /* live-region ring (ADR-0191) */
+#define OPTICS_UI_FEEDBACK_SLOTS 32u                        /* feedback ring (ADR-0213) */
 
 /* Largest prefix of `s` (length `n`) no longer than `max` bytes that ends on
  * a UTF-8 code point boundary. Every fixed-capacity text copy uses it: a split
@@ -294,6 +295,7 @@ struct optics_ui_node {
     float anim_value;
     bool has_anim_value;
     bool motion_observed;
+    bool prev_hovered; /* persistent hover edge state for feedback (ADR-0213) */
 
     /* damage tracking (per frame) */
     bool subtree_changed;
@@ -668,6 +670,13 @@ struct optics_ui {
     uint8_t announce_head;
     char announce_text[OPTICS_UI_ANNOUNCE_SLOTS][OPTICS_UI_ANNOUNCEMENT_TEXT_MAX];
     uint8_t announce_priority[OPTICS_UI_ANNOUNCE_SLOTS];
+
+    /* Semantic interaction feedback ring (ADR-0213). Fixed capacity so
+     * queueing and draining never allocate; `feedback_head` is oldest. */
+    uint8_t feedback_head;
+    uint8_t feedback_count;
+    bool feedback_suppressed; /* true while building internal chrome (DevTools) */
+    optics_ui_feedback_event feedback_ring[OPTICS_UI_FEEDBACK_SLOTS];
     bool focus_visible;          /* keyboard modality (ADR-0058): true when the last
                                   * focus move came from Tab traversal; cleared by a
                                   * pointer press or programmatic optics_ui_set_focus.
@@ -1206,6 +1215,14 @@ static inline void optics_ui__node_set_cursor(optics_ui_node *n, optics_ui_curso
     }
 }
 void optics_ui__focus_tab(optics_ui *ui);
+
+/* Semantic interaction feedback helpers (input/feedback.c, ADR-0213). */
+void optics_ui__feedback_push(optics_ui *ui, optics_ui_feedback_kind kind, optics_ui_id id,
+                              optics_ui_role role, uint32_t tag, float value);
+void optics_ui__feedback_replace(optics_ui *ui, optics_ui_id id, optics_ui_feedback_kind from_kind,
+                                 optics_ui_feedback_kind to_kind);
+void optics_ui__feedback_drop(optics_ui *ui, optics_ui_id id, optics_ui_feedback_kind kind);
+void optics_ui__feedback_resolve_roles(optics_ui *ui);
 
 /* style resolution + cascade (style/style.c, ADR-0058/0061) — see the file
  * header for the resolution order contract. optics_ui__style_resolve consumes

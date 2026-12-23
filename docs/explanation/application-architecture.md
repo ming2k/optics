@@ -1,7 +1,7 @@
 # Application Architecture
 
 What goes where, and why? This document explains how an application, the
-Optics libraries, and Vulkan fit together.
+Optics libraries, and the native GPU backend fit together.
 
 ## The Stack
 

@@ -23,7 +23,7 @@ release notes use these names; a platform moves up only when its gate is green.
 | Tier | Gate (CI) | Linux | Windows | macOS |
 |---|---|---|---|---|
 | **Builds** | native compile; `unit`, `e2e`, `lint` suites | ✅ `ci.yml` | ✅ `ci-cross.yml` `windows` | ✅ `ci-cross.yml` `macos` |
-| **Renders** | + `integration` suite (GPU canvas vs CPU oracle) on that OS, `OPTICS_TEST_REQUIRE_GPU=1` | ✅ lavapipe | ✅ lavapipe (`windows`) | — needs a job with a Metal device MoltenVK can drive |
+| **Renders** | + `integration` suite (GPU canvas vs CPU oracle) on that OS, `OPTICS_TEST_REQUIRE_GPU=1` | ✅ lavapipe | ✅ lavapipe (`windows`) | — needs a Metal-capable runner (transitional MoltenVK; native Metal 3/4 planned in ADR-0212 Phase 5) |
 | **Conforms** | + backend conformance in a real window on that OS | `ci.yml` uses Sway and native pointer input | `ci-cross.yml` uses a Win32 window and injects native window messages | — interactive session with Metal pending |
 
 The Conforms jobs verify window lifecycle, input delivery, and presented
@@ -64,7 +64,7 @@ HIToolbox). A wrong number fails the build of the backend it would break.
 
 ## Platform requirements
 
-- **All platforms**: a Vulkan 1.3 implementation with `dynamicRendering`,
+- **GPU baseline (Linux native; transitional on Windows/macOS pending ADR-0212 Phases 4–5)**: a Vulkan 1.3 implementation with `dynamicRendering`,
   `synchronization2`, `shaderDemoteToHelperInvocation`, `timelineSemaphore`,
   `bufferDeviceAddress`, `hostQueryReset`, `shaderDrawParameters`, and the
   required bindless descriptor indexing features. The device checks runtime

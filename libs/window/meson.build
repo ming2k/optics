@@ -127,7 +127,7 @@ if host_system == 'linux'
     window_sources += optics_window_proto_src
     window_sources += files('src/tablet_wayland.c')
   else
-    warning('Wayland backend skipped: wayland-client / xkbcommon / vulkan not found')
+    warning('Wayland backend skipped: wayland-client / xkbcommon not found')
     window_c_args += '-DOPTICS_WINDOW_BUILD_NO_BACKEND=1'
   endif
 

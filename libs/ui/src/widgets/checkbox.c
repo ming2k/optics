@@ -67,6 +67,11 @@ optics_ui_response optics_ui_checkbox(optics_ui *ui, const optics_ui_checkbox_op
             *value = !*value;
             r.changed = true;
         }
+        if (r.changed) {
+            optics_ui__feedback_replace(ui, n->id, OPTICS_UI_FEEDBACK_CLICK,
+                                        *value ? OPTICS_UI_FEEDBACK_TOGGLE_ON
+                                               : OPTICS_UI_FEEDBACK_TOGGLE_OFF);
+        }
     }
 
     bool on = value && *value;

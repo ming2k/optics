@@ -204,6 +204,35 @@ impl A11yRole {
         }
     }
 
+    /// Convert to the raw C `optics_ui_role` discriminant.
+    #[must_use]
+    pub fn to_raw(self) -> sys::optics_ui_role {
+        use sys::optics_ui_role as R;
+        match self {
+            Self::None => R::OPTICS_UI_ROLE_NONE,
+            Self::Group => R::OPTICS_UI_ROLE_GROUP,
+            Self::Label => R::OPTICS_UI_ROLE_LABEL,
+            Self::Button => R::OPTICS_UI_ROLE_BUTTON,
+            Self::Checkbox => R::OPTICS_UI_ROLE_CHECKBOX,
+            Self::Slider => R::OPTICS_UI_ROLE_SLIDER,
+            Self::Disclosure => R::OPTICS_UI_ROLE_DISCLOSURE,
+            Self::ScrollArea => R::OPTICS_UI_ROLE_SCROLLAREA,
+            Self::TextField => R::OPTICS_UI_ROLE_TEXTFIELD,
+            Self::TextArea => R::OPTICS_UI_ROLE_TEXTAREA,
+            Self::Menu => R::OPTICS_UI_ROLE_MENU,
+            Self::Radio => R::OPTICS_UI_ROLE_RADIO,
+            Self::Dialog => R::OPTICS_UI_ROLE_DIALOG,
+            Self::Progress => R::OPTICS_UI_ROLE_PROGRESS,
+            Self::Table => R::OPTICS_UI_ROLE_TABLE,
+            Self::Row => R::OPTICS_UI_ROLE_ROW,
+            Self::MenuItem => R::OPTICS_UI_ROLE_MENUITEM,
+            Self::Link => R::OPTICS_UI_ROLE_LINK,
+            Self::ColumnHeader => R::OPTICS_UI_ROLE_COLUMN_HEADER,
+            Self::Tree => R::OPTICS_UI_ROLE_TREE,
+            Self::TreeItem => R::OPTICS_UI_ROLE_TREEITEM,
+        }
+    }
+
     /// Convert from a raw `u32` role value (shared with `optics_window_role`).
     #[must_use]
     pub fn from_u32(raw: u32) -> Self {
@@ -450,6 +479,16 @@ impl Ui {
         KeyConvention::from_raw(unsafe {
             sys::optics_ui_get_key_convention(self.raw as *const sys::optics_ui)
         })
+    }
+
+    /// Drain one semantic interaction feedback event, oldest first (ADR-0213).
+    pub fn take_feedback(&mut self) -> Option<FeedbackEvent> {
+        let mut raw = sys::optics_ui_feedback_event::default();
+        if unsafe { sys::optics_ui_take_feedback(self.raw, &mut raw) } {
+            Some(FeedbackEvent::from_raw(raw))
+        } else {
+            None
+        }
     }
 
     /// Diagnostics and counters for the frame just built: which fixed
@@ -911,6 +950,96 @@ pub struct Frame<'frame> {
 pub enum AnnouncementPriority {
     Polite,
     Assertive,
+}
+
+/// Semantic UI interaction feedback kind (ADR-0213).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FeedbackKind {
+    HoverEnter,
+    Press,
+    Click,
+    SecondaryClick,
+    ToggleOn,
+    ToggleOff,
+    ValueChange,
+    FocusMove,
+    Submit,
+    Rejected,
+    Custom,
+}
+
+impl FeedbackKind {
+    #[must_use]
+    pub fn from_raw(raw: sys::optics_ui_feedback_kind) -> Option<Self> {
+        use sys::optics_ui_feedback_kind as K;
+        match raw {
+            K::OPTICS_UI_FEEDBACK_HOVER_ENTER => Some(Self::HoverEnter),
+            K::OPTICS_UI_FEEDBACK_PRESS => Some(Self::Press),
+            K::OPTICS_UI_FEEDBACK_CLICK => Some(Self::Click),
+            K::OPTICS_UI_FEEDBACK_SECONDARY_CLICK => Some(Self::SecondaryClick),
+            K::OPTICS_UI_FEEDBACK_TOGGLE_ON => Some(Self::ToggleOn),
+            K::OPTICS_UI_FEEDBACK_TOGGLE_OFF => Some(Self::ToggleOff),
+            K::OPTICS_UI_FEEDBACK_VALUE_CHANGE => Some(Self::ValueChange),
+            K::OPTICS_UI_FEEDBACK_FOCUS_MOVE => Some(Self::FocusMove),
+            K::OPTICS_UI_FEEDBACK_SUBMIT => Some(Self::Submit),
+            K::OPTICS_UI_FEEDBACK_REJECTED => Some(Self::Rejected),
+            K::OPTICS_UI_FEEDBACK_CUSTOM => Some(Self::Custom),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub fn to_raw(self) -> sys::optics_ui_feedback_kind {
+        use sys::optics_ui_feedback_kind as K;
+        match self {
+            Self::HoverEnter => K::OPTICS_UI_FEEDBACK_HOVER_ENTER,
+            Self::Press => K::OPTICS_UI_FEEDBACK_PRESS,
+            Self::Click => K::OPTICS_UI_FEEDBACK_CLICK,
+            Self::SecondaryClick => K::OPTICS_UI_FEEDBACK_SECONDARY_CLICK,
+            Self::ToggleOn => K::OPTICS_UI_FEEDBACK_TOGGLE_ON,
+            Self::ToggleOff => K::OPTICS_UI_FEEDBACK_TOGGLE_OFF,
+            Self::ValueChange => K::OPTICS_UI_FEEDBACK_VALUE_CHANGE,
+            Self::FocusMove => K::OPTICS_UI_FEEDBACK_FOCUS_MOVE,
+            Self::Submit => K::OPTICS_UI_FEEDBACK_SUBMIT,
+            Self::Rejected => K::OPTICS_UI_FEEDBACK_REJECTED,
+            Self::Custom => K::OPTICS_UI_FEEDBACK_CUSTOM,
+        }
+    }
+}
+
+/// One semantic interaction feedback event drained from `ui` (ADR-0213).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FeedbackEvent {
+    pub kind: FeedbackKind,
+    pub id: u64,
+    pub role: A11yRole,
+    pub tag: u32,
+    pub value: f32,
+}
+
+impl FeedbackEvent {
+    /// Construct a caller-defined custom feedback cue (`FeedbackKind::Custom`).
+    #[must_use]
+    pub fn custom(tag: u32, value: f32) -> Self {
+        Self {
+            kind: FeedbackKind::Custom,
+            id: 0,
+            role: A11yRole::None,
+            tag,
+            value,
+        }
+    }
+
+    #[must_use]
+    pub fn from_raw(raw: sys::optics_ui_feedback_event) -> Self {
+        Self {
+            kind: FeedbackKind::from_raw(raw.kind).unwrap_or(FeedbackKind::Custom),
+            id: raw.id,
+            role: A11yRole::from_raw(raw.role),
+            tag: raw.tag,
+            value: raw.value,
+        }
+    }
 }
 
 impl<'frame> Frame<'frame> {
@@ -1748,6 +1877,18 @@ impl<'frame> Frame<'frame> {
             },
         };
         unsafe { sys::optics_ui_announce(self.ui, &opts) };
+    }
+
+    /// Queue a semantic or custom interaction feedback cue (ADR-0213).
+    pub fn emit_feedback(&mut self, event: FeedbackEvent) {
+        let opts = sys::optics_ui_feedback_opts {
+            kind: event.kind.to_raw(),
+            id: event.id,
+            role: event.role.to_raw(),
+            tag: event.tag,
+            value: event.value,
+        };
+        unsafe { sys::optics_ui_emit_feedback(self.ui, &opts) };
     }
 
     /// Status pill (ADR-0188 components): a styled label, still ROLE_LABEL.

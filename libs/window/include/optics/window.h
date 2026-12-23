@@ -1,27 +1,23 @@
 /*
- * window/window.h — umbrella header for the L3 application toolkit.
+ * window.h — umbrella header for liboptics_window.
  *
- * Pulls in the cross-platform application API, theme query, file dialog,
- * and the accessibility seam. Per-platform backends are selected at
- * build time (Wayland, Win32, or Cocoa — ADR-0044/0056) by the
- * dispatcher in src/app.c.
+ * Pulls in the cross-platform windowing loop, event/host seams, display
+ * pacing, theme query, file dialog, drag-and-drop, and accessibility
+ * transport. Per-platform backends are selected at build time (Wayland,
+ * Win32, or Cocoa — ADR-0044/0056/0202) behind one public signature.
  *
- * The surface is intentionally small in v0.1: optics_window_run drives a
- * windowed event loop and dispatches per-frame build callbacks into
- * ui. Theme query reads the system colour scheme at startup and
- * watches it live (portal/libsystemd on Wayland, registry +
- * WM_SETTINGCHANGE on Win32, KVO on Cocoa — ADR-0056). File dialogs use
- * xdg-desktop-portal on Wayland, IFileOpen/SaveDialog on Win32, and
- * NSOpen/SavePanel on Cocoa. The AT-SPI bridge exposes ui's semantic
- * tree to assistive technology on Linux.
- *
- * Architecture and binding decisions:
- *   - window is the L3 layer of the gfx/ui stack (ADR-0043).
- *   - ui owns the widget tree and semantic model; window owns windows,
- *     event loop, system integration, and the a11y transport.
- *   - Backend selection is compile-time, behind one public signature
- *     (ADR-0044).
- *   - See libs/window/docs/ for the explanation, ADR, and reference docs.
+ * Architecture and boundary decisions:
+ *   - window depends only on gfx and must never include a UI header
+ *     (ADR-0166). It drives any consumer through the optics_window_ui_host
+ *     seam (<optics/window/host.h>), which liboptics_app implements over
+ *     liboptics_ui (ADR-0172).
+ *   - Theme query reads and watches the system color scheme (portal /
+ *     libsystemd on Wayland, registry + WM_SETTINGCHANGE on Win32, KVO on
+ *     Cocoa). File dialogs use xdg-desktop-portal, IFileOpen/SaveDialog,
+ *     and NSOpen/SavePanel. Accessibility bridges expose the semantic tree
+ *     via AT-SPI on Linux, UI Automation on Windows, and NSAccessibility on
+ *     macOS.
+ *   - See docs/ for the architecture, ADR, and reference documentation.
  */
 #ifndef OPTICS_WINDOW_H
 #define OPTICS_WINDOW_H

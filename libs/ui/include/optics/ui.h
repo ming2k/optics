@@ -2094,6 +2094,54 @@ OPTICS_UI_API bool optics_ui_take_announcement(optics_ui *ui,
                                                const optics_ui_take_announcement_opts *opts);
 
 /* ================================================================== */
+/*  Interaction feedback (ADR-0213)                                   */
+/*                                                                    */
+/*  A bounded semantic channel for non-visual interaction feedback    */
+/*  (audio cues, haptics, telemetry). ui emits events automatically   */
+/*  for built-in interaction transitions and allows callers to queue  */
+/*  custom cues; the host drains the ring once per frame and maps     */
+/*  events to whatever audio/haptic backend it owns. Allocation-free. */
+/* ================================================================== */
+
+typedef enum optics_ui_feedback_kind : uint32_t {
+    OPTICS_UI_FEEDBACK_NONE = 0,
+    OPTICS_UI_FEEDBACK_HOVER_ENTER = 1,     /* pointer entered an interactive control    */
+    OPTICS_UI_FEEDBACK_PRESS = 2,           /* primary pointer press captured a control  */
+    OPTICS_UI_FEEDBACK_CLICK = 3,           /* primary activation (pointer / key / AT)   */
+    OPTICS_UI_FEEDBACK_SECONDARY_CLICK = 4, /* secondary (right) click inside control    */
+    OPTICS_UI_FEEDBACK_TOGGLE_ON = 5,       /* boolean control transitioned false -> true */
+    OPTICS_UI_FEEDBACK_TOGGLE_OFF = 6,      /* boolean control transitioned true -> false */
+    OPTICS_UI_FEEDBACK_VALUE_CHANGE = 7,    /* continuous/stepped value changed (slider) */
+    OPTICS_UI_FEEDBACK_FOCUS_MOVE = 8,      /* keyboard Tab focus landed on a control    */
+    OPTICS_UI_FEEDBACK_SUBMIT = 9,          /* single-line text input submitted (Return) */
+    OPTICS_UI_FEEDBACK_REJECTED = 10,       /* attempted primary press on disabled item  */
+    OPTICS_UI_FEEDBACK_CUSTOM = 11,         /* caller-emitted custom feedback cue        */
+} optics_ui_feedback_kind;
+
+typedef struct optics_ui_feedback_event {
+    optics_ui_feedback_kind kind; /* semantic transition that occurred         */
+    optics_ui_id id;              /* widget id (0 = global / caller-emitted)   */
+    optics_ui_role role;          /* resolved semantic role (NONE if unset)    */
+    uint32_t tag;                 /* caller-defined cue id for CUSTOM (else 0) */
+    float value;                  /* normalized [0, 1] value or custom scalar  */
+} optics_ui_feedback_event;
+
+typedef struct optics_ui_feedback_opts {
+    optics_ui_feedback_kind kind; /* required; NONE is ignored                 */
+    optics_ui_id id;              /* optional (0 = global)                     */
+    optics_ui_role role;          /* optional (NONE = resolve from node if id) */
+    uint32_t tag;                 /* optional custom cue id                    */
+    float value;                  /* optional scalar payload                   */
+} optics_ui_feedback_opts;
+
+/* Queue one interaction feedback event. When the ring is full the oldest
+ * entry is dropped so the newest interaction survives. Allocation-free. */
+OPTICS_UI_API void optics_ui_emit_feedback(optics_ui *ui, const optics_ui_feedback_opts *opts);
+
+/* Drain exactly one feedback event, oldest first. Returns false when empty. */
+OPTICS_UI_API bool optics_ui_take_feedback(optics_ui *ui, optics_ui_feedback_event *out);
+
+/* ================================================================== */
 /*  Introspection (ADR-0189, ADR-0195)                                */
 /*                                                                    */
 /*  Read-only queries for diagnostics, automation, accessibility and  */
@@ -2157,6 +2205,7 @@ typedef struct optics_ui_stats {
     uint32_t text_glyphs;           /* live glyph count in ui->text atlas */
     uint32_t text_atlas_pages;      /* active glyph atlas pages */
     uint64_t text_atlas_uploads;    /* cumulative GPU atlas region uploads */
+    uint32_t pending_feedback;      /* interaction feedback ring depth (ADR-0213) */
 } optics_ui_stats;
 
 /* Fill `out`. Returns false on null `ui`/`out`. The library writes the whole

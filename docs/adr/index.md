@@ -47,7 +47,7 @@ them; the current names are:
 | 0003 | [Bindless handles pack binding type into the high bits](0003-bindless-handle-packing.md) | Accepted |
 | 0004 | [Paint kind drives pipeline selection](0004-paint-kind-drives-pipeline.md)     | Accepted |
 | 0005 | [Ear-clipping tessellator with stencil-then-cover deferred](0005-tessellator-scope.md) | Superseded by ADR-0011 |
-| 0006 | [No runtime RHI; build-time backend selection if ever needed](0006-no-runtime-rhi.md) | Accepted |
+| 0006 | [No runtime RHI; build-time backend selection if ever needed](0006-no-runtime-rhi.md) | Accepted (amended by [0212](0212-native-platform-gpu-backends-and-cross-native-shader-abi.md)) |
 | 0007 | [Hand-rolled Vulkan slab allocator (no VMA)](0007-vk-slab-allocator.md)         | Accepted (amended by [0020](0020-gpu-memory-production-hardening.md)) |
 | 0008 | [Image-effect pipeline as the home for blur and friends](0008-image-effect-pipeline.md) | Accepted |
 | 0009 | [Canvas sample count joins the pipeline-cache key](0009-canvas-msaa-pipeline-key.md) | Superseded by ADR-0071 |
@@ -70,7 +70,7 @@ them; the current names are:
 | 0026 | [Lens widget identity — FNV-1a hashing over an id stack](0026-lens-id-system.md) | Accepted |
 | 0027 | [Lens retained store — open-addressing id→node map with ENTERING/STABLE/LEAVING GC](0027-lens-retained-store.md) | Accepted |
 | 0028 | [Lens two-phase flexbox layout (measure / arrange)](0028-lens-flexbox-layout.md) | Accepted (amended by [0060](0060-lens-single-tree-placement-and-z-bands.md)) |
-| 0029 | [Lens interaction model — prev-frame geometry, one-frame hit-test latency](0029-lens-interaction-model.md) | Accepted (amended 2026-08-10) |
+| 0029 | [Lens interaction model — prev-frame geometry, one-frame hit-test latency](0029-lens-interaction-model.md) | Accepted (amended 2026-08-10; extended by [0213](0213-semantic-interaction-feedback-seam.md)) |
 | 0030 | [Lens damage / redraw tracking — deferred, full-tree repaint today](0030-lens-damage-tracking.md) | Accepted (Decision 3 formally superseded by [0123](0123-layered-compositing-subsurfaces-and-damage-tracking.md)) |
 | 0031 | [Lens symbol namespaces — public `lens_*`, internal `lensi_*`](0031-lens-symbol-namespaces.md) | Accepted |
 | 0032 | [Lens theme token system — sized struct with ABI guard](0032-lens-theme-tokens.md) | Accepted |
@@ -97,7 +97,7 @@ them; the current names are:
 | 0053 | [Shader embedding — C23 #embed with generated-header fallback](0053-shader-embed-fallback.md) | Superseded by ADR-0173 |
 | 0054 | [Font discovery as a platform layer (fontconfig / DirectWrite / CoreText)](0054-font-discovery-platform-layer.md) | Accepted |
 | 0055 | [Callback-driven watch APIs + the backend wakeup seam](0055-watch-apis-and-wakeup-seam.md) | Accepted |
-| 0056 | [Win32 + Cocoa backends and the MoltenVK baseline](0056-win32-cocoa-backends-and-moltenvk.md) | Accepted (Decision 2 superseded by [0122](0122-compositor-driven-presentation-pacing.md)) |
+| 0056 | [Win32 + Cocoa backends and the MoltenVK baseline](0056-win32-cocoa-backends-and-moltenvk.md) | Accepted (Decision 2 superseded by [0122](0122-compositor-driven-presentation-pacing.md); amended by [0202](0202-platform-support-tiers-and-thin-backends.md), [0212](0212-native-platform-gpu-backends-and-cross-native-shader-abi.md)) |
 | 0057 | [Paste drain and caret rect for app-owned editing surfaces](0057-paste-drain-and-caret-rect-for-app-surfaces.md) | Accepted |
 | 0058 | [Lens widget state bitflags and per-instance styles](0058-lens-widget-state-and-instance-styles.md) | Accepted (amended by ADR-0061) |
 | 0059 | [Lens widget skins — emission as a replaceable function](0059-lens-widget-skins.md) | Accepted (extended by ADR-0061) |
@@ -197,7 +197,7 @@ them; the current names are:
 | 0153 | [A binding must carry the library's diagnostic, not just its result code](0153-a-binding-carries-the-library-diagnostic.md) | Accepted |
 | 0154 | [Pairwise-disjoint damage decomposition, single-pass output blits, and idempotent UNORM8 output dither](0154-pairwise-disjoint-damage-and-idempotent-output-dither.md) | Accepted |
 | 0155 | [Frame damage is a native epoch ledger, not a caller-side per-image history](0155-frame-damage-is-a-native-epoch-ledger.md) | Accepted |
-| 0156 | [Slang-first shader architecture — retiring GLSL, modular device code, and clean-break SPIR-V compilation](0156-slang-first-shader-architecture.md) | Accepted |
+| 0156 | [Slang-first shader architecture — retiring GLSL, modular device code, and clean-break SPIR-V compilation](0156-slang-first-shader-architecture.md) | Accepted (amended by [0210](0210-retire-optics-sc-and-pure-spirv-shader-boundary.md), [0212](0212-native-platform-gpu-backends-and-cross-native-shader-abi.md)) |
 | 0157 | [DisplayList serialization is a versioned byte protocol with caller-owned resource IDs](0157-display-list-serialization-protocol.md) | Accepted |
 | 0158 | [Transit is a header-only vocabulary — zero shared object, pure inline math, and FFI elimination](0158-transit-header-only-and-zero-so-motion-vocabulary.md) | Superseded by [0177](0177-absorb-motion-into-ui.md) |
 | 0159 | [Unified Cargo Workspace and Optics Facade Bindings](0159-unified-cargo-workspace-and-optics-facade-bindings.md) | Accepted |
@@ -223,7 +223,7 @@ them; the current names are:
 | 0179 | [Multi-Page Glyph Atlas Coherence, Five-Tier CSS Font Weights, and Safe Rust Recording APIs](0179-multi-page-atlas-coherence-and-five-tier-font-weights.md) | Accepted |
 | 0180 | [Compositional UI Expressiveness — Per-Edge Insets, Selective Borders, Ellipsis Overflow, and Analytic Drop Shadows](0180-ui-compositional-expressiveness-insets-edges-ellipsis-shadow.md) | Accepted |
 | 0181 | [First-Class Compositional DisplayList Viewports (`optics_ui_viewport`) — Unified Scene Graph Over Chrome and Custom Surfaces](0181-first-class-compositional-display-list-viewports.md) | Accepted |
-| 0182 | [Publish the bindless descriptor contract and the custom-effect seam](0182-published-bindless-contract-and-custom-effect-seam.md) | Accepted |
+| 0182 | [Publish the bindless descriptor contract and the custom-effect seam](0182-published-bindless-contract-and-custom-effect-seam.md) | Accepted (amended by [0210](0210-retire-optics-sc-and-pure-spirv-shader-boundary.md)) |
 | 0183 | [Retired capability claims — superseded ADRs, a purity gate with teeth, and no stale example inventory](0183-retired-capability-claims.md) | Accepted |
 | 0184 | [Presenter-side surface continuity and theme-background damage integrity](0184-presenter-surface-continuity-and-background-damage.md) | Accepted |
 | 0185 | [Text containment: runs never paint outside their box, and text edits scroll inside a clipped viewport](0185-text-containment-and-text-edit-viewport.md) | Accepted |
@@ -243,7 +243,7 @@ them; the current names are:
 | 0199 | [Shader contracts are complete: vertex inputs, colour outputs, and every layout is tied to the artifact](0199-shader-contract-completion-vertex-output-and-layout-ties.md) | Superseded by [0210](0210-retire-optics-sc-and-pure-spirv-shader-boundary.md) |
 | 0200 | [The recording frame describes its own target](0200-frame-target-info-and-caller-owned-pipeline-starter.md) | Accepted (extends [0149](0149-damage-scoped-windowed-frames.md)) |
 | 0201 | [Planar YCbCr and multi-plane dma-buf import](0201-planar-ycbcr-and-multi-plane-dmabuf-import.md) | Accepted |
-| 0202 | [Platform support is a tier CI proves; backends translate, shared code decides](0202-platform-support-tiers-and-thin-backends.md) | Accepted (amends [0056](0056-win32-cocoa-backends-and-moltenvk.md), [0107](0107-iris-pre-lens-event-seam.md), [0195](0195-runtime-devtools-architecture-and-gating.md)) |
+| 0202 | [Platform support is a tier CI proves; backends translate, shared code decides](0202-platform-support-tiers-and-thin-backends.md) | Accepted (amends [0056](0056-win32-cocoa-backends-and-moltenvk.md), [0107](0107-iris-pre-lens-event-seam.md), [0195](0195-runtime-devtools-architecture-and-gating.md); amended by [0212](0212-native-platform-gpu-backends-and-cross-native-shader-abi.md)) |
 | 0203 | [Widget identity follows meaning, frame diagnostics are typed, and bindings cannot drift](0203-identity-rule-typed-frame-diagnostics-and-binding-parity.md) | Accepted (amends [0026](0026-lens-id-system.md), [0034](0034-lens-text-measurement.md), [0060](0060-lens-single-tree-placement-and-z-bands.md)) |
 | 0204 | [Styled text spans: one paragraph, many styles, runs in visual order](0204-styled-text-spans.md) | Accepted (amends [0186](0186-paragraph-layout-single-line-breaking-authority.md)) |
 | 0205 | [Window presenters record their damage in the gfx ledger; the WSI is the only compositor damage channel](0205-window-presenters-record-damage-in-the-gfx-ledger.md) | Accepted (amends [0149](0149-damage-scoped-windowed-frames.md)) |
@@ -254,3 +254,4 @@ them; the current names are:
 | 0210 | [Retire `optics-sc` and enforce a pure SPIR-V shader boundary](0210-retire-optics-sc-and-pure-spirv-shader-boundary.md) | Accepted (supersedes [0197](0197-shader-support-three-layer-contract-and-offline-compiler.md), [0199](0199-shader-contract-completion-vertex-output-and-layout-ties.md)) |
 | 0211 | [Straight sRGB `optics_gfx_color` Contract and Linear-Light Premultiplication](0211-straight-srgb-color-contract-and-linear-premultiplication.md) | Accepted (amends [0109](0109-premultiplied-command-opacity-scissor-bounded-layers-and-glyph-run-batching.md)) |
 | 0212 | [Native platform GPU backends (Vulkan / D3D12 / Metal) and cross-native shader ABI](0212-native-platform-gpu-backends-and-cross-native-shader-abi.md) | Accepted (amends [0006](0006-no-runtime-rhi.md), [0056](0056-win32-cocoa-backends-and-moltenvk.md), [0202](0202-platform-support-tiers-and-thin-backends.md)) |
+| 0213 | [Semantic Interaction Feedback Seam: Bounded UI Feedback Ring and App-Level Sink](0213-semantic-interaction-feedback-seam.md) | Accepted (extends [0029](0029-lens-interaction-model.md), [0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md), [0191](0191-capability-truth-and-accessibility-parity.md)) |

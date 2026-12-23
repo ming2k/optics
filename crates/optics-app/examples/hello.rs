@@ -10,16 +10,17 @@ fn main() -> Result<(), optics_app::RunError> {
     let mut zoom = 1.5f32;
 
     println!(
-        "window {} — Wayland shell. System colour scheme: {:?}",
+        "optics-window {} (backend: {}). System colour scheme: {:?}",
         window::version(),
+        window::backend_name(),
         window::query_system_color_scheme()
     );
 
-    let cfg = Config::new("window — hello")?.size(720, 480);
+    let cfg = Config::new("optics-app — hello")?.size(720, 480);
     Application::run(cfg, |f, _| {
         f.column().show(|f| {
-            f.label("Hello, window");
-            f.label("Cross-platform L3 toolkit for the gfx/ui stack");
+            f.label("Hello, Optics");
+            f.label("Cross-platform application shell over gfx / text / window / ui");
             f.separator();
             f.checkbox("Wrap", &mut wrap);
             f.slider("Zoom", &mut zoom, 0.5, 4.0);

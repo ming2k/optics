@@ -41,7 +41,15 @@ optics_ui_response optics_ui__interact(optics_ui *ui, optics_ui_node *n, bool fo
     r.rect = n->prev_rect;
 
     if (disabled) {
+        n->prev_hovered = false;
         r.state = OPTICS_UI_STATE_DISABLED;
+        if (ui->input.mouse_pressed[OPTICS_UI_MOUSE_LEFT] && n->has_prev &&
+            optics_ui__point_in(ui->input.cursor, n->prev_rect) &&
+            !optics_ui__point_clipped_by_scroll(n, ui->input.cursor) &&
+            !optics_ui__widget_occluded(ui, n)) {
+            optics_ui__feedback_push(ui, OPTICS_UI_FEEDBACK_REJECTED, n->id, OPTICS_UI_ROLE_NONE, 0,
+                                     0.0f);
+        }
         return r;
     }
 
@@ -80,6 +88,11 @@ optics_ui_response optics_ui__interact(optics_ui *ui, optics_ui_node *n, bool fo
         r.hovered = true;
         r.state |= OPTICS_UI_STATE_HOVERED;
     }
+    if (r.hovered && !n->prev_hovered) {
+        optics_ui__feedback_push(ui, OPTICS_UI_FEEDBACK_HOVER_ENTER, n->id, OPTICS_UI_ROLE_NONE, 0,
+                                 0.0f);
+    }
+    n->prev_hovered = r.hovered;
 
     const int L = OPTICS_UI_MOUSE_LEFT;
     if (ui->active_id == n->id) {
@@ -91,6 +104,7 @@ optics_ui_response optics_ui__interact(optics_ui *ui, optics_ui_node *n, bool fo
         }
     } else if (inside && ui->input.mouse_pressed[L]) {
         ui->active_id = n->id;
+        optics_ui__feedback_push(ui, OPTICS_UI_FEEDBACK_PRESS, n->id, OPTICS_UI_ROLE_NONE, 0, 0.0f);
         if (focusable) {
             ui->focused_id = n->id;
             ui->click_hit_focusable = true;
@@ -98,6 +112,14 @@ optics_ui_response optics_ui__interact(optics_ui *ui, optics_ui_node *n, bool fo
             ui->focus_visible = false;
         }
         r.pressed = true;
+        /* A fast tap or frame-paced input batch can deliver both press and
+         * release within the same frame; complete the click instead of
+         * dropping it and leaving active_id latched. */
+        if (ui->input.mouse_released[L]) {
+            r.clicked = true;
+            r.pressed = false;
+            ui->active_id = 0;
+        }
     }
     if (r.pressed)
         r.state |= OPTICS_UI_STATE_PRESSED;
@@ -106,8 +128,11 @@ optics_ui_response optics_ui__interact(optics_ui *ui, optics_ui_node *n, bool fo
      * The application reads these from optics_ui_get_response() for context
      * menus and auxiliary actions. */
     const int R = OPTICS_UI_MOUSE_RIGHT;
-    if (inside && ui->input.mouse_released[R])
+    if (inside && ui->input.mouse_released[R]) {
         r.right_clicked = true;
+        optics_ui__feedback_push(ui, OPTICS_UI_FEEDBACK_SECONDARY_CLICK, n->id, OPTICS_UI_ROLE_NONE,
+                                 0, 0.0f);
+    }
 
     const int M = OPTICS_UI_MOUSE_MIDDLE;
     if (inside && ui->input.mouse_released[M])
@@ -135,6 +160,9 @@ optics_ui_response optics_ui__interact(optics_ui *ui, optics_ui_node *n, bool fo
                 }
             }
         }
+    }
+    if (r.clicked) {
+        optics_ui__feedback_push(ui, OPTICS_UI_FEEDBACK_CLICK, n->id, OPTICS_UI_ROLE_NONE, 0, 0.0f);
     }
     return r;
 }
