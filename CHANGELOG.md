@@ -15,6 +15,16 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.122] - 2026-12-24
+
+### Added
+
+- `ui`, `app`, Rust bindings (`optics-ui`, `optics-app`): semantic interaction feedback seam (ADR-0213) with a bounded allocation-free feedback ring in `liboptics_ui` (`optics_ui_feedback_kind`, `optics_ui_feedback_event`, `optics_ui_emit_feedback`, `optics_ui_feedback_count`, `optics_ui_feedback_get`, `optics_ui_feedback_drain`), automatic emissions across core widgets and input/navigation paths, and a per-frame `optics_app_opts.feedback` sink in `liboptics_app` and safe Rust wrappers.
+
+### Changed
+
+- Build & docs: remove obsolete `OPTICS_TEXT_HAVE_FTHB` macro, unused `spirv-val` lookup in `libs/gfx/meson.build`, stale `ui/devtools.h` entry in `crates/optics-ui-sys/build.rs`, and refresh architecture/reference documentation and Win32/Cocoa A11y capability test expectations.
+
 ## [0.0.121] - 2026-12-23
 
 ### Added
