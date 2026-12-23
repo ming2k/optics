@@ -175,6 +175,13 @@ An uninstalled tree keeps each module in its own directory
 `-rpath` per enabled module, whereas `DEP_OPTICS_<MOD>_RS_RPATHS` (or an
 installed prefix) handles all of them automatically.
 
+Each `optics-*-sys` crate also publishes the resolved C header search
+directories (including `extra_pkg_config_includes` such as Vulkan) as a
+semicolon-separated `DEP_OPTICS_<MOD>_INCLUDE_PATHS` variable. Downstream
+crates that compile C sources or shaders against Optics headers should read
+`DEP_OPTICS_<MOD>_INCLUDE_PATHS` directly from their `build.rs` so they stay
+locked to the exact headers bound by the `-sys` crate.
+
 On Windows, the `-sys` build scripts copy the Optics DLLs next to the binaries in
 Cargo's target directory, so `cargo run` and `cargo test` work without extra
 setup. A deployed binary needs the DLLs next to it or on `PATH`.

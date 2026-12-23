@@ -131,9 +131,7 @@ pub fn probe_and_link(cfg: &SysLibConfig<'_>) -> ProbedLib {
     println!("cargo:rerun-if-env-changed=PKG_CONFIG_PATH");
 
     let os = target_os();
-    let prebuilt_dir = env::var_os("OPTICS_PREBUILT_DIR")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from);
+    let prebuilt_dir = non_empty_env_path("OPTICS_PREBUILT_DIR");
     if let Some(dir) = &prebuilt_dir {
         let pc_dirs = collect_prebuilt_pkg_config_dirs(dir);
         if !pc_dirs.is_empty() {
@@ -149,9 +147,8 @@ pub fn probe_and_link(cfg: &SysLibConfig<'_>) -> ProbedLib {
     let lib_stem = pkg_to_lib_stem(cfg.pkg_name);
     let checkout_root = discover_optics_checkout(dir_name);
 
-    let explicit_build_dir = env::var_os(&build_dir_var).map(PathBuf::from);
-    let fallback_build_dir = env::var_os("OPTICS_BUILD_DIR")
-        .map(PathBuf::from)
+    let explicit_build_dir = non_empty_env_path(&build_dir_var);
+    let fallback_build_dir = non_empty_env_path("OPTICS_BUILD_DIR")
         .or_else(|| checkout_root.as_ref().map(|root| root.join("build")));
 
     let pc_rel = format!("meson-uninstalled/{}-uninstalled.pc", cfg.pkg_name);
@@ -219,8 +216,7 @@ pub fn probe_and_link(cfg: &SysLibConfig<'_>) -> ProbedLib {
         let mut dirs = vec![dir.join("meson-uninstalled")];
         for dep in cfg.dep_env_prefixes {
             let var = format!("{dep}_BUILD_DIR");
-            let other = env::var_os(&var)
-                .map(PathBuf::from)
+            let other = non_empty_env_path(&var)
                 .or_else(|| checkout_root.as_ref().map(|root| root.join("build")));
             if let Some(other) = other {
                 let uninstalled = other.join("meson-uninstalled");
@@ -240,68 +236,16 @@ pub fn probe_and_link(cfg: &SysLibConfig<'_>) -> ProbedLib {
         cfg.dep_env_prefixes,
     );
 
-    let mut clang_args: Vec<String> = lib
-        .include_paths
-        .iter()
-        .map(|p| format!("-I{}", p.display()))
-        .collect();
-    if let Some(dir) = &prebuilt_dir {
-        let inc = dir.join("include");
-        if inc.is_dir() {
-            clang_args.insert(0, format!("-I{}", inc.display()));
-        }
-    }
-
-    let explicit_source = env::var_os(&source_dir_var).map(PathBuf::from);
-    let mut header_base: Option<PathBuf> = None;
-
-    if let Some(src) = &explicit_source {
-        if src.join("include").is_dir() {
-            // Points directly at libs/<dir_name>
-            let mut prepend = vec![format!("-I{}", src.join("include").display())];
-            if let Some(root) = &checkout_root {
-                for &dep_lib in cfg.include_libs {
-                    if dep_lib != dir_name {
-                        prepend.push(format!(
-                            "-I{}",
-                            root.join(format!("libs/{dep_lib}/include")).display()
-                        ));
-                    }
-                }
-            }
-            prepend.extend(clang_args);
-            clang_args = prepend;
-            header_base = Some(src.join("include").join("optics"));
-        } else {
-            // Points at the Optics repository root
-            let mut prepend = Vec::with_capacity(cfg.include_libs.len());
-            for &inc_lib in cfg.include_libs {
-                prepend.push(format!(
-                    "-I{}",
-                    src.join(format!("libs/{inc_lib}/include")).display()
-                ));
-            }
-            prepend.extend(clang_args);
-            clang_args = prepend;
-            header_base = Some(src.join(format!("libs/{dir_name}/include/optics")));
-        }
-    } else if let Some(dir) = &prebuilt_dir {
-        let optics_inc = dir.join("include").join("optics");
-        if optics_inc.is_dir() {
-            header_base = Some(optics_inc);
-        }
-    } else if let Some(root) = &checkout_root {
-        let mut prepend = Vec::with_capacity(cfg.include_libs.len());
-        for &inc_lib in cfg.include_libs {
-            prepend.push(format!(
-                "-I{}",
-                root.join(format!("libs/{inc_lib}/include")).display()
-            ));
-        }
-        prepend.extend(clang_args);
-        clang_args = prepend;
-        header_base = Some(root.join(format!("libs/{dir_name}/include/optics")));
-    }
+    let explicit_source = non_empty_env_path(&source_dir_var);
+    let (mut clang_args, header_base) = resolve_header_includes(
+        &lib.include_paths,
+        prebuilt_dir.as_deref(),
+        explicit_source.as_deref(),
+        checkout_root.as_deref(),
+        use_installed,
+        dir_name,
+        cfg.include_libs,
+    );
 
     for extra_pkg in cfg.extra_pkg_config_includes {
         if let Ok(extra) = pkg_config::Config::new()
@@ -313,6 +257,9 @@ pub fn probe_and_link(cfg: &SysLibConfig<'_>) -> ProbedLib {
             }
         }
     }
+
+    let include_paths = include_paths_from_clang_args(&clang_args);
+    println!("cargo:include_paths={}", include_paths.join(";"));
 
     println!("cargo:rerun-if-changed=wrapper.h");
     if let Some(base) = header_base {
@@ -461,20 +408,10 @@ fn platform_cache_dir() -> Option<PathBuf> {
 }
 
 fn auto_build_cache_dir(checkout_root: &Path, pkg_version: &str, target: &str) -> PathBuf {
-    let base = env::var_os("OPTICS_CACHE_DIR")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| {
-            env::var_os("XDG_CACHE_HOME")
-                .filter(|v| !v.is_empty())
-                .map(|p| PathBuf::from(p).join("optics-build"))
-        })
+    let base = non_empty_env_path("OPTICS_CACHE_DIR")
+        .or_else(|| non_empty_env_path("XDG_CACHE_HOME").map(|p| p.join("optics-build")))
         .or_else(platform_cache_dir)
-        .or_else(|| {
-            env::var_os("OUT_DIR")
-                .filter(|v| !v.is_empty())
-                .map(|p| PathBuf::from(p).join("optics-build"))
-        })
+        .or_else(|| non_empty_env_path("OUT_DIR").map(|p| p.join("optics-build")))
         .unwrap_or_else(|| env::temp_dir().join("optics-build"));
     let canonical = fs::canonicalize(checkout_root).unwrap_or_else(|_| checkout_root.to_path_buf());
     let key = format!(
@@ -674,10 +611,15 @@ fn ensure_auto_build(
     build_dir
 }
 
+fn non_empty_env_path(var: &str) -> Option<PathBuf> {
+    env::var_os(var)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
 fn discover_optics_checkout(component: &str) -> Option<PathBuf> {
     let marker = format!("libs/{component}/include/optics");
-    if let Some(root) = env::var_os("OPTICS_SOURCE_DIR") {
-        let root = PathBuf::from(root);
+    if let Some(root) = non_empty_env_path("OPTICS_SOURCE_DIR") {
         if root.join(&marker).exists() {
             return Some(root);
         }
@@ -765,6 +707,94 @@ fn is_system_libdir(path: &Path, os: &str) -> bool {
         return true;
     }
     false
+}
+
+fn resolve_header_includes(
+    pkg_config_includes: &[PathBuf],
+    prebuilt_dir: Option<&Path>,
+    explicit_source: Option<&Path>,
+    checkout_root: Option<&Path>,
+    use_installed: bool,
+    dir_name: &str,
+    include_libs: &[&str],
+) -> (Vec<String>, Option<PathBuf>) {
+    let mut clang_args: Vec<String> = pkg_config_includes
+        .iter()
+        .map(|p| format!("-I{}", p.display()))
+        .collect();
+    if let Some(dir) = prebuilt_dir {
+        let inc = dir.join("include");
+        if inc.is_dir() {
+            clang_args.insert(0, format!("-I{}", inc.display()));
+        }
+    }
+
+    let mut header_base: Option<PathBuf> = None;
+
+    if let Some(src) = explicit_source {
+        if src.join("include").is_dir() {
+            // Points directly at libs/<dir_name>
+            let mut prepend = vec![format!("-I{}", src.join("include").display())];
+            if let Some(root) = checkout_root {
+                for &dep_lib in include_libs {
+                    if dep_lib != dir_name {
+                        prepend.push(format!(
+                            "-I{}",
+                            root.join(format!("libs/{dep_lib}/include")).display()
+                        ));
+                    }
+                }
+            }
+            prepend.extend(clang_args);
+            clang_args = prepend;
+            header_base = Some(src.join("include").join("optics"));
+        } else {
+            // Points at the Optics repository root
+            let mut prepend = Vec::with_capacity(include_libs.len());
+            for &inc_lib in include_libs {
+                prepend.push(format!(
+                    "-I{}",
+                    src.join(format!("libs/{inc_lib}/include")).display()
+                ));
+            }
+            prepend.extend(clang_args);
+            clang_args = prepend;
+            header_base = Some(src.join(format!("libs/{dir_name}/include/optics")));
+        }
+    } else if let Some(dir) = prebuilt_dir {
+        let optics_inc = dir.join("include").join("optics");
+        if optics_inc.is_dir() {
+            header_base = Some(optics_inc);
+        }
+    } else if !use_installed
+        && let Some(root) = checkout_root
+    {
+        let mut prepend = Vec::with_capacity(include_libs.len());
+        for &inc_lib in include_libs {
+            prepend.push(format!(
+                "-I{}",
+                root.join(format!("libs/{inc_lib}/include")).display()
+            ));
+        }
+        prepend.extend(clang_args);
+        clang_args = prepend;
+        header_base = Some(root.join(format!("libs/{dir_name}/include/optics")));
+    }
+
+    (clang_args, header_base)
+}
+
+fn include_paths_from_clang_args(clang_args: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for arg in clang_args {
+        if let Some(dir) = arg.strip_prefix("-I")
+            && !dir.is_empty()
+            && !out.iter().any(|existing| existing == dir)
+        {
+            out.push(dir.to_owned());
+        }
+    }
+    out
 }
 
 fn dedup_rpaths(raw_lists: &[String]) -> Vec<String> {
@@ -1409,6 +1439,89 @@ mod tests {
         assert!(!is_system_libdir(Path::new("/usr/local/lib"), "linux"));
         assert!(!is_system_libdir(Path::new("/opt/optics/lib"), "macos"));
         assert!(!is_system_libdir(Path::new("/usr/lib"), "windows"));
+    }
+
+    #[test]
+    fn include_paths_from_clang_args_dedups_and_preserves_order() {
+        let args = vec![
+            "-I/src/libs/gfx/include".to_string(),
+            "-I".to_string(),
+            "-DFOO=1".to_string(),
+            "-I/usr/include".to_string(),
+            "-I/src/libs/gfx/include".to_string(),
+        ];
+        assert_eq!(
+            include_paths_from_clang_args(&args),
+            vec!["/src/libs/gfx/include", "/usr/include"]
+        );
+    }
+
+    #[test]
+    fn resolve_header_includes_skips_checkout_when_use_installed_is_set() {
+        let pkg = vec![PathBuf::from("/usr/include")];
+        let checkout = PathBuf::from("/checkout/optics");
+        let (args, header_base) = resolve_header_includes(
+            &pkg,
+            None,
+            None,
+            Some(&checkout),
+            true,
+            "gfx",
+            &["gfx"],
+        );
+        assert_eq!(args, vec!["-I/usr/include"]);
+        assert_eq!(header_base, None);
+    }
+
+    #[test]
+    fn resolve_header_includes_prepends_checkout_when_not_use_installed() {
+        let pkg = vec![PathBuf::from("/usr/include")];
+        let checkout = PathBuf::from("/checkout/optics");
+        let (args, header_base) = resolve_header_includes(
+            &pkg,
+            None,
+            None,
+            Some(&checkout),
+            false,
+            "ui",
+            &["ui", "gfx"],
+        );
+        assert_eq!(
+            args,
+            vec![
+                "-I/checkout/optics/libs/ui/include",
+                "-I/checkout/optics/libs/gfx/include",
+                "-I/usr/include",
+            ]
+        );
+        assert_eq!(
+            header_base,
+            Some(PathBuf::from("/checkout/optics/libs/ui/include/optics"))
+        );
+    }
+
+    #[test]
+    fn resolve_header_includes_prefers_explicit_source_over_checkout() {
+        let pkg = vec![PathBuf::from("/usr/include")];
+        let explicit = PathBuf::from("/override/optics");
+        let checkout = PathBuf::from("/checkout/optics");
+        let (args, header_base) = resolve_header_includes(
+            &pkg,
+            None,
+            Some(&explicit),
+            Some(&checkout),
+            true,
+            "gfx",
+            &["gfx"],
+        );
+        assert_eq!(
+            args,
+            vec!["-I/override/optics/libs/gfx/include", "-I/usr/include"]
+        );
+        assert_eq!(
+            header_base,
+            Some(PathBuf::from("/override/optics/libs/gfx/include/optics"))
+        );
     }
 
     #[test]
