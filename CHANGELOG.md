@@ -15,6 +15,16 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.121] - 2026-12-23
+
+### Added
+
+- `optics-build`: publish the resolved C header search directories (including `extra_pkg_config_includes`) as semicolon-separated `DEP_OPTICS_<MOD>_INCLUDE_PATHS` (`cargo:include_paths=...`) from every `optics-*-sys` crate, and document it in `docs/how-to/use-optics-from-rust.md`.
+
+### Fixed
+
+- `optics-build`: avoid prepending checkout headers over installed `pkg-config` includes when `OPTICS_USE_INSTALLED` is set, and ignore empty path environment variables consistently.
+
 ## [0.0.120] - 2026-12-23
 
 ### Fixed
