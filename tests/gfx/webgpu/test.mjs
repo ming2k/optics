@@ -38,7 +38,10 @@ try {
         return route.fulfill({ contentType: file[0], body: file[1] });
     });
     await page.goto("http://localhost/");
-    const report = await page.evaluate(async () => {
+    const testFormat = async ({format, module}) => {
+        Object.defineProperty(navigator.gpu, "getPreferredCanvasFormat", {
+            configurable: true, value: () => format,
+        });
         const { createWebGPU } = await import("/optics-webgpu.js");
         const canvas = document.querySelector("canvas");
         // Keep a handle only in this test so the underlying device can be
@@ -47,6 +50,19 @@ try {
         const device = await adapter.requestDevice();
         const gpu = await createWebGPU({ adapter: { requestDevice: async () => device } });
         const token = gpu.register(canvas);
+        const driver = gpu.imports[module];
+        const submit = driver.submit;
+        let reset, bytes, active, rejectOnce = false;
+        driver.submit = (id, ptr, length) => {
+            reset = new DataView(scene.memory.buffer).getInt32(ptr + 8, true) < 0;
+            active = new DataView(scene.memory.buffer).getUint32(ptr + 16, true);
+            bytes = length;
+            if (rejectOnce) {
+                rejectOnce = false;
+                return 3; // OPTICS_GFX_ERROR_OUT_OF_RANGE
+            }
+            return submit(id, ptr, length);
+        };
         const { instance } = await WebAssembly.instantiateStreaming(fetch("/scene.wasm"), {
             ...gpu.imports,
             wasi_snapshot_preview1: {
@@ -113,6 +129,8 @@ try {
             }
             gpu.unregister(gpu.register(spare));
             check(scene.open(token, 67, 41));
+            if (Boolean(scene.is_rgba()) !== (format === "rgba8unorm"))
+                throw new Error("Incorrect surface format");
             await expectFailure("Unregister live surface", () => gpu.unregister(token));
             await expectFailure("Read before submit", () => gpu.readPixels(token));
             check(scene.paint(false, false));
@@ -123,12 +141,15 @@ try {
             const channel = (x, y, c) => full[4 * (67 * y + x) + c];
             if (channel(0, 0, 2) !== 211 || channel(3, 3, 0) !== 241)
                 throw new Error("Incorrect clear or solid color");
+            if (Math.abs(channel(52, 5, 0) - 89) > 1 || channel(52, 5, 3) !== 255)
+                throw new Error("Incorrect additive blend with accumulated alpha 2");
             if (channel(8, 7, 1) !== 17 || channel(9, 7, 1) <= 17 ||
                 channel(4, 23, 0) >= channel(41, 23, 0) ||
                 channel(26, 4, 1) <= 7 || channel(26, 4, 1) >= 220)
                 throw new Error("Missing clip, alpha blend, gradient or antialiased corner");
 
             check(scene.paint(true, false));
+            if (reset) throw new Error("Load discarded previous contents");
             const damaged = reference(67, 41);
             const visible = displayed();
             const pending = gpu.readPixels(token);
@@ -163,6 +184,30 @@ try {
             compare("snapshot after release", await last, resizedCPU, 129);
             compare("reopened surface", await gpu.readPixels(token), cpu, 67);
 
+            rejectOnce = true;
+            check(scene.passes(true));
+            if (reset || active !== 2) throw new Error("Expected only the two corner tiles");
+            const corners = await gpu.readPixels(token);
+            const red = [128, 0, 0, 128], mint = [188, 255, 188, 255];
+            const expected = full.slice();
+            expected.set(red);
+            expected.set(red, expected.length - 4);
+            function checkPasses(label, pixels) {
+                for (const y of [1, 2])
+                    for (const x of [1, 2]) expected.set(mint, 4 * (67 * y + x));
+                compare(label, pixels, expected, 67);
+            }
+            checkPasses("disjoint clear and load", corners);
+
+            check(scene.passes(false));
+            // 15 tiles, two 8-word rectangles, one 48-word SDF, 15 clear links
+            // and one link per clipped draw.
+            if (!reset || active || bytes !== 4 * (5 + 15 * 2 + 2 * 8 + 48 + 17 * 2))
+                throw new Error("Expected full overwrite and compact shape packets");
+            const cleared = await gpu.readPixels(token);
+            for (let i = 0; i < expected.length; i += 4) expected.set(red, i);
+            checkPasses("translucent clear and load", cleared);
+
             await gpu.idle();
             device.destroy();
             const lost = await gpu.failure;
@@ -173,12 +218,14 @@ try {
             check(scene.paint(false, true));
             return "WebGPU passed CPU parity, damage, resize, resource lifetime and device loss";
         } finally {
+            delete navigator.gpu.getPreferredCanvasFormat;
             scene.close();
             gpu.unregister(token);
             gpu.destroy();
         }
-    });
-    console.log(report);
+    };
+    for (const format of ["bgra8unorm", "rgba8unorm"])
+        console.log(format, await page.evaluate(testFormat, {format, module: graphics[0].module}));
     if (rust) {
         await page.evaluate(async () => (await import("/rust.mjs")).testRust());
         console.log("Rust WebGPU consumer passed");

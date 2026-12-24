@@ -46,9 +46,9 @@ extern "C" {
 #endif
 
 /* Return the premultiplied-RGBA8 framebuffer (row-major, tightly packed:
- * *stride == width*4). The buffer is refreshed from the internal float
- * framebuffer on each call and remains owned by the canvas. Returns nullptr if `c`
- * is not a CPU canvas. `width`/`height`/`stride` are optional out-params. */
+ * *stride == width*4). The first snapshot covers the full canvas. Subsequent
+ * reads refresh the union of intervening pass areas. The canvas owns the buffer. Returns nullptr if
+ * `c` is not a CPU canvas. `width`/`height`/`stride` are optional out-params. */
 OPTICS_GFX_API const uint8_t *optics_gfx_canvas_cpu_pixels(const optics_gfx_canvas *c,
                                                            uint32_t *width, uint32_t *height,
                                                            uint32_t *stride);

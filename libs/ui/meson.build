@@ -81,6 +81,7 @@ ui_lib = library('optics_ui',
   # label (nanoseconds) and its abort-on-violation catches the single
   # most common ui misuse (stack temporaries) in debug AND release
   # alike. Builds that must not abort can define OPTICS_UI_NO_BORROW_CHECK.
+  c_static_args         : optics_static_args,
   c_args                : ['-DOPTICS_UI_BUILDING=1', '-DOPTICS_UI_DEBUG_BORROWS=1'],
   dependencies          : [gfx_dep, text_dep, m_dep],
   gnu_symbol_visibility : 'hidden',
@@ -99,13 +100,11 @@ install_headers(
   subdir : 'optics/ui',
 )
 
-ui_devtools_cflag = '-DOPTICS_DEVTOOLS_ENABLED=' + (opt_devtools ? '1' : '0')
-
 ui_dep = declare_dependency(
   link_with           : ui_lib,
   include_directories : ui_inc,
   dependencies        : [gfx_dep, text_dep, m_dep],
-  compile_args        : [ui_devtools_cflag],
+  compile_args        : [devtools_cflag],
 )
 
 pkg.generate(
@@ -114,7 +113,7 @@ pkg.generate(
   filebase     : 'optics-ui',
   description  : 'Immediate-mode UI over a retained core, built on gfx',
   version      : meson.project_version(),
-  requires     : ['optics-gfx >= ' + meson.project_version(), 'optics-text >= ' + meson.project_version()],
-  extra_cflags : [ui_devtools_cflag],
+  requires     : ['optics-gfx' + optics_pkg_version, 'optics-text' + optics_pkg_version],
+  extra_cflags : [devtools_cflag],
 )
 

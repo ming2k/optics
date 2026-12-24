@@ -11,6 +11,8 @@ export async function createWebGPU({ adapter } = {}) {
     const shader = await response.text();
     adapter ??= await navigator.gpu?.requestAdapter();
     if (!adapter) throw new Error("WebGPU adapter unavailable");
+    const format = navigator.gpu.getPreferredCanvasFormat();
+    const isRGBA = format === "rgba8unorm";
     const device = await adapter.requestDevice();
     let status = OK;
     let error;
@@ -85,7 +87,7 @@ export async function createWebGPU({ adapter } = {}) {
             surface.canvas.width = width;
             surface.canvas.height = height;
             context.configure({
-                device, format: "bgra8unorm", alphaMode: "premultiplied",
+                device, format, alphaMode: "premultiplied",
                 usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_DST,
             });
         } catch (cause) {
@@ -98,7 +100,7 @@ export async function createWebGPU({ adapter } = {}) {
     }
 
     function submit(s, pointer, bytes) {
-        if (!memory || bytes > maxBytes || pointer + bytes > memory.buffer.byteLength) return RANGE;
+        if (!memory || bytes < 20 || bytes > maxBytes || pointer + bytes > memory.buffer.byteLength) return RANGE;
         if (!s.commands || s.commands.size < bytes) {
             const size = Math.min(maxBytes, 2 ** Math.ceil(Math.log2(bytes)));
             const commands = device.createBuffer({
@@ -121,7 +123,10 @@ export async function createWebGPU({ adapter } = {}) {
         const pass = encoder.beginComputePass();
         pass.setPipeline(pipeline);
         pass.setBindGroup(0, s.group);
-        pass.dispatchWorkgroups(Math.ceil(s.width / 8), Math.ceil(s.height / 8));
+        // Each listed 16x16 tile takes four 8x8 workgroups.
+        const active = new DataView(memory.buffer, pointer, bytes).getUint32(16, true);
+        if (active) pass.dispatchWorkgroups(2, 2, active);
+        else pass.dispatchWorkgroups(Math.ceil(s.width / 8), Math.ceil(s.height / 8));
         pass.end();
         queue.submit([encoder.finish()]);
         s.submitted = true;
@@ -157,6 +162,11 @@ export async function createWebGPU({ adapter } = {}) {
             const source = new Uint8Array(staging.getMappedRange());
             const rgba = new Uint8Array(width * height * 4);
             for (let y = 0, dst = 0; y < height; ++y) {
+                if (isRGBA) {
+                    rgba.set(source.subarray(y * pitch, y * pitch + width * 4), dst);
+                    dst += width * 4;
+                    continue;
+                }
                 for (let x = 0, src = y * pitch; x < width; ++x, src += 4, dst += 4) {
                     rgba[dst] = source[src + 2];
                     rgba[dst + 1] = source[src + 1];
@@ -185,7 +195,8 @@ export async function createWebGPU({ adapter } = {}) {
     return {
         imports: { "@BRIDGE_MODULE@": {
             status: () => status !== OK || memory ? status : STATE,
-            maxDimension: () => Math.min(16384, limits.maxTextureDimension2D),
+            isRGBA: () => isRGBA,
+            maxCanvasDimension: () => Math.min(16384, limits.maxTextureDimension2D),
             create: (id, w, h) => invoke(id, false, s => configure(s, w, h)),
             resize: (id, w, h) => invoke(id, true, s => configure(s, w, h)),
             submit: (id, ptr, bytes) => invoke(id, true, s => submit(s, ptr >>> 0, bytes >>> 0)),

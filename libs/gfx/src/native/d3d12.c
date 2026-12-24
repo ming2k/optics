@@ -247,7 +247,7 @@ static void transition(native_surface *s, ID3D12Resource *back, bool copy) {
         .Type = D3D12_BARRIER_TYPE_TEXTURE, .NumBarriers = 1, .pTextureBarriers = &b};
     ID3D12GraphicsCommandList7_Barrier(s->list, 1, &group);
 }
-optics_gfx_result native_submit(native_surface *s, const uint32_t *data, size_t bytes, bool read) {
+optics_gfx_result native_submit(native_surface *s, uint32_t *data, size_t bytes, bool read) {
     native_device *d = s->d;
     if (d->lost)
         return OPTICS_GFX_ERROR_DEVICE_LOST;

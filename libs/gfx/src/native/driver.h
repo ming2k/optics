@@ -21,8 +21,12 @@ constexpr bool native_has_device = true;
 optics_gfx_result native_open(const optics_gfx_device_desc *, native_device **);
 void native_close(native_device *);
 #ifdef OPTICS_GFX_WEBGPU
+optics_gfx_format native_surface_format(void);
 uint32_t native_framebuffer_limit(const native_device *);
 #else
+static inline optics_gfx_format native_surface_format(void) {
+    return OPTICS_GFX_FORMAT_BGRA8_UNORM;
+}
 static inline uint32_t native_framebuffer_limit(const native_device *) {
     return 16384;
 }
@@ -30,7 +34,7 @@ static inline uint32_t native_framebuffer_limit(const native_device *) {
 optics_gfx_result native_create(native_device *, const native_surface_config *, native_surface **);
 void native_destroy(native_surface *);
 optics_gfx_result native_resize(native_surface *, native_extent);
-optics_gfx_result native_submit(native_surface *, const uint32_t *, size_t, bool);
+optics_gfx_result native_submit(native_surface *, uint32_t *, size_t, bool);
 optics_gfx_result native_present(native_surface *);
 static inline void native_unpack(const uint8_t *pixels, native_extent e,
                                  optics_gfx_readback_region r, uint8_t *out) {

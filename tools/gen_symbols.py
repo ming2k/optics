@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "reference" / "symbols.md"
 
 LIBRARIES = [
-    ("gfx", "rendering foundation: Vulkan 1.3 RHI, 2D canvas, compute, image effects"),
+    ("gfx", "rendering foundation, 2D canvas and platform-specific GPU APIs"),
     ("text", "text shaping, layout and glyph runs"),
     ("window", "native window, event pump and platform services"),
     ("ui", "immediate-mode UI engine"),

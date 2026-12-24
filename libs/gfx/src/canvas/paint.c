@@ -3,19 +3,6 @@
 #include <math.h>
 #include <string.h>
 
-canvas_paint canvas_paint_default(void) {
-    return (canvas_paint){
-        .kind = CANVAS_PAINT_SOLID,
-        .color = 0xFF000000,
-        .stroke_width = 1.0f,
-        .miter_limit = 4.0f,
-        .cap = OPTICS_GFX_CAP_BUTT,
-        .join = OPTICS_GFX_JOIN_MITER,
-        .fill_rule = OPTICS_GFX_FILL_NON_ZERO,
-        .blend = OPTICS_GFX_BLEND_SRC_OVER,
-    };
-}
-
 bool canvas_finite_rect(optics_gfx_rect r) {
     return isfinite(r.x) && isfinite(r.y) && isfinite(r.w) && isfinite(r.h) && r.w >= 0 &&
            r.h >= 0 && isfinite(r.x + r.w) && isfinite(r.y + r.h);

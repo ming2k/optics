@@ -68,9 +68,8 @@ extern "C" {
 
 OPTICS_WINDOW_API void optics_window_version(int *major, int *minor, int *patch);
 OPTICS_WINDOW_API uint32_t optics_window_version_number(void);
-/* True when the linked library can stand in for the one compiled
- * against: same major, and its (minor, patch) is >= the requested one.
- * ABI is major-locked; API additions ride minors. */
+/* Requires the same major and at least the requested (minor, patch).
+ * Pre-1.0 ABI compatibility requires an exact version match. */
 OPTICS_WINDOW_API bool optics_window_version_check(int major, int minor, int patch);
 OPTICS_WINDOW_API const char *optics_window_version_string(void);
 

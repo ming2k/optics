@@ -4,7 +4,7 @@ static_assert(sizeof(optics_gfx_canvas_push) == (NATIVE_VERTICES - NATIVE_PUSH) 
 static_assert(sizeof(optics_gfx_canvas_vertex) * 3 == (NATIVE_PACKET - NATIVE_VERTICES) * 4);
 static_assert(OPTICS_GFX_CANVAS_MAX_STATES == NATIVE_DEPTH);
 static_assert(CANVAS_PIPE_SOLID == 0 && CANVAS_PIPE_GRADIENT == 1 && CANVAS_PIPE_IMAGE == 2 &&
-              CANVAS_PIPE_GLYPH == 3 && CANVAS_PIPE_SDF == 4 && CANVAS_PIPE_VECTOR == 5);
+              CANVAS_PIPE_GLYPH == 3 && CANVAS_PIPE_SDF == NATIVE_SDF && CANVAS_PIPE_VECTOR == 5);
 
 typedef struct batch {
     optics_gfx_recti damage[OPTICS_GFX_DAMAGE_CAPACITY];
@@ -49,18 +49,18 @@ static optics_gfx_recti intersect(optics_gfx_recti r, float x, float y, float ri
 
 static void emit(optics_gfx_canvas *c, optics_gfx_recti box, uint32_t op, uint32_t blend,
                  const optics_gfx_canvas_push *pc, const optics_gfx_canvas_vertex *v,
-                 uint32_t image, uint32_t mask) {
+                 uint32_t color_or_image, uint32_t mask) {
     batch *b = c->backend_data;
     optics_gfx_surface *s = c->surface;
     for (uint32_t i = 0; i < b->count; i++) {
-        optics_gfx_recti r =
-            intersect(b->damage[i], box.x, box.y, box.x + (float)box.w, box.y + (float)box.h);
-        if (!r.w || !r.h)
+        optics_gfx_recti r;
+        if (!canvas_intersect_pixels(b->damage[i], box, &r))
             continue;
         uint32_t x0 = r.x / NATIVE_TILE, y0 = r.y / NATIVE_TILE, x1 = (r.x + r.w - 1) / NATIVE_TILE,
                  y1 = (r.y + r.h - 1) / NATIVE_TILE;
         uint32_t off = s->used;
-        uint32_t *packet = reserve(c, NATIVE_PACKET + 2 * (x1 - x0 + 1) * (y1 - y0 + 1));
+        const uint32_t words = v ? NATIVE_PACKET : pc ? NATIVE_VERTICES : NATIVE_PUSH;
+        uint32_t *packet = reserve(c, words + 2 * (x1 - x0 + 1) * (y1 - y0 + 1));
         if (!packet)
             return;
         packet[0] = r.x;
@@ -69,13 +69,13 @@ static void emit(optics_gfx_canvas *c, optics_gfx_recti box, uint32_t op, uint32
         packet[3] = r.y + r.h;
         packet[4] = op;
         packet[5] = blend;
-        packet[6] = image;
+        packet[6] = color_or_image;
         packet[7] = mask;
         if (pc)
             memcpy(packet + NATIVE_PUSH, pc, sizeof *pc);
         if (v)
             memcpy(packet + NATIVE_VERTICES, v, 3 * sizeof *v);
-        uint32_t link = off + NATIVE_PACKET;
+        uint32_t link = off + words;
         for (uint32_t y = y0; y <= y1; y++)
             for (uint32_t x = x0; x <= x1; x++) {
                 uint32_t *tile = s->words + NATIVE_HEADER + 2 * (y * s->words[3] + x);
@@ -124,10 +124,17 @@ static optics_gfx_result begin(const optics_gfx_canvas_backend *self, optics_gfx
         p[0] = c->fb_width;
         p[1] = c->fb_height;
         p[2] = (c->fb_width + 63u) & ~63u;
+        if (s->info.format == OPTICS_GFX_FORMAT_RGBA8_UNORM)
+            p[2] |= NATIVE_RGBA;
+        const optics_gfx_recti area = b->damage[0];
+        if (config->clear_color && b->count == 1 && !area.x && !area.y && area.w == c->fb_width &&
+            area.h == c->fb_height)
+            p[2] |= NATIVE_RESET;
         p[3] = cols;
     }
     if (config->clear_color)
-        emit(c, c->states[0].scissor, NATIVE_CLEAR, *config->clear_color, nullptr, nullptr, 0, 0);
+        emit(c, c->states[0].scissor, NATIVE_RECT, OPTICS_GFX_BLEND_SRC, nullptr, nullptr,
+             *config->clear_color, 0);
     if (c->pass_error != OPTICS_GFX_OK)
         return f->error = c->pass_error;
     f->pass = true;
@@ -176,10 +183,30 @@ static uint32_t texture(optics_gfx_canvas *c, uint32_t handle) {
     canvas_fail(c, OPTICS_GFX_ERROR_INVALID_ARGUMENT, "unbound sampled image");
     return 0;
 }
+static bool fill_rect(optics_gfx_canvas *c, optics_gfx_recti box, optics_gfx_color color,
+                      optics_gfx_blend_mode blend) {
+    c->submit_calls++;
+    emit(c, box, NATIVE_RECT, blend, nullptr, nullptr, color, 0);
+    return true;
+}
+
 static void submit(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c, canvas_pipe_id id,
                    const optics_gfx_canvas_push *pc, const optics_gfx_canvas_vertex *v,
                    uint32_t count) {
     c->submit_calls++;
+    if (id == CANVAS_PIPE_SDF) {
+        /* emit_sdf_bounds emits axis-aligned quads with a constant color.
+         * Half-open pixel-center bounds keep adjacent stroke bands disjoint
+         * and avoid a floating-point shared edge through the shape. */
+        const optics_gfx_recti clip = c->states[c->state_top].scissor;
+        for (; count >= 6 && c->pass_error == OPTICS_GFX_OK; v += 6, count -= 6) {
+            optics_gfx_recti box =
+                intersect(clip, ceilf(v[0].pos[0] - 0.5f), ceilf(v[0].pos[1] - 0.5f),
+                          ceilf(v[2].pos[0] - 0.5f), ceilf(v[2].pos[1] - 0.5f));
+            emit(c, box, NATIVE_SDF, c->pending_blend, pc, nullptr, v[0].color, 0);
+        }
+        return;
+    }
     uint32_t im = 0;
     if (id == CANVAS_PIPE_IMAGE || id == CANVAS_PIPE_GLYPH)
         im = texture(c, pc->image_handle);
@@ -270,6 +297,7 @@ const optics_gfx_canvas_backend *optics_gfx_canvas_backend_gpu(void) {
                                                   .restore_layer = restore,
                                                   .set_scissor = scissor,
                                                   .bind_program = bind,
+                                                  .fill_rect = fill_rect,
                                                   .submit = submit,
                                                   .submit_cover = cover};
     return &gpu;

@@ -14,9 +14,9 @@ application
   │           ├── text ── text shaping and dynamic atlas
   │           └── gfx canvas
   └── direct rendering
-        └── gfx canvas / compute / effect / custom pipelines
-                    └── device, frame, memory, sync
-                                      └── Native GPU API (Vulkan 1.3+ / D3D12 / Metal 3–4)
+        └── gfx canvas
+              ├── CPU framebuffer
+              └── Native GPU backend (Vulkan 1.3+ / D3D12 / Metal 4)
 ```
 
 There are three ways in. `optics_app_run` is a complete application host: a
@@ -26,9 +26,10 @@ UI layer plugged into `<optics/window/host.h>`. `ui` on its own is a headless UI
 engine. The content siblings are producers of `gfx` primitives, not alternate
 rendering backends.
 
-The compute module (`<optics/gfx/compute.h>`) is a first-class peer: it does not need a surface or swapchain,
-and it records dispatch commands into its own command buffers or a frame's
-command buffer when graphics and compute share a submission.
+Linux also exposes Vulkan interop, custom compute and image effects. Compute
+can dispatch without a surface or share a frame submission with graphics.
+The [browser build](../how-to/render-in-browser.md) ships only `gfx` and
+selects CPU or WebGPU at build time.
 
 ## Boundary Rules
 

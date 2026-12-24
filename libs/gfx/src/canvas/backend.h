@@ -3,8 +3,8 @@
  *
  * The canvas front end (canvas.c and the geometry/path/paint helpers) is
  * backend-neutral: it owns the transform/clip stack, flattens paths and
- * strokes into contours, batches axis-aligned rects and glyph quads into
- * triangle streams, and assembles the shared uniform block
+ * strokes into contours, clips solid rectangles, emits triangle streams
+ * and assembles the shared uniform block
  * (optics_gfx_canvas_push). Everything that touches the GPU — target
  * resources, render passes, pipeline binding and the draw itself — lives
  * behind this vtable.
@@ -29,6 +29,20 @@
 #define OPTICS_GFX_CANVAS_BACKEND_H
 
 #include "internal.h"
+
+/* Both inputs have already been clipped to framebuffer coordinates. */
+static inline bool canvas_intersect_pixels(optics_gfx_recti a, optics_gfx_recti b,
+                                           optics_gfx_recti *out) {
+    const int32_t left = a.x > b.x ? a.x : b.x;
+    const int32_t top = a.y > b.y ? a.y : b.y;
+    const int32_t ar = a.x + (int32_t)a.w, br = b.x + (int32_t)b.w;
+    const int32_t ab = a.y + (int32_t)a.h, bb = b.y + (int32_t)b.h;
+    const int32_t right = ar < br ? ar : br, bottom = ab < bb ? ab : bb;
+    if (right <= left || bottom <= top)
+        return false;
+    *out = (optics_gfx_recti){left, top, (uint32_t)(right - left), (uint32_t)(bottom - top)};
+    return true;
+}
 
 /* Optional rounded-rect clip mask in physical pixels applied when compositing
  * a saved layer back onto its parent pass. */
@@ -91,6 +105,11 @@ struct optics_gfx_canvas_backend {
      * several batches (a chunked glyph run). */
     bool (*bind_program)(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c,
                          canvas_pipe_id id);
+
+    /* Optional exact solid fill in physical pixels, clipped to the scissor.
+     * Backends apply the pass areas. Return false to use triangles. */
+    bool (*fill_rect)(optics_gfx_canvas *c, optics_gfx_recti box, optics_gfx_color color,
+                      optics_gfx_blend_mode blend);
 
     /* Emit one triangle batch. `push` holds the fully-populated, backend-
      * neutral uniforms MINUS the vertex source: the backend owns vertex

@@ -84,6 +84,45 @@ static optics_gfx_result reference(uint32_t w, uint32_t h) {
     return 0;
 }
 
+[[clang::export_name("is_rgba")]] bool scene_is_rgba(void) {
+    optics_gfx_surface_info info = {};
+    optics_gfx_surface_get_info(surface, &info);
+    return info.format == OPTICS_GFX_FORMAT_RGBA8_UNORM;
+}
+
+/* Opposite corners span the entire surface but leave a hole. A second
+ * load pass in the same frame must preserve both the clear and the hole. */
+[[clang::export_name("passes")]] int scene_passes(bool partial) {
+    optics_gfx_frame *frame = nullptr;
+    CHECK(optics_gfx_surface_begin_frame(surface, nullptr, &frame) == OPTICS_GFX_OK);
+    const optics_gfx_color clear = 0x80ff0000;
+    const optics_gfx_rect damage[] = {{0, 0, 1, 1}, {width - 1, height - 1, 1, 1}};
+    optics_gfx_canvas_pass_desc pass = OPTICS_GFX_CANVAS_PASS_DESC_INIT;
+    pass.frame = frame;
+    pass.clear_color = &clear;
+    if (partial)
+        pass.damage = (optics_gfx_damage){.rects = damage, .count = 2};
+    CHECK(optics_gfx_canvas_begin(gpu, &pass) == OPTICS_GFX_OK);
+    CHECK(optics_gfx_canvas_end(gpu) == OPTICS_GFX_OK);
+    /* The host rejects this sparse submit once. Appending a clipped draw
+     * to the same tile exercises recovery of the previous tail link. */
+    if (partial)
+        CHECK(optics_gfx_frame_submit(frame) == OPTICS_GFX_ERROR_OUT_OF_RANGE);
+    pass.clear_color = nullptr;
+    pass.damage = (optics_gfx_damage){};
+    CHECK(optics_gfx_canvas_begin(gpu, &pass) == OPTICS_GFX_OK);
+    const optics_gfx_rect patch = {1, 1, 2, 2};
+    optics_gfx_canvas_fill_rect_color(gpu, patch, 0xff00ff00);
+    /* The fractional-radius disc covers all four pixel centers, including
+     * both samples on the former shared triangle edge, exactly once. */
+    optics_gfx_canvas_clip_rect(gpu, patch);
+    optics_gfx_canvas_fill_circle(gpu, 2, 2, 4.1f, 0x80ffffff);
+    CHECK(optics_gfx_canvas_end(gpu) == OPTICS_GFX_OK);
+    CHECK(optics_gfx_frame_submit(frame) == OPTICS_GFX_OK);
+    CHECK(optics_gfx_frame_present(frame) == OPTICS_GFX_OK);
+    return 0;
+}
+
 static void draw(optics_gfx_canvas *c) {
     optics_gfx_canvas_fill_rect_color(c, (optics_gfx_rect){2, 2, 18, 13}, 0xfff11121);
     optics_gfx_canvas_save(c);
@@ -102,6 +141,13 @@ static void draw(optics_gfx_canvas *c) {
     optics_gfx_canvas_save_layer(c, &(optics_gfx_canvas_save_layer_opts){.opacity = 0.5f});
     optics_gfx_canvas_fill_circle(c, 55, 26, 8.25f, 0xffff9933);
     optics_gfx_canvas_restore(c);
+
+    /* PLUS accumulates alpha above one before conversion to RGBA8. */
+    const optics_gfx_rect patch = {48, 2, 12, 10};
+    optics_gfx_canvas_fill_rect_color(c, patch, 0xff000000);
+    optics_gfx_brush plus = optics_gfx_brush_solid(0xff400000);
+    plus.blend = OPTICS_GFX_BLEND_PLUS;
+    optics_gfx_canvas_fill_rect(c, patch, &plus);
 
     /* Include the last partial tile and the last row of the padded buffer. */
     optics_gfx_canvas_fill_rect_color(c, (optics_gfx_rect){width - 2, height - 2, 2, 2},

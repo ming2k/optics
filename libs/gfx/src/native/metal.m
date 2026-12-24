@@ -134,8 +134,7 @@ void native_destroy(native_surface *s) {
     if (s)
         CFRelease((CFTypeRef)s);
 }
-optics_gfx_result native_submit(native_surface *surface, const uint32_t *data, size_t bytes,
-                                bool read) {
+optics_gfx_result native_submit(native_surface *surface, uint32_t *data, size_t bytes, bool read) {
     (void)read;
     @autoreleasepool {
         OpticsMetalSurface *s = (__bridge OpticsMetalSurface *)surface;

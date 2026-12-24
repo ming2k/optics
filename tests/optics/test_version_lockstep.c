@@ -50,6 +50,13 @@ CHECK_PROJECT_VERSION(OPTICS_TEXT);
         int M = 0, m = 0, p = 0;                                                                   \
         prefix##_version(&M, &m, &p);                                                              \
         OT_EXPECT(M == PREFIX##_VERSION_MAJOR);                                                    \
+        prefix##_version(nullptr, nullptr, nullptr);                                               \
+        if (p > 0)                                                                                 \
+            OT_EXPECT(prefix##_version_check(M, m, p - 1));                                        \
+        if (m > 0)                                                                                 \
+            OT_EXPECT(prefix##_version_check(M, m - 1, 255));                                      \
+        if (M > 0)                                                                                 \
+            OT_EXPECT(!prefix##_version_check(M - 1, m, p));                                       \
         OT_EXPECT(m == PREFIX##_VERSION_MINOR);                                                    \
         OT_EXPECT(p == PREFIX##_VERSION_PATCH);                                                    \
         OT_EXPECT(prefix##_version_number() == PREFIX##_VERSION_NUMBER);                           \

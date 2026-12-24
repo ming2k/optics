@@ -38,10 +38,28 @@ silently reading a different descriptor layout.
 
 ### Changed
 
+- CPU Canvas converts only accumulated damage after the first RGBA8
+  snapshot and reuses adjacent identical pixels during conversion.
+  WebGPU uses the preferred canvas format and dispatches compute work
+  only for active tiles on sparse updates. WebGPU, Metal and
+  Direct3D 12 encode aligned solid rectangles compactly and skip previous
+  contents on full clears. Rebuild and deploy WASM, bridge and shader together.
+
 - Explicit Vulkan validation now requires the Khronos layer and a working
   debug messenger. Use `OPTICS_GFX_VALIDATION_AUTO` for best-effort diagnostics.
 
 ### Fixed
+
+- WebGPU, Metal and Direct3D 12 evaluate each analytic shape band once
+  to avoid diagonal seams in translucent discs.
+
+- WebGPU, Direct3D 12 and Metal now use the CPU canvas conversion for
+  additive blends with accumulated alpha above one. This prevents darkening
+  when encoding the result to RGBA8.
+
+- Component pkg-config files now require matching Optics versions. The default
+  Meson test run also rebuilds and checks static archives alongside shared
+  libraries when both are enabled.
 
 - CPU Canvas preserves gaps between dirty rectangles and blends overlapping
   damage only once. Vulkan waits retire resources through the submission

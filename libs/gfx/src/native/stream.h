@@ -4,8 +4,17 @@
 #define OPTICS_NATIVE_STREAM_H
 #define NATIVE_IMAGE_HEADER 12u
 #define NATIVE_TILE 16u
-#define NATIVE_HEADER 4u
-#define NATIVE_CLEAR 6u
+/* Word 4 is zero for a dense grid. For sparse dispatch, the first
+ * active_count last-link slots hold tile indices after recording. */
+#define NATIVE_ACTIVE 4u
+#define NATIVE_HEADER 5u
+/* Header word 2 holds the pixel stride and presentation flags. */
+#define NATIVE_RESET 0x80000000u
+#define NATIVE_RGBA 0x40000000u
+#define NATIVE_STRIDE 0x3fffffffu
+#define NATIVE_SDF 4u
+/* A solid rectangle ends after the common bounds, opcode, blend and color. */
+#define NATIVE_RECT 6u
 #define NATIVE_SAVE 7u
 #define NATIVE_RESTORE 8u
 #define NATIVE_PUSH 8u

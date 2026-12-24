@@ -43,7 +43,8 @@ alone.
    *Mechanism:* each library's Meson target lists its dependencies, so a header
    outside them is not on the include path and the compile fails. Native
    Windows and macOS builds in `ci-cross.yml` enforce the same Meson graph,
-   `tools/check_library_purity.py` rejects graphics-API headers above `gfx`,
+   `tools/check_library_purity.py` rejects direct includes between `window` and
+   `ui` and graphics API headers above `gfx`,
    and `tests/window` links no `ui`.
 2. **The descriptor rule.** See [API design](api-design.md).
 3. **Semantic naming and unified `optics` namespace (ADR-0170).** Every library

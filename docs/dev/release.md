@@ -17,8 +17,10 @@ The release version is recorded in several places.
 | Rust crates | `[workspace.package].version` in the repository-root `Cargo.toml` |
 
 Keep these versions in lockstep. Run `python3 tools/check_versions.py` to
-check the source tree and the Meson `version_lockstep` test to check runtime
-accessors. Changing the Meson version alone leaves headers and Cargo stale.
+check the source tree. The default desktop build runs `version_lockstep` and
+`version_lockstep_static` against shared libraries and static archives.
+The installed-prefix CI job checks that component packages reject mismatched
+Optics dependencies.
 
 ## Preconditions
 

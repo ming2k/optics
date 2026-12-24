@@ -17,7 +17,7 @@ option('devtools', type : 'feature', value : 'auto',
 option('webgpu', type : 'boolean', value : false,
        description : 'Build the WebGPU driver for wasm32-wasip1 (default is CPU Canvas only)')
 
-option('text', type : 'boolean', value : true, description : 'Build the text shaping library (ADR-0106)')
+option('text', type : 'boolean', value : true, description : 'Build text shaping and its UI and app dependents (ADR-0106)')
 
 option('examples', type : 'boolean', value : false, description : 'Build all C examples across all modules')
 option('tests',    type : 'boolean', value : false, description : 'Build all C tests across all modules')

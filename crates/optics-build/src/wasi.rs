@@ -97,7 +97,13 @@ fn build(backend: &str) -> PathBuf {
     let root = discover_optics_checkout("gfx").expect(
         "Provide an Optics checkout via OPTICS_SOURCE_DIR or a WASI prefix via OPTICS_PREBUILT_DIR",
     );
-    for entry in ["tools/wasm", "meson.build", "meson_options.txt", "libs/gfx"] {
+    for entry in [
+        "tools/wasm",
+        "meson.build",
+        "meson_options.txt",
+        "libs/version.h",
+        "libs/gfx",
+    ] {
         println!("cargo:rerun-if-changed={}", root.join(entry).display());
     }
     let prefix = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR")).join(backend);

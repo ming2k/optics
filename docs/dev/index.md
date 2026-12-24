@@ -6,6 +6,7 @@ These pages cover the internal engineering, testing, maintenance, and quality st
 - **[Setup](setup.md)** — Install dependencies, configure the build matrix, and manage toolchains.
 - **[Local Development](local-dev.md)** — Rebuild the C tree, run through Cargo, attach a debugger, iterate on shaders and UI, and run the fast test layer.
 - **[Testing](testing.md)** — Run, select, debug, and extend the C, Rust, and benchmark test suites.
+- **[WASI Canvas performance handoff](wasi-canvas-performance.md)** — Relay measurements, CPU readback, WebGPU submission costs, and checks for the next optimization pass.
 - **[Cross-Platform Invariants](cross-platform.md)** — Linux (Wayland), Windows (Win32), and macOS (Cocoa) requirements and verification tooling.
 - **[Project Layout](project-layout.md)** — Structural map of libraries, tests, examples, bindings, and documentation assets.
 - **[Release & Versioning](release.md)** — Release checklist, version lockstep, and packaging procedures.

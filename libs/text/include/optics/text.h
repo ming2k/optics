@@ -48,6 +48,8 @@ extern "C" {
 
 OPTICS_TEXT_API void optics_text_version(int *major, int *minor, int *patch);
 OPTICS_TEXT_API uint32_t optics_text_version_number(void);
+/* Requires the same major and at least the requested (minor, patch).
+ * Pre-1.0 ABI compatibility requires an exact version match. */
 OPTICS_TEXT_API bool optics_text_version_check(int major, int minor, int patch);
 OPTICS_TEXT_API const char *optics_text_version_string(void);
 

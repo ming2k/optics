@@ -25,6 +25,8 @@
    surface's commits and damages it from `VkPresentRegionsKHR`, so a second
    channel can only widen what the compositor repaints.
 
+7. Graphics API headers stay in gfx. Window and UI cannot include each other.
+
 Comments and string/character literals are stripped before matching so a
 comment that *describes* the rule cannot fail the rule.
 
@@ -70,19 +72,12 @@ MATERIAL_RE = re.compile(
     r"|\bmica\b"
     r"|mica_[a-z0-9_]"
     r"|_mica\b"
-    r"|#\s*include\s*[<\"]optics/material(?:\.h|/)"
     r"|OPTICS_(?:UI|GFX)_[A-Z0-9_]*"
     r"(?:LIQUID_GLASS|FROSTED|ACRYLIC|MICA)[A-Z0-9_]*",
     re.IGNORECASE,
 )
-# The same family, but only where a *public name* would carry it. Used to
-# keep the leak-out-of-the-API check narrow: a legitimate word such as
-# "acrylic-free" in prose is stripped before matching anyway.
-RETIRED_MOTION_RE = re.compile(
-    r"optics_motion_"
-    r"|OPTICS_MOTION_"
-    r"|#\s*include\s*[<\"]optics/motion(?:\.h|/)"
-)
+RETIRED_MOTION_RE = re.compile(r"optics_motion_|OPTICS_MOTION_")
+
 
 # Rule 6 (ADR-0205). The begin-frame call is matched as a call, so the
 # descriptor type `optics_gfx_frame_begin_desc` and prose naming the function
@@ -90,7 +85,7 @@ RETIRED_MOTION_RE = re.compile(
 WINDOW_BEGIN_FRAME_RE = re.compile(r"(?<![A-Za-z0-9_])optics_gfx_surface_begin_frame\s*\(")
 WINDOW_BEGIN_FRAME_OWNER = Path("libs/window/src/frame_mailbox.c")
 WSI_SURFACE_DAMAGE_RE = re.compile(r"(?<![A-Za-z0-9_])wl_surface_damage(?:_buffer)?\s*\(")
-WINDOW_SUFFIXES = {".c", ".h", ".m"}
+SOURCE_SUFFIXES = {".c", ".h", ".m", ".mm"}
 
 PUBLIC_SYMBOL_DECL_RE = re.compile(
     r"\bOPTICS_[A-Z]+_(?:API|INLINE)\b[^;{]*?\boptics_[a-z]+_[a-z0-9_]+\s*\("
@@ -104,7 +99,7 @@ FORBIDDEN_LIB_DIRS = ("svg", "scene", "material", "motion")
 
 # Source suffixes the boundary rules apply to. `.slang` is not optional: it is
 # where a surface material's algorithm actually lives.
-BOUNDARY_SUFFIXES = {".c", ".h", ".slang", ".glsl", ".comp", ".frag", ".vert"}
+BOUNDARY_SUFFIXES = SOURCE_SUFFIXES | {".slang", ".glsl", ".comp", ".frag", ".vert"}
 
 
 def strip_comments_and_literals(text: str) -> str:
@@ -175,20 +170,49 @@ def line_of(text: str, offset: int) -> int:
     return text.count("\n", 0, offset) + 1
 
 
-def check_file(path: Path, pattern: re.Pattern[str], message: str) -> list[str]:
-    raw = path.read_text(encoding="utf-8", errors="replace")
+INCLUDE_RE = re.compile(r'^[ \t]*(#)\s*(?:include|import)\s*[<"]([^>"]+)[>"]', re.MULTILINE)
+GPU_HEADER_RE = re.compile(r"vulkan/.*|optics/gfx/vulkan\.h|d3d12\.h|Metal/.*")
+PEER_HEADERS = {"window": "ui", "ui": "window"}
+
+
+def check_source(path: Path, raw: str) -> list[str]:
+    rel = path.relative_to(ROOT)
+    mod = rel.parts[1]
     code = strip_comments_and_literals(raw)
     errors: list[str] = []
-    for match in pattern.finditer(code):
-        errors.append(f"{path.relative_to(ROOT)}:{line_of(code, match.start())}: {message}")
+
+    def reject(pattern: re.Pattern[str], message: str) -> None:
+        for match in pattern.finditer(code):
+            errors.append(f"{rel}:{line_of(code, match.start())}: {message}")
+
+    reject(RETIRED_MOTION_RE, "use <optics/ui/motion.h> instead of the retired motion library")
+    if mod in {"gfx", "ui"}:
+        reject(MATERIAL_RE, f"{mod} references a branded OS material")
+    if path.suffix in SOURCE_SUFFIXES:
+        reject(STDOUT_RE, "shared library writes to stdout")
+    if mod == "window" and path.suffix in SOURCE_SUFFIXES:
+        if rel != WINDOW_BEGIN_FRAME_OWNER:
+            reject(WINDOW_BEGIN_FRAME_RE, "use optics_window_frame_begin to record damage (ADR-0205)")
+        reject(WSI_SURFACE_DAMAGE_RE, "Vulkan WSI owns swapchain surface damage (ADR-0205)")
+
+    # Read quoted paths from raw text, but ignore directives inside comments.
+    peer = PEER_HEADERS.get(mod)
+    for match in INCLUDE_RE.finditer(raw):
+        if code[match.start(1)] != "#":
+            continue
+        header = match.group(2)
+        if mod != "gfx" and GPU_HEADER_RE.fullmatch(header):
+            reason = "graphics-API header forbidden above gfx (ADR-0212)"
+        elif peer and (header == f"optics/{peer}.h" or header.startswith(f"optics/{peer}/")):
+            reason = f"{mod} cannot depend on {peer} (ADR-0170)"
+        elif header.startswith(("optics/motion/", "optics/material/")) or header in {
+            "optics/motion.h", "optics/material.h"
+        }:
+            reason = "retired library header"
+        else:
+            continue
+        errors.append(f"{rel}:{line_of(raw, match.start())}: {reason}: {header}")
     return errors
-
-
-def library_sources(subdir: Path) -> list[Path]:
-    """Every source file under `subdir` the boundary rules apply to."""
-    return sorted(
-        p for p in subdir.rglob("*") if p.is_file() and p.suffix in BOUNDARY_SUFFIXES
-    )
 
 
 def installed_header_paths(meson_file: Path) -> set[str]:
@@ -252,39 +276,9 @@ def check_tree() -> list[str]:
     matchers, so the pair cannot drift."""
     errors: list[str] = []
 
-    for path in sorted((ROOT / "libs").glob("*/src/**/*.c")):
-        errors += check_file(path, STDOUT_RE, "shared library writes to stdout")
-
-    for path in library_sources(ROOT / "libs" / "gfx"):
-        errors += check_file(path, MATERIAL_RE, "gfx references a branded OS material")
-    for path in library_sources(ROOT / "libs" / "ui"):
-        errors += check_file(path, MATERIAL_RE, "ui references a branded OS material")
-
-    for path in library_sources(ROOT / "libs"):
-        errors += check_file(
-            path,
-            RETIRED_MOTION_RE,
-            "references retired top-level motion library (use <optics/ui/motion.h>)",
-        )
-
-    window_sources = sorted(
-        p for p in (ROOT / "libs" / "window").rglob("*")
-        if p.is_file() and p.suffix in WINDOW_SUFFIXES
-    )
-    for path in window_sources:
-        if path.relative_to(ROOT) != WINDOW_BEGIN_FRAME_OWNER:
-            errors += check_file(
-                path,
-                WINDOW_BEGIN_FRAME_RE,
-                "window presenter begins a frame without recording its damage: "
-                "use optics_window_frame_begin (ADR-0205)",
-            )
-        errors += check_file(
-            path,
-            WSI_SURFACE_DAMAGE_RE,
-            "window source damages a wl_surface: the Vulkan WSI owns swapchain-surface "
-            "damage via VkPresentRegionsKHR (ADR-0205)",
-        )
+    for path in sorted((ROOT / "libs").rglob("*")):
+        if path.suffix in BOUNDARY_SUFFIXES and path.is_file():
+            errors += check_source(path, path.read_text(encoding="utf-8", errors="replace"))
 
     for forbidden_mod in FORBIDDEN_LIB_DIRS:
         if (ROOT / "libs" / forbidden_mod).exists():
@@ -306,27 +300,7 @@ def check_tree() -> list[str]:
     errors += check_installed_headers()
     errors += check_extern_c_guards()
 
-    # Rule 7 (ADR-0212): libraries above gfx must remain graphics-API-agnostic
-    # and never include Vulkan, Direct3D 12, or Metal headers.
-    for mod in ("text", "ui", "window", "app"):
-        mod_root = ROOT / "libs" / mod
-        if not mod_root.is_dir():
-            continue
-        for path in sorted(mod_root.rglob("*")):
-            if path.is_file() and path.suffix in {".c", ".h", ".m", ".mm"}:
-                text = path.read_text(encoding="utf-8", errors="replace")
-                for m in UPPER_GPU_API_INCLUDE_RE.finditer(text):
-                    line = text.count("\n", 0, m.start()) + 1
-                    errors.append(
-                        f"{path.relative_to(ROOT)}:{line}: graphics-API header forbidden above libs/gfx (ADR-0212): {m.group(0).strip()}"
-                    )
     return errors
-
-
-UPPER_GPU_API_INCLUDE_RE = re.compile(
-    r'^\s*#\s*(?:include|import)\s*[<"](?:vulkan/vulkan[^>"]*|optics/gfx/vulkan\.h|d3d12\.h|Metal/Metal\.h)[>"]',
-    re.MULTILINE,
-)
 
 
 # Spellings the branded-material boundary must reject. Each one is a shape the
@@ -358,9 +332,6 @@ MUST_MATCH = (
     "OPTICS_UI_MATERIAL_LIQUID_GLASS",
     "OPTICS_GFX_EFFECT_LIQUID_GLASS",
     "OPTICS_GFX_MICA_STRENGTH",
-    # The removed public header.
-    '#include <optics/material.h>',
-    '#include <optics/material/mica.h>',
 )
 
 # Text the boundary must NOT reject, so the rule stays a boundary and not a
@@ -428,23 +399,30 @@ def self_test() -> list[str]:
     if not (ROOT / WINDOW_BEGIN_FRAME_OWNER).is_file():
         errors.append(f"{WINDOW_BEGIN_FRAME_OWNER} (the begin-frame owner) does not exist")
 
-    # Rule 7 matcher (ADR-0212): graphics-API headers forbidden above libs/gfx.
-    for text in (
-        "#include <vulkan/vulkan.h>",
-        "#include <vulkan/vulkan_wayland.h>",
-        "#include <optics/gfx/vulkan.h>",
-        '#include "d3d12.h"',
-        "#import <Metal/Metal.h>",
+    for mod, directive in (
+        ("text", "#include <vulkan/vulkan.h>"),
+        ("app", "#include <vulkan/vulkan_wayland.h>"),
+        ("ui", "#include <optics/gfx/vulkan.h>"),
+        ("ui", '#include "d3d12.h"'),
+        ("window", "#import <Metal/Metal.h>"),
+        ("window", '#include "optics/ui.h"'),
+        ("ui", "#include <optics/window/host.h>"),
+        ("gfx", '#include "optics/motion.h"'),
+        ("gfx", "#include <optics/material.h>"),
+        ("ui", '#include "optics/material/surface.h"'),
+        ("window", 'puts("debug");'),
     ):
-        if not UPPER_GPU_API_INCLUDE_RE.search(text):
-            errors.append(f"UPPER_GPU_API_INCLUDE_RE misses {text!r}")
-    for text in (
-        "#include <optics/gfx.h>",
-        "#include <optics/gfx/core.h>",
-        "#include <optics/gfx/canvas.h>",
+        path = ROOT / "libs" / mod / "src" / "test.m"
+        if path.suffix not in BOUNDARY_SUFFIXES or not check_source(path, directive):
+            errors.append(f"{mod} accepts {directive!r}")
+        errors += check_source(path, f"/*\n{directive}\n*/")
+    for mod, directive in (
+        ("gfx", "#include <vulkan/vulkan.h>"),
+        ("window", "#include <optics/gfx/core.h>"),
+        ("ui", "#include <optics/ui/motion.h>"),
+        ("app", '#include "optics/window.h"\n#include <optics/ui.h>'),
     ):
-        if UPPER_GPU_API_INCLUDE_RE.search(text):
-            errors.append(f"UPPER_GPU_API_INCLUDE_RE over-matches {text!r}")
+        errors += check_source(ROOT / "libs" / mod / "test.h", directive)
 
     # The gate must actually read shader sources, since that is where a
     # branded material's algorithm lives, and public include/ must stay free of

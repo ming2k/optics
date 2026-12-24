@@ -4,18 +4,29 @@ py = import('python').find_installation('python3')
 # One versioning scheme across every library and the umbrella facade. The
 # runtime accessors are exercised here; the tree-level script below also checks
 # Meson and the Cargo workspace, which a C binary cannot see.
-version_parts = meson.project_version().split('.')
 version_args = [
-  '-DOPTICS_PROJECT_VERSION_MAJOR=' + version_parts[0],
-  '-DOPTICS_PROJECT_VERSION_MINOR=' + version_parts[1],
-  '-DOPTICS_PROJECT_VERSION_PATCH=' + version_parts[2],
+  '-DOPTICS_PROJECT_VERSION_MAJOR=' + optics_version_parts[0],
+  '-DOPTICS_PROJECT_VERSION_MINOR=' + optics_version_parts[1],
+  '-DOPTICS_PROJECT_VERSION_PATCH=' + optics_version_parts[2],
 ]
-test_version_lockstep = executable('test_version_lockstep',
-  'test_version_lockstep.c',
-  dependencies : [optics_dep, optics_test_dep],
-  c_args : version_args,
-)
-test('version_lockstep', test_version_lockstep, suite : 'integration')
+# A shared test alone leaves stale archives in incremental 'both' builds.
+if get_option('default_library') == 'both'
+  version_deps = {
+    'version_lockstep': optics_dep.as_shared(recursive : true),
+    'version_lockstep_static': optics_dep.as_static(recursive : true),
+  }
+else
+  version_deps = {'version_lockstep': optics_dep}
+endif
+foreach name, dep : version_deps
+  is_static = name == 'version_lockstep_static' or get_option('default_library') == 'static'
+  version_test = executable('test_' + name,
+    'test_version_lockstep.c',
+    dependencies : [dep, optics_test_dep],
+    c_args : version_args + (is_static ? optics_static_args : []),
+  )
+  test(name, version_test, suite : 'integration')
+endforeach
 
 # Wayland listener slot contract (ADR-0145): libwayland aborts if any
 # dispatched event hits a NULL slot, and C compilers do not warn on omitted

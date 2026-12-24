@@ -72,8 +72,6 @@ typedef struct canvas_paint {
     } gradient;
 } canvas_paint;
 
-canvas_paint canvas_paint_default(void);
-
 #define OPTICS_GFX_CANVAS_MAX_STATES 32
 #define OPTICS_GFX_CANVAS_PATH_SCRATCH_CAP 2048
 #define OPTICS_GFX_CANVAS_MAX_CONTOURS 64
@@ -877,7 +875,6 @@ static inline optics_gfx_point pt_scale(optics_gfx_point a, float k) {
 /*  Internal rasterization primitives (ADR-0087)                      */
 /* ------------------------------------------------------------------ */
 
-void canvas_fill_rect_internal(optics_gfx_canvas *c, optics_gfx_rect r, const canvas_paint *paint);
 void canvas_fill_path_internal(optics_gfx_canvas *c, const optics_gfx_path *p,
                                const canvas_paint *paint);
 void canvas_stroke_path_internal(optics_gfx_canvas *c, const optics_gfx_path *p,

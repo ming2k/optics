@@ -22,7 +22,7 @@ void native_destroy(native_surface *) {}
 optics_gfx_result native_resize(native_surface *, native_extent) {
     return OPTICS_GFX_ERROR_UNSUPPORTED;
 }
-optics_gfx_result native_submit(native_surface *, const uint32_t *, size_t, bool) {
+optics_gfx_result native_submit(native_surface *, uint32_t *, size_t, bool) {
     return OPTICS_GFX_ERROR_UNSUPPORTED;
 }
 optics_gfx_result native_present(native_surface *) {

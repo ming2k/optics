@@ -199,6 +199,7 @@ endif
 window_lib = library('optics_window',
   window_sources,
   include_directories   : window_inc,
+  c_static_args         : optics_static_args,
   c_args                : window_c_args,
   objc_args             : window_objc_args,
   dependencies          : [gfx_dep, m_dep] + window_extra_deps,
@@ -236,5 +237,5 @@ pkg.generate(
   filebase    : 'optics-window',
   description : 'Platform shell: native window, event pump and frame cadence over gfx',
   version     : meson.project_version(),
-  requires    : ['optics-gfx >= ' + meson.project_version()],
+  requires    : ['optics-gfx' + optics_pkg_version],
 )

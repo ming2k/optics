@@ -23,6 +23,7 @@
  * atlas (ADR-0019): the caller sets optics_gfx_glyph_run_desc::host_coverage
  * instead of `atlas`, and the CPU rasteriser samples coverage directly
  * from it. */
+#include "../math/colorspace_internal.h"
 #include "backend.h"
 
 #include <math.h>
@@ -78,6 +79,9 @@ typedef struct optics_gfx_cpu_canvas {
     /* The same disjoint write scope governs clear, every blend and target store. */
     optics_gfx_recti pass_areas[OPTICS_GFX_DAMAGE_CAPACITY];
     uint32_t pass_area_count;
+    /* Union of passes since the last successful snapshot, per destination. */
+    optics_gfx_recti pending[OPTICS_GFX_DAMAGE_CAPACITY];
+    uint32_t pending_count;
     float *fb;      /* premultiplied RGBA, width*height*4, row-major (active layer or base) */
     float *base_fb; /* root destination framebuffer */
     uint8_t *rgba8; /* cached 8-bit view (width*height*4) */
@@ -924,6 +928,18 @@ static void cpu_load_target(optics_gfx_cpu_canvas *v, const optics_gfx_target *t
     }
 }
 
+static void cpu_fill_box(optics_gfx_cpu_canvas *v, optics_gfx_recti box, vec4f color) {
+    for (uint32_t y = 0; y < box.h; ++y) {
+        float *dst = v->fb + ((size_t)(box.y + y) * v->width + box.x) * 4;
+        for (uint32_t x = 0; x < box.w; ++x, dst += 4) {
+            dst[0] = color.r;
+            dst[1] = color.g;
+            dst[2] = color.b;
+            dst[3] = color.a;
+        }
+    }
+}
+
 static optics_gfx_result cpu_begin_pass(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c,
                                         optics_gfx_frame *f, optics_gfx_image *target,
                                         const canvas_pass_config *config) {
@@ -984,22 +1000,18 @@ static optics_gfx_result cpu_begin_pass(const optics_gfx_canvas_backend *self, o
         area = v->pass_areas[0];
         c->pass_damage.damage = (optics_gfx_damage){};
     }
+    for (uint32_t i = 0; i < v->pass_area_count; ++i) {
+        if (!optics_gfx_append_disjoint_recti(v->pending, &v->pending_count,
+                                              OPTICS_GFX_DAMAGE_CAPACITY, v->pass_areas[i])) {
+            v->pending[0] = (optics_gfx_recti){0, 0, width, height};
+            v->pending_count = 1;
+            break;
+        }
+    }
     if (config->clear_color) {
         vec4f cc = unpack_color(*config->clear_color);
-        for (uint32_t a = 0; a < v->pass_area_count; a++) {
-            const optics_gfx_recti r = v->pass_areas[a];
-            const uint32_t x0 = (uint32_t)r.x, y0 = (uint32_t)r.y;
-            const uint32_t x1 = x0 + r.w, y1 = y0 + r.h;
-            for (uint32_t y = y0; y < y1; ++y) {
-                for (uint32_t x = x0; x < x1; ++x) {
-                    size_t i = (size_t)y * v->width + x;
-                    v->fb[i * 4 + 0] = cc.r;
-                    v->fb[i * 4 + 1] = cc.g;
-                    v->fb[i * 4 + 2] = cc.b;
-                    v->fb[i * 4 + 3] = cc.a;
-                }
-            }
-        }
+        for (uint32_t a = 0; a < v->pass_area_count; a++)
+            cpu_fill_box(v, v->pass_areas[a], cc);
     }
 
     c->pass_active = true;
@@ -1044,16 +1056,18 @@ static bool cpu_bind_program(const optics_gfx_canvas_backend *self, optics_gfx_c
     return true; /* no pipeline objects; submit switches on id */
 }
 
-/* Both inputs have already been clipped to framebuffer coordinates. */
-static bool cpu_intersect(optics_gfx_recti a, optics_gfx_recti b, optics_gfx_recti *out) {
-    const int32_t left = a.x > b.x ? a.x : b.x;
-    const int32_t top = a.y > b.y ? a.y : b.y;
-    const int32_t ar = a.x + (int32_t)a.w, br = b.x + (int32_t)b.w;
-    const int32_t ab = a.y + (int32_t)a.h, bb = b.y + (int32_t)b.h;
-    const int32_t right = ar < br ? ar : br, bottom = ab < bb ? ab : bb;
-    if (right <= left || bottom <= top)
+static bool cpu_fill_rect(optics_gfx_canvas *c, optics_gfx_recti box, optics_gfx_color color,
+                          optics_gfx_blend_mode blend) {
+    if (blend != OPTICS_GFX_BLEND_SRC &&
+        !(blend == OPTICS_GFX_BLEND_SRC_OVER && (color >> 24) == 255))
         return false;
-    *out = (optics_gfx_recti){left, top, (uint32_t)(right - left), (uint32_t)(bottom - top)};
+    optics_gfx_cpu_canvas *v = cpu(c);
+    const vec4f fill = unpack_color(color);
+    for (uint32_t i = 0; i < v->pass_area_count; i++) {
+        optics_gfx_recti part;
+        if (canvas_intersect_pixels(v->pass_areas[i], box, &part))
+            cpu_fill_box(v, part, fill);
+    }
     return true;
 }
 
@@ -1069,7 +1083,7 @@ static void cpu_submit(const optics_gfx_canvas_backend *self, optics_gfx_canvas 
     bool submitted = false;
     for (uint32_t a = 0; a < v->pass_area_count; ++a) {
         optics_gfx_recti clip;
-        if (!cpu_intersect(v->pass_areas[a], scissor, &clip))
+        if (!canvas_intersect_pixels(v->pass_areas[a], scissor, &clip))
             continue;
         submitted = true;
         if (id == CANVAS_PIPE_GLYPH) {
@@ -1090,18 +1104,29 @@ static void cpu_submit(const optics_gfx_canvas_backend *self, optics_gfx_canvas 
         c->dropped_draws++;
 }
 
+typedef struct cpu_resolve {
+    optics_gfx_cpu_canvas *canvas;
+    uint32_t left, right;
+} cpu_resolve;
+
 static void cpu_read_pixels_strip(void *raw, int y0, int y1) {
-    optics_gfx_cpu_canvas *v = raw;
+    const cpu_resolve *region = raw;
+    optics_gfx_cpu_canvas *v = region->canvas;
     for (int y = y0; y < y1; ++y) {
-        for (uint32_t x = 0; x < v->width; ++x) {
+        for (uint32_t x = region->left; x < region->right; ++x) {
             const float *s = &v->fb[((size_t)y * v->width + x) * 4];
             uint8_t *o = &v->rgba8[((size_t)y * v->width + x) * 4];
+            if (x > region->left && s[0] == s[-4] && s[1] == s[-3] && s[2] == s[-2] &&
+                s[3] == s[-1]) {
+                memcpy(o, o - 4, 4);
+                continue;
+            }
             float a = s[3];
             float inv_a = a > 0.0f ? 1.0f / a : 0.0f;
             o[3] = (uint8_t)(clampf(a, 0.0f, 1.0f) * 255.0f + 0.5f);
             for (int k = 0; k < 3; ++k) {
                 float straight = s[k] * inv_a; /* a == 0 -> black */
-                float enc = optics_gfx_transfer_encode(OPTICS_GFX_TRANSFER_SRGB, 0.0f, straight);
+                float enc = optics_gfx_srgb_encode(straight);
                 o[k] = (uint8_t)(clampf(enc * a, 0.0f, 1.0f) * 255.0f + 0.5f);
             }
         }
@@ -1118,10 +1143,17 @@ static const uint8_t *cpu_read_pixels(const optics_gfx_canvas_backend *self, opt
         v->rgba8 = malloc((size_t)v->width * v->height * 4);
         if (!v->rgba8)
             return nullptr;
+        v->pending[0] = (optics_gfx_recti){0, 0, v->width, v->height};
+        v->pending_count = 1;
     }
     /* ADR-0069 output transform at 1x pixel resolution: un-premultiply,
      * sRGB-encode, re-premultiply, quantise. No dither — deterministic oracle. */
-    cpu_parallel_rows(v, 0, (int)v->height, (int)v->width, cpu_read_pixels_strip, v);
+    for (uint32_t i = 0; i < v->pending_count; ++i) {
+        const optics_gfx_recti r = v->pending[i];
+        cpu_resolve region = {v, (uint32_t)r.x, (uint32_t)r.x + r.w};
+        cpu_parallel_rows(v, r.y, r.y + (int)r.h, (int)r.w, cpu_read_pixels_strip, &region);
+    }
+    v->pending_count = 0;
     if (width)
         *width = v->width;
     if (height)
@@ -1247,7 +1279,7 @@ static optics_gfx_result cpu_submit_cover(const optics_gfx_canvas_backend *self,
     const optics_gfx_recti mask = {x0, y0, w, h};
     for (uint32_t i = 0; i < v->pass_area_count; ++i) {
         optics_gfx_recti part;
-        if (!cpu_intersect(v->pass_areas[i], mask, &part))
+        if (!canvas_intersect_pixels(v->pass_areas[i], mask, &part))
             continue;
         for (int py = part.y; py < part.y + (int)part.h; ++py) {
             for (int px = part.x; px < part.x + (int)part.w; ++px) {
@@ -1275,6 +1307,7 @@ static const optics_gfx_canvas_backend cpu_backend = {
     .end_pass = cpu_end_pass,
     .set_scissor = cpu_set_scissor,
     .bind_program = cpu_bind_program,
+    .fill_rect = cpu_fill_rect,
     .submit = cpu_submit,
     .submit_cover = cpu_submit_cover,
     .read_pixels = cpu_read_pixels,

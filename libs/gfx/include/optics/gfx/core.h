@@ -81,6 +81,8 @@ typedef struct optics_gfx_rect {
 
 OPTICS_GFX_API void optics_gfx_version(int *major, int *minor, int *patch);
 OPTICS_GFX_API uint32_t optics_gfx_version_number(void);
+/* Requires the same major and at least the requested (minor, patch).
+ * Pre-1.0 ABI compatibility requires an exact version match. */
 OPTICS_GFX_API bool optics_gfx_version_check(int major, int minor, int patch);
 OPTICS_GFX_API const char *optics_gfx_version_string(void);
 

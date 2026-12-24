@@ -13,7 +13,7 @@
 | Descriptor set      | Vulkan binding for textures/samplers/buffers; gfx uses one device-wide bindless set at slot 0 instead of per-frame descriptor pools. |
 | Device              | Combined context + device object (`optics_gfx_device`). Created once per application.       |
 | Diátaxis            | The documentation framework this project follows (tutorials / how-to / reference / explanation). |
-| Dynamic rendering   | Vulkan 1.3 feature replacing render passes; required by `gfx`.                       |
+| Dynamic rendering   | Vulkan 1.3 feature replacing render passes; required by the Linux backend.                       |
 | Ear clipping        | Legacy polygon triangulation algorithm retired in ADR-0173; Optics now uses analytic SDFs and tiled analytic coverage. |
 | Frame               | One pass through `optics_gfx_surface_begin_frame` … `optics_gfx_frame_present`.                   |
 | Glyph atlas         | Texture packing rasterized glyphs for glyph-run draws (`libs/text/src/atlas.c`).      |

@@ -55,5 +55,37 @@ uint32_t test_cpu(void) {
             }
     }
     optics_gfx_canvas_release(canvas);
+
+    /* A one-pixel-wide canvas converts every sample independently. Render
+     * the same sequence horizontally to exercise adjacent pixel reuse. */
+    constexpr unsigned length = 257;
+    const optics_gfx_color changes[] = {0,          0x80000000, 0xff000000, 0xff400000,
+                                        0xff404000, 0xff404040, 0x00404040};
+    uint8_t expected[length * 4];
+    clear = 0;
+    for (unsigned horizontal = 0; horizontal < 2; ++horizontal) {
+        cd.width = horizontal ? length : 1;
+        cd.height = horizontal ? 1 : length;
+        CHECK(optics_gfx_canvas_create(&cd, &canvas) == OPTICS_GFX_OK);
+        CHECK(optics_gfx_canvas_begin(canvas, &pass) == OPTICS_GFX_OK);
+        uint32_t seed = 37;
+        for (unsigned i = 0; i < length; ++i) {
+            if (i % 3 == 0)
+                seed = seed * 1664525u + 1013904223u;
+            const optics_gfx_color color = i < sizeof changes / sizeof *changes ? changes[i] : seed;
+            const optics_gfx_rect r = {horizontal ? i : 0, horizontal ? 0 : i, 1, 1};
+            optics_gfx_canvas_fill_rect_color(canvas, r, color);
+        }
+        CHECK(optics_gfx_canvas_end(canvas) == OPTICS_GFX_OK);
+        for (unsigned read = 0; read < 2; ++read) {
+            const uint8_t *pixels = optics_gfx_canvas_cpu_pixels(canvas, nullptr, nullptr, nullptr);
+            CHECK(pixels);
+            if (!horizontal && !read)
+                memcpy(expected, pixels, sizeof expected);
+            else
+                CHECK(memcmp(expected, pixels, sizeof expected) == 0);
+        }
+        optics_gfx_canvas_release(canvas);
+    }
     return 0;
 }

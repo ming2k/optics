@@ -11,7 +11,7 @@ For the shape of the API (object model, lifecycle, error model), see
 [Thread Safety](thread-safety.md).
 
 
-## gfx — rendering foundation: Vulkan 1.3 RHI, 2D canvas, compute, image effects
+## gfx — rendering foundation, 2D canvas and platform-specific GPU APIs
 
 ### `<optics/gfx/canvas.h>`
 
@@ -109,7 +109,7 @@ For the shape of the API (object model, lifecycle, error model), see
 |--------|-------------|
 | `optics_gfx_version` |  |
 | `optics_gfx_version_number` |  |
-| `optics_gfx_version_check` |  |
+| `optics_gfx_version_check` | Requires the same major and at least the requested (minor, patch). |
 | `optics_gfx_version_string` |  |
 | `optics_gfx_result_string` |  |
 | `optics_gfx_get_last_error` | Copies the most recent thread-local diagnostic into *out. |
@@ -450,7 +450,7 @@ For the shape of the API (object model, lifecycle, error model), see
 |--------|-------------|
 | `optics_text_version` |  |
 | `optics_text_version_number` |  |
-| `optics_text_version_check` |  |
+| `optics_text_version_check` | Requires the same major and at least the requested (minor, patch). |
 | `optics_text_version_string` |  |
 | `optics_text_create` |  |
 | `optics_text_retain` |  |
@@ -553,7 +553,7 @@ For the shape of the API (object model, lifecycle, error model), see
 |--------|-------------|
 | `optics_window_version` |  |
 | `optics_window_version_number` |  |
-| `optics_window_version_check` | True when the linked library can stand in for the one compiled against: same major, and its (minor, patch) is >= the requested one. |
+| `optics_window_version_check` | Requires the same major and at least the requested (minor, patch). |
 | `optics_window_version_string` |  |
 | `optics_window_now_ns` | Monotonic time in nanoseconds: the clock every pacing deadline and wake timer in this library uses (CLOCK_MONOTONIC on POSIX, QueryPerformanceCounter on Windows). |
 | `optics_window_request_animation_frame` | Request one more frame at the backend's active animation cadence. |
@@ -601,7 +601,7 @@ For the shape of the API (object model, lifecycle, error model), see
 |--------|-------------|
 | `optics_ui_version` |  |
 | `optics_ui_version_number` |  |
-| `optics_ui_version_check` | True when the linked library can stand in for the one compiled against: same major, and its (minor, patch) is >= the requested one. |
+| `optics_ui_version_check` | Requires the same major and at least the requested (minor, patch). |
 | `optics_ui_version_string` |  |
 | `optics_ui_insets_all` |  |
 | `optics_ui_insets_xy` |  |

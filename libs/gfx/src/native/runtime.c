@@ -1,4 +1,5 @@
 #include "../core/internal.h"
+#include "stream.h"
 
 typedef struct chain {
     optics_gfx_struct_type type;
@@ -150,7 +151,7 @@ optics_gfx_result optics_gfx_surface_create(optics_gfx_device *d,
     s->info = (optics_gfx_surface_info){.width = desc->width,
                                         .height = desc->height,
                                         .image_count = window ? 2 : 1,
-                                        .format = OPTICS_GFX_FORMAT_BGRA8_UNORM,
+                                        .format = native_surface_format(),
                                         .color_space = OPTICS_GFX_COLOR_SPACE_SRGB,
                                         .content_space = OPTICS_GFX_COLOR_SPACE_SRGB,
                                         .present_mode = window ? OPTICS_GFX_PRESENT_MODE_FIFO
@@ -364,7 +365,7 @@ optics_gfx_result optics_gfx_frame_submit(optics_gfx_frame *f) {
     }
     optics_gfx_platform_mutex_lock(&s->device->lock);
     if (!s->initialized)
-        s->words[2] |= 0x80000000u;
+        s->words[2] |= NATIVE_RESET;
     optics_gfx_result r = native_submit(s->gpu, s->words, s->used * 4ull, f->region.width != 0);
     optics_gfx_platform_mutex_unlock(&s->device->lock);
     if (r == OPTICS_GFX_OK) {

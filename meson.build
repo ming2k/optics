@@ -98,23 +98,20 @@ endif
 
 # Runtime DevTools compile-time gate (ADR-0195).
 # auto = enabled when debug is true, compiled out in release builds.
-devtools_opt = get_option('devtools')
-if devtools_opt.enabled()
-  opt_devtools = true
-elif devtools_opt.disabled()
-  opt_devtools = false
-else
-  opt_devtools = get_option('debug')
-endif
-add_project_arguments(
-  '-DOPTICS_DEVTOOLS_ENABLED=' + (opt_devtools ? '1' : '0'),
-  language : 'c',
-)
+opt_devtools = get_option('devtools').enable_auto_if(get_option('debug')).enabled()
+devtools_cflag = '-DOPTICS_DEVTOOLS_ENABLED=' + (opt_devtools ? '1' : '0')
+add_project_arguments(devtools_cflag, language : 'c')
 
-opt_text = get_option('text')
-# ui consumes text. The feature graph is explicit here so a
-# disabled dependency cannot turn into a late undefined reference.
-opt_ui = opt_text
+# Component packages and the umbrella must agree on the exact ABI.
+optics_pkg_version = ' = ' + meson.project_version()
+
+# Windows archives and their consumers must reference symbols directly.
+optics_static_args = []
+if host_machine.system() == 'windows'
+  foreach mod : ['GFX', 'WINDOW', 'TEXT', 'UI', 'APP']
+    optics_static_args += '-DOPTICS_' + mod + '_STATIC=1'
+  endforeach
+endif
 
 subdir('libs/gfx')
 
@@ -124,22 +121,15 @@ if optics_wasi
   subdir_done()
 endif
 
-if opt_text
-  subdir('libs/text')
-else
-  text_dep = declare_dependency()
-endif
-
-# window is the platform shell and needs gfx only. ui is the UI engine and
-# needs text. app is the one library that links both.
 subdir('libs/window')
 
-if opt_ui
+# Text, UI and app ship together. Disabled libraries have no dependency object.
+opt_text = get_option('text')
+opt_ui = opt_text
+if opt_text
+  subdir('libs/text')
   subdir('libs/ui')
   subdir('libs/app')
-else
-  ui_dep = declare_dependency()
-  app_dep = declare_dependency()
 endif
 
 # ====================================================================
@@ -148,21 +138,17 @@ endif
 optics_inc = include_directories('include')
 
 optics_deps = [gfx_dep, window_dep]
-optics_requires = ['optics-gfx = ' + meson.project_version(), 'optics-window = ' + meson.project_version()]
+optics_requires = ['optics-gfx' + optics_pkg_version, 'optics-window' + optics_pkg_version]
 optics_compile_args = []
 
 if opt_text
-  optics_deps += [text_dep]
-  optics_requires += ['optics-text = ' + meson.project_version()]
-  optics_compile_args += '-DOPTICS_HAVE_TEXT=1'
-endif
-if opt_ui
-  optics_deps += [ui_dep, app_dep]
+  optics_deps += [text_dep, ui_dep, app_dep]
   optics_requires += [
-    'optics-ui = ' + meson.project_version(),
-    'optics-app = ' + meson.project_version(),
+    'optics-text' + optics_pkg_version,
+    'optics-ui' + optics_pkg_version,
+    'optics-app' + optics_pkg_version,
   ]
-  optics_compile_args += ['-DOPTICS_HAVE_UI=1', '-DOPTICS_HAVE_APP=1']
+  optics_compile_args = ['-DOPTICS_HAVE_TEXT=1', '-DOPTICS_HAVE_UI=1', '-DOPTICS_HAVE_APP=1']
 endif
 
 install_headers('include/optics/optics.h', subdir : 'optics')

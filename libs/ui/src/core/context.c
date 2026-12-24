@@ -1,36 +1,11 @@
 /* context.c — ui lifecycle and the per-frame envelope (ADR-0024/0009). */
 
+#include "../../../version.h"
 #include "../internal.h"
 #include "../render/icon_mask.h"
 #include <stdatomic.h>
 
-void optics_ui_version(int *major, int *minor, int *patch) {
-    if (major)
-        *major = OPTICS_UI_VERSION_MAJOR;
-    if (minor)
-        *minor = OPTICS_UI_VERSION_MINOR;
-    if (patch)
-        *patch = OPTICS_UI_VERSION_PATCH;
-}
-
-uint32_t optics_ui_version_number(void) {
-    return OPTICS_UI_VERSION_NUMBER;
-}
-
-bool optics_ui_version_check(int major, int minor, int patch) {
-    if (major != OPTICS_UI_VERSION_MAJOR)
-        return false;
-    if (minor > OPTICS_UI_VERSION_MINOR)
-        return false;
-    if (minor == OPTICS_UI_VERSION_MINOR && patch > OPTICS_UI_VERSION_PATCH)
-        return false;
-    return true;
-}
-
-const char *optics_ui_version_string(void) {
-    return OPTICS_UI_STRINGIFY(OPTICS_UI_VERSION_MAJOR) "." OPTICS_UI_STRINGIFY(
-        OPTICS_UI_VERSION_MINOR) "." OPTICS_UI_STRINGIFY(OPTICS_UI_VERSION_PATCH);
-}
+OPTICS_DEFINE_VERSION(optics_ui, OPTICS_UI)
 
 /* The one ui allocation funnel (ADR-0129, ADR-0135).
  *

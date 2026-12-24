@@ -171,6 +171,18 @@ jobs:
           export PKG_CONFIG_PATH="$PCDIR"
           pkg-config --validate optics optics-gfx optics-text optics-window optics-ui optics-app
 
+          # Each component must reject a newer dependency even without the umbrella.
+          for edge in text:gfx window:gfx ui:gfx ui:text app:window app:ui; do
+            consumer="optics-${edge%:*}"
+            dependency="optics-${edge#*:}"
+            sed 's/^Version:.*/Version: 999.0.0/' "$PCDIR/$dependency.pc" > "$STAGE/$dependency.pc"
+            if PKG_CONFIG_PATH="$STAGE:$PCDIR" pkg-config --exists "$consumer"; then
+              echo "$consumer accepted a mismatched $dependency" >&2
+              exit 1
+            fi
+            rm "$STAGE/$dependency.pc"
+          done
+
           cat > "$STAGE/c23_consumer.c" <<'EOF'
           #include <assert.h>
           #include <optics/optics.h>

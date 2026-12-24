@@ -11,7 +11,7 @@
  * Working-space convention: scRGB — linear BT.709, extended range,
  * 1.0 = 80 cd/m². PQ values are in units of 10000 cd/m² (ST 2084).
  */
-#include <optics/gfx/math.h>
+#include "colorspace_internal.h"
 
 #include <math.h>
 #include <string.h>
@@ -74,14 +74,6 @@ bool optics_gfx_color_space_equal(optics_gfx_color_space a, optics_gfx_color_spa
 /* ------------------------------------------------------------------ */
 /*  Transfer functions                                                */
 /* ------------------------------------------------------------------ */
-
-static float srgb_encode(float l) {
-    if (l <= 0.0f)
-        return 0.0f;
-    if (l >= 1.0f)
-        return 1.0f;
-    return l <= 0.0031308f ? l * 12.92f : 1.055f * powf(l, 1.0f / 2.4f) - 0.055f;
-}
 
 static float srgb_decode(float e) {
     if (e <= 0.0f)
@@ -155,7 +147,7 @@ float optics_gfx_transfer_encode(optics_gfx_transfer_func tf, float gamma, float
     case OPTICS_GFX_TRANSFER_LINEAR:
         return linear;
     case OPTICS_GFX_TRANSFER_SRGB:
-        return srgb_encode(linear);
+        return optics_gfx_srgb_encode(linear);
     case OPTICS_GFX_TRANSFER_GAMMA:
         return linear <= 0.0f ? 0.0f : powf(linear, 1.0f / gamma);
     case OPTICS_GFX_TRANSFER_PQ:

@@ -827,29 +827,28 @@ submit-and-end, nothing recorded is pending. Required reading for
 
 ## Library versioning
 
-Every library in the stack (`liboptics_gfx`, `liboptics_text`,
-`liboptics_ui`, `liboptics_window`, and `liboptics_app`) releases as a unit
-and shares one version: `meson.project_version()`. Each library exposes the
-same four accessors under its own prefix (`optics_gfx_*`, `optics_ui_*`,
-`optics_window_*`, `optics_text_*`) — one versioning scheme, learn once, apply
-to every library the consumer links.
+All five libraries ship at the same version. Each component's pkg-config
+file requires that exact version of its Optics dependencies. This also applies
+when linking a single component without the umbrella package.
+
+`gfx`, `text`, `window` and `ui` expose the following version API under their
+own prefixes. For `app`, use the package version or the umbrella header's
+`OPTICS_VERSION_*` macros. There are no separate `optics_app_version*` functions.
 
 | Macro / accessor                | Returns                                                     |
 |---------------------------------|-------------------------------------------------------------|
 | `<PREFIX>_VERSION_MAJOR/MINOR/PATCH` | Compile-time integer literals.                         |
 | `<PREFIX>_VERSION_NUMBER`       | Packed at compile time: bits 16–23 major, 8–15 minor, 0–7 patch. |
+| `<prefix>_version(&major, &minor, &patch)` | Writes the runtime version components. |
 | `<prefix>_version_number()`     | Runtime equivalent.                                         |
 | `<prefix>_version_string()`     | `"M.m.p"` string for logging.                               |
-| `<prefix>_version_check(M, m, p)` | True iff this library is at least `M.m.p`.                |
+| `<prefix>_version_check(M, m, p)` | Same major and at least the requested (minor, patch).                |
 
-The lockstep is **machine-enforced at two levels**. `version_lockstep`
-compiles every library against version numbers injected by
-`meson.project_version()` and exercises the runtime accessors.
-`tools/check_versions.py` (`meson test --suite lint`) compares Meson, the Cargo
-workspace, the umbrella header, and every public header. Bumping the release
-version therefore means touching every surface in one commit — the intended
-discipline. Hard-coded version strings still fail the accessor test (scene once
-shipped "0.0.29" against 0.0.36 headers; motion sat at 0.0.1 for seven months).
+`version_lockstep` compares compile-time macros and runtime accessors with
+Meson's project version. With `-Ddefault_library=both`, it exercises the
+shared libraries and `version_lockstep_static` exercises the archives.
+`tools/check_versions.py` checks the version declarations in Meson, Cargo
+and the public headers.
 
 ## Related
 

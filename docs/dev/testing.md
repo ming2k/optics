@@ -193,7 +193,7 @@ The `lint` lane runs essential tree-level gates that no single test binary can o
 |------|----------------|
 | `wayland_listeners` | With the Wayland backend enabled, every listener event has a non-NULL slot (prevents `libwayland` aborts). |
 | `version_lockstep_tree` | Meson, the umbrella header, every library header, and the Cargo workspace name one version. |
-| `library_purity` | Shared libraries do not write to stdout; no retired top-level libraries or branded materials in `.c`, `.h` **or `.slang`**; zero graphics-API headers above `libs/gfx` (ADR-0212); window presenters record damage in the gfx ledger (ADR-0205); every public header is installed with an `extern "C"` guard. |
+| `library_purity` | Checks stdout calls in C, Objective-C and headers, retired libraries, branded materials including shaders, graphics API includes above gfx, window/UI separation, presenter damage and installed header coverage. |
 | `library_purity_selftest` | The branded-material matchers still reject every spelling the rule claims to forbid, and still accept prose and unrelated identifiers (ADR-0183). |
 | `shader_native` | Compiles internal Slang shaders for the Meson host system (Linux SPIR-V, Windows DXIL, macOS MSL). Run `python3 tools/check_shader_targets.py --target all` for cross-platform coverage (ADR-0212). |
 | `canvas_pipeline_parity` | Every GPU canvas pipeline is witnessed by the CPU oracle or carries a live documented exemption. |
@@ -382,12 +382,17 @@ Configure and build the C stack first, then run Cargo from the repository root
 workspace (`Cargo.toml`, ADR-0163):
 
 ```bash
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
+export OPTICS_BUILD_DIR="${OPTICS_BUILD_DIR:-$PWD/build}"
+meson compile -C "$OPTICS_BUILD_DIR"
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+OPTICS_STATIC=1 cargo test --workspace --locked
 ```
 
-The build scripts use `build/meson-uninstalled/*.pc`, so no local install is
-required. Rust tests are a separate Cargo layer; they are not registered in the
+Use `-Ddefault_library=both` (the default) for this sequence. Cargo reads
+the selected build's `meson-uninstalled/*.pc` files. Compile first so both
+link modes see the current native code. Rust tests are a separate Cargo layer; they are not registered in the
 C Meson taxonomy.
 
 ## Add a Test

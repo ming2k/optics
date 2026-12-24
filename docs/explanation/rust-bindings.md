@@ -60,7 +60,7 @@ and mirrors the one-way dependency graph of `libs/`:
   with the `static` feature, `OPTICS_STATIC` / `OPTICS_DYNAMIC` overrides, rpath
   relay, Windows DLL staging, and `bindgen` defaults). See
   [Choose a Static or Shared Link](../how-to/choose-a-static-or-shared-link.md).
-- `optics-gfx-sys` / `optics-gfx`: Compile-time native GPU RHI (Vulkan 1.3+ / D3D12 / Metal 3–4), 2D vector canvas, CPU fallback.
+- `optics-gfx-sys` / `optics-gfx`: Compile-time native GPU RHI (Vulkan 1.3+ / D3D12 / Metal 4), 2D vector canvas and CPU rendering. WASI builds select CPU or WebGPU.
 - `optics-text-sys` / `optics-text`: HarfBuzz text layout and glyph atlas.
 - `optics-ui-sys` / `optics-ui`: Declarative immediate-mode UI, Flex/Grid layout, retained state machine, and pure Safe Rust closed-form motion (`optics_ui::motion`, [ADR-0177](../adr/0177-absorb-motion-into-ui.md)).
 - `optics-window-sys` / `optics-window`: Native Wayland, Win32, and Cocoa windowing and display pacing.
@@ -68,7 +68,7 @@ and mirrors the one-way dependency graph of `libs/`:
 
 ## Version Lockstep
 
-All crates share the workspace version (`0.0.123`) declared in the root
+All crates share the workspace version declared in the root
 `Cargo.toml` and inherit internal versions through `[workspace.dependencies]`.
 `tools/check_versions.py` compares that version with `meson.build`, the umbrella
 header, and every library header; version drift or nested workspace layouts are

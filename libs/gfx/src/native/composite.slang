@@ -15,7 +15,9 @@ float2 uv(uint i) { uint v=word(i);return float2(v&65535u,v>>16)/65535.0; }
 float4 bgra(uint v) {return float4((v>>16)&255,(v>>8)&255,v&255,v>>24)/255.0;}
 uint encode(float4 c) {
     float3 rgb=c.rgb/max(c.a,1e-8);
-    float a=saturate(c.a);
+    // PLUS can accumulate alpha above one. Re-premultiply with the same
+    // alpha used to recover straight RGB, then clamp the final RGBA8 bytes.
+    float a=c.a;
     uint4 bytes=uint4(round(saturate(float4(optics_gfx_srgb_encode(rgb.b)*a,
         optics_gfx_srgb_encode(rgb.g)*a,optics_gfx_srgb_encode(rgb.r)*a,a))*255));
     return bytes.x|(bytes.y<<8)|(bytes.z<<16)|(bytes.w<<24);
@@ -93,12 +95,21 @@ float shape(uint pc,float2 p){
 [shader("compute")]
 [numthreads(8,8,1)]
 void opticsComposite(uint3 id:SV_DispatchThreadID){
+    if(word(NATIVE_ACTIVE)!=0){
+        uint tile=word(NATIVE_HEADER+2*id.z+1);
+        id.xy+=uint2(tile%word(3),tile/word(3))*NATIVE_TILE;
+    }
     if(id.x>=word(0)||id.y>=word(1))return;
     uint link=word(NATIVE_HEADER+2*((id.y/NATIVE_TILE)*word(3)+id.x/NATIVE_TILE));
-    bool reset=(word(2)&0x80000000u)!=0;
+    bool reset=(word(2)&NATIVE_RESET)!=0;
     if(link==0&&!reset)return;
-    uint index=(id.y*(word(2)&0x7fffffffu)+id.x)*4;
-    float4 dst=reset?float4(0):optics_gfx_decode_premul_texel_srgb(bgra(pixels.Load(index)));
+    uint index=(id.y*(word(2)&NATIVE_STRIDE)+id.x)*4;
+    bool rgba=(word(2)&NATIVE_RGBA)!=0;
+    float4 dst=0;
+    if(!reset){
+        float4 prev=bgra(pixels.Load(index));
+        dst=optics_gfx_decode_premul_texel_srgb(rgba?prev.bgra:prev);
+    }
     float4 stack[NATIVE_DEPTH] = {};
     float opacity[NATIVE_DEPTH] = {};
     uint depth=0;
@@ -107,9 +118,14 @@ void opticsComposite(uint3 id:SV_DispatchThreadID){
         uint base=word(link+1);
         link=word(link);
         if(id.x<word(base)||id.y<word(base+1)||id.x>=word(base+2)||id.y>=word(base+3))continue;
-        uint op=word(base+4),mode=word(base+5),image=word(base+6),mask=word(base+7);
+        uint op=word(base+4),mode=word(base+5);
+        if(op==NATIVE_RECT){dst=blend(optics_gfx_unpack_color(word(base+6)),dst,mode);continue;}
+        uint image=word(base+6),mask=word(base+7);
         uint pc=base+NATIVE_PUSH,v=base+NATIVE_VERTICES;
-        if(op==NATIVE_CLEAR){dst=optics_gfx_unpack_color(mode);continue;}
+        if(op==NATIVE_SDF){
+            dst=blend(optics_gfx_unpack_color(word(base+6))*shape(pc,p),dst,mode);
+            continue;
+        }
         if(op==NATIVE_SAVE){
             float4 box=four(pc+32);
             float cover=box.z>0?saturate(0.5-optics_gfx_sdf_rrect(p-box.xy,box.zw,four(pc+16),scalar(pc+37))):1;
@@ -138,7 +154,6 @@ void opticsComposite(uint3 id:SV_DispatchThreadID){
             e/=det;
             src=optics_gfx_unpack_color(word(v+2))*e.x+optics_gfx_unpack_color(word(vb+2))*e.y+optics_gfx_unpack_color(word(vc+2))*e.z;
             if(op==1)src=gradient(pc,p);
-            if(op==4)src*=shape(pc,p);
             if(image!=0){
                 float2 st=uv(v+3)*e.x+uv(vb+3)*e.y+uv(vc+3)*e.z;
                 if(op==2)st=pairAt(pc+36)+st*pairAt(pc+38);
@@ -152,5 +167,5 @@ void opticsComposite(uint3 id:SV_DispatchThreadID){
         }
         dst=blend(src,dst,mode);
     }
-    pixels.Store(index,encode(dst));
+    pixels.Store(index,encode(rgba?dst.bgra:dst));
 }

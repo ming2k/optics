@@ -957,18 +957,43 @@ static bool canvas_rect_is_pixel_aligned(const optics_gfx_canvas *c, optics_gfx_
            fabsf(tp2.x - roundf(tp2.x)) < 1e-4f && fabsf(tp2.y - roundf(tp2.y)) < 1e-4f;
 }
 
-void canvas_fill_rect_internal(optics_gfx_canvas *c, optics_gfx_rect r, const canvas_paint *paint) {
-    if (!c || !c->recording)
-        return;
+/* Preserve the triangle stream for capture and replay. Only exact physical
+ * edges can bypass the general transform and analytic coverage paths. */
+static bool canvas_solid_rect(optics_gfx_canvas *c, optics_gfx_rect r, optics_gfx_color color,
+                              optics_gfx_blend_mode blend) {
+    if (!c->backend->fill_rect || c->record_depth)
+        return false;
+    const optics_gfx_mat3x2 tx = c->states[c->state_top].transform;
+    if (tx.m[1] != 0 || tx.m[2] != 0)
+        return false;
+    float x = tx.m[0] * r.x + tx.m[4], y = tx.m[3] * r.y + tx.m[5];
+    float right = tx.m[0] * (r.x + r.w) + tx.m[4], bottom = tx.m[3] * (r.y + r.h) + tx.m[5];
+    if (!(x < right && y < bottom) || x != floorf(x) || y != floorf(y) || right != floorf(right) ||
+        bottom != floorf(bottom))
+        return false;
+    const optics_gfx_recti clip = c->states[c->state_top].scissor;
+    x = fmaxf(x, clip.x);
+    y = fmaxf(y, clip.y);
+    right = fminf(right, clip.x + (float)clip.w);
+    bottom = fminf(bottom, clip.y + (float)clip.h);
+    if (right <= x || bottom <= y)
+        return true;
+    const optics_gfx_recti box = {(int32_t)x, (int32_t)y, (uint32_t)(right - x),
+                                  (uint32_t)(bottom - y)};
+    return c->backend->fill_rect(c, box, color, blend);
+}
+
+static void canvas_fill_rect_internal(optics_gfx_canvas *c, optics_gfx_rect r,
+                                      const canvas_paint *paint) {
     optics_gfx_mat3x2 tx = c->states[c->state_top].transform;
-    optics_gfx_color vc = paint ? paint->color : 0xFF000000u;
+    optics_gfx_color vc = paint->color;
 
     optics_gfx_point p0 = {r.x, r.y};
     optics_gfx_point p1 = {r.x + r.w, r.y};
     optics_gfx_point p2 = {r.x + r.w, r.y + r.h};
     optics_gfx_point p3 = {r.x, r.y + r.h};
 
-    bool is_img = paint && paint->kind == CANVAS_PAINT_IMAGE;
+    bool is_img = paint->kind == CANVAS_PAINT_IMAGE;
     if ((is_img || !canvas_rect_is_pixel_aligned(c, r)) && c->backend && c->backend->submit_cover) {
         optics_gfx_point quad_pts[4] = {
             optics_gfx_mat3x2_transform_point(tx, p0),
@@ -1651,19 +1676,27 @@ void optics_gfx_canvas_draw_geometry(optics_gfx_canvas *c,
         return;
     }
 
-    optics_gfx_brush b = brush ? *brush : optics_gfx_brush_solid(0xFF000000u);
-    if (!canvas_valid_geometry(geom) || !canvas_valid_brush(&b)) {
+    if (!canvas_valid_geometry(geom) || (brush && !canvas_valid_brush(brush))) {
         canvas_fail(c, OPTICS_GFX_ERROR_INVALID_ARGUMENT, "invalid geometry or brush");
         return;
     }
-    float alpha_scale = b.opacity;
+    const optics_gfx_brush b = brush ? *brush : optics_gfx_brush_solid(0xff000000u);
+    const float alpha_scale = b.opacity;
+    const optics_gfx_color color = b.kind == OPTICS_GFX_BRUSH_SOLID
+                                       ? canvas_scale_color_alpha(b.solid.color, alpha_scale)
+                                       : 0xff000000u;
+    if (geom->kind == OPTICS_GFX_GEOM_RECT && geom->stroke.width == 0 &&
+        b.kind == OPTICS_GFX_BRUSH_SOLID && canvas_solid_rect(c, geom->rect.rect, color, b.blend))
+        return;
 
-    canvas_paint p = canvas_paint_default();
-    p.blend = b.blend;
-    p.stroke_width = geom->stroke.width;
-    p.miter_limit = geom->stroke.miter_limit;
-    p.cap = geom->stroke.cap;
-    p.join = geom->stroke.join;
+    canvas_paint p = {.kind = CANVAS_PAINT_SOLID,
+                      .color = color,
+                      .blend = b.blend,
+                      .stroke_width = geom->stroke.width,
+                      .miter_limit = geom->stroke.miter_limit,
+                      .cap = geom->stroke.cap,
+                      .join = geom->stroke.join,
+                      .fill_rule = OPTICS_GFX_FILL_NON_ZERO};
 
     if (b.kind == OPTICS_GFX_BRUSH_IMAGE_PATTERN) {
         if (!b.image.image) {
@@ -1777,9 +1810,6 @@ void optics_gfx_canvas_draw_geometry(optics_gfx_canvas *c,
             canvas_fill_path_internal(c, &path, &p);
             return;
         }
-    } else if (b.kind == OPTICS_GFX_BRUSH_SOLID) {
-        p.kind = CANVAS_PAINT_SOLID;
-        p.color = canvas_scale_color_alpha(b.solid.color, alpha_scale);
     } else if (b.kind == OPTICS_GFX_BRUSH_LINEAR_GRADIENT) {
         p.kind = CANVAS_PAINT_LINEAR_GRADIENT;
         p.gradient.linear.from = b.gradient.start;

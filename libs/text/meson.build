@@ -53,6 +53,7 @@ text_c_args = ['-DOPTICS_TEXT_BUILDING=1']
 text_lib = library('optics_text',
   text_sources,
   include_directories : text_inc,
+  c_static_args       : optics_static_args,
   c_args              : text_c_args,
   dependencies        : [gfx_dep, m_dep] + text_backend_deps,
   gnu_symbol_visibility : 'hidden',
@@ -75,5 +76,5 @@ pkg.generate(
   filebase     : 'optics-text',
   description  : 'HarfBuzz shaping and dynamic glyph atlas runtime over gfx',
   version      : meson.project_version(),
-  requires     : ['optics-gfx >= ' + meson.project_version()],
+  requires     : ['optics-gfx' + optics_pkg_version],
 )

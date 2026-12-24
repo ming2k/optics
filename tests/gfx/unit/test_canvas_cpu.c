@@ -70,8 +70,51 @@ static void test_disjoint_damage(void) {
     optics_gfx_canvas_release(c);
 }
 
+static void test_snapshot_damage(void) {
+    constexpr unsigned count = OPTICS_GFX_DAMAGE_CAPACITY + 1;
+    optics_gfx_canvas_desc desc = OPTICS_GFX_CANVAS_DESC_INIT;
+    desc.backend = OPTICS_GFX_CANVAS_BACKEND_CPU;
+    desc.width = count * 2;
+    desc.height = 2;
+    optics_gfx_canvas *c = nullptr;
+    OT_REQUIRE(optics_gfx_canvas_create(&desc, &c) == OPTICS_GFX_OK);
+    optics_gfx_canvas_pass_desc pass = OPTICS_GFX_CANVAS_PASS_DESC_INIT;
+    optics_gfx_rect patch = {1, 0, 1, 1};
+    pass.damage = (optics_gfx_damage){.rects = &patch, .count = 1};
+    const optics_gfx_color blue = 0xff0000ff;
+    pass.clear_color = &blue;
+    OT_REQUIRE(optics_gfx_canvas_begin(c, &pass) == OPTICS_GFX_OK);
+    OT_REQUIRE(optics_gfx_canvas_end(c) == OPTICS_GFX_OK);
+
+    /* Even a partial first pass must produce a complete snapshot. */
+    uint8_t expected[2 * count * 2 * 4] = {};
+    expected[6] = expected[7] = 255;
+    const uint8_t *pixels = optics_gfx_canvas_cpu_pixels(c, nullptr, nullptr, nullptr);
+    OT_REQUIRE(pixels && memcmp(pixels, expected, sizeof expected) == 0);
+
+    /* Delay the read across more disjoint passes than fit in the damage set.
+     * A full resolve must preserve every gap, including the blue sentinel. */
+    pass.clear_color = nullptr;
+    for (unsigned row = 0; row < 2; ++row) {
+        const unsigned n = row ? 2 : count;
+        for (unsigned i = 0; i < n; ++i) {
+            patch = (optics_gfx_rect){2 * i, row, 1, 1};
+            OT_REQUIRE(optics_gfx_canvas_begin(c, &pass) == OPTICS_GFX_OK);
+            optics_gfx_canvas_fill_rect_color(c, (optics_gfx_rect){0, 0, desc.width, 2},
+                                              0xffff0000);
+            OT_REQUIRE(optics_gfx_canvas_end(c) == OPTICS_GFX_OK);
+            size_t index = 4 * (row * desc.width + 2 * i);
+            expected[index] = expected[index + 3] = 255;
+        }
+        pixels = optics_gfx_canvas_cpu_pixels(c, nullptr, nullptr, nullptr);
+        OT_REQUIRE(pixels && memcmp(pixels, expected, sizeof expected) == 0);
+    }
+    optics_gfx_canvas_release(c);
+}
+
 int main(void) {
     test_disjoint_damage();
+    test_snapshot_damage();
 
     const uint32_t W = 64, H = 64;
 

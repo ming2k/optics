@@ -49,8 +49,7 @@ extern "C" {
 #define OPTICS_UI_VERSION_MINOR 0
 #define OPTICS_UI_VERSION_PATCH 123
 
-/* Stringify helpers used by optics_ui_version_string(); OPTICS_UI_STRINGIFY_ adds the
- * indirection level required for macro-expansion of literal tokens. */
+/* Expand macro arguments before stringification. */
 #define OPTICS_UI_STRINGIFY_(x) #x
 #define OPTICS_UI_STRINGIFY(x) OPTICS_UI_STRINGIFY_(x)
 
@@ -64,9 +63,8 @@ extern "C" {
 
 OPTICS_UI_API void optics_ui_version(int *major, int *minor, int *patch);
 OPTICS_UI_API uint32_t optics_ui_version_number(void);
-/* True when the linked library can stand in for the one compiled
- * against: same major, and its (minor, patch) is >= the requested one.
- * ABI is major-locked; API additions ride minors. */
+/* Requires the same major and at least the requested (minor, patch).
+ * Pre-1.0 ABI compatibility requires an exact version match. */
 OPTICS_UI_API bool optics_ui_version_check(int major, int minor, int patch);
 OPTICS_UI_API const char *optics_ui_version_string(void);
 
