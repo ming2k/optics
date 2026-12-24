@@ -4,13 +4,14 @@ title: "The `anim` motion vocabulary library — provable math, host-owned clock
 status: superseded
 date: 2026-08-23
 scope: new sibling library libs/anim (+ anim-rs binding)
+amends: [ADR-0074]
 superseded_by: ADR-0177
 negative_knowledge: true
 ---
 
 # ADR-0077: The `anim` motion vocabulary library — provable math, host-owned clocks
 
-- Status: Accepted
+- Status: Superseded by [ADR-0177](0177-absorb-motion-into-ui.md)
 - Date: 2026-08-23
 - Scope: new sibling library `libs/anim` (+ `anim-rs` binding); amends
   [ADR-0074](0074-effect-intake-path.md) item 3. No existing library links it.

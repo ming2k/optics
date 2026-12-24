@@ -4,6 +4,7 @@ title: "Retired capability claims — superseded ADRs, a purity gate with teeth,
 status: accepted
 date: 2026-11-29
 scope: [docs, tools, gfx, ui]
+amends: [ADR-0174, ADR-0171, ADR-0182]
 superseded_by: null
 negative_knowledge: true
 ---
@@ -270,6 +271,6 @@ them rather than restating them in a second list that can drift.
 ## Links
 
 - Amends: [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md), [ADR-0171](0171-curated-examples-taxonomy-and-showcase-design-system.md)
-- Related Standards: [ADR Standards](../dev/standards/adr.md), [Architecture](../dev/standards/architecture.md), [Testing](../dev/testing.md)
+- Related Standards: [ADR Standards](../governance.md#decisions), [Architecture](../dev/standards/architecture.md), [Testing](../dev/guides/testing.md)
 - Gate: `tools/check_library_purity.py`, `tests/optics/meson.build`
 - ADR Index: [ADR Index](index.md)

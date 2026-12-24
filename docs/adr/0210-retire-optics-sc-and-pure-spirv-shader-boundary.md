@@ -4,6 +4,7 @@ title: "Retire optics-sc and enforce a pure SPIR-V shader boundary"
 status: accepted
 date: 2026-12-22
 scope: [gfx, build-system, tools, docs, examples, tests, crates]
+amends: [ADR-0156, ADR-0182]
 superseded_by: null
 negative_knowledge: true
 ---

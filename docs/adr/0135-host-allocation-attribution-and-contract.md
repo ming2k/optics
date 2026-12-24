@@ -4,6 +4,7 @@ title: "Host allocation is attributed: flux_device_alloc carries owner and kind,
 status: accepted
 date: 2026-11-02
 scope: [gfx, material, ui, text, tests, tools, bindings]
+amends: [ADR-0129, ADR-0134]
 superseded_by: null
 negative_knowledge: true
 ---
@@ -239,7 +240,7 @@ a failure. A new library cannot quietly join the non-compliant set.
 ## Links
 
 - Related Standards: [API Design](../dev/standards/api-design.md),
-  [Invariants](../dev/standards/invariants.md)
+  [Invariants](../governance.md#evidence-and-invariants)
 - ADR Index: [ADR Index](index.md)
 - Predecessors: [ADR-0129](0129-observation-plane-and-resource-ledger.md),
   [ADR-0130](0130-leak-coverage-mechanical-gate.md),

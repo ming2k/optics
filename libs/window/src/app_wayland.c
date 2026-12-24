@@ -459,23 +459,15 @@ static void ptr_button(void *data, struct wl_pointer *p, uint32_t serial, uint32
     if (down && button == BTN_MIDDLE)
         wp_primsel_paste(pl);
 }
-/* Wheel vs. touchpad is a *source* property (wl_pointer.axis_source),
- * not a property of the event type: a two-finger touchpad scroll arrives
- * as plain wl_pointer.axis / value120 deltas, exactly like a notched
- * wheel — only axis_source (FINGER/CONTINUOUS vs. WHEEL) distinguishes
- * them. optics_window_scroll_source_is_continuous() is the shared policy. The
- * source is delivered at the head of each frame group (see ptr_frame). */
-/* Scroll deltas funnel through optics_window_scroll_accum (platform_input.h):
- * the platform-sign -> ui-sign inversion and the step/pixel channel
- * split live in exactly one place, shared with the win32/cocoa backends
- * and pinned by test_platform_input.c. A two-finger touchpad scroll
- * arrives as plain wl_pointer.axis / value120 deltas, exactly like a
- * notched wheel — only axis_source (FINGER/CONTINUOUS vs. WHEEL)
- * distinguishes them; optics_window_scroll_source_is_continuous() is the shared
- * policy. The source is delivered at the head of each frame group (see
- * ptr_frame). */
-static void wp_axis_accum(wp_platform *pl, uint32_t axis, double delta, bool continuous) {
-    (void)wp_emit_scroll(pl, axis, delta, continuous);
+static_assert(WL_POINTER_AXIS_VERTICAL_SCROLL == 0 && WL_POINTER_AXIS_HORIZONTAL_SCROLL == 1,
+              "Scroll axes must match platform_input.h");
+static_assert(WL_POINTER_AXIS_SOURCE_FINGER == 1 && WL_POINTER_AXIS_SOURCE_CONTINUOUS == 2,
+              "Continuous scroll sources must match platform_input.h");
+
+static void ptr_frame(void *data, struct wl_pointer *p) {
+    (void)p;
+    wp_platform *pl = data;
+    pl->scroll_frame = (wp_scroll_frame){};
 }
 
 static void ptr_axis(void *data, struct wl_pointer *p, uint32_t t, uint32_t axis,
@@ -483,75 +475,39 @@ static void ptr_axis(void *data, struct wl_pointer *p, uint32_t t, uint32_t axis
     (void)p;
     (void)t;
     wp_platform *pl = data;
-    /* Legacy wl_pointer.axis: wheel notches are ~10 units each, positive
-     * is a physical wheel-down gesture. ui uses the conventional UI
-     * delta contract in which wheel-down is negative (content offset
-     * increases), so invert at this platform boundary. A touchpad in
-     * two-finger-scroll mode delivers the *same* event shape with pixel
-     * units — routed by source onto the continuous channel, where the
-     * delta is already in logical px and needs no scaling. Modern
-     * compositors deliver via value120 instead — see ptr_axis_value120 —
-     * but the legacy event still fires on older compositors, so we keep
-     * handling it. */
-    bool continuous = optics_window_scroll_source_is_continuous(pl->acc.axis_source);
-    double raw = wl_fixed_to_double(value);
-    /* Notches: ~10 units each. Continuous: `raw` is already logical px. */
-    wp_axis_accum(pl, axis, continuous ? raw : raw / 10.0, continuous);
+    if (axis > WL_POINTER_AXIS_HORIZONTAL_SCROLL)
+        return;
+    bool continuous = optics_window_scroll_source_is_continuous(pl->scroll_frame.source);
+    double delta = wp_scroll_take(&pl->scroll_frame, axis, wl_fixed_to_double(value), continuous);
+    (void)wp_emit_scroll(pl, axis, delta, continuous);
 }
-static void ptr_frame(void *d, struct wl_pointer *p) {
+
+static void ptr_axis_source(void *data, struct wl_pointer *p, uint32_t source) {
     (void)p;
-    /* wl_pointer.frame terminates an event group. The axis source is
-     * scoped to that group (axis_source precedes the group's axis events
-     * and "carries the source information for all events within that
-     * frame"), so reset it here: the next group must present its own
-     * source before its axis events, and a group that omits it falls
-     * back to the conservative wheel default instead of inheriting a
-     * stale touchpad classification. */
-    wp_platform *pl = d;
-    pl->acc.axis_source = 0; /* WL_POINTER_AXIS_SOURCE_WHEEL */
+    wp_platform *pl = data;
+    pl->scroll_frame.source = source;
 }
-static void ptr_axis_source(void *d, struct wl_pointer *p, uint32_t s) {
-    (void)p;
-    wp_platform *pl = d;
-    /* Delivered once at the head of each axis-event group, before the
-     * axis/value120/discrete events it describes (Wayland pointer
-     * protocol ordering) — record it so those handlers can classify. */
-    pl->acc.axis_source = s;
-}
+
 static void ptr_axis_stop(void *d, struct wl_pointer *p, uint32_t t, uint32_t a) {
     (void)d;
     (void)p;
     (void)t;
     (void)a;
 }
-static void ptr_axis_discrete(void *d, struct wl_pointer *p, uint32_t a, int32_t v) {
-    (void)d;
+static void ptr_axis_discrete(void *data, struct wl_pointer *p, uint32_t axis, int32_t steps) {
     (void)p;
-    (void)a;
-    (void)v;
+    wp_platform *pl = data;
+    wp_scroll_discrete(&pl->scroll_frame, axis, steps);
 }
-/* Modern compositors (GNOME, KDE, wlroots ≥ 2022) deliver wheel events
- * here instead of the deprecated `axis` event. value120 is 120 per notch;
- * same Wayland sign convention as `axis`; invert it for ui. Many
- * compositors send BOTH this and `axis` for back-compat — accumulating
- * both would double the scroll, so we ONLY honour value120 when it fires
- * and zero the legacy accumulator contribution. The simplest way: handle
- * value120 here and accept that on compositors that send both, `axis`
- * will redundantly add a small legacy delta — empirically the latter is
- * zero on value120-supporting compositors, so this is fine in practice. */
-static void ptr_axis_value120(void *d, struct wl_pointer *p, uint32_t a, int32_t v) {
+
+/* The seat binds at v5. Keep newer listener slots populated (ADR-0145). */
+static void ptr_axis_value120(void *data, struct wl_pointer *p, uint32_t axis, int32_t value) {
+    (void)data;
     (void)p;
-    wp_platform *pl = d;
-    double norm = (double)v / 120.0;
-    /* value120 is specified for wheel sources, but classify by axis_source
-     * regardless: a compositor that reports a continuous source here would
-     * otherwise deliver sub-notch wheel-sized deltas as whole notches. The
-     * 40 px/notch equivalence keeps the two channels commensurable for
-     * consumers that fold them together (OPTICS_WINDOW_SCROLL_PIXELS_PER_NOTCH). */
-    bool continuous = optics_window_scroll_source_is_continuous(pl->acc.axis_source);
-    wp_axis_accum(pl, a, continuous ? norm * OPTICS_WINDOW_SCROLL_PIXELS_PER_NOTCH : norm,
-                  continuous);
+    (void)axis;
+    (void)value;
 }
+
 static void ptr_axis_relative_direction(void *d, struct wl_pointer *p, uint32_t a, uint32_t dir) {
     (void)d;
     (void)p;
@@ -1568,6 +1524,7 @@ static void seat_caps(void *data, struct wl_seat *seat, uint32_t caps) {
         pl->cursor_inside = false;
         wp_pointer_release(pl->pointer);
         pl->pointer = nullptr;
+        pl->scroll_frame = (wp_scroll_frame){};
     }
     if (has_kb && !pl->keyboard) {
         pl->keyboard = wl_seat_get_keyboard(seat);
@@ -1608,6 +1565,7 @@ static void seat_teardown(wp_platform *pl) {
     if (pl->pointer) {
         wp_pointer_release(pl->pointer);
         pl->pointer = nullptr;
+        pl->scroll_frame = (wp_scroll_frame){};
     }
     if (pl->keyboard) {
         wp_keyboard_release(pl->keyboard);
@@ -1907,11 +1865,6 @@ static void reg_global(void *data, struct wl_registry *reg, uint32_t name, const
         pl->presentation = wl_registry_bind(reg, name, &wp_presentation_interface, 1);
         if (pl->presentation)
             wp_presentation_add_listener(pl->presentation, &presentation_listener, pl);
-    } else if (strcmp(iface, wl_subcompositor_interface.name) == 0) {
-        /* wl_subcompositor (core Wayland): enables hardware subsurface overlay
-         * plane composition between host canvas and UI chrome (ADR-0123). */
-        pl->subcompositor = wl_registry_bind(reg, name, &wl_subcompositor_interface, 1);
-        pl->subcompositor_name = name;
     }
 }
 
@@ -1937,10 +1890,6 @@ static void reg_remove(void *d, struct wl_registry *r, uint32_t name) {
     if (pl->activation && name == pl->activation_name) {
         xdg_activation_v1_destroy(pl->activation);
         pl->activation = nullptr;
-    }
-    if (pl->subcompositor && name == pl->subcompositor_name) {
-        wl_subcompositor_destroy(pl->subcompositor);
-        pl->subcompositor = nullptr;
     }
 }
 static const struct wl_registry_listener registry_listener = {
@@ -2063,15 +2012,11 @@ static void drain_input(wp_platform *pl, optics_window_input *in, float dt) {
     }
     optics_window_wayland__tablet_fill_input(in);
 
-    /* clear per-frame edges; keep level state (down/cursor/mods). The
-     * axis source is per frame-group and reset at wl_pointer.frame
-     * (ptr_frame); resetting again here is defense in depth for a
-     * compositor that ends a group without a frame event. */
+    /* Pointer protocol frames may span application polls. */
     for (int i = 0; i < OPTICS_WINDOW_BUTTON_COUNT; i++)
         pl->acc.pressed[i] = pl->acc.released[i] = false;
     pl->acc.scroll_x = pl->acc.scroll_y = 0.0;
     pl->acc.scroll_px_x = pl->acc.scroll_px_y = 0.0;
-    pl->acc.axis_source = 0; /* WL_POINTER_AXIS_SOURCE_WHEEL */
     pl->acc.key_count = 0;
     pl->acc.text[0] = '\0';
     pl->ime.delete_before = pl->ime.delete_after = 0;
@@ -3800,8 +3745,6 @@ fail:
         wp_seat_release(pl.seat);
     if (pl.wm_base)
         xdg_wm_base_destroy(pl.wm_base);
-    if (pl.subcompositor)
-        wl_subcompositor_destroy(pl.subcompositor);
     if (pl.compositor)
         wl_compositor_destroy(pl.compositor);
     if (pl.registry)

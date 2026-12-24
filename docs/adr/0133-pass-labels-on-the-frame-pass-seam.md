@@ -124,7 +124,7 @@ through a null pointer.
 
 ## Links
 
-- Related Standards: [Invariants](../dev/standards/invariants.md)
+- Related Standards: [Invariants](../governance.md#evidence-and-invariants)
 - ADR Index: [ADR Index](index.md)
 - Predecessors: [ADR-0129](0129-observation-plane-and-resource-ledger.md),
   [ADR-0130](0130-leak-coverage-mechanical-gate.md),

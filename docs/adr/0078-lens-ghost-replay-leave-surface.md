@@ -4,6 +4,7 @@ title: "Ghost replay — the render surface for leave animations"
 status: accepted
 date: 2026-08-23
 scope: ui (L2 toolkit)
+amends: [ADR-0038]
 superseded_by: null
 negative_knowledge: true
 ---

@@ -86,5 +86,5 @@ Negative:
 ## See Also
 
 - [Project layout](../dev/project-layout.md)
-- [Development setup](../dev/setup.md)
+- [Development setup](../dev/guides/setup.md)
 - [Application architecture](../explanation/application-architecture.md)

@@ -169,7 +169,7 @@ gains one where it does not.
 
 ## Links
 
-- Related Standards: [Invariants](../dev/standards/invariants.md)
+- Related Standards: [Invariants](../governance.md#evidence-and-invariants)
 - ADR Index: [ADR Index](index.md)
 - Predecessors: [ADR-0129](0129-observation-plane-and-resource-ledger.md),
   [ADR-0135](0135-host-allocation-attribution-and-contract.md)

@@ -4,6 +4,7 @@ title: "Per-Corner Analytic Squircle SDF, Unified RRect Geometry, and Single-Rep
 status: accepted
 date: 2026-11-27
 scope: [gfx, ui, shaders, rust]
+amends: [ADR-0088, ADR-0118, ADR-0157]
 superseded_by: null
 negative_knowledge: true
 ---

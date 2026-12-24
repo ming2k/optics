@@ -4,6 +4,7 @@ title: "Host-Surface Presentation Integrity, Atomic Wayland Commits, Native Frac
 status: accepted
 date: 2026-11-29
 scope: [window, ui, app, rust]
+amends: [ADR-0124, ADR-0127, ADR-0149, ADR-0057]
 superseded_by: null
 negative_knowledge: true
 ---

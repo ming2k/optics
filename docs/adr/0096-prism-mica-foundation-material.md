@@ -10,7 +10,7 @@ negative_knowledge: true
 
 # ADR-0096: Prism Mica foundation material — screen-anchored wallpaper composite
 
-- Status: Accepted
+- Status: Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md)
 - Date: 2026-09-15
 - Scope: New material component in `libs/prism` (`<prism/mica.h>`), compute shaders (`src/shaders/mica.comp`), and filter implementation (`src/mica.c`).
 - Depends on: [ADR-0063](0063-liquid-glass-material-library.md).

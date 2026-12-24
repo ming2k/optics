@@ -4,6 +4,7 @@ title: "Retire the Rust optics Facade Crate in Favor of Direct optics-* Crates"
 status: accepted
 date: 2026-11-27
 scope: [crates, rust, build, docs]
+amends: [ADR-0159, ADR-0163, ADR-0169, ADR-0170]
 superseded_by: null
 negative_knowledge: true
 ---

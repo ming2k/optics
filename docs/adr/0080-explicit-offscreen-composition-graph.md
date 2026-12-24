@@ -4,13 +4,14 @@ title: "Explicit offscreen composition graph above flux"
 status: superseded
 date: 2026-08-25
 scope: gfx-composition-graph
+amends: [ADR-0079]
 superseded_by: ADR-0174
 negative_knowledge: true
 ---
 
 # ADR-0080: Explicit offscreen composition graph above flux
 
-- Status: Accepted
+- Status: Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md)
 - Date: 2026-08-25
 - Scope: `flux-composition-graph`; extends ADR-0008 and supersedes
   ADR-0079's glass-over-glass scope consequence

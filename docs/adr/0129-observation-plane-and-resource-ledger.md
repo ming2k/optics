@@ -4,6 +4,7 @@ title: "The observation plane: one allocation ledger for every library, scope ta
 status: accepted
 date: 2026-11-02
 scope: [gfx, text, ui, scene, material, window, bindings, tools]
+amends: [ADR-0072, ADR-0085]
 superseded_by: null
 negative_knowledge: true
 ---
@@ -306,7 +307,7 @@ following are the gate conditions, not aspirations:
 ## Links
 
 - Related Standards: [Architecture](../dev/standards/architecture.md),
-  [Invariants](../dev/standards/invariants.md),
+  [Invariants](../governance.md#evidence-and-invariants),
   [API Design](../dev/standards/api-design.md)
 - ADR Index: [ADR Index](index.md)
 - Predecessors: [ADR-0007](0007-vk-slab-allocator.md),

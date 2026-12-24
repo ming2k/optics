@@ -4,6 +4,7 @@ title: "Incremental non-convex candidate list for ear clipping (legacy O(n^2) sc
 status: superseded
 date: 2026-10-17
 scope: libs/gfx/src/canvas/geometry_tess.c (ear_clip_contour),
+amends: [ADR-0113]
 superseded_by: ADR-0115
 negative_knowledge: true
 ---

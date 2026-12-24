@@ -10,7 +10,7 @@ negative_knowledge: true
 
 # ADR-0046: Liquid glass as a convex-lens material
 
-- Status: Accepted
+- Status: Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md)
 - Date: 2026-08-01
 
 ## Context

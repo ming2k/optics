@@ -107,11 +107,6 @@ void optics_window_a11y_prefs_win32__notify_setting_change(void);
 
 #define OPTICS_WINDOW_WNDCLASS_NAME L"optics_window_window"
 
-/* Smooth-wheel deltas below one notch are reported on ui's pixel channel
- * at this many logical pixels per notch. 40 matches the ui-side consumer
- * convention (slider.c divides scroll_pixels_y by 40). */
-#define W32_WHEEL_PIXELS_PER_NOTCH 40.0
-
 /* ------------------------------------------------------------------ */
 /*  Accumulated input, drained into one optics_window_input per frame             */
 /* ------------------------------------------------------------------ */
@@ -619,7 +614,7 @@ static void on_mouse_wheel(w32_platform *pl, WPARAM wParam, bool horizontal) {
     if (horizontal)
         notch = -notch;
     bool continuous = (delta % WHEEL_DELTA != 0);
-    double ui = continuous ? notch * W32_WHEEL_PIXELS_PER_NOTCH : notch;
+    double ui = continuous ? notch * OPTICS_WINDOW_SCROLL_PIXELS_PER_NOTCH : notch;
     (void)w32_emit_scroll(pl, horizontal, ui, continuous);
 }
 

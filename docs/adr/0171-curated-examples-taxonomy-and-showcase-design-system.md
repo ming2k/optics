@@ -4,6 +4,7 @@ title: "Curated Examples Taxonomy and Showcase Design System"
 status: accepted
 date: 2026-11-20
 scope: examples/, tools/probes/, meson.build, docs/
+amends: [ADR-0170]
 superseded_by: null
 negative_knowledge: true
 ---
@@ -16,7 +17,7 @@ negative_knowledge: true
 - Consulted: UI, Window, Graphics, Material, Scene owners
 - Informed: Core Engineering
 - Amends: [ADR-0170](0170-semantic-module-naming-and-optics-namespace.md)
-- Amended by: [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md) (removed `headless_svg`, `material_gallery` and `scene_studio` with the libraries they demonstrated), [ADR-0182](0182-published-bindless-contract-and-custom-effect-seam.md) (added the `custom_effect` starter)
+- Inventory changes: [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md) (removed `headless_svg`, `material_gallery` and `scene_studio` with the libraries they demonstrated), [ADR-0182](0182-published-bindless-contract-and-custom-effect-seam.md) (added the `custom_effect` starter)
 
 > The **taxonomy decision** below — exactly two top-level directories, starters
 > versus showcases — is binding and current. The **inventory** in decision 1 is

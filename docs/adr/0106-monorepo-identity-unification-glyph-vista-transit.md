@@ -4,6 +4,7 @@ title: "Monorepo Identity Unification — glyph, vista, and transit"
 status: accepted
 date: 2026-09-27
 scope: libs/text, libs/scene, libs/motion, libs/gfx, libs/ui, tools, bindings
+amends: [ADR-0016, ADR-0077]
 superseded_by: null
 negative_knowledge: true
 ---

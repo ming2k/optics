@@ -1,7 +1,7 @@
 # Setup
 
 Use this guide to prepare a checkout for changes across the Optics monorepo.
-The [root README](../../README.md) contains the shorter build-only path.
+The [root README](../../../README.md) contains the shorter build-only path.
 
 ## Prerequisites
 
@@ -11,7 +11,7 @@ The [root README](../../README.md) contains the shorter build-only path.
 | Ninja | Any Meson-supported version | Default build backend. |
 | C compiler | GCC `>= 15` or Clang `>= 19` | Shaders are baked into the libraries with C23 `#embed`; configure fails with a clear message on a compiler without it. MSVC `cl` cannot build the tree. |
 | `pkg-config` | Any current version | Finds system libraries. |
-| `slangc` | Slang 2026.17+ (CI pins 2026.21; recent Vulkan SDKs bundle it) | Compiles bundled shaders to SPIR-V, DXIL, and Metal MSL ([ADR-0156](../adr/0156-slang-first-shader-architecture.md), [ADR-0212](../adr/0212-native-platform-gpu-backends-and-cross-native-shader-abi.md)). |
+| `slangc` | Slang 2026.17+ (CI pins 2026.21; recent Vulkan SDKs bundle it) | Compiles bundled shaders to SPIR-V, DXIL, and Metal MSL ([ADR-0156](../../adr/0156-slang-first-shader-architecture.md), [ADR-0212](../../adr/0212-native-platform-gpu-backends-and-cross-native-shader-abi.md)). |
 | DXIL support in Slang | Required for Windows shader checks or explicit DXIL checks | The Linux shader check uses SPIR-V and `spirv-val`. Installing `dxc` does not change test selection. |
 
 **Linux**: the default feature set requires Vulkan headers and loader plus FreeType,
@@ -35,7 +35,7 @@ both C and Objective-C (`export CC="$(brew --prefix llvm)/bin/clang"` followed
 by `export OBJC="$CC"`) before Meson setup. Font discovery uses CoreText.
 The window backend is Cocoa (`app_cocoa.m`); Objective-C is enabled
 automatically by the root `meson.build`. See
-[Cross-platform](cross-platform.md) for the full matrix and invariants.
+[Cross-platform](../cross-platform.md) for the full matrix and invariants.
 
 On Debian or Ubuntu, install the development packages with:
 
@@ -112,8 +112,8 @@ Run representative binaries from their module directories:
 The interactive examples need a Wayland session; the headless starter needs no
 display. Most `gfx` integration tests can use either a physical Vulkan device or
 Lavapipe. For a complete catalog of visual effect demos and UI examples,
-see [Run and Explore the Examples](../how-to/run-and-explore-examples.md); for
-per-binary run instructions see [Build and Run from Source](../how-to/build-and-run.md),
+see [Run and Explore the Examples](../../how-to/run-and-explore-examples.md); for
+per-binary run instructions see [Build and Run from Source](../../how-to/build-and-run.md),
 and for the daily edit/debug loop see [Local Development](local-dev.md).
 
 ## Build Directory Conventions & Hygiene
@@ -155,5 +155,5 @@ refuses anything but 22.x (CI runs exactly 22.1.8). Install it with
 ## See Also
 
 - [Testing](testing.md)
-- [Project layout](project-layout.md)
-- [Getting started](../tutorials/01-getting-started.md)
+- [Project layout](../project-layout.md)
+- [Getting started](../../tutorials/01-getting-started.md)

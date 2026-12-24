@@ -10,7 +10,7 @@ negative_knowledge: true
 
 # ADR-0047: Caller-owned policy boundary for flux effects
 
-- Status: Superseded by ADR-0063
+- Status: Superseded by [ADR-0063](0063-liquid-glass-material-library.md)
 - Date: 2026-08-01
 
 ## Context

@@ -258,7 +258,7 @@ not a public composition).
 ## Links
 
 - Related Standards: [Architecture](../dev/standards/architecture.md),
-  [API design](../dev/standards/api-design.md), [Testing](../dev/testing.md)
+  [API design](../dev/standards/api-design.md), [Testing](../dev/guides/testing.md)
 - Amends: none (extends [ADR-0149](0149-damage-scoped-windowed-frames.md)'s
   frame model with one accessor)
 - Guide: [Write a custom image effect](../how-to/write-a-custom-effect.md)

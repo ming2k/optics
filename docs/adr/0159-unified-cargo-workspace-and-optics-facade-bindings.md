@@ -4,6 +4,7 @@ title: "Unified Cargo Workspace and Optics Facade Bindings"
 status: accepted
 date: 2026-11-12
 scope: bindings, .github/workflows/ci.yml
+amends: [ADR-0023, ADR-0106]
 superseded_by: null
 negative_knowledge: true
 ---

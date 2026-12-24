@@ -3,14 +3,14 @@ id: ADR-0101
 title: "Physical Sampling Governor and Bounded Material Dispatch"
 status: superseded
 date: 2026-09-18
-scope: libs/gfx (effect blur, compute dispatch), libs/material (all surface materials: Liquid Glass, Frosted, Acrylic, Mica, and future materials), examples/showcase (material gallery)
+scope: "libs/gfx (effect blur, compute dispatch), libs/material (all surface materials: Liquid Glass, Frosted, Acrylic, Mica, and future materials), examples/showcase (material gallery)"
 superseded_by: ADR-0174
 negative_knowledge: false
 ---
 
 # ADR-0101: Physical Sampling Governor and Bounded Material Dispatch
 
-- Status: Accepted
+- Status: Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md)
 - Date: 2026-09-18
 - Scope: `libs/flux` (effect blur, compute dispatch), `libs/prism` (all surface materials: Liquid Glass, Frosted, Acrylic, Mica, and future materials), `examples/showcase` (material gallery).
 - Depends on: [ADR-0008](0008-image-effect-pipeline.md), [ADR-0046](0046-liquid-glass-convex-lens-model.md), [ADR-0047](0047-caller-owned-policy-boundary-for-flux-effects.md), [ADR-0063](0063-liquid-glass-material-library.md), [ADR-0079](0079-layered-backdrop-material.md), [ADR-0096](0096-prism-mica-foundation-material.md), [ADR-0100](0100-liquid-glass-dual-rim-and-screen-space-environmental-optics.md).

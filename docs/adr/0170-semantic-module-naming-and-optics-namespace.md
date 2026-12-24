@@ -4,6 +4,7 @@ title: "Semantic Module Naming and Unified optics Namespace"
 status: accepted
 date: 2026-11-20
 scope: libs/, crates/, include/, tests/, examples/, tools/, meson.build, Cargo.toml, docs/
+amends: [ADR-0106, ADR-0166, ADR-0169]
 superseded_by: null
 negative_knowledge: true
 ---

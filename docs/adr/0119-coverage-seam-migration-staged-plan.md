@@ -459,7 +459,7 @@ the strength of the solid source-over fill alone. Measured per draw class
 source-over fills had two coverage levels in the default pass: retiring the
 MSAA default had removed their only antialiasing. They now take the coverage
 route. Current state and remaining limits are kept in one place,
-[the implementation status](../dev/architecture-implementation-status.md#2d-rasterizer-what-is-live-2026-11-16);
+[the implementation status](../dev/architecture-implementation-status.md#vulkan-and-cpu-rasterization);
 the rule below stands and nothing further is deleted until its route is
 unreachable.
 

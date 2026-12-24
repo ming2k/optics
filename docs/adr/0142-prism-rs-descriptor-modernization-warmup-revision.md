@@ -10,7 +10,7 @@ negative_knowledge: true
 
 # ADR-0142: Prism-rs safe descriptor modernization, material warmup options, and caller-declared revision caching
 
-- Status: Accepted
+- Status: Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md)
 - Date: 2026-11-03
 - Scope: `bindings/prism-rs/crates/prism/src/lib.rs`, `bindings/prism-rs/crates/prism/tests/glass.rs`, `bindings/prism-rs/crates/prism/tests/materials.rs`.
 - Implementation: Landed. Modernizes `bindings/prism-rs` to conform to `[INV-ARCH-OPTS]` (Single Opts Descriptor Paradigm). Exposes typed `WarmupOpts` across all Prism physical material filters (`LiquidGlassFilter`, `BackdropLayerFilter`, `FrostedFilter`, `AcrylicFilter`), introduces `BackdropLayerApplyOpts` with structured caller-declared `revision` caching (`prism_backdrop_layer_revision`, ADR-0137), and eliminates legacy multi-parameter apply signatures.

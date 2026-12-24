@@ -4,6 +4,7 @@ title: "Retained state has a destructor, and navigation reports the routes it ca
 status: accepted
 date: 2026-12-04
 scope: [ui, crates/optics-ui, examples, tests]
+amends: [ADR-0038, ADR-0188]
 superseded_by: null
 negative_knowledge: true
 ---
@@ -200,7 +201,7 @@ destructor runs depend on scheduling, which no test could pin down.
     route, the redirect, a route-table change and the depth-cap drop.
   - Mutation checks: deleting the destructor call fails both store tests, and
     restoring the old teardown order fails `test_store`.
-- Status, by the [ADR standard](../dev/standards/adr.md): the reachable report
+- Status, by the [evidence requirements](../dev/standards/architecture.md#enforced-invariants): the reachable report
   has landed (the gallery calls it). The state destructor is **scaffolding**: it is
   a public contract for custom widgets, but every built-in state is plain data,
   so no non-test caller in this tree passes a destructor yet.
@@ -281,7 +282,7 @@ destructor runs depend on scheduling, which no test could pin down.
 ## Links
 
 - Related Standards: [API Design](../dev/standards/api-design.md),
-  [Invariants](../dev/standards/invariants.md), [Testing](../dev/testing.md)
+  [Invariants](../governance.md#evidence-and-invariants), [Testing](../dev/guides/testing.md)
 - Related ADRs: [ADR-0027](0027-lens-retained-store.md),
   [ADR-0038](0038-lens-node-state-gc.md),
   [ADR-0078](0078-lens-ghost-replay-leave-surface.md),

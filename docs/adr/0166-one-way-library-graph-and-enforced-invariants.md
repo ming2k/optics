@@ -4,6 +4,7 @@ title: "One-Way Library Graph and Enforced Invariants"
 status: accepted
 date: 2026-11-15
 scope: libs/window, libs/app, libs/gfx/meson.build, tools/check_api.py, tests/ui/test_zero_alloc.c, docs/dev/standards
+amends: [ADR-0165, ADR-0024, ADR-0043]
 superseded_by: null
 negative_knowledge: true
 ---

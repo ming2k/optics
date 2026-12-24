@@ -4,6 +4,7 @@ title: "Rendering programs and dependency-driven execution"
 status: accepted
 date: 2026-09-14
 scope: Flux, gfx-text, scene producers, Prism, Lens, Iris, C and Rust APIs
+amends: [ADR-0087, ADR-0001, ADR-0016, ADR-0004, ADR-0083, ADR-0008, ADR-0017, ADR-0080, ADR-0019, ADR-0071, ADR-0025, ADR-0068, ADR-0029, ADR-0030, ADR-0035, ADR-0021, ADR-0022, ADR-0063, ADR-0079]
 superseded_by: null
 negative_knowledge: true
 ---

@@ -4,6 +4,7 @@ title: "Layered Test Architecture: One Harness, Three Layers, Public-API E2E"
 status: accepted
 date: 2026-11-14
 scope: tests/, tools/check_test_layers.py, docs/dev/testing.md, .github/workflows/
+amends: [ADR-0019, ADR-0094, ADR-0130, ADR-0157, ADR-0160]
 superseded_by: null
 negative_knowledge: true
 ---
@@ -193,5 +194,5 @@ without compatibility shims.
 - [ADR-0157](0157-display-list-serialization-protocol.md): DisplayList serialization protocol
 - [ADR-0160](0160-unified-optics-c-facade-and-umbrella-distribution.md): unified optics façade
 - [ADR-0161](0161-reticle-vector-compiler-and-vista-boundary.md): reticle vector compiler
-- [Testing guide](../dev/testing.md)
-- [Engineering workflow](../dev/standards/workflow.md)
+- [Testing guide](../dev/guides/testing.md)
+- [Engineering workflow](../dev/guides/contributing.md)

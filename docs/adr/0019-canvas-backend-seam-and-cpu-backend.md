@@ -4,6 +4,7 @@ title: "Canvas rendering backend seam + software (CPU) backend"
 status: accepted
 date: 2026-07-02
 scope: unrecorded
+amends: [ADR-0006]
 superseded_by: null
 negative_knowledge: true
 ---

@@ -10,7 +10,7 @@ negative_knowledge: true
 
 # ADR-0134: Material and scene ownership is attributed to its own library
 
-- Status: Accepted
+- Status: Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md)
 - Date: 2026-11-02
 - Deciders: Optics Architecture Working Group
 - Consulted: `prism` materials, `vista` scene graph
@@ -165,7 +165,7 @@ deliberately not bundled into this one.
 
 ## Links
 
-- Related Standards: [Invariants](../dev/standards/invariants.md)
+- Related Standards: [Invariants](../governance.md#evidence-and-invariants)
 - ADR Index: [ADR Index](index.md)
 - Predecessors: [ADR-0129](0129-observation-plane-and-resource-ledger.md),
   [ADR-0130](0130-leak-coverage-mechanical-gate.md),

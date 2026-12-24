@@ -1,16 +1,10 @@
 # Architecture implementation status
 
-This ledger tracks the live capability closure program (ADR-0186 through
-ADR-0213) and the active 2D rasterizer routes. It is updated in the same commit
-as the code it describes. Historical pre-ADR-0174 ledgers for retired
-subsystems (`libs/scene`, `libs/svg`, `libs/material`, `tools/gate`) live in
-git history and the individual ADRs under `docs/adr/`.
+This ledger tracks implementation and outstanding verification for the
+five libraries. See the [platform matrix](cross-platform.md) for build
+requirements, CI coverage and limits on each backend.
 
-## Capability closure program (2026-12-24)
-
-ADR-0186 through ADR-0192 record the industrial-grade target for the twelve
-capabilities the stack claims. This section is the status ledger for that
-program; it is updated in the same commit as the code it describes.
+## Capabilities
 
 **Landed (reachable from a non-test caller, test named):**
 
@@ -25,17 +19,19 @@ program; it is updated in the same commit as the code it describes.
 | Present timing (stage 1) | `surface_info.present_mode`; pacer names its clock; one monotonic clock `optics_window_now_ns` for every backend and the app shell (ADR-0187) | `tests/gfx/integration/test_offscreen.c`, `tests/window/test_display_pacer.c`, `tests/window/test_clock.c` |
 | Capability truth | `OPTICS_WINDOW_CAP_A11Y` is the linked bridge's answer, not a table literal (ADR-0191) | `tests/window/test_capability.c` |
 | Frame target | `optics_gfx_frame_get_target_info` (device-pixel extent + negotiated format, one snapshot); caller: `examples/getting_started/shader_window.c` builds its pipeline from it (ADR-0200) | `tests/gfx/integration/test_frame_target_info.c`, `test_shader_window_pixels.c` |
-| Platform conformance | Wayland (headless `sway` + Lavapipe) and Win32 (real window + Lavapipe) Conforms-tier lanes with native input injection and `OPTICS_WINDOW_CAPTURE` pixel verification (ADR-0202) | `tests/window/integration/test_window_conformance.c` |
+| Platform conformance | Wayland (headless `sway` + Lavapipe) and Win32 (real window + D3D12 WARP) Conforms-tier lanes with native input injection and `OPTICS_WINDOW_CAPTURE` pixel verification (ADR-0202) | `tests/window/integration/test_window_conformance.c` |
 | Identity & frame diagnostics | Explicit widget identity rules, typed frame diagnostics, and C/Rust binding parity (ADR-0203) | `tests/ui/test_devtools.c`, `crates/optics-ui` |
 | Styled text spans | `optics_ui_rich_text` multi-span styled paragraphs in C and Rust (ADR-0204) | `tests/ui/test_rich_text.c`, `crates/optics-ui` |
 | Presenter damage ledger | Window presenters record committed damage into the `gfx` frame ledger, enforced by `tools/check_library_purity.py` (ADR-0205) | `tests/optics/meson.build` (`library_purity`) |
 | Retained & host-cached upload buffers | `optics_gfx_upload_buffer` + `optics_gfx_upload_timer` for zero-staging-churn streaming uploads, explicit flush on host-cached memory, and GPU batch timestamps (ADR-0206, ADR-0207, ADR-0209) | `tests/gfx/integration/test_upload_buffer.c`, `test_upload_batch.c` |
 | Custom font registration | `optics_ui_register_font_family` / `optics_text_register_font_family` runtime font-family registration across C and Rust (ADR-0208) | `tests/text/unit/test_font_registration.c`, `tests/ui/test_custom_font.c` |
-| Pure SPIR-V shader boundary | Retired `optics-sc` and runtime/SDK shader compilation; `<optics/gfx/shader_abi.h>` + offline SPIR-V via `optics_gfx_compute_pipeline_create` / `optics_gfx_graphics_pipeline_create` (ADR-0210) | `tests/gfx/integration/test_compute.c`, `test_shader_window_pixels.c`, `spirv-val` (`--suite tooling`) |
+| Linux custom shader boundary | Retired `optics-sc` and runtime/SDK shader compilation; `<optics/gfx/shader_abi.h>` + offline SPIR-V via `optics_gfx_compute_pipeline_create` / `optics_gfx_graphics_pipeline_create` (ADR-0210) | `tests/gfx/integration/test_compute.c`, `test_shader_window_pixels.c`, `spirv-val` (`--suite tooling`) |
 | Straight sRGB color contract | `optics_gfx_color` (`0xAARRGGBB`) stores straight sRGB and premultiplies in linear light on entry; `optics_gfx_color_rgba_premul` retired; low-alpha monotonicity and CPU/GPU parity locked across all 5 pipelines (ADR-0211) | `tests/gfx/unit/test_math.c`, `test_canvas_cpu.c`, `tests/gfx/integration/test_canvas_render.c`, `test_canvas_consistency.c` |
-| Native GPU boundary & cross-native shader ABI (phases 1–3) | Zero graphics-API headers above `libs/gfx`; `optics_gfx_surface_native_desc` + backend-agnostic bindless/sampler in `<optics/gfx/core.h>`; internal `.slang` shaders migrated from BDA pointers to bindless storage buffers and verified against SPIR-V 1.6, DXIL SM 6.6, and Metal MSL (ADR-0212) | `tests/optics/meson.build` (`library_purity`, `shader_native`), `tests/gfx/unit/test_public_contracts.c` |
+| Native GPU boundary and shader targets | Zero graphics-API headers above `libs/gfx`; `optics_gfx_surface_native_desc` + backend-agnostic bindless/sampler in `<optics/gfx/core.h>`; internal `.slang` shaders migrated from BDA pointers to bindless storage buffers and verified against SPIR-V 1.6, DXIL SM 6.6, and Metal MSL (ADR-0212) | `tests/optics/meson.build` (`library_purity`, `shader_native`), `tests/gfx/unit/test_public_contracts.c` |
+| Browser rendering | Static WASI CPU and WebGPU SDKs, versioned browser bridge and WGSL ([ADR-0215](../adr/0215-wasi-canvas-and-webgpu.md)) | [Installed SDK checks](guides/profile-wasi-canvas.md#verify-the-installed-sdks) |
+| Wayland presentation diagnostics | The pacer uses compositor refresh feedback. The optional trace records the presentation clock, timestamp, sequence and flags. | `tests/window/test_wayland_pace_trace.c`, `wayland_pace_collector_selftest` |
 
-**Scaffolding (public and test-covered, but no non-test caller in this tree):**
+**Public extension points and integration limits**
 
 - **Semantic interaction feedback seam** (ADR-0213): `optics_ui_emit_feedback`,
   `optics_ui_take_feedback`, `optics_ui_stats.pending_feedback`,
@@ -53,7 +49,7 @@ program; it is updated in the same commit as the code it describes.
   NV12 and P010 using the producer's matrix and range when supplied.
   `tests/gfx/integration/test_dmabuf_ycbcr.c` compares three matrices and two
   ranges per supported format. Separate plane allocations require driver
-  support and [producer verification](release.md#linux-dma-buf-zero-copy-gate).
+  support and [producer verification](guides/release.md#linux-dma-buf-zero-copy-gate).
 
 - **Retained-state destructor** (ADR-0198): `optics_ui_node_state(n, bytes,
   release)` runs `release` exactly once before the bytes are freed, at reap or
@@ -62,15 +58,12 @@ program; it is updated in the same commit as the code it describes.
   destructor. Tests: `tests/ui/test_store.c` (`test_state_release`) and the
   store model, `tests/ui/store_model.h`, which also drives the fuzz harness.
 
-**Specified, not landed (no header symbol exists yet; a status claim requires
-its gate):**
+## Open implementation and verification work
 
-- **Presentation timing** (ADR-0187, stage 2): the
-  `OPTICS_GFX_DEVICE_FEATURE_PRESENT_TIMING` bundle (present id/wait) and its
-  public surface, captured `wp_presentation` presented timestamps, and real
-  Win32/Cocoa pulse capture, gated on a headless-weston windowed lane. Stage 1
-  (mode reporting, named clock, one monotonic clock) is landed and tested; no
-  present-id/wait/timing symbol exists in the headers.
+- **Presentation timing** (ADR-0187, stage 2). The public present ID and
+  wait API and Win32/Cocoa display pulse capture remain open. The Wayland
+  trace is diagnostic. See [hardware qualification](guides/release.md#wayland-hardware-qualification)
+  for the distinction between estimated timestamps and display flips.
 - **D3D12 and Metal 4 parity** (ADR-0212). Native device creation, canvas,
   presentation and readback live in `libs/gfx/src/native`. Raw compute,
   image effects, HDR and multi-frame overlap remain outside this path.
@@ -99,7 +92,7 @@ its gate):**
 
 ---
 
-## 2D rasterizer: what is live (2026-11-16)
+## Vulkan and CPU rasterization
 
 **Device (Vulkan) path.** Every Canvas pass runs cleanly at single-sample 1x with
 no MSAA attachment and no stencil attachment (`VK_FORMAT_UNDEFINED`). Geometry
@@ -107,13 +100,13 @@ reaches pixels by one of three routes:
 
 | Route | Used for | Edge quality |
 |---|---|---|
-| Tiled analytic coverage (`CANVAS_PIPE_VECTOR`, `vk_submit_cover`, `vk_submit_cover_triangles` + `canvas_tile_bin_*` / `canvas_tile_scan_*` compute pre-pass) | Path fills (nonzero and even-odd) and strokes across solid, linear/radial gradient, and image-pattern brushes (`OPTICS_GFX_BRUSH_IMAGE_PATTERN`), rotated/skewed/fractional rectangles, and rounded clips, across all 4 blend modes | Exact per-pixel area + analytical `.SampleGrad` image UVs; 80–155 distinct levels measured by `tests/gfx/integration/test_canvas_edge_quality.c` |
+| Tiled analytic coverage (`CANVAS_PIPE_VECTOR`, `vk_submit_cover` + `canvas_tile_bin_*` / `canvas_tile_scan_*` compute pre-pass) | Path fills (nonzero and even-odd) and strokes across solid, linear/radial gradient, and image-pattern brushes (`OPTICS_GFX_BRUSH_IMAGE_PATTERN`), rotated/skewed/fractional rectangles, and rounded clips, across all 4 blend modes | Exact per-pixel area + analytical `.SampleGrad` image UVs; 80–155 distinct levels measured by `tests/gfx/integration/test_canvas_edge_quality.c` |
 | Distance fields (`canvas_sdf.frag.slang`) | Circles, rounded rects, squircles and their ring strokes under a similarity transform | Exact |
 | Axis-aligned integer fast path | Integer axis-aligned solid/gradient rectangles (batched via `submit_triangles`) and unclipped unrotated integer images (`CANVAS_PIPE_IMAGE`) | Pixel-aligned; preserves 2-draw rect batching |
 
 **CPU path.** `backend_cpu.c` runs at native 1x resolution across all 4 blend
 modes (`SRC_OVER`, `SRC`, `PLUS`, `MULTIPLY`) with `canvas_coverage_rasterize`
-for both path fills and stroked triangle meshes, `frag_sdf` for SDF primitives,
+for both path fills and stroke outlines, `frag_sdf` for SDF primitives,
 and 1x `optics_gfx_canvas_cpu_coverage` readback. Image draws remain GPU-only.
 
 **Closed limits & retired legacy routes.**
@@ -135,7 +128,3 @@ and 1x `optics_gfx_canvas_cpu_coverage` readback. Image draws remain GPU-only.
    canvas descriptor; its struct tag stays reserved), the MSAA option (canvas
    antialias enum, Vulkan MSAA attachment and pipeline sample axis), and CPU
    supersampling (the supersample field and its sample buffer).
-5. **Unverified platform note**: Objective-C `libs/window/src/app_cocoa.m` was
-   audited at source level for header compatibility (`optics_gfx_canvas_desc` /
-   `optics_gfx_canvas_pass_desc`), but Cocoa compilation and runtime behavior remain
-   unverified on this Linux host.

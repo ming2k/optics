@@ -4,6 +4,7 @@ title: "A field is one widget, and a theme is a literal palette"
 status: accepted
 date: 2026-12-04
 scope: [ui, tests, docs]
+amends: [ADR-0105, ADR-0058, ADR-0061, ADR-0185]
 superseded_by: null
 negative_knowledge: true
 ---

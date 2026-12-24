@@ -4,6 +4,7 @@ title: "Regional frame damage as a rect list, and paint-bounds localization"
 status: accepted
 date: 2026-11-03
 scope: [ui, bindings, architecture]
+amends: [ADR-0123]
 superseded_by: null
 negative_knowledge: true
 ---

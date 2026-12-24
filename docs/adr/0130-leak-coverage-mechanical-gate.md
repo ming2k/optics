@@ -5,6 +5,7 @@ status: accepted
 date: 2026-11-02
 amended: 2026-12-05
 scope: [tools, tests, gfx, text, ui, scene, material, window, bindings]
+amends: [ADR-0098, ADR-0126]
 superseded_by: null
 negative_knowledge: true
 ---
@@ -299,8 +300,8 @@ fence destroy in `oneshot.c` fails with `vk_fence != 0`.
 
 ## Links
 
-- Related Standards: [Invariants](../dev/standards/invariants.md),
-  [Workflow](../dev/standards/workflow.md),
+- Related Standards: [Invariants](../governance.md#evidence-and-invariants),
+  [Workflow](../dev/guides/contributing.md),
   [Architecture](../dev/standards/architecture.md)
 - ADR Index: [ADR Index](index.md)
 - Predecessors: [ADR-0098](0098-developer-tooling-and-architecture-guardrails.md),

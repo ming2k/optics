@@ -4,6 +4,7 @@ title: "Shader contracts are complete: vertex inputs, colour outputs, and every 
 status: superseded
 date: 2026-12-04
 scope: [gfx, tools, crates/optics-build, tests, docs]
+amends: [ADR-0197]
 superseded_by: ADR-0210
 negative_knowledge: true
 ---

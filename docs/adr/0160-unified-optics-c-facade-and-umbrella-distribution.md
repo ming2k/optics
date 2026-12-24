@@ -4,6 +4,7 @@ title: "Unified Optics C Facade and Umbrella Distribution"
 status: accepted
 date: 2026-11-12
 scope: include/optics/optics.h, meson.build, tests/optics/
+amends: [ADR-0023, ADR-0106]
 superseded_by: null
 negative_knowledge: true
 ---

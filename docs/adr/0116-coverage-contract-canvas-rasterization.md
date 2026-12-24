@@ -4,6 +4,7 @@ title: "Coverage-contract canvas rasterization — analytic coverage backends, M
 status: accepted
 date: 2026-10-25
 scope: libs/gfx, libs/ui, bindings
+amends: [ADR-0009]
 superseded_by: null
 negative_knowledge: true
 ---

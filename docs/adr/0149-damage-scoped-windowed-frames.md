@@ -4,6 +4,7 @@ title: "Damage-scoped frames on a windowed surface — content image and write-e
 status: accepted
 date: 2026-11-06
 scope: [gfx, ui, window, bindings]
+amends: [ADR-0144, ADR-0143, ADR-0123]
 superseded_by: null
 negative_knowledge: true
 ---
@@ -399,4 +400,4 @@ present path. The caller continues to submit the same frame damage descriptor.
 - Amends: [ADR-0144](0144-partial-paint-requires-complete-image.md), [ADR-0143](0143-regional-damage-rect-lists-and-paint-bounds-localization.md), [ADR-0123](0123-layered-compositing-subsurfaces-and-damage-tracking.md)
 - Supersedes the swapchain clause of [ADR-0144](0144-partial-paint-requires-complete-image.md) decision 1 (a sub-rect pass on a surface is now honoured, because the rotation is repaired).
 - Related: [ADR-0069](0069-color-management.md) (the working-space intermediate and LOAD seed whose per-rect application this narrows), [ADR-0124](0124-dual-thread-ui-and-presentation-pipeline.md) (the mailbox the damage set travels through), [ADR-0027](0027-lens-retained-store.md) (the leave grace window behind departure damage).
-- Standards: [Architecture](../dev/standards/architecture.md), [Invariants](../dev/standards/invariants.md), [ADR Index](index.md)
+- Standards: [Architecture](../dev/standards/architecture.md), [Invariants](../governance.md#evidence-and-invariants), [ADR Index](index.md)

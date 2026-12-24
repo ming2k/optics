@@ -139,6 +139,6 @@ typedef struct optics_ui_feedback_event {
 
 ## Links
 
-- Related Standards: [Architecture](../dev/standards/architecture.md), [API Design](../dev/standards/api-design.md), [Invariants](../dev/standards/invariants.md)
+- Related Standards: [Architecture](../dev/standards/architecture.md), [API Design](../dev/standards/api-design.md), [Invariants](../governance.md#evidence-and-invariants)
 - Related ADRs: [ADR-0029](0029-lens-interaction-model.md), [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md), [ADR-0191](0191-capability-truth-and-accessibility-parity.md), [ADR-0203](0203-identity-rule-typed-frame-diagnostics-and-binding-parity.md)
 - ADR Index: [ADR Index](index.md)

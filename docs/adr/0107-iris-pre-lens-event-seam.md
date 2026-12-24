@@ -4,6 +4,7 @@ title: "Iris pre-lens event seam — ordered iris_event interception before snap
 status: accepted
 date: 2026-10-06
 scope: libs/window, bindings/iris-rs, tests/window, tools/gen_symbols.py, docs
+amends: [ADR-0084]
 superseded_by: null
 negative_knowledge: true
 ---

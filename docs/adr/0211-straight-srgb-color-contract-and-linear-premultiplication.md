@@ -59,5 +59,5 @@ In addition, packing premultiplied sRGB into a 32-bit API color forced every opa
 ## References
 
 - Related ADRs: [ADR-0069](0069-color-management.md), [ADR-0109](0109-premultiplied-command-opacity-scissor-bounded-layers-and-glyph-run-batching.md), [ADR-0197](0197-shader-support-three-layer-contract-and-offline-compiler.md)
-- Related Docs: [Animation, Opacity, and Layer Performance](../dev/animation-and-layer-performance.md), [Testing](../dev/testing.md)
+- Related Docs: [Animation, Opacity, and Layer Performance](../dev/internals/animation-and-layers.md), [Testing](../dev/guides/testing.md)
 - ADR Index: [ADR Index](index.md)

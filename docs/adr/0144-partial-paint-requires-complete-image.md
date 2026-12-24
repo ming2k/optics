@@ -4,6 +4,7 @@ title: "Never partial-paint a swapchain — damage-rect passes and departed subt
 status: accepted
 date: 2026-11-04
 scope: [gfx, ui]
+amends: [ADR-0143, ADR-0123, ADR-0069]
 superseded_by: null
 negative_knowledge: true
 ---

@@ -4,6 +4,7 @@ title: "Coverage strategy placement — closed-form distance fields as a peer of
 status: accepted
 date: 2026-10-25
 scope: libs/gfx, libs/material, libs/ui
+amends: [ADR-0112]
 superseded_by: null
 negative_knowledge: true
 ---

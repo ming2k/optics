@@ -4,6 +4,7 @@ title: "Premultiplied Command Opacity Modulation, Scissor-Bounded Vulkan Layer P
 status: accepted
 date: 2026-10-14
 scope: libs/ui, libs/gfx, libs/text, bindings/lens-rs, tests/ui, tests/gfx
+amends: [ADR-0068, ADR-0078, ADR-0091, ADR-0094]
 superseded_by: null
 negative_knowledge: true
 ---

@@ -18,8 +18,8 @@ negative_knowledge: true
 flux, lens, and iris are three independent repositories with a strict
 build order — `flux → lens → iris` — discovered exclusively through
 pkg-config. The polyrepo contract is documented in each repo (lens's
-`libs/lens/meson.build`; iris's [setup](../dev/setup.md) and
-[release](../dev/release.md) docs; the README build sequence). Today a
+`libs/lens/meson.build`; iris's [setup](../dev/guides/setup.md) and
+[release](../dev/guides/release.md) docs; the README build sequence). Today a
 developer must `meson install` each layer into `$PREFIX` before the next can
 configure against it.
 
@@ -166,6 +166,6 @@ Negative:
   — the text / scene-graph sibling split that motivated this ADR.
 - The former iris repository's ADR-0001 recorded why iris is a distinct layer
   above lens; that file was not carried into the monorepo history.
-- [Development setup](../dev/setup.md) — the current monorepo workflow that
+- [Development setup](../dev/guides/setup.md) — the current monorepo workflow that
   replaced this decision.
-- [Release](../dev/release.md) — the stack build order at release time.
+- [Release](../dev/guides/release.md) — the stack build order at release time.

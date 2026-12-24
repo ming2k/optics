@@ -4,6 +4,7 @@ title: "Zero-Stutter Public C API and Clean window vs. app Runtime Boundary"
 status: accepted
 date: 2026-11-20
 scope: libs/app/, libs/window/, libs/scene/, libs/material/, crates/, examples/, tests/, tools/check_naming.py
+amends: [ADR-0170]
 superseded_by: null
 negative_knowledge: true
 ---

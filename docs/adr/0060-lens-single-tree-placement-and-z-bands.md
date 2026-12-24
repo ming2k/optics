@@ -4,6 +4,7 @@ title: "Lens single-tree placement and z bands — place/band supersedes paralle
 status: accepted
 date: 2026-08-10
 scope: ui (L2 toolkit)
+amends: [ADR-0028, ADR-0035]
 superseded_by: null
 negative_knowledge: true
 ---

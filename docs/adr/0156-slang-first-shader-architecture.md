@@ -4,6 +4,7 @@ title: "Slang-first shader architecture — retiring GLSL, modular device code, 
 status: accepted
 date: 2026-11-10
 scope: [gfx, material, shaders, build-system, ci]
+amends: [ADR-0053]
 superseded_by: null
 negative_knowledge: true
 ---

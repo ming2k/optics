@@ -4,6 +4,7 @@ title: "Multi-layer compositing, hardware subsurfaces, and incremental damage pr
 status: superseded
 date: 2026-10-28
 scope: libs/gfx, libs/ui, libs/window, libs/material, architecture
+amends: [ADR-0030]
 superseded_by: ADR-0190
 negative_knowledge: true
 ---

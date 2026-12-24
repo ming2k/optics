@@ -4,6 +4,7 @@ title: "Capability answers are compile-time truth; accessibility reaches platfor
 status: accepted
 date: 2026-11-30
 scope: [window, ui, app]
+amends: [ADR-0056, ADR-0043]
 superseded_by: null
 negative_knowledge: true
 ---

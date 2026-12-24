@@ -3,7 +3,7 @@
 Optics uses a manual source-release process. There is no automated repository
 release workflow, so cutting release notes and publishing remain explicit
 maintainer steps. User-visible changes are recorded by hand in the root
-[`CHANGELOG.md`](../../CHANGELOG.md) under `## [Unreleased]`; promoting that
+[`CHANGELOG.md`](../../../CHANGELOG.md) under `## [Unreleased]`; promoting that
 section to a version heading is part of the release commit.
 
 ## Version Domains
@@ -196,7 +196,7 @@ Create the repository release from that tag, attach the verified Meson archive
 and checksum, and publish the prepared release notes. Publishing Rust crates or
 system packages is a separate action and must use the versions recorded in
 their manifests and metadata. The Rust crates remain Git/path-distributed until
-the publication gate in [Rust Bindings](../explanation/rust-bindings.md#publication-gate)
+the publication gate in [Rust Bindings](../../explanation/rust-bindings.md#publication-gate)
 is met; do not publish a `-sys` crate that still requires `libclang` on the
 consumer's build host.
 

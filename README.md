@@ -98,6 +98,9 @@ Comprehensive guides, references, and design specifications are located in [`doc
 - **[Application Architecture](docs/explanation/application-architecture.md)**: System layer boundaries, resource lifecycles, and event flow.
 - **[API Reference](docs/reference/api.md)**: Symbol specifications, headers, and ABI contracts.
 
+For contributions, see the [engineering documentation](docs/dev/index.md)
+and [project governance](docs/governance.md).
+
 ---
 
 ## License

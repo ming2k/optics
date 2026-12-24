@@ -4,6 +4,7 @@ title: "A public introspection contract and a runtime developer inspector"
 status: superseded
 date: 2026-11-30
 scope: [ui, app, gfx]
+amends: [ADR-0085]
 superseded_by: ADR-0195
 negative_knowledge: true
 ---
@@ -54,7 +55,7 @@ model is its central claim needs an instrument that shows damage.
 2. **The inspector must be ordinary ui.** Built from the same widgets, laid out
    by the same engine, drawing through the same canvas. A second renderer would
    be a second truth about damage and clipping.
-3. **No window dependency.** `ui` is headless (`AGENTS.md` §2). The inspector
+3. **No window dependency.** `ui` is headless (ADR-0166). The inspector
    lives in `ui`; the F12 binding and the metrics feed live in `app`, the only
    library that links both `window` and `ui`.
 4. **The steady-state invariant survives.** The inspector runs inside

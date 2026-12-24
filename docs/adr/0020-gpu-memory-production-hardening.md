@@ -4,6 +4,7 @@ title: "GPU memory production hardening (amends ADR-0007)"
 status: accepted
 date: 2026-07-17
 scope: unrecorded
+amends: [ADR-0007]
 superseded_by: null
 negative_knowledge: false
 ---

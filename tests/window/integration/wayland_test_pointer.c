@@ -73,7 +73,13 @@ bool test_pointer_move(void) {
     return wl_display_roundtrip(display) >= 0;
 }
 
-bool test_pointer_click(void) {
+bool test_pointer_scroll_and_click(void) {
+    /* One notch with a non-default distance distinguishes discrete handling
+     * from the fallback estimate of ten surface units per notch. */
+    zwlr_virtual_pointer_v1_axis_source(pointer, WL_POINTER_AXIS_SOURCE_WHEEL);
+    zwlr_virtual_pointer_v1_axis_discrete(pointer, timestamp_ms(), WL_POINTER_AXIS_VERTICAL_SCROLL,
+                                          wl_fixed_from_int(15), 1);
+    zwlr_virtual_pointer_v1_frame(pointer);
     zwlr_virtual_pointer_v1_button(pointer, timestamp_ms(), BTN_LEFT,
                                    WL_POINTER_BUTTON_STATE_PRESSED);
     zwlr_virtual_pointer_v1_frame(pointer);

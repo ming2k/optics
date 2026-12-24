@@ -39,9 +39,6 @@ class ShaderSelection(unittest.TestCase):
             self.check_targets(["--target", "metal"], ["metal"])
             self.check_targets(["--target", "all"], ["spirv", "dxil", "metal"])
 
-    def test_legacy_strict_flag_still_checks_all_targets(self):
-        self.check_targets(["--require-dxil"], ["spirv", "dxil", "metal"])
-
     def test_unknown_host_skips_before_tool_discovery(self):
         with (
             patch.object(sys, "argv", ["check_shader_targets.py", "--system", "unknown"]),

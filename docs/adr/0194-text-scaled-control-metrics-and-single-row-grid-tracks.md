@@ -4,6 +4,7 @@ title: "Text-Scaled Control Metrics and Single-Row Stretched Grid Tracks"
 status: accepted
 date: 2026-12-01
 scope: [ui, examples]
+amends: [ADR-0104, ADR-0077]
 superseded_by: null
 negative_knowledge: true
 ---

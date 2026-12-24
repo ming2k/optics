@@ -4,13 +4,14 @@ title: "Layered backdrop material — frost beneath glass in one dispatch"
 status: superseded
 date: 2026-08-25
 scope: libs/material (new material prism_backdrop_layer_filter, shader backdrop_frost.comp, shared glass dispatcher glass_dispatch.h)
+amends: [ADR-0063]
 superseded_by: ADR-0174
 negative_knowledge: true
 ---
 
 # ADR-0079: Layered backdrop material — frost beneath glass in one dispatch
 
-- Status: Accepted
+- Status: Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md)
 - Date: 2026-08-25
 - Scope: `libs/prism` (new material `prism_backdrop_layer_filter`, shader `backdrop_frost.comp`, shared glass dispatcher `glass_dispatch.h`); amends [ADR-0063](0063-liquid-glass-material-library.md)
 

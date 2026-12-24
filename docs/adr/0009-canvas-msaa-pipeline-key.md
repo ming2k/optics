@@ -4,13 +4,14 @@ title: "Canvas sample count joins the pipeline-cache key"
 status: superseded
 date: 2026-05-24
 scope: unrecorded
+amends: [ADR-0004]
 superseded_by: ADR-0071
 negative_knowledge: true
 ---
 
 # ADR-0009: Canvas sample count joins the pipeline-cache key
 
-- Status: Superseded by ADR-0071
+- Status: Superseded by [ADR-0071](0071-pass-scoped-canvas-antialiasing.md)
 - Date: 2026-05-24
 
 ## Context

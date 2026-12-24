@@ -10,7 +10,7 @@ negative_knowledge: false
 
 # ADR-0088: Optics Clean-Break Architecture — Immutable Display Lists, Pure Algebraic Geometry-Brush Model, and Transient FrameGraph
 
-- Status: Superseded by ADR-0089 through ADR-0094
+- Status: Superseded by [ADR-0089](0089-rendering-program-and-execution-plan.md) through ADR-0094
 - Date: 2026-08-27
 - Scope: `flux` (core, canvas, compute, effect), `flux-text`, `flux-scene-graph`, `prism`, `lens`, `iris`, and Rust bindings (`flux-rs`, `lens-rs`, `iris-rs`). Extends ADR-0010, ADR-0019, ADR-0083, ADR-0087.
 

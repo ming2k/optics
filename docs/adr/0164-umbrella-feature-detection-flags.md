@@ -4,6 +4,7 @@ title: "Umbrella Feature Detection Uses Distribution Flags, Not Host Header Prob
 status: accepted
 date: 2026-11-15
 scope: include/optics/optics.h, meson.build, optics.pc, tests/optics/
+amends: [ADR-0160]
 superseded_by: null
 negative_knowledge: true
 ---

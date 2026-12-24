@@ -144,66 +144,30 @@ int main(void) {
      * a notch. */
     OT_EXPECT(OPTICS_WINDOW_SCROLL_PIXELS_PER_NOTCH == 40.0);
 
-    /* --- scroll sign convention (optics_window_scroll_accum) --------------------
-     *
-     * Facts pinned here (cross-checked against ui consumers):
-     *   - Platform events arrive positive = physical wheel-down /
-     *     finger-down (wl_pointer.axis contract).
-     *   - ui's contract on BOTH channels: negative = the user's down
-     *     gesture (tests/ui/test_scroll.c: scroll_y = -5 reveals later
-     *     content), positive = up.
-     * optics_window_scroll_accum performs that single inversion at the platform
-     * boundary; nothing downstream may invert again. */
-
+    /* Paired wheel data counts once, independently on each axis. */
     {
-        double sy = 0, py = 0, sx = 0, px = 0;
-        /* Wheel-down on Wayland: wl_pointer.axis vertical +10 units.
-         * The caller (ptr_axis) normalises ~10 units to one notch first;
-         * this helper takes the already-normalised delta. One notch of
-         * down gesture -> scroll_y == -1 (down is negative in ui). */
-        optics_window_scroll_accum(&sy, &py, &sx, &px, 0, 1.0, false);
-        OT_EXPECT(sy == -1.0 && py == 0.0 && sx == 0.0 && px == 0.0);
-
-        /* Wheel-up cancels it: -1 notch -> scroll_y back to 0. */
-        optics_window_scroll_accum(&sy, &py, &sx, &px, 0, -1.0, false);
-        OT_EXPECT(sy == 0.0 && py == 0.0);
-
-        /* Two-finger touchpad down 25 logical px: continuous vertical.
-         * Same sign inversion, pixel channel, untouched step channel. */
-        double sy2 = 0, py2 = 0, sx2 = 0, px2 = 0;
-        optics_window_scroll_accum(&sy2, &py2, &sx2, &px2, 0, 25.0, true);
-        OT_EXPECT(sy2 == 0.0 && py2 == -25.0);
-
-        /* Horizontal wheel tilt right (+1 notch) and touchpad right
-         * (+25 px): horizontal channels, same inversion. */
-        double sy3 = 0, py3 = 0, sx3 = 0, px3 = 0;
-        optics_window_scroll_accum(&sy3, &py3, &sx3, &px3, 1, 1.0, false);
-        OT_EXPECT(sx3 == -1.0 && px3 == 0.0 && sy3 == 0.0 && py3 == 0.0);
-        optics_window_scroll_accum(&sy3, &py3, &sx3, &px3, 1, 25.0, true);
-        OT_EXPECT(sx3 == -1.0 && px3 == -25.0);
-
-        /* Accumulation is additive across events in a frame group. */
-        double sy4 = 0, py4 = 0, sx4 = 0, px4 = 0;
-        for (int i = 0; i < 5; i++)
-            optics_window_scroll_accum(&sy4, &py4, &sx4, &px4, 0, 1.0, false);
-        OT_EXPECT(sy4 == -5.0 && py4 == 0.0);
+        wp_scroll_frame frame = {};
+        wp_scroll_discrete(&frame, 1, -2);
+        wp_scroll_discrete(&frame, 0, 1);
+        OT_EXPECT(wp_scroll_take(&frame, 0, 15.0, false) == 1.0);
+        OT_EXPECT(wp_scroll_take(&frame, 1, -30.0, false) == -2.0);
+        OT_EXPECT(wp_scroll_take(&frame, 0, 5.0, false) == 0.5);
+        OT_EXPECT(wp_scroll_take(&frame, 1, -10.0, false) == -1.0);
+        OT_EXPECT(wp_scroll_take(&frame, 0, 12.5, true) == 12.5);
     }
 
-    /* --- reify/apply split for the event seam (ADR-0107) ---------------
-     *
-     * The seam reifies a platform delta into ui space exactly once
-     * (optics_window_scroll_delta), and the backend applies the surviving —
-     * possibly host-rewritten — delta with optics_window_scroll_accum_delta. The
-     * two must compose to the old optics_window_scroll_accum behaviour. */
+    /* Apply the sign conversion once before host interception (ADR-0107). */
     {
-        OT_EXPECT(optics_window_scroll_delta(1.0) == -1.0);
-        OT_EXPECT(optics_window_scroll_delta(-25.0) == 25.0);
-
         double sy = 0, py = 0, sx = 0, px = 0;
-        optics_window_scroll_accum_delta(&sy, &py, &sx, &px, 0, -1.0, false);
-        double sy2 = 0, py2 = 0, sx2 = 0, px2 = 0;
-        optics_window_scroll_accum(&sy2, &py2, &sx2, &px2, 0, 1.0, false);
-        OT_EXPECT(sy == sy2 && py == py2 && sy == -1.0);
+        for (int i = 0; i < 5; ++i)
+            optics_window_scroll_accum_delta(&sy, &py, &sx, &px, 0, optics_window_scroll_delta(1.0),
+                                             false);
+        OT_EXPECT(sy == -5.0 && py == 0.0 && sx == 0.0 && px == 0.0);
+        optics_window_scroll_accum_delta(&sy, &py, &sx, &px, 0, optics_window_scroll_delta(-25.0),
+                                         true);
+        optics_window_scroll_accum_delta(&sy, &py, &sx, &px, 1, optics_window_scroll_delta(1.0),
+                                         false);
+        OT_EXPECT(sy == -5.0 && py == 25.0 && sx == -1.0 && px == 0.0);
 
         /* A host rewrite in ui space lands on the chosen channel. */
         double sy3 = 0, py3 = 0, sx3 = 0, px3 = 0;

@@ -4,6 +4,7 @@ title: "An ease must terminate — settled values snap, and a poll cap bounds on
 status: accepted
 date: 2026-11-06
 scope: [ui, window, app]
+amends: [ADR-0122, ADR-0151]
 superseded_by: null
 negative_knowledge: true
 ---

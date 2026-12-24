@@ -4,6 +4,7 @@ title: "Decoupled Host Canvas Recording and Hardware-Locked Presentation Pacing"
 status: accepted
 date: 2026-11-01
 scope: libs/window, libs/gfx, libs/ui, architecture
+amends: [ADR-0122, ADR-0123, ADR-0124]
 superseded_by: null
 negative_knowledge: true
 ---

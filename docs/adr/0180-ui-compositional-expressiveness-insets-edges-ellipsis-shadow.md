@@ -4,6 +4,7 @@ title: "Compositional UI Expressiveness — Per-Edge Insets, Selective Borders, 
 status: accepted
 date: 2026-11-29
 scope: [ui, rust]
+amends: [ADR-0028, ADR-0104, ADR-0105, ADR-0143, ADR-0175]
 superseded_by: null
 negative_knowledge: true
 ---

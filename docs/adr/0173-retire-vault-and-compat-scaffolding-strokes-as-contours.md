@@ -4,6 +4,7 @@ title: "Retire the algorithm vault and compatibility scaffolding; strokes as cov
 status: accepted
 date: 2026-11-23
 scope: gfx, material, window, ui, tools, docs
+amends: [ADR-0121, ADR-0170]
 superseded_by: null
 negative_knowledge: true
 ---

@@ -4,6 +4,7 @@ title: "Perspective-correct vector coverage in the scene material system"
 status: accepted
 date: 2026-10-25
 scope: libs/gfx, bindings
+amends: [ADR-0010, ADR-0016]
 superseded_by: null
 negative_knowledge: true
 ---

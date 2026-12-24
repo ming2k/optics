@@ -4,13 +4,14 @@ title: "Footprint-sized material slabs, batched body dispatch, and the prism_mat
 status: superseded
 date: 2026-11-02
 scope: libs/material, libs/gfx, architecture
+amends: [ADR-0046, ADR-0079, ADR-0137]
 superseded_by: ADR-0174
 negative_knowledge: true
 ---
 
 # ADR-0139: Footprint-sized material slabs, batched body dispatch, and the prism_material_output contract
 
-- Status: Accepted
+- Status: Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md)
 - Date: 2026-11-02
 - Scope: `libs/prism/include/prism/types.h`, `libs/prism/include/prism/*.h`, `libs/prism/src/prism_material_frame.h`, `libs/prism/src/glass_dispatch.h`, `libs/prism/src/{liquid_glass,backdrop_layer,frosted,acrylic,mica}.c`, `libs/prism/src/shaders/{liquid_glass,backdrop_frost}.comp`, `libs/flux/src/core/{device,frame}.c`.
 - Implementation: Landed. Breaking API (`feat(api)!`): every material's apply returns `prism_material_output` (image + capture-space placement) instead of a bare `flux_image *`, and the output image is slab-sized. Bodies travel in a host-visible table addressed by device address, and one dispatch covers one coalesced region. Verified by the prism integration suites (golden-referenced pixels unchanged for single-body scenes), `tests/prism/unit/test_liquid_glass_regions.c`, and measured in the numbers below.

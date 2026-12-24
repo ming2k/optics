@@ -50,23 +50,17 @@ development commands.
 
 - Add public declarations under the owning library's `include/` tree and
   implementation under its `src/` tree.
-- Add C regression coverage under the layer that matches the boundary being
-  tested: `tests/<library>/` (or `tests/<library>/unit/` for `gfx` and `text`)
-  for CPU-only library contracts, `tests/<library>/integration/` for
-  GPU/font/native-window seams, and `tests/e2e/` for public-API scenarios. Every
-  test must declare exactly one of `unit`, `integration`, or `e2e` (or a
-  `bench`/`fuzz` lane); see
-  [Testing](testing.md) and [ADR-0162](../adr/0162-layered-test-architecture-one-harness-three-layers-public-api-e2e.md).
+- Place regression coverage under the owning library in `tests/` or in
+  `tests/e2e/` for public scenarios. Choose the [test layer or
+  lane](guides/testing.md#layer-contract) by the boundary under test.
 - Add runnable demonstrations under `examples/getting_started/` for a
   single-concept starter, or `examples/showcase/` for a multi-layer flagship
   application ([ADR-0171](../adr/0171-curated-examples-taxonomy-and-showcase-design-system.md)).
 - Add FFI declarations and safe wrappers to the corresponding `optics-*` crate
   under `crates/` in the same change as a public C API update. Cargo workspace
   membership lives in the repository-root `Cargo.toml`.
-- Route documentation through the [documentation index](../index.md). Keep
-  contributor procedures in `docs/dev/` and user tasks outside it.
-- Record durable architecture choices in a new numbered ADR; do not rewrite an
-  accepted decision.
+- Place documentation by [audience and purpose](standards/documentation.md#placement).
+- Apply the [decision criteria](../governance.md#decisions) before opening an ADR.
 
 ## Design References
 

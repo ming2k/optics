@@ -4,6 +4,7 @@ title: "Deferred upload submission (amends ADR-0021 item 1)"
 status: accepted
 date: 2026-07-18
 scope: unrecorded
+amends: [ADR-0021]
 superseded_by: null
 negative_knowledge: true
 ---

@@ -80,9 +80,6 @@ typedef struct wp_accum {
     double scroll_x, scroll_y;               /* wheel steps (notches) this frame */
     double scroll_px_x, scroll_px_y;         /* continuous (touchpad) distance,
                                                 logical px (see ADR-0036)      */
-    uint32_t axis_source;                    /* this event group's axis source
-                                                 (WL_POINTER_AXIS_SOURCE_*),
-                                                 scoped by wl_pointer.frame     */
     uint32_t mods;                           /* level state (persists)         */
     char text[256];                          /* committed text this frame; sized
                                                 like optics_window_input.text_utf8       */
@@ -136,8 +133,6 @@ typedef struct wp_platform {
     struct wl_display *display;
     struct wl_registry *registry;
     struct wl_compositor *compositor;
-    struct wl_subcompositor *subcompositor;
-    uint32_t subcompositor_name;
     struct xdg_wm_base *wm_base;
     struct xdg_activation_v1 *activation;
     uint32_t activation_name;
@@ -181,6 +176,7 @@ typedef struct wp_platform {
 
     /* Pointer + keyboard + touch (touch is optional). */
     struct wl_pointer *pointer;
+    wp_scroll_frame scroll_frame;
     struct wl_keyboard *keyboard;
     struct wl_touch *touch;
 

@@ -219,6 +219,6 @@ with identical pixels or is `UNSUPPORTED` with the caller's fds still open.
 ## Links
 
 - Related Standards: [Architecture](../dev/standards/architecture.md),
-  [API design](../dev/standards/api-design.md), [Testing](../dev/testing.md)
+  [API design](../dev/standards/api-design.md), [Testing](../dev/guides/testing.md)
 - Header: `libs/gfx/include/optics/gfx/dmabuf.h`
 - ADR Index: [ADR Index](index.md)

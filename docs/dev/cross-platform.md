@@ -1,4 +1,4 @@
-# Cross-platform support (Windows / macOS)
+# Platform support and backend boundaries
 
 Optics targets three desktop platforms from one source tree:
 
@@ -80,7 +80,7 @@ HIToolbox). A wrong number fails the build of the backend it would break.
 - macOS requires macOS 26+, the corresponding SDK, Objective-C with ARC
   and a device reporting `MTLGPUFamilyMetal4`.
 - Every source build needs a C23 compiler with `#embed` and Slang. See
-  [setup](setup.md). Windows embeds DXIL. macOS embeds MSL and compiles it
+  [setup](guides/setup.md). Windows embeds DXIL. macOS embeds MSL and compiles it
   through `MTL4Compiler` at device creation.
 
 Windows and macOS share a tiled canvas command stream. The GPU composites
@@ -101,51 +101,8 @@ Linux-only. On Windows/macOS the same entry points exist but return
 `OPTICS_GFX_ERROR_UNSUPPORTED`; the code is compiled from a stub translation
 unit selected at configure time.
 
-## Verifying changes without Windows/macOS hardware
-
-Platform-neutral policy, shader portability, and API boundaries are verified
-directly on Linux via `meson test -C build`:
-
-- **Native shaders (`lint - optics:shader_native`)** follow Meson's host system,
-  including in cross builds. Linux validates SPIR-V 1.6, Windows compiles DXIL
-  SM 6.6, and macOS checks Metal MSL argument buffer signatures.
-  Run `python3 tools/check_shader_targets.py --target all` for all three or
-  select a single target with `--target spirv`, `--target dxil`, or `--target metal`.
-  The separate `spirv_val_*` tests validate the SPIR-V artifacts that the
-  current Vulkan build embeds.
-- **Window tests** follow the backend compiled into `liboptics_window`.
-  A build without a window backend omits real-window conformance tests.
-  Only Wayland builds register listener, pacing and frame failure checks.
-- **Library boundary (`lint - optics:library_purity`)**: rejects any
-  graphics-API header (`<vulkan/vulkan*.h>`, `<optics/gfx/vulkan.h>`,
-  `<d3d12.h>`, `<Metal/Metal.h>`) in `libs/{text,ui,window,app}`.
-
-### Manual macOS verification
-
-Automatic macOS jobs are disabled in `ci-cross.yml`. Pushes and pull requests
-still run Windows and Linux checks. The Linux release job translates shaders
-to Metal Shading Language with Slang. Apple compilation, GPU execution and
-presentation require separate verification.
-
-GitHub-hosted macOS is a poor fit for blocking PR checks here. An
-[ARM64 job](https://github.com/ming2k/optics/actions/runs/51600381522)
-queued for about 15 minutes and failed to acquire a runner. The
-[Intel VM](https://github.com/ming2k/optics/actions/runs/51600387610)
-exposed a virtual GPU without Metal 4. Queue delays can hold up unrelated
-changes before any build step starts.
-
-Standard hosted runners are free for public repositories. For private or
-internal repositories beyond included usage, the December 2026 standard
-rates per minute are $0.062 for macOS, $0.006 for Linux x64 and $0.010 for
-Windows x64. A macOS minute therefore costs about 10.3 times a Linux minute
-or 6.2 times a Windows minute. Check [runner rates](https://docs.github.com/en/billing/reference/actions-runner-pricing)
-and [included usage](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
-before budgeting.
-
-Manually dispatch `ci-cross.yml` with `platform=macos` for a native build.
-Select `macos-26-intel` for compile coverage or `macos-26` for ARM64.
-The [Metal 4 release gate](release.md#metal-4-release-gate) additionally
-requires `require_metal=true`. A build with skipped rendering cannot qualify.
+See [cross-platform verification](guides/testing.md#cross-platform-verification)
+for checks available without target hardware.
 
 ## Consistency invariants
 

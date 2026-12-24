@@ -4,6 +4,7 @@ title: "Transit is a header-only vocabulary — zero shared object, pure inline 
 status: superseded
 date: 2026-11-12
 scope: libs/motion, bindings/transit-rs, examples/motion, tests/motion
+amends: [ADR-0077, ADR-0106]
 superseded_by: ADR-0177
 negative_knowledge: true
 ---

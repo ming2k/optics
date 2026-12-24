@@ -38,6 +38,9 @@ silently reading a different descriptor layout.
 
 ### Changed
 
+- Use `python3 tools/check_shader_targets.py --target all` for cross-platform
+  shader checks. The undocumented `--require-dxil` alias has been removed.
+
 - CPU Canvas converts only accumulated damage after the first RGBA8
   snapshot and reuses adjacent identical pixels during conversion.
   WebGPU uses the preferred canvas format and dispatches compute work
@@ -49,6 +52,9 @@ silently reading a different descriptor layout.
   debug messenger. Use `OPTICS_GFX_VALIDATION_AUTO` for best-effort diagnostics.
 
 ### Fixed
+
+- Wayland uses the compositor's wheel steps when supplied, so wheel speed
+  stays consistent when the surface distance per notch varies.
 
 - WebGPU, Metal and Direct3D 12 evaluate each analytic shape band once
   to avoid diagonal seams in translucent discs.
@@ -1433,7 +1439,7 @@ silently reading a different descriptor layout.
 
 ### Changed
 
-- **Documentation: the build/run guide is user-facing and local development has its own page.** The former `docs/dev/build-and-run.md` moved to [Build and Run from Source](docs/how-to/build-and-run.md) and now covers only configuring, running, reading, and reporting on the shipped programs; contributor material (Cargo runs, debugging, sanitizers, profiling, probes, the rebuild/relaunch loop, and fast unit tests) lives in [Local Development](docs/dev/local-dev.md). The manual pre-release smoke sequence moved to [Release](docs/dev/release.md#manual-pre-release-smoke-run).
+- **Documentation: the build/run guide is user-facing and local development has its own page.** The former `docs/dev/build-and-run.md` moved to [Build and Run from Source](docs/how-to/build-and-run.md) and now covers only configuring, running, reading, and reporting on the shipped programs; contributor material (Cargo runs, debugging, sanitizers, profiling, probes, the rebuild/relaunch loop, and fast unit tests) lives in [Local Development](docs/dev/guides/local-dev.md). The manual pre-release smoke sequence moved to [Release](docs/dev/guides/release.md#manual-pre-release-smoke-run).
 - **`liboptics_ui` (ABI): `optics_ui_textedit_opts.rest_at_end`** (Rust `TextEditOpts::rest_at_end`, `TextEditBuilder::rest_at_end`). An unfocused single-line field whose value is wider than the field rests scrolled to its end, so a path field shows its leaf. Off by default: unfocused fields still rest at the origin.
 - **`liboptics_ui` (ABI): `optics_ui_widget_content.edit_inset`** (`optics_gfx_point`) carries the text-edit viewport's symmetric inset for custom skins. Text-edit payload geometry is now scroll-offset node-local, and `edit_text_x` is used as given (a non-positive value no longer falls back to the padding). The default skin's command stream gains a `CLIP_PUSH`/`CLIP_POP` pair.
 

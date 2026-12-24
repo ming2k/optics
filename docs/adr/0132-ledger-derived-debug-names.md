@@ -4,6 +4,7 @@ title: "Debug names are ledger-derived per-instance handles, not stack-buffer sn
 status: accepted
 date: 2026-11-02
 scope: [gfx, material, scene, ui, text, tools]
+amends: [ADR-0003]
 superseded_by: null
 negative_knowledge: true
 ---
@@ -188,7 +189,7 @@ row agree.
 
 ## Links
 
-- Related Standards: [Invariants](../dev/standards/invariants.md),
+- Related Standards: [Invariants](../governance.md#evidence-and-invariants),
   [Architecture](../dev/standards/architecture.md)
 - ADR Index: [ADR Index](index.md)
 - Predecessors: [ADR-0003](0003-bindless-handle-packing.md),

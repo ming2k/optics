@@ -121,8 +121,6 @@ def main() -> int:
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--system", default=sys.platform, help="Meson host system")
     selection.add_argument("--target", choices=[*TARGET_ARGS, "all"], help="override native selection")
-    # Compatibility with the previous strict cross-platform invocation.
-    selection.add_argument("--require-dxil", dest="target", action="store_const", const="all", help=argparse.SUPPRESS)
     args = parser.parse_args()
     target = args.target or NATIVE_TARGETS.get(args.system)
     if target is None:

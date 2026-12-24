@@ -4,6 +4,7 @@ title: "Text layering — Layer-0 shaping in libflux, Layer-1 layout in flux-tex
 status: superseded
 date: 2026-06-22
 scope: unrecorded
+amends: [ADR-0001, ADR-0010]
 superseded_by: ADR-0016
 negative_knowledge: true
 ---

@@ -4,6 +4,7 @@ title: "Frame-Slot Abandonment Without Ring Advance and Region-Clamped Backdrop 
 status: accepted
 date: 2026-10-15
 scope: libs/gfx, bindings/flux-rs, docs/reference
+amends: [ADR-0013, ADR-0091]
 superseded_by: null
 negative_knowledge: true
 ---

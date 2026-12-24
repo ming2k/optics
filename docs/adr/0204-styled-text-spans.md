@@ -4,6 +4,7 @@ title: "Styled text spans: one paragraph, many styles, runs in visual order"
 status: accepted
 date: 2026-12-08
 scope: [text, ui, crates/optics-ui, crates/optics-text, tests]
+amends: [ADR-0186]
 superseded_by: null
 negative_knowledge: true
 ---

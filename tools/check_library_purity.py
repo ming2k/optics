@@ -25,7 +25,7 @@
    surface's commits and damages it from `VkPresentRegionsKHR`, so a second
    channel can only widen what the compositor repaints.
 
-7. Graphics API headers stay in gfx. Window and UI cannot include each other.
+7. Graphics API headers stay in gfx. Optics includes follow the library graph.
 
 Comments and string/character literals are stripped before matching so a
 comment that *describes* the rule cannot fail the rule.
@@ -172,7 +172,15 @@ def line_of(text: str, offset: int) -> int:
 
 INCLUDE_RE = re.compile(r'^[ \t]*(#)\s*(?:include|import)\s*[<"]([^>"]+)[>"]', re.MULTILINE)
 GPU_HEADER_RE = re.compile(r"vulkan/.*|optics/gfx/vulkan\.h|d3d12\.h|Metal/.*")
-PEER_HEADERS = {"window": "ui", "ui": "window"}
+# Public includes can use the transitive dependencies exported by Meson.
+HEADER_DEPENDENCIES = {
+    "gfx": set(),
+    "text": {"gfx"},
+    "window": {"gfx"},
+    "ui": {"gfx", "text"},
+    "app": {"gfx", "text", "window", "ui"},
+}
+MODULE_HEADER_RE = re.compile(r"optics/([a-z]+)(?:\.h$|/)")
 
 
 def check_source(path: Path, raw: str) -> list[str]:
@@ -196,19 +204,20 @@ def check_source(path: Path, raw: str) -> list[str]:
         reject(WSI_SURFACE_DAMAGE_RE, "Vulkan WSI owns swapchain surface damage (ADR-0205)")
 
     # Read quoted paths from raw text, but ignore directives inside comments.
-    peer = PEER_HEADERS.get(mod)
     for match in INCLUDE_RE.finditer(raw):
         if code[match.start(1)] != "#":
             continue
         header = match.group(2)
+        module = MODULE_HEADER_RE.match(header)
+        owner = module.group(1) if module else None
         if mod != "gfx" and GPU_HEADER_RE.fullmatch(header):
             reason = "graphics-API header forbidden above gfx (ADR-0212)"
-        elif peer and (header == f"optics/{peer}.h" or header.startswith(f"optics/{peer}/")):
-            reason = f"{mod} cannot depend on {peer} (ADR-0170)"
-        elif header.startswith(("optics/motion/", "optics/material/")) or header in {
-            "optics/motion.h", "optics/material.h"
-        }:
+        elif owner in FORBIDDEN_LIB_DIRS:
             reason = "retired library header"
+        elif header == "optics/optics.h":
+            reason = "the umbrella header is for consumers (ADR-0166)"
+        elif owner in HEADER_DEPENDENCIES and owner != mod and owner not in HEADER_DEPENDENCIES.get(mod, ()):
+            reason = f"{mod} cannot depend on {owner} (ADR-0166)"
         else:
             continue
         errors.append(f"{rel}:{line_of(raw, match.start())}: {reason}: {header}")
@@ -306,7 +315,7 @@ def check_tree() -> list[str]:
 # Spellings the branded-material boundary must reject. Each one is a shape the
 # retired surface actually took, or a rename a future reintroduction would
 # plausibly choose. A pattern that misses any of them is a toothless
-# declaration (docs/dev/standards/adr.md).
+# declaration (docs/governance.md#evidence-and-invariants).
 MUST_MATCH = (
     # The retired library prefix and its symbols.
     "optics_material_liquid_glass_filter_create",
@@ -400,6 +409,11 @@ def self_test() -> list[str]:
         errors.append(f"{WINDOW_BEGIN_FRAME_OWNER} (the begin-frame owner) does not exist")
 
     for mod, directive in (
+        ("gfx", "#include <optics/text.h>"),
+        ("text", '#include "optics/ui/motion.h"'),
+        ("window", "#include <optics/text.h>"),
+        ("ui", "#include <optics/app.h>"),
+        ("gfx", "#include <optics/optics.h>"),
         ("text", "#include <vulkan/vulkan.h>"),
         ("app", "#include <vulkan/vulkan_wayland.h>"),
         ("ui", "#include <optics/gfx/vulkan.h>"),
@@ -419,6 +433,8 @@ def self_test() -> list[str]:
     for mod, directive in (
         ("gfx", "#include <vulkan/vulkan.h>"),
         ("window", "#include <optics/gfx/core.h>"),
+        ("ui", "#include <optics/text.h>"),
+        ("app", "#include <optics/gfx/core.h>"),
         ("ui", "#include <optics/ui/motion.h>"),
         ("app", '#include "optics/window.h"\n#include <optics/ui.h>'),
     ):

@@ -4,6 +4,7 @@ title: "First-Class Compositional DisplayList Viewports (`optics_ui_viewport`) â
 status: accepted
 date: 2026-11-29
 scope: [ui, gfx, rust]
+amends: [ADR-0088, ADR-0094, ADR-0143]
 superseded_by: null
 negative_knowledge: true
 ---

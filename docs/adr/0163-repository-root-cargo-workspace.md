@@ -4,6 +4,7 @@ title: "Repository-Root Cargo Workspace and a Honest Git-Dependency Boundary"
 status: accepted
 date: 2026-11-15
 scope: Cargo.toml, bindings/, .github/workflows/ci.yml, docs/
+amends: [ADR-0159]
 superseded_by: null
 negative_knowledge: true
 ---
@@ -111,4 +112,4 @@ two changes would hide the actual publication blocker behind a directory move.
 - [ADR-0159](0159-unified-cargo-workspace-and-optics-facade-bindings.md): unified Cargo workspace and facade bindings
 - [ADR-0160](0160-unified-optics-c-facade-and-umbrella-distribution.md): C umbrella distribution
 - [Rust bindings](../explanation/rust-bindings.md)
-- [Testing](../dev/testing.md#rust-workspaces)
+- [Testing](../dev/guides/testing.md#rust-workspace)

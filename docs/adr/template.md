@@ -9,40 +9,39 @@ superseded_by: null
 negative_knowledge: false
 ---
 
-# ADR-NNNN: <title>
+# NNNN. <title>
 
-- Status: Draft | Accepted | Superseded by ADR-NNNN | Rejected
+- Status: Draft
 - Date: YYYY-MM-DD
+- Decider: Pending
+- Decision record: Pending
 
-## Context and Problem Statement
+## Context and problem statement
 
-What is the issue we are facing? What are the forces at play —
-technical constraints, project goals, prior decisions, external
-requirements? State the problem, not the solution.
+Describe the problem, constraints, affected components and decision criteria.
+Identify earlier decisions that this proposal would change.
 
-## Architectural Decisions
+## Decision
 
-What is the change we are making — the concrete, written-down choice
-that the team will follow from this point forward. One short paragraph
-or a short numbered list. Reference the files that implement the
-decision (`libs/<library>/src/...`).
+State the proposed contract, its scope and how to verify it. Link the
+affected decisions and identify each clause changed or replaced.
+On acceptance or rejection, update both status fields, name the authorized
+decider and link the dated review or record the dated outcome above.
 
-## Rejected Alternatives & Negative Knowledge
+## Alternatives and evidence
 
-Each alternative that was seriously evaluated, with the reason it was
-rejected. This is what makes an ADR worth writing: the next reader
-does not have to re-derive the trade-off.
-
-- **Alternative A.** Why considered and why rejected.
-- **Alternative B.** Why considered and why rejected.
+Explain why each serious alternative was considered and rejected. Record
+material objections, the evidence used to resolve them and remaining
+uncertainty. Link to relevant experiments and tests.
 
 ## Consequences
 
-What follows from the decision — positive and negative. New
-invariants the code must now obey, follow-up work required, ABI or
-build-system impact, documentation that must be updated.
+Describe benefits, costs, compatibility effects and new obligations.
+Distinguish intended behavior from verified implementation status.
 
 ## References
 
-- Related Standards: [Architecture](../dev/standards/architecture.md), [Invariants](../dev/standards/invariants.md)
-- ADR Index: [ADR Index](index.md)
+- [Decision process](../governance.md#decisions)
+- [Engineering standards](../dev/standards/README.md)
+- [Record format and index generation](../dev/standards/documentation.md#decision-records)
+- [ADR index](index.md)

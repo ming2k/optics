@@ -10,7 +10,7 @@ negative_knowledge: true
 
 # ADR-0140: Prism slab convergence: migrating Frosted, Acrylic, and Mica to footprint-quantized slabs
 
-- Status: Accepted
+- Status: Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md)
 - Date: 2026-11-02
 - Scope: `libs/prism/src/{frosted,acrylic,mica}.c`, `libs/prism/src/shaders/{frosted,acrylic,mica}.comp`, `libs/prism/src/prism_material_frame.h`.
 - Implementation: Landed. Closes the asymmetry documented in ADR-0139. Frosted, Acrylic, and Mica now allocate output images sized strictly to their submission footprints via `prism_slab_for_footprint` on the 128-px quantised ladder, passing `slab_origin_x/y` and `capture_width/height` down to their compute shaders.

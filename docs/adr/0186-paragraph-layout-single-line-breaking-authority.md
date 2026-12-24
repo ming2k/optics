@@ -4,6 +4,7 @@ title: "Paragraph layout: one line-breaking authority inside text"
 status: accepted
 date: 2026-11-30
 scope: [text, ui]
+amends: [ADR-0016, ADR-0105, ADR-0180]
 superseded_by: null
 negative_knowledge: true
 ---

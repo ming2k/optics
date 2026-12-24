@@ -6,7 +6,7 @@ and run the fast test layer while working. It assumes the toolchain and
 dependencies from [Setup](setup.md).
 
 User-facing instructions for building the examples and interpreting their output
-live in [Build and Run from Source](../how-to/build-and-run.md). The test
+live in [Build and Run from Source](../../how-to/build-and-run.md). The test
 architecture and layer contracts live in [Testing](testing.md).
 
 ---
@@ -66,7 +66,7 @@ Run the smallest binary that exercises the change:
 | `app` shell, frame cadence | `./build/examples/getting_started/hello_app` |
 
 The startup handshake and expected per-program behaviour are documented in
-[Build and Run from Source](../how-to/build-and-run.md#3-run-the-windowed-programs).
+[Build and Run from Source](../../how-to/build-and-run.md#3-run-the-windowed-programs).
 
 ---
 
@@ -81,7 +81,7 @@ cargo run -p optics-app --example hello
 
 The Rust side additionally needs Rust 1.85 or newer, `pkg-config`, and
 `libclang` for `bindgen`; [Use Optics from a Rust
-Project](../how-to/use-optics-from-rust.md#1-install-the-prerequisites) lists the
+Project](../../how-to/use-optics-from-rust.md#1-install-the-prerequisites) lists the
 full set.
 
 `optics-build` finds the checkout, prepends `build/meson-uninstalled/` to
@@ -107,7 +107,7 @@ cargo run -p optics-app --example hello
 `cargo` does not drive Meson. With a shared link, a rebuilt library is loaded on
 the next process start; with `OPTICS_STATIC=1` or the `static` feature, relink
 with `cargo build` first. External Rust projects follow the same rules plus the
-loader setup in [Use Optics from a Rust Project](../how-to/use-optics-from-rust.md).
+loader setup in [Use Optics from a Rust Project](../../how-to/use-optics-from-rust.md).
 
 ---
 
@@ -127,7 +127,7 @@ meson compile -C build-vk
 Confirm the effective layer state from the startup line
 (`validation=on`); `--buildtype=release` defines `NDEBUG`, which resolves `AUTO`
 to off. Validation and GPU-selection variables are listed in
-[Build and Run from Source](../how-to/build-and-run.md#5-validation-layers-and-gpu-selection).
+[Build and Run from Source](../../how-to/build-and-run.md#5-validation-layers-and-gpu-selection).
 
 ### C with gdb or lldb
 
@@ -170,6 +170,9 @@ sanitizers, launch it from `build-asan` the same way as from `build/`. Details
 are in [Testing](testing.md#sanitizers).
 
 ### Profiling
+
+For extra passes during a fade, check [animation and layer costs](../internals/animation-and-layers.md).
+For browser frame times, see [Profile WASI Canvas](profile-wasi-canvas.md).
 
 Configure with `-Dtracy=true` to compile the Tracy instrumentation into the
 libraries, then connect the Tracy GUI to the running program. Without the
@@ -362,6 +365,6 @@ smoke sequence in [Release](release.md#manual-pre-release-smoke-run).
 
 - [Setup](setup.md) — dependencies, build options, and editor integration.
 - [Testing](testing.md) — layer contracts, test selection, and sanitizers.
-- [Build and Run from Source](../how-to/build-and-run.md) — the public build, run, and output runbook.
-- [Cross-platform](cross-platform.md) — backend-specific requirements and verification.
+- [Build and Run from Source](../../how-to/build-and-run.md) — the public build, run, and output runbook.
+- [Cross-platform](../cross-platform.md) — backend-specific requirements and verification.
 - [Release](release.md) — release gates and the manual smoke sequence.

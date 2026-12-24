@@ -4,6 +4,7 @@ title: "Device-Resolution Icon Coverage Masks and Explicit Supersampling for the
 status: superseded
 date: 2026-10-23
 scope: libs/gfx, libs/ui
+amends: [ADR-0071]
 superseded_by: ADR-0116
 negative_knowledge: true
 ---

@@ -4,6 +4,7 @@ title: "Pure Graphics & UI Core — Retire Format Parsers, 3D Scene, Branded Mat
 status: accepted
 date: 2026-11-27
 scope: [gfx, ui, architecture, build, rust]
+amends: [ADR-0166, ADR-0170]
 superseded_by: null
 negative_knowledge: true
 ---

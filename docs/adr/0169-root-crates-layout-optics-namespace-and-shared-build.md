@@ -4,6 +4,7 @@ title: "Repository-Root crates/ Layout, optics-* Crate Namespace, and Shared opt
 status: accepted
 date: 2026-11-20
 scope: Cargo.toml, crates/, tools/check_versions.py, .github/workflows/ci.yml, docs/
+amends: [ADR-0159, ADR-0163]
 superseded_by: null
 negative_knowledge: true
 ---
@@ -138,7 +139,7 @@ layout accumulated four concrete structural defects:
 - **Why rejected**: Cargo allows only one `links` attribute per crate, so a
   single `optics-sys` cannot enforce per-C-library native link uniqueness; a
   monolithic `optics` crate also drops Rust compile-time enforcement of the
-  `iris` / `lens` isolation boundary (`AGENTS.md` / ADR-0166) and degrades
+  `iris` / `lens` isolation boundary (ADR-0166) and degrades
   parallel incremental compilation.
 
 ---

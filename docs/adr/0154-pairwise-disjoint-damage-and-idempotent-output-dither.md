@@ -4,6 +4,7 @@ title: "Pairwise-disjoint damage decomposition, single-pass output blits, and id
 status: accepted
 date: 2026-11-09
 scope: [gfx]
+amends: [ADR-0069, ADR-0143, ADR-0149]
 superseded_by: null
 negative_knowledge: true
 ---

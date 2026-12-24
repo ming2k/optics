@@ -4,6 +4,7 @@ title: "A caret blink is a phase, not a level — lens owns the clock, the host 
 status: accepted
 date: 2026-11-06
 scope: [ui, window, bindings, app]
+amends: [ADR-0143, ADR-0149]
 superseded_by: null
 negative_knowledge: true
 ---

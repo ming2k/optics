@@ -4,6 +4,7 @@ title: "Algorithm vault and unified analytic vector infrastructure"
 status: accepted
 date: 2026-10-25
 scope: libs/gfx, shaders, architecture
+amends: [ADR-0005, ADR-0011]
 superseded_by: null
 negative_knowledge: true
 ---

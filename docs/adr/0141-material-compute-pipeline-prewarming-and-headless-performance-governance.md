@@ -10,7 +10,7 @@ negative_knowledge: true
 
 # ADR-0141: Material compute pipeline pre-warming, cold-start hitch elimination, and headless performance governance
 
-- Status: Accepted
+- Status: Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md)
 - Date: 2026-11-03
 - Scope: `libs/prism/include/prism/{liquid_glass,frosted,acrylic,mica,backdrop_layer}.h`, `libs/prism/src/{liquid_glass,frosted,acrylic,mica,backdrop_layer}.c`, `tools/gate.py`, `tools/guardrails/bench_sla.py`.
 - Implementation: Landed. Closes the cold-start pipeline compilation hitch discovered via Tracy telemetry (ADR-0138). Extends all 5 Prism physical material filters with typed C23 warmup descriptors adhering to `[INV-ARCH-OPTS]`, moves `vkCreateComputePipelines` out of the frame walk hot-path, and establishes an automated headless SLA performance gate.

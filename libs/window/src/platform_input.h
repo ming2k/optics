@@ -108,20 +108,33 @@ static inline int optics_window_pointer_button_index(optics_window_pointer_butto
  * steps by this constant. */
 #define OPTICS_WINDOW_SCROLL_PIXELS_PER_NOTCH 40.0
 
-/* Which optics_window_input channel a scroll delta belongs on (ADR-0036): wheel
- * steps (scroll_x/y — discrete notches, widgets scale them by their line
- * factor) or continuous pixels (scroll_pixels_x/y — touchpad finger
- * motion, widgets consume unscaled). */
-typedef enum optics_window_scroll_channel : uint32_t {
-    OPTICS_WINDOW_SCROLL_WHEEL_STEPS = 0,
-    OPTICS_WINDOW_SCROLL_PIXELS,
-} optics_window_scroll_channel;
+/* wl_pointer v5 pairs each optional axis_discrete with the next axis
+ * event of that orientation. The two orientations may interleave. */
+typedef struct wp_scroll_frame {
+    uint32_t source;
+    int32_t steps[2];
+    bool has_steps[2];
+} wp_scroll_frame;
 
-/* True when `source` is a continuous/finger-driven axis source whose
- * deltas are pixel distances, not wheel notches. This is a policy
- * question every backend must answer the same way (Wayland axis_source,
- * Win32 high-resolution wheels, Cocoa hasPreciseScrollingDeltas), so it
- * lives here rather than being re-decided per backend. */
+static inline void wp_scroll_discrete(wp_scroll_frame *frame, uint32_t axis, int32_t steps) {
+    if (axis < 2) {
+        frame->steps[axis] = steps;
+        frame->has_steps[axis] = true;
+    }
+}
+
+static inline double wp_scroll_take(wp_scroll_frame *frame, uint32_t axis, double distance,
+                                    bool continuous) {
+    if (axis >= 2)
+        return 0.0;
+    bool discrete = frame->has_steps[axis];
+    frame->has_steps[axis] = false;
+    if (continuous)
+        return distance;
+    /* Without explicit steps, wheels typically send 10 units per notch. */
+    return discrete ? frame->steps[axis] : distance / 10.0;
+}
+
 static inline bool optics_window_scroll_source_is_continuous(uint32_t source) {
     /* Mirrors the WL_POINTER_AXIS_SOURCE_* enum: 0 wheel, 1 finger, 2
      * continuous, 3 wheel tilt. Numeric on purpose — this header must
@@ -135,28 +148,8 @@ static inline bool optics_window_scroll_source_is_continuous(uint32_t source) {
 /*  Scroll sign convention                                             */
 /* ------------------------------------------------------------------ */
 
-/* Direction contract for BOTH channels (ADR-0036 established the two
- * channels; this documents the sign they share): positive = the user's
- * gesture pushes content up (wheel rolled away from the palm / finger
- * moved up); negative = content moves up under a down gesture. ui
- * consumers pin the same convention (tests/ui/test_scroll.c,
- * test_slider.c): negative scroll_y scrolls the viewport DOWN the
- * document.
- *
- * Platform events arrive with the OPPOSITE sign on every backend this
- * wayland-first stack targets (wl_pointer.axis positive = physical
- * wheel-down; WM_MOUSEWHEEL positive = wheel rotated away = content
- * scrolls up — see each backend's caller for its exact note). The
- * inversion happens exactly once, at the platform boundary, through this
- * helper — never again downstream.
- *
- * `axis` is 0 for vertical, 1 for horizontal (the WL_POINTER_AXIS_*
- * values; passed numerically so the header stays wayland-free). */
-/* Map one platform scroll delta to the ui convention (the sign contract
- * above). Used by backends whose platform sign differs from ui's
- * (Wayland inverts); backends whose deltas already match the ui
- * convention (Win32 vertical, Cocoa) pass their delta straight to
- * optics_window_scroll_accum_delta. */
+/* Invert Wayland's positive-down delta once before the host event seam.
+ * Win32 vertical and Cocoa already use the UI sign convention. */
 static inline double optics_window_scroll_delta(double platform_delta) {
     return -platform_delta;
 }
@@ -177,14 +170,6 @@ static inline void optics_window_scroll_accum_delta(double *steps_y, double *pix
         else
             *steps_x += delta;
     }
-}
-
-/* Platform-delta entry point: invert once, then apply. */
-static inline void optics_window_scroll_accum(double *steps_y, double *pixels_y, double *steps_x,
-                                              double *pixels_x, uint32_t axis, double delta,
-                                              bool continuous) {
-    optics_window_scroll_accum_delta(steps_y, pixels_y, steps_x, pixels_x, axis,
-                                     optics_window_scroll_delta(delta), continuous);
 }
 
 #endif /* OPTICS_WINDOW_PLATFORM_INPUT_H */

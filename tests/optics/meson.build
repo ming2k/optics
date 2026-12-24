@@ -139,6 +139,18 @@ test('shader_target_selection', py,
   suite : 'tooling',
 )
 
+# Check the tree independently of the isolated regression fixtures.
+foreach topic : ['adrs', 'doc_links']
+  test(topic, py,
+    args : [files('../../tools/check_' + topic + '.py')],
+    suite : 'lint',
+  )
+  test(topic + '_selftest', py,
+    args : ['-B', files('test_' + topic + '.py')],
+    suite : 'tooling',
+  )
+endforeach
+
 # Use the target machine even when Python runs on a different build OS.
 # Cross-target portability checks are opt-in (tools/check_shader_targets.py --target all).
 test(

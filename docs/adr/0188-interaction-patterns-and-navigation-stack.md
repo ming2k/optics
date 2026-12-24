@@ -4,6 +4,7 @@ title: "The interaction-patterns layer and a navigation stack with focus restora
 status: accepted
 date: 2026-11-30
 scope: [ui, docs]
+amends: [ADR-0081, ADR-0082]
 superseded_by: null
 negative_knowledge: true
 ---
@@ -223,7 +224,7 @@ the viewport).
 ## Links
 
 - Related Standards: [API Design](../dev/standards/api-design.md),
-  [ADR Standards](../dev/standards/adr.md), [Testing](../dev/testing.md)
+  [ADR Standards](../governance.md#decisions), [Testing](../dev/guides/testing.md)
 - Related ADRs: [ADR-0026](0026-lens-id-system.md),
   [ADR-0027](0027-lens-retained-store.md),
   [ADR-0038](0038-lens-node-state-gc.md),

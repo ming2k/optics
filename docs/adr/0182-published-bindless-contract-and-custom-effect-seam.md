@@ -4,6 +4,7 @@ title: "Publish the bindless descriptor contract and the custom-effect seam"
 status: accepted
 date: 2026-11-29
 scope: [gfx, docs, examples, tests]
+amends: [ADR-0174]
 superseded_by: null
 negative_knowledge: true
 ---

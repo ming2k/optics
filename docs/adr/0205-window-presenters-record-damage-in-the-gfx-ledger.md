@@ -4,6 +4,7 @@ title: "Window presenters record their damage in the gfx ledger; the WSI is the 
 status: accepted
 date: 2026-12-09
 scope: [window, gfx, tools, tests]
+amends: [ADR-0149]
 superseded_by: null
 negative_knowledge: true
 ---

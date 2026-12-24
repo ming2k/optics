@@ -4,6 +4,7 @@ title: "Frame damage is a native epoch ledger, not a caller-side per-image histo
 status: accepted
 date: 2026-11-09
 scope: [gfx, canvas, bindings]
+amends: [ADR-0149]
 superseded_by: null
 negative_knowledge: true
 ---

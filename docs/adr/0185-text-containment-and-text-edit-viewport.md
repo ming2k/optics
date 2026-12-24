@@ -4,6 +4,7 @@ title: "Text containment: runs never paint outside their box, and text edits scr
 status: accepted
 date: 2026-11-30
 scope: [ui, tests]
+amends: [ADR-0180]
 superseded_by: null
 negative_knowledge: true
 ---
@@ -218,5 +219,5 @@ it.
 
 ## Links
 
-- Related Standards: [Architecture](../dev/standards/architecture.md), [Invariants](../dev/standards/invariants.md)
+- Related Standards: [Architecture](../dev/standards/architecture.md), [Invariants](../governance.md#evidence-and-invariants)
 - ADR Index: [ADR Index](index.md)

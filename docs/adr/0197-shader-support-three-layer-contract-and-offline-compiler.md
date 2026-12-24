@@ -4,6 +4,7 @@ title: "Shader support is three layers — contract, offline compiler, runtime a
 status: superseded
 date: 2026-12-05
 scope: [gfx, build-system, tools, docs, examples, tests]
+amends: [ADR-0182, ADR-0156, ADR-0173]
 superseded_by: ADR-0210
 negative_knowledge: true
 ---

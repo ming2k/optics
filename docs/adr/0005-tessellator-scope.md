@@ -10,7 +10,7 @@ negative_knowledge: true
 
 # ADR-0005: Ear-clipping tessellator with stencil-then-cover deferred
 
-- Status: Superseded by ADR-0011, and by transitivity by
+- Status: Superseded by [ADR-0011](0011-hole-bridging-tessellator.md), and by transitivity by
   [ADR-0115](0115-analytic-curve-kernel-single-geometry-authority.md), which
   retires CPU tessellation as the geometry authority altogether.
 - Date: Stage 4.2.2

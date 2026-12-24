@@ -4,7 +4,7 @@ title: "Native platform GPU backends (Vulkan / D3D12 / Metal) and cross-native s
 status: accepted
 date: 2026-12-22
 scope: [gfx, window, text, ui, app, ci, docs]
-amends: [ADR-0006, ADR-0056, ADR-0202]
+amends: [ADR-0006, ADR-0056, ADR-0156, ADR-0202]
 superseded_by: null
 negative_knowledge: true
 ---
@@ -17,6 +17,7 @@ negative_knowledge: true
 - Deciders: Optics Architecture Working Group
 - Amends: [ADR-0006](0006-no-runtime-rhi.md) (compile-time native backends),
   [ADR-0056](0056-win32-cocoa-backends-and-moltenvk.md) (retires MoltenVK requirement),
+  [ADR-0156](0156-slang-first-shader-architecture.md) (built-in shader targets),
   [ADR-0202](0202-platform-support-tiers-and-thin-backends.md) (verification matrix)
 
 ## Context and Problem Statement
@@ -149,5 +150,5 @@ against the DXIL root descriptors and Metal argument table.
 
 ## References
 
-- Related Standards: [Architecture](../dev/standards/architecture.md), [Invariants](../dev/standards/invariants.md)
+- Related Standards: [Architecture](../dev/standards/architecture.md), [Invariants](../governance.md#evidence-and-invariants)
 - ADR Index: [ADR Index](index.md)

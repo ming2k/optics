@@ -4,6 +4,7 @@ title: "Single Opts Descriptor Migration by Library"
 status: accepted
 date: 2026-11-15
 scope: libs/*/include, bindings/crates, tests, docs/dev/standards/api-design.md
+amends: [ADR-0082, ADR-0128]
 superseded_by: null
 negative_knowledge: true
 ---
@@ -151,4 +152,4 @@ the schedule.
 - [ADR-0082](0082-lens-minimal-orthogonal-components-and-single-descriptor-api.md): lens single descriptor API
 - [ADR-0128](0128-lens-box-model-orthogonality-legacy-layout-cleanup-and-c23-baseline.md): lens box and C23 baseline
 - [API design standard](../dev/standards/api-design.md)
-- [Testing](../dev/testing.md)
+- [Testing](../dev/guides/testing.md)

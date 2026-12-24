@@ -4,6 +4,7 @@ title: "Widget identity follows meaning, frame diagnostics are typed, and bindin
 status: accepted
 date: 2026-12-08
 scope: [ui, text, crates/optics-ui, crates/optics-text, tests, examples]
+amends: [ADR-0026, ADR-0034, ADR-0060]
 superseded_by: null
 negative_knowledge: true
 ---

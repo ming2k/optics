@@ -6,10 +6,10 @@ The root Meson build owns all C tests for the libraries under `libs/`.
 The Rust crates live at repository-root `crates/` under the root Cargo
 workspace (ADR-0159, ADR-0163, ADR-0169). Windowed examples remain
 manual checks because they need a compositor and GPU surface; the run
-procedure for them lives in [Build and Run from Source](../how-to/build-and-run.md).
+procedure for them lives in [Build and Run from Source](../../how-to/build-and-run.md).
 
 The test system is a three-layer pyramid with orthogonal quality lanes
-([ADR-0162](../adr/0162-layered-test-architecture-one-harness-three-layers-public-api-e2e.md)).
+([ADR-0162](../../adr/0162-layered-test-architecture-one-harness-three-layers-public-api-e2e.md)).
 Every registered test declares one layer (`unit`, `integration`, `e2e`) or one
 orthogonal lane (`tooling`, `conformance`, `bench`, `fuzz`, `lint`).
 
@@ -66,11 +66,11 @@ skip when the environment cannot supply that boundary. A skip is Meson exit code
 `canvas_consistency` remains the portability gate for the GPU canvas: it
 compares the GPU backend against the CPU oracle pixel-by-pixel across both
 opaque geometry and low-alpha straight sRGB draws on every parity-covered
-pipeline (`solid`, `gradient`, `sdf`, `vector`, `glyph`, per [ADR-0211](../adr/0211-straight-srgb-color-contract-and-linear-premultiplication.md))
+pipeline (`solid`, `gradient`, `sdf`, `vector`, `glyph`, per [ADR-0211](../../adr/0211-straight-srgb-color-contract-and-linear-premultiplication.md))
 and is expected to pass on every platform's native GPU backend (Vulkan 1.3+ on
 Linux, D3D12 on Windows and Metal 4 on macOS). Low-alpha transition monotonicity (preventing quantization flicker at
 $A \in [1, 12]$) is additionally gated end-to-end on both CPU (`test_canvas_cpu`)
-and GPU (`test_canvas_render`). See [Cross-platform](cross-platform.md).
+and GPU (`test_canvas_render`). See [Cross-platform](../cross-platform.md).
 
 When the integration suite runs on a software Vulkan ICD (Lavapipe), set
 `OPTICS_GFX_ALLOW_SOFTWARE_DEVICE=1`. The `device_hardware` Phase B0 gate otherwise
@@ -109,7 +109,7 @@ Normal application automation does not require `sway`, a desktop display server,
 - **Rust (`optics_ui::Snapshot::accessibility_nodes`, `optics_app::HeadlessApp`)**: Rust applications and tests drive the exact same headless session via `HeadlessApp::builder(cfg, HeadlessConfig::cpu() | HeadlessConfig::gpu())` with `.find()`, `.click()`, `.type_into()`, `.activate()`, `.resize()`, `.set_scale()`, `.read_pixels()`, and `HeadlessApp::diff_rect()` (covered by `crates/optics-ui/tests/semantic_a11y.rs` and `crates/optics-app/tests/headless_e2e.rs`).
 - **Compositor Conformance (`--suite conformance`)**: Reserved exclusively for real OS window / compositor protocol tests (`sway` + `wl_pointer` / Win32 `PostMessageW` + `OPTICS_WINDOW_CAPTURE`). Excluded from the default `meson test` setup and gated behind `OPTICS_TEST_REQUIRE_CONFORMS=1` on all platforms so local test runs remain silent and headless.
 
-For the three-layer performance suite (`e2e_perf_invariants`, `bench_suite`, `bench_suite_selftest`, Schema v1 JSON export, and `OPTICS_PERF_BASELINE` regression gating), see [Performance Engineering & Cross-Machine Benchmarking Standard](standards/performance.md).
+For the three-layer performance suite (`e2e_perf_invariants`, `bench_suite`, `bench_suite_selftest`, Schema v1 JSON export, and `OPTICS_PERF_BASELINE` regression gating), see [Performance Engineering & Cross-Machine Benchmarking Standard](../standards/performance.md).
 
 ## One Harness, One Fixture Layer
 
@@ -201,6 +201,8 @@ The `lint` lane runs essential tree-level gates that no single test binary can o
 | `gpu_object_ledger_selftest` | The GPU object ledger scanner still catches unrecorded Vulkan creations and accepts clean TUs. |
 | `leak_coverage` | Every test lane listed in `tools/config/leak-lanes.toml` is covered by the leak suite. |
 | `leak_coverage_selftest` | The leak coverage checker still rejects unlaned constructors and invalid exemptions. |
+| [`adrs`](#documentation-checks) | ADR identifiers, statuses, amendments and direct successors agree with the generated index. |
+| [`doc_links`](#documentation-checks) | Local Markdown destinations resolve, project entry points remain linked and public sections respect the contributor boundary. |
 | `symbol_reference` | `docs/reference/symbols.md` matches the exported public headers. |
 
 ## Running Tests
@@ -261,10 +263,12 @@ driver's Vulkan ID. The Linux jobs require a readable native ICD manifest.
 
 The Sway runner starts a private headless compositor, selects Lavapipe
 unless a driver is specified, and enables `OPTICS_TEST_VIRTUAL_POINTER=1`.
-The test sends motion and clicks through a test-only client generated from
+The test sends motion, one wheel notch and a click through a client generated from
 [wlroots virtual pointer v1](https://github.com/swaywm/wlr-protocols/blob/master/unstable/wlr-virtual-pointer-unstable-v1.xml).
 The protocol XML and its license live in `tests/window/integration/`.
-Running directly on a desktop without this flag leaves pointer injection off.
+The wheel travels 15 surface units. The host must receive one scroll event
+with a vertical delta of −1 notch. Running directly on a desktop without
+this flag leaves pointer injection off.
 
 The Linux `dmabuf_unwind` unit test compiles `libs/gfx/src/core/dmabuf.c`
 against mock Vulkan/internal stubs to exercise Lavapipe disjoint rejection
@@ -306,7 +310,60 @@ MTL_DEBUG_LAYER=1 OPTICS_TEST_REQUIRE_VALIDATION=1 OPTICS_TEST_REQUIRE_GPU=1 \
 The manual `ci-cross` macOS job reports the default Metal device and its Metal 4
 support. The [release job](release.md#metal-4-release-gate) requires a supported
 device, API validation, all eight rendering tests and zero integration skips. Shader compilation alone and skipped rendering tests do not qualify a
-host for the [Renders tier](cross-platform.md#support-tiers).
+host for the [Renders tier](../cross-platform.md#support-tiers).
+
+### Documentation checks
+
+Run the tree checks and their isolated regression tests together.
+
+```sh
+meson test -C build adrs adrs_selftest doc_links doc_links_selftest --print-errorlogs
+```
+
+For a checkout without a build, use the [standalone checks](../standards/documentation.md#decision-records).
+
+### Cross-platform verification
+
+Platform-neutral policy, shader portability, and API boundaries are verified
+directly on Linux via `meson test -C build`:
+
+- **Native shaders (`lint - optics:shader_native`)** follow Meson's host system,
+  including in cross builds. Linux validates SPIR-V 1.6, Windows compiles DXIL
+  SM 6.6, and macOS checks Metal MSL argument buffer signatures.
+  Run `python3 tools/check_shader_targets.py --target all` for all three or
+  select a single target with `--target spirv`, `--target dxil`, or `--target metal`.
+  The separate `spirv_val_*` tests validate the SPIR-V artifacts that the
+  current Vulkan build embeds.
+- **Window tests** follow the backend compiled into `liboptics_window`.
+  A build without a window backend omits real-window conformance tests.
+  Only Wayland builds register listener, pacing and frame failure checks.
+- **Library boundary (`lint - optics:library_purity`)**: rejects any
+  graphics-API header (`<vulkan/vulkan*.h>`, `<optics/gfx/vulkan.h>`,
+  `<d3d12.h>`, `<Metal/Metal.h>`) in `libs/{text,ui,window,app}`.
+
+#### Manual macOS verification
+
+Automatic macOS jobs are disabled in `ci-cross.yml`. Pushes and pull requests
+still run Windows and Linux checks. The Linux release job translates shaders
+to Metal Shading Language with Slang. Apple compilation, GPU execution and
+presentation require separate verification.
+
+GitHub-hosted macOS is a poor fit for blocking PR checks here. An
+[ARM64 job](https://github.com/ming2k/optics/actions/runs/51600381522)
+queued for about 15 minutes and failed to acquire a runner. The
+[Intel VM](https://github.com/ming2k/optics/actions/runs/51600387610)
+exposed a virtual GPU without Metal 4. Queue delays can hold up unrelated
+changes before any build step starts.
+
+Manually dispatch `ci-cross.yml` with `platform=macos` for a native build.
+Select `macos-26-intel` for compile coverage or `macos-26` for ARM64.
+The [Metal 4 release gate](release.md#metal-4-release-gate) additionally
+requires `require_metal=true`. A build with skipped rendering cannot qualify.
+
+### Browser rendering
+
+[Verify both installed WASI SDKs](profile-wasi-canvas.md#verify-the-installed-sdks)
+before comparing frame times on hardware.
 
 ### Regional canvas and image repair
 
@@ -325,6 +382,29 @@ The count is logical, before Vulkan scissor replay. Each block warms up for
 12 frames and averages 80 CPU recording intervals and the available GPU
 timestamps. Missing timestamps remain unavailable. Keep timing out of
 correctness assertions.
+
+### Compare performance baselines
+
+Use the same build options, device and sample count for both runs.
+Capture the control before changing the implementation.
+
+```bash
+results=$(mktemp -d)
+meson test -C build --suite e2e e2e_perf_invariants
+
+OPTICS_PERF_REPORT_JSON="$results/before.json" \
+  ./build/tests/gfx/bench/bench_suite
+```
+
+After rebuilding the candidate, compare it in the same shell. Review
+the [baseline criteria](../standards/performance.md#baseline-contract)
+and inspect timing changes separately.
+
+```bash
+OPTICS_PERF_BASELINE="$results/before.json" \
+OPTICS_PERF_REPORT_JSON="$results/after.json" \
+  ./build/tests/gfx/bench/bench_suite
+```
 
 ## Interpret Failures
 
@@ -447,14 +527,14 @@ Build examples with `-Dexamples=true`, then run the smallest relevant program:
 Record the compositor, driver, and GPU when reporting a visual or
 platform-specific result. For the per-binary runbook — what each program prints,
 what a healthy run looks like, and validation-layer verification — see
-[Build and Run from Source](../how-to/build-and-run.md). The manual release smoke
+[Build and Run from Source](../../how-to/build-and-run.md). The manual release smoke
 sequence lives in [Release](release.md#manual-pre-release-smoke-run).
 
 ## See Also
 
-- [ADR-0162: Layered test architecture](../adr/0162-layered-test-architecture-one-harness-three-layers-public-api-e2e.md)
-- [Build and Run from Source](../how-to/build-and-run.md)
+- [ADR-0162: Layered test architecture](../../adr/0162-layered-test-architecture-one-harness-three-layers-public-api-e2e.md)
+- [Build and Run from Source](../../how-to/build-and-run.md)
 - [Local Development](local-dev.md)
 - [Setup](setup.md)
-- [Project layout](project-layout.md)
-- [Application architecture](../explanation/application-architecture.md)
+- [Project layout](../project-layout.md)
+- [Application architecture](../../explanation/application-architecture.md)

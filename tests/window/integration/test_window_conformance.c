@@ -61,6 +61,8 @@ typedef struct conformance_state {
     bool expect_pointer_input;
     bool expect_key_input;
     _Atomic bool saw_pointer_move;
+    unsigned scroll_events;
+    bool saw_one_notch;
     _Atomic bool saw_button_down;
     _Atomic bool saw_button_up;
     _Atomic bool saw_key_a_down;
@@ -254,6 +256,11 @@ static optics_window_event_disposition on_event(optics_window_event *ev, void *u
             atomic_store_explicit(&st->saw_pointer_move, true, memory_order_release);
         }
         break;
+    case OPTICS_WINDOW_EVENT_SCROLL:
+        ++st->scroll_events;
+        st->saw_one_notch =
+            !ev->scroll.continuous && ev->scroll.dy == -1.0f && ev->scroll.dx == 0.0f;
+        break;
     case OPTICS_WINDOW_EVENT_POINTER_BUTTON:
         if (ev->button.button == OPTICS_WINDOW_BUTTON_LEFT) {
             if (ev->button.pressed) {
@@ -336,7 +343,7 @@ static void run_driver(conformance_state *st) {
 #if defined(__linux__)
     if (st->expect_pointer_input) {
         /* Capture can finish before the compositor maps the surface. Wait
-         * for motion delivered to this window before sending a single click. */
+         * for motion in this window before scrolling and clicking. */
         const int64_t deadline = optics_window_now_ns() + 3000000000ll;
         do {
             if (!test_pointer_move())
@@ -345,7 +352,7 @@ static void run_driver(conformance_state *st) {
         } while (!atomic_load_explicit(&st->saw_pointer_move, memory_order_acquire) &&
                  optics_window_now_ns() < deadline);
         if (!atomic_load_explicit(&st->saw_pointer_move, memory_order_acquire) ||
-            !test_pointer_click()) {
+            !test_pointer_scroll_and_click()) {
             fprintf(stderr, "conformance: virtual pointer delivery failed\n");
             atomic_store_explicit(&st->driver_failed, true, memory_order_release);
             (void)optics_window_post_to_main_thread(main_close_window, nullptr);
@@ -444,6 +451,10 @@ int main(void) {
 
 #if defined(__linux__)
     test_pointer_close();
+    if (st.expect_pointer_input) {
+        OT_EXPECT(st.scroll_events == 1);
+        OT_EXPECT(st.saw_one_notch);
+    }
     OT_EXPECT(trace_has_paint_and_present(trace_path));
     (void)remove(trace_path);
 #endif

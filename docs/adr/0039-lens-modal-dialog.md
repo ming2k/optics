@@ -10,7 +10,7 @@ negative_knowledge: true
 
 # ADR-0039: Lens modal dialog — centered overlay + backdrop + Tab focus trap
 
-- Status: Accepted (amended 2026-08-10: `lens_modal_opts.dismissable`
+- Status: Superseded by [ADR-0082](0082-lens-minimal-orthogonal-components-and-single-descriptor-api.md) (amended 2026-08-10: `lens_modal_opts.dismissable`
   renamed to `pinned` — the zero value now means dismissable, matching the
   documented default; nested modals keep a stack of focus-trap ranges:
   while an inner modal is open only its range traps, and its end restores

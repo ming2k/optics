@@ -3,7 +3,8 @@ id: ADR-0125
 title: "DocGov Decoupling, Standards Consolidation, and Documentation Modernization"
 status: accepted
 date: 2026-10-30
-scope: docs, dev/standards, agent/directives, tools
+scope: docs, dev/standards, tools
+amends: [ADR-0098]
 superseded_by: null
 negative_knowledge: true
 ---
@@ -24,13 +25,13 @@ negative_knowledge: true
 Optics historically adopted an external documentation governance framework (`docgov`) to enforce repository invariants. Over time, this created compounding friction and architectural drag across the codebase:
 
 1. **Invasive Upstream Tooling (`docgov`)**:
-   An external binary (`docgov`) was introduced alongside a deep mirror directory (`docs/governance/documentation/{core,profiles}/`). This imported rigid linter restrictions, external YAML templates, and artificial delimiter comment tags (`<!-- BEGIN/END DOCGOV DIRECTIVES -->`) in `AGENTS.md`.
+   An external binary (`docgov`) was introduced alongside a deep mirror directory (`docs/governance/documentation/{core,profiles}/`). This imported rigid linter restrictions, external YAML templates, and artificial delimiter comment tags (`<!-- BEGIN/END DOCGOV DIRECTIVES -->`).
 2. **The "Junk Drawer" Hierarchy**:
    The multi-layered `docs/governance/documentation/core/` and `profiles/` directory structure acted as an over-engineered junk drawer, adding navigation friction while offering zero value to Optics' C23 graphics runtime or public API consumers.
 3. **Siloed Governance vs. Contributor Docs**:
    Technical specifications were split between `docs/governance/` (`components.md`, `materials.md`, `backends.md`, `effects.md`, `api-design-guidelines.md`) and `docs/dev/` (`setup.md`, `testing.md`, `release.md`), obscuring discovery and leaving `docs/dev/` without unified architectural ownership.
 4. **Toothless AI Directives**:
-   `AGENTS.md` contained purely auto-generated `docgov` protocol boilerplate. It contained zero knowledge of Optics' core C23 baseline, Vulkan 1.3 RHI purity, 7-library microkernel boundaries, or the Single Opts Descriptor paradigm.
+   The previous integration produced purely auto-generated `docgov` protocol boilerplate. It contained zero knowledge of Optics' core C23 baseline, Vulkan 1.3 RHI purity, 7-library microkernel boundaries, or the Single Opts Descriptor paradigm.
 5. **Missing Diátaxis Quadrant Gateways**:
    The four public quadrants (`tutorials/`, `how-to/`, `reference/`, `explanation/`) lacked dedicated `index.md` landing pages, causing the root `docs/index.md` to link unpredictably to arbitrary individual files.
 
@@ -41,7 +42,7 @@ Optics historically adopted an external documentation governance framework (`doc
 1. **Decouple from External Governance Overhead**: Eliminate `docgov`, `.docgov.yml`, `.docgov.lock`, and the nested `docs/governance/documentation/` mirror.
 2. **Flatten & Consolidate Standards into `docs/dev/standards/`**: Establish a unified, flat, high-cohesion engineering standards suite directly inside `docs/dev/standards/`.
 3. **Mechanisms Over Exhortations**: Invariants must be enforced by concrete mechanisms: compiler attributes (`[[nodiscard]]`, `static_assert`), library dependency firewalls, or deterministic verification scripts (`tools/check-all.sh`).
-4. **High-Signal `AGENTS.md`**: Provide AI assistants with precise architectural red-lines, subsystem topologies, and on-demand standards routing.
+4. **Project context**: Provide AI assistants with precise architectural red-lines, subsystem topologies, and on-demand standards routing.
 5. **Complete Diátaxis Navigation**: Introduce dedicated `index.md` matrices for all public documentation quadrants with strict Audience Firewall enforcement.
 
 ---
@@ -63,13 +64,11 @@ Optics historically adopted an external documentation governance framework (`doc
   - `docs/dev/standards/workflow.md`: PR review gates and Code-to-Doc synchronization.
   - `docs/dev/standards/postmortems.md`: Blameless incident retrospective guidelines.
 
-### 2. Streamlining & Re-architecting `AGENTS.md`
-- Strip the artificial `<!-- BEGIN/END DOCGOV DIRECTIVES -->` delimiters.
-- Re-architect `AGENTS.md` into four focused sections:
-  1. Operational Guardrails (destructive git prohibition, finite command execution);
-  2. Core Mental Model & Subsystem Boundaries (C23, 7 libraries, Vulkan RHI purity, material isolation, Single Opts, zero-alloc frame loop);
-  3. Engineering Discipline (mechanisms over exhortations, invariant realism, atomic verification);
-  4. On-Demand Standards Routing (direct pointers to `docs/dev/standards/*`).
+### 2. Original routing requirement (withdrawn)
+
+The original decision prescribed a four-part instruction layout with
+direct links to engineering standards. [ADR-0216](0216-project-governance-and-engineering-standards.md#amendments)
+withdrew this requirement.
 
 ### 3. Diátaxis Quadrant Index Gateways
 - Author structured `index.md` navigation tables in `docs/tutorials/`, `docs/how-to/`, `docs/reference/`, and `docs/explanation/`.
@@ -99,7 +98,7 @@ Optics historically adopted an external documentation governance framework (`doc
 
 ### 1. Retaining `docgov` While Pruning Rules
 - **Why considered**: Attempting to keep the external binary while disabling rules in `.docgov.yml`.
-- **Why rejected**: Perpetuates dependency on an external binary that mandates invasive boundary comments in `AGENTS.md` and generates redundant mirror directories. Native repo checks provide cleaner, faster verification without external drag.
+- **Why rejected**: Perpetuates dependency on an external binary that mandates invasive boundary comments and generates redundant mirror directories. Native repo checks provide cleaner, faster verification without external drag.
 
 ### 2. Keeping `docs/governance/` as a Sibling to `docs/dev/`
 - **Why considered**: Preserving the top-level directory name to avoid updating links.
@@ -109,6 +108,5 @@ Optics historically adopted an external documentation governance framework (`doc
 
 ## Links
 
-- Related Standards: [Architecture](../dev/standards/architecture.md), [Invariants](../dev/standards/invariants.md), [Taxonomy](../dev/standards/taxonomy.md)
-- Related Agent Directives: [AGENTS.md](../../AGENTS.md)
+- Related Standards: [Architecture](../dev/standards/architecture.md), [Invariants](../governance.md#evidence-and-invariants), [Taxonomy](../governance.md#documentation)
 - ADR Index: [ADR Index](index.md)

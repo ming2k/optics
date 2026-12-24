@@ -4,6 +4,7 @@ title: "Composed layers advance in lockstep — synchronized subsurfaces, single
 status: superseded
 date: 2026-11-04
 scope: [window]
+amends: [ADR-0123, ADR-0124]
 superseded_by: ADR-0190
 negative_knowledge: true
 ---

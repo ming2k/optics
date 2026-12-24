@@ -4,6 +4,7 @@ title: "Compositor-driven presentation pacing and hardware-locked display synchr
 status: superseded
 date: 2026-10-28
 scope: libs/window, libs/motion, libs/ui, architecture
+amends: [ADR-0056]
 superseded_by: ADR-0187
 negative_knowledge: true
 ---

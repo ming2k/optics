@@ -4,6 +4,7 @@ title: "Pure RHI and draw primitives — text and scene content move to sibling 
 status: accepted
 date: 2026-06-23
 scope: unrecorded
+amends: [ADR-0001]
 superseded_by: null
 negative_knowledge: true
 ---

@@ -4,13 +4,14 @@ title: "Caller-declared content revisions for prism backdrop-layer output cachin
 status: superseded
 date: 2026-11-02
 scope: libs/material, architecture
+amends: [ADR-0123]
 superseded_by: ADR-0174
 negative_knowledge: true
 ---
 
 # ADR-0137: Caller-declared content revisions for prism backdrop-layer output caching
 
-- Status: Accepted
+- Status: Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md)
 - Date: 2026-11-02
 - Scope: `libs/prism/include/prism/backdrop_layer.h`, `libs/prism/include/prism/types.h`, `libs/prism/src/backdrop_layer.c`, `libs/prism/src/regions.h`, `libs/prism/src/shaders/backdrop_frost.comp`.
 - Implementation: Landed. `prism_backdrop_layer_revision` (`PRISM_TYPE_BACKDROP_LAYER_REVISION`) is a `next`-chain extension carrying a `uint64_t` content id; `layer_resolve_revision` rejects an unknown chain tag rather than ignoring it; `backdrop_layer_slot::cached_revision` replaces the former byte-hash/handle key. Verified by `tests/prism/integration/test_backdrop_layer.c` (cache hit, revision bump publishes new content, unknown tag rejected).

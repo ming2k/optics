@@ -4,6 +4,7 @@ title: "A distance field owns its derivative — analytic normals, pow-free fiel
 status: accepted
 date: 2026-11-04
 scope: [gfx, material, shaders, architecture]
+amends: [ADR-0118]
 superseded_by: null
 negative_knowledge: true
 ---

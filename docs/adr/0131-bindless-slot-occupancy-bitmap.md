@@ -4,6 +4,7 @@ title: "Bindless slots carry an occupancy bitmap: a double release is an error, 
 status: accepted
 date: 2026-11-02
 scope: [gfx]
+amends: [ADR-0003]
 superseded_by: null
 negative_knowledge: true
 ---
@@ -157,7 +158,7 @@ mechanical, neither relying on a comment.
 
 ## Links
 
-- Related Standards: [Invariants](../dev/standards/invariants.md),
+- Related Standards: [Invariants](../governance.md#evidence-and-invariants),
   [Architecture](../dev/standards/architecture.md)
 - ADR Index: [ADR Index](index.md)
 - Predecessors: [ADR-0003](0003-bindless-handle-packing.md),

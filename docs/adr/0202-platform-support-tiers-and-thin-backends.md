@@ -4,6 +4,7 @@ title: "Platform support is a tier CI proves, and backends translate while share
 status: accepted
 date: 2026-12-07
 scope: [window, ui, app, ci, docs]
+amends: [ADR-0056, ADR-0107, ADR-0195]
 superseded_by: null
 negative_knowledge: true
 ---
@@ -302,7 +303,7 @@ have no key id.
 ## Links
 
 - Related Standards: [Architecture](../dev/standards/architecture.md),
-  [Invariants](../dev/standards/invariants.md)
+  [Invariants](../governance.md#evidence-and-invariants)
 - Guide: [Cross-platform support](../dev/cross-platform.md)
 - Code: `libs/window/src/platform_keymap.{h,c}`,
   `tests/window/test_platform_keymap.c`, `libs/ui/src/widgets/textedit.c`,

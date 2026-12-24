@@ -4,6 +4,7 @@ title: "Layer composition: one surface, bounded layers, and the transient-surfac
 status: accepted
 date: 2026-11-30
 scope: [gfx, window, ui]
+amends: [ADR-0088, ADR-0091, ADR-0149]
 superseded_by: null
 negative_knowledge: true
 ---

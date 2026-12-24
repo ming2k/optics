@@ -88,10 +88,14 @@ Cocoa `NSEvent` — into one platform-neutral `optics_window_event`
 (`<optics/window/event.h>`) in arrival order. Before folding the survivors into the
 frame's `optics_window_input`, `window` runs the host's optional
 `optics_window_opts.on_event` callback, which may drop or rewrite each event.
-This is the only point at which a host may change what `ui` sees;
-The UI host's `frame` receives the already-folded snapshot; `app` converts it to `optics_ui_input` for `build`. `window`
-itself applies no policy — it reifies, orders, folds, and forwards. See
-[ADR-0107](../adr/0107-iris-pre-lens-event-seam.md).
+The UI host receives the folded snapshot in `frame`, and `app` converts it
+to `optics_ui_input` for `build`. See [ADR-0107](../adr/0107-iris-pre-lens-event-seam.md).
+
+On Wayland, the v5 pointer reports optional wheel steps before the matching
+axis event. The backend uses those steps once on that axis. Without them,
+it estimates one notch per ten surface units. Finger and continuous scrolling
+use logical pixels. The host sees one scroll event per axis event and can
+change its direction or channel before accumulation.
 
 ### A View's State Has Three Owners
 

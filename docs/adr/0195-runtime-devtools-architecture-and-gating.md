@@ -264,7 +264,7 @@ Platform-idiomatic default shortcut owned exclusively by `liboptics_app`:
 
 - Related Standards: [API Design](../dev/standards/api-design.md),
   [Architecture](../dev/standards/architecture.md),
-  [ADR Standards](../dev/standards/adr.md)
+  [ADR Standards](../governance.md#decisions)
 - Supersedes: [ADR-0189](0189-introspection-contract-and-runtime-inspector.md)
 - Related ADRs: [ADR-0124](0124-dual-thread-ui-and-presentation-pipeline.md),
   [ADR-0143](0143-regional-damage-rect-lists-and-paint-bounds-localization.md),

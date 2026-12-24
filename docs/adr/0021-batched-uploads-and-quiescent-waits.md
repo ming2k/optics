@@ -4,6 +4,7 @@ title: "Batched uploads, surface-scoped quiescent waits, prefers-dedicated floor
 status: accepted
 date: 2026-07-17
 scope: unrecorded
+amends: [ADR-0020]
 superseded_by: null
 negative_knowledge: false
 ---

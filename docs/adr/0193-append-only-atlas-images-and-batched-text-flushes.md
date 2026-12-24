@@ -4,6 +4,7 @@ title: "Append-Only Atlas Images, Batched Text Recording Flushes, and Atomic Sca
 status: accepted
 date: 2026-12-01
 scope: [gfx, text, ui, examples]
+amends: [ADR-0090, ADR-0179]
 superseded_by: null
 negative_knowledge: true
 ---

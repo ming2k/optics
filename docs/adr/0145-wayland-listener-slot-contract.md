@@ -4,6 +4,7 @@ title: "Wayland listener slots are a pinned, mechanically verified contract"
 status: accepted
 date: 2026-11-04
 scope: [window, tools]
+amends: [ADR-0126, ADR-0129]
 superseded_by: null
 negative_knowledge: true
 ---
@@ -188,7 +189,7 @@ to protect a backend; it must not outlive it.
 
 ## Links
 
-- Related Standards: [Architecture](../dev/standards/architecture.md), [Invariants](../dev/standards/invariants.md)
+- Related Standards: [Architecture](../dev/standards/architecture.md), [Invariants](../governance.md#evidence-and-invariants)
 - ADR Index: [ADR Index](index.md)
 - Implementation: `tools/guardrails/listeners.py`, `tools/config/wayland-listeners.toml`
 - Negative test: `tests/optics/test_listeners_guardrail.py`

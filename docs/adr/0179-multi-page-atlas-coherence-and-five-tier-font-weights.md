@@ -4,6 +4,7 @@ title: "Multi-Page Glyph Atlas Coherence, Five-Tier CSS Font Weights, and Safe R
 status: accepted
 date: 2026-11-29
 scope: [text, gfx, rust]
+amends: [ADR-0015, ADR-0054, ADR-0090]
 superseded_by: null
 negative_knowledge: true
 ---

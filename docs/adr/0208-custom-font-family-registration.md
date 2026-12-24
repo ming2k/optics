@@ -1,7 +1,17 @@
+---
+id: ADR-0208
+title: "Runtime Custom Font Family Registration and Extensible `FontFamily` Handles"
+status: accepted
+date: 2026-12-17
+scope: [text, ui, optics-ui-sys, optics-ui]
+superseded_by: null
+negative_knowledge: false
+---
+
 # ADR-0208: Runtime Custom Font Family Registration and Extensible `FontFamily` Handles
 
-- **Status**: Accepted
-- **Date**: 2026-12-17
+- Status: Accepted
+- Date: 2026-12-17
 - **Scope**: `libs/text`, `libs/ui`, `crates/optics-ui-sys`, `crates/optics-ui`
 - **Extends**: [ADR-0033](0033-lens-text-seam.md), [ADR-0179](0179-multi-page-atlas-coherence-and-five-tier-font-weights.md), [ADR-0204](0204-styled-text-spans.md)
 

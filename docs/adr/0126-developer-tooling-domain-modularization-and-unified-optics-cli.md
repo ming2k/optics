@@ -4,6 +4,7 @@ title: "Developer Tooling Domain Modularization and Unified Optics CLI"
 status: accepted
 date: 2026-11-01
 scope: tools, guardrails, ci, build, docs
+amends: [ADR-0125]
 superseded_by: null
 negative_knowledge: true
 ---
@@ -15,7 +16,8 @@ negative_knowledge: true
 - Deciders: Optics Architecture Working Group, Developer Experience Team
 - Consulted: Platform Architecture, Engine Core, Tools Maintainers
 - Informed: Core Engineering
-- Amends: [ADR-0098](0098-developer-tooling-and-architecture-guardrails.md), [ADR-0125](0125-docgov-decoupling-standards-consolidation-and-documentation-modernization.md)
+- Supersedes: [ADR-0098](0098-developer-tooling-and-architecture-guardrails.md)
+- Amends: [ADR-0125](0125-docgov-decoupling-standards-consolidation-and-documentation-modernization.md)
 - Amended: 2026-11-11 — launcher renamed from `./tools/optics` to `./tools/gate` to avoid confusion with the Optics product name; no behavior change.
 
 ---

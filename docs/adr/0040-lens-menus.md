@@ -10,7 +10,7 @@ negative_knowledge: true
 
 # ADR-0040: Lens menus — menubar, context menu, submenu, items (hover-dwell)
 
-- Status: Accepted
+- Status: Superseded by [ADR-0082](0082-lens-minimal-orthogonal-components-and-single-descriptor-api.md)
 - Date: 2026-07-21
 - Scope: lens (L2 toolkit). Defines the menu primitives.
 

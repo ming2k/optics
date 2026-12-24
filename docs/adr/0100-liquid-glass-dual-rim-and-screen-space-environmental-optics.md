@@ -10,7 +10,7 @@ negative_knowledge: true
 
 # ADR-0100: Liquid Glass dual-rim TIR and screen-space environmental optics
 
-- Status: Accepted
+- Status: Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md)
 - Date: 2026-09-18
 - Scope: Compute shader (`libs/prism/src/shaders/liquid_glass.comp`), Prism material runtime, and showcase exhibits.
 - Depends on: [ADR-0046](0046-liquid-glass-convex-lens-model.md), [ADR-0063](0063-liquid-glass-material-library.md), [ADR-0065](0065-per-group-overrides-and-backdrop-stats.md).

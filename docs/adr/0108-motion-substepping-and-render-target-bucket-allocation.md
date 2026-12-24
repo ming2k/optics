@@ -4,6 +4,7 @@ title: "Motion Sub-stepping Integration and Render Target Bucket Allocation for 
 status: accepted
 date: 2026-10-06
 scope: libs/motion, libs/gfx, bindings/transit-rs, bindings/flux-rs, tests/motion
+amends: [ADR-0077, ADR-0106]
 superseded_by: null
 negative_knowledge: true
 ---

@@ -4,13 +4,14 @@ title: "SVG is a document compiler, not a rendering feature — one library owns
 status: superseded
 date: 2026-11-06
 scope: [svg, gfx, ui, architecture, build]
+amends: [ADR-0063]
 superseded_by: ADR-0174
 negative_knowledge: true
 ---
 
 # ADR-0150: SVG is a document compiler, not a rendering feature
 
-- Status: Accepted
+- Status: Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md)
 - Date: 2026-11-06
 - Scope: `libs/svg/`, `meson.build`, `meson_options.txt`, `tests/svg/`,
   `tools/config/leak-lanes.toml`, `tools/guardrails/lockstep.py`,

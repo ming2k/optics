@@ -42,7 +42,7 @@ Two forces make this a real problem rather than a missing micro-optimisation:
 2. **The host is the only party that knows the answer**, and the burden must not
    fall on it. A "call this only when needed" rule in prose is exactly the class
    of admonition this project replaces with mechanism
-   ([`docs/dev/standards/invariants.md`](../dev/standards/invariants.md) §1:
+   ([invariant policy](../governance.md#evidence-and-invariants):
    mechanisms over exhortations). Every future host would have to re-derive the
    rule correctly, and one that gets it wrong pays silently in GPU time.
 

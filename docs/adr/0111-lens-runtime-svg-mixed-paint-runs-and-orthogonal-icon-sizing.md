@@ -4,13 +4,14 @@ title: "Lens Runtime SVG Mixed Paint Runs and Orthogonal Icon Sizing"
 status: superseded
 date: 2026-10-22
 scope: libs/ui, bindings/lens-rs, docs/reference
+amends: [ADR-0076]
 superseded_by: ADR-0174
 negative_knowledge: true
 ---
 
 # ADR-0111: Lens Runtime SVG Mixed Paint Runs and Orthogonal Icon Sizing
 
-- Status: Accepted
+- Status: Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md)
 - Date: 2026-10-22
 - Scope: `libs/lens` (`src/icon_svg.c`, `src/skin/selectable.c`, `src/widgets/selectable.c`, `src/style/style.c`, `src/theme/theme.c`, `include/lens/lens.h`), `bindings/lens-rs` (`crates/lens`).
 - Amends: [ADR-0076](0076-lens-icon-paint-runs.md).

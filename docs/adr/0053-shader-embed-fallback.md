@@ -10,7 +10,7 @@ negative_knowledge: true
 
 # ADR-0053: Shader embedding — C23 #embed with generated-header fallback
 
-- Status: Accepted
+- Status: Superseded by [ADR-0173](0173-retire-vault-and-compat-scaffolding-strokes-as-contours.md)
 - Date: 2026-08-08
 - Scope: build system + every translation unit that bakes SPIR-V
   (flux canvas/effect/scene, flux tests, flux + showcase examples).

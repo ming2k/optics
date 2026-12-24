@@ -27,6 +27,8 @@ Registered in the Meson `lint` suite and runnable directly:
 
 ```bash
 python3 tools/check_versions.py           # Meson / C headers / Cargo version lockstep
+python3 tools/check_adrs.py               # ADR metadata, relationships and generated register
+python3 tools/check_doc_links.py          # local links, entry points, headings and public audience boundary
 python3 tools/check_listeners.py          # Wayland listener-slot safety (ADR-0145)
 python3 tools/check_library_purity.py     # no stdout in libs, core purity & GPU-API boundary (ADR-0174/ADR-0212)
 python3 tools/check_shader_targets.py     # local platform shader checks (ADR-0212)
@@ -35,6 +37,13 @@ python3 tools/check_canvas_parity.py      # GPU vs CPU canvas pipeline oracle pa
 python3 tools/check_gpu_object_ledger.py  # Vulkan object observation ledger coverage
 python3 tools/check_leaks.py              # leak-test lane coverage against leak-lanes.toml
 python3 tools/gen_symbols.py --check      # docs/reference/symbols.md matches public headers
+```
+
+Regenerate the [ADR register](../docs/adr/index.md) after adding a
+decision or changing its metadata.
+
+```bash
+python3 tools/check_adrs.py --write
 ```
 
 Regenerate `docs/reference/symbols.md` after changing a public declaration:
@@ -55,6 +64,8 @@ python3 tools/check_listeners.py --fix
 tools/
 ├── format.sh                      # clang-format over C sources
 ├── check_versions.py              # Meson / C / Cargo version lockstep
+├── check_adrs.py                  # validates ADRs and derives the register
+├── check_doc_links.py             # offline Markdown reference checks
 ├── check_listeners.py             # Wayland listener-slot safety check (ADR-0145)
 ├── check_library_purity.py        # stdout purity + core purity boundary (ADR-0174/ADR-0212)
 ├── check_shader_targets.py        # Cross-native Slang shader gate (SPIR-V/DXIL/MSL, ADR-0212)

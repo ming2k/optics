@@ -4,6 +4,7 @@ title: "One widget paradigm: declarative belongs to the bindings, not the C core
 status: accepted
 date: 2026-11-30
 scope: [ui, rust]
+amends: [ADR-0024]
 superseded_by: null
 negative_knowledge: true
 ---

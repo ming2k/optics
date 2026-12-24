@@ -4,13 +4,14 @@ title: "Reticle Vector Compiler and Vista Subsystem Boundary"
 status: superseded
 date: 2026-11-12
 scope: libs/svg/, libs/ui/, tests/scene/, tests/svg/, bindings/crates/reticle/
+amends: [ADR-0106, ADR-0150, ADR-0159, ADR-0160]
 superseded_by: ADR-0174
 negative_knowledge: true
 ---
 
 # ADR-0161: Reticle Vector Compiler and Vista Subsystem Boundary
 
-- Status: Accepted
+- Status: Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md)
 - Date: 2026-11-12
 - Scope: `libs/reticle/`, `libs/lens/`, `tests/vista/`, `tests/reticle/`, `bindings/crates/reticle/`
 - Amends: [ADR-0106](0106-monorepo-identity-unification-glyph-vista-transit.md), [ADR-0150](0150-svg-vector-document-compiler.md), [ADR-0159](0159-unified-cargo-workspace-and-optics-facade-bindings.md), [ADR-0160](0160-unified-optics-c-facade-and-umbrella-distribution.md)

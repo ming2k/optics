@@ -10,7 +10,7 @@ negative_knowledge: true
 
 # ADR-0048: Textured surface materials and core images
 
-- Status: Accepted
+- Status: Superseded by [ADR-0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md)
 - Date: 2026-08-02
 
 ## Context

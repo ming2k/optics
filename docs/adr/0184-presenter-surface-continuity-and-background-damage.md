@@ -4,6 +4,7 @@ title: "Presenter-side surface continuity and theme-background damage integrity"
 status: accepted
 date: 2026-11-29
 scope: [ui, window, tests]
+amends: [ADR-0149, ADR-0124]
 superseded_by: null
 negative_knowledge: true
 ---

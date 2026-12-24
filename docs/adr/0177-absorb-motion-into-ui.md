@@ -4,6 +4,7 @@ title: "Absorb Motion Vocabulary into UI — Five-Library Stack, Unified Easing,
 status: accepted
 date: 2026-11-27
 scope: [ui, motion, build, rust, docs]
+amends: [ADR-0166, ADR-0170, ADR-0174, ADR-0176]
 superseded_by: null
 negative_knowledge: true
 ---

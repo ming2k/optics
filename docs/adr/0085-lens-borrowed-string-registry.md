@@ -10,10 +10,8 @@ negative_knowledge: false
 
 # ADR-0085: lens borrowed-string registry (debug borrow checker)
 
-## Status
-
-Accepted (implemented: libs/lens/src/core/borrow.c,
-tests/lens/test_borrow_check.c)
+- Status: Accepted (implemented: libs/lens/src/core/borrow.c,
+  tests/lens/test_borrow_check.c)
 
 ADR-0129 generalises this debug-only borrow registry into the
 repository-wide resource observation plane and retires the local
