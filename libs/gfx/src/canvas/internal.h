@@ -435,16 +435,10 @@ static inline uint32_t canvas_pass_areas(const canvas_pass_config *config, uint3
     return n;
 }
 
-/* Resolve the scissor for one draw: the union of the damage rects that
- * intersect `clip`, further intersected with `clip`. Returns false when the
- * draw touches no damage at all, which means it can be dropped.
- *
- * Union rather than "pick one" because a single draw may straddle two damage
- * rects. The union then also covers the gap between them, which is safe — a
- * scissored repaint is idempotent and over-covering never leaves stale pixels —
- * whereas walking rects per draw would multiply draws and break the vertex
- * batching that makes a frame cheap. One rect (the common case: a draw belongs
- * to one band) is exact. */
+/* Bounding scissor of the damage that intersects clip. This can include
+ * gaps between rectangles. It is suitable for a temporary layer or a GPU
+ * intermediate followed by per-area output, never for writes to a persistent
+ * framebuffer. Use canvas_pass_areas for the exact write scope. */
 static inline bool canvas_damage_select(const canvas_pass_config *config, optics_gfx_recti clip,
                                         optics_gfx_recti *out) {
     if (!out || clip.w == 0 || clip.h == 0)

@@ -265,7 +265,7 @@ static void lane_ui_uses_funnel(optics_gfx_device *d) {
 
     optics_ui_icon_unregister(ui, ic);
     optics_ui_release(ui);
-    optics_gfx_device_wait_idle(d);
+    OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
 
     /* The context itself came through the funnel at create time, so the
      * meaningful assertion is that live bytes came back down and the
@@ -325,7 +325,7 @@ static void lane_image_lut_oom(optics_gfx_device *d) {
     OT_EXPECT(optics_gfx_image_create(d, &idesc, &warm) == OPTICS_GFX_OK);
     if (warm)
         optics_gfx_image_release(warm);
-    optics_gfx_device_wait_idle(d);
+    OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
 
     size_t before = g_live_bytes;
     bool published = false;
@@ -348,7 +348,7 @@ static void lane_image_lut_oom(optics_gfx_device *d) {
     }
     OT_EXPECT(published);
     optics_gfx_icc_profile_release(icc);
-    optics_gfx_device_wait_idle(d);
+    OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
     OT_EXPECT(g_live_bytes <= before);
 }
 
@@ -392,7 +392,7 @@ static void lane_sampler_buffer_oom(optics_gfx_device *d) {
         }
     }
     OT_EXPECT(buffer_ok);
-    optics_gfx_device_wait_idle(d);
+    OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
     OT_EXPECT(g_live_bytes <= before);
 }
 
@@ -414,7 +414,7 @@ int main(void) {
     lane_sampler_buffer_oom(d);
 
     optics_gfx_device_release(d);
-    optics_gfx_device_wait_idle(nullptr);
+    OT_EXPECT(optics_gfx_device_wait_idle(nullptr) == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
 
     /* The whole point: after full teardown nothing this allocator handed out is
      * still live. A library that bypassed the funnel would not show up here —

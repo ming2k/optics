@@ -2,7 +2,7 @@
 
 use optics_build::{SysLibConfig, probe_and_link, write_bindings};
 
-fn main() {
+fn native_bindgen() -> optics_build::bindgen::Builder {
     let vulkan = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux");
     let mut headers = vec![
         "gfx.h",
@@ -22,17 +22,26 @@ fn main() {
     if vulkan {
         headers.extend(["gfx/vulkan.h", "gfx/compute.h", "gfx/effect.h"]);
     }
-    let probed = probe_and_link(&SysLibConfig {
+    probe_and_link(&SysLibConfig {
         pkg_name: "optics-gfx",
         env_prefix: "OPTICS_GFX",
         dep_env_prefixes: &[],
         include_libs: &["gfx"],
         extra_pkg_config_includes: if vulkan { &["vulkan"] } else { &[] },
         headers: &headers,
-    });
+    })
+    .bindgen_builder()
+}
 
-    let bindings = probed
-        .bindgen_builder()
+fn main() {
+    let builder = match std::env::var("TARGET").as_deref() {
+        Ok("wasm32-wasip1") => optics_build::wasi_gfx_bindgen(),
+        Ok(target) if target.starts_with("wasm") => {
+            panic!("Unsupported Optics WebAssembly target {target}. Use wasm32-wasip1.")
+        }
+        _ => native_bindgen(),
+    };
+    let bindings = builder
         // Public gfx surface only; Vk* types are pulled transitively as needed.
         .allowlist_function("optics_gfx_.*")
         .allowlist_type("optics_gfx_.*")

@@ -140,6 +140,15 @@ fn image_data_len_validates_supported_formats() {
 }
 
 #[test]
+fn cpu_pixels_require_packed_rows_and_a_valid_slice_length() {
+    assert_eq!(cpu_rgba_len(13, 9, 52), Some(468));
+    assert_eq!(cpu_rgba_len(13, 9, 56), None);
+    assert_eq!(cpu_rgba_len(1 << 30, 1, 0), None);
+    #[cfg(target_pointer_width = "32")]
+    assert_eq!(cpu_rgba_len(1 << 14, 1 << 15, 1 << 16), None);
+}
+
+#[test]
 fn readback_region_byte_len_is_checked() {
     assert_eq!(
         ReadbackRegion {

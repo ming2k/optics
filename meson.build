@@ -1,5 +1,5 @@
 project('optics', ['c'],
-  version : '0.0.122',
+  version : '0.0.123',
   license : 'MIT',
   meson_version : '>=1.8.0',
   default_options : [
@@ -10,10 +10,22 @@ project('optics', ['c'],
   ],
 )
 
+optics_wasi = host_machine.system() == 'wasi'
+if optics_wasi
+  if host_machine.cpu_family() != 'wasm32' or get_option('default_library') != 'static'
+    error('WASI requires wasm32 and -Ddefault_library=static (see tools/wasm/wasip1.ini)')
+  endif
+  if get_option('examples') or get_option('tests') or get_option('fuzz') or get_option('tracy')
+    error('WASI builds only optics-gfx. Build the desktop tools and tests separately.')
+  endif
+elif get_option('webgpu')
+  error('-Dwebgpu=true requires a WASI target')
+endif
+
 cc = meson.get_compiler('c')
 m_dep = cc.find_library('m', required : false)
 
-# Shaders are baked into the libraries with C23 #embed; there is no generated
+# Desktop shaders are baked into the libraries with C23 #embed. There is no generated
 # header fallback. Reject a toolchain without it here, with a message, instead
 # of at the first shader translation unit (GCC >= 15, Clang >= 19).
 if not cc.compiles('''
@@ -29,6 +41,12 @@ pkg = import('pkgconfig')
 # path in compiler depfiles and shader outputs to rebuild C consumers in
 # the same invocation that regenerates a shader.
 fs = import('fs')
+if optics_wasi
+  # Keep diagnostics stable across installations and independent of the
+  # scratch directory depth used by tools/wasm/build.sh.
+  source_path = fs.relative_to(meson.project_source_root(), meson.global_build_root())
+  add_project_arguments('-ffile-prefix-map=' + source_path + '=.', language : 'c')
+endif
 
 # Soname policy shared by every library in this tree (see
 # docs/reference/api.md).
@@ -99,6 +117,12 @@ opt_text = get_option('text')
 opt_ui = opt_text
 
 subdir('libs/gfx')
+
+# The embedding application owns the browser event loop and scheduling.
+# Do not advertise the desktop umbrella or probe its platform dependencies.
+if optics_wasi
+  subdir_done()
+endif
 
 if opt_text
   subdir('libs/text')

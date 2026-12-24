@@ -126,7 +126,7 @@ int main(int argc, char **argv) {
         measure(surface, canvas, reverse ? image : nullptr, shape);
         measure(surface, canvas, reverse ? nullptr : image, shape);
     }
-    optics_gfx_device_wait_idle(device);
+    (void)optics_gfx_device_wait_idle(device);
     optics_gfx_image_release(image);
     optics_gfx_canvas_release(canvas);
     optics_gfx_surface_release(surface);

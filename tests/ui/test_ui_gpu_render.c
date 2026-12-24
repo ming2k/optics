@@ -283,7 +283,7 @@ int main(void) {
     OT_EXPECT(count_diff_in_rect(gpu_px1, gpu_px2, W, H, chk_rect) > 10);
     OT_EXPECT(count_diff_in_rect(gpu_px1, gpu_px2, W, H, txt_rect) > 10);
 
-    optics_gfx_device_wait_idle(device);
+    OT_EXPECT(optics_gfx_device_wait_idle(device) == OPTICS_GFX_OK);
     free(gpu_px1);
     free(cpu_px1);
     free(gpu_px2);

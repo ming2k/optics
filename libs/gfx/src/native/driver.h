@@ -9,17 +9,29 @@ typedef struct native_extent {
 typedef struct native_surface_config {
     const optics_gfx_surface_native_desc *window;
     native_extent extent;
-    bool vsync;
+    bool vsync, require_readback;
 } native_surface_config;
+
+#ifdef OPTICS_GFX_HEADLESS
+constexpr bool native_has_device = false;
+#else
+constexpr bool native_has_device = true;
+#endif
 
 optics_gfx_result native_open(const optics_gfx_device_desc *, native_device **);
 void native_close(native_device *);
+#ifdef OPTICS_GFX_WEBGPU
+uint32_t native_framebuffer_limit(const native_device *);
+#else
+static inline uint32_t native_framebuffer_limit(const native_device *) {
+    return 16384;
+}
+#endif
 optics_gfx_result native_create(native_device *, const native_surface_config *, native_surface **);
 void native_destroy(native_surface *);
 optics_gfx_result native_resize(native_surface *, native_extent);
 optics_gfx_result native_submit(native_surface *, const uint32_t *, size_t, bool);
 optics_gfx_result native_present(native_surface *);
-optics_gfx_result native_read(native_surface *, optics_gfx_readback_region, void *);
 static inline void native_unpack(const uint8_t *pixels, native_extent e,
                                  optics_gfx_readback_region r, uint8_t *out) {
     for (uint32_t y = 0; y < r.height; y++) {
@@ -37,6 +49,32 @@ typedef struct native_buffer {
     void *resource, *mapped;
     uint64_t address;
 } native_buffer;
+/* The browser owns asynchronous readback and queue completion. No public
+ * raw device buffers cross the bridge. Keep all driver calls defined even
+ * for unoptimized consumers of the shared runtime. */
+#if defined(OPTICS_GFX_HEADLESS) || defined(OPTICS_GFX_WEBGPU)
+constexpr bool native_supports_wait_idle = false;
+constexpr bool native_supports_readback = false;
+constexpr bool native_supports_buffers = false;
+
+static inline optics_gfx_result native_allocate(native_device *, const optics_gfx_buffer_desc *,
+                                                native_buffer *) {
+    return OPTICS_GFX_ERROR_UNSUPPORTED;
+}
+static inline void native_free(native_buffer *) {}
+static inline optics_gfx_result native_prepare_readback(native_surface *) {
+    return OPTICS_GFX_ERROR_UNSUPPORTED;
+}
+static inline optics_gfx_result native_read(native_surface *, optics_gfx_readback_region, void *) {
+    return OPTICS_GFX_ERROR_UNSUPPORTED;
+}
+#else
+constexpr bool native_supports_wait_idle = true;
+constexpr bool native_supports_readback = true;
+constexpr bool native_supports_buffers = true;
+
+optics_gfx_result native_read(native_surface *, optics_gfx_readback_region, void *);
 optics_gfx_result native_allocate(native_device *, const optics_gfx_buffer_desc *, native_buffer *);
 void native_free(native_buffer *);
 optics_gfx_result native_prepare_readback(native_surface *);
+#endif

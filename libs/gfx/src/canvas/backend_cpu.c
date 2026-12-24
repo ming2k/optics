@@ -31,7 +31,8 @@
 #include <optics/gfx/sdf.h>
 #include <stdlib.h>
 #include <string.h>
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(__wasi__)
+#define OPTICS_GFX_CPU_PTHREADS 1
 #include <pthread.h>
 #include <unistd.h>
 #endif
@@ -43,7 +44,7 @@
 
 typedef void (*cpu_strip_fn)(void *ctx, int y0, int y1);
 
-#if !defined(_WIN32)
+#ifdef OPTICS_GFX_CPU_PTHREADS
 typedef struct optics_gfx_cpu_pool {
     pthread_t threads[OPTICS_GFX_CPU_MAX_WORKERS];
     pthread_mutex_t mu;
@@ -74,6 +75,9 @@ typedef struct optics_gfx_cpu_canvas {
     /* Cached single-channel coverage plane (optics_gfx_canvas_cpu_coverage):
      * width*height bytes, 1x analytic coverage alpha quantised to 8 bits. */
     uint8_t *coverage;
+    /* The same disjoint write scope governs clear, every blend and target store. */
+    optics_gfx_recti pass_areas[OPTICS_GFX_DAMAGE_CAPACITY];
+    uint32_t pass_area_count;
     float *fb;      /* premultiplied RGBA, width*height*4, row-major (active layer or base) */
     float *base_fb; /* root destination framebuffer */
     uint8_t *rgba8; /* cached 8-bit view (width*height*4) */
@@ -84,7 +88,7 @@ typedef struct optics_gfx_cpu_canvas {
 
     /* Isolated layer compositing stack (ADR-0091 Opacity Groups) */
     optics_gfx_cpu_layer layers[OPTICS_GFX_CPU_MAX_LAYERS];
-#if !defined(_WIN32)
+#ifdef OPTICS_GFX_CPU_PTHREADS
     optics_gfx_cpu_pool *pool;
 #endif
     uint32_t layer_top;
@@ -259,7 +263,7 @@ static inline void cpu_blend_pixel(float *dst, vec4f frag, optics_gfx_blend_mode
     }
 }
 
-#if !defined(_WIN32)
+#ifdef OPTICS_GFX_CPU_PTHREADS
 typedef struct cpu_worker_arg {
     optics_gfx_cpu_pool *pool;
     uint32_t index;
@@ -371,7 +375,7 @@ static void cpu_parallel_rows(optics_gfx_cpu_canvas *v, int y_start, int y_end, 
     int rows = y_end - y_start;
     if (rows <= 0)
         return;
-#if !defined(_WIN32)
+#ifdef OPTICS_GFX_CPU_PTHREADS
     if (rows >= OPTICS_GFX_CPU_PARALLEL_MIN_ROWS &&
         (int64_t)rows * (int64_t)width >= OPTICS_GFX_CPU_PARALLEL_MIN_PIXELS) {
         optics_gfx_cpu_pool *p = cpu_pool_get(v);
@@ -748,7 +752,7 @@ static void cpu_canvas_destroy(const optics_gfx_canvas_backend *self, optics_gfx
     for (uint32_t i = 0; i < OPTICS_GFX_CPU_MAX_LAYERS; ++i) {
         free(v->layers[i].fb);
     }
-#if !defined(_WIN32)
+#ifdef OPTICS_GFX_CPU_PTHREADS
     cpu_pool_destroy(v->pool);
     v->pool = nullptr;
 #endif
@@ -941,11 +945,6 @@ static optics_gfx_result cpu_begin_pass(const optics_gfx_canvas_backend *self, o
                         "Canvas damage scope names no pixel of the target");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
-    /* ADR-0149: mirror the GPU path's per-draw scissor so the two backends
-     * produce the same pixels for the same descriptor. Kept on the canvas, not
-     * on this stack frame, because submit runs later. */
-    c->pass_damage = *config;
-
     if (host) {
         v = root->target_scratch;
         if (v && (v->width != width || v->height != height)) {
@@ -976,19 +975,21 @@ static optics_gfx_result cpu_begin_pass(const optics_gfx_canvas_backend *self, o
         c->backend_data = v;
         cpu_load_target(v, host);
     }
+    c->pass_damage = *config;
+    v->pass_area_count =
+        canvas_pass_areas(config, width, height, v->pass_areas, OPTICS_GFX_DAMAGE_CAPACITY);
+    if (v->pass_area_count == 1 && v->pass_areas[0].w == width && v->pass_areas[0].h == height) {
+        /* Disjoint decomposition can overflow even with a bounded input.
+         * In that case the whole pass, including layers, covers the extent. */
+        area = v->pass_areas[0];
+        c->pass_damage.damage = (optics_gfx_damage){};
+    }
     if (config->clear_color) {
         vec4f cc = unpack_color(*config->clear_color);
-        /* ADR-0149: clear only the damage rectangles, exactly as the Vulkan
-         * path restricts its clear. Pixels between two damage bands belong to
-         * other widgets and must survive this pass. */
-        optics_gfx_recti clears[OPTICS_GFX_DAMAGE_CAPACITY];
-        const uint32_t clear_count =
-            canvas_pass_areas(config, width, height, clears, OPTICS_GFX_DAMAGE_CAPACITY);
-        for (uint32_t a = 0; a < clear_count; a++) {
-            const uint32_t x0 = (uint32_t)clears[a].x;
-            const uint32_t y0 = (uint32_t)clears[a].y;
-            const uint32_t x1 = (uint32_t)clears[a].x + clears[a].w;
-            const uint32_t y1 = (uint32_t)clears[a].y + clears[a].h;
+        for (uint32_t a = 0; a < v->pass_area_count; a++) {
+            const optics_gfx_recti r = v->pass_areas[a];
+            const uint32_t x0 = (uint32_t)r.x, y0 = (uint32_t)r.y;
+            const uint32_t x1 = x0 + r.w, y1 = y0 + r.h;
             for (uint32_t y = y0; y < y1; ++y) {
                 for (uint32_t x = x0; x < x1; ++x) {
                     size_t i = (size_t)y * v->width + x;
@@ -1016,19 +1017,11 @@ static void cpu_end_pass(const optics_gfx_canvas_backend *self, optics_gfx_canva
     if (c->bound_cpu_target) {
         const uint8_t *pixels = cpu_read_pixels(self, c, nullptr, nullptr, nullptr);
         optics_gfx_target *target = c->bound_cpu_target;
-        /* ADR-0149: write back only the damage rectangles. The scratch buffer
-         * holds the target's whole contents (loaded by cpu_load_target), so a
-         * full copy-back would still be correct — but copying only the damaged
-         * region is what proves the pass honoured its scope, and it keeps a
-         * regional update cheap on a host target as well. */
-        optics_gfx_recti written[OPTICS_GFX_DAMAGE_CAPACITY];
-        const uint32_t written_count = canvas_pass_areas(&c->pass_damage, v->width, v->height,
-                                                         written, OPTICS_GFX_DAMAGE_CAPACITY);
-        for (uint32_t a = 0; a < written_count; a++) {
-            const uint32_t row_bytes = written[a].w * 4u;
-            for (uint32_t y = written[a].y; y < written[a].y + written[a].h; ++y) {
-                memcpy(target->cpu_buffer + y * target->cpu_stride + (size_t)written[a].x * 4u,
-                       pixels + (size_t)y * v->width * 4 + (size_t)written[a].x * 4u, row_bytes);
+        for (uint32_t a = 0; a < v->pass_area_count; a++) {
+            const optics_gfx_recti r = v->pass_areas[a];
+            for (uint32_t y = r.y; y < r.y + r.h; ++y) {
+                memcpy(target->cpu_buffer + y * target->cpu_stride + (size_t)r.x * 4u,
+                       pixels + ((size_t)y * v->width + r.x) * 4u, (size_t)r.w * 4u);
             }
         }
         c->backend_data = v->owner;
@@ -1051,41 +1044,50 @@ static bool cpu_bind_program(const optics_gfx_canvas_backend *self, optics_gfx_c
     return true; /* no pipeline objects; submit switches on id */
 }
 
+/* Both inputs have already been clipped to framebuffer coordinates. */
+static bool cpu_intersect(optics_gfx_recti a, optics_gfx_recti b, optics_gfx_recti *out) {
+    const int32_t left = a.x > b.x ? a.x : b.x;
+    const int32_t top = a.y > b.y ? a.y : b.y;
+    const int32_t ar = a.x + (int32_t)a.w, br = b.x + (int32_t)b.w;
+    const int32_t ab = a.y + (int32_t)a.h, bb = b.y + (int32_t)b.h;
+    const int32_t right = ar < br ? ar : br, bottom = ab < bb ? ab : bb;
+    if (right <= left || bottom <= top)
+        return false;
+    *out = (optics_gfx_recti){left, top, (uint32_t)(right - left), (uint32_t)(bottom - top)};
+    return true;
+}
+
 static void cpu_submit(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c,
                        canvas_pipe_id id, const optics_gfx_canvas_push *push,
                        const optics_gfx_canvas_vertex *verts, uint32_t vertex_count) {
     (void)self;
-    if (!c->recording || vertex_count < 3)
+    if (!c->recording || vertex_count < 3 || id == CANVAS_PIPE_IMAGE)
         return;
 
     optics_gfx_cpu_canvas *v = cpu(c);
-    optics_gfx_recti clip;
-    /* ADR-0149: intersect the draw's logical clip with the pass's damage scope,
-     * exactly as the Vulkan backend does. A draw that touches no damage is
-     * dropped rather than rasterised. */
-    if (!canvas_damage_select(&c->pass_damage, c->states[c->state_top].scissor, &clip)) {
+    const optics_gfx_recti scissor = c->states[c->state_top].scissor;
+    bool submitted = false;
+    for (uint32_t a = 0; a < v->pass_area_count; ++a) {
+        optics_gfx_recti clip;
+        if (!cpu_intersect(v->pass_areas[a], scissor, &clip))
+            continue;
+        submitted = true;
+        if (id == CANVAS_PIPE_GLYPH) {
+            const uint8_t *atlas = c->pending_host_atlas;
+            uint32_t aw = c->pending_host_atlas_w;
+            uint32_t ah = c->pending_host_atlas_h;
+            if (!atlas || aw == 0 || ah == 0)
+                return;
+            for (uint32_t i = 0; i + 6 <= vertex_count; i += 6)
+                raster_glyph_quad(v, clip, &verts[i], atlas, aw, ah);
+        } else {
+            for (uint32_t i = 0; i + 3 <= vertex_count; i += 3)
+                raster_tri(v, clip, id, push, c->pending_blend, &verts[i], &verts[i + 1],
+                           &verts[i + 2]);
+        }
+    }
+    if (!submitted)
         c->dropped_draws++;
-        return;
-    }
-
-    /* Glyph runs sample a host R8 atlas on the CPU backend (ADR-0019). Each
-     * quad is six vertices (two tris); blit them directly. Image draws still
-     * have no host source, so they stay unsupported. */
-    if (id == CANVAS_PIPE_GLYPH) {
-        const uint8_t *atlas = c->pending_host_atlas;
-        uint32_t aw = c->pending_host_atlas_w;
-        uint32_t ah = c->pending_host_atlas_h;
-        if (!atlas || aw == 0 || ah == 0)
-            return;
-        for (uint32_t i = 0; i + 6 <= vertex_count; i += 6)
-            raster_glyph_quad(v, clip, &verts[i], atlas, aw, ah);
-        return;
-    }
-    if (id == CANVAS_PIPE_IMAGE)
-        return; /* textured image draws unsupported on CPU */
-
-    for (uint32_t i = 0; i + 3 <= vertex_count; i += 3)
-        raster_tri(v, clip, id, push, c->pending_blend, &verts[i], &verts[i + 1], &verts[i + 2]);
 }
 
 static void cpu_read_pixels_strip(void *raw, int y0, int y1) {
@@ -1240,20 +1242,26 @@ static optics_gfx_result cpu_submit_cover(const optics_gfx_canvas_backend *self,
     build_push(c, paint, &pc);
     vec4f solid_col = unpack_color(paint->color);
 
-    for (uint32_t y = 0; y < h; ++y) {
-        int py = y0 + (int)y;
-        for (uint32_t x = 0; x < w; ++x) {
-            float a = cov[(size_t)y * w + x];
-            if (a <= 0.0f)
-                continue;
-            int px = x0 + (int)x;
-            float px_c = (float)px + 0.5f;
-            float py_c = (float)py + 0.5f;
-            vec4f src =
-                (paint->kind == CANVAS_PAINT_SOLID) ? solid_col : frag_gradient(&pc, px_c, py_c);
-            vec4f frag = {src.r * a, src.g * a, src.b * a, src.a * a};
-            float *dst = &v->fb[((size_t)py * v->width + px) * 4];
-            cpu_blend_pixel(dst, frag, paint->blend);
+    /* Keep a single analytic mask so damage edges cannot change coverage.
+     * Only the final blend is split into disjoint pieces. */
+    const optics_gfx_recti mask = {x0, y0, w, h};
+    for (uint32_t i = 0; i < v->pass_area_count; ++i) {
+        optics_gfx_recti part;
+        if (!cpu_intersect(v->pass_areas[i], mask, &part))
+            continue;
+        for (int py = part.y; py < part.y + (int)part.h; ++py) {
+            for (int px = part.x; px < part.x + (int)part.w; ++px) {
+                float a = cov[(size_t)(py - y0) * w + (px - x0)];
+                if (a <= 0.0f)
+                    continue;
+                float px_c = (float)px + 0.5f;
+                float py_c = (float)py + 0.5f;
+                vec4f src = (paint->kind == CANVAS_PAINT_SOLID) ? solid_col
+                                                                : frag_gradient(&pc, px_c, py_c);
+                vec4f frag = {src.r * a, src.g * a, src.b * a, src.a * a};
+                float *dst = &v->fb[((size_t)py * v->width + px) * 4];
+                cpu_blend_pixel(dst, frag, paint->blend);
+            }
         }
     }
     return OPTICS_GFX_OK;

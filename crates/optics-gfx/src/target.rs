@@ -2,6 +2,16 @@
 
 use super::*;
 
+// Both safe CPU constructors request tightly packed RGBA8. A byte count
+// that fits WASM size_t can still exceed Rust's maximum slice length.
+pub(crate) fn cpu_rgba_len(width: u32, height: u32, stride: u32) -> Option<usize> {
+    if width.checked_mul(4)? != stride {
+        return None;
+    }
+    let len = (height as usize).checked_mul(stride as usize)?;
+    (len <= isize::MAX as usize).then_some(len)
+}
+
 /// Refcounted render target. Scene passes use a depth target matching the
 /// surface extent, with one target per frame-in-flight slot.
 pub struct Target {
@@ -73,11 +83,12 @@ impl Target {
         let ptr =
             unsafe { sys::optics_gfx_target_cpu_pixels(self.raw, &mut w, &mut h, &mut stride) };
         if ptr.is_null() {
-            None
-        } else {
-            let len = (h as usize).checked_mul(stride as usize)?;
-            Some(unsafe { std::slice::from_raw_parts(ptr, len) })
+            return None;
         }
+        let len = cpu_rgba_len(w, h, stride)?;
+        // SAFETY: the CPU target owns initialized rows. Rendering to it
+        // requires a mutable borrow, excluded for the lifetime of the slice.
+        Some(unsafe { std::slice::from_raw_parts(ptr, len) })
     }
 }
 

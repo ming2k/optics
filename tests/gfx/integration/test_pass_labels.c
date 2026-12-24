@@ -80,7 +80,7 @@ static bool record_one_labelled_pass(optics_gfx_device *d, const char *label) {
              optics_gfx_frame_present(frame) == OPTICS_GFX_OK;
     }
     optics_gfx_surface_release(s);
-    optics_gfx_device_wait_idle(d);
+    OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
     return ok;
 }
 
@@ -153,7 +153,7 @@ int main(void) {
                 (void)optics_gfx_frame_present(frame);
             }
             optics_gfx_surface_release(s);
-            optics_gfx_device_wait_idle(d);
+            OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
             OT_EXPECT(optics_gfx_device_labels_emitted(d) == base + 2u);
         }
 

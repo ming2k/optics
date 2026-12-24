@@ -1,12 +1,12 @@
 /*
  * gfx/canvas_cpu.h — headless software (CPU) canvas.
  *
- * A optics_gfx_canvas that renders on the host into a premultiplied-RGBA framebuffer,
+ * An optics_gfx_canvas that renders on the host into a premultiplied-RGBA framebuffer,
  * with no Vulkan device, surface, or GPU required. It shares the entire
  * optics_gfx_canvas drawing API (<optics/gfx/canvas.h>): once created, record with the same
  * optics_gfx_canvas_fill_rect / fill_rrect / fill_path / clip_rect / save / restore
- * verbs, bracketed by optics_gfx_canvas_begin / optics_gfx_canvas_end instead of the
- * frame-based optics_gfx_canvas_begin / _end.
+ * verbs, bracketed by optics_gfx_canvas_begin / optics_gfx_canvas_end.
+ * Leave the frame field of the pass descriptor empty.
  *
  * Supported: solid fills, linear/radial gradients, rounded-rect fills and
  * strokes (SDF), arbitrary path fills and strokes, clipping, and glyph runs.
@@ -17,14 +17,22 @@
  *
  * Example:
  *   optics_gfx_canvas *c;
- *   optics_gfx_canvas_create(&(optics_gfx_canvas_desc){.type = OPTICS_GFX_TYPE_CANVAS_DESC,
- * .backend = OPTICS_GFX_CANVAS_BACKEND_CPU, .scale = 1.0f, .width = 256, .height = 256}, &c);
- * optics_gfx_color bg = optics_gfx_color_rgba(0, 0, 0, 255); optics_gfx_canvas_begin(c,
- * &bg); optics_gfx_canvas_fill_rrect(c, (optics_gfx_rect){32, 32, 192, 192},
- * optics_gfx_corner_radii_uniform(24.0f), 0.0f, optics_gfx_color_rgba(255, 80, 40, 255));
- * optics_gfx_canvas_end(c); uint32_t w, h, stride;
- *   const uint8_t *px = optics_gfx_canvas_cpu_pixels(c, &w, &h, &stride); // RGBA8
- *   ... write px ...
+ *   optics_gfx_canvas_desc desc = OPTICS_GFX_CANVAS_DESC_INIT;
+ *   desc.backend = OPTICS_GFX_CANVAS_BACKEND_CPU;
+ *   desc.width = desc.height = 256;
+ *   if (optics_gfx_canvas_create(&desc, &c) != OPTICS_GFX_OK)
+ *       return;
+ *   optics_gfx_color bg = optics_gfx_color_rgba(0, 0, 0, 255);
+ *   optics_gfx_canvas_pass_desc pass = {.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
+ *                                       .clear_color = &bg};
+ *   if (optics_gfx_canvas_begin(c, &pass) == OPTICS_GFX_OK) {
+ *       // Record drawing commands here.
+ *       if (optics_gfx_canvas_end(c) == OPTICS_GFX_OK) {
+ *           uint32_t w, h, stride;
+ *           const uint8_t *px = optics_gfx_canvas_cpu_pixels(c, &w, &h, &stride);
+ *           // Consume px before releasing or modifying the canvas.
+ *       }
+ *   }
  *   optics_gfx_canvas_release(c);
  */
 #ifndef OPTICS_GFX_CANVAS_CPU_H

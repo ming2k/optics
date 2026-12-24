@@ -252,6 +252,40 @@ impl Drop for Readback {
 }
 
 impl Surface {
+    /// Present to a canvas registered with the browser bridge.
+    ///
+    /// Pass the nonzero token issued by the host and the physical canvas
+    /// dimensions. The host owns the canvas and handles asynchronous readback.
+    #[cfg(target_os = "wasi")]
+    pub fn webgpu(device: &Device, token: u32, width: u32, height: u32) -> Result<Self, Error> {
+        if token == 0 {
+            return Err(Error(
+                sys::optics_gfx_result::OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+            ));
+        }
+        let native = sys::optics_gfx_surface_native_desc {
+            type_: sys::optics_gfx_struct_type::OPTICS_GFX_TYPE_SURFACE_NATIVE_DESC,
+            kind: sys::optics_gfx_native_surface_kind::OPTICS_GFX_NATIVE_SURFACE_WEBGPU,
+            // The browser interprets the address as a token, never as memory.
+            handle_a: std::ptr::without_provenance_mut(token as usize),
+            handle_b: std::ptr::null_mut(),
+            next: std::ptr::null(),
+        };
+        let desc = sys::optics_gfx_surface_desc {
+            type_: sys::optics_gfx_struct_type::OPTICS_GFX_TYPE_SURFACE_DESC,
+            next: std::ptr::from_ref(&native).cast(),
+            width,
+            height,
+            vsync: true,
+            ..Default::default()
+        };
+        let mut raw = std::ptr::null_mut();
+        // SAFETY: device is live, the extension is borrowed only during
+        // creation, and a successful surface retains its own device reference.
+        Error::check(unsafe { sys::optics_gfx_surface_create(device.raw, &desc, &mut raw) })?;
+        Ok(Self { raw })
+    }
+
     /// Wrap a `VkSurfaceKHR` (created by the caller, e.g. via `ash`) as a gfx
     /// surface with its swapchain.
     ///

@@ -203,12 +203,16 @@ optics_gfx_result optics_gfx_canvas_create(const optics_gfx_canvas_desc *desc,
     if (kind == OPTICS_GFX_CANVAS_BACKEND_CPU)
         return optics_gfx_canvas_cpu_create(desc->width, desc->height, desc->scale, out);
 
+    *out = nullptr;
+    if (kind != OPTICS_GFX_CANVAS_BACKEND_GPU)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    const optics_gfx_canvas_backend *backend = optics_gfx_canvas_backend_gpu();
+    if (!backend)
+        return OPTICS_GFX_ERROR_UNSUPPORTED;
     if (!desc->surface) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT, "GPU canvas requires a surface");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
-    *out = nullptr;
-
     optics_gfx_device *device = desc->surface->device;
     optics_gfx_canvas *c = optics_gfx_internal_alloc(device, sizeof(*c));
     if (!c)
@@ -216,7 +220,7 @@ optics_gfx_result optics_gfx_canvas_create(const optics_gfx_canvas_desc *desc,
     atomic_init(&c->ref_count, 1u);
     c->device = optics_gfx_device_retain(device);
     c->surface = optics_gfx_surface_retain(desc->surface);
-    c->backend = optics_gfx_canvas_backend_gpu();
+    c->backend = backend;
 
     /* Content scale (device-pixel ratio); the base transform applies it. */
     c->content_scale = (desc->scale > 0.0f) ? desc->scale : 1.0f;

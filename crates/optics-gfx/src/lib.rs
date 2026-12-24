@@ -1,4 +1,4 @@
-//! Safe Rust bindings to **gfx** — a C23 native GPU 2D graphics library.
+//! Safe Rust bindings to **gfx** for CPU, native GPU and WebGPU rendering.
 //!
 //! This crate wraps the raw FFI in [`optics_gfx_sys`] with RAII handles and a
 //! Rust-native error type.
@@ -7,7 +7,7 @@
 //! ([`Canvas::new`]) or headless on the **software (CPU)** backend
 //! ([`Canvas::new_cpu`]) — no GPU or window needed — then drive both with the
 //! same drawing calls between [`Canvas::begin_session`] and [`CanvasSession::end`].
-//! CPU pixels come back via [`Canvas::read_pixels`].
+//! Borrow CPU pixels with [`Canvas::pixels`] or copy them with [`Canvas::read_pixels`].
 //!
 //! Modules mirror the C headers: devices and surfaces, frames and render
 //! targets, the canvas and its display lists, paints and paths, images,

@@ -14,6 +14,15 @@ Backend selection is compile-time (ADR-0044); `optics_window_run` is the only
 entry point and never exposes the backend. Non-Linux builds without a
 backend still link via `OPTICS_WINDOW_BUILD_NO_BACKEND`.
 
+## Browser rendering
+
+The [WASI profile](../how-to/render-in-browser.md) builds only static gfx.
+Its CPU target requires no GPU. The WebGPU target uses the native Slang
+compositor compiled to WGSL. C and Rust consumers exercise the CPU path
+in Node and the GPU path in Chromium using SwiftShader. The browser host
+owns events and scheduling. The desktop support tiers below apply to the
+full stack.
+
 ## Support tiers
 
 A platform's tier is the strongest gate CI runs on it, nothing more

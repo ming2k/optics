@@ -312,7 +312,7 @@ int main(void) {
         optics_gfx_display_list_release(blist);
     }
 
-    optics_gfx_device_wait_idle(device);
+    OT_EXPECT(optics_gfx_device_wait_idle(device) == OPTICS_GFX_OK);
     free(px_fill);
     free(px_outline);
     free(px_record);

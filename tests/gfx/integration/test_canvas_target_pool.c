@@ -69,7 +69,7 @@ static void run_sweep(optics_gfx_device *d, optics_gfx_surface *s, optics_gfx_ca
         }
         optics_gfx_image_release(target);
     }
-    optics_gfx_device_wait_idle(d);
+    OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
 }
 
 int main(void) {
@@ -95,7 +95,7 @@ int main(void) {
     OT_EXPECT(optics_gfx_canvas_create(&cd, &canvas) == OPTICS_GFX_OK);
 
     /* Baseline: the device, surface, and canvas alone. */
-    optics_gfx_device_wait_idle(d);
+    OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
     optics_gfx_memory_stats baseline;
     optics_gfx_device_memory_stats(d, &baseline);
 

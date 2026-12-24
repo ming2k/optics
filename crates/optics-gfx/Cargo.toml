@@ -1,6 +1,6 @@
 [package]
 name = "optics-gfx"
-description = "Safe Rust bindings to gfx: a Vulkan-first 2D graphics library"
+description = "Safe Rust bindings for Optics 2D graphics on CPU, native GPUs and WebGPU"
 publish = false
 links = "optics_gfx_rs"
 version.workspace = true
@@ -20,3 +20,8 @@ optics-build = { workspace = true }
 # objects (docs/how-to/choose-a-static-or-shared-link.md). OPTICS_STATIC /
 # OPTICS_DYNAMIC in the environment override it.
 static = ["optics-gfx-sys/static"]
+
+[[example]]
+name = "wasi_browser"
+path = "../../tests/gfx/wasm/rust.rs"
+crate-type = ["cdylib"]

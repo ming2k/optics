@@ -11,10 +11,26 @@ use std::ffi::CStr;
 /// [`SubmittedFrame`], which is the only type that can be presented. Duplicate
 /// and out-of-order transitions therefore cannot be expressed through safe
 /// Rust.
+///
+/// On WASI, dropping a recording frame also releases the surface slot.
+/// This includes early returns from drawing and failed submissions.
 #[must_use = "a frame must be submitted and then presented"]
 pub struct Frame<'surface> {
     pub(crate) raw: *mut sys::optics_gfx_frame,
     pub(crate) surface: &'surface Surface,
+}
+
+// The WASI backend can abandon a recording. Vulkan's abandon operation
+// accepts only submitted frames and keeps its existing lifecycle.
+#[cfg(target_os = "wasi")]
+impl Drop for Frame<'_> {
+    fn drop(&mut self) {
+        if !self.raw.is_null() {
+            // SAFETY: the borrowed surface is live. A successful submit
+            // transfers the slot to SubmittedFrame and clears this pointer.
+            unsafe { sys::optics_gfx_frame_abandon(self.raw) };
+        }
+    }
 }
 
 impl<'surface> Frame<'surface> {
@@ -87,10 +103,10 @@ impl<'surface> Frame<'surface> {
     }
 
     /// Submit recorded work to the GPU and advance to the submitted state.
-    pub fn submit(self) -> Result<SubmittedFrame<'surface>, Error> {
+    pub fn submit(mut self) -> Result<SubmittedFrame<'surface>, Error> {
         Error::check(unsafe { sys::optics_gfx_frame_submit(self.raw) })?;
         Ok(SubmittedFrame {
-            raw: self.raw,
+            raw: std::mem::replace(&mut self.raw, std::ptr::null_mut()),
             _surface: PhantomData,
         })
     }

@@ -100,14 +100,14 @@ int main(void) {
         OT_EXPECT(optics_gfx_frame_submit(df) == OPTICS_GFX_OK);
         OT_EXPECT(optics_gfx_frame_present(df) == OPTICS_GFX_OK);
     }
-    optics_gfx_device_wait_idle(d);
+    OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
 
     /* Release-without-frame: zombies parked with NO recording frame must
      * be reclaimed immediately by wait_idle (ADR-0139, recording_frames). */
     optics_gfx_image *stray = make_cover(d, 0xFF112233u);
     OT_EXPECT(stray != nullptr);
     optics_gfx_image_release(stray);
-    optics_gfx_device_wait_idle(d);
+    OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
 
     optics_gfx_observe_counters c = {};
     OT_EXPECT(optics_gfx_observe_read_counters(
@@ -135,7 +135,7 @@ int main(void) {
 
         /* If recording_frames leaked, zombie_a would be tagged (submit_serial + 1)
          * and wait_idle would not reclaim it. */
-        optics_gfx_device_wait_idle(d);
+        OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
         OT_EXPECT(optics_gfx_observe_read_counters(
                       d, &(optics_gfx_observe_read_counters_opts){.scope = OPTICS_GFX_SCOPE_DEVICE,
                                                                   .kind = "vk_image",
@@ -163,7 +163,7 @@ int main(void) {
         optics_gfx_image *zombie_b = make_cover(d, 0x11223344u);
         OT_EXPECT(zombie_b != nullptr);
         optics_gfx_image_release(zombie_b);
-        optics_gfx_device_wait_idle(d);
+        OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
 
         OT_EXPECT(optics_gfx_observe_read_counters(
                       d, &(optics_gfx_observe_read_counters_opts){.scope = OPTICS_GFX_SCOPE_DEVICE,

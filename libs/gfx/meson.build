@@ -1,6 +1,8 @@
-# Exactly one GPU implementation per target. No loader or fallback on other hosts.
+# Select the platform driver at compile time. WASI defaults to CPU Canvas alone.
 gfx_system = host_machine.system()
 gfx_vulkan = gfx_system == 'linux'
+gfx_webgpu = get_option('webgpu')
+gfx_headless = optics_wasi and not gfx_webgpu
 gfx_platform_deps = []
 gfx_public_deps = []
 gfx_objc_args = []
@@ -11,10 +13,10 @@ elif gfx_system == 'windows'
   gfx_platform_deps += [cc.find_library('d3d12'), cc.find_library('dxgi')]
 elif gfx_system == 'darwin'
   gfx_platform_deps += dependency('appleframeworks', modules : ['Foundation', 'QuartzCore', 'Metal'])
-else
+elif not optics_wasi
   error('No native graphics backend for ' + gfx_system)
 endif
-threads_dep = dependency('threads')
+threads_dep = optics_wasi ? declare_dependency() : dependency('threads')
 
 gfx_inc = [include_directories('include'), include_directories('.')]
 
@@ -78,11 +80,18 @@ if gfx_vulkan
     'src/effect/effect.c',
   )
 else
-  gfx_sources += files('src/native/runtime.c', 'src/native/resources.c', 'src/native/canvas.c')
+  gfx_sources += files('src/native/runtime.c', 'src/native/resources.c')
+  if gfx_headless
+    gfx_sources += files('src/native/headless.c')
+  else
+    gfx_sources += files('src/native/canvas.c')
+  endif
   if gfx_system == 'windows'
     gfx_sources += files('src/native/d3d12.c')
-  else
+  elif gfx_system == 'darwin'
     gfx_sources += files('src/native/metal.m')
+  elif gfx_webgpu
+    gfx_sources += files('src/native/webgpu.c')
   endif
 endif
 if have_dmabuf
@@ -94,8 +103,14 @@ endif
 gfx_shader_dir = fs.relative_to(meson.current_build_dir(), meson.global_build_root())
 gfx_c_args = ['-DOPTICS_GFX_BUILDING=1', '--embed-dir=' + gfx_shader_dir]
 gfx_public_defines = []
+gfx_pkg_variables = {}
 if not gfx_vulkan
   gfx_public_defines += '-DOPTICS_GFX_NATIVE=1'
+  if optics_wasi
+    gfx_public_defines += '-DOPTICS_GFX_STATIC=1'
+    gfx_pkg_variables = {'backend' : gfx_webgpu ? 'webgpu' : 'cpu'}
+    gfx_c_args += gfx_webgpu ? '-DOPTICS_GFX_WEBGPU=1' : '-DOPTICS_GFX_HEADLESS=1'
+  endif
   gfx_c_args += gfx_public_defines
   if gfx_system == 'darwin'
     gfx_objc_args = gfx_c_args + ['-std=gnu23', '-fobjc-arc', '-fblocks']
@@ -113,13 +128,14 @@ if get_option('observe_attribution')
 endif
 
 # ---------------------------------------------------------------------------
-# Internal Shaders (Slang -> SPIR-V, DXIL or MSL via C23 #embed).
+# Shaders (Slang -> SPIR-V, DXIL, MSL or WGSL).
 #
-# Slang is strictly an internal build-time implementation detail of
-# liboptics_gfx. Neither .slang files nor any shader compiler tool are
-# installed or exposed in the public ABI.
+# Native drivers embed their shaders via C23 #embed. WebGPU ships WGSL
+# next to the JS host so the browser can prepare its pipeline asynchronously.
 # ---------------------------------------------------------------------------
-slangc = find_program('slangc', required : true)
+if not gfx_headless
+  slangc = find_program('slangc', native : true)
+endif
 
 gfx_shader_inc = [
   meson.current_source_dir() / 'src/canvas/shaders',
@@ -202,18 +218,35 @@ if gfx_vulkan
   # Consumed by the tile-raster integration tests.
   canvas_tile_raster_comp_spv = optics_gfx_spv['canvas_tile_raster.comp.spv']
 
-else
-  native_target = gfx_system == 'windows' ? 'dxil' : 'metal'
+elif not gfx_headless
+  native_target = {'windows' : 'dxil', 'darwin' : 'metal', 'wasi' : 'wgsl'}[gfx_system]
   native_args = native_target == 'dxil' ? ['-profile', 'sm_6_6'] : []
+  shader_name = 'composite.' + native_target
+  if gfx_webgpu
+    # Reject a stale JS bridge at instantiation, before interpreting any commands.
+    bridge_module = 'optics_webgpu_' + meson.project_version()
+    shader_name = 'composite-' + meson.project_version() + '.wgsl'
+    gfx_c_args += '-DOPTICS_WEBGPU_MODULE="' + bridge_module + '"'
+    configure_file(
+      input : 'src/native/optics-webgpu.js',
+      output : 'optics-webgpu.js',
+      configuration : {'BRIDGE_MODULE' : bridge_module, 'SHADER_NAME' : shader_name},
+      install_dir : get_option('datadir') / 'optics',
+    )
+  endif
   gfx_extra_shader = custom_target('native_composite',
     input : 'src/native/composite.slang',
-    output : 'composite.' + native_target,
+    output : shader_name,
+    install : gfx_webgpu,
+    install_dir : get_option('datadir') / 'optics',
     depend_files : files('src/native/stream.h', 'src/canvas/shaders/canvas_color.slang',
                          'src/shaders/optics_gfx_sdf.slang'),
     command : [slangc, '@INPUT@', '-entry', 'opticsComposite', '-stage', 'compute',
                '-target', native_target] + native_args + ['-o', '@OUTPUT@'],
   )
-  optics_gfx_extra_inputs += gfx_extra_shader
+  if not gfx_webgpu
+    optics_gfx_extra_inputs += gfx_extra_shader
+  endif
 endif
 
 # SONAME policy: `optics_soname` is derived once in the top-level meson.build
@@ -267,4 +300,5 @@ pkg.generate(
   description  : 'C23 native 2D graphics library',
   version      : meson.project_version(),
   extra_cflags : gfx_public_defines,
+  variables    : gfx_pkg_variables,
 )

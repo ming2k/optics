@@ -10,6 +10,7 @@
 #include <optics/gfx/canvas_helpers.h>
 #include <optics/gfx/math.h>
 #include <stddef.h>
+#include <string.h>
 
 /* Fetch an RGBA8 pixel from a premultiplied framebuffer. */
 static void px(const uint8_t *fb, uint32_t stride, uint32_t x, uint32_t y, uint8_t out[4]) {
@@ -20,7 +21,58 @@ static void px(const uint8_t *fb, uint32_t stride, uint32_t x, uint32_t y, uint8
     out[3] = p[3];
 }
 
+/* Two overlapping bands and a separate island. The first pass clears the
+ * damaged pixels, the second loads them. Each translucent draw must contribute
+ * exactly once, including overlaps, and the gap must retain the blue baseline. */
+static void test_disjoint_damage(void) {
+    optics_gfx_canvas_desc desc = OPTICS_GFX_CANVAS_DESC_INIT;
+    desc.backend = OPTICS_GFX_CANVAS_BACKEND_CPU;
+    desc.width = 16;
+    desc.height = 8;
+    optics_gfx_canvas *c = nullptr;
+    OT_REQUIRE(optics_gfx_canvas_create(&desc, &c) == OPTICS_GFX_OK);
+    const optics_gfx_color blue = optics_gfx_color_rgba(0, 0, 255, 255);
+    const optics_gfx_color transparent = {};
+    const optics_gfx_color red = optics_gfx_color_rgba(255, 0, 0, 128);
+    optics_gfx_canvas_pass_desc pass = OPTICS_GFX_CANVAS_PASS_DESC_INIT;
+    pass.clear_color = &blue;
+    OT_REQUIRE(optics_gfx_canvas_begin(c, &pass) == OPTICS_GFX_OK);
+    OT_REQUIRE(optics_gfx_canvas_end(c) == OPTICS_GFX_OK);
+
+    const optics_gfx_rect dirty[] = {{1.5f, 1.5f, 5, 4}, {4, 3, 5, 4}, {12, 1, 2, 6}};
+    pass.damage = (optics_gfx_damage){.rects = dirty, .count = 3};
+    for (unsigned i = 0; i < 2; ++i) {
+        pass.clear_color = i == 0 ? &transparent : nullptr;
+        OT_REQUIRE(optics_gfx_canvas_begin(c, &pass) == OPTICS_GFX_OK);
+        optics_gfx_canvas_clip_rect(c, (optics_gfx_rect){2, 0, 14, 8});
+        /* Aligned rectangles use triangles. Fractional edges use analytic coverage. */
+        if (i == 0) {
+            optics_gfx_canvas_fill_rect_color(c, (optics_gfx_rect){0, 0, 16, 8}, red);
+        } else {
+            optics_gfx_canvas_save_layer(c, &(optics_gfx_canvas_save_layer_opts){.opacity = 1});
+            optics_gfx_canvas_fill_rect_color(c, (optics_gfx_rect){0.5f, 0, 15, 8}, red);
+            optics_gfx_canvas_restore(c);
+        }
+        OT_REQUIRE(optics_gfx_canvas_end(c) == OPTICS_GFX_OK);
+        uint32_t stride;
+        const uint8_t *fb = optics_gfx_canvas_cpu_pixels(c, nullptr, nullptr, &stride);
+        OT_REQUIRE(fb);
+        for (unsigned y = 0; y < desc.height; ++y)
+            for (unsigned x = 0; x < desc.width; ++x) {
+                bool damaged = (x >= 1 && x < 7 && y >= 1 && y < 6) ||
+                               (x >= 4 && x < 9 && y >= 3 && y < 7) ||
+                               (x >= 12 && x < 14 && y >= 1 && y < 7);
+                uint8_t alpha = x < 2 ? 0 : i == 0 ? 128 : 192;
+                const uint8_t updated[] = {alpha, 0, 0, alpha}, original[] = {0, 0, 255, 255};
+                OT_EXPECT(memcmp(fb + y * stride + x * 4, damaged ? updated : original, 4) == 0);
+            }
+    }
+    optics_gfx_canvas_release(c);
+}
+
 int main(void) {
+    test_disjoint_damage();
+
     const uint32_t W = 64, H = 64;
 
     /* ---- Solid fill on an opaque black clear ---- */

@@ -11,6 +11,7 @@ negative_knowledge: true
 # ADR-0006: No runtime RHI; build-time backend selection if ever needed
 
 - Status: Accepted
+- Amended by [ADR-0215](0215-wasi-canvas-and-webgpu.md) for WASI and WebGPU.
 - Date: 2026-05-19
 - Narrowed by: ADR-0019 (a 2D-canvas software/CPU backend behind a
   canvas-scoped vtable). ADR-0019 does not reintroduce a cross-GPU-API RHI —

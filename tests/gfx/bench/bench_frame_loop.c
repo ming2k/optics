@@ -89,7 +89,7 @@ int main(void) {
         (void)optics_gfx_frame_submit(f);
         (void)optics_gfx_frame_present(f);
     }
-    optics_gfx_device_wait_idle(d);
+    (void)optics_gfx_device_wait_idle(d);
 
     double start = now_ms();
     for (uint32_t frame_index = 0; frame_index < FRAMES; ++frame_index) {
@@ -130,7 +130,7 @@ int main(void) {
         (void)optics_gfx_frame_present(f);
     }
     double elapsed = now_ms() - start;
-    optics_gfx_device_wait_idle(d);
+    (void)optics_gfx_device_wait_idle(d);
 
     printf("frame_loop: %u frames in %.1f ms (%.3f ms/frame, %.1f fps)\n", FRAMES, elapsed,
            elapsed / (double)FRAMES, (double)FRAMES * 1000.0 / elapsed);

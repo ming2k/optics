@@ -313,7 +313,7 @@ int main(void) {
         if (dmabuf_fd >= 0) {
             /* Measure the same idle device on both sides of the import.
              * A probe allocation would introduce driver-dependent padding. */
-            optics_gfx_device_wait_idle(dd);
+            OT_EXPECT(optics_gfx_device_wait_idle(dd) == OPTICS_GFX_OK);
             optics_gfx_memory_stats before;
             optics_gfx_device_memory_stats(dd, &before);
 
@@ -343,7 +343,7 @@ int main(void) {
 
                 optics_gfx_image_release(imported);
 
-                optics_gfx_device_wait_idle(dd);
+                OT_EXPECT(optics_gfx_device_wait_idle(dd) == OPTICS_GFX_OK);
                 optics_gfx_memory_stats settled;
                 optics_gfx_device_memory_stats(dd, &settled);
                 OT_EXPECT(settled.live_allocations == before.live_allocations);

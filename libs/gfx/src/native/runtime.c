@@ -15,9 +15,10 @@ optics_gfx_result optics_gfx_device_create(const optics_gfx_device_desc *desc,
         desc->validation > OPTICS_GFX_VALIDATION_ON)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     if ((desc->headless && desc->presentation) ||
-        desc->presentation > OPTICS_GFX_NATIVE_SURFACE_COCOA)
+        desc->presentation > OPTICS_GFX_NATIVE_SURFACE_WEBGPU)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    if (desc->required_instance_extension_count || desc->required_device_extension_count)
+    if (!native_has_device || desc->required_instance_extension_count ||
+        desc->required_device_extension_count)
         return OPTICS_GFX_ERROR_UNSUPPORTED;
     const optics_gfx_observe_opts *observe = nullptr;
     bool features = false;
@@ -72,13 +73,17 @@ void optics_gfx_device_release(optics_gfx_device *d) {
     free(d);
 }
 
-/* Submissions complete under the queue lock, including readback copies. */
-void optics_gfx_device_wait_idle(const optics_gfx_device *d) {
+/* Desktop completes submissions under the lock. The single-threaded WebGPU
+ * bridge owns the queued work after submit and exposes a separate async fence. */
+optics_gfx_result optics_gfx_device_wait_idle(const optics_gfx_device *d) {
     if (!d)
-        return;
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    if (!native_supports_wait_idle)
+        return OPTICS_GFX_ERROR_UNSUPPORTED;
     optics_gfx_platform_mutex *lock = &((optics_gfx_device *)d)->lock;
     optics_gfx_platform_mutex_lock(lock);
     optics_gfx_platform_mutex_unlock(lock);
+    return OPTICS_GFX_OK;
 }
 optics_gfx_device_feature_flags optics_gfx_device_enabled_features(const optics_gfx_device *d) {
     return 0;
@@ -127,8 +132,11 @@ optics_gfx_result optics_gfx_surface_create(optics_gfx_device *d,
     optics_gfx_surface *s = optics_gfx_internal_alloc(d, sizeof *s);
     if (!s)
         return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
-    const native_surface_config config = {
-        .window = window, .extent = extent(desc->width, desc->height), .vsync = desc->vsync};
+    const native_surface_config config = {.window = window,
+                                          .extent = extent(desc->width, desc->height),
+                                          .vsync = desc->vsync,
+                                          .require_readback =
+                                              readback && readback->require_readback};
     optics_gfx_result r = native_create(d->gpu, &config, &s->gpu);
     if (r != OPTICS_GFX_OK) {
         optics_gfx_internal_free(d, s);
@@ -137,7 +145,7 @@ optics_gfx_result optics_gfx_surface_create(optics_gfx_device *d,
     atomic_init(&s->refs, 1);
     s->device = optics_gfx_device_retain(d);
     s->offscreen = !window;
-    s->require_readback = readback && readback->require_readback;
+    s->require_readback = config.require_readback;
     optics_gfx_surface_invalidate_damage(s);
     s->info = (optics_gfx_surface_info){.width = desc->width,
                                         .height = desc->height,
@@ -327,6 +335,8 @@ optics_gfx_result optics_gfx_frame_request_readback_region(optics_gfx_frame *f,
     if (!r || !r->width || !r->height || r->width > i->width || r->height > i->height ||
         r->x > i->width - r->width || r->y > i->height - r->height)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    if (!native_supports_readback)
+        return OPTICS_GFX_ERROR_UNSUPPORTED;
     f->region = *r;
     return OPTICS_GFX_OK;
 }
@@ -398,6 +408,8 @@ void optics_gfx_frame_abandon(optics_gfx_frame *f) {
 optics_gfx_result optics_gfx_surface_read_pixels(optics_gfx_surface *s, void *out, size_t bytes) {
     if (!s || !out)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    if (!native_supports_readback)
+        return OPTICS_GFX_ERROR_UNSUPPORTED;
     if (!s->ready)
         return OPTICS_GFX_ERROR_INVALID_STATE;
     return optics_gfx_readback_read_pixels(s->capture, out, bytes);
@@ -415,6 +427,8 @@ optics_gfx_result optics_gfx_surface_prepare_readback_region(optics_gfx_surface 
                                                              uint32_t h) {
     if (!s || !w || !h || w > s->info.width || h > s->info.height)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    if (!native_supports_readback)
+        return OPTICS_GFX_ERROR_UNSUPPORTED;
     size_t bytes = (size_t)w * h * 4;
     if (s->capture && s->capture->capacity >= bytes)
         return OPTICS_GFX_OK;
@@ -440,7 +454,7 @@ optics_gfx_result optics_gfx_surface_take_readback(optics_gfx_surface *s,
     if (!out || !s)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     *out = nullptr;
-    if (s->require_readback)
+    if (!native_supports_readback || s->require_readback)
         return OPTICS_GFX_ERROR_UNSUPPORTED;
     if (!s->ready)
         return OPTICS_GFX_ERROR_INVALID_STATE;
@@ -474,12 +488,13 @@ optics_gfx_result optics_gfx_device_get_limits(const optics_gfx_device *d,
                                                optics_gfx_device_limits *out) {
     if (!out)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    const uint32_t limit = d ? native_framebuffer_limit(d->gpu) : 0;
     *out = d ? (optics_gfx_device_limits){.struct_size = sizeof *out,
                                           .max_image_dimension1d = 16384,
                                           .max_image_dimension2d = 16384,
                                           .max_color_attachments = 1,
-                                          .max_framebuffer_width = 16384,
-                                          .max_framebuffer_height = 16384,
+                                          .max_framebuffer_width = limit,
+                                          .max_framebuffer_height = limit,
                                           .max_frames_in_flight = 1,
                                           .min_uniform_buffer_offset_alignment = 256,
                                           .min_storage_buffer_offset_alignment = 256}

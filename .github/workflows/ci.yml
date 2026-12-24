@@ -375,6 +375,68 @@ jobs:
           runuser -u nobody -- env HOME="$home" PATH="$home:$PATH" \
             sh tools/ci/run-conformance-sway.sh build --no-rebuild --logbase conformance
 
+  wasi:
+    name: wasm32-wasip1 (CPU, WebGPU, Rust)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip1
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ninja-build pkg-config
+          pipx install 'meson>=1.8.0'
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install verified WASI SDK and Slang archives
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 -o wasi.tar.gz \
+            https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-35/wasi-sdk-35.0-x86_64-linux.tar.gz
+          curl -fsSL --retry 3 -o slang.tar.gz \
+            https://github.com/shader-slang/slang/releases/download/v2026.21/slang-2026.21-linux-x86_64.tar.gz
+          sha256sum --check <<'EOF'
+          92848e3c1e3ba924d88489232ab916af7e7ff143ae9dd5f0e437ee0ba4e88d72  wasi.tar.gz
+          691f9341e5bec099eec97ee30a83bcbef541cee7fe3b4de68a821d42f9506c2f  slang.tar.gz
+          EOF
+          mkdir wasi-sdk slang
+          tar -xzf wasi.tar.gz --strip-components=1 -C wasi-sdk
+          tar -xzf slang.tar.gz -C slang
+          echo "WASI_SDK_PATH=$PWD/wasi-sdk" >> "$GITHUB_ENV"
+          echo "$PWD/slang/bin" >> "$GITHUB_PATH"
+
+      - name: Test installed CPU SDK in Node
+        run: |
+          tools/wasm/build.sh "$RUNNER_TEMP/cpu" cpu
+          tools/wasm/test.sh "$RUNNER_TEMP/cpu"
+
+      - name: Install Playwright and matching Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-save --no-audit --no-fund playwright-core@1.64.1
+          modules="$RUNNER_TEMP/browser/node_modules"
+          "$modules/.bin/playwright-core" install --with-deps chromium
+          echo "PLAYWRIGHT_CORE_PATH=$modules/playwright-core" >> "$GITHUB_ENV"
+
+      - name: Run Rust CPU tests and exercise C and Rust WebGPU consumers in Chromium
+        run: |
+          tools/wasm/build.sh "$RUNNER_TEMP/webgpu" webgpu
+          export LIBCLANG_PATH="$WASI_SDK_PATH/lib" CLANG_PATH="$WASI_SDK_PATH/bin/clang"
+          export LD_LIBRARY_PATH="$LIBCLANG_PATH${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          export CARGO_TARGET_WASM32_WASIP1_RUNNER="node $PWD/tests/gfx/wasm/run-rust.mjs"
+          cargo test --locked --release --target wasm32-wasip1 -p optics-gfx --tests -- --test-threads=1
+          export OPTICS_WEBGPU=1 OPTICS_PREBUILT_DIR="$RUNNER_TEMP/webgpu"
+          cargo build --locked --release --target wasm32-wasip1 -p optics-gfx --example wasi_browser
+          tests/gfx/webgpu/run.sh "$RUNNER_TEMP/webgpu" target/wasm32-wasip1/release/examples/wasi_browser.wasm
+
   rust-crates:
     name: rust crates (workspace)
     runs-on: ubuntu-24.04

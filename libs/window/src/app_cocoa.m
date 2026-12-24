@@ -2200,7 +2200,7 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
 
         /* GPU side first: let in-flight work finish before tearing down. */
         if (device)
-            optics_gfx_device_wait_idle(device);
+            (void)optics_gfx_device_wait_idle(device);
         if (ui_started)
             optics_window__ui_destroy(cfg->ui);
         pl->ui = nullptr; /* after this, queued main-thread callbacks must not touch ui */

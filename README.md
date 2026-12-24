@@ -10,6 +10,7 @@ Optics is a restrained, orthogonal set of five libraries for desktop application
 
 - **C23 throughout**: `-std=c23` with `nullptr`, `{}` zero-initialization, fixed-underlying-type enums, `[[nodiscard]]`, and `#embed` for shaders.
 - **Compile-time native GPU backends**. Meson selects Vulkan 1.3+ on Linux, Direct3D 12 on Windows or Metal 4 on macOS. The [platform matrix](docs/dev/cross-platform.md) lists hardware requirements and feature limits.
+- **[WebAssembly Canvas](docs/how-to/render-in-browser.md)**. Build static `optics-gfx` and its Rust bindings for `wasm32-wasip1`. Choose CPU rendering or the WebGPU driver with browser presentation.
 - **CPU canvas backend**: a software rasterizer (`<optics/gfx/canvas_cpu.h>`) behind the same canvas API, for headless rendering, pixel tests, and CI. It is also the reference the GPU path is measured against.
 - **Immediate-mode UI over a retained core**: Flex and Grid layout, overlay z-bands, damage tracking, per-context format-agnostic vector icons, zero steady-state frame allocations, an accessibility tree, and header-only closed-form analytic motion (`ui`, `<optics/ui/motion.h>`).
 - **Native windowing**: Wayland, Win32, and Cocoa backends (`window`), strictly graphics-API-agnostic; see [Platforms](#platforms) for how each is verified.

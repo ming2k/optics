@@ -52,7 +52,7 @@ int main(void) {
         OT_EXPECT(img != nullptr);
         optics_gfx_image_release(img);
     }
-    optics_gfx_device_wait_idle(d);
+    OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
 
     /* Window A: one full burst with no frame boundaries. Each release
      * parks a zombie; nothing advances the watermark, so the FIFO can
@@ -62,7 +62,7 @@ int main(void) {
         OT_EXPECT(img != nullptr);
         optics_gfx_image_release(img);
     }
-    optics_gfx_device_wait_idle(d);
+    OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
     optics_gfx_memory_stats a;
     optics_gfx_device_memory_stats(d, &a);
 
@@ -75,7 +75,7 @@ int main(void) {
         OT_EXPECT(img != nullptr);
         optics_gfx_image_release(img);
     }
-    optics_gfx_device_wait_idle(d);
+    OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
     optics_gfx_memory_stats b;
     optics_gfx_device_memory_stats(d, &b);
 

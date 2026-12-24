@@ -146,7 +146,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_device_get_drm_identity` | Returns the DRM primary/render identities of the selected Vulkan physical device. |
 | `optics_gfx_device_retain` |  |
 | `optics_gfx_device_release` |  |
-| `optics_gfx_device_wait_idle` |  |
+| `optics_gfx_device_wait_idle` | Wait for previously submitted GPU work to complete. |
 | `optics_gfx_device_alloc` | Returned memory is zeroed, matching the previous contract. |
 | `optics_gfx_device_free` |  |
 | `optics_gfx_device_memory_budget` |  |

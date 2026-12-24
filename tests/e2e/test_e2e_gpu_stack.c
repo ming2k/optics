@@ -256,7 +256,7 @@ int main(void) {
     OT_EXPECT(diff_in_rect(px_frame0, px_frame_end,
                            (optics_gfx_rect){150.0f, 50.0f, 160.0f, 110.0f}) > 500);
 
-    optics_gfx_device_wait_idle(device);
+    OT_EXPECT(optics_gfx_device_wait_idle(device) == OPTICS_GFX_OK);
     free(px_no_ui);
     free(px_frame0);
     free(px_frame_end);

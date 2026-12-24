@@ -12,6 +12,7 @@ negative_knowledge: true
 # ADR-0212: Native platform GPU backends and cross-native shader ABI
 
 - Status: Accepted
+- Amended by [ADR-0215](0215-wasi-canvas-and-webgpu.md) for WASI and WebGPU.
 - Date: 2026-12-22
 - Deciders: Optics Architecture Working Group
 - Amends: [ADR-0006](0006-no-runtime-rhi.md) (compile-time native backends),

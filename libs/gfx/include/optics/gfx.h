@@ -37,7 +37,7 @@
 
 #include <optics/gfx/canvas.h>
 #include <optics/gfx/canvas_helpers.h>
-#if !defined(_WIN32) && !defined(__APPLE__) && !defined(OPTICS_GFX_NATIVE)
+#if !defined(_WIN32) && !defined(__APPLE__) && !defined(__wasi__) && !defined(OPTICS_GFX_NATIVE)
 #include <optics/gfx/compute.h>
 #include <optics/gfx/effect.h>
 #endif

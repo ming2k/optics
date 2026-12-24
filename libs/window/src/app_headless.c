@@ -317,7 +317,7 @@ static optics_gfx_result hl_create_targets(optics_window_headless *s) {
 
 static void hl_release_targets(optics_window_headless *s) {
     if (s->device)
-        optics_gfx_device_wait_idle(s->device);
+        (void)optics_gfx_device_wait_idle(s->device);
     if (s->canvas) {
         optics_gfx_canvas_release(s->canvas);
         s->canvas = nullptr;
@@ -418,7 +418,7 @@ OPTICS_WINDOW_API optics_gfx_result optics_window_headless_create(
         hl_free_posts(hl_unregister_live_and_take_posts(s));
         g_active_hl = prev;
         if (s->device)
-            optics_gfx_device_wait_idle(s->device);
+            (void)optics_gfx_device_wait_idle(s->device);
         if (s->ui && s->ui->destroy)
             s->ui->destroy(s->ui->user);
         hl_release_targets(s);
@@ -459,7 +459,7 @@ OPTICS_WINDOW_API void optics_window_headless_destroy(optics_window_headless *s)
         g_thread_last_hl = nullptr;
 
     if (s->device)
-        optics_gfx_device_wait_idle(s->device);
+        (void)optics_gfx_device_wait_idle(s->device);
     if (s->ui && s->ui->destroy)
         s->ui->destroy(s->ui->user);
 

@@ -65,7 +65,7 @@ static bool settle_frame_slots(optics_gfx_device *d, optics_gfx_surface *s,
     optics_gfx_device_limits limits = OPTICS_GFX_DEVICE_LIMITS_INIT;
     if (optics_gfx_device_get_limits(d, &limits) != OPTICS_GFX_OK)
         return false;
-    optics_gfx_device_wait_idle(d);
+    OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
     /* Exactly two full ring revolutions: 2 * (N + 1) submissions.
      *
      * Two properties are needed and one is not enough:
@@ -95,7 +95,7 @@ static bool settle_frame_slots(optics_gfx_device *d, optics_gfx_surface *s,
             optics_gfx_frame_present(frame) != OPTICS_GFX_OK)
             return false;
     }
-    optics_gfx_device_wait_idle(d);
+    OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
     return true;
 }
 

@@ -215,7 +215,7 @@ optics_gfx_result optics_gfx_buffer_create(optics_gfx_device *d, const optics_gf
     if (!d || !o || o->type != OPTICS_GFX_TYPE_BUFFER_DESC || !o->size || !o->usage ||
         (o->usage & ~63u) || o->location > OPTICS_GFX_BUFFER_HOST_VISIBLE)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    if (o->next)
+    if (!native_supports_buffers || o->next)
         return OPTICS_GFX_ERROR_UNSUPPORTED;
     optics_gfx_buffer *b = optics_gfx_internal_alloc(d, sizeof *b);
     if (!b)

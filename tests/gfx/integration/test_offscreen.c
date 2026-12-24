@@ -390,7 +390,7 @@ int main(void) {
         OT_EXPECT(render_solid_frame(snapshot_surface, snapshot_canvas,
                                      optics_gfx_color_rgba(10, 210, 20, 255),
                                      false) == OPTICS_GFX_OK);
-        optics_gfx_device_wait_idle(d);
+        OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
         OT_EXPECT(optics_gfx_surface_read_pixels_ready(snapshot_surface, &ready) == OPTICS_GFX_OK);
         OT_EXPECT(ready);
         optics_gfx_readback *snapshot = nullptr;
@@ -437,7 +437,7 @@ int main(void) {
 
         const optics_gfx_readback_region wanted = {.x = W - 14, .y = 2, .width = 12, .height = 12};
         OT_EXPECT(render_pattern_region(region_surface, region_canvas, &wanted) == OPTICS_GFX_OK);
-        optics_gfx_device_wait_idle(d);
+        OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
         bool ready = false;
         OT_EXPECT(optics_gfx_surface_read_pixels_ready(region_surface, &ready) == OPTICS_GFX_OK);
         OT_EXPECT(ready);
@@ -494,7 +494,7 @@ int main(void) {
         OT_EXPECT(render_frame(rs, rc) == OPTICS_GFX_OK);
         OT_EXPECT(optics_gfx_surface_read_pixels_ready(rs, &ready) == OPTICS_GFX_OK);
         if (!ready) {
-            optics_gfx_device_wait_idle(d);
+            OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
             OT_EXPECT(optics_gfx_surface_read_pixels_ready(rs, &ready) == OPTICS_GFX_OK);
         }
         OT_EXPECT(ready);
@@ -506,7 +506,7 @@ int main(void) {
          * the latest frame fence covers the last FIFO copy. */
         for (int i = 0; i < 5; ++i)
             OT_EXPECT(render_frame(rs, rc) == OPTICS_GFX_OK);
-        optics_gfx_device_wait_idle(d);
+        OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
         ready = false;
         OT_EXPECT(optics_gfx_surface_read_pixels_ready(rs, &ready) == OPTICS_GFX_OK);
         OT_EXPECT(ready);

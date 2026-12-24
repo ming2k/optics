@@ -17,12 +17,20 @@ silently reading a different descriptor layout.
 
 ### Breaking changes
 
+- `optics_gfx_device_wait_idle` now returns a checked `optics_gfx_result`.
+  Rust callers use `device.wait_idle()?`. Rebuild consumers against the
+  matching SDK. WebGPU reports unsupported for synchronous waits.
+
 - Windows now requires Direct3D 12 with Shader Model 6.6 and enhanced barriers.
   macOS requires macOS 26 and a Metal 4 GPU. Both builds use native canvas
   pipelines. Vulkan interop, custom compute and image effects remain Linux-only.
   See [platform support](docs/dev/cross-platform.md) for verification limits.
 
 ### Added
+
+- [Render in a browser](docs/how-to/render-in-browser.md) with a static
+  `wasm32-wasip1` CPU or WebGPU build. Rust callers can borrow the CPU
+  framebuffer with `Canvas::pixels()`.
 
 - C and Rust DMA-BUF imports accept an explicit BT.601, BT.709 or BT.2020 NCL
   matrix and full or limited range for NV12 and P010
@@ -34,6 +42,10 @@ silently reading a different descriptor layout.
   debug messenger. Use `OPTICS_GFX_VALIDATION_AUTO` for best-effort diagnostics.
 
 ### Fixed
+
+- CPU Canvas preserves gaps between dirty rectangles and blends overlapping
+  damage only once. Vulkan waits retire resources through the submission
+  serial observed while the queue was locked.
 
 - Direct image draws and vector patterns share planar video conversion.
 - Vulkan storage buffer windows respect device alignment, range and usage.

@@ -143,7 +143,7 @@ int main(void) {
         OT_EXPECT(r == d);
         optics_gfx_device_release(d); /* drops the extra retain */
         /* d is still valid */
-        optics_gfx_device_wait_idle(d);
+        OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
     }
 
     /* --- bindless: allocate / release / re-allocate same slot --- */

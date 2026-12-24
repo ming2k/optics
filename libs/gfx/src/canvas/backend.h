@@ -15,9 +15,8 @@
  * optics_gfx_canvas holds no Vulkan types.
  *
  * Two implementations exist, held to pixel parity (ADR-0019):
- *   - Vulkan (optics_gfx_canvas_backend_vk), the default: records into the
- *     frame's command buffer with cached pipelines and rasterizes contours
- *     with the GPU tile-compute coverage pipeline.
+ *   - GPU (optics_gfx_canvas_backend_gpu): records into a Vulkan frame
+ *     or the shared native command stream for D3D12, Metal and WebGPU.
  *   - CPU (optics_gfx_canvas_backend_cpu): rasterizes the same streams and
  *     contours on the host, interpreting the same push block, into a host
  *     framebuffer. Used for headless rendering, golden-image tests and
@@ -133,8 +132,7 @@ struct optics_gfx_canvas_backend {
                                     uint32_t *w, uint32_t *h, uint32_t *stride);
 };
 
-/* The default GPU backend. Stateless singleton; safe to share across
- * canvases, devices and threads. */
+/* The target's GPU backend singleton, or nullptr on CPU-only targets. */
 const optics_gfx_canvas_backend *optics_gfx_canvas_backend_gpu(void);
 
 /* The software (CPU) backend. Stateless singleton. Used by headless canvases

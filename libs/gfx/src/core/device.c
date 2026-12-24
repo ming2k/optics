@@ -1139,7 +1139,9 @@ optics_gfx_result optics_gfx_device_create(const optics_gfx_device_desc *desc,
                         "headless device conflicts with native presentation surface");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
-    if ((uint32_t)desc->presentation > (uint32_t)OPTICS_GFX_NATIVE_SURFACE_COCOA) {
+    if (desc->presentation == OPTICS_GFX_NATIVE_SURFACE_WEBGPU)
+        return OPTICS_GFX_ERROR_UNSUPPORTED;
+    if ((uint32_t)desc->presentation > (uint32_t)OPTICS_GFX_NATIVE_SURFACE_WEBGPU) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT, "unknown presentation surface kind");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
@@ -1443,7 +1445,7 @@ void optics_gfx_device_release(optics_gfx_device *d) {
     (void)optics_gfx_uploads_flush(d);
 
     if (d->device)
-        optics_gfx_vk_wait_idle(d);
+        (void)optics_gfx_vk_wait_idle(d, nullptr);
 
     /* The device is idle: every deferred upload fence has signaled, so
      * draining returns the parked staging buffers to the cache and
@@ -1616,7 +1618,7 @@ void optics_gfx_vk_set_name(optics_gfx_device *d, VkObjectType type, uint64_t ha
     d->pfn_set_name(d->device, &ni);
 }
 
-void optics_gfx_vk_wait_idle(optics_gfx_device *d) {
+VkResult optics_gfx_vk_wait_idle(optics_gfx_device *d, uint64_t *completed) {
     /* vkDeviceWaitIdle is host access to every queue, so the Vulkan
      * threading rules require it to be externally synchronised with
      * vkQueueSubmit2. queue_lock already serialises all submits; hold it
@@ -1625,38 +1627,33 @@ void optics_gfx_vk_wait_idle(optics_gfx_device *d) {
      * anv_async_submit_fini). The lock is released before touching the
      * retire watermark so no queue_lock -> retire_lock ordering arises. */
     optics_gfx_platform_mutex_lock(&d->queue_lock);
-    vkDeviceWaitIdle(d->device);
+    VkResult result = vkDeviceWaitIdle(d->device);
+    if (result == VK_SUCCESS && completed)
+        *completed = atomic_load_explicit(&d->submit_serial, memory_order_acquire);
     optics_gfx_platform_mutex_unlock(&d->queue_lock);
+    return result;
 }
 
-void optics_gfx_device_wait_idle(const optics_gfx_device *d) {
+optics_gfx_result optics_gfx_device_wait_idle(const optics_gfx_device *d) {
     if (!d)
-        return;
-    if (d->device)
-        optics_gfx_vk_wait_idle((optics_gfx_device *)d);
-    /* The whole device is idle, so every graphics batch submitted so far
-     * has completed. The public signature is const; the retire watermark is
-     * bookkeeping, not observable device state. */
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     optics_gfx_device *mut = (optics_gfx_device *)d;
-    optics_gfx_vk_note_graphics_completed(
-        mut, atomic_load_explicit(&mut->submit_serial, memory_order_acquire));
-    /* An idle device proves every parked upload fence has signaled too.
-     * Recycle those entries here for the same reason as the retire FIFO
-     * below: wait_idle is the host's "everything I released is gone"
-     * barrier, and without this they sit on the pending-upload list until
-     * the next upload happens to sweep them or the device is destroyed.
-     * Staging buffers return to the reuse cache by design, so the cache
-     * itself remains live. */
+    uint64_t completed = 0;
+    VkResult result = optics_gfx_vk_wait_idle(mut, &completed);
+    if (result == VK_ERROR_DEVICE_LOST)
+        return OPTICS_GFX_ERROR_DEVICE_LOST;
+    if (result == VK_ERROR_OUT_OF_HOST_MEMORY || result == VK_ERROR_OUT_OF_DEVICE_MEMORY)
+        return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
+    if (result != VK_SUCCESS)
+        return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+
+    /* A new submit may already have acquired queue_lock. Reclaim only
+     * through the serial captured under that lock, including resources
+     * released while recycling the completed uploads. */
+    optics_gfx_vk_note_graphics_completed(mut, completed);
     optics_gfx_vk_upload_pending_drain(mut);
-    /* An idle device means every parked resource is provably unreferenced,
-     * so drain the retire FIFO here rather than leaving it to the async
-     * sweep. Hosts and tests use this call as the "everything I released is
-     * actually gone" barrier, and before this it was not one: the objects
-     * sat on the FIFO until the next submission advanced the watermark.
-     * That gap is exactly what made leak assertions on live counts
-     * unreliable, and why leak tests previously had to submit empty frames
-     * or accept tolerances (see the note in test_text_atlas_leak.c). */
-    optics_gfx_device_drain_retire(mut);
+    optics_gfx_device_sweep_retire(mut);
+    return OPTICS_GFX_OK;
 }
 
 uint64_t optics_gfx_vk_note_graphics_submission(optics_gfx_device *d) {
@@ -1857,7 +1854,7 @@ void optics_gfx_vk_retire_pipeline(optics_gfx_device *d, VkPipeline pipeline) {
     optics_gfx_retire_zombie *z = optics_gfx_internal_alloc(d, sizeof(*z));
     if (!z) {
         /* OOM fallback mirrors the image path: block, then destroy. */
-        optics_gfx_vk_wait_idle(d);
+        (void)optics_gfx_vk_wait_idle(d, nullptr);
         optics_gfx_vk_pipeline_object_destroyed(d, pipeline);
         return;
     }
@@ -1875,7 +1872,7 @@ void optics_gfx_device_retire_image(optics_gfx_device *d, const optics_gfx_vk_im
         /* Nowhere safe to park the pieces: the queue may still reference
          * them, but leaking the wrapper must not leak the GPU objects.
          * Blocking here is the lesser evil and only reachable on OOM. */
-        optics_gfx_vk_wait_idle(d);
+        (void)optics_gfx_vk_wait_idle(d, nullptr);
         const uint32_t slots[] = {parts->bindless, parts->bindless_chroma, parts->bindless_storage};
         for (size_t i = 0; i < sizeof slots / sizeof slots[0]; ++i) {
             if (slots[i] != OPTICS_GFX_BINDLESS_INVALID)
@@ -1919,7 +1916,7 @@ void optics_gfx_device_retire_buffer(optics_gfx_device *d, VkBuffer buffer,
     if (!z) {
         /* Same OOM trade-off as optics_gfx_device_retire_image: block until
          * the queue is idle rather than leak the GPU objects. */
-        optics_gfx_vk_wait_idle(d);
+        (void)optics_gfx_vk_wait_idle(d, nullptr);
         if (buffer)
             vkDestroyBuffer(d->device, buffer, nullptr);
         if (alloc && alloc->memory) {
@@ -1941,7 +1938,7 @@ void optics_gfx_device_retire_sampler(optics_gfx_device *d, VkSampler sampler, u
     if (!z) {
         /* Same OOM trade-off as optics_gfx_device_retire_image: block until
          * the queue is idle rather than leak the GPU objects. */
-        optics_gfx_vk_wait_idle(d);
+        (void)optics_gfx_vk_wait_idle(d, nullptr);
         if (bindless != OPTICS_GFX_BINDLESS_INVALID)
             optics_gfx_bindless_release(d, bindless);
         if (sampler) {

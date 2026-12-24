@@ -300,7 +300,7 @@ int main(void) {
                 graphics_parked, (uint32_t)(SWAP_FRAMES - 1u), compute_parked,
                 (uint32_t)(COMPUTE_SWAPS - 1u));
 
-    optics_gfx_device_wait_idle(d); /* the retire queue drains here */
+    OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK); /* the retire queue drains here */
     optics_gfx_observe_counters after = row_of(d, "vk_pipeline");
     if (after.live != baseline.live) {
         fprintf(stderr, "FAIL %s: vk_pipeline live %llu -> %llu after %u swaps\n", __FILE__,

@@ -16,8 +16,11 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+mod wasi;
+
 pub use bindgen;
 pub use pkg_config;
+pub use wasi::wasi_gfx_bindgen;
 
 const OPTICS_LIBS: &[&str] = &[
     "optics_app",
@@ -72,18 +75,21 @@ impl ProbedLib {
     /// conventions, `wrapper.h`, include paths, derives, and Cargo callbacks.
     #[must_use]
     pub fn bindgen_builder(&self) -> bindgen::Builder {
-        bindgen::Builder::default()
-            .rust_edition(bindgen::RustEdition::Edition2024)
-            .header("wrapper.h")
-            .clang_args(&self.clang_args)
-            .clang_arg("-std=c23")
-            .default_enum_style(bindgen::EnumVariation::Rust {
-                non_exhaustive: false,
-            })
-            .derive_default(true)
-            .derive_debug(true)
-            .parse_callbacks(Box::new(bindgen::CargoCallbacks::new()))
+        bindings_builder().clang_args(&self.clang_args)
     }
+}
+
+fn bindings_builder() -> bindgen::Builder {
+    bindgen::Builder::default()
+        .rust_edition(bindgen::RustEdition::Edition2024)
+        .header("wrapper.h")
+        .clang_arg("-std=c23")
+        .default_enum_style(bindgen::EnumVariation::Rust {
+            non_exhaustive: false,
+        })
+        .derive_default(true)
+        .derive_debug(true)
+        .parse_callbacks(Box::new(bindgen::CargoCallbacks::new()))
 }
 
 /// Write generated `bindgen` output to `$OUT_DIR/bindings.rs`.

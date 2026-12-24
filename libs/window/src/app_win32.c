@@ -2554,7 +2554,7 @@ fail:
 
     /* GPU side first: let in-flight work finish before tearing down objects. */
     if (device)
-        optics_gfx_device_wait_idle(device);
+        (void)optics_gfx_device_wait_idle(device);
     if (ui_started)
         optics_window__ui_destroy(cfg->ui);
     pl.ui = nullptr; /* after this, queued main-thread callbacks must not touch ui */

@@ -206,32 +206,31 @@ fn linear_gradient_follows_canvas_transform() {
 }
 
 #[test]
-fn pixel_snapshot_survives_subsequent_frames() {
-    let mut c = Canvas::new_cpu(8, 8, 1.0).unwrap();
-    let session = c
-        .begin_session(
-            (),
-            CanvasPassOptions {
-                clear: Some(rgba(255, 0, 0, 255)),
-                ..Default::default()
-            },
-        )
-        .unwrap();
-    session.end().unwrap();
-    let (_, _, _, first) = c.read_pixels().unwrap();
-    let session = c
-        .begin_session(
-            (),
-            CanvasPassOptions {
-                clear: Some(rgba(0, 0, 255, 255)),
-                ..Default::default()
-            },
-        )
-        .unwrap();
-    session.end().unwrap();
-    let (_, _, _, second) = c.read_pixels().unwrap();
-    assert_eq!(&first[..4], &[255, 0, 0, 255]);
-    assert_eq!(&second[..4], &[0, 0, 255, 255]);
+fn borrowed_pixels_follow_the_canvas_and_owned_snapshots_survive_redraw() {
+    let mut canvas = Canvas::new_cpu(3, 2, 1.0).unwrap();
+    let clear = |canvas: &mut Canvas, color| {
+        canvas
+            .begin_session(
+                (),
+                CanvasPassOptions {
+                    clear: Some(color),
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+            .end()
+            .unwrap();
+    };
+    clear(&mut canvas, rgba(255, 0, 0, 255));
+    let (w, h, stride, snapshot) = canvas.read_pixels().unwrap();
+    assert_eq!((w, h, stride), (3, 2, 12));
+    let borrowed = canvas.pixels().unwrap();
+    assert_eq!(borrowed, snapshot);
+    assert_ne!(borrowed.as_ptr(), snapshot.as_ptr());
+
+    clear(&mut canvas, rgba(0, 0, 255, 255));
+    assert_eq!(canvas.pixels().unwrap(), [0, 0, 255, 255].repeat(6));
+    assert_eq!(snapshot, [255, 0, 0, 255].repeat(6));
 }
 
 #[test]

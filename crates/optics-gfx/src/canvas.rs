@@ -49,14 +49,10 @@ impl Drop for SubmittedFrame<'_> {
     }
 }
 
-/// A 2D canvas bound to a [`Surface`]. Records draws into a [`Frame`] between
-/// [`Canvas::begin_session`] and [`CanvasSession::end`].
+/// An owned 2D canvas backed by CPU storage or a GPU [`Surface`].
+/// Record draws between [`Canvas::begin_session`] and [`CanvasSession::end`].
 pub struct Canvas {
     pub(crate) raw: *mut sys::optics_gfx_canvas,
-    /// When `true`, this handle does **not** own the canvas and must not
-    /// destroy it on drop. Set by [`Canvas::borrow_raw`] for views over a
-    /// canvas another owner created and retains (e.g. window's paint callback).
-    borrowed: bool,
 }
 
 /// Load policy for one [`Canvas`] pass.
@@ -202,17 +198,14 @@ impl Canvas {
         };
         let mut out: *mut sys::optics_gfx_canvas = std::ptr::null_mut();
         Error::check(unsafe { sys::optics_gfx_canvas_create(&desc, &mut out) })?;
-        Ok(Canvas {
-            raw: out,
-            borrowed: false,
-        })
+        Ok(Canvas { raw: out })
     }
 
     /// Create a headless **software (CPU)** canvas with a `width`x`height`
     /// framebuffer (physical pixels) and content `scale`. No GPU, device, or
     /// surface required. Record between [`begin_session`](Self::begin_session)
     /// and [`CanvasSession::end`], then read the result with
-    /// [`read_pixels`](Self::read_pixels).
+    /// [`pixels`](Self::pixels) or [`read_pixels`](Self::read_pixels).
     ///
     /// Supported: solid fills, paths, rounded rects, gradients, clipping, and
     /// glyph runs (with host coverage). Image draws require a GPU canvas.
@@ -227,10 +220,7 @@ impl Canvas {
         };
         let mut out: *mut sys::optics_gfx_canvas = std::ptr::null_mut();
         Error::check(unsafe { sys::optics_gfx_canvas_create(&desc, &mut out) })?;
-        Ok(Canvas {
-            raw: out,
-            borrowed: false,
-        })
+        Ok(Canvas { raw: out })
     }
 
     /// Begin a pass, borrowing all writable state until the session ends.
@@ -256,22 +246,51 @@ impl Canvas {
         })
     }
 
+    /// Borrow the CPU framebuffer as tightly packed, premultiplied RGBA8.
+    ///
+    /// Optics resolves its internal colors into canvas-owned storage. This
+    /// method makes no additional copy. Returns `None` on a GPU canvas or
+    /// when readback fails. The exclusive borrow prevents even a second
+    /// readback from overwriting the bytes while the slice is live.
+    ///
+    /// ```compile_fail,E0502
+    /// let mut canvas = optics_gfx::Canvas::new_cpu(8, 8, 1.0).unwrap();
+    /// let bytes = canvas.pixels().unwrap();
+    /// let _snapshot = canvas.read_pixels();
+    /// assert_eq!(bytes.len(), 8 * 8 * 4);
+    /// ```
+    pub fn pixels(&mut self) -> Option<&[u8]> {
+        // SAFETY: the exclusive canvas borrow lasts as long as the slice.
+        let (_, _, _, pixels) = unsafe { self.readback()? };
+        Some(pixels)
+    }
+
     /// Snapshot the canvas' pixels as premultiplied RGBA8 (row-major). Returns
     /// `(width, height, stride_bytes, pixels)` on the CPU backend; `None` on the
     /// GPU backend (use an offscreen surface / target for GPU readback). The
     /// returned vector owns its pixels and is unaffected by later canvas calls.
     pub fn read_pixels(&self) -> Option<(u32, u32, u32, Vec<u8>)> {
-        let (mut w, mut h, mut stride) = (0u32, 0u32, 0u32);
+        // SAFETY: Canvas is not Sync. Copy before any further canvas operation.
+        let (w, h, stride, pixels) = unsafe { self.readback()? };
+        Some((w, h, stride, pixels.to_vec()))
+    }
+
+    /// # Safety
+    /// Do not access the canvas again until the returned slice expires.
+    /// The C readback buffer can be rewritten even through `read_pixels(&self)`.
+    unsafe fn readback(&self) -> Option<(u32, u32, u32, &[u8])> {
+        let (mut w, mut h, mut stride) = (0, 0, 0);
+        // SAFETY: self owns a live canvas and every output pointer is writable.
         let ptr =
             unsafe { sys::optics_gfx_canvas_read_pixels(self.raw, &mut w, &mut h, &mut stride) };
         if ptr.is_null() {
             return None;
         }
-        let len = (h as usize) * (stride as usize);
-        // SAFETY: ptr is a valid buffer of `len` bytes owned by the canvas and
-        // stable until the next read_pixels / destroy.
-        let slice = unsafe { std::slice::from_raw_parts(ptr, len) };
-        Some((w, h, stride, slice.to_vec()))
+        let len = cpu_rgba_len(w, h, stride)?;
+        // SAFETY: successful CPU readback initializes h packed rows of stride
+        // bytes in a single allocation. The caller upholds its lifetime.
+        let pixels = unsafe { std::slice::from_raw_parts(ptr, len) };
+        Some((w, h, stride, pixels))
     }
 
     /// Set the content scale (device-pixel ratio). The canvas then draws in
@@ -287,7 +306,9 @@ impl Canvas {
         unsafe { sys::optics_gfx_canvas_get_scale(self.raw) }
     }
 
-    /// Borrow the raw Canvas for unsafe integration.
+    /// Borrow the raw canvas for unsafe integration. The handle remains
+    /// owned by `self`. Do not call into C with it while [`Self::pixels`]
+    /// or a Rust session holds the exclusive borrow.
     pub fn as_raw(&self) -> *mut sys::optics_gfx_canvas {
         self.raw
     }
@@ -319,11 +340,8 @@ pub(crate) fn gradient_stops(stops: &[GradientStop]) -> Vec<sys::optics_gfx_grad
 
 impl Drop for Canvas {
     fn drop(&mut self) {
-        // Only destroy when this handle actually owns the canvas. A view built
-        // via `borrow_raw` leaves the real owner in charge.
-        if !self.borrowed {
-            unsafe { sys::optics_gfx_canvas_release(self.raw) };
-        }
+        // SAFETY: both constructors transfer one reference to this handle.
+        unsafe { sys::optics_gfx_canvas_release(self.raw) };
     }
 }
 

@@ -96,10 +96,10 @@ static void expect_rose(optics_gfx_device *d, optics_gfx_scope scope, const char
  * where the first one left it", which is exact. */
 #define LANE(kind_)                                                                                \
     optics_gfx_observe_counters before_ = row_of(d, SCOPE, (kind_), OWNER);                        \
-    optics_gfx_device_wait_idle(d)
+    OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK)
 
 #define LANE_END(kind_, what_)                                                                     \
-    optics_gfx_device_wait_idle(d);                                                                \
+    OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);                                    \
     expect_drained(d, SCOPE, (kind_), OWNER, &before_, (what_))
 
 static void make_image(optics_gfx_device *d, uint32_t w, uint32_t h, optics_gfx_image **out) {
@@ -116,7 +116,7 @@ static void make_image(optics_gfx_device *d, uint32_t w, uint32_t h, optics_gfx_
 
 static void drop_image(optics_gfx_device *d, optics_gfx_image *im) {
     optics_gfx_image_release(im);
-    optics_gfx_device_wait_idle(d);
+    OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
 }
 
 static void lane_image(optics_gfx_device *d) {
@@ -150,7 +150,7 @@ static void lane_sampler(optics_gfx_device *d) {
     optics_gfx_sampler *warm = nullptr;
     OT_EXPECT(optics_gfx_sampler_create(d, &sd, &warm) == OPTICS_GFX_OK);
     optics_gfx_sampler_release(warm);
-    optics_gfx_device_wait_idle(d);
+    OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
 
     LANE("vk_sampler");
     optics_gfx_sampler *s = nullptr;
@@ -170,7 +170,7 @@ static void lane_buffer(optics_gfx_device *d) {
     optics_gfx_buffer *warm = nullptr;
     OT_EXPECT(optics_gfx_buffer_create(d, &bd, &warm) == OPTICS_GFX_OK);
     optics_gfx_buffer_release(warm);
-    optics_gfx_device_wait_idle(d);
+    OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
 
     LANE("vk_buffer");
     optics_gfx_observe_counters mem_before = row_of(d, SCOPE, "vk_memory", OWNER);
@@ -195,7 +195,7 @@ static void lane_target(optics_gfx_device *d) {
         return;
     }
     optics_gfx_target_release(warm);
-    optics_gfx_device_wait_idle(d);
+    OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
 
     LANE("vk_target");
     optics_gfx_target *t = nullptr;
@@ -240,7 +240,7 @@ static void lane_graphics_pipeline(optics_gfx_device *d) {
         return;
     }
     optics_gfx_graphics_pipeline_release(warm);
-    optics_gfx_device_wait_idle(d);
+    OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
 
     LANE("vk_pipeline");
     optics_gfx_graphics_pipeline *gp = nullptr;
@@ -270,7 +270,7 @@ static void lane_compute_pipeline(optics_gfx_device *d) {
         return;
     }
     optics_gfx_compute_pipeline_release(warm);
-    optics_gfx_device_wait_idle(d);
+    OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
 
     LANE("vk_pipeline");
     optics_gfx_compute_pipeline *cp = nullptr;
@@ -394,7 +394,7 @@ static void lane_pipeline_row_reports_at_teardown(void) {
                     (void)optics_gfx_frame_submit(frame);
                     (void)optics_gfx_frame_present(frame);
                 }
-                optics_gfx_device_wait_idle(d);
+                OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
 
                 /* The cache built pipelines, so the row rose — otherwise (a)
                  * would be asserting silence about nothing at all. */
@@ -410,7 +410,7 @@ static void lane_pipeline_row_reports_at_teardown(void) {
             }
             optics_gfx_surface_release(s);
         }
-        optics_gfx_device_wait_idle(d);
+        OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
 
         /* What must be gone when the surface is: every fence and semaphore (all of
          * them are per-frame slots or temporaries), and the per-frame command
@@ -487,7 +487,7 @@ static void lane_pipeline_row_reports_at_teardown(void) {
          * report goes quiet. */
         if (live) {
             optics_gfx_compute_pipeline_release(live);
-            optics_gfx_device_wait_idle(d);
+            OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
             atomic_store(&g_pipeline_leak_lines, 0u);
             atomic_store(&g_layout_leak_lines, 0u);
             optics_gfx_observe_report_emit(d, OPTICS_GFX_SCOPE_DEVICE);
@@ -538,7 +538,7 @@ static void lane_surface(optics_gfx_device *d) {
         return;
     }
     optics_gfx_surface_release(warm);
-    optics_gfx_device_wait_idle(d);
+    OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
 
     LANE("host");
     optics_gfx_surface *s = nullptr;
@@ -568,7 +568,7 @@ static void lane_canvas(optics_gfx_device *d) {
         return;
     }
     optics_gfx_canvas_release(warm);
-    optics_gfx_device_wait_idle(d);
+    OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
 
     LANE("host");
     optics_gfx_canvas *c = nullptr;
@@ -594,7 +594,7 @@ static void lane_effect_filters(optics_gfx_device *d) {
     }
     optics_gfx_blur_filter_release(warm_blur);
     optics_gfx_shadow_filter_release(warm_shadow);
-    optics_gfx_device_wait_idle(d);
+    OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
 
     LANE("host");
     optics_gfx_blur_filter *blur = nullptr;
@@ -639,7 +639,7 @@ static void lane_bindless_double_release(optics_gfx_device *d) {
     optics_gfx_image_release(imgs[1]);
     imgs[1] = nullptr;
     optics_gfx_bindless_release(d, handles[1]); /* duplicate: refused */
-    optics_gfx_device_wait_idle(d);
+    OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
 
     /* A fourth image must still land on a valid, previously-free slot and not
      * collide with the two live images' slots. */
@@ -657,7 +657,7 @@ static void lane_bindless_double_release(optics_gfx_device *d) {
     optics_gfx_image_release(fourth);
     optics_gfx_image_release(imgs[0]);
     optics_gfx_image_release(imgs[2]);
-    optics_gfx_device_wait_idle(d);
+    OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
 }
 
 /* ------------------------------------------------------------------ */
@@ -704,7 +704,7 @@ static void lane_detects_a_real_leak(optics_gfx_device *d) {
     OT_EXPECT(saw_vk_memory);
 
     optics_gfx_image_release(leaked);
-    optics_gfx_device_wait_idle(d);
+    OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
     expect_drained(d, SCOPE, "vk_memory", OWNER, &before, "deliberate-leak probe (post-release)");
 }
 

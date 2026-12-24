@@ -14,6 +14,9 @@ option('tracy', type : 'boolean', value : false,
 option('devtools', type : 'feature', value : 'auto',
        description : 'Compile in-process runtime DevTools (auto = debug builds only)')
 
+option('webgpu', type : 'boolean', value : false,
+       description : 'Build the WebGPU driver for wasm32-wasip1 (default is CPU Canvas only)')
+
 option('text', type : 'boolean', value : true, description : 'Build the text shaping library (ADR-0106)')
 
 option('examples', type : 'boolean', value : false, description : 'Build all C examples across all modules')

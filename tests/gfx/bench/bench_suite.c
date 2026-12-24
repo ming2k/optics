@@ -521,7 +521,7 @@ static void run_gpu_benchmarks(suite_report *rep) {
 
     free(part_buf);
     free(full_buf);
-    optics_gfx_device_wait_idle(device);
+    (void)optics_gfx_device_wait_idle(device);
     optics_gfx_display_list_release(dl);
     optics_gfx_image_release(bg_image);
     optics_gfx_canvas_release(canvas);

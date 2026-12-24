@@ -71,7 +71,7 @@ typedef struct optics_gfx_rect {
 
 #define OPTICS_GFX_VERSION_MAJOR 0
 #define OPTICS_GFX_VERSION_MINOR 0
-#define OPTICS_GFX_VERSION_PATCH 122
+#define OPTICS_GFX_VERSION_PATCH 123
 
 /* Packed integer version, monotonic: bits 16..23 major, 8..15 minor,
  * 0..7 patch. 0.0.1 == 0x00000001; 1.2.3 == 0x00010203. */
@@ -781,6 +781,9 @@ typedef enum optics_gfx_native_surface_kind : uint32_t {
     OPTICS_GFX_NATIVE_SURFACE_WIN32 = 2,   /* handle_a = HINSTANCE,   handle_b = HWND */
     OPTICS_GFX_NATIVE_SURFACE_COCOA =
         3, /* handle_a = CALayer* (CAMetalLayer*), handle_b = nullptr */
+    /* Browser bridge registration token (nonzero uint32_t cast through uintptr_t)
+     * in handle_a. handle_b must be nullptr. See ADR-0215. */
+    OPTICS_GFX_NATIVE_SURFACE_WEBGPU = 4,
 } optics_gfx_native_surface_kind;
 
 typedef struct optics_gfx_device_desc {
@@ -814,8 +817,8 @@ typedef struct optics_gfx_device_desc {
 
     /* Native window presentation kind (ADR-0212). When non-NONE, gfx enables
      * the native backend's presentation plumbing (WSI extensions on Vulkan,
-     * DXGI Flip on D3D12, CAMetalLayer on Metal) without the caller naming
-     * backend-specific extension strings. */
+     * DXGI Flip on D3D12, CAMetalLayer on Metal, a registered WebGPU canvas) without the caller
+     * naming backend-specific extension strings. */
     optics_gfx_native_surface_kind presentation;
 } optics_gfx_device_desc;
 
@@ -879,7 +882,12 @@ OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_device *
 optics_gfx_device_retain(optics_gfx_device *d);
 OPTICS_GFX_API void optics_gfx_device_release(optics_gfx_device *d);
 
-OPTICS_GFX_API void optics_gfx_device_wait_idle(const optics_gfx_device *d);
+/* Wait for previously submitted GPU work to complete. Only OPTICS_GFX_OK
+ * confirms completion. WebGPU returns OPTICS_GFX_ERROR_UNSUPPORTED because
+ * the browser must keep processing events. Await the bridge's idle() instead.
+ * A null device returns OPTICS_GFX_ERROR_INVALID_ARGUMENT. */
+OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result
+optics_gfx_device_wait_idle(const optics_gfx_device *d);
 
 /* ================================================================== */
 /*  Device-owned host allocation (ADR-0135)                           */
@@ -1143,7 +1151,9 @@ typedef struct optics_gfx_surface_desc {
 
 #define OPTICS_GFX_SURFACE_DESC_INIT {.type = OPTICS_GFX_TYPE_SURFACE_DESC}
 
-/* Optional optics_gfx_surface_desc extension passing a platform-native window
+/* WebGPU requires a registered canvas and vsync. Synchronous readback
+ * requests are unsupported. The browser bridge offers async readPixels().
+ * Optional optics_gfx_surface_desc extension passing a platform-native window
  * handle so callers (including liboptics_window) remain graphics-API-agnostic
  * (ADR-0212). When chained on optics_gfx_surface_desc.next, liboptics_gfx
  * creates and owns the underlying native surface/swapchain (VkSurfaceKHR on
@@ -1179,8 +1189,8 @@ typedef struct optics_gfx_surface_dmabuf_desc {
  * keeps the surface non-exportable (OPTIMAL-tiling, slab-allocated) so
  * readback always works — the right pick for screenshot/capture targets
  * that never leave the process. Mutually exclusive with
- * optics_gfx_surface_dmabuf_desc (OPTICS_GFX_ERROR_INVALID_ARGUMENT). Ignored on
- * windowed surfaces. */
+ * optics_gfx_surface_dmabuf_desc (OPTICS_GFX_ERROR_INVALID_ARGUMENT).
+ * WebGPU rejects require_readback. Vulkan ignores it on windowed surfaces. */
 typedef struct optics_gfx_surface_readback_desc {
     optics_gfx_struct_type type; /* OPTICS_GFX_TYPE_SURFACE_READBACK_DESC */
     const void *next;

@@ -8,24 +8,24 @@ lookup surfaces for this checkout.
 
 | Header                | Always available | Contents                                                              |
 |-----------------------|------------------|-----------------------------------------------------------------------|
-| `<optics/gfx.h>`       | Yes              | Umbrella; pulls in every gfx module.                                 |
+| `<optics/gfx.h>`       | Yes              | Target-specific umbrella.                                 |
 | `<optics/gfx/core.h>`       | Yes              | Device, surface (incl. native surface descriptor), frame, buffer, sampled image, sampler, bindless handles, allocator, logger, results, version. |
 | `<optics/gfx/math.h>`       | Yes              | Vector, matrix, quaternion, colour, corner radii, arena. No Vulkan dependency. |
 | `<optics/gfx/curve.h>`      | Yes              | Analytic Bézier curve kernel (reduction, inflections, offset, winding). |
 | `<optics/gfx/sdf.h>`        | Yes              | Analytic signed distance fields (`circle`, per-corner `rrect`/squircle) and derivatives. |
-| `<optics/gfx/vulkan.h>`     | Yes              | Raw Vulkan interop handle accessors, graphics pipeline, pass, one-shot submission. |
+| `<optics/gfx/vulkan.h>` | Linux              | Raw Vulkan interop handle accessors, graphics pipeline, pass, one-shot submission. |
 | `<optics/gfx/canvas.h>`     | Yes              | 2D drawing: path, paint, image drawing, canvas.                    |
 | `<optics/gfx/canvas_cpu.h>` | Yes              | Headless software (CPU) canvas: `optics_gfx_canvas_create (CPU backend)`, pixel readback. No Vulkan. |
-| `<optics/gfx/dmabuf.h>`     | Yes (Linux-only behaviour) | Linux dma-buf import into sampled `optics_gfx_image` objects.            |
+| `<optics/gfx/dmabuf.h>`     | Linux | Linux dma-buf import into sampled `optics_gfx_image` objects.            |
 | `<optics/gfx/shader_abi.h>` | Yes (preprocessor-only) | The shader-visible bindless and push-constant ABI: `OPTICS_GFX_SHADER_ABI`, the four set-0 binding numbers, the handle mask/shift, and `OPTICS_GFX_SHADER_PUSH_CONSTANT_BYTES` (160). Usable from C, C++, GLSL, HLSL, or Slang (ADR-0210). |
-| `<optics/gfx/compute.h>`    | Yes              | Compute pipeline + dispatch (consumes Vulkan 1.3 SPIR-V directly). |
-| `<optics/gfx/effect.h>`     | Yes              | Image-domain effects (blur, shadow). See [effect reference](effect.md). |
+| `<optics/gfx/compute.h>` | Linux              | Compute pipeline + dispatch (consumes Vulkan 1.3 SPIR-V directly). |
+| `<optics/gfx/effect.h>` | Linux              | Image-domain effects (blur, shadow). See [effect reference](effect.md). |
 | `<optics/text.h>`     | Iff `-Dtext=true`   | Sibling library: shaping, glyph atlas, text measure/draw.          |
 | `<optics/ui.h>` | Iff `OPTICS_HAVE_UI` | Immediate-mode UI, layout, widget, introspection, and snapshot surface. |
 | `<optics/ui/motion.h>` | Iff `OPTICS_HAVE_UI` | Header-only closed-form spring, easing, and hysteresis vocabulary (included by `<optics/ui.h>`; standalone-includable). |
 | `<optics/ui/devtools.h>` | Iff `OPTICS_HAVE_UI` | Compile-time-gated runtime DevTools drawer (Elements, Rendering, Frame, Input & A11y), zero-damage visual overlays, and versioned host metrics contract (ADR-0195). See [Inspect and Debug a UI](../how-to/inspect-ui.md). |
-| `<optics/window.h>` | Yes | Native window shell, event pump and desktop integration. |
-| `<optics/window/headless.h>` | Yes | Portable headless window session (`optics_window_headless_*`) for CPU or offscreen Vulkan rendering, event injection, pixel readback, and accessibility tree queries without a display server. |
+| `<optics/window.h>` | Desktop | Native window shell, event pump and desktop integration. |
+| `<optics/window/headless.h>` | Desktop | Portable headless window session (`optics_window_headless_*`) for CPU or offscreen Vulkan rendering, event injection, pixel readback, and accessibility tree queries without a display server. |
 | `<optics/app.h>` | Iff `OPTICS_HAVE_APP` | Application shell joining `window` and `ui`, including `optics_app_headless_*` headless sessions. |
 
 `<optics/optics.h>` exposes optional layers only when `optics.pc` supplies the
@@ -34,7 +34,7 @@ host is not feature detection; see [ADR-0164](../adr/0164-umbrella-feature-detec
 
 `ui` and `app` require `text`. Disabling `text` removes the UI stack from the
 build rather than leaving unresolved symbols behind. `window` depends on `gfx`
-only and is always built.
+only on desktop. The [WASI profile](../how-to/render-in-browser.md) builds gfx alone.
 
 `<optics/gfx/core.h>` and `<optics/gfx/math.h>` do **not** include `<vulkan/vulkan.h>`.
 Include `<optics/gfx/vulkan.h>` at the seam where you hand gfx a `VkSurfaceKHR`
@@ -94,9 +94,18 @@ until the frame consuming it has been submitted and presented:
 | `optics_gfx_canvas_fill_rect(c, r, paint)`          | `paint`                |
 | `optics_gfx_compute_dispatch(opts)`                 | `pipeline`, `push_constants` |
 
-The safest pattern is: keep dependencies retained for the lifetime of
-the canvas that uses them, releasing only after
-`optics_gfx_device_wait_idle`.
+### GPU completion
+
+On desktop, check the result of `optics_gfx_device_wait_idle(device)`
+before relying on completion. Only `OPTICS_GFX_OK` confirms that the device
+finished the previously submitted work. Rust callers use `device.wait_idle()?`.
+
+WebGPU copies the command bytes during submission. The host can release
+the recording resources after presentation, while the browser retains its
+queued GPU work. Synchronous waits return `OPTICS_GFX_ERROR_UNSUPPORTED`.
+Use `await gpu.idle()` for completion or `await gpu.readPixels(token)` for
+a snapshot. Neither operation establishes when the browser displayed a frame.
+Release the surface before unregistering its canvas token.
 
 ### ui frame references
 
@@ -502,9 +511,9 @@ differently:
 
 Pre-1.0, fields can be appended directly to a base desc when it makes
 sense. The pre-1.0 SONAME is the **full version string**
-(`liboptics_gfx.so.0.0.122`), not `major.minor`: releases in this line have
+(`liboptics_gfx.so.0.0.123`), not `major.minor`: releases in this line have
 appended descriptor fields and changed pass behavior on patch bumps, so
-`0.0.107` and `0.0.122` do not share a binary contract. A binary built against
+`0.0.107` and `0.0.123` do not share a binary contract. A binary built against
 one release fails to load the other instead of silently reading a smaller
 struct. Recompile against the matching headers when you upgrade.
 

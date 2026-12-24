@@ -129,6 +129,28 @@ pub struct Device {
 }
 
 impl Device {
+    /// Open the WebGPU device initialized by the browser bridge.
+    ///
+    /// Build with `OPTICS_WEBGPU=1` and prepare the host before this call.
+    /// CPU-only WASI builds return an unsupported-device error.
+    #[cfg(target_os = "wasi")]
+    pub fn webgpu() -> Result<Self, Error> {
+        let desc = sys::optics_gfx_device_desc {
+            type_: sys::optics_gfx_struct_type::OPTICS_GFX_TYPE_DEVICE_DESC,
+            presentation: sys::optics_gfx_native_surface_kind::OPTICS_GFX_NATIVE_SURFACE_WEBGPU,
+            headless: false,
+            ..Default::default()
+        };
+        let mut raw = std::ptr::null_mut();
+        // SAFETY: the descriptor contains no borrowed pointers. A successful
+        // call transfers one device reference to this handle.
+        Error::check(unsafe { sys::optics_gfx_device_create(&desc, &mut raw) })?;
+        Ok(Self {
+            raw,
+            borrowed: false,
+        })
+    }
+
     /// Create a device. `instance_extensions` / `device_extensions` are extra
     /// Vulkan extensions to require at bootstrap (e.g. surface + platform
     /// surface extensions for a nested backend, or dmabuf import extensions).
@@ -341,9 +363,13 @@ impl Device {
         unsafe { sys::optics_gfx_device_vk_graphics_family(self.raw) }
     }
 
-    /// Block until the device is idle. Call before tearing down surfaces.
-    pub fn wait_idle(&self) {
-        unsafe { sys::optics_gfx_device_wait_idle(self.raw) };
+    /// Block until the desktop device is idle.
+    ///
+    /// WebGPU returns an unsupported-operation error. Use
+    /// `await bridge.idle()` on the browser host to wait for submitted work.
+    pub fn wait_idle(&self) -> Result<(), Error> {
+        // SAFETY: the borrowed device remains live throughout the wait.
+        Error::check(unsafe { sys::optics_gfx_device_wait_idle(self.raw) })
     }
 
     /// Open a batched-upload window. While a batch is open, texture uploads

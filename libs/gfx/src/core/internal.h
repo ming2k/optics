@@ -1073,7 +1073,7 @@ optics_gfx_result optics_gfx_vk_bindless_register_raw_buffer(optics_gfx_device *
 /* vkDeviceWaitIdle serialised against concurrent queue submissions via
  * queue_lock. Every wait-idle in the library must go through this helper
  * (see the queue_lock comment in optics_gfx_device). */
-void optics_gfx_vk_wait_idle(optics_gfx_device *d);
+VkResult optics_gfx_vk_wait_idle(optics_gfx_device *d, uint64_t *completed);
 
 /* Best-effort debug name for a Vulkan object (VK_EXT_debug_utils).
  * No-op when the extension is unavailable. Names show up in RenderDoc

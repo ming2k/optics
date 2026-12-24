@@ -375,7 +375,7 @@ int main(void) {
             OT_EXPECT(centre_r < 55u);
             OT_EXPECT(corner_r > 235u);
         }
-        optics_gfx_device_wait_idle(d);
+        OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
         optics_gfx_shadow_filter_release(shadow_filter);
     }
 
@@ -549,7 +549,7 @@ int main(void) {
         optics_gfx_image_release(cross_target);
     }
 
-    optics_gfx_device_wait_idle(d);
+    OT_EXPECT(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
     optics_gfx_blur_filter_release(blur_filter);
     optics_gfx_image_release(target);
     optics_gfx_canvas_release(canvas);
