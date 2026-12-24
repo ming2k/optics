@@ -14,6 +14,7 @@ carries the full version and a mismatched binary fails to load instead of
 silently reading a different descriptor layout.
 
 ## [Unreleased]
+## [0.0.124] - 2026-12-25
 
 ### Breaking changes
 
