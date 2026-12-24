@@ -675,6 +675,7 @@ struct optics_ui {
      * queueing and draining never allocate; `feedback_head` is oldest. */
     uint8_t feedback_head;
     uint8_t feedback_count;
+    uint8_t feedback_prior;   /* immutable FIFO prefix from earlier frames */
     bool feedback_suppressed; /* true while building internal chrome (DevTools) */
     optics_ui_feedback_event feedback_ring[OPTICS_UI_FEEDBACK_SLOTS];
     bool focus_visible;          /* keyboard modality (ADR-0058): true when the last

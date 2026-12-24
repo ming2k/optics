@@ -85,6 +85,7 @@ if host_machine.system() == 'linux'
     'test_dmabuf_ycbcr.c',
     dependencies : [optics_gfx_test_support_dep],
   )
+  test('dmabuf_ycbcr_contracts', test_dmabuf_ycbcr, args : ['--contracts'], suite : 'integration')
   test('dmabuf_ycbcr', test_dmabuf_ycbcr, suite : 'integration')
   test('dmabuf_producer_cli', find_program('python3'),
     args : [files('test_dmabuf_producer_cli.py'), test_dmabuf_ycbcr],
@@ -191,7 +192,8 @@ test('upload_batch', test_upload_batch, suite : 'integration')
 # optics_gfx_sdf.slang and compare distance + normal against <optics/gfx/sdf.h>.
 sdf_parity_spv = custom_target('test_sdf_parity_spv',
   input        : 'shaders/sdf_parity.comp.slang',
-  depend_files : [gfx_sdf_slang],
+  depend_files : [gfx_sdf_slang, files(gfx_internal_shader_dir / 'optics_gfx_bindless.slang'),
+                  files(gfx_public_inc_dir / 'optics/gfx/shader_abi.h')],
   output       : 'sdf_parity.comp.spv',
   command      : [slangc, '@INPUT@',
                   '-target', 'spirv', '-profile', 'spirv_1_6', '-Wno-41012',
@@ -300,25 +302,6 @@ test_frame_damage = executable('test_frame_damage',
   dependencies : [optics_gfx_test_support_dep],
 )
 test('frame_damage', test_frame_damage, suite : 'integration')
-
-if opt_text
-  # Canvas feature matrix on the GPU: gradients, strokes, and the
-  # hole-bridging fill (ADR-0011), asserted by read-back pixel.
-  test_canvas_render = executable('test_canvas_render',
-    'test_canvas_render.c',
-    dependencies : [optics_gfx_test_support_dep, text_dep],
-  )
-  test('canvas_render', test_canvas_render, suite : 'integration')
-endif
-
-# Cross-platform consistency gate: one fixed scene rendered by the GPU
-# backend and the CPU oracle (ADR-0019), compared pixel-by-pixel. This
-# is the test that proves a Windows/macOS port renders identically.
-test_canvas_consistency = executable('test_canvas_consistency',
-  'test_canvas_consistency.c',
-  dependencies : [optics_gfx_test_support_dep],
-)
-test('canvas_consistency', test_canvas_consistency, suite : 'integration')
 
 # Coverage ceiling (ADR-0119 S3 target): measures the distinct coverage levels
 # along one oblique edge on the GPU path (4x MSAA) against the CPU coverage

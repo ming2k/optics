@@ -8,7 +8,7 @@ section to a version heading is part of the release commit.
 
 ## Version Domains
 
-The repository contains related but distinct versions:
+The release version is recorded in several places.
 
 | Surface | Source of version |
 |---------|-------------------|
@@ -16,9 +16,9 @@ The repository contains related but distinct versions:
 | C API compile-time/runtime version helpers | `*_VERSION_MAJOR`, `*_MINOR`, and `*_PATCH` in public headers |
 | Rust crates | `[workspace.package].version` in the repository-root `Cargo.toml` |
 
-Choose which surfaces are part of the release and update them intentionally.
-Do not assume changing the root Meson version updates public header macros or
-Cargo package versions.
+Keep these versions in lockstep. Run `python3 tools/check_versions.py` to
+check the source tree and the Meson `version_lockstep` test to check runtime
+accessors. Changing the Meson version alone leaves headers and Cargo stale.
 
 ## Preconditions
 
@@ -26,7 +26,7 @@ Cargo package versions.
 - Decide the release version and prepare release notes from user-visible
   changes.
 - Confirm public C headers, runtime version helpers, `.pc` metadata, and Rust
-  crate versions agree wherever the release promises them to agree.
+  crate versions agree.
 - Run the C and Rust gates below on the exact commit to be tagged.
 
 ## Build and Test Gates
@@ -40,16 +40,34 @@ meson compile -C build-release
 meson test -C build-release
 
 meson setup build-release-asan -Dtests=true \
-  -Db_sanitize=address,undefined
+  -Db_sanitize=address,undefined -Db_lundef=false
 meson compile -C build-release-asan
 meson test -C build-release-asan
 ```
 
-Point the binding build scripts at `build-release` and run the repository-root
-Cargo workspace as described in [Testing](testing.md#rust-workspace). Verify
+Set `export OPTICS_BUILD_DIR="$PWD/build-release"` before running the
+[Cargo workspace checks](testing.md#rust-workspace). Verify
 that `meson install -C build-release --destdir=<stage>` produces a self-contained
 prefix whose `optics.pc` validates via `pkg-config --validate` and compiles C23
 and C++23 umbrella consumers. Then run the manual smoke sequence below.
+
+### Metal 4 release gate
+
+Push the reviewed release commit to `main` before tagging. Dispatch the
+hardware job on that commit and retain its run ID with the release evidence.
+
+```bash
+gh workflow run ci-cross.yml -R ming2k/optics --ref main \
+  -f platform=macos -f macos_image=macos-26 -f require_metal=true
+```
+
+Set `METAL_RUN_ID` to the numeric ID in the returned URL. The check before
+tagging requires a successful **Metal 4 release qualification** job on the
+exact commit. The daily build cannot satisfy this gate. If GitHub fails to
+allocate an ARM64 runner, retry the run once with
+`gh run rerun "$METAL_RUN_ID" -R ming2k/optics`. If the device lacks Metal 4,
+keep the release blocked until a capable hosted device is available. Investigate
+rendering failures before retrying. A code change requires a new dispatch.
 
 ### Linux DMA-BUF Zero-Copy Gate
 
@@ -59,7 +77,21 @@ refused. A production deployment that promises zero-copy import of NV12 with
 separate plane buffers also requires a successful import and pixel comparison
 on each supported producer, target GPU, driver, and modifier combination.
 
-Build the release tree with tests enabled. Have the production exporter
+On Linux hardware with accessible `/dev/udmabuf`, run the following
+prerequisite check from the repository root with release tests enabled.
+
+```bash
+OPTICS_TEST_REQUIRE_GPU=1 OPTICS_TEST_REQUIRE_VALIDATION=1 \
+  OPTICS_TEST_REQUIRE_UDMABUF=1 \
+  VK_LAYER_SETTINGS_PATH="$PWD/tools/config/vk_layer_settings.txt" \
+  meson test -C build-release dmabuf dmabuf_ycbcr --print-errorlogs
+```
+
+This requires linear BGRA and NV12 import. Video comparisons cover direct
+draws and vector patterns, including P010 where supported. A shared
+allocation does not establish separate-plane support.
+
+Have the production exporter
 launch this verifier as a child process, passing its actual plane file
 descriptors as inherited descriptors and waiting for the child to exit.
 Use a known test frame with visibly different luma and chroma regions. Keep
@@ -103,34 +135,26 @@ it as a separate result.
 
 ## Manual Pre-Release Smoke Run
 
-From a clean checkout, before tagging:
+Use the release build from the [build and test gates](#build-and-test-gates).
 
 ```bash
-# 1. Fresh release configuration (NDEBUG set, so validation=AUTO is off)
-git clean -fdx
-meson setup build-release --buildtype=release -Dexamples=true -Dtests=true
-meson compile -C build-release
-
-# 2. Automated baseline (see Testing for the layer-by-layer gates)
-meson test -C build-release
-
-# 3. Headless run
+# 1. Headless run
 ./build-release/examples/getting_started/custom_effect /tmp/custom_effect.ppm
 
-# 4. Windowed runs
+# 2. Windowed runs
 ./build-release/examples/getting_started/hello_app            # ~10s: click, Esc
 ./build-release/examples/getting_started/canvas_window        # ~30s: resize, move the pointer, Esc
 ./build-release/examples/getting_started/shader_window        # ~10s: move the pointer (the field follows), Esc
 ./build-release/examples/showcase/widget_gallery              # pages 1-5, drag-and-drop, Esc
 ./build-release/examples/showcase/default_theme               # Dark/Light stock theme audit, Esc
 
-# 5. Repeat 3-4 from a debugoptimized tree to run them under validation layers
+# 3. Repeat 1-2 from a debugoptimized tree to run them under validation layers
 meson setup build-vk --buildtype=debugoptimized -Dexamples=true
 meson compile -C build-vk
 ./build-vk/examples/getting_started/custom_effect /tmp/ce.ppm   # expect validation=on
 ```
 
-The release tree proves the shipped configuration; steps 1-4 alone would never
+The release tree proves the shipped configuration; steps 1-2 alone would never
 exercise the debug-utils messenger, because `--buildtype=release` sets `NDEBUG`
 and `OPTICS_GFX_VALIDATION_AUTO` therefore resolves to off.
 
@@ -160,6 +184,8 @@ publishing it.
 ## Tag and Publish
 
 ```bash
+set -e
+tools/ci/check-metal-release.sh "${METAL_RUN_ID:?Set the strict Metal run ID}"
 git tag -a v<VERSION> -m "Optics <VERSION>"
 git push origin main v<VERSION>
 ```
@@ -197,6 +223,7 @@ to reproduce compositor-owned timing failures.
 
 ## Post-release Checks
 
+- The Metal 4 release job passed on the tagged commit.
 - The tag resolves to the tested commit.
 - A fresh checkout of the tag passes the release build.
 - The source archive checksum matches the published artifact.

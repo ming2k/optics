@@ -28,21 +28,29 @@ test('present_damage', exe_present_damage, suite : 'integration')
 # ADR-0202 Conforms tier gate: opens a real OS window, verifies presented pixels
 # via OPTICS_WINDOW_CAPTURE, injects native input (Win32) / cross-thread wake
 # (POSIX), and verifies clean shutdown.
-conformance_deps = [window_dep, optics_test_dep]
-if host_machine.system() != 'windows'
-  conformance_deps += dependency('threads')
+if window_backend != 'none'
+  conformance_deps = [window_dep, optics_test_dep]
+  if host_machine.system() != 'windows'
+    conformance_deps += dependency('threads')
+  endif
+  conformance_sources = files('test_window_conformance.c')
+  if window_backend == 'wayland'
+    conformance_deps += wl_client_dep
+    conformance_sources += files('wayland_test_pointer.c')
+    conformance_sources += wl.scan_xml('wlr-virtual-pointer-unstable-v1.xml')
+  endif
+  exe_window_conformance = executable('test_window_conformance',
+    conformance_sources,
+    include_directories : [window_inc],
+    dependencies        : conformance_deps,
+  )
+  test('window_conformance', exe_window_conformance,
+    suite   : 'conformance',
+    timeout : 30,
+  )
 endif
-exe_window_conformance = executable('test_window_conformance',
-  'test_window_conformance.c',
-  include_directories : [window_inc],
-  dependencies        : conformance_deps,
-)
-test('window_conformance', exe_window_conformance,
-  suite   : 'conformance',
-  timeout : 30,
-)
 
-if host_machine.system() == 'linux' and wl_client_dep.found() and xkb_dep.found() and vulkan_dep.found()
+if window_backend == 'wayland'
   exe_wayland_frame_failure = executable('test_wayland_frame_failure',
     'test_wayland_frame_failure.c',
     dependencies   : [window_dep, optics_test_dep],

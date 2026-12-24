@@ -11,55 +11,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* VK_KHR_portability_subset (MoltenVK) is provisional in the Vulkan
- * headers: its name macro hides behind VK_ENABLE_BETA_EXTENSIONS. The
- * extension string itself is stable and shipped by MoltenVK, so provide
- * the macro when the headers withhold it. */
-#ifndef VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME
-#define VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME "VK_KHR_portability_subset"
-#endif
-
-/* ------------------------------------------------------------------ */
-/*  Allocator + logger plumbing                                       */
-/* ------------------------------------------------------------------ */
-
-/* Always returns zeroed memory. If the caller supplied an allocator,
- * we zero the result ourselves because a user `alloc` may not. The
- * library treats `optics_gfx_internal_alloc` as zalloc throughout, so the
- * contract is consistent regardless of allocator origin. */
-void *optics_gfx_internal_alloc(optics_gfx_device *d, size_t bytes) {
-    void *p;
-    if (d && d->allocator.alloc) {
-        p = d->allocator.alloc(bytes, d->allocator.user);
-        if (p)
-            memset(p, 0, bytes);
-    } else {
-        p = calloc(1, bytes);
-    }
-    /* The single host-side chokepoint (ADR-0129). Counting here rather than
-     * at each resource constructor is what makes coverage total: a new
-     * resource type cannot be added without crossing this line.
-     *
-     * Bytes are deliberately not tracked for this kind: free() does not
-     * receive a size, so a byte counter here would drift monotonically and
-     * manufacture a fake leak. Byte-domain accounting lives on
-     * VkDeviceMemory, which does know its size at both ends. */
-    if (p)
-        OPTICS_GFX_OBSERVE_ACQUIRE(d, OPTICS_GFX_SCOPE_DEVICE, OPTICS_GFX_LIFETIME_CONTEXT, "host",
-                                   "gfx/core", 0, OPTICS_GFX_SITE_HOST_ALLOC);
-    return p;
-}
-
-void optics_gfx_internal_free(optics_gfx_device *d, void *ptr) {
-    if (!ptr)
-        return;
-    OPTICS_GFX_OBSERVE_RELEASE(d, OPTICS_GFX_SCOPE_DEVICE, "host", "gfx/core", 0);
-    if (d && d->allocator.free)
-        d->allocator.free(ptr, d->allocator.user);
-    else
-        free(ptr);
-}
-
 /* ------------------------------------------------------------------ */
 /*  Validation layer wiring                                           */
 /* ------------------------------------------------------------------ */
@@ -235,12 +186,6 @@ static optics_gfx_result create_instance(optics_gfx_device *d, const optics_gfx_
         case OPTICS_GFX_NATIVE_SURFACE_WAYLAND:
             wsi_ext = "VK_KHR_wayland_surface";
             break;
-        case OPTICS_GFX_NATIVE_SURFACE_WIN32:
-            wsi_ext = "VK_KHR_win32_surface";
-            break;
-        case OPTICS_GFX_NATIVE_SURFACE_COCOA:
-            wsi_ext = "VK_EXT_metal_surface";
-            break;
         default:
             OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT, "unknown presentation surface kind");
             return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
@@ -284,6 +229,9 @@ static optics_gfx_result create_instance(optics_gfx_device *d, const optics_gfx_
         want_validation = true;
 #endif
         break;
+    default:
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT, "unknown validation mode");
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
 
     /* Enumerate instance extensions once: gates optional extensions the
@@ -300,21 +248,11 @@ static optics_gfx_result create_instance(optics_gfx_device *d, const optics_gfx_
     /* VK_EXT_debug_utils: enable whenever advertised, validation or not.
      * The messenger is validation-only, but object naming must also work
      * in release builds under RenderDoc (which injects the extension). */
-    bool enumerate_portability = false;
     if (inst_exts && ier == VK_SUCCESS) {
         if (has_extension(inst_exts, inst_avail, VK_EXT_DEBUG_UTILS_EXTENSION_NAME) &&
             ext_count < MAX_EXT) {
             exts[ext_count++] = VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
             d->has_debug_utils = true;
-        }
-        /* VK_KHR_portability_enumeration (MoltenVK): without it,
-         * portability-subset physical devices (Apple GPUs via MoltenVK)
-         * are hidden from vkEnumeratePhysicalDevices. Desktop drivers
-         * never advertise the extension, so this stays a no-op there. */
-        if (has_extension(inst_exts, inst_avail, VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME) &&
-            ext_count < MAX_EXT) {
-            exts[ext_count++] = VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME;
-            enumerate_portability = true;
         }
         /* VK_EXT_swapchain_colorspace: required for any non-sRGB
          * VkColorSpaceKHR (ADR-0069). Enable whenever advertised —
@@ -334,7 +272,7 @@ static optics_gfx_result create_instance(optics_gfx_device *d, const optics_gfx_
     }
     free(inst_exts);
 
-    if (want_validation) {
+    if (want_validation && d->has_debug_utils) {
         uint32_t avail = 0;
         VkResult lr = vkEnumerateInstanceLayerProperties(&avail, nullptr);
         VkLayerProperties *layer_props = nullptr;
@@ -352,6 +290,12 @@ static optics_gfx_result create_instance(optics_gfx_device *d, const optics_gfx_
         free(layer_props);
     }
 
+    if (desc->validation == OPTICS_GFX_VALIDATION_ON && !d->validation_enabled) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
+                        "validation requires VK_LAYER_KHRONOS_validation and VK_EXT_debug_utils");
+        return OPTICS_GFX_ERROR_UNSUPPORTED;
+    }
+
     VkApplicationInfo ai = {
         .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
         .pApplicationName = "optics app",
@@ -363,7 +307,6 @@ static optics_gfx_result create_instance(optics_gfx_device *d, const optics_gfx_
 
     VkInstanceCreateInfo ici = {
         .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
-        .flags = enumerate_portability ? VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR : 0,
         .pApplicationInfo = &ai,
         .enabledLayerCount = layer_count,
         .ppEnabledLayerNames = layers,
@@ -391,8 +334,15 @@ static optics_gfx_result create_instance(optics_gfx_device *d, const optics_gfx_
         PFN_vkCreateDebugUtilsMessengerEXT create_dum =
             (PFN_vkCreateDebugUtilsMessengerEXT)vkGetInstanceProcAddr(
                 d->instance, "vkCreateDebugUtilsMessengerEXT");
-        if (create_dum) {
-            create_dum(d->instance, &dmci, nullptr, &d->debug_messenger);
+        vr = create_dum ? create_dum(d->instance, &dmci, nullptr, &d->debug_messenger)
+                        : VK_ERROR_EXTENSION_NOT_PRESENT;
+        if (vr != VK_SUCCESS) {
+            if (desc->validation == OPTICS_GFX_VALIDATION_ON) {
+                OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE,
+                                   "could not create Vulkan validation messenger", vr);
+                return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+            }
+            d->validation_enabled = false;
         }
     }
 
@@ -891,18 +841,6 @@ static optics_gfx_result create_logical_device(optics_gfx_device *d,
         }
         d->has_hdr_metadata = true;
     }
-    /* VK_KHR_portability_subset must be enabled whenever the physical
-     * device advertises it (MoltenVK requires it; vkCreateDevice rejects
-     * the device otherwise). Desktop Vulkan drivers never advertise it,
-     * so this is a no-op outside macOS/iOS. */
-    if (available && has_extension(available, avail, VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME)) {
-        optics_gfx_result portability_result = append_device_extension(
-            device_exts, &device_ext_count, VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME);
-        if (portability_result != OPTICS_GFX_OK) {
-            free(available);
-            return portability_result;
-        }
-    }
     /* VK_KHR_global_priority or VK_EXT_global_priority when requested and advertised:
      * enables tiered REALTIME -> HIGH -> MEDIUM negotiation on the graphics queue so
      * GPU hardware schedulers preempt background workloads for compositor/UI frames. */
@@ -1017,6 +955,8 @@ static optics_gfx_result create_logical_device(optics_gfx_device *d,
      * above 1 without making large points a baseline requirement for gfx. */
     feat2.features.largePoints = core_features.largePoints;
     d->large_points_enabled = core_features.largePoints;
+    feat2.features.samplerAnisotropy = core_features.samplerAnisotropy;
+    d->sampler_anisotropy_enabled = core_features.samplerAnisotropy;
 
     /* Queue create infos: graphics; transfer iff dedicated. */
     float prio = 1.0f;
@@ -1114,10 +1054,9 @@ static optics_gfx_result create_logical_device(optics_gfx_device *d,
         d->pfn_set_hdr_metadata =
             (PFN_vkSetHdrMetadataEXT)vkGetDeviceProcAddr(d->device, "vkSetHdrMetadataEXT");
     }
-#if defined(__linux__)
-    d->pfn_get_semaphore_fd =
-        (PFN_vkGetSemaphoreFdKHR)vkGetDeviceProcAddr(d->device, "vkGetSemaphoreFdKHR");
-#endif
+    if (d->has_external_semaphore_fd)
+        d->pfn_get_semaphore_fd =
+            (PFN_vkGetSemaphoreFdKHR)vkGetDeviceProcAddr(d->device, "vkGetSemaphoreFdKHR");
 
     /* Pipeline cache — seeded from the consumer's storage if a
      * persistence hook was wired into optics_gfx_device_desc (Skia
@@ -2095,60 +2034,6 @@ void optics_gfx_device_drain_retire(optics_gfx_device *d) {
  * optics_gfx_internal_alloc stays the funnel for gfx's own objects and keeps
  * reporting owner="gfx/core"; this function deliberately does not use it,
  * because that would re-attribute the caller's memory to gfx. */
-optics_gfx_result optics_gfx_device_alloc(optics_gfx_device *d,
-                                          const optics_gfx_device_alloc_opts *opts, void **out) {
-    if (!out)
-        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    *out = nullptr;
-    if (!opts || opts->type != OPTICS_GFX_TYPE_DEVICE_ALLOC_OPTS) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                        "optics_gfx_device_alloc_opts.type mismatch");
-        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    }
-    /* Required, not defaulted: an allocation with no owner is exactly the
-     * unattributable row this ADR exists to remove. */
-    if (!opts->owner || !opts->kind) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                        "optics_gfx_device_alloc requires owner and kind");
-        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    }
-    if ((uint32_t)opts->scope >= (uint32_t)OPTICS_GFX_SCOPE_COUNT) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT, "optics_gfx_device_alloc: bad scope");
-        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    }
-    if (opts->bytes == 0) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT, "optics_gfx_device_alloc: zero bytes");
-        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    }
-
-    void *p;
-    if (d && d->allocator.alloc) {
-        p = d->allocator.alloc(opts->bytes, d->allocator.user);
-        if (p)
-            memset(p, 0, opts->bytes); /* contract: returned memory is zeroed */
-    } else {
-        p = calloc(1, opts->bytes);
-    }
-    if (!p) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_OUT_OF_MEMORY, "host allocation failed");
-        return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
-    }
-    OPTICS_GFX_OBSERVE_ACQUIRE(d, opts->scope, OPTICS_GFX_LIFETIME_CONTEXT, opts->kind, opts->owner,
-                               0, OPTICS_GFX_SITE_NONE);
-    *out = p;
-    return OPTICS_GFX_OK;
-}
-
-void optics_gfx_device_free(optics_gfx_device *d, const optics_gfx_device_free_opts *opts) {
-    if (!opts || opts->type != OPTICS_GFX_TYPE_DEVICE_FREE_OPTS || !opts->ptr)
-        return;
-    OPTICS_GFX_OBSERVE_RELEASE(d, opts->scope, opts->kind, opts->owner, 0);
-    if (d && d->allocator.free)
-        d->allocator.free(opts->ptr, d->allocator.user);
-    else
-        free(opts->ptr);
-}
-
 void optics_gfx_device_memory_budget(const optics_gfx_device *d, optics_gfx_memory_budget *out) {
     if (!out)
         return;
@@ -2341,25 +2226,6 @@ static uint32_t handle_binding(optics_gfx_bindless_handle h) {
 }
 static uint32_t handle_slot(optics_gfx_bindless_handle h) {
     return optics_gfx_bindless_handle_slot(h);
-}
-
-optics_gfx_bindless_binding optics_gfx_bindless_handle_binding(optics_gfx_bindless_handle h) {
-    uint32_t binding = h >> OPTICS_GFX_BINDLESS_BINDING_SHIFT;
-    if (h == OPTICS_GFX_BINDLESS_INVALID || binding >= OPTICS_GFX_BINDLESS_BINDING_COUNT)
-        return OPTICS_GFX_BINDLESS_BINDING_NONE;
-    return (optics_gfx_bindless_binding)binding;
-}
-
-uint32_t optics_gfx_bindless_handle_slot(optics_gfx_bindless_handle h) {
-    return h & OPTICS_GFX_BINDLESS_SLOT_MASK;
-}
-
-optics_gfx_bindless_handle optics_gfx_bindless_handle_pack(optics_gfx_bindless_binding binding,
-                                                           uint32_t slot) {
-    if ((uint32_t)binding >= OPTICS_GFX_BINDLESS_BINDING_COUNT ||
-        slot > OPTICS_GFX_BINDLESS_SLOT_MASK)
-        return OPTICS_GFX_BINDLESS_INVALID;
-    return ((uint32_t)binding << OPTICS_GFX_BINDLESS_BINDING_SHIFT) | slot;
 }
 
 optics_gfx_result optics_gfx_bindless_heap_init(optics_gfx_device *d) {
@@ -2567,55 +2433,19 @@ optics_gfx_result optics_gfx_vk_bindless_register_raw_buffer(optics_gfx_device *
                                                              VkDeviceSize offset,
                                                              VkDeviceSize range,
                                                              optics_gfx_bindless_handle *out) {
-    if (!d || buffer == VK_NULL_HANDLE || range == 0 || !out)
+    if (!d || buffer == VK_NULL_HANDLE || !out)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     *out = OPTICS_GFX_BINDLESS_INVALID;
+    const VkPhysicalDeviceLimits *limits = &d->props.limits;
+    if (!range || range > limits->maxStorageBufferRange ||
+        offset % limits->minStorageBufferOffsetAlignment != 0) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_OUT_OF_RANGE,
+                        "storage buffer window violates device alignment or range limits");
+        return OPTICS_GFX_ERROR_OUT_OF_RANGE;
+    }
     VkDescriptorBufferInfo dbi = {
         .buffer = buffer,
         .offset = offset,
-        .range = range,
-    };
-    return bindless_write(d, OPTICS_GFX_BINDLESS_BINDING_STORAGE_BUFFER,
-                          VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &dbi, out);
-}
-
-optics_gfx_result
-optics_gfx_bindless_register_storage_buffer(optics_gfx_device *d,
-                                            const optics_gfx_bindless_storage_buffer_desc *desc,
-                                            optics_gfx_bindless_handle *out) {
-    if (!d || !desc || !out)
-        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    *out = OPTICS_GFX_BINDLESS_INVALID;
-    if (desc->type != OPTICS_GFX_TYPE_BINDLESS_STORAGE_BUFFER_DESC || desc->next) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                        "desc->type != OPTICS_GFX_TYPE_BINDLESS_STORAGE_BUFFER_DESC");
-        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    }
-    VkBuffer buffer = optics_gfx_buffer_vk_buffer(desc->buffer);
-    size_t buffer_size = optics_gfx_buffer_size(desc->buffer);
-    if (buffer == VK_NULL_HANDLE || buffer_size == 0) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                        "bindless storage buffer: null or empty buffer");
-        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    }
-    /* A window outside the buffer is a descriptor write the driver may
-     * accept and the shader will then read out of bounds. Reject it here. */
-    if (desc->offset > buffer_size) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_OUT_OF_RANGE,
-                        "bindless storage buffer: offset beyond the buffer");
-        return OPTICS_GFX_ERROR_OUT_OF_RANGE;
-    }
-    VkDeviceSize range = desc->range;
-    if (range == VK_WHOLE_SIZE)
-        range = (VkDeviceSize)buffer_size - desc->offset;
-    else if (range == 0 || range > (VkDeviceSize)buffer_size - desc->offset) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_OUT_OF_RANGE,
-                        "bindless storage buffer: range outside the buffer");
-        return OPTICS_GFX_ERROR_OUT_OF_RANGE;
-    }
-    VkDescriptorBufferInfo dbi = {
-        .buffer = buffer,
-        .offset = desc->offset,
         .range = range,
     };
     return bindless_write(d, OPTICS_GFX_BINDLESS_BINDING_STORAGE_BUFFER,

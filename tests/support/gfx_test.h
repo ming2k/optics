@@ -1,5 +1,5 @@
 /*
- * gfx_test.h — Vulkan device fixtures shared by every test that needs a device.
+ * gfx_test.h — GPU device fixtures shared by every test that needs a device.
  *
  * This header carries *fixtures only*, no assertions. Every test binary uses
  * the one assertion harness from <optics_test.h>; a device fixture is not a
@@ -13,21 +13,20 @@
 #define OPTICS_GFX_TEST_H
 
 #include <optics/gfx.h>
+#ifndef OPTICS_GFX_NATIVE
 #include <optics/gfx/vulkan.h>
+#endif
 
 #include <stdbool.h>
 #include <stdint.h>
 
-/* True if a headless device can be created on this host. Cached after the
- * first probe. */
-bool optics_gfx_test_have_vulkan(void);
-
-/* Headless device, validation off. Caller releases with optics_gfx_device_release.
- * nullptr when the host has no device, unless OPTICS_TEST_REQUIRE_GPU=1 is set:
- * then it aborts with the gfx diagnostic (GPU lanes must not pass by skipping). */
+/* Caller releases the device. OPTICS_TEST_REQUIRE_GPU=1 requires a GPU.
+ * OPTICS_TEST_REQUIRE_VALIDATION=1 also requires a validation messenger
+ * and fails on Vulkan errors, including during device teardown. */
 optics_gfx_device *optics_gfx_test_make_headless_device(void);
 optics_gfx_device *optics_gfx_test_make_headless_device_in_flight(uint32_t frames_in_flight);
 
+#ifndef OPTICS_GFX_NATIVE
 /* Device requiring the dma-buf external-memory feature set. */
 optics_gfx_device *optics_gfx_test_make_dmabuf_device(void);
 
@@ -43,4 +42,5 @@ optics_gfx_device *optics_gfx_test_make_validation_dmabuf_device(optics_gfx_log_
 uint32_t optics_gfx_test_find_memory_type(optics_gfx_device *device, uint32_t filter,
                                           VkMemoryPropertyFlags want);
 
+#endif
 #endif /* OPTICS_GFX_TEST_H */

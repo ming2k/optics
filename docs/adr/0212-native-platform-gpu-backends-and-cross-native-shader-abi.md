@@ -59,8 +59,8 @@ runtime-dispatched RHI vtable):
 | Platform | Native GPU Backend | Baseline Feature Level | Software / CI Validation |
 |---|---|---|---|
 | **Linux** | Vulkan 1.3+ | Dynamic Rendering, Synchronization2, Bindless, Timeline Semaphores | Mesa Lavapipe + Khronos Validation |
-| **Windows** | Direct3D 12 | Agility SDK, Enhanced Barriers, SM 6.6 `ResourceDescriptorHeap`, DXGI Flip | Microsoft WARP + D3D12 Debug Layer / GBV |
-| **macOS** | Metal 3 / 4 | Bindless Argument Buffers Tier 2, `MTLEvent`, `CAMetalLayer` | Apple Metal + `MTL_DEBUG_LAYER` / Shader Validation |
+| **Windows** | Direct3D 12 | Enhanced barriers, SM 6.6 root SRV/UAV, DXGI flip | Microsoft WARP, optional D3D12 Debug Layer |
+| **macOS** | Metal 4 | MTL4CommandQueue, MTL4ArgumentTable, CAMetalLayer | Apple Metal + `MTL_DEBUG_LAYER` / Shader Validation |
 
 All three backends are held to pixel parity against the shared CPU Canvas
 Oracle (`<optics/gfx/canvas_cpu.h>`, ADR-0019).
@@ -79,7 +79,7 @@ Oracle (`<optics/gfx/canvas_cpu.h>`, ADR-0019).
   passing platform-native handles (`wl_display`+`wl_surface`, `HINSTANCE`+`HWND`,
   or `CALayer*`) to `optics_gfx_surface_create`. `liboptics_gfx` owns creation
   and destruction of the underlying native surface/swapchain (`VkSurfaceKHR` /
-  `IDXGISwapChain4` / `CAMetalLayer`).
+  `IDXGISwapChain3` / `CAMetalLayer`).
 - `<optics/gfx/vulkan.h>` is strictly a Vulkan-specific interop header for
   callers that explicitly interoperate with raw Vulkan objects on Vulkan builds.
 
@@ -100,15 +100,23 @@ Buffers. Push constants remain within 160 bytes (40 DWORDs), which fits Vulkan
 push constants, D3D12 Root Constants (64 DWORD root signature budget), and
 Metal `setBytes` (4096 bytes).
 
-A Linux-hosted build/test gate compiles every internal `.slang` shader to all
-three targets so DXIL and MSL regressions fail immediately on Linux.
+Vulkan graphics stages read binding 3 through `ByteAddressBuffer`. Only
+compute shaders that store through the binding define
+`OPTICS_GFX_BUFFER_WRITES` before including the shared Slang helpers. This
+keeps the SPIR-V read-only decoration on graphics buffers without requiring
+vertex or fragment storage writes. DXIL retains its UAV register mapping.
+
+The default shader check selects the Meson host platform's target. The explicit
+`python3 tools/check_shader_targets.py --target all` portability check compiles
+the Vulkan shader manifest to all three targets and checks the native compositor
+against the DXIL root descriptors and Metal argument table.
 
 ## Rejected Alternatives & Negative Knowledge
 
 - **Keep MoltenVK + Windows Vulkan permanently.** Rejected: MoltenVK is a
   translation layer that lags behind native Metal and complicates macOS
   deployment; native D3D12 gives first-class Windows integration and official
-  WARP software testing with GPU-Based Validation.
+  WARP software testing on the native runtime.
 - **Keep `Ptr<T>` (BDA) with `#ifdef` per shader target.** Rejected: maintaining
   dual memory-access paths inside 22 shaders doubles maintenance surface and
   reintroduces silent divergence between Linux and Windows. Bindless storage
@@ -126,17 +134,17 @@ three targets so DXIL and MSL regressions fail immediately on Linux.
 - **Positive**:
   - `libs/text`, `libs/ui`, `libs/window`, and `libs/app` become 100%
     graphics-API-agnostic.
-  - Every shader change on Linux is mechanically verified against SPIR-V, DXIL,
-    and MSL before touching Windows or macOS hardware.
-  - Clear, phased path to land native D3D12 and Metal backends behind a clean
-    internal RHI seam in `libs/gfx/src/rhi/` while keeping the Linux Vulkan
-    build and test suite green at every step.
+  - Developers can verify SPIR-V, DXIL, and MSL on Linux before touching
+    Windows or macOS hardware.
+  - Windows and macOS share the tiled command format in `src/native/stream.h`
+    and a Slang compute kernel. The platform driver owns resource allocation,
+    dispatch, synchronization and presentation. The kernel binds command and
+    output buffers directly. Vulkan retains its graphics and compute pipelines.
 - **Negative / Work Required**:
-  - Migrating canvas vertex/tile buffers from BDA pointers to bindless storage
-    buffers touches `backend_vk.c`, `canvas_tile.c`, and the canvas `.slang`
-    shaders.
-  - Native D3D12 and Metal backends must be implemented and brought to the
-    **Renders** and **Conforms** CI tiers (ADR-0202).
+  - Submissions wait for completion and pack sampled content per frame.
+    Profile frame latency and bandwidth on native hardware.
+  - Raw compute, image attachments, effects and HDR still need native designs.
+    Require platform-specific evidence for **Renders** and **Conforms** (ADR-0202).
 
 ## References
 

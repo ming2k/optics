@@ -7,6 +7,7 @@
  *   scatter : writes segment indices into prefix-summed tile_indices slices
  */
 
+#define OPTICS_GFX_BUFFER_WRITES 1
 #include "canvas_tile_common.slang"
 
 struct TilePush {

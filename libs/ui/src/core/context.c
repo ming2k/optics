@@ -1175,6 +1175,7 @@ void optics_ui_begin(optics_ui *ui, const optics_ui_input *input) {
 #endif
     ui->focus_at_begin = ui->focused_id;
     ui->focus_visible_at_begin = ui->focus_visible;
+    ui->feedback_prior = ui->feedback_count;
     ui->feedback_suppressed = false;
     /* The previous frame's commands die with the arena; so do the references
      * they held on host images / display lists (and the pending text fits). */
@@ -1190,6 +1191,10 @@ void optics_ui_begin(optics_ui *ui, const optics_ui_input *input) {
         size_t want = input->size ? input->size : sizeof(optics_ui_input);
         if (want > sizeof(optics_ui_input))
             want = sizeof(optics_ui_input);
+        /* A partial snapshot cannot describe which keys are held. */
+        if (want > offsetof(optics_ui_input, key_state) &&
+            want < offsetof(optics_ui_input, key_state) + sizeof input->key_state)
+            want = offsetof(optics_ui_input, key_state);
         memcpy(&ui->input, input, want);
         ui->input.size = sizeof(optics_ui_input);
         /* A hostile or buggy host key_count must never drive reads past the

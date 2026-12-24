@@ -26,6 +26,54 @@
 #include <optics/window/host.h>
 #include <stdint.h>
 
+/* Focus snapshots update levels without replaying shortcut presses. */
+static inline void optics_window_set_key_level(optics_window_key_state *state, int key, bool down) {
+    if (key <= 0 || key > OPTICS_WINDOW_KEY_F12)
+        return;
+    uint32_t *word = &state->down[key / 32];
+    uint32_t bit = UINT32_C(1) << (key % 32);
+    if (down)
+        *word |= bit;
+    else
+        *word &= ~bit;
+}
+
+/* The event callback sees every edge before folding. At capacity keep
+ * physical transitions ahead of repeats and releases ahead of presses.
+ * Preserve the relative order of all surviving events. */
+static inline void optics_window_fold_key(optics_window_key_event *keys, uint32_t *count,
+                                          optics_window_key_state *state,
+                                          optics_window_event_keyboard edge) {
+    if (!edge.repeat)
+        optics_window_set_key_level(state, edge.key, edge.pressed);
+    if (*count == OPTICS_WINDOW_INPUT_MAX_KEYS) {
+        state->overflowed = true;
+        if (edge.repeat)
+            return;
+        uint32_t drop = *count;
+        for (uint32_t i = 0; i < *count; ++i) {
+            if (keys[i].repeat) {
+                drop = i;
+                break;
+            }
+            if (!edge.pressed && keys[i].pressed && (drop == *count || keys[i].key == edge.key))
+                drop = i;
+        }
+        if (drop == *count)
+            return;
+        for (uint32_t i = drop + 1; i < *count; ++i)
+            keys[i - 1] = keys[i];
+        --*count;
+    }
+    keys[(*count)++] =
+        (optics_window_key_event){.key = edge.key, .pressed = edge.pressed, .repeat = edge.repeat};
+}
+
+static inline void optics_window_clear_held_keys(optics_window_key_state *state, uint32_t *mods) {
+    *state = (optics_window_key_state){.overflowed = state->overflowed};
+    *mods = 0;
+}
+
 typedef enum optics_window_pointer_button : int32_t {
     OPTICS_WINDOW_POINTER_BUTTON_UNKNOWN = -1,
     OPTICS_WINDOW_POINTER_BUTTON_LEFT = 0,

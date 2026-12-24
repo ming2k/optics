@@ -403,7 +403,9 @@ The Rust binding mirrors it as `Frame::target_info()`.
   Hosts drain the ring with `optics_ui_take_feedback` or receive events directly
   through `optics_app_opts.feedback` (Rust: `FeedbackEvent`, `Ui::take_feedback`,
   `AppBuilder::on_feedback`, `HeadlessAppBuilder::on_feedback`). Pending count is
-  exposed on `optics_ui_stats.pending_feedback`.
+  exposed on `optics_ui_stats.pending_feedback`. The ring holds 32 events and
+  drops the oldest on overflow. Widget updates and role resolution only
+  modify events queued in the current frame.
 
 ## Application appearance
 
@@ -474,6 +476,13 @@ optics_gfx_device_desc d = OPTICS_GFX_DEVICE_DESC_INIT;
 d.log         = optics_gfx_console_logger;
 d.validation  = OPTICS_GFX_VALIDATION_AUTO;
 ```
+
+On Vulkan, `OPTICS_GFX_VALIDATION_ON` requires `VK_LAYER_KHRONOS_validation`
+and `VK_EXT_debug_utils`. Device creation returns `OPTICS_GFX_ERROR_UNSUPPORTED`
+if either is missing and `OPTICS_GFX_ERROR_BACKEND_FAILURE` if messenger
+creation fails. `OPTICS_GFX_VALIDATION_AUTO` requests validation on a
+best-effort basis in builds without `NDEBUG`. `OPTICS_GFX_VALIDATION_OFF`
+does not request the layer.
 
 **Always use the `INIT` macro** (or a designated initializer that
 zero-fills) to construct a desc. The library treats an unwritten
@@ -577,7 +586,7 @@ imported as a Linux sync_file fence and waited before gfx samples the image.
 
 `optics_gfx_image_import_dmabuf` accepts 1..=`OPTICS_GFX_DMABUF_MAX_PLANES`
 planes of a sampled colour format, a multi-plane modifier, or 2-plane 4:2:0
-YCbCr (`OPTICS_GFX_FORMAT_NV12`, `OPTICS_GFX_FORMAT_P010`, limited range). It
+YCbCr (`OPTICS_GFX_FORMAT_NV12`, `OPTICS_GFX_FORMAT_P010`). It
 validates the exact DRM format modifier against the selected physical device,
 verifies that the format/modifier is externally importable with the creation
 flags the import will use, and acquires image ownership from
@@ -587,9 +596,16 @@ flags the import will use, and acquires image ownership from
   one allocation. Planes in distinct buffers import as a disjoint image when
   the modifier supports `DISJOINT`; otherwise the call returns
   `OPTICS_GFX_ERROR_UNSUPPORTED` and the caller keeps its fds.
-- A YCbCr import is decoded by the canvas with the BT.2020 NCL matrix when its
-  colour tag (`optics_gfx_image_color_space_desc`) has BT.2020 primaries, and
-  BT.709 otherwise, including untagged.
+- Chain one `optics_gfx_image_ycbcr_desc` through `next` to select BT.601,
+  BT.709 or BT.2020 NCL and set `full_range`. The initializer selects
+  limited-range BT.709. Omitting the descriptor selects limited range and
+  infers BT.2020 NCL for BT.2020 primaries, BT.709 otherwise.
+  Duplicate representation tags, invalid matrices and tags on RGB images
+  are invalid. The canvas converts samples before applying the independent
+  RGB transform from `optics_gfx_image_color_space_desc`.
+  Rust callers can pass a `YcbcrRepresentation` to
+  `Image::import_dmabuf_with_representation`
+  ([ADR-0214](../adr/0214-video-sample-representation.md)).
 - NV12 and P010 are import-only: `optics_gfx_format_to_vk` returns
   `VK_FORMAT_UNDEFINED` for them, and every other creation path rejects them.
 
@@ -744,7 +760,13 @@ push-constant budget are public ABI (ADR-0182):
 | `0` | `Texture2D<float4>` | `optics_gfx_bindless_register_image` | `optics_gfx_image_bindless_handle` |
 | `1` | `RWTexture2D<float4>` | `optics_gfx_bindless_register_storage_image` | `optics_gfx_image_bindless_storage_handle` |
 | `2` | `SamplerState` | `optics_gfx_bindless_register_sampler` | `optics_gfx_device_default_sampler_handle` |
-| `3` | `RWByteAddressBuffer` | `optics_gfx_bindless_register_storage_buffer` | returned by that call |
+| `3` | `ByteAddressBuffer` or `RWByteAddressBuffer` | `optics_gfx_bindless_register_storage_buffer` | returned by that call |
+
+For binding 3, use a buffer created on the registering device with
+`OPTICS_GFX_BUFFER_USAGE_STORAGE`. Align the offset to
+`optics_gfx_device_limits.min_storage_buffer_offset_alignment`.
+The window must be nonempty, contained in the buffer and no larger than
+Vulkan's `maxStorageBufferRange`, including when using `VK_WHOLE_SIZE`.
 
 A handle is `binding << OPTICS_GFX_BINDLESS_BINDING_SHIFT | slot`; a shader
 indexes with `handle & OPTICS_GFX_SHADER_SLOT_MASK`, and on the host

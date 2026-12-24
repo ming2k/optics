@@ -93,7 +93,11 @@ UNINITIALIZED_RE = re.compile(r"\bstruct\s+(?P<iface>\w+)_listener\s+(?P<var>\w+
 # Array of tables: the aggregate body nests braces, so the flat scanner can
 # never see it. Refusing beats silently skipping.
 ARRAY_RE = re.compile(r"\bstruct\s+(?P<iface>\w+)_listener\s+(?P<var>\w+)\s*\[")
-FIELD_RE = re.compile(r"\.(?P<field>\w+)\s*=")
+# An explicit null initializer is just as fatal as an omitted callback.
+# Accept direct callback names and their address-of spelling.
+FIELD_RE = re.compile(
+    r"\.(?P<field>\w+)\s*=\s*&?\s*(?!(?:nullptr|NULL)\b)[A-Za-z_]\w*\s*(?=,|$)"
+)
 
 TARGET_EXTS = {".c"}
 SKIP_DIR_NAMES = {".git", "subprojects", "vendor", "target", "node_modules"}
@@ -396,7 +400,7 @@ def check_listeners(repo_root: Path) -> list[str]:
         if missing:
             violations.append(
                 f"{table.path}:{table.line}: {table.var} ({table.struct}) has no"
-                " slot for " + ", ".join(f"'{m}'" for m in missing)
+                " named callback for " + ", ".join(f"'{m}'" for m in missing)
             )
 
         unknown = [slot for slot in table.slots if slot not in events]

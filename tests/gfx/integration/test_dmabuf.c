@@ -5,6 +5,7 @@
  * production-critical ownership rule on failures: gfx must not close
  * caller-owned fds unless import succeeds.
  */
+#include "dmabuf_fixture.h"
 #include "gfx_test.h"
 #include "optics_test.h"
 #include <optics/gfx.h>
@@ -34,12 +35,8 @@ static int try_dma_heap_alloc(size_t bytes) {
     return (int)data.fd;
 }
 
-static bool fd_is_open(int fd) {
-    return fd >= 0 && fcntl(fd, F_GETFD) != -1;
-}
-
 int main(void) {
-    bool skipped_real_import = false;
+    bool imported_rgb = false;
     OT_EXPECT(optics_gfx_dmabuf_supported(nullptr) == false);
     OT_EXPECT(optics_gfx_dmabuf_sync_supported(nullptr) == false);
     OT_EXPECT(optics_gfx_image_import_dmabuf(nullptr, nullptr, nullptr) ==
@@ -48,6 +45,7 @@ int main(void) {
     optics_gfx_device *d = optics_gfx_test_make_headless_device();
     if (!d) {
         fprintf(stderr, "test_dmabuf: no Vulkan device; skipping device checks\n");
+        OT_REQUIRE(!require_udmabuf());
         OT_SKIP("no Vulkan device");
     }
 
@@ -308,20 +306,14 @@ int main(void) {
             optics_gfx_surface_release(surface);
         }
 
-        int dmabuf_fd = try_dma_heap_alloc(64u * 64u * 4u);
+        const size_t bytes = 64u * 64u * 4u;
+        int dmabuf_fd = require_udmabuf() ? -1 : try_dma_heap_alloc(bytes);
+        if (dmabuf_fd < 0)
+            dmabuf_fd = make_udmabuf(bytes, fill_zero);
         if (dmabuf_fd >= 0) {
-            /* Settle any zombies parked by the surface phase and take a
-             * baseline: the probe's upload advances the graphics serial
-             * past them, and keeping it alive pins exactly one known
-             * allocation for the accounting assertions below. */
-            optics_gfx_image_desc probe_desc = {
-                .type = OPTICS_GFX_TYPE_IMAGE_DESC,
-                .width = 64,
-                .height = 64,
-                .format = OPTICS_GFX_FORMAT_RGBA8_UNORM,
-            };
-            optics_gfx_image *probe = nullptr;
-            OT_EXPECT(optics_gfx_image_create(dd, &probe_desc, &probe) == OPTICS_GFX_OK);
+            /* Measure the same idle device on both sides of the import.
+             * A probe allocation would introduce driver-dependent padding. */
+            optics_gfx_device_wait_idle(dd);
             optics_gfx_memory_stats before;
             optics_gfx_device_memory_stats(dd, &before);
 
@@ -337,6 +329,7 @@ int main(void) {
             optics_gfx_image *imported = nullptr;
             optics_gfx_result rr = optics_gfx_image_import_dmabuf(dd, &real, &imported);
             if (rr == OPTICS_GFX_OK) {
+                imported_rgb = true;
                 OT_EXPECT(imported != nullptr);
                 OT_EXPECT(!fd_is_open(dmabuf_fd));
 
@@ -350,33 +343,30 @@ int main(void) {
 
                 optics_gfx_image_release(imported);
 
-                /* A fresh upload sweeps the import's retire zombie; the
-                 * import's bytes must be uncounted again. */
-                optics_gfx_image *tmp = nullptr;
-                OT_EXPECT(optics_gfx_image_create(dd, &probe_desc, &tmp) == OPTICS_GFX_OK);
+                optics_gfx_device_wait_idle(dd);
                 optics_gfx_memory_stats settled;
                 optics_gfx_device_memory_stats(dd, &settled);
-                OT_EXPECT(settled.live_allocations == before.live_allocations + 1);
-                OT_EXPECT(settled.bytes_in_use < after_import.bytes_in_use);
-                optics_gfx_image_release(tmp);
+                OT_EXPECT(settled.live_allocations == before.live_allocations);
+                OT_EXPECT(settled.bytes_in_use == before.bytes_in_use);
             } else {
+                OT_EXPECT(rr == OPTICS_GFX_ERROR_UNSUPPORTED);
                 OT_EXPECT(imported == nullptr);
                 OT_EXPECT(fd_is_open(dmabuf_fd));
                 close(dmabuf_fd);
             }
-            optics_gfx_image_release(probe);
         } else {
-            skipped_real_import = true;
-            fprintf(stderr,
-                    "test_dmabuf: /dev/dma_heap/system unavailable; skipping real import\n");
+            fprintf(
+                stderr,
+                "test_dmabuf: no accessible DMA heap or udmabuf device; skipping real import\n");
         }
         optics_gfx_device_release(dd);
     } else {
-        skipped_real_import = true;
         fprintf(stderr, "test_dmabuf: dmabuf extensions unavailable; skipping real import\n");
     }
 
-    if (skipped_real_import)
-        OT_SKIP("dmabuf real import unavailable");
+    if (!imported_rgb) {
+        OT_REQUIRE(!require_udmabuf());
+        OT_SKIP("linear BGRA DMA-BUF import unavailable");
+    }
     return OT_REPORT();
 }

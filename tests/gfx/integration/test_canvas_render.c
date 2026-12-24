@@ -10,7 +10,6 @@
  * GPU run of the hole-bridging merge (ADR-0011).
  */
 #include <optics/gfx.h>
-#include <optics/gfx/vulkan.h>
 #if defined(OPTICS_GFX_TEXT_HAVE_FTHB)
 #include <optics/text.h>
 #endif
@@ -322,7 +321,7 @@ static void draw_combined_image(optics_gfx_canvas *canvas, void *user) {
 
 static void draw_save_layer_opacity_group(optics_gfx_canvas *canvas, void *user) {
     (void)user;
-    /* Isolated opacity group (ADR-0091) on GPU Vulkan backend:
+    /* Isolated opacity group (ADR-0091) on GPU backend:
      * Two overlapping fully-opaque red rectangles inside a 0.5 opacity layer.
      * Overlap must NOT produce double-blend artifact. */
     optics_gfx_canvas_save_layer(
@@ -436,11 +435,21 @@ static void draw_overlay(optics_gfx_canvas *canvas, void *user) {
     optics_gfx_canvas_restore(canvas);
 }
 
+/* Native compute composites all draws in the scene with one dispatch.
+ * The Vulkan path counts individual graphics batches and its output blit. */
+static uint64_t scene_draws(uint64_t graphics_batches) {
+#ifdef OPTICS_GFX_NATIVE
+    return 1;
+#else
+    return graphics_batches;
+#endif
+}
+
 int main(void) {
     optics_gfx_device *d = optics_gfx_test_make_headless_device();
     if (!d) {
-        fprintf(stderr, "test_canvas_render: no Vulkan device; skipping\n");
-        OT_SKIP("no Vulkan device");
+        fprintf(stderr, "test_canvas_render: no native GPU; skipping\n");
+        OT_SKIP("no native GPU");
     }
 
     optics_gfx_surface *s = nullptr;
@@ -483,7 +492,7 @@ int main(void) {
             uint64_t draws = optics_gfx_canvas_recorded_draws(canvas);
             OT_EXPECT(render_frame(s, canvas, draw_overlay, &test) == OPTICS_GFX_OK);
             OT_EXPECT(optics_gfx_canvas_recorded_draws(canvas) - draws ==
-                      (test.mode == MATCHING ? 3 : 4));
+                      scene_draws(test.mode == MATCHING ? 3 : 4));
             OT_EXPECT(optics_gfx_surface_read_pixels(s, px, BYTES) == OPTICS_GFX_OK);
             int max_delta = 0;
             for (unsigned j = 0; j < BYTES; ++j) {
@@ -506,7 +515,7 @@ int main(void) {
         uint64_t draws = optics_gfx_canvas_recorded_draws(canvas);
         OT_EXPECT(render_frame(s, canvas, draw_batchable_rects, nullptr) == OPTICS_GFX_OK);
         OT_EXPECT(optics_gfx_canvas_submit_calls(canvas) - submits == 64);
-        OT_EXPECT(optics_gfx_canvas_recorded_draws(canvas) - draws == 2);
+        OT_EXPECT(optics_gfx_canvas_recorded_draws(canvas) - draws == scene_draws(2));
 
         memset(px, 0xCD, BYTES);
         OT_EXPECT(optics_gfx_surface_read_pixels(s, px, BYTES) == OPTICS_GFX_OK);
@@ -522,7 +531,7 @@ int main(void) {
         uint64_t draws = optics_gfx_canvas_recorded_draws(canvas);
         OT_EXPECT(render_frame(s, canvas, draw_point_field, nullptr) == OPTICS_GFX_OK);
         OT_EXPECT(optics_gfx_canvas_submit_calls(canvas) - submits == 256);
-        OT_EXPECT(optics_gfx_canvas_recorded_draws(canvas) - draws == 2);
+        OT_EXPECT(optics_gfx_canvas_recorded_draws(canvas) - draws == scene_draws(2));
 
         memset(px, 0xCD, BYTES);
         OT_EXPECT(optics_gfx_surface_read_pixels(s, px, BYTES) == OPTICS_GFX_OK);
@@ -539,7 +548,7 @@ int main(void) {
         uint64_t draws = optics_gfx_canvas_recorded_draws(canvas);
         OT_EXPECT(render_frame(s, canvas, draw_batchable_sdf_rrects, nullptr) == OPTICS_GFX_OK);
         OT_EXPECT(optics_gfx_canvas_submit_calls(canvas) - submits == 16);
-        OT_EXPECT(optics_gfx_canvas_recorded_draws(canvas) - draws == 2);
+        OT_EXPECT(optics_gfx_canvas_recorded_draws(canvas) - draws == scene_draws(2));
 
         memset(px, 0xCD, BYTES);
         OT_EXPECT(optics_gfx_surface_read_pixels(s, px, BYTES) == OPTICS_GFX_OK);
@@ -1197,7 +1206,7 @@ int main(void) {
     }
 #endif
 
-    /* ADR-0091: Vulkan GPU isolated opacity group verification */
+    /* ADR-0091: GPU isolated opacity group verification */
     OT_EXPECT(render_frame(s, canvas, draw_save_layer_opacity_group, nullptr) == OPTICS_GFX_OK);
     memset(px, 0, BYTES);
     OT_EXPECT(optics_gfx_surface_read_pixels(s, px, BYTES) == OPTICS_GFX_OK);

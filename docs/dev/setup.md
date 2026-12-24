@@ -12,7 +12,7 @@ The [root README](../../README.md) contains the shorter build-only path.
 | C compiler | GCC `>= 15` or Clang `>= 19` | Shaders are baked into the libraries with C23 `#embed`; configure fails with a clear message on a compiler without it. MSVC `cl` cannot build the tree. |
 | `pkg-config` | Any current version | Finds system libraries. |
 | `slangc` | Slang 2026.17+ (CI pins 2026.21; recent Vulkan SDKs bundle it) | Compiles bundled shaders to SPIR-V, DXIL, and Metal MSL ([ADR-0156](../adr/0156-slang-first-shader-architecture.md), [ADR-0212](../adr/0212-native-platform-gpu-backends-and-cross-native-shader-abi.md)). |
-| `dxc` *(optional)* | Bundled in LunarG Vulkan SDK | Enables DXIL SM 6.6 verification in `lint - optics:shader_cross_targets` on Linux. |
+| DXIL support in Slang | Required for Windows shader checks or explicit DXIL checks | The Linux shader check uses SPIR-V and `spirv-val`. Installing `dxc` does not change test selection. |
 
 **Linux**: the default feature set requires Vulkan headers and loader plus FreeType,
 HarfBuzz, Fontconfig, and FriBidi. `slangc` is provided by recent LunarG Vulkan
@@ -21,17 +21,18 @@ uses `wayland-client`, Wayland protocols, and XKB Common. `libsystemd` is
 optional; without it, live theme watching and AT-SPI use their stub
 implementations.
 
-**Windows** *(Vulkan transitional until native D3D12 lands, ADR-0212)*: the Vulkan SDK 1.4+ (headers, loader, slangc) plus MinGW-w64
-GCC 15+ (CI uses MSYS2 UCRT64) or Clang 19+. FreeType/HarfBuzz/FriBidi resolve automatically through the
+**Windows** requires Direct3D 12 with enhanced barriers, Shader Model 6.6,
+DXGI, standalone Slang with DXIL support and modern MinGW-w64 headers.
+Use MinGW-w64 GCC 15+ (CI uses MSYS2 UCRT64) or Clang 19+. FreeType/HarfBuzz/FriBidi resolve automatically through the
 bundled `subprojects/*.wrap` fallbacks; font discovery uses DirectWrite, so
 fontconfig is not needed. When forcing the fallbacks, disable two optional
 dependency cycles: `-Dfreetype2:harfbuzz=disabled -Dharfbuzz:cairo=disabled`.
 The window backend is Win32 (`app_win32.c`).
 
-**macOS** *(MoltenVK transitional until native Metal 3/4 lands, ADR-0212)*: MoltenVK >= 1.3 (older releases advertise only Vulkan 1.2 and are
-rejected), a Vulkan loader (`vulkan-loader` via Homebrew), the pinned Slang
-release from the official tarball (Homebrew has no `slang` formula), and the
-same three text libraries (wraps also work). Font discovery uses CoreText.
+**macOS** requires macOS 26+, a Metal 4 GPU, Xcode with the macOS 26 SDK,
+standalone Slang and the same three text libraries. Use Homebrew LLVM for
+both C and Objective-C (`export CC="$(brew --prefix llvm)/bin/clang"` followed
+by `export OBJC="$CC"`) before Meson setup. Font discovery uses CoreText.
 The window backend is Cocoa (`app_cocoa.m`); Objective-C is enabled
 automatically by the root `meson.build`. See
 [Cross-platform](cross-platform.md) for the full matrix and invariants.

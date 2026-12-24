@@ -59,9 +59,16 @@ typedef struct optics_window_key_event {
     bool repeat;  /* synthesised auto-repeat press           */
 } optics_window_key_event;
 
-/* Every event that survived `on_event` since the previous frame, folded into
- * one value. Level state (cursor, buttons held, mods) persists across frames;
- * edges, scroll, text and keys are this frame's only. */
+/* Portable key levels from focus snapshots and accepted non-repeat edges.
+ * The level persists across frames and clears on focus loss. The history
+ * flag applies only to this frame. Custom ids above F12 are edge-only. */
+typedef struct optics_window_key_state {
+    uint32_t down[OPTICS_WINDOW_KEY_F12 / 32 + 1];
+    bool overflowed;
+} optics_window_key_state;
+
+/* keys[] is bounded edge history. Use key_state for held keys, including
+ * frames where key_state.overflowed is set. on_event sees the full stream. */
 typedef struct optics_window_input {
     optics_gfx_point cursor; /* logical surface-local pixels */
     bool mouse_down[OPTICS_WINDOW_BUTTON_COUNT];
@@ -88,7 +95,14 @@ typedef struct optics_window_input {
     bool pen_active;    /* tool in proximity and down    */
     float pen_pressure; /* normalised 0..1               */
     bool pen_eraser;
+    optics_window_key_state key_state;
 } optics_window_input;
+
+[[nodiscard]] static inline bool optics_window_input_key_down(const optics_window_input *in,
+                                                              int key) {
+    return in && key > 0 && key <= OPTICS_WINDOW_KEY_F12 &&
+           (in->key_state.down[key / 32] & (UINT32_C(1) << (key % 32))) != 0;
+}
 
 /* ================================================================== */
 /*  Frame report                                                       */

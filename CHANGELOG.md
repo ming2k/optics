@@ -15,11 +15,44 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+### Breaking changes
+
+- Windows now requires Direct3D 12 with Shader Model 6.6 and enhanced barriers.
+  macOS requires macOS 26 and a Metal 4 GPU. Both builds use native canvas
+  pipelines. Vulkan interop, custom compute and image effects remain Linux-only.
+  See [platform support](docs/dev/cross-platform.md) for verification limits.
+
+### Added
+
+- C and Rust DMA-BUF imports accept an explicit BT.601, BT.709 or BT.2020 NCL
+  matrix and full or limited range for NV12 and P010
+  ([ADR-0214](docs/adr/0214-video-sample-representation.md)).
+
+### Changed
+
+- Explicit Vulkan validation now requires the Khronos layer and a working
+  debug messenger. Use `OPTICS_GFX_VALIDATION_AUTO` for best-effort diagnostics.
+
+### Fixed
+
+- Direct image draws and vector patterns share planar video conversion.
+- Vulkan storage buffer windows respect device alignment, range and usage.
+  Graphics shaders declare read-only storage access. Samplers use anisotropy
+  only when the device enables it.
+- Image updates synchronize copy-on-write transfers. Multi-planar DMA-BUF
+  queries and imports declare the same plane view formats.
+- Incremental builds refresh embedded shaders in the same build invocation.
+- Wayland shutdown releases tablet proxies, including tools still connected.
+- Canvas decoding now accounts for the high ten bits of P010 samples.
+- A later matrix ICC profile replaces any earlier lookup table on the same image.
+- UI feedback queued in a previous frame keeps its original kind and role
+  when a widget reuses the same ID.
+
 ## [0.0.122] - 2026-12-24
 
 ### Added
 
-- `ui`, `app`, Rust bindings (`optics-ui`, `optics-app`): semantic interaction feedback seam (ADR-0213) with a bounded allocation-free feedback ring in `liboptics_ui` (`optics_ui_feedback_kind`, `optics_ui_feedback_event`, `optics_ui_emit_feedback`, `optics_ui_feedback_count`, `optics_ui_feedback_get`, `optics_ui_feedback_drain`), automatic emissions across core widgets and input/navigation paths, and a per-frame `optics_app_opts.feedback` sink in `liboptics_app` and safe Rust wrappers.
+- `ui`, `app`, Rust bindings (`optics-ui`, `optics-app`): semantic interaction feedback seam (ADR-0213) with a bounded allocation-free feedback ring in `liboptics_ui` (`optics_ui_feedback_kind`, `optics_ui_feedback_event`, `optics_ui_emit_feedback`, `optics_ui_take_feedback`), automatic emissions across core widgets and input/navigation paths, and a per-frame `optics_app_opts.feedback` sink in `liboptics_app` and safe Rust wrappers.
 
 ### Changed
 

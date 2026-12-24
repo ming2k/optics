@@ -1,0 +1,276 @@
+#include "../canvas/backend.h"
+#include "stream.h"
+static_assert(sizeof(optics_gfx_canvas_push) == (NATIVE_VERTICES - NATIVE_PUSH) * 4);
+static_assert(sizeof(optics_gfx_canvas_vertex) * 3 == (NATIVE_PACKET - NATIVE_VERTICES) * 4);
+static_assert(OPTICS_GFX_CANVAS_MAX_STATES == NATIVE_DEPTH);
+static_assert(CANVAS_PIPE_SOLID == 0 && CANVAS_PIPE_GRADIENT == 1 && CANVAS_PIPE_IMAGE == 2 &&
+              CANVAS_PIPE_GLYPH == 3 && CANVAS_PIPE_SDF == 4 && CANVAS_PIPE_VECTOR == 5);
+
+typedef struct batch {
+    optics_gfx_recti damage[OPTICS_GFX_DAMAGE_CAPACITY];
+    uint32_t count;
+} batch;
+
+static uint32_t *reserve(optics_gfx_canvas *c, uint32_t words) {
+    optics_gfx_surface *s = c->surface;
+    const uint32_t limit = UINT32_MAX / 4;
+    if (words > limit - s->used) {
+        canvas_fail(c, OPTICS_GFX_ERROR_OUT_OF_RANGE, "native stream exceeds addressable bytes");
+        return nullptr;
+    }
+    uint32_t end = s->used + words;
+    if (end > s->capacity) {
+        uint32_t size = s->capacity ? s->capacity : 4096;
+        while (size < end)
+            size = size > limit / 2 ? limit : 2 * size;
+        uint32_t *mem = optics_gfx_internal_alloc(s->device, (size_t)size * 4);
+        if (!mem) {
+            canvas_fail(c, OPTICS_GFX_ERROR_OUT_OF_MEMORY, "native stream allocation");
+            return nullptr;
+        }
+        if (s->used)
+            memcpy(mem, s->words, s->used * 4ull);
+        optics_gfx_internal_free(s->device, s->words);
+        s->words = mem;
+        s->capacity = size;
+    }
+    uint32_t *p = s->words + s->used;
+    memset(p, 0, words * 4ull);
+    s->used = end;
+    return p;
+}
+static optics_gfx_recti intersect(optics_gfx_recti r, float x, float y, float right, float bottom) {
+    float x0 = fmaxf(r.x, floorf(x)), y0 = fmaxf(r.y, floorf(y));
+    float x1 = fminf(r.x + (float)r.w, ceilf(right)), y1 = fminf(r.y + (float)r.h, ceilf(bottom));
+    if (x1 <= x0 || y1 <= y0)
+        return (optics_gfx_recti){};
+    return (optics_gfx_recti){(int32_t)x0, (int32_t)y0, (uint32_t)(x1 - x0), (uint32_t)(y1 - y0)};
+}
+
+static void emit(optics_gfx_canvas *c, optics_gfx_recti box, uint32_t op, uint32_t blend,
+                 const optics_gfx_canvas_push *pc, const optics_gfx_canvas_vertex *v,
+                 uint32_t image, uint32_t mask) {
+    batch *b = c->backend_data;
+    optics_gfx_surface *s = c->surface;
+    for (uint32_t i = 0; i < b->count; i++) {
+        optics_gfx_recti r =
+            intersect(b->damage[i], box.x, box.y, box.x + (float)box.w, box.y + (float)box.h);
+        if (!r.w || !r.h)
+            continue;
+        uint32_t x0 = r.x / NATIVE_TILE, y0 = r.y / NATIVE_TILE, x1 = (r.x + r.w - 1) / NATIVE_TILE,
+                 y1 = (r.y + r.h - 1) / NATIVE_TILE;
+        uint32_t off = s->used;
+        uint32_t *packet = reserve(c, NATIVE_PACKET + 2 * (x1 - x0 + 1) * (y1 - y0 + 1));
+        if (!packet)
+            return;
+        packet[0] = r.x;
+        packet[1] = r.y;
+        packet[2] = r.x + r.w;
+        packet[3] = r.y + r.h;
+        packet[4] = op;
+        packet[5] = blend;
+        packet[6] = image;
+        packet[7] = mask;
+        if (pc)
+            memcpy(packet + NATIVE_PUSH, pc, sizeof *pc);
+        if (v)
+            memcpy(packet + NATIVE_VERTICES, v, 3 * sizeof *v);
+        uint32_t link = off + NATIVE_PACKET;
+        for (uint32_t y = y0; y <= y1; y++)
+            for (uint32_t x = x0; x <= x1; x++) {
+                uint32_t *tile = s->words + NATIVE_HEADER + 2 * (y * s->words[3] + x);
+                if (tile[1])
+                    s->words[tile[1]] = link;
+                else
+                    tile[0] = link;
+                tile[1] = link;
+                s->words[link + 1] = off;
+                link += 2;
+            }
+    }
+}
+
+static optics_gfx_result init(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c) {
+    c->backend_data = optics_gfx_internal_alloc(c->device, sizeof(batch));
+    return c->backend_data ? OPTICS_GFX_OK : OPTICS_GFX_ERROR_OUT_OF_MEMORY;
+}
+static void destroy(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c) {
+    optics_gfx_internal_free(c->device, c->backend_data);
+}
+static optics_gfx_result begin(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c,
+                               optics_gfx_frame *f, optics_gfx_image *target,
+                               const canvas_pass_config *config) {
+    if (target)
+        return OPTICS_GFX_ERROR_UNSUPPORTED;
+    if (!f || f->pass || f->state != OPTICS_GFX_FRAME_STATE_RECORDING)
+        return OPTICS_GFX_ERROR_INVALID_STATE;
+    optics_gfx_surface *s = f->surface;
+    c->fb_width = s->info.width;
+    c->fb_height = s->info.height;
+    c->pass_damage = *config;
+    if (!canvas_pass_render_bounds(config, c->fb_width, c->fb_height, &c->states[0].scissor))
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    batch *b = c->backend_data;
+    b->count =
+        canvas_pass_areas(config, c->fb_width, c->fb_height, b->damage, OPTICS_GFX_DAMAGE_CAPACITY);
+    if (!b->count)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    if (!s->used) {
+        uint32_t cols = (c->fb_width + NATIVE_TILE - 1) / NATIVE_TILE,
+                 rows = (c->fb_height + NATIVE_TILE - 1) / NATIVE_TILE;
+        uint32_t *p = reserve(c, NATIVE_HEADER + 2 * rows * cols);
+        if (!p)
+            return c->pass_error;
+        p[0] = c->fb_width;
+        p[1] = c->fb_height;
+        p[2] = (c->fb_width + 63u) & ~63u;
+        p[3] = cols;
+    }
+    if (config->clear_color)
+        emit(c, c->states[0].scissor, NATIVE_CLEAR, *config->clear_color, nullptr, nullptr, 0, 0);
+    if (c->pass_error != OPTICS_GFX_OK)
+        return f->error = c->pass_error;
+    f->pass = true;
+    return OPTICS_GFX_OK;
+}
+static void end(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c) {
+    c->frame->pass = false;
+    if (c->pass_error == OPTICS_GFX_OK)
+        c->recorded_draws++;
+    if (c->pass_error != OPTICS_GFX_OK)
+        c->frame->error = c->pass_error;
+}
+static void scissor(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c,
+                    optics_gfx_recti clip) {
+    /* The clip is captured with each draw. */
+}
+static bool bind(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c, canvas_pipe_id id) {
+    return id <= CANVAS_PIPE_VECTOR;
+}
+static uint32_t texture(optics_gfx_canvas *c, uint32_t handle) {
+    optics_gfx_frame *f = c->frame;
+    for (size_t k = 0; k < f->count; k++) {
+        native_ref *r = &f->refs[k];
+        if (!handle || r->image != handle)
+            continue;
+        if (r->offset)
+            return r->offset;
+        const optics_gfx_image *i = r->object;
+        if (i->atlas)
+            i = i->atlas;
+        size_t bytes = optics_gfx_image_size_bytes(i);
+        uint32_t offset = c->surface->used;
+        uint32_t *p = reserve(c, NATIVE_IMAGE_HEADER + (bytes + 3) / 4);
+        if (!p)
+            return 0;
+        p[0] = i->width;
+        p[1] = i->height;
+        p[2] = i->format;
+        static_assert(sizeof i->to_srgb == (NATIVE_IMAGE_HEADER - 3) * 4);
+        memcpy(p + 3, &i->to_srgb, sizeof i->to_srgb);
+        optics_gfx_platform_mutex_lock(&i->device->lock);
+        memcpy(p + NATIVE_IMAGE_HEADER, i->pixels, bytes);
+        optics_gfx_platform_mutex_unlock(&i->device->lock);
+        return r->offset = offset;
+    }
+    canvas_fail(c, OPTICS_GFX_ERROR_INVALID_ARGUMENT, "unbound sampled image");
+    return 0;
+}
+static void submit(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c, canvas_pipe_id id,
+                   const optics_gfx_canvas_push *pc, const optics_gfx_canvas_vertex *v,
+                   uint32_t count) {
+    c->submit_calls++;
+    uint32_t im = 0;
+    if (id == CANVAS_PIPE_IMAGE || id == CANVAS_PIPE_GLYPH)
+        im = texture(c, pc->image_handle);
+    for (; count >= 3 && c->pass_error == OPTICS_GFX_OK; v += 3, count -= 3) {
+        float x0 = fminf(v[0].pos[0], fminf(v[1].pos[0], v[2].pos[0])),
+              x1 = fmaxf(v[0].pos[0], fmaxf(v[1].pos[0], v[2].pos[0]));
+        float y0 = fminf(v[0].pos[1], fminf(v[1].pos[1], v[2].pos[1])),
+              y1 = fmaxf(v[0].pos[1], fmaxf(v[1].pos[1], v[2].pos[1]));
+        emit(c, intersect(c->states[c->state_top].scissor, x0, y0, x1, y1), id, c->pending_blend,
+             pc, v, im, 0);
+    }
+}
+
+static optics_gfx_result cover(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c,
+                               const optics_gfx_point *pts, const optics_gfx_canvas_contour *cons,
+                               uint32_t count, optics_gfx_fill_rule rule, const canvas_paint *paint,
+                               optics_gfx_recti clip) {
+    float x0 = INFINITY, y0 = INFINITY, x1 = -INFINITY, y1 = -INFINITY;
+    for (uint32_t k = 0; k < count; k++)
+        for (uint32_t j = 0; j < cons[k].count; j++) {
+            optics_gfx_point p = pts[cons[k].start + j];
+            x0 = fminf(x0, p.x);
+            y0 = fminf(y0, p.y);
+            x1 = fmaxf(x1, p.x);
+            y1 = fmaxf(y1, p.y);
+        }
+    optics_gfx_recti box = intersect(clip, x0, y0, x1, y1);
+    if (!box.w || !box.h)
+        return OPTICS_GFX_OK;
+    optics_gfx_canvas_push pc;
+    build_push(c, paint, &pc);
+    uint32_t im = 0;
+    if (paint->kind == CANVAS_PAINT_IMAGE) {
+        if (!canvas_track_foreign_image(c, paint->gradient.image.image))
+            return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+        im = texture(c, pc.vector.image_handle);
+        if (!im)
+            return c->pass_error;
+    }
+    uint32_t off = c->surface->used;
+    uint32_t *mask = reserve(c, 4 + box.w * box.h);
+    if (!mask)
+        return c->pass_error;
+    mask[0] = box.x;
+    mask[1] = box.y;
+    mask[2] = box.w;
+    mask[3] = paint->color;
+    optics_gfx_result r = canvas_coverage_rasterize(pts, cons, count, rule, box.x, box.y, box.w,
+                                                    box.h, (float *)(mask + 4));
+    if (r != OPTICS_GFX_OK)
+        return r;
+    emit(c, box, CANVAS_PIPE_VECTOR, paint->blend, &pc, nullptr, im, off);
+    return c->pass_error;
+}
+static optics_gfx_result save(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c,
+                              const optics_gfx_recti *bounds, float opacity,
+                              const optics_gfx_layer_clip *clip) {
+    optics_gfx_canvas_push pc = {};
+    pc.sdf.aa = opacity;
+    if (bounds) {
+        pc.kind = 1;
+        pc.sdf.inv[0] = bounds->x;
+        pc.sdf.inv[1] = bounds->y;
+        pc.sdf.inv[2] = bounds->x + (float)bounds->w;
+        pc.sdf.inv[3] = bounds->y + (float)bounds->h;
+    }
+    if (clip) {
+        pc.sdf.box[0] = clip->rect.x + clip->rect.w / 2;
+        pc.sdf.box[1] = clip->rect.y + clip->rect.h / 2;
+        pc.sdf.box[2] = clip->rect.w / 2;
+        pc.sdf.box[3] = clip->rect.h / 2;
+        memcpy(pc.sdf.radii, &clip->radii, sizeof pc.sdf.radii);
+        pc.sdf.curvature = clip->curvature;
+    }
+    emit(c, c->pass_scissor, NATIVE_SAVE, 0, &pc, nullptr, 0, 0);
+    return c->pass_error;
+}
+static void restore(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c) {
+    emit(c, c->pass_scissor, NATIVE_RESTORE, 0, nullptr, nullptr, 0, 0);
+}
+const optics_gfx_canvas_backend *optics_gfx_canvas_backend_gpu(void) {
+    static const optics_gfx_canvas_backend gpu = {.name = "native",
+                                                  .canvas_init = init,
+                                                  .canvas_destroy = destroy,
+                                                  .begin_pass = begin,
+                                                  .end_pass = end,
+                                                  .save_layer = save,
+                                                  .restore_layer = restore,
+                                                  .set_scissor = scissor,
+                                                  .bind_program = bind,
+                                                  .submit = submit,
+                                                  .submit_cover = cover};
+    return &gpu;
+}

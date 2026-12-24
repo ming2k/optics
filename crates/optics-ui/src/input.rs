@@ -144,8 +144,17 @@ impl Input {
     }
 
     /// Push a key edge event. `key` is a platform keycode or one of the
-    /// portable [`key`] sentinels. No-op once the per-frame key array is full.
+    /// portable [`key`] sentinels. The held state survives history overflow.
     pub fn push_key(&mut self, key: i32, pressed: bool, repeat: bool) -> &mut Self {
+        if !repeat && (1..=key::F12).contains(&key) {
+            let word = &mut self.0.key_state.down[key as usize / 32];
+            let bit = 1u32 << (key % 32);
+            if pressed {
+                *word |= bit;
+            } else {
+                *word &= !bit;
+            }
+        }
         let n = self.0.key_count as usize;
         if n < self.0.keys.len() {
             self.0.keys[n] = sys::optics_ui_key_event {
@@ -154,8 +163,21 @@ impl Input {
                 repeat,
             };
             self.0.key_count += 1;
+        } else {
+            self.0.key_state.overflowed = true;
         }
         self
+    }
+
+    /// Last known level for a portable key in this snapshot.
+    pub fn key_down(&self, key: i32) -> bool {
+        (1..=key::F12).contains(&key)
+            && self.0.key_state.down[key as usize / 32] & (1u32 << (key % 32)) != 0
+    }
+
+    /// Whether the fixed event history could not hold all key edges.
+    pub fn keys_overflowed(&self) -> bool {
+        self.0.key_state.overflowed
     }
 
     /// Borrow the raw C snapshot.
@@ -341,6 +363,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn held_keys_survive_history_overflow() {
+        let mut input = Input::default();
+        for key in 32..=126 {
+            input.push_key(key, true, false);
+        }
+        assert!(input.keys_overflowed());
+        assert!(input.key_down(126));
+        for key in 32..=126 {
+            input.push_key(key, false, false);
+            assert!(!input.key_down(key));
+        }
+        assert!(!input.key_down(i32::MAX));
+        assert!(!input.key_down(-1));
+    }
+
+    #[test]
     fn text_decodes_empty_ascii_and_multibyte_utf8() {
         let mut input = Input::default();
         assert_eq!(input.text(), "");
@@ -387,19 +425,21 @@ impl CanvasDrag {
         if !x.is_finite() || !y.is_finite() {
             return None;
         }
-        if let Some((button, (px, py))) = previous
-            && buttons.contains(&button)
-            && input.mouse_down(button)
-            && !input.mouse_released(button)
-            && !input.mouse_pressed(button)
-        {
+        if let Some((button, (px, py))) = previous.filter(|&(button, _)| {
+            buttons.contains(&button)
+                && input.mouse_down(button)
+                && !input.mouse_released(button)
+                && !input.mouse_pressed(button)
+        }) {
             self.active = Some((button, (x, y)));
             return Some((button, (x - px, y - py)));
         }
-        if hovered
-            && let Some(&button) = buttons
-                .iter()
-                .find(|&&b| input.mouse_pressed(b) && input.mouse_down(b))
+        if !hovered {
+            return None;
+        }
+        if let Some(&button) = buttons
+            .iter()
+            .find(|&&b| input.mouse_pressed(b) && input.mouse_down(b))
         {
             self.active = Some((button, (x, y)));
         }

@@ -216,7 +216,7 @@ optics_gfx_result optics_gfx_canvas_create(const optics_gfx_canvas_desc *desc,
     atomic_init(&c->ref_count, 1u);
     c->device = optics_gfx_device_retain(device);
     c->surface = optics_gfx_surface_retain(desc->surface);
-    c->backend = optics_gfx_canvas_backend_vk();
+    c->backend = optics_gfx_canvas_backend_gpu();
 
     /* Content scale (device-pixel ratio); the base transform applies it. */
     c->content_scale = (desc->scale > 0.0f) ? desc->scale : 1.0f;
@@ -320,6 +320,7 @@ static optics_gfx_result canvas_begin_pass_impl(optics_gfx_canvas *c, optics_gfx
         config.clear_extent = true;
     }
 
+#ifndef OPTICS_GFX_NATIVE
     /* ADR-0149: the localisation below rests on a *persistent* content image —
      * one buffer that partial passes accumulate onto and that every acquired
      * swapchain image is then copied from. If that image could not be created
@@ -340,6 +341,7 @@ static optics_gfx_result canvas_begin_pass_impl(optics_gfx_canvas *c, optics_gfx
         config.clear_extent = true;
     }
 
+#endif
     /* Take ownership of the damage rectangles for the lifetime of the pass.
      *
      * The descriptor is a *description*, not a lease on the caller's array: the
@@ -471,6 +473,7 @@ optics_gfx_result optics_gfx_canvas_begin(optics_gfx_canvas *c,
     }
     if (!c->device && desc->frame)
         goto invalid;
+#ifndef OPTICS_GFX_NATIVE
     /* ADR-0147: a canvas pass is a pass boundary, and the only place compute
      * may be inserted. Flush every deferred pass the previous pass's draws
      * required, so its output is written before this pass samples it — and
@@ -483,6 +486,7 @@ optics_gfx_result optics_gfx_canvas_begin(optics_gfx_canvas *c,
                                               : (const void *)desc->frame->surface);
         optics_gfx_plan_flush(&desc->frame->plan, optics_gfx_frame_vk_command_buffer(desc->frame));
     }
+#endif
     c->bound_cpu_target = target && target->is_cpu ? target : nullptr;
     /* ADR-0089 1B-1: compile the Canvas pass into the frame's RenderPlan and
      * validate its target/resource contract before the backend opens a pass.
@@ -1072,10 +1076,19 @@ static bool canvas_plan_note_read(optics_gfx_canvas *c, optics_gfx_image *img) {
 bool canvas_track_foreign_image(optics_gfx_canvas *c, optics_gfx_image *img) {
     if (!c || !img)
         return false;
+#ifndef OPTICS_GFX_NATIVE
     bool *foreign_owned = img->imported ? &img->foreign_owned : nullptr;
     if (!optics_gfx_frame_track_foreign_image(c->frame, img->image, img, frame_retain_image,
                                               frame_release_image, foreign_owned))
         return false;
+#else
+    if (img->device != c->device ||
+        !optics_gfx_frame_track_resource(c->frame, img, frame_retain_image, frame_release_image))
+        return false;
+    for (size_t i = 0; i < c->frame->count; i++)
+        if (c->frame->refs[i].object == img)
+            c->frame->refs[i].image = img->bindless;
+#endif
     return canvas_plan_note_read(c, img);
 }
 
@@ -1128,6 +1141,7 @@ void draw_image_with_sampler_handle(optics_gfx_canvas *c, optics_gfx_image *img,
      * wants a blur composed by the canvas must therefore materialize it
      * before beginning the pass that draws it. Rejecting the draw keeps the
      * failure at the caller's line instead of presenting an unwritten image. */
+#ifndef OPTICS_GFX_NATIVE
     if (img && c->frame && optics_gfx_plan_image_pending(&c->frame->plan, img)) {
         OPTICS_GFX_FAIL(
             OPTICS_GFX_ERROR_INVALID_STATE,
@@ -1135,6 +1149,7 @@ void draw_image_with_sampler_handle(optics_gfx_canvas *c, optics_gfx_image *img,
             "optics_gfx_frame_materialize_image before optics_gfx_canvas_begin (ADR-0147)");
         return;
     }
+#endif
     optics_gfx_mat3x2 tx = c->states[c->state_top].transform;
     optics_gfx_point p0 = {dst.x, dst.y};
     optics_gfx_point p1 = {dst.x + dst.w, dst.y};
@@ -1177,29 +1192,7 @@ void draw_image_with_sampler_handle(optics_gfx_canvas *c, optics_gfx_image *img,
 
     optics_gfx_canvas_push pc;
     build_push(c, nullptr, &pc);
-    /* ADR-0069: images with an explicit color-space tag carry a params
-     * block (matrix/LUT in the shader); the untagged fast path decodes
-     * gamma-encoded UNORM texels (8-bit, RGB10A2) as sRGB here. *_SRGB
-     * images are decoded by the sampler hardware and 16F images are
-     * already linear — both stay raw — and R8 coverage (kind 4) is not
-     * a colour. */
-    pc.color_params_address = (img && img->color) ? img->color->color_params_address : 0;
-    const optics_gfx_ycbcr_matrix ycbcr = img ? img->ycbcr : OPTICS_GFX_YCBCR_NONE;
-    if (ycbcr != OPTICS_GFX_YCBCR_NONE)
-        kind |= OPTICS_GFX_CANVAS_PUSH_YCBCR;
-    if (ycbcr == OPTICS_GFX_YCBCR_BT2020)
-        kind |= OPTICS_GFX_CANVAS_PUSH_YCBCR_BT2020;
-    /* YCbCr decodes to gamma-encoded R'G'B', so an untagged import takes the
-     * same sRGB decode as an untagged 8-bit RGB image. */
-    if (img && img->color && img->color->color_params_address != 0)
-        kind |= OPTICS_GFX_CANVAS_PUSH_HAS_COLOR_PARAMS;
-    else if (img && kind != 4u &&
-             (ycbcr != OPTICS_GFX_YCBCR_NONE || img->format == OPTICS_GFX_FORMAT_RGBA8_UNORM ||
-              img->format == OPTICS_GFX_FORMAT_BGRA8_UNORM ||
-              img->format == OPTICS_GFX_FORMAT_RGB10A2_UNORM))
-        kind |= OPTICS_GFX_CANVAS_PUSH_DECODE_SRGB;
-    pc.kind = kind;
-    pc.chroma_handle = ycbcr != OPTICS_GFX_YCBCR_NONE ? img->bindless_chroma : 0u;
+    canvas_set_image_color(&pc, img, kind);
     pc.image_handle = img ? img->bindless : image_handle;
     pc.sampler_handle = sh;
     /* For a matching, pixel-aligned clip the quad bounds are exact.

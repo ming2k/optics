@@ -6,8 +6,7 @@
  *      layers without macro collisions or missing typedefs.
  *   2. Header-only motion vocabulary functions execute correctly.
  *   3. Core mathematical and geometric structures from gfx are accessible.
- *   4. L3 state engines (ui, window) types and version macros are consistent.
- *   5. Pure C23 compiler conformance.
+ * Version macros and runtime accessors are checked by test_version_lockstep.c.
  */
 
 #include "optics_test.h"
@@ -15,37 +14,14 @@
 #include <optics/optics.h>
 
 int main(void) {
-    /* 1. Verify Umbrella Facade Version Macros & Lockstep Invariants */
-    static_assert(OPTICS_VERSION_MAJOR == 0, "Optics major version mismatch");
-    static_assert(OPTICS_VERSION_MINOR == 0, "Optics minor version mismatch");
-    static_assert(OPTICS_VERSION_PATCH == 122, "Optics patch version mismatch");
-    static_assert(OPTICS_VERSION_NUMBER == 122, "Optics version number mismatch");
-
-    static_assert(OPTICS_GFX_VERSION_MAJOR == OPTICS_VERSION_MAJOR, "gfx/Optics major mismatch");
-    static_assert(OPTICS_GFX_VERSION_MINOR == OPTICS_VERSION_MINOR, "gfx/Optics minor mismatch");
-    static_assert(OPTICS_GFX_VERSION_PATCH == OPTICS_VERSION_PATCH, "gfx/Optics patch mismatch");
-
-#if defined(OPTICS_TEXT_VERSION_MAJOR)
-    static_assert(OPTICS_TEXT_VERSION_MAJOR == OPTICS_VERSION_MAJOR, "text/Optics major mismatch");
-    static_assert(OPTICS_TEXT_VERSION_PATCH == OPTICS_VERSION_PATCH, "text/Optics patch mismatch");
-#endif
-
-    static_assert(OPTICS_UI_VERSION_MAJOR == OPTICS_VERSION_MAJOR, "ui/Optics major mismatch");
-    static_assert(OPTICS_UI_VERSION_PATCH == OPTICS_VERSION_PATCH, "ui/Optics patch mismatch");
-
-    static_assert(OPTICS_WINDOW_VERSION_MAJOR == OPTICS_VERSION_MAJOR,
-                  "window/Optics major mismatch");
-    static_assert(OPTICS_WINDOW_VERSION_PATCH == OPTICS_VERSION_PATCH,
-                  "window/Optics patch mismatch");
-
-    /* 2. Verify Layer 0 (gfx) structures and versioning */
+    /* Public gfx geometry. */
     optics_gfx_vec2 v = {.x = 10.0f, .y = 20.0f};
     OT_EXPECT(v.x == 10.0f && v.y == 20.0f);
 
     optics_gfx_rect r = {.x = 0.0f, .y = 0.0f, .w = 1920.0f, .h = 1080.0f};
     OT_EXPECT(r.w == 1920.0f && r.h == 1080.0f);
 
-    /* 3. Verify the header-only UI motion vocabulary */
+    /* Header-only UI motion vocabulary. */
     optics_ui_spring spring = {.value = 0.0f, .velocity = 0.0f};
     optics_ui_spring_params params = {.stiffness = 180.0f, .damping = 1.0f};
     float next_val = optics_ui_spring_advance(&spring, 1.0f, params, 0.016f, false);
@@ -54,19 +30,5 @@ int main(void) {
     float eased = optics_ui_ease_in_out_cubic(0.5f);
     OT_EXPECT(eased == 0.5f);
 
-    /* 4. Verify Layer 3 (ui & window) definitions and versions */
-    static_assert(OPTICS_UI_VERSION_MAJOR == 0, "ui major version mismatch");
-    static_assert(OPTICS_WINDOW_VERSION_MAJOR == 0, "window major version mismatch");
-
-    int optics_window_maj = 0;
-    int optics_window_min = 0;
-    int optics_window_pat = 0;
-    optics_window_version(&optics_window_maj, &optics_window_min, &optics_window_pat);
-    OT_EXPECT(optics_window_maj == OPTICS_VERSION_MAJOR &&
-              optics_window_min == OPTICS_VERSION_MINOR &&
-              optics_window_pat == OPTICS_VERSION_PATCH);
-
-    /* Diagnostic log must strictly go to stderr (Library Stdout Purity) */
-    fprintf(stderr, "test_optics_facade: all umbrella facade checks passed.\n");
     return OT_REPORT();
 }

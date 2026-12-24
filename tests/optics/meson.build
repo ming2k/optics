@@ -20,14 +20,16 @@ test('version_lockstep', test_version_lockstep, suite : 'integration')
 # Wayland listener slot contract (ADR-0145): libwayland aborts if any
 # dispatched event hits a NULL slot, and C compilers do not warn on omitted
 # fields in designated initializers.
-test(
-  'wayland_listeners',
-  py,
-  args : [files('../../tools/check_listeners.py')],
-  workdir : meson.project_source_root(),
-  suite : 'lint',
-  timeout : 30,
-)
+if window_backend == 'wayland'
+  test(
+    'wayland_listeners',
+    py,
+    args : [files('../../tools/check_listeners.py')],
+    workdir : meson.project_source_root(),
+    suite : 'lint',
+    timeout : 30,
+  )
+endif
 
 # Version lockstep across Meson, the C headers, the umbrella header, and the
 # Cargo workspace.
@@ -116,18 +118,22 @@ test(
   timeout : 30,
 )
 
-# Cross-native Slang shader gate (ADR-0212): every internal shader must compile
-# cleanly to SPIR-V 1.6 (validated with spirv-val), Metal MSL (valid Argument
-# Buffer entry signatures), and DXIL SM 6.6 (required whenever dxc is present)
-# so Windows/macOS shader regressions fail immediately on Linux.
-shader_gate_args = [files('../../tools/check_shader_targets.py')]
-if find_program('dxc', required : false).found()
-  shader_gate_args += ['--require-dxil']
-endif
+test('wayland_listener_contract', py,
+  args : ['-B', files('test_wayland_listeners.py')],
+  suite : 'tooling',
+)
+
+test('shader_target_selection', py,
+  args : ['-B', files('test_shader_targets.py')],
+  suite : 'tooling',
+)
+
+# Use the target machine even when Python runs on a different build OS.
+# Cross-target portability checks are opt-in (tools/check_shader_targets.py --target all).
 test(
-  'shader_cross_targets',
+  'shader_native',
   py,
-  args : shader_gate_args,
+  args : [files('../../tools/check_shader_targets.py'), '--system', host_machine.system()],
   workdir : meson.project_source_root(),
   suite : 'lint',
   timeout : 60,
@@ -170,7 +176,7 @@ if add_languages('cpp', required : false, native : false)
       files('test_optics_cpp23.cpp'),
       dependencies : [optics_dep],
       override_options : ['cpp_std=c++23', 'warning_level=0'],
-      cpp_args : ['-Wall', '-Wextra', '-Werror'],
+      cpp_args : ['-Wall', '-Wextra', '-Wundef', '-Werror'],
     )
     test(
       'optics_cpp23',

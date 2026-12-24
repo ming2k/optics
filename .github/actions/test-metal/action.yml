@@ -1,0 +1,102 @@
+name: Test native Metal
+description: Build native libraries and validate Metal rendering on a capable host
+inputs:
+  strict:
+    description: Require a Metal 4 device before building
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Probe Metal 4 support
+      id: probe
+      shell: bash
+      env:
+        STRICT: ${{ inputs.strict }}
+      run: |
+        xcrun swift -e 'import Metal
+        let gpu = MTLCreateSystemDefaultDevice()
+        print("Metal device:", gpu?.name ?? "none")
+        print(gpu?.supportsFamily(.metal4) == true)' | tee "$RUNNER_TEMP/metal-probe"
+        available="$(tail -n1 "$RUNNER_TEMP/metal-probe")"
+        echo "available=$available" >> "$GITHUB_OUTPUT"
+        head -n1 "$RUNNER_TEMP/metal-probe" >> "$GITHUB_STEP_SUMMARY"
+        case "$available:$STRICT" in
+          true:true|true:false) ;;
+          false:false)
+            echo "Metal 4 rendering **SKIPPED** (unsupported device). Build checks only." >> "$GITHUB_STEP_SUMMARY"
+            ;;
+          false:true)
+            echo "Metal 4 release **BLOCKED** (unsupported device)." >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::This runner does not expose a Metal 4 device."
+            exit 1 ;;
+          *) exit 1 ;;
+        esac
+
+    - name: Install build dependencies
+      shell: bash
+      run: |
+        # All supported runner images ship LLVM 20 and Ninja. Build missing
+        # text libraries from our pinned Meson wraps, including on Intel.
+        python3 -m venv "$RUNNER_TEMP/meson"
+        "$RUNNER_TEMP/meson/bin/python" -m pip install meson==1.10.1
+        echo "$RUNNER_TEMP/meson/bin" >> "$GITHUB_PATH"
+        "$(brew --prefix llvm@20)/bin/clang" --version
+        ninja --version
+
+    - name: Install Slang compiler
+      shell: bash
+      run: |
+        SLANG_VER="2026.21"
+        SLANG_ARCH="$(uname -m)"
+        if [ "$SLANG_ARCH" = "arm64" ]; then SLANG_ARCH="aarch64"; fi
+        sudo mkdir -p /opt/slang
+        curl -fsSL "https://github.com/shader-slang/slang/releases/download/v${SLANG_VER}/slang-${SLANG_VER}-macos-${SLANG_ARCH}.tar.gz" | sudo tar -xz -C /opt/slang
+        echo "/opt/slang/bin" >> "$GITHUB_PATH"
+
+    - name: Configure
+      shell: bash
+      run: |
+        llvm="$(brew --prefix llvm@20)"
+        export CC="$llvm/bin/clang"
+        export OBJC="$CC"
+        export CXX="$llvm/bin/clang++"
+        SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+        export SDKROOT
+        echo "SDKROOT=$SDKROOT" >> "$GITHUB_ENV"
+        meson setup build -Dexamples=false -Dtests=true \
+          -Dfreetype2:harfbuzz=disabled -Dharfbuzz:cairo=disabled \
+          -Dharfbuzz:tests=disabled -Dharfbuzz:utilities=disabled
+
+    - name: Build and verify Metal linkage
+      shell: bash
+      run: |
+        meson compile -C build
+        imports="$(otool -L build/libs/gfx/liboptics_gfx.dylib)"
+        echo "$imports"
+        grep -q 'Metal.framework/' <<< "$imports"
+        if grep -qi vulkan <<< "$imports"; then exit 1; fi
+        if ! xcrun metal --version; then xcodebuild -downloadComponent MetalToolchain; fi
+        xcrun metal -std=metal4.0 -c build/libs/gfx/composite.metal -o "$RUNNER_TEMP/composite.air"
+
+    - name: Test (headless layers)
+      shell: bash
+      run: |
+        meson test -C build --print-errorlogs \
+          --suite unit --suite e2e --suite lint --suite tooling
+
+    - name: Run integration suite without requiring a GPU
+      if: steps.probe.outputs.available == 'false'
+      shell: bash
+      run: meson test -C build --print-errorlogs --suite integration
+
+    - name: Validate Metal 4 rendering and pixel results
+      if: steps.probe.outputs.available == 'true'
+      shell: bash
+      env:
+        OPTICS_TEST_REQUIRE_GPU: '1'
+        MTL_DEBUG_LAYER: '1'
+        OPTICS_TEST_REQUIRE_VALIDATION: '1'
+      run: |
+        meson test -C build --print-errorlogs --suite integration --logbase metal4
+        python3 tools/ci/check-metal-tests.py build/meson-logs/metal4.json
+        echo "Metal 4 rendering **PASSED** on $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"

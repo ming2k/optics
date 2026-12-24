@@ -9,8 +9,8 @@
  * registered in the bindless heap, so the canvas samples it like any other
  * optics_gfx_image.
  *
- * Scope: single-plane formats with an explicit DRM modifier. Synchronisation
- * with the producer remains a caller contract in this revision.
+ * RGB and planar YCbCr imports support shared and disjoint memory planes.
+ * The producer supplies an acquire fence or completes its writes before import.
  *
  * This is a core-level facility: device.c / surface.c / frame.c call the
  * acquire-semaphore pool helpers and optics_gfx_dmabuf_supported unconditionally
@@ -43,6 +43,20 @@ static VkFormat dmabuf_vk_format(optics_gfx_format f) {
     default:
         return optics_gfx_format_to_vk(f);
     }
+}
+
+/* Mutable DRM images require a view format list both at capability query
+ * and creation. These are also the exact formats bound for sampling. */
+static VkImageFormatListCreateInfo dmabuf_view_formats(VkFormat format) {
+    static const VkFormat nv12[] = {VK_FORMAT_R8_UNORM, VK_FORMAT_R8G8_UNORM};
+    static const VkFormat p010[] = {VK_FORMAT_R16_UNORM, VK_FORMAT_R16G16_UNORM};
+    VkImageFormatListCreateInfo list = {.sType = VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO};
+    if (format == VK_FORMAT_G8_B8R8_2PLANE_420_UNORM)
+        list.pViewFormats = nv12;
+    else if (format == VK_FORMAT_G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16)
+        list.pViewFormats = p010;
+    list.viewFormatCount = list.pViewFormats ? 2u : 0u;
+    return list;
 }
 
 /* Creation flags an import needs: a YCbCr image is sampled through one view
@@ -161,8 +175,10 @@ static bool format_modifier_supports_sampling(optics_gfx_device *d, VkFormat for
 static bool external_image_importable(optics_gfx_device *d, VkFormat format,
                                       VkImageCreateFlags flags, uint64_t modifier, uint32_t width,
                                       uint32_t height) {
+    const VkImageFormatListCreateInfo views = dmabuf_view_formats(format);
     VkPhysicalDeviceExternalImageFormatInfo external_info = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_IMAGE_FORMAT_INFO,
+        .pNext = views.viewFormatCount ? &views : nullptr,
         .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,
     };
     VkPhysicalDeviceImageDrmFormatModifierInfoEXT modifier_info = {
@@ -224,11 +240,6 @@ static optics_gfx_result dmabuf_enum_sampleable_importable_modifiers(optics_gfx_
                                                                      optics_gfx_format format,
                                                                      VkFormat vfmt, uint64_t *out,
                                                                      uint32_t *inout_count) {
-    /* The caller's contract (optics_gfx_dmabuf_format_modifiers) guarantees
-     * out != NULL whenever *inout_count != 0; assert it here so the
-     * analyzer can prove the write below, and a future caller passing
-     * a NULL out with a nonzero capacity fails loudly at the boundary
-     * instead of writing through a null pointer. */
     if (!out && *inout_count != 0)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     VkDrmFormatModifierPropertiesListEXT list = {
@@ -244,39 +255,31 @@ static optics_gfx_result dmabuf_enum_sampleable_importable_modifiers(optics_gfx_
         return OPTICS_GFX_OK;
     }
 
-    VkDrmFormatModifierPropertiesEXT *mods =
-        optics_gfx_internal_alloc(d, sizeof(*mods) * list.drmFormatModifierCount);
+    const uint32_t capacity = list.drmFormatModifierCount;
+    VkDrmFormatModifierPropertiesEXT *mods = optics_gfx_internal_alloc(d, sizeof(*mods) * capacity);
     if (!mods)
         return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
     list.pDrmFormatModifierProperties = mods;
     vkGetPhysicalDeviceFormatProperties2(d->physical_device, vfmt, &props);
 
+    /* Compact in place so each modifier needs only one importability query.
+     * Leave the caller's buffer untouched if it cannot hold the result. */
     uint32_t qualified = 0;
-    for (uint32_t i = 0; i < list.drmFormatModifierCount; ++i) {
+    for (uint32_t i = 0; i < list.drmFormatModifierCount && i < capacity; ++i) {
         if (modifier_qualifies(d, format, vfmt, &mods[i]))
-            ++qualified;
+            mods[qualified++] = mods[i];
     }
 
-    if (*inout_count < qualified) {
-        /* Two-pass contract: report the required length and let the caller
-         * retry with a larger buffer. Nothing is written in this case. */
-        *inout_count = qualified;
+    const uint32_t available = *inout_count;
+    *inout_count = qualified;
+    if (available < qualified) {
         optics_gfx_internal_free(d, mods);
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
-
-    /* From here, written <= *inout_count <= caller's capacity, and the
-     * boundary guard above proved out != NULL for any nonzero capacity;
-     * written stays 0 when the capacity is 0, so the write below is
-     * unreachable with a NULL out. The analyzer needs the coupling made
-     * local: only touch `out` while written < the capacity. */
-    uint32_t written = 0;
-    for (uint32_t i = 0; i < list.drmFormatModifierCount && written < *inout_count; ++i) {
-        if (modifier_qualifies(d, format, vfmt, &mods[i]))
-            out[written++] = mods[i].drmFormatModifier;
+    if (out) {
+        for (uint32_t i = 0; i < qualified; ++i)
+            out[i] = mods[i].drmFormatModifier;
     }
-    *inout_count = written;
-
     optics_gfx_internal_free(d, mods);
     return OPTICS_GFX_OK;
 }
@@ -624,13 +627,6 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
             return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
         }
     }
-    if (!optics_gfx_dmabuf_supported(d)) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
-                        "device missing dma-buf import extensions (create with "
-                        "VK_KHR_external_memory_fd + VK_EXT_external_memory_dma_buf + "
-                        "VK_EXT_image_drm_format_modifier + VK_EXT_queue_family_foreign)");
-        return OPTICS_GFX_ERROR_UNSUPPORTED;
-    }
     VkFormat vfmt = dmabuf_vk_format(desc->format);
     if (vfmt == VK_FORMAT_UNDEFINED) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED, "unsupported dma-buf pixel format");
@@ -683,6 +679,15 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
     if (disjoint && disjoint_dmabuf_binding_is_broken(d)) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
                         "Lavapipe cannot safely bind disjoint DMA-BUF memory planes");
+        return OPTICS_GFX_ERROR_UNSUPPORTED;
+    }
+    /* Reject invalid descriptors and unsafe plane bindings independently
+     * of optional external-memory support, before any import operation. */
+    if (!optics_gfx_dmabuf_supported(d)) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
+                        "device missing dma-buf import extensions (create with "
+                        "VK_KHR_external_memory_fd + VK_EXT_external_memory_dma_buf + "
+                        "VK_EXT_image_drm_format_modifier + VK_EXT_queue_family_foreign)");
         return OPTICS_GFX_ERROR_UNSUPPORTED;
     }
     const VkImageCreateFlags create_flags = dmabuf_create_flags(desc->format, disjoint);
@@ -770,8 +775,10 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
         plane_layouts[i].offset = desc->planes[i].offset;
         plane_layouts[i].rowPitch = desc->planes[i].stride;
     }
+    const VkImageFormatListCreateInfo views = dmabuf_view_formats(vfmt);
     VkImageDrmFormatModifierExplicitCreateInfoEXT mod_info = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_EXPLICIT_CREATE_INFO_EXT,
+        .pNext = views.viewFormatCount ? &views : nullptr,
         .drmFormatModifier = desc->modifier,
         .drmFormatModifierPlaneCount = desc->plane_count,
         .pPlaneLayouts = plane_layouts,
@@ -907,14 +914,12 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
     /* A YCbCr image is sampled through one view per plane: luma as R, CbCr as
      * RG (16-bit UNORM for P010, whose ten bits sit in the high bits), and
      * the canvas image shader converts them (OPTICS_GFX_CANVAS_PUSH_YCBCR). */
-    if (ycbcr) {
-        const bool p010 = desc->format == OPTICS_GFX_FORMAT_P010;
-        r = dmabuf_plane_view(d, im->image, p010 ? VK_FORMAT_R16_UNORM : VK_FORMAT_R8_UNORM,
-                              VK_IMAGE_ASPECT_PLANE_0_BIT, &im->view, &im->bindless);
+    if (views.viewFormatCount) {
+        r = dmabuf_plane_view(d, im->image, views.pViewFormats[0], VK_IMAGE_ASPECT_PLANE_0_BIT,
+                              &im->view, &im->bindless);
         if (r == OPTICS_GFX_OK)
-            r = dmabuf_plane_view(
-                d, im->image, p010 ? VK_FORMAT_R16G16_UNORM : VK_FORMAT_R8G8_UNORM,
-                VK_IMAGE_ASPECT_PLANE_1_BIT, &im->view_chroma, &im->bindless_chroma);
+            r = dmabuf_plane_view(d, im->image, views.pViewFormats[1], VK_IMAGE_ASPECT_PLANE_1_BIT,
+                                  &im->view_chroma, &im->bindless_chroma);
     } else {
         r = dmabuf_plane_view(d, im->image, vfmt, VK_IMAGE_ASPECT_COLOR_BIT, &im->view,
                               &im->bindless);

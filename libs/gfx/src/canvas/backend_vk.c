@@ -2096,6 +2096,6 @@ static const optics_gfx_canvas_backend vk_backend = {
     .submit_cover = vk_submit_cover,
 };
 
-const optics_gfx_canvas_backend *optics_gfx_canvas_backend_vk(void) {
+const optics_gfx_canvas_backend *optics_gfx_canvas_backend_gpu(void) {
     return &vk_backend;
 }

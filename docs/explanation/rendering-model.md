@@ -133,7 +133,7 @@ Per [ADR-0095](../adr/0095-flux-public-contract-convergence.md), gfx strictly se
 
 ## 6. Native GPU Hardware Alignment & Low-Latency Mechanics
 
-VSR maps directly to modern explicit graphics APIs (Vulkan 1.3+ on Linux, Direct3D 12 on Windows, Metal 3/4 on macOS — [ADR-0212](../adr/0212-native-platform-gpu-backends-and-cross-native-shader-abi.md)). Traditional APIs forced continuous driver state changes; gfx aligns with hardware pipelines:
+VSR maps directly to modern explicit graphics APIs (Vulkan 1.3+ on Linux, Direct3D 12 on Windows, Metal 4 on macOS — [ADR-0212](../adr/0212-native-platform-gpu-backends-and-cross-native-shader-abi.md)). Traditional APIs forced continuous driver state changes; gfx aligns with hardware pipelines:
 
 ### 1. Deterministic Hot-Path (Zero Heap Allocations)
 * Dynamic per-frame scratch memory uses per-frame ring buffers (`optics_gfx_frame_alloc_transient`). Allocation is a single atomic pointer bump ($< 1\text{ ns}$).
@@ -167,4 +167,4 @@ Value-Semantic Rendering provides:
 * **The Ergonomic Clarity of Immediate Mode**: Clean, procedural, state-free call sites.
 * **The High Throughput of Retained Mode**: Static subtree display lists, hardware submission cache reuse, and zero redundant CPU math.
 * **Thread-Safe Architecture**: Immutable values that can be generated on thread pools and consumed without locks.
-* **Hardware Native Execution**: Direct mapping to explicit native GPU dynamic rendering and command buffer recording (Vulkan 1.3+, Direct3D 12, Metal 3/4).
+* **Hardware Native Execution**: Direct mapping to explicit native GPU dynamic rendering and command buffer recording (Vulkan 1.3+, Direct3D 12, Metal 4).

@@ -12,14 +12,16 @@
  */
 #include <optics/gfx/canvas.h>
 #include <optics/gfx/canvas_cpu.h>
-#include <optics/gfx/compute.h>
 #include <optics/gfx/core.h>
 #include <optics/gfx/curve.h>
 #include <optics/gfx/dmabuf.h>
-#include <optics/gfx/effect.h>
 #include <optics/gfx/math.h>
 #include <optics/gfx/observe.h>
 #include <optics/gfx/profile.h>
 #include <optics/gfx/sdf.h>
 #include <optics/gfx/shader_abi.h>
+#ifdef __linux__
+#include <optics/gfx/compute.h>
+#include <optics/gfx/effect.h>
 #include <optics/gfx/vulkan.h>
+#endif

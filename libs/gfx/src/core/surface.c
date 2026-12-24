@@ -1490,54 +1490,6 @@ static optics_gfx_result create_native_vk_surface(optics_gfx_device *device,
         vr = fn(device->instance, &ci, nullptr, &vk_surface);
         break;
     }
-    case OPTICS_GFX_NATIVE_SURFACE_WIN32: {
-        if (!native->handle_a || !native->handle_b)
-            return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-        struct {
-            VkStructureType sType;
-            const void *pNext;
-            VkFlags flags;
-            void *hinstance;
-            void *hwnd;
-        } ci = {
-            .sType =
-                (VkStructureType)1000009000, /* VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR */
-            .hinstance = native->handle_a,
-            .hwnd = native->handle_b,
-        };
-        pfn_create_surface fn =
-            (pfn_create_surface)vkGetInstanceProcAddr(device->instance, "vkCreateWin32SurfaceKHR");
-        if (!fn) {
-            OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
-                            "vkCreateWin32SurfaceKHR not available on instance");
-            return OPTICS_GFX_ERROR_UNSUPPORTED;
-        }
-        vr = fn(device->instance, &ci, nullptr, &vk_surface);
-        break;
-    }
-    case OPTICS_GFX_NATIVE_SURFACE_COCOA: {
-        if (!native->handle_a)
-            return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-        struct {
-            VkStructureType sType;
-            const void *pNext;
-            VkFlags flags;
-            const void *pLayer;
-        } ci = {
-            .sType =
-                (VkStructureType)1000217000, /* VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT */
-            .pLayer = native->handle_a,
-        };
-        pfn_create_surface fn =
-            (pfn_create_surface)vkGetInstanceProcAddr(device->instance, "vkCreateMetalSurfaceEXT");
-        if (!fn) {
-            OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
-                            "vkCreateMetalSurfaceEXT not available on instance");
-            return OPTICS_GFX_ERROR_UNSUPPORTED;
-        }
-        vr = fn(device->instance, &ci, nullptr, &vk_surface);
-        break;
-    }
     default:
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT, "unknown native surface kind");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
@@ -2714,59 +2666,6 @@ optics_gfx_result optics_gfx_surface_export_dmabuf_pooled_explicit(optics_gfx_su
     return result;
 }
 
-#else  /* !OPTICS_GFX_HAVE_DMABUF */
-void optics_gfx_surface_dmabuf_lease_release(optics_gfx_surface_dmabuf_lease *lease) {
-    if (!lease)
-        return;
-    optics_gfx_surface *s = lease->surface;
-    optics_gfx_device *d = s->device;
-    if (s->image_export_leases && lease->slot < s->image_count &&
-        s->image_export_leases[lease->slot] > 0) {
-        s->image_export_leases[lease->slot]--;
-    }
-    optics_gfx_internal_free(d, lease);
-    optics_gfx_surface_release(s);
-}
-
-optics_gfx_result optics_gfx_surface_export_dmabuf(optics_gfx_surface *s, int *out_fd,
-                                                   optics_gfx_surface_dmabuf_lease **out_lease) {
-    if (!s || !out_fd || !out_lease)
-        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    *out_fd = -1;
-    *out_lease = nullptr;
-    OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED, "dma-buf export is only available on Linux");
-    return OPTICS_GFX_ERROR_UNSUPPORTED;
-}
-
-optics_gfx_result
-optics_gfx_surface_export_dmabuf_explicit(optics_gfx_surface *s, int *out_fd, int *out_sync_fd,
-                                          optics_gfx_surface_dmabuf_lease **out_lease) {
-    if (!s || !out_fd || !out_sync_fd || !out_lease)
-        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    *out_fd = -1;
-    *out_sync_fd = -1;
-    *out_lease = nullptr;
-    OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED, "dma-buf export is only available on Linux");
-    return OPTICS_GFX_ERROR_UNSUPPORTED;
-}
-
-optics_gfx_result optics_gfx_surface_export_dmabuf_pooled(optics_gfx_surface *s, int *out_fd) {
-    if (!s || !out_fd)
-        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    *out_fd = -1;
-    OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED, "dma-buf export is only available on Linux");
-    return OPTICS_GFX_ERROR_UNSUPPORTED;
-}
-
-optics_gfx_result optics_gfx_surface_export_dmabuf_pooled_explicit(optics_gfx_surface *s,
-                                                                   int *out_fd, int *out_sync_fd) {
-    if (!s || !out_fd || !out_sync_fd)
-        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    *out_fd = -1;
-    *out_sync_fd = -1;
-    OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED, "dma-buf export is only available on Linux");
-    return OPTICS_GFX_ERROR_UNSUPPORTED;
-}
 #endif /* OPTICS_GFX_HAVE_DMABUF */
 
 /* Damage history is platform-neutral state; keep it outside the dma-buf
@@ -2781,32 +2680,6 @@ void optics_gfx_surface_invalidate_damage(optics_gfx_surface *s) {
     s->frame_slot.epoch = 0;
     s->frame_slot.repaint.count = 0;
     s->frame_slot.repaint_full = false;
-}
-
-optics_gfx_result
-optics_gfx_surface_scanout_damage(const optics_gfx_surface *s,
-                                  const optics_gfx_surface_scanout_damage_opts *opts) {
-    if (!s || !opts)
-        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    optics_gfx_rect *out_rects = opts->out_rects;
-    uint32_t capacity = opts->capacity;
-    uint32_t *out_count = opts->out_count;
-    bool *out_full = opts->out_full;
-    if (!s || !out_count || !out_full || (capacity > 0 && !out_rects))
-        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    *out_count = 0;
-    *out_full = true;
-    if (s->presented_epoch == OPTICS_GFX_DAMAGE_EPOCH_NONE)
-        return OPTICS_GFX_OK;
-
-    bool full = false;
-    const uint32_t count = optics_gfx_damage_history_since(&s->damage_history, s->presented_epoch,
-                                                           out_rects, capacity, &full);
-    if (full)
-        return OPTICS_GFX_OK;
-    *out_full = false;
-    *out_count = count;
-    return OPTICS_GFX_OK;
 }
 
 /* ------------------------------------------------------------------ */

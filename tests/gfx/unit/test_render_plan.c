@@ -388,7 +388,7 @@ static void full_dependency_chain(void) {
     optics_gfx_render_target t = target();
     optics_gfx_render_plan_init(&plan, &t);
     const uint32_t last = OPTICS_GFX_RENDER_PLAN_MAX_NODES - 1;
-    int image;
+    int image = 0;
     optics_gfx_render_access read = read_image(&image, 0, true);
     optics_gfx_render_access write = write_image(&image, 0);
     for (uint32_t i = 0; i <= last; ++i) {

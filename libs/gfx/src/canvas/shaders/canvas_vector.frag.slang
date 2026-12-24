@@ -22,7 +22,7 @@ struct PushConstants {
     float2       grad_from;
     float2       grad_to;
     float        grad_radius;
-    float        _pad1;
+    uint32_t     chroma_handle;
     GradStop     stops[8];
     OpticsBufRef tile_dispatch;
     uint32_t     image_handle;
@@ -98,6 +98,12 @@ float4 main(FragmentInput input) : SV_Target {
         float2 uv_ddy = float2(pc.uv_row0.y, pc.uv_row1.y);
         float4 texel = optics_gfx_bindless_sampled[ih].SampleGrad(
             optics_gfx_bindless_samplers[sh], uv, uv_ddx, uv_ddy);
+        if ((pc.kind & OPTICS_GFX_CANVAS_PUSH_YCBCR) != 0u) {
+            uint32_t chroma = optics_gfx_bindless_slot(pc.chroma_handle);
+            float2 cbcr = optics_gfx_bindless_sampled[chroma].SampleGrad(
+                optics_gfx_bindless_samplers[sh], uv, uv_ddx, uv_ddy).rg;
+            texel = optics_gfx_canvas_ycbcr(texel.r, cbcr, pc.kind);
+        }
         if (base_kind == 6u)
             texel.a = 1.0f;
         texel = optics_gfx_canvas_decode_texel(texel, pc.kind, sh, pc.color_params);

@@ -92,6 +92,7 @@ typedef struct wp_accum {
     uint32_t preedit_sel_hi;
     optics_window_key_event keys[OPTICS_WINDOW_INPUT_MAX_KEYS];
     uint32_t key_count;
+    optics_window_key_state key_state;
 } wp_accum;
 
 /* The staging buffers feed optics_window_input by whole-buffer memcpy in
@@ -216,6 +217,9 @@ typedef struct wp_platform {
     struct xkb_context *xkb_ctx;
     struct xkb_keymap *xkb_keymap;
     struct xkb_state *xkb_state;
+    /* Keep the press-time id through layout and Num Lock changes. */
+    int key_ids[KEY_CNT];
+    bool enter_keys_pending;
 
     /* Dead-key composition (xkbcommon-compose): fed each non-repeat key
      * press; a completed sequence replaces the key's own UTF-8 text. NULL

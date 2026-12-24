@@ -1,7 +1,7 @@
 /*
  * optics/optics.h — umbrella header for the Optics C23 stack (ADR-0160,
  * ADR-0164, ADR-0177). It includes every installed library's entry header:
- * gfx (Vulkan RHI and 2D canvas), text, window, ui (including header-only
+ * gfx (native GPU backend and 2D canvas), text, window, ui (including header-only
  * <optics/ui/motion.h>), and app.
  * The library graph is in docs/dev/standards/architecture.md (ADR-0166).
  *
@@ -28,7 +28,7 @@
     (((uint32_t)OPTICS_VERSION_MAJOR << 16) | ((uint32_t)OPTICS_VERSION_MINOR << 8) |              \
      (uint32_t)OPTICS_VERSION_PATCH)
 
-/* Rendering foundation: Vulkan 1.3 RHI, 2D canvas, compute, image effects */
+/* Rendering foundation: native GPU backend, 2D canvas, compute, image effects */
 #include <optics/gfx.h>
 
 /* Typography & text shaping */

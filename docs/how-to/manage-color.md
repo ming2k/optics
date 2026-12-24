@@ -109,7 +109,7 @@ idesc.width = w; idesc.height = h;
 idesc.format = OPTICS_GFX_FORMAT_RGBA8_UNORM;
 idesc.initial_data = pixels;
 optics_gfx_image *img = nullptr;
-optics_gfx_image_create(d, &idesc, &img);
+optics_gfx_result result = optics_gfx_image_create(d, &idesc, &img);
 ```
 
 Tagging changes how texels are *decoded* into the working space; the
@@ -117,22 +117,20 @@ stored pixels are never rewritten.
 
 ## ICC profiles
 
-Parse once (CPU only), then either query the parametric space or hand
-the profile to an image:
+For ICC content, replace the image creation call above with the following
+block. Declare `optics_gfx_result result` first. The image copies the
+transform during creation. To query a matrix profile separately, use
+`optics_gfx_icc_profile_color_space` before releasing the profile.
 
 ```c
 optics_gfx_icc_profile *icc = nullptr;
-if (optics_gfx_icc_profile_create(bytes, size, &icc) == OPTICS_GFX_OK) {
-    optics_gfx_color_space cs;
-    if (optics_gfx_icc_profile_color_space(icc, &cs)) {
-        /* matrix + TRC profile: usable anywhere a optics_gfx_color_space
-         * is accepted — surface negotiation, image tags, math */
-    } else {
-        /* LUT profile: still fine on images — baked into a 3D LUT */
-    }
+result = optics_gfx_icc_profile_create(bytes, size, &icc);
+if (result == OPTICS_GFX_OK) {
+    tag.icc = icc;
+    result = optics_gfx_image_create(d, &idesc, &img);
+    tag.icc = nullptr;
+    optics_gfx_icc_profile_release(icc);
 }
-
-tag.icc = icc;   /* takes precedence over tag.space */
 ```
 
 Supported (ADR-0070): ICC v2/v4 display/scanner-class RGB profiles —
@@ -191,5 +189,9 @@ correctly with no tag.
   light) when the device advertises rgba16f storage, and fail cleanly
   with `OPTICS_GFX_ERROR_UNSUPPORTED` where it does not.
 - Planar YCbCr (`OPTICS_GFX_FORMAT_NV12`, `OPTICS_GFX_FORMAT_P010`) is supported
-  via multi-plane dma-buf import with BT.709 / BT.2020 conversion in the canvas
-  sampler path ([ADR-0201](../adr/0201-planar-ycbcr-and-multi-plane-dmabuf-import.md)).
+  via [multi-plane dma-buf import](../adr/0201-planar-ycbcr-and-multi-plane-dmabuf-import.md).
+  For a full-range BT.601 producer, initialize an `optics_gfx_image_ycbcr_desc`
+  with `OPTICS_GFX_IMAGE_YCBCR_DESC_INIT`, set `.matrix = OPTICS_GFX_YCBCR_BT601`
+  and `.full_range = true`, then chain it ahead of any RGB colour tag in the
+  import descriptor. Include both values in cached image keys
+  ([ADR-0214](../adr/0214-video-sample-representation.md)).

@@ -1465,9 +1465,12 @@ impl<'frame> Frame<'frame> {
     /// italic, monospace code chips, colours and sizes within one paragraph
     /// that wraps, aligns and ellipsizes like any label.
     ///
-    /// ```ignore
+    /// ```rust
+    /// # use optics_ui::{Frame, TextSpan};
+    /// # fn example(f: &mut Frame<'_>) {
     /// f.rich_text(&[TextSpan::new("Run "), TextSpan::new("cargo test").mono(),
     ///               TextSpan::new(" first").bold()]).wrap(true).show();
+    /// # }
     /// ```
     pub fn rich_text<'a>(&'a mut self, spans: &[TextSpan<'_>]) -> LabelBuilder<'a, 'frame> {
         LabelBuilder::rich(self, spans)

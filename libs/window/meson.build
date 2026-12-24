@@ -49,6 +49,7 @@ window_objc_args = []
 window_extra_deps = []
 
 host_system = host_machine.system()
+window_backend = 'none'
 
 if host_system == 'linux'
   # ---- Linux: Wayland backend + portal/sd-bus system integration --------
@@ -86,6 +87,7 @@ if host_system == 'linux'
   xkb_dep       = dependency('xkbcommon',      required : false)
 
   if wl_client_dep.found() and xkb_dep.found()
+    window_backend = 'wayland'
     window_sources += files('src/app_wayland.c', 'src/wayland_data.c', 'src/wayland_pace_trace.c')
     window_extra_deps += [wl_client_dep, xkb_dep]
     window_c_args += '-DOPTICS_WINDOW_BACKEND_WAYLAND=1'
@@ -132,6 +134,7 @@ if host_system == 'linux'
   endif
 
 elif host_system == 'windows'
+  window_backend = 'win32'
   # ---- Windows: Win32 backend -------------------------------------------
   # The contract these files implement is src/platform_internal.h (plus the
   # Win32 notes in src/platform_wakeup.h). a11y is a UI Automation provider
@@ -155,6 +158,7 @@ elif host_system == 'windows'
   endforeach
 
 elif host_system == 'darwin'
+  window_backend = 'cocoa'
   # ---- macOS: Cocoa backend ----------------------------------------------
   # The presentation surface is a CAMetalLayer handed to gfx via
   # OPTICS_GFX_NATIVE_SURFACE_COCOA (ADR-0212).
@@ -171,7 +175,7 @@ elif host_system == 'darwin'
   )
   window_c_args += '-DOPTICS_WINDOW_BACKEND_COCOA=1'
   window_objc_args += ['-fobjc-arc']
-  # AppKit (window/events/IME), QuartzCore (CAMetalLayer for the Vulkan
+  # AppKit (window/events/IME), QuartzCore (CAMetalLayer for the native
   # surface), Foundation comes in via Cocoa.
   window_extra_deps += dependency('appleframeworks',
                                 modules : ['Cocoa', 'QuartzCore', 'CoreFoundation'])

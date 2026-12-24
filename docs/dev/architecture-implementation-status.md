@@ -33,7 +33,7 @@ program; it is updated in the same commit as the code it describes.
 | Custom font registration | `optics_ui_register_font_family` / `optics_text_register_font_family` runtime font-family registration across C and Rust (ADR-0208) | `tests/text/unit/test_font_registration.c`, `tests/ui/test_custom_font.c` |
 | Pure SPIR-V shader boundary | Retired `optics-sc` and runtime/SDK shader compilation; `<optics/gfx/shader_abi.h>` + offline SPIR-V via `optics_gfx_compute_pipeline_create` / `optics_gfx_graphics_pipeline_create` (ADR-0210) | `tests/gfx/integration/test_compute.c`, `test_shader_window_pixels.c`, `spirv-val` (`--suite tooling`) |
 | Straight sRGB color contract | `optics_gfx_color` (`0xAARRGGBB`) stores straight sRGB and premultiplies in linear light on entry; `optics_gfx_color_rgba_premul` retired; low-alpha monotonicity and CPU/GPU parity locked across all 5 pipelines (ADR-0211) | `tests/gfx/unit/test_math.c`, `test_canvas_cpu.c`, `tests/gfx/integration/test_canvas_render.c`, `test_canvas_consistency.c` |
-| Native GPU boundary & cross-native shader ABI (phases 1–3) | Zero graphics-API headers above `libs/gfx`; `optics_gfx_surface_native_desc` + backend-agnostic bindless/sampler in `<optics/gfx/core.h>`; internal `.slang` shaders migrated from BDA pointers to bindless storage buffers and verified against SPIR-V 1.6, DXIL SM 6.6, and Metal MSL (ADR-0212) | `tests/optics/meson.build` (`library_purity`, `shader_cross_targets`), `tests/gfx/unit/test_public_contracts.c` |
+| Native GPU boundary & cross-native shader ABI (phases 1–3) | Zero graphics-API headers above `libs/gfx`; `optics_gfx_surface_native_desc` + backend-agnostic bindless/sampler in `<optics/gfx/core.h>`; internal `.slang` shaders migrated from BDA pointers to bindless storage buffers and verified against SPIR-V 1.6, DXIL SM 6.6, and Metal MSL (ADR-0212) | `tests/optics/meson.build` (`library_purity`, `shader_native`), `tests/gfx/unit/test_public_contracts.c` |
 
 **Scaffolding (public and test-covered, but no non-test caller in this tree):**
 
@@ -48,13 +48,12 @@ program; it is updated in the same commit as the code it describes.
   `crates/optics-app/tests/headless_e2e.rs`
   (`headless_app_delivers_semantic_feedback_events`).
 
-- **Planar YCbCr / multi-plane dma-buf import** (ADR-0201): NV12 and P010
-  imports, multi-plane modifiers and disjoint planes through
-  `optics_gfx_image_import_dmabuf`; the canvas decodes YCbCr with the matrix the
-  content primaries name. The consumer is an out-of-tree compositor. Test:
-  `tests/gfx/integration/test_dmabuf_ycbcr.c` (BT.709 pixels; the disjoint path
-  is refused by the development driver, and the BT.2020 decode is not
-  pixel-asserted).
+- **Planar YCbCr / multi-plane dma-buf import** (ADR-0201,
+  [ADR-0214](../adr/0214-video-sample-representation.md)). The canvas decodes
+  NV12 and P010 using the producer's matrix and range when supplied.
+  `tests/gfx/integration/test_dmabuf_ycbcr.c` compares three matrices and two
+  ranges per supported format. Separate plane allocations require driver
+  support and [producer verification](release.md#linux-dma-buf-zero-copy-gate).
 
 - **Retained-state destructor** (ADR-0198): `optics_ui_node_state(n, bytes,
   release)` runs `release` exactly once before the bytes are freed, at reap or
@@ -72,12 +71,10 @@ its gate):**
   Win32/Cocoa pulse capture, gated on a headless-weston windowed lane. Stage 1
   (mode reporting, named clock, one monotonic clock) is landed and tested; no
   present-id/wait/timing symbol exists in the headers.
-- **Native D3D12 (Windows) & Metal 3/4 (macOS) backends** (ADR-0212, phases 4–5):
-  the graphics-API-agnostic boundary above `gfx` and the cross-native Slang
-  shader ABI (SPIR-V 1.6, DXIL SM 6.6, MSL) are landed and gated; the native
-  D3D12 (WARP + Debug Layer) and Metal 3/4 (`CAMetalLayer`) `gfx` backend
-  implementations remain planned (Windows and macOS currently run on the
-  transitional Vulkan/MoltenVK path).
+- **D3D12 and Metal 4 parity** (ADR-0212). Native device creation, canvas,
+  presentation and readback live in `libs/gfx/src/native`. Raw compute,
+  image effects, HDR and multi-frame overlap remain outside this path.
+  See [platform requirements](cross-platform.md#platform-requirements).
 - **Native transient surfaces** (ADR-0190 §4): no `wl_subsurface`, no layered
   window, no child `NSWindow`. Every overlay stays an in-surface layer.
 - **UIA / NSAccessibility** (ADR-0191 §4): both transports are **implemented**

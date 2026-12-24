@@ -135,7 +135,7 @@ struct optics_gfx_canvas_backend {
 
 /* The default GPU backend. Stateless singleton; safe to share across
  * canvases, devices and threads. */
-const optics_gfx_canvas_backend *optics_gfx_canvas_backend_vk(void);
+const optics_gfx_canvas_backend *optics_gfx_canvas_backend_gpu(void);
 
 /* The software (CPU) backend. Stateless singleton. Used by headless canvases
  * created with optics_gfx_canvas_create (CPU backend) (see gfx/canvas_cpu.h). */

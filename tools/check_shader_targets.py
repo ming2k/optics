@@ -1,20 +1,15 @@
 #!/usr/bin/env python3
-"""Cross-native Slang shader compilation gate (ADR-0212).
+"""Check the target platform's Slang shaders (ADR-0212).
 
-Reads the canonical `optics_gfx_shaders` inventory from `libs/gfx/meson.build`
-and verifies that every internal shader compiles cleanly to all three native
-GPU targets from a single Slang source:
-  - SPIR-V 1.6 (Linux Vulkan 1.3+, validated with `spirv-val`)
-  - DXIL SM 6.6 (Windows Direct3D 12, when `dxc` is available or required)
-  - Metal MSL (macOS Metal 3/4)
-
-Running this gate on Linux catches DXIL and MSL incompatibilities immediately
-without requiring Windows or macOS hardware.
+Meson passes its host system for cross builds. Standalone runs use the local
+platform. Use --target all to check portability across all three shader ABIs.
 """
 
 from __future__ import annotations
 
+import argparse
 import ast
+import json
 import concurrent.futures
 import os
 import re
@@ -55,7 +50,9 @@ def compile_one(
     entry: tuple[str, str, str, str, list[str]],
 ) -> tuple[str, str | None]:
     d, stem, ext, out_stem, defs = entry
-    src = str(ROOT / "libs" / "gfx" / "src" / d / "shaders" / f"{stem}.{ext}.slang")
+    directory = ROOT / "libs" / "gfx" / "src" / d
+    native = d == "native"
+    src = str(directory / f"{stem}.slang" if native else directory / "shaders" / f"{stem}.{ext}.slang")
     out = os.path.join(td, f"{out_stem}.{ext}.{target}")
     cmd = [
         slangc,
@@ -64,12 +61,14 @@ def compile_one(
         target,
         *extra,
         "-entry",
-        "main",
+        "opticsComposite" if native else "main",
         "-stage",
         STAGE_MAP[ext],
         "-o",
         out,
     ]
+    if native and target == "dxil":
+        cmd += ["-reflection-json", out + ".json"]
     for inc in SHADER_INC:
         cmd += ["-I", inc]
     for df in defs:
@@ -90,8 +89,16 @@ def compile_one(
     if not os.path.isfile(out) or os.path.getsize(out) == 0:
         return f"{target}:{out_stem}.{ext}", "emitted empty shader artifact"
 
+    if native and target == "dxil":
+        reflection = json.loads(Path(out + ".json").read_text(encoding="utf-8"))
+        bindings = [(p["name"], p["binding"]["kind"], p["binding"]["index"]) for p in reflection["parameters"]]
+        if bindings != [("commands", "shaderResource", 0), ("pixels", "unorderedAccess", 0)]:
+            return f"{target}:{out_stem}.{ext}", "expected root descriptors t0 and u0"
+
     if target == "metal":
         msl = Path(out).read_text(encoding="utf-8", errors="replace")
+        if native and any(f"[[buffer({slot})]]" not in msl for slot in (0, 1)):
+            return f"{target}:{out_stem}.{ext}", "missing Metal command or output buffer"
         # Reject invalid bare unbounded array parameters in Metal entry signatures
         # (bindless resources must ride the Argument Buffer ParameterBlock).
         for line in msl.splitlines():
@@ -101,31 +108,45 @@ def compile_one(
     return f"{target}:{out_stem}.{ext}", None
 
 
+NATIVE_TARGETS = {"linux": "spirv", "windows": "dxil", "win32": "dxil", "darwin": "metal"}
+TARGET_ARGS = {
+    "spirv": ["-profile", "spirv_1_6", "-Wno-41012"],
+    "dxil": ["-profile", "sm_6_6", "-DOPTICS_GFX_TARGET_DXIL=1"],
+    "metal": ["-DOPTICS_GFX_TARGET_METAL=1"],
+}
+
+
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--system", default=sys.platform, help="Meson host system")
+    selection.add_argument("--target", choices=[*TARGET_ARGS, "all"], help="override native selection")
+    # Compatibility with the previous strict cross-platform invocation.
+    selection.add_argument("--require-dxil", dest="target", action="store_const", const="all", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    target = args.target or NATIVE_TARGETS.get(args.system)
+    if target is None:
+        print(f"No native shader target for {args.system}")
+        return 77
+
+    targets = list(TARGET_ARGS) if target == "all" else [target]
     slangc = shutil.which("slangc")
     if not slangc:
-        sys.stderr.write("check_shader_targets: slangc not found on PATH\n")
-        return 1
+        parser.error("slangc not found on PATH")
+    spirv_val = shutil.which("spirv-val") if "spirv" in targets else None
+    if "spirv" in targets and not spirv_val:
+        parser.error("spirv-val is required for SPIR-V validation")
 
-    spirv_val = shutil.which("spirv-val")
-    has_dxc = shutil.which("dxc") is not None
-    require_dxil = "--require-dxil" in sys.argv[1:]
-
-    if require_dxil and not has_dxc:
-        sys.stderr.write("check_shader_targets: --require-dxil set but dxc not found on PATH\n")
-        return 1
-
+    # Slang invokes its DXIL backend directly. A standalone dxc executable
+    # on PATH neither selects the target nor proves the backend is usable.
     shaders = parse_shaders()
-    targets: list[tuple[str, list[str]]] = [
-        ("spirv", ["-profile", "spirv_1_6", "-Wno-41012"]),
-        ("metal", ["-DOPTICS_GFX_TARGET_METAL=1"]),
-    ]
-    if has_dxc:
-        targets.append(("dxil", ["-profile", "sm_6_6", "-DOPTICS_GFX_TARGET_DXIL=1"]))
-
     errors: list[str] = []
     with tempfile.TemporaryDirectory(prefix="optics_shader_gate_") as td:
-        jobs = [(tgt, extra, entry) for tgt, extra in targets for entry in shaders]
+        jobs = [(tgt, TARGET_ARGS[tgt], entry) for tgt in targets for entry in shaders]
+        jobs.extend(
+            (tgt, TARGET_ARGS[tgt], ("native", "composite", "comp", "composite", []))
+            for tgt in targets if tgt in ("dxil", "metal")
+        )
         with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 4)) as ex:
             futs = [ex.submit(compile_one, slangc, spirv_val, td, tgt, extra, entry) for tgt, extra, entry in jobs]
             for fut in concurrent.futures.as_completed(futs):
@@ -134,14 +155,12 @@ def main() -> int:
                     errors.append(f"{label}: {err}")
 
     if errors:
-        sys.stderr.write("cross-native shader gate failed:\n")
+        sys.stderr.write("shader gate failed:\n")
         for e in sorted(errors):
             sys.stderr.write(f"  - {e}\n")
         return 1
 
-    tgt_names = ", ".join(t for t, _ in targets)
-    dxil_note = "" if has_dxc else " (dxil skipped: dxc not on PATH)"
-    print(f"shader cross-target gate ok: {len(shaders)} shaders x [{tgt_names}]{dxil_note}")
+    print(f"shader gate ok: {len(jobs)} compilations across [{', '.join(targets)}]")
     return 0
 
 

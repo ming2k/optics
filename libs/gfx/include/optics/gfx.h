@@ -1,7 +1,7 @@
 /*
- * gfx — C23 Vulkan-first graphics library.
+ * gfx — C23 native graphics library.
  *
- * Umbrella header. Pulls in every module; liboptics_gfx has no optional modules.
+ * Umbrella header for the target platform. Raw Vulkan interop, compute and effects are Linux-only.
  * Consumers who want to keep their preprocessor narrow may
  * include the per-module headers directly:
  *
@@ -37,7 +37,9 @@
 
 #include <optics/gfx/canvas.h>
 #include <optics/gfx/canvas_helpers.h>
+#if !defined(_WIN32) && !defined(__APPLE__) && !defined(OPTICS_GFX_NATIVE)
 #include <optics/gfx/compute.h>
 #include <optics/gfx/effect.h>
+#endif
 
 #endif /* OPTICS_GFX_H */

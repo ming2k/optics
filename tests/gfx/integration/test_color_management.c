@@ -492,6 +492,21 @@ int main(void) {
         OT_EXPECT(centre[0] > 245 && centre[1] > 245 && centre[2] > 245);
         optics_gfx_image_release(lut_img);
 
+        /* A later matrix profile must replace the entire earlier transform,
+         * including its constant-white LUT. */
+        optics_gfx_image_color_space_desc last = OPTICS_GFX_IMAGE_COLOR_SPACE_DESC_INIT;
+        last.icc = srgb_icc;
+        csd.next = &last;
+        tagged = nullptr;
+        OT_EXPECT(optics_gfx_image_create(d, &idesc, &tagged) == OPTICS_GFX_OK);
+        csd.next = nullptr;
+        OT_EXPECT(render_frame(s, canvas, black, draw_image_full, tagged) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_surface_read_pixels(s, px, BYTES) == OPTICS_GFX_OK);
+        centre = px_at(px, W / 2, H / 2);
+        for (int ch = 0; ch < 3; ++ch)
+            OT_EXPECT(near_ch(centre[ch], teal[ch], 3));
+        optics_gfx_image_release(tagged);
+
         /* 8c. Identity LUT image: a snapshot keeps its old pixels after the
          * original is updated, proving color state and pixels COW together. */
         len = icc_build_mab_identity(pdata, &defs[0], 3, 3);

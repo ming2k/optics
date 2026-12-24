@@ -4,8 +4,8 @@ Optics targets three desktop platforms from one source tree:
 
 | Layer | Linux | Windows | macOS |
 |---|---|---|---|
-| gfx rendering (target, [ADR-0212](../adr/0212-native-platform-gpu-backends-and-cross-native-shader-abi.md)) | Vulkan 1.3+ | Direct3D 12 (SM 6.6 / WARP) *(Vulkan transitional until Phase 4)* | Metal 3 / 4 *(MoltenVK transitional until Phase 5)* |
-| gfx internal shaders | Slang → SPIR-V 1.6 | Slang → DXIL SM 6.6 | Slang → Metal MSL (Argument Buffers) |
+| gfx rendering ([ADR-0212](../adr/0212-native-platform-gpu-backends-and-cross-native-shader-abi.md)) | Vulkan 1.3+ | Direct3D 12 (SM 6.6) | Metal 4 |
+| gfx internal shaders | Slang → SPIR-V 1.6 | Slang → DXIL SM 6.6 | Slang → Metal MSL (MTL4ArgumentTable) |
 | gfx text fonts | fontconfig | DirectWrite | CoreText |
 | window backend | Wayland (`app_wayland.c`) | Win32 (`app_win32.c`) | Cocoa (`app_cocoa.m`) |
 | ui | platform-neutral, unchanged everywhere | | |
@@ -22,8 +22,8 @@ release notes use these names; a platform moves up only when its gate is green.
 
 | Tier | Gate (CI) | Linux | Windows | macOS |
 |---|---|---|---|---|
-| **Builds** | native compile; `unit`, `e2e`, `lint` suites | ✅ `ci.yml` | ✅ `ci-cross.yml` `windows` | ✅ `ci-cross.yml` `macos` |
-| **Renders** | + `integration` suite (GPU canvas vs CPU oracle) on that OS, `OPTICS_TEST_REQUIRE_GPU=1` | ✅ lavapipe | ✅ lavapipe (`windows`) | — needs a Metal-capable runner (transitional MoltenVK; native Metal 3/4 planned in ADR-0212 Phase 5) |
+| **Builds** | native compile; `unit`, `e2e`, `lint` suites | `ci.yml` | `ci-cross.yml` `windows` | Manual `ci-cross.yml` `macos` |
+| **Renders** | Required GPU integration including CPU pixel comparison | Lavapipe | D3D12 WARP | `ci-cross.yml` `metal4` on a Metal 4 GPU |
 | **Conforms** | + backend conformance in a real window on that OS | `ci.yml` uses Sway and native pointer input | `ci-cross.yml` uses a Win32 window and injects native window messages | — interactive session with Metal pending |
 
 The Conforms jobs verify window lifecycle, input delivery, and presented
@@ -64,34 +64,28 @@ HIToolbox). A wrong number fails the build of the backend it would break.
 
 ## Platform requirements
 
-- **GPU baseline (Linux native; transitional on Windows/macOS pending ADR-0212 Phases 4–5)**: a Vulkan 1.3 implementation with `dynamicRendering`,
-  `synchronization2`, `shaderDemoteToHelperInvocation`, `timelineSemaphore`,
-  `bufferDeviceAddress`, `hostQueryReset`, `shaderDrawParameters`, and the
-  required bindless descriptor indexing features. The device checks runtime
-  descriptor arrays, partially bound and variable descriptor counts, update after
-  bind, and non-uniform indexing of sampled images, storage images and storage
-  buffers before creating a logical device.
-- **Windows**: clang-cl ≥ 19, MinGW GCC ≥ 15, or any compiler with C23
-  `#embed`. There is no fallback: `#embed` is the only way shader bytecode
-  enters a binary (ADR-0173), and `meson.build` rejects a toolchain without it
-  with a message. MSVC `cl` is *not* supported (no `#embed`, no C23 atomics).
-  The Vulkan SDK provides headers, the loader, `slangc` and `spirv-val`.
-- **macOS**: 10.15 or later on `x86_64`, 11.0 or later on Apple Silicon (`aarch64`),
-  enforced as the deployment target
-  (`-mmacosx-version-min`, `optics_macos_min` in `meson.build`; an unguarded
-  newer API is a compile error). A binary only runs that far back if its
-  dependencies (MoltenVK, HarfBuzz, FreeType) were also built for it; Homebrew
-  bottles target the host macOS. MoltenVK ≥ 1.3 (older releases only advertise
-  Vulkan 1.2 and are rejected at device selection). gfx auto-enables
-  `VK_KHR_portability_enumeration` and `VK_KHR_portability_subset` when the
-  driver advertises them. Homebrew LLVM or Xcode 16+ clang. Cocoa backend
-  requires Objective-C (`add_languages('objc')` is handled in the root
-  `meson.build`).
-- **Linux**: unchanged (gcc ≥ 15 or clang ≥ 19, wayland-client, xkbcommon).
-- **Building from source, all platforms**: `slangc` (and `spirv-val` for tests)
-  on the *build* machine to compile `liboptics_gfx`'s internal shaders into
-  baked SPIR-V. Building *against* an installed tree needs neither: the
-  libraries carry baked SPIR-V and expose a pure SPIR-V boundary (ADR-0210).
+- Linux uses Vulkan 1.3+, Wayland and XKB Common. Tests use `spirv-val`.
+- Windows requires D3D12 feature level 12.0, Shader Model 6.6 and enhanced
+  barriers. DXGI prefers hardware. Only an explicit `OPTICS_GFX_D3D12_WARP=1`
+  requests Microsoft's D3D12 software adapter for testing.
+- macOS requires macOS 26+, the corresponding SDK, Objective-C with ARC
+  and a device reporting `MTLGPUFamilyMetal4`.
+- Every source build needs a C23 compiler with `#embed` and Slang. See
+  [setup](setup.md). Windows embeds DXIL. macOS embeds MSL and compiles it
+  through `MTL4Compiler` at device creation.
+
+Windows and macOS share a tiled canvas command stream. The GPU composites
+each tile into persistent BGRA8 content. Windowed frames copy that content
+into a DXGI flip buffer or a CAMetalLayer drawable. Submission currently waits
+for completion. There is one in-flight slot, and sampled image data is packed
+into the frame stream. Budget for this upload and synchronization cost.
+
+The native compositor supports SDR sRGB surfaces. HDR, GPU image attachments,
+depth passes, GPU timestamps, custom compute and image effects require the
+Linux backend. Only Linux installs `vulkan.h`, `compute.h` and `effect.h`.
+A successful shader build alone does not establish platform support. Require
+the native integration suite and test window presentation on target hardware
+before release.
 
 The dma-buf subsystem (`gfx/dmabuf.h`, zero-copy import/export) is
 Linux-only. On Windows/macOS the same entry points exist but return
@@ -103,17 +97,46 @@ unit selected at configure time.
 Platform-neutral policy, shader portability, and API boundaries are verified
 directly on Linux via `meson test -C build`:
 
-- **Cross-native shaders (`lint - optics:shader_cross_targets`)**: compiles all
-  internal `.slang` shaders to SPIR-V 1.6 (`spirv-val`), DXIL SM 6.6 (`dxc`),
-  and Metal MSL (enforcing Argument Buffer entry signatures) on Linux.
+- **Native shaders (`lint - optics:shader_native`)** follow Meson's host system,
+  including in cross builds. Linux validates SPIR-V 1.6, Windows compiles DXIL
+  SM 6.6, and macOS checks Metal MSL argument buffer signatures.
+  Run `python3 tools/check_shader_targets.py --target all` for all three or
+  select a single target with `--target spirv`, `--target dxil`, or `--target metal`.
+  The separate `spirv_val_*` tests validate the SPIR-V artifacts that the
+  current Vulkan build embeds.
+- **Window tests** follow the backend compiled into `liboptics_window`.
+  A build without a window backend omits real-window conformance tests.
+  Only Wayland builds register listener, pacing and frame failure checks.
 - **Library boundary (`lint - optics:library_purity`)**: rejects any
   graphics-API header (`<vulkan/vulkan*.h>`, `<optics/gfx/vulkan.h>`,
   `<d3d12.h>`, `<Metal/Metal.h>`) in `libs/{text,ui,window,app}`.
 
-Windows and macOS native translation units (`*_win32.c`, `*_directwrite.c`,
-`*_cocoa.m`) are built and verified directly on native `windows-2022` and
-`macos-15` runners in `.github/workflows/ci-cross.yml` (triggerable on demand
-via `workflow_dispatch`).
+### Manual macOS verification
+
+Automatic macOS jobs are disabled in `ci-cross.yml`. Pushes and pull requests
+still run Windows and Linux checks. The Linux release job translates shaders
+to Metal Shading Language with Slang. Apple compilation, GPU execution and
+presentation require separate verification.
+
+GitHub-hosted macOS is a poor fit for blocking PR checks here. An
+[ARM64 job](https://github.com/ming2k/optics/actions/runs/51600381522)
+queued for about 15 minutes and failed to acquire a runner. The
+[Intel VM](https://github.com/ming2k/optics/actions/runs/51600387610)
+exposed a virtual GPU without Metal 4. Queue delays can hold up unrelated
+changes before any build step starts.
+
+Standard hosted runners are free for public repositories. For private or
+internal repositories beyond included usage, the December 2026 standard
+rates per minute are $0.062 for macOS, $0.006 for Linux x64 and $0.010 for
+Windows x64. A macOS minute therefore costs about 10.3 times a Linux minute
+or 6.2 times a Windows minute. Check [runner rates](https://docs.github.com/en/billing/reference/actions-runner-pricing)
+and [included usage](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
+before budgeting.
+
+Manually dispatch `ci-cross.yml` with `platform=macos` for a native build.
+Select `macos-26-intel` for compile coverage or `macos-26` for ARM64.
+The [Metal 4 release gate](release.md#metal-4-release-gate) additionally
+requires `require_metal=true`. A build with skipped rendering cannot qualify.
 
 ## Consistency invariants
 

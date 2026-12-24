@@ -295,7 +295,47 @@ static void test_multithreaded_headless_isolation(void) {
 }
 #endif
 
+static void capture_keys(optics_ui *ui, const optics_ui_input *in, void *user) {
+    (void)ui;
+    *(optics_ui_input *)user = *in;
+}
+
+static void test_keyboard_levels(void) {
+    optics_ui_input seen = {};
+    optics_app_headless *app = nullptr;
+    optics_app_headless_opts opts = {
+        .app = {.width = 160, .height = 120, .build = capture_keys, .user = &seen}};
+    OT_REQUIRE(optics_app_headless_create(&opts, &app) == OPTICS_GFX_OK);
+    optics_window_headless *win = optics_app_headless_window(app);
+    for (int pass = 0; pass < 2; ++pass) {
+        for (int key = 'a'; key <= 'z'; ++key) {
+            optics_window_event ev = {
+                .type = OPTICS_WINDOW_EVENT_KEY,
+                .keyboard = {.key = key, .pressed = pass == 0, .mods = OPTICS_WINDOW_MOD_SUPER}};
+            OT_REQUIRE(optics_window_headless_push_event(win, &ev));
+        }
+        OT_REQUIRE(optics_app_headless_step(app, 0.016f) == OPTICS_GFX_OK);
+        OT_EXPECT(seen.key_count == OPTICS_UI_INPUT_MAX_KEYS && seen.key_state.overflowed);
+        for (int key = 'a'; key <= 'z'; ++key)
+            OT_EXPECT(optics_ui_input_key_down(&seen, key) == (pass == 0));
+        OT_REQUIRE(optics_app_headless_step(app, 0.016f) == OPTICS_GFX_OK);
+        OT_EXPECT(!seen.key_state.overflowed && seen.key_count == 0);
+        OT_EXPECT(optics_ui_input_key_down(&seen, 'z') == (pass == 0));
+    }
+    optics_window_event down = {
+        .type = OPTICS_WINDOW_EVENT_KEY,
+        .keyboard = {.key = 'x', .pressed = true, .mods = OPTICS_WINDOW_MOD_CTRL}};
+    OT_REQUIRE(optics_window_headless_push_event(win, &down));
+    OT_REQUIRE(optics_window_headless_push_event(
+        win,
+        &(optics_window_event){.type = OPTICS_WINDOW_EVENT_FOCUS, .focus = {.focused = false}}));
+    OT_REQUIRE(optics_app_headless_step(app, 0.016f) == OPTICS_GFX_OK);
+    OT_EXPECT(!optics_ui_input_key_down(&seen, 'x') && seen.mods == 0);
+    optics_app_headless_destroy(app);
+}
+
 int main(void) {
+    test_keyboard_levels();
     demo_app st = {};
     optics_app_headless_opts opts = {
         .app =

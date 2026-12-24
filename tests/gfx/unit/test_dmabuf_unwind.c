@@ -77,6 +77,7 @@ typedef struct mock_state {
 
     uint32_t submit_calls;
     uint32_t park_calls;
+    VkSemaphore imported_sem;
     VkSemaphore parked_sem;
 
     uint32_t device_retains;
@@ -295,8 +296,8 @@ VkResult optics_gfx_vk_submit_upload(optics_gfx_device *d, VkQueue queue, VkComm
     (void)d;
     (void)queue;
     (void)cmd;
-    (void)wait_sem;
-    (void)wait_stage;
+    OT_EXPECT(wait_sem != VK_NULL_HANDLE && wait_sem == g_mock.imported_sem);
+    OT_EXPECT(wait_stage == VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
     (void)signal_sem;
     (void)signal_stage;
     ++g_mock.submit_calls;
@@ -366,11 +367,24 @@ VKAPI_ATTR void VKAPI_CALL vkGetPhysicalDeviceFormatProperties2(VkPhysicalDevice
     }
 }
 
+static void expect_nv12_views(const void *next) {
+    for (const VkBaseInStructure *s = next; s; s = s->pNext) {
+        if (s->sType != VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO)
+            continue;
+        const VkImageFormatListCreateInfo *views = (const VkImageFormatListCreateInfo *)s;
+        OT_EXPECT(views->viewFormatCount == 2 && views->pViewFormats &&
+                  views->pViewFormats[0] == VK_FORMAT_R8_UNORM &&
+                  views->pViewFormats[1] == VK_FORMAT_R8G8_UNORM);
+        return;
+    }
+    OT_EXPECT(false);
+}
+
 VKAPI_ATTR VkResult VKAPI_CALL vkGetPhysicalDeviceImageFormatProperties2(
     VkPhysicalDevice physicalDevice, const VkPhysicalDeviceImageFormatInfo2 *pInfo,
     VkImageFormatProperties2 *pProps) {
     (void)physicalDevice;
-    (void)pInfo;
+    expect_nv12_views(pInfo->pNext);
     if (!g_mock.importable)
         return VK_ERROR_FORMAT_NOT_SUPPORTED;
     pProps->imageFormatProperties.maxExtent = (VkExtent3D){4096u, 4096u, 1u};
@@ -402,6 +416,7 @@ mock_get_memory_fd_properties(VkDevice device, VkExternalMemoryHandleTypeFlagBit
 static VKAPI_ATTR VkResult VKAPI_CALL
 mock_import_semaphore_fd(VkDevice device, const VkImportSemaphoreFdInfoKHR *pImportInfo) {
     (void)device;
+    g_mock.imported_sem = pImportInfo->semaphore;
     /* Per VK_KHR_external_semaphore_fd, SYNC_FD import consumes fd on success. */
     if (pImportInfo->fd >= 0)
         close(pImportInfo->fd);
@@ -432,7 +447,7 @@ VKAPI_ATTR VkResult VKAPI_CALL vkCreateImage(VkDevice device, const VkImageCreat
                                              const VkAllocationCallbacks *pAllocator,
                                              VkImage *pImage) {
     (void)device;
-    (void)pCreateInfo;
+    expect_nv12_views(pCreateInfo->pNext);
     (void)pAllocator;
     ++g_mock.create_image_calls;
     ++g_mock.live_images;

@@ -10,7 +10,7 @@ if [ "$#" -gt 0 ]; then
     shift
 fi
 
-for cmd in sway swaymsg meson; do
+for cmd in sway meson timeout; do
     if ! command -v "$cmd" >/dev/null 2>&1; then
         printf 'run-conformance-sway: required command not found: %s\n' "$cmd" >&2
         exit 1
@@ -29,37 +29,40 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 chmod 700 "$runtime_dir"
-printf 'output HEADLESS-1 resolution 640x480\n' > "$runtime_dir/sway.conf"
+printf 'xwayland disable\noutput HEADLESS-1 resolution 640x480\n' > "$runtime_dir/sway.conf"
 
 export XDG_RUNTIME_DIR="$runtime_dir"
-export WLR_BACKENDS="${WLR_BACKENDS:-headless}"
+unset WAYLAND_SOCKET
+export WLR_BACKENDS=headless
+if [ -z "${VK_DRIVER_FILES:-}" ] && [ -z "${VK_ICD_FILENAMES:-}" ]; then
+    icd="$(sh "$(dirname "$0")/find-lavapipe-icd.sh")"
+    export VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd"
+fi
+export OPTICS_GFX_ALLOW_SOFTWARE_DEVICE=1
 export WLR_LIBINPUT_NO_DEVICES="${WLR_LIBINPUT_NO_DEVICES:-1}"
 export WLR_RENDERER="${WLR_RENDERER:-pixman}"
 
-sway -c "$runtime_dir/sway.conf" &
+timeout -k 5 150 sway -c "$runtime_dir/sway.conf" &
 sway_pid=$!
 
 wl_sock=""
-ipc_sock=""
 i=0
 while [ "$i" -lt 50 ]; do
-    wl_sock="$(find "$runtime_dir" -maxdepth 1 -name 'wayland-*' ! -name '*.lock' | head -n 1 || true)"
-    ipc_sock="$(find "$runtime_dir" -maxdepth 1 -name 'sway-ipc.*.sock' | head -n 1 || true)"
-    if [ -n "$wl_sock" ] && [ -n "$ipc_sock" ]; then
+    wl_sock="$(find "$runtime_dir" -maxdepth 1 -type s -name 'wayland-*' | head -n 1 || true)"
+    if [ -n "$wl_sock" ]; then
         break
     fi
     sleep 0.1
     i=$((i + 1))
 done
 
-if [ -z "$wl_sock" ] || [ -z "$ipc_sock" ]; then
+if [ -z "$wl_sock" ]; then
     printf 'run-conformance-sway: timed out waiting for headless sway sockets\n' >&2
     exit 1
 fi
 
 export WAYLAND_DISPLAY="$(basename "$wl_sock")"
-export SWAYSOCK="$ipc_sock"
 export OPTICS_TEST_REQUIRE_CONFORMS=1
-export OPTICS_CONFORMANCE_INJECT_CMD='swaymsg "seat seat0 cursor set 160 120; seat seat0 cursor press button1; seat seat0 cursor release button1"'
+export OPTICS_TEST_VIRTUAL_POINTER=1
 
 meson test -C "$build_dir" --suite conformance --print-errorlogs "$@"

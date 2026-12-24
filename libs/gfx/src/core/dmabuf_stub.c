@@ -7,29 +7,10 @@
  * <optics/gfx/dmabuf.h> keeps its signature and fails with
  * OPTICS_GFX_ERROR_UNSUPPORTED (capability queries report false), so portable
  * callers compile and degrade cleanly.
- *
- * The internal acquire-semaphore pool helpers are no-ops here: with no
- * import path there is no SYNC_FD semaphore to pool, and the frame /
- * device teardown call sites stay platform-neutral.
  */
 
 #include "internal.h"
 #include <optics/gfx/dmabuf.h>
-
-VkSemaphore optics_gfx_dmabuf_acquire_semaphore_take(optics_gfx_device *d) {
-    (void)d;
-    return VK_NULL_HANDLE;
-}
-
-void optics_gfx_dmabuf_acquire_semaphore_recycle(optics_gfx_device *d, VkSemaphore semaphore) {
-    /* Nothing pooled on this platform; destroy like the unpooled path. */
-    if (d && d->device && semaphore)
-        optics_gfx_vk_semaphore_object_destroyed(d, semaphore);
-}
-
-void optics_gfx_dmabuf_acquire_semaphore_pool_destroy(optics_gfx_device *d) {
-    (void)d;
-}
 
 bool optics_gfx_dmabuf_supported(const optics_gfx_device *d) {
     (void)d;
@@ -48,20 +29,6 @@ optics_gfx_dmabuf_format_modifiers(optics_gfx_device *d,
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED, "dma-buf is only available on Linux");
     return OPTICS_GFX_ERROR_UNSUPPORTED;
-}
-
-optics_gfx_result optics_gfx_dmabuf_import_acquire_semaphore(optics_gfx_device *d,
-                                                             int acquire_sync_fd,
-                                                             VkSemaphore *out) {
-    (void)d;
-    (void)acquire_sync_fd;
-    *out = VK_NULL_HANDLE;
-    OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED, "dma-buf is only available on Linux");
-    return OPTICS_GFX_ERROR_UNSUPPORTED;
-}
-
-void optics_gfx_dmabuf_close_fd(int fd) {
-    (void)fd;
 }
 
 optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
@@ -100,5 +67,64 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
     OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED, "dma-buf import is only available on Linux");
+    return OPTICS_GFX_ERROR_UNSUPPORTED;
+}
+
+bool optics_gfx_surface_exportable(const optics_gfx_surface *s) {
+    return false;
+}
+uint64_t optics_gfx_surface_dmabuf_modifier(const optics_gfx_surface *s) {
+    return UINT64_MAX;
+}
+uint32_t optics_gfx_surface_dmabuf_stride(const optics_gfx_surface *s) {
+    return 0;
+}
+void optics_gfx_surface_dmabuf_lease_release(optics_gfx_surface_dmabuf_lease *l) {}
+optics_gfx_result optics_gfx_frame_request_completion_fd(optics_gfx_frame *f) {
+    return f ? OPTICS_GFX_ERROR_UNSUPPORTED : OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+}
+optics_gfx_result optics_gfx_frame_take_completion_fd(optics_gfx_frame *f, int *out) {
+    if (!f || !out)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    *out = -1;
+    return OPTICS_GFX_ERROR_INVALID_STATE;
+}
+optics_gfx_result optics_gfx_surface_export_dmabuf(optics_gfx_surface *s, int *out_fd,
+                                                   optics_gfx_surface_dmabuf_lease **out_lease) {
+    if (!s || !out_fd || !out_lease)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    *out_fd = -1;
+    *out_lease = nullptr;
+    OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED, "dma-buf export is only available on Linux");
+    return OPTICS_GFX_ERROR_UNSUPPORTED;
+}
+
+optics_gfx_result
+optics_gfx_surface_export_dmabuf_explicit(optics_gfx_surface *s, int *out_fd, int *out_sync_fd,
+                                          optics_gfx_surface_dmabuf_lease **out_lease) {
+    if (!s || !out_fd || !out_sync_fd || !out_lease)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    *out_fd = -1;
+    *out_sync_fd = -1;
+    *out_lease = nullptr;
+    OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED, "dma-buf export is only available on Linux");
+    return OPTICS_GFX_ERROR_UNSUPPORTED;
+}
+
+optics_gfx_result optics_gfx_surface_export_dmabuf_pooled(optics_gfx_surface *s, int *out_fd) {
+    if (!s || !out_fd)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    *out_fd = -1;
+    OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED, "dma-buf export is only available on Linux");
+    return OPTICS_GFX_ERROR_UNSUPPORTED;
+}
+
+optics_gfx_result optics_gfx_surface_export_dmabuf_pooled_explicit(optics_gfx_surface *s,
+                                                                   int *out_fd, int *out_sync_fd) {
+    if (!s || !out_fd || !out_sync_fd)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    *out_fd = -1;
+    *out_sync_fd = -1;
+    OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED, "dma-buf export is only available on Linux");
     return OPTICS_GFX_ERROR_UNSUPPORTED;
 }

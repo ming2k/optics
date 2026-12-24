@@ -1,4 +1,5 @@
 /* One group per 256-byte block of tile headers and row backdrops. */
+#define OPTICS_GFX_BUFFER_WRITES 1
 #include "optics_gfx_bindless.slang"
 
 struct TileClearPush {

@@ -18,7 +18,7 @@ app ──┬──► window ───────────────► g
 
 | Library | Depends on | Owns |
 |---|---|---|
-| `gfx` (`liboptics_gfx`) | Native GPU API (Linux: Vulkan 1.3+, Windows: Direct3D 12, macOS: Metal 3/4) | RHI, 2D canvas (GPU and CPU backends), compute, image effects, curve kernel, distance fields, color management, math. One library, one ABI: no optional modules. |
+| `gfx` (`liboptics_gfx`) | Native GPU API (Linux: Vulkan 1.3+, Windows: Direct3D 12, macOS: Metal 4) | RHI, 2D canvas (GPU and CPU backends), compute, image effects, curve kernel, distance fields, color management, math. One library, one ABI: no optional modules. |
 | `text` (`liboptics_text`) | gfx | Text shaping, layout metrics, glyph atlas. |
 | `window` (`liboptics_window`) | gfx | Window, event pump, frame cadence, clipboard, IME, dialogs, accessibility bridge, and the UI-host seam `<optics/window/host.h>`. |
 | `ui` (`liboptics_ui`) | gfx, text | UI engine, per-context vector icon registry, header-only motion vocabulary (`<optics/ui/motion.h>`, ADR-0177). Headless. |
@@ -63,7 +63,7 @@ alone.
 - **Enforcement**: `tools/check_library_purity.py` (`meson test --suite lint`) rejects retired top-level library directories (`libs/svg`, `libs/scene`, `libs/material`, `libs/motion`) and rejects branded OS material references in `libs/gfx` and `libs/ui`.
 
 ### 3.2 Compile-Time Native GPU Backends & Headless Software Fallback (ADR-0006, ADR-0019, ADR-0212)
-- **Red-Line**: Optics maintains no runtime-dispatched RHI vtable; each target OS selects its native GPU backend at compile time (Linux: Vulkan 1.3+, Windows: Direct3D 12, macOS: Metal 3/4). Libraries above `gfx` (`text`, `ui`, `window`, `app`) must never include graphics-API-specific headers (`<vulkan/vulkan.h>`, `<optics/gfx/vulkan.h>`, `<d3d12.h>`, `<Metal/Metal.h>`).
+- **Red-Line**: Optics maintains no runtime-dispatched RHI vtable; each target OS selects its native GPU backend at compile time (Linux: Vulkan 1.3+, Windows: Direct3D 12, macOS: Metal 4). Libraries above `gfx` (`text`, `ui`, `window`, `app`) must never include graphics-API-specific headers (`<vulkan/vulkan.h>`, `<optics/gfx/vulkan.h>`, `<d3d12.h>`, `<Metal/Metal.h>`).
 - **Headless CPU Software Fallback**: `libs/gfx` provides `<optics/gfx/canvas_cpu.h>` for GPU-free execution, headless rendering, pixel testing, and continuous integration.
 
 ### 3.3 Zero Heap Allocation in a Steady-State Frame (ADR-0024, ADR-0166)

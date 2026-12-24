@@ -23,6 +23,7 @@ struct optics_gfx_buffer {
     VkBuffer buffer;
     optics_gfx_vk_alloc alloc;
     size_t size;
+    uint32_t usage;
     void *mapped;            /* NULL for GPU_LOCAL */
     uint64_t device_address; /* 0 if not requested */
 };
@@ -69,6 +70,7 @@ optics_gfx_result optics_gfx_buffer_create(optics_gfx_device *d, const optics_gf
     atomic_init(&b->ref_count, 1u);
     b->device = optics_gfx_device_retain(d);
     b->size = desc->size;
+    b->usage = desc->usage;
 
     bool need_staging =
         desc->location == OPTICS_GFX_BUFFER_GPU_LOCAL && desc->initial_data != nullptr;
@@ -164,4 +166,30 @@ VkBuffer optics_gfx_buffer_vk_buffer(const optics_gfx_buffer *b) {
 
 uint64_t optics_gfx_buffer_device_address(const optics_gfx_buffer *b) {
     return b ? b->device_address : 0u;
+}
+
+optics_gfx_result
+optics_gfx_bindless_register_storage_buffer(optics_gfx_device *d,
+                                            const optics_gfx_bindless_storage_buffer_desc *desc,
+                                            optics_gfx_bindless_handle *out) {
+    if (!out)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    *out = OPTICS_GFX_BINDLESS_INVALID;
+    if (!d || !desc || desc->type != OPTICS_GFX_TYPE_BINDLESS_STORAGE_BUFFER_DESC || desc->next) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT, "invalid storage buffer descriptor");
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    }
+    const optics_gfx_buffer *b = desc->buffer;
+    if (!b || b->device != d || !(b->usage & OPTICS_GFX_BUFFER_USAGE_STORAGE)) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                        "expected a storage buffer owned by this device");
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    }
+    if (desc->offset >= b->size ||
+        (desc->range != VK_WHOLE_SIZE && desc->range > b->size - desc->offset)) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_OUT_OF_RANGE, "storage window outside the buffer");
+        return OPTICS_GFX_ERROR_OUT_OF_RANGE;
+    }
+    VkDeviceSize range = desc->range == VK_WHOLE_SIZE ? b->size - desc->offset : desc->range;
+    return optics_gfx_vk_bindless_register_raw_buffer(d, b->buffer, desc->offset, range, out);
 }

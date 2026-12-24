@@ -755,8 +755,14 @@ fn unclamped_place_translates_across_viewport_edges() {
     }
 
     let bounds = sheet_bounds.expect("sheet bounds should be recorded");
-    assert!((bounds.y - 180.0).abs() < 0.01, "expected y=180, got {bounds:?}");
-    assert!((bounds.h - 300.0).abs() < 0.01, "expected h=300, got {bounds:?}");
+    assert!(
+        (bounds.y - 180.0).abs() < 0.01,
+        "expected y=180, got {bounds:?}"
+    );
+    assert!(
+        (bounds.h - 300.0).abs() < 0.01,
+        "expected h=300, got {bounds:?}"
+    );
 }
 
 #[test]

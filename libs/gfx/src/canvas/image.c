@@ -4,7 +4,7 @@
 #include <string.h>
 
 /* ADR-0070: GPU parameters for non-default content color spaces,
- * consumed by canvas_image.frag through a buffer device address.
+ * consumed by canvas_image.frag through a packed buffer reference.
  * std430 layout — keep in sync with the shader. */
 typedef struct optics_gfx_image_color_params {
     float primaries[3][4]; /* content -> working space, column-major mat3 */
@@ -105,8 +105,6 @@ void optics_gfx_image_release_color(optics_gfx_device *d, optics_gfx_image_color
         optics_gfx_device_retire_sampler(d, VK_NULL_HANDLE, color->color_params_bindless);
     if (color->color_params)
         optics_gfx_buffer_release(color->color_params);
-    if (color->icc)
-        optics_gfx_icc_profile_release(color->icc);
     optics_gfx_internal_free(d, color);
 }
 
@@ -115,83 +113,65 @@ optics_gfx_result optics_gfx_image_init_color(optics_gfx_device *d, optics_gfx_i
     optics_gfx_color_space content = image_default_space(im->format);
     const float *lut = nullptr;
     uint32_t lut_size = 0;
-    bool tagged = false;
-    optics_gfx_icc_profile *icc = nullptr;
+    const optics_gfx_image_ycbcr_desc *representation = nullptr;
+    const optics_gfx_icc_profile *icc = nullptr;
 
     const struct {
         optics_gfx_struct_type type;
         const void *next;
     } *extension = next_chain;
     while (extension) {
-        if (extension->type == OPTICS_GFX_TYPE_IMAGE_COLOR_SPACE_DESC) {
+        if (extension->type == OPTICS_GFX_TYPE_IMAGE_YCBCR_DESC) {
+            const optics_gfx_image_ycbcr_desc *rep = (const void *)extension;
+            if (representation || !optics_gfx_format_is_ycbcr(im->format) ||
+                rep->matrix == OPTICS_GFX_YCBCR_NONE || rep->matrix > OPTICS_GFX_YCBCR_BT601) {
+                OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                                "invalid image YCbCr representation");
+                return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+            }
+            representation = rep;
+        } else if (extension->type == OPTICS_GFX_TYPE_IMAGE_COLOR_SPACE_DESC) {
             const optics_gfx_image_color_space_desc *cs = (const void *)extension;
             if (cs->space) {
                 if (!optics_gfx_color_space_is_valid(*cs->space)) {
-                    if (icc)
-                        optics_gfx_icc_profile_release(icc);
                     OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
                                     "image color space tag is invalid");
                     return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
                 }
                 content = *cs->space;
-                tagged = true;
             }
-            if (cs->icc) {
-                optics_gfx_color_space extracted;
-                /* Profiles are immutable apart from the atomic refcount,
-                 * so retaining through the desc's const pointer is sound.
-                 * A malformed chain with two ICC tags keeps only the last;
-                 * release the earlier retain instead of leaking it. */
-                if (icc)
-                    optics_gfx_icc_profile_release(icc);
-                icc = optics_gfx_icc_profile_retain((optics_gfx_icc_profile *)cs->icc);
-                if (optics_gfx_icc_profile_color_space(icc, &extracted)) {
-                    content = extracted;
-                } else {
-                    lut = optics_gfx_icc_profile_lut(icc, &lut_size);
-                    if (!lut) {
-                        optics_gfx_icc_profile_release(icc);
-                        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_STATE,
-                                        "ICC profile carries no transform");
-                        return OPTICS_GFX_ERROR_INVALID_STATE;
-                    }
-                }
-                tagged = true;
-            }
+            if (cs->icc)
+                icc = cs->icc;
         }
         extension = extension->next;
     }
 
-    /* A producer encodes YCbCr with the matrix of the gamut it targets, so the
-     * content primaries name the matrix: BT.2020 content (HDR10, HLG) decodes
-     * with BT.2020 NCL, everything else — including an untagged import —
-     * with BT.709. */
-    if (optics_gfx_format_is_ycbcr(im->format))
+    /* Resolve only the last profile. The params and LUT upload copy all
+     * needed data before the caller's descriptor borrow ends. */
+    if (icc && !optics_gfx_icc_profile_color_space(icc, &content)) {
+        lut = optics_gfx_icc_profile_lut(icc, &lut_size);
+        if (!lut) {
+            OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_STATE, "ICC profile carries no transform");
+            return OPTICS_GFX_ERROR_INVALID_STATE;
+        }
+    }
+
+    if (representation) {
+        im->ycbcr = representation->matrix;
+        im->ycbcr_full_range = representation->full_range;
+    } else if (optics_gfx_format_is_ycbcr(im->format))
         im->ycbcr = content.primaries == OPTICS_GFX_PRIMARIES_BT2020 ? OPTICS_GFX_YCBCR_BT2020
                                                                      : OPTICS_GFX_YCBCR_BT709;
 
-    if (!tagged) {
-        if (icc)
-            optics_gfx_icc_profile_release(icc);
+    if (!lut && optics_gfx_color_space_equal(content, image_default_space(im->format)))
         return OPTICS_GFX_OK;
-    }
-    /* An explicit tag equal to the format default needs no GPU state. */
-    if (!lut && optics_gfx_color_space_equal(content, image_default_space(im->format))) {
-        if (icc)
-            optics_gfx_icc_profile_release(icc);
-        return OPTICS_GFX_OK;
-    }
 
     optics_gfx_image_color *color = optics_gfx_internal_alloc(d, sizeof(*color));
-    if (!color) {
-        if (icc)
-            optics_gfx_icc_profile_release(icc);
+    if (!color)
         return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
-    }
     *color = (optics_gfx_image_color){
         .color_params_bindless = OPTICS_GFX_BINDLESS_INVALID,
         .lut_bindless = OPTICS_GFX_BINDLESS_INVALID,
-        .icc = icc,
     };
     atomic_init(&color->refs, 1u);
 
@@ -506,7 +486,9 @@ static optics_gfx_result image_copy_owned(optics_gfx_image *im, VkImage *out_ima
         {
             .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
             .srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-            .dstStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+            .srcAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+            .dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
+            .dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT,
             .oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
             .newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
             .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
@@ -517,7 +499,8 @@ static optics_gfx_result image_copy_owned(optics_gfx_image *im, VkImage *out_ima
         {
             .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
             .srcStageMask = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
-            .dstStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+            .dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
+            .dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
             .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
             .newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
             .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
@@ -539,14 +522,14 @@ static optics_gfx_result image_copy_owned(optics_gfx_image *im, VkImage *out_ima
     vkCmdCopyImage(cmd, im->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, *out_image,
                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
 
-    barriers[0].srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
-    barriers[0].dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-    barriers[0].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-    barriers[0].newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    barriers[1].srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
-    barriers[1].dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-    barriers[1].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    barriers[1].newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    for (uint32_t i = 0; i < 2; ++i) {
+        barriers[i].srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+        barriers[i].srcAccessMask = barriers[i].dstAccessMask;
+        barriers[i].dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+        barriers[i].dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
+        barriers[i].oldLayout = barriers[i].newLayout;
+        barriers[i].newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    }
     vkCmdPipelineBarrier2(cmd, &dep);
 
     vr = vkEndCommandBuffer(cmd);

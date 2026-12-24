@@ -6,10 +6,12 @@ use super::*;
 /// surface extent, with one target per frame-in-flight slot.
 pub struct Target {
     pub(crate) raw: *mut sys::optics_gfx_target,
+    #[cfg(target_os = "linux")]
     pub(crate) format: Format,
 }
 
 impl Target {
+    #[cfg(target_os = "linux")]
     pub fn depth(
         device: &Device,
         width: u32,
@@ -58,6 +60,7 @@ impl Target {
         Error::check(unsafe { sys::optics_gfx_target_create_cpu(&desc, &mut raw) })?;
         Ok(Target {
             raw,
+            #[cfg(target_os = "linux")]
             format: Format::Rgba8Unorm,
         })
     }

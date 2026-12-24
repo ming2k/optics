@@ -76,7 +76,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_canvas_get_plan_stats` |  |
 | `optics_gfx_canvas_draw_glyph_run` | Draw a pre-shaped glyph run as a single batched draw call. |
 | `optics_gfx_canvas_dropped_draws` | Cumulative count of draw calls dropped due to transient ring exhaustion since canvas creation. |
-| `optics_gfx_canvas_submit_calls` | Vulkan batching diagnostics, cumulative since canvas creation. |
+| `optics_gfx_canvas_submit_calls` | GPU batching diagnostics, cumulative since canvas creation. |
 | `optics_gfx_canvas_recorded_draws` |  |
 | `optics_gfx_canvas_cache_begin` | Start capturing every draw submitted between here and the matching optics_gfx_canvas_cache_end into a new segment. |
 | `optics_gfx_canvas_cache_end` | Close the innermost recording and return its handle (null on budget overflow or allocation failure — the live draws still happened, only the recording is lost). |

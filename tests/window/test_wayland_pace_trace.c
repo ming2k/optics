@@ -144,7 +144,7 @@ int main(void) {
     live_trace_survives_exit();
     static wp_pace_trace trace;
     wp_pace_trace_add(&trace, (wp_pace_trace_sample){.event = WP_PACE_TRACE_TIMEOUT});
-    for (int i = 0; i < WP_PACE_TRACE_CAPACITY; ++i)
+    for (uint32_t i = 0; i < WP_PACE_TRACE_CAPACITY; ++i)
         wp_pace_trace_add(&trace, (wp_pace_trace_sample){.event = WP_PACE_TRACE_CALLBACK});
 
     char directory[] = "/tmp/optics-test-pace-XXXXXX";

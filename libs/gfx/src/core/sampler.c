@@ -66,7 +66,7 @@ optics_gfx_result optics_gfx_sampler_create(optics_gfx_device *d,
 
     /* Clamp anisotropy to the device cap. 1.0 (or below) disables. */
     float aniso = desc->max_anisotropy;
-    if (aniso < 1.0f)
+    if (!d->sampler_anisotropy_enabled || !(aniso > 1.0f))
         aniso = 1.0f;
     float max_cap = d->props.limits.maxSamplerAnisotropy;
     if (aniso > max_cap)

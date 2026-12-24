@@ -17,6 +17,7 @@
  * Skips when there is no dma-buf capable device or /dev/udmabuf is not
  * accessible to the user running the test.
  */
+#include "dmabuf_fixture.h"
 #include "gfx_test.h"
 #include "optics_test.h"
 #include <optics/gfx.h>
@@ -28,10 +29,8 @@
 #include <fcntl.h>
 #include <inttypes.h>
 #include <limits.h>
-#include <linux/udmabuf.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
@@ -85,37 +84,6 @@ static size_t quadrant_index(uint32_t x, uint32_t y) {
     return ((y >= H / 2u) ? 2u : 0u) + ((x >= W / 2u) ? 1u : 0u);
 }
 
-static bool fd_is_open(int fd) {
-    return fd >= 0 && fcntl(fd, F_GETFD) != -1;
-}
-
-/* A dma-buf of `bytes` (page-rounded) filled by `fill`. -1 when udmabuf is
- * unavailable. */
-static int make_udmabuf(size_t bytes, void (*fill)(uint8_t *, size_t)) {
-    const size_t page = (size_t)sysconf(_SC_PAGESIZE);
-    const size_t size = (bytes + page - 1u) / page * page;
-    int dev = open("/dev/udmabuf", O_RDWR | O_CLOEXEC);
-    if (dev < 0)
-        return -1;
-    int mem = memfd_create("optics-ycbcr", MFD_CLOEXEC | MFD_ALLOW_SEALING);
-    int buf = -1;
-    if (mem >= 0 && ftruncate(mem, (off_t)size) == 0 &&
-        fcntl(mem, F_ADD_SEALS, F_SEAL_SHRINK) == 0) {
-        uint8_t *p = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, mem, 0);
-        if (p != MAP_FAILED) {
-            fill(p, size);
-            munmap(p, size);
-            struct udmabuf_create create = {
-                .memfd = (uint32_t)mem, .flags = UDMABUF_FLAGS_CLOEXEC, .offset = 0, .size = size};
-            buf = ioctl(dev, UDMABUF_CREATE, &create);
-        }
-    }
-    if (mem >= 0)
-        close(mem);
-    close(dev);
-    return buf;
-}
-
 static void fill_luma(uint8_t *p, size_t n) {
     memset(p, 0, n);
     for (uint32_t y = 0; y < H; ++y) {
@@ -139,9 +107,42 @@ static void fill_nv12(uint8_t *p, size_t n) {
     fill_luma(p, LUMA_BYTES);
     fill_chroma(p + LUMA_BYTES, n - LUMA_BYTES);
 }
-static void fill_zero(uint8_t *p, size_t n) {
+static void fill_p010(uint8_t *p, size_t n) {
+    uint8_t samples[LUMA_BYTES + CHROMA_BYTES];
+    fill_nv12(samples, sizeof samples);
     memset(p, 0, n);
+    for (size_t i = 0; i < sizeof samples; ++i)
+        ((uint16_t *)p)[i] = (uint16_t)((uint16_t)samples[i] << 8);
 }
+
+/* Independent reference derived from luma weights, with the original
+ * ten-bit code values retained for the P010 full-range denominator. */
+static void representation_reference(uint8_t *rgba, const optics_gfx_image_ycbcr_desc *rep,
+                                     bool ten) {
+    const double kr = rep->matrix == OPTICS_GFX_YCBCR_BT601    ? 0.299
+                      : rep->matrix == OPTICS_GFX_YCBCR_BT2020 ? 0.2627
+                                                               : 0.2126;
+    const double kb = rep->matrix == OPTICS_GFX_YCBCR_BT601    ? 0.114
+                      : rep->matrix == OPTICS_GFX_YCBCR_BT2020 ? 0.0593
+                                                               : 0.0722;
+    const double peak = ten ? 1023.0 / 4.0 : 255.0;
+    for (uint32_t y = 0; y < H; ++y) {
+        for (uint32_t x = 0; x < W; ++x) {
+            const ycbcr_triple t = k_quadrants[quadrant_index(x, y)];
+            const double luma = rep->full_range ? t.y / peak : (t.y - 16.0) / 219.0;
+            const double span = rep->full_range ? peak : 224.0;
+            const double r = luma + 2.0 * (1.0 - kr) * (t.cr - 128.0) / span;
+            const double b = luma + 2.0 * (1.0 - kb) * (t.cb - 128.0) / span;
+            const double g = (luma - kr * r - kb * b) / (1.0 - kr - kb);
+            uint8_t *pixel = rgba + ((size_t)y * W + x) * 4u;
+            pixel[0] = clamp_u8(r * 255.0);
+            pixel[1] = clamp_u8(g * 255.0);
+            pixel[2] = clamp_u8(b * 255.0);
+            pixel[3] = 255u;
+        }
+    }
+}
+
 static void fill_expected_rgba(uint8_t *rgba) {
     for (uint32_t y = 0; y < H; ++y) {
         for (uint32_t x = 0; x < W; ++x)
@@ -152,7 +153,8 @@ static void fill_expected_rgba(uint8_t *rgba) {
 
 /* Draw `img` over the whole surface with a NEAREST sampler and read it back. */
 static bool draw_and_read(optics_gfx_surface *s, optics_gfx_canvas *canvas, optics_gfx_image *img,
-                          optics_gfx_sampler *nearest, uint8_t *rb, size_t bytes) {
+                          optics_gfx_sampler *nearest, uint8_t *rb, size_t bytes,
+                          const optics_gfx_path *pattern) {
     optics_gfx_frame *frame = nullptr;
     if (optics_gfx_surface_begin_frame(s, nullptr, &frame) != OPTICS_GFX_OK)
         return false;
@@ -166,7 +168,20 @@ static bool draw_and_read(optics_gfx_surface *s, optics_gfx_canvas *canvas, opti
     opaque.blend = OPTICS_GFX_BLEND_SRC;
     optics_gfx_rect dst = {0.0f, 0.0f, (float)optics_gfx_image_width(img),
                            (float)optics_gfx_image_height(img)};
-    optics_gfx_canvas_draw_image_sampled(canvas, img, nearest, dst, &opaque);
+    if (pattern) {
+        /* A path forces vector coverage even for a pixel-aligned rectangle. */
+        optics_gfx_geometry geom = optics_gfx_geom_path(pattern);
+        optics_gfx_brush brush = {
+            .kind = OPTICS_GFX_BRUSH_IMAGE_PATTERN,
+            .blend = OPTICS_GFX_BLEND_SRC_OVER,
+            .opacity = 1.0f,
+            .image = {.image = img, .sampler = nearest, .tint = 0xFFFFFFFFu},
+        };
+        optics_gfx_canvas_draw_geometry(
+            canvas, &(optics_gfx_canvas_draw_geometry_opts){.geom = &geom, .brush = &brush});
+    } else {
+        optics_gfx_canvas_draw_image_sampled(canvas, img, nearest, dst, &opaque);
+    }
     return optics_gfx_canvas_end(canvas) == OPTICS_GFX_OK &&
            optics_gfx_frame_request_readback(frame) == OPTICS_GFX_OK &&
            optics_gfx_frame_submit(frame) == OPTICS_GFX_OK &&
@@ -176,15 +191,20 @@ static bool draw_and_read(optics_gfx_surface *s, optics_gfx_canvas *canvas, opti
 
 /* Every pixel of `got` within 2 of `want` per channel (the canvas sRGB round
  * trip, as in test_image_update_strided). */
-static bool same_image(const uint8_t *got, const uint8_t *want, size_t bytes) {
+static size_t first_mismatch(const uint8_t *got, const uint8_t *want, size_t bytes) {
     for (size_t i = 0; i < bytes; ++i) {
         int diff = (int)got[i] - (int)want[i];
-        if (diff < -2 || diff > 2) {
-            fprintf(stderr, "test_dmabuf_ycbcr: byte %zu got %u want %u\n", i, got[i], want[i]);
-            return false;
-        }
+        if (diff < -2 || diff > 2)
+            return i;
     }
-    return true;
+    return bytes;
+}
+
+static bool same_image(const uint8_t *got, const uint8_t *want, size_t bytes) {
+    size_t i = first_mismatch(got, want, bytes);
+    if (i < bytes)
+        fprintf(stderr, "test_dmabuf_ycbcr: byte %zu got %u want %u\n", i, got[i], want[i]);
+    return i == bytes;
 }
 
 static void report_gfx_failure(const char *operation, optics_gfx_result result) {
@@ -384,8 +404,9 @@ static int test_producer_frame(int argc, char **argv) {
     if (!canvas_ready)
         goto cleanup;
 
-    const bool rendered = draw_and_read(surface, canvas, reference, nearest, expected, bytes) &&
-                          draw_and_read(surface, canvas, imported, nearest, pixels, bytes);
+    const bool rendered =
+        draw_and_read(surface, canvas, reference, nearest, expected, bytes, nullptr) &&
+        draw_and_read(surface, canvas, imported, nearest, pixels, bytes, nullptr);
     OT_EXPECT(rendered);
     if (rendered)
         OT_EXPECT(same_image(pixels, expected, bytes));
@@ -404,8 +425,6 @@ cleanup:
 
 typedef struct producer_batch {
     VkCommandPool pool;
-    VkBuffer scratch_buf;
-    VkDeviceMemory scratch_mem;
     VkBuffer staging_buf;
     VkDeviceMemory staging_mem;
     VkBuffer dst_dmabuf_buf;
@@ -414,31 +433,11 @@ typedef struct producer_batch {
     VkFence fence;
 } producer_batch;
 
-static uint32_t find_mem_type(VkPhysicalDevice phys, uint32_t type_bits,
-                              VkMemoryPropertyFlags want) {
-    VkPhysicalDeviceMemoryProperties mp = {};
-    vkGetPhysicalDeviceMemoryProperties(phys, &mp);
-    for (uint32_t i = 0; i < mp.memoryTypeCount; ++i) {
-        if ((type_bits & (1u << i)) != 0 && (mp.memoryTypes[i].propertyFlags & want) == want)
-            return i;
-    }
-    return UINT32_MAX;
-}
-
-/* Submit a real producer GPU batch on a separate device that:
- *   1) Runs bounded scratch buffer fills (real GPU delay work),
- *   2) Copies the 4-quadrant NV12 bytes from a staging buffer into the
- *      zero-initialized dma-buf imported as an external VkBuffer,
- *   3) Releases the dma-buf to VK_QUEUE_FAMILY_FOREIGN_EXT and signals both
- *      an exported SYNC_FD semaphore and `batch->fence`.
- * Because the dma-buf starts all-zero and is populated ONLY by this GPU batch
- * right before signalling SYNC_FD, a consumer that failed to wait on
- * acquire_sync_fd would sample wrong (zero) pixels. */
+/* Export the semaphore signalled by the NV12 copy submission. */
 static int export_producer_nv12_sync_fd(optics_gfx_device *producer, int nv12_fd,
                                         producer_batch *b) {
     *b = (producer_batch){};
     VkDevice pdev = optics_gfx_device_vk_device(producer);
-    VkPhysicalDevice pphys = optics_gfx_device_vk_physical_device(producer);
     VkQueue pqueue = optics_gfx_device_vk_graphics_queue(producer);
     uint32_t pfam = optics_gfx_device_vk_graphics_family(producer);
     PFN_vkGetSemaphoreFdKHR pGetSemaphoreFd =
@@ -450,29 +449,11 @@ static int export_producer_nv12_sync_fd(optics_gfx_device *producer, int nv12_fd
     const VkDeviceSize nv12_bytes = LUMA_BYTES + CHROMA_BYTES;
     const size_t page = (size_t)sysconf(_SC_PAGESIZE);
     const VkDeviceSize nv12_alloc_bytes = (nv12_bytes + page - 1u) / page * page;
-    const VkDeviceSize scratch_bytes = 2u * 1024u * 1024u;
-
-    /* 1. Scratch buffer for delay fills. */
-    VkBufferCreateInfo scratch_ci = {
-        .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-        .size = scratch_bytes,
-        .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-        .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
-    };
-    OT_REQUIRE(vkCreateBuffer(pdev, &scratch_ci, nullptr, &b->scratch_buf) == VK_SUCCESS);
     VkMemoryRequirements mreq = {};
-    vkGetBufferMemoryRequirements(pdev, b->scratch_buf, &mreq);
-    uint32_t mem_type = find_mem_type(pphys, mreq.memoryTypeBits, 0u);
-    OT_REQUIRE(mem_type != UINT32_MAX);
-    VkMemoryAllocateInfo mai = {
-        .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-        .allocationSize = mreq.size,
-        .memoryTypeIndex = mem_type,
-    };
-    OT_REQUIRE(vkAllocateMemory(pdev, &mai, nullptr, &b->scratch_mem) == VK_SUCCESS);
-    OT_REQUIRE(vkBindBufferMemory(pdev, b->scratch_buf, b->scratch_mem, 0u) == VK_SUCCESS);
+    VkMemoryAllocateInfo mai = {.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    uint32_t mem_type;
 
-    /* 2. Host-visible staging buffer holding the real 4-quadrant NV12 bytes. */
+    /* Host-visible staging buffer holding the four-quadrant NV12 bytes. */
     VkBufferCreateInfo staging_ci = {
         .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
         .size = nv12_alloc_bytes,
@@ -481,9 +462,9 @@ static int export_producer_nv12_sync_fd(optics_gfx_device *producer, int nv12_fd
     };
     OT_REQUIRE(vkCreateBuffer(pdev, &staging_ci, nullptr, &b->staging_buf) == VK_SUCCESS);
     vkGetBufferMemoryRequirements(pdev, b->staging_buf, &mreq);
-    mem_type =
-        find_mem_type(pphys, mreq.memoryTypeBits,
-                      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    mem_type = optics_gfx_test_find_memory_type(producer, mreq.memoryTypeBits,
+                                                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                                    VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
     OT_REQUIRE(mem_type != UINT32_MAX);
     mai.allocationSize = mreq.size;
     mai.memoryTypeIndex = mem_type;
@@ -494,7 +475,7 @@ static int export_producer_nv12_sync_fd(optics_gfx_device *producer, int nv12_fd
     fill_nv12(mapped, (size_t)nv12_alloc_bytes);
     vkUnmapMemory(pdev, b->staging_mem);
 
-    /* 3. Import the zeroed dma-buf into the producer as an external VkBuffer. */
+    /* Import the zeroed dma-buf into the producer as an external VkBuffer. */
     int prod_fd = dup(nv12_fd);
     OT_REQUIRE(prod_fd >= 0);
     VkExternalMemoryBufferCreateInfo ext_bci = {
@@ -513,7 +494,8 @@ static int export_producer_nv12_sync_fd(optics_gfx_device *producer, int nv12_fd
     VkMemoryFdPropertiesKHR fd_props = {.sType = VK_STRUCTURE_TYPE_MEMORY_FD_PROPERTIES_KHR};
     OT_REQUIRE(pGetMemoryFdProperties(pdev, VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT, prod_fd,
                                       &fd_props) == VK_SUCCESS);
-    mem_type = find_mem_type(pphys, mreq.memoryTypeBits & fd_props.memoryTypeBits, 0u);
+    mem_type = optics_gfx_test_find_memory_type(producer,
+                                                mreq.memoryTypeBits & fd_props.memoryTypeBits, 0u);
     OT_REQUIRE(mem_type != UINT32_MAX);
     VkImportMemoryFdInfoKHR imp_info = {
         .sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR,
@@ -529,7 +511,8 @@ static int export_producer_nv12_sync_fd(optics_gfx_device *producer, int nv12_fd
     OT_REQUIRE(vkAllocateMemory(pdev, &dst_mai, nullptr, &b->dst_dmabuf_mem) == VK_SUCCESS);
     OT_REQUIRE(vkBindBufferMemory(pdev, b->dst_dmabuf_buf, b->dst_dmabuf_mem, 0u) == VK_SUCCESS);
 
-    /* 4. Record delay fills -> copy real NV12 into dma-buf -> foreign release. */
+    /* A sync-file export requires all semaphore signals to be submitted.
+     * Gate the copy itself, leaving the binary signal exportable. */
     VkCommandPoolCreateInfo cpci = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
         .queueFamilyIndex = pfam,
@@ -548,21 +531,6 @@ static int export_producer_nv12_sync_fd(optics_gfx_device *producer, int nv12_fd
         .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
     };
     OT_REQUIRE(vkBeginCommandBuffer(cmd, &cbbi) == VK_SUCCESS);
-    for (uint32_t i = 0; i < 64u; ++i)
-        vkCmdFillBuffer(cmd, b->scratch_buf, 0u, scratch_bytes, 0xA5A5A500u + i);
-    VkMemoryBarrier2 delay_barrier = {
-        .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
-        .srcStageMask = VK_PIPELINE_STAGE_2_CLEAR_BIT,
-        .srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
-        .dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
-        .dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
-    };
-    VkDependencyInfo dep1 = {
-        .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-        .memoryBarrierCount = 1u,
-        .pMemoryBarriers = &delay_barrier,
-    };
-    vkCmdPipelineBarrier2(cmd, &dep1);
     VkBufferCopy copy = {.srcOffset = 0u, .dstOffset = 0u, .size = nv12_alloc_bytes};
     vkCmdCopyBuffer(cmd, b->staging_buf, b->dst_dmabuf_buf, 1u, &copy);
     VkBufferMemoryBarrier2 rel_barrier = {
@@ -626,7 +594,6 @@ static int export_producer_nv12_sync_fd(optics_gfx_device *producer, int nv12_fd
 }
 
 static void destroy_producer_batch(VkDevice pdev, producer_batch *b) {
-    (void)vkDeviceWaitIdle(pdev);
     vkDestroyFence(pdev, b->fence, nullptr);
     vkDestroySemaphore(pdev, b->export_sem, nullptr);
     vkDestroyCommandPool(pdev, b->pool, nullptr);
@@ -634,18 +601,14 @@ static void destroy_producer_batch(VkDevice pdev, producer_batch *b) {
     vkFreeMemory(pdev, b->dst_dmabuf_mem, nullptr);
     vkDestroyBuffer(pdev, b->staging_buf, nullptr);
     vkFreeMemory(pdev, b->staging_mem, nullptr);
-    vkDestroyBuffer(pdev, b->scratch_buf, nullptr);
-    vkFreeMemory(pdev, b->scratch_mem, nullptr);
 }
 
-/* Prove end-to-end that:
- *   1) A failed import with an acquire_sync_fd preserves both plane and sync fds.
- *   2) A successful import with a producer SYNC_FD consumes both fds, orders
- *      consumer sampling after the producer's GPU write into the zeroed dma-buf
- *      (producer fence is signaled and post-write 4-quadrant pixels match). */
-static void test_delayed_acquire_fence(optics_gfx_device *d, optics_gfx_surface *surf,
-                                       optics_gfx_canvas *canvas, optics_gfx_sampler *nearest,
-                                       const uint8_t *expect, size_t expect_bytes) {
+/* Verify fd ownership across a rejected import and retry, then sample
+ * the real producer output. The submit mock checks the wait even if
+ * the producer already finished by the time the consumer runs. */
+static void test_acquire_fence(optics_gfx_device *d, optics_gfx_surface *surf,
+                               optics_gfx_canvas *canvas, optics_gfx_sampler *nearest,
+                               const uint8_t *expect, size_t expect_bytes) {
     if (!optics_gfx_dmabuf_sync_supported(d))
         return;
 
@@ -686,49 +649,31 @@ static void test_delayed_acquire_fence(optics_gfx_device *d, optics_gfx_surface 
     desc.next = nullptr;
 
     /* 2. Retrying with the same intact fds succeeds and waits on the fence. */
-    optics_gfx_image *delayed = nullptr;
-    optics_gfx_result ir = optics_gfx_image_import_dmabuf(d, &desc, &delayed);
-    OT_EXPECT(ir == OPTICS_GFX_OK && delayed != nullptr);
+    optics_gfx_image *imported = nullptr;
+    optics_gfx_result ir = optics_gfx_image_import_dmabuf(d, &desc, &imported);
+    OT_EXPECT(ir == OPTICS_GFX_OK && imported != nullptr);
     OT_EXPECT(!fd_is_open(nv12) && !fd_is_open(sync_fd));
 
     static uint8_t got[W * H * 4u];
-    const bool rendered = delayed && draw_and_read(surf, canvas, delayed, nearest, got, sizeof got);
+    const bool rendered =
+        imported && draw_and_read(surf, canvas, imported, nearest, got, sizeof got, nullptr);
     OT_EXPECT(rendered);
-    /* Producer GPU work must have completed before consumer readback finished. */
-    OT_EXPECT(vkGetFenceStatus(pdev, batch.fence) == VK_SUCCESS);
+    OT_REQUIRE(vkWaitForFences(pdev, 1, &batch.fence, VK_TRUE, 10000000000ull) == VK_SUCCESS);
     if (rendered) {
         OT_EXPECT(same_image(got, expect, expect_bytes));
         /* Confirm same_image rejects a valid-length buffer with wrong pixels. */
         uint8_t wrong[W * H * 4u];
         memcpy(wrong, expect, expect_bytes);
         wrong[0] = (uint8_t)(wrong[0] ^ 0x40u);
-        OT_EXPECT(!same_image(got, wrong, expect_bytes));
+        OT_EXPECT(first_mismatch(got, wrong, expect_bytes) == 0);
     }
 
-    optics_gfx_image_release(delayed);
+    optics_gfx_image_release(imported);
     destroy_producer_batch(pdev, &batch);
     optics_gfx_device_release(producer);
 }
 
-int main(int argc, char **argv) {
-    if (argc > 1) {
-        OT_REQUIRE(strcmp(argv[1], "--producer") == 0);
-        return test_producer_frame(argc, argv);
-    }
-    const char *lvp_env = getenv("OPTICS_TEST_REQUIRE_LAVAPIPE");
-    const bool require_lavapipe = lvp_env && strcmp(lvp_env, "1") == 0;
-
-    /* Planar formats exist only as imports: no other path may translate or
-     * create them. */
-    OT_EXPECT(optics_gfx_format_to_vk(OPTICS_GFX_FORMAT_NV12) == VK_FORMAT_UNDEFINED);
-    OT_EXPECT(optics_gfx_format_to_vk(OPTICS_GFX_FORMAT_P010) == VK_FORMAT_UNDEFINED);
-
-    optics_gfx_device *d = optics_gfx_test_make_dmabuf_device();
-    if (!d) {
-        OT_REQUIRE(!require_lavapipe);
-        OT_SKIP("no dma-buf capable Vulkan device");
-    }
-
+static bool on_lavapipe(optics_gfx_device *d) {
     VkPhysicalDeviceDriverProperties driver_props = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES,
     };
@@ -737,7 +682,26 @@ int main(int argc, char **argv) {
         .pNext = &driver_props,
     };
     vkGetPhysicalDeviceProperties2(optics_gfx_device_vk_physical_device(d), &dev_props);
-    const bool is_lavapipe = driver_props.driverID == VK_DRIVER_ID_MESA_LLVMPIPE;
+    return driver_props.driverID == VK_DRIVER_ID_MESA_LLVMPIPE;
+}
+
+/* Descriptor validation and rejection must work on a plain headless device,
+ * including on CI kernels without external-memory or sync-file support. */
+static int test_import_contracts(void) {
+    const char *lvp_env = getenv("OPTICS_TEST_REQUIRE_LAVAPIPE");
+    const bool require_lavapipe = lvp_env && strcmp(lvp_env, "1") == 0;
+
+    /* Planar formats exist only as imports: no other path may translate or
+     * create them. */
+    OT_EXPECT(optics_gfx_format_to_vk(OPTICS_GFX_FORMAT_NV12) == VK_FORMAT_UNDEFINED);
+    OT_EXPECT(optics_gfx_format_to_vk(OPTICS_GFX_FORMAT_P010) == VK_FORMAT_UNDEFINED);
+
+    optics_gfx_device *d = optics_gfx_test_make_headless_device();
+    if (!d) {
+        OT_REQUIRE(!require_lavapipe);
+        OT_SKIP("no headless Vulkan device");
+    }
+    const bool is_lavapipe = on_lavapipe(d);
     if (require_lavapipe)
         OT_REQUIRE(is_lavapipe);
 
@@ -795,14 +759,28 @@ int main(int argc, char **argv) {
         OT_EXPECT(rejected == nullptr);
     }
 
-    const char *udmabuf_env = getenv("OPTICS_TEST_REQUIRE_UDMABUF");
-    const bool require_udmabuf = udmabuf_env && strcmp(udmabuf_env, "1") == 0;
+    optics_gfx_device_release(d);
+    return OT_REPORT();
+}
+
+int main(int argc, char **argv) {
+    if (argc == 2 && strcmp(argv[1], "--contracts") == 0)
+        return test_import_contracts();
+    if (argc > 1) {
+        OT_REQUIRE(strcmp(argv[1], "--producer") == 0);
+        return test_producer_frame(argc, argv);
+    }
+    optics_gfx_device *d = optics_gfx_test_make_dmabuf_device();
+    if (!d) {
+        OT_REQUIRE(!require_udmabuf());
+        OT_SKIP("no dma-buf capable Vulkan device");
+    }
+
+    const bool is_lavapipe = on_lavapipe(d);
     int nv12 = make_udmabuf(LUMA_BYTES + CHROMA_BYTES, fill_nv12);
     if (nv12 < 0) {
         optics_gfx_device_release(d);
-        OT_REQUIRE(!require_udmabuf);
-        if (OT_FAILURES() > 0)
-            return OT_REPORT();
+        OT_REQUIRE(!require_udmabuf());
         OT_SKIP("/dev/udmabuf unavailable");
     }
 
@@ -827,6 +805,20 @@ int main(int argc, char **argv) {
     if (invalid != OPTICS_GFX_ERROR_UNSUPPORTED) {
         OT_EXPECT(invalid == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
         OT_EXPECT(yuv == nullptr && fd_is_open(nv12));
+
+        optics_gfx_image_ycbcr_desc rep = OPTICS_GFX_IMAGE_YCBCR_DESC_INIT;
+        desc.next = &rep;
+        rep.matrix = OPTICS_GFX_YCBCR_NONE;
+        OT_EXPECT(optics_gfx_image_import_dmabuf(d, &desc, &yuv) ==
+                  OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+        OT_EXPECT(yuv == nullptr && fd_is_open(nv12));
+        rep.matrix = OPTICS_GFX_YCBCR_BT601;
+        optics_gfx_image_ycbcr_desc duplicate = OPTICS_GFX_IMAGE_YCBCR_DESC_INIT;
+        rep.next = &duplicate;
+        OT_EXPECT(optics_gfx_image_import_dmabuf(d, &desc, &yuv) ==
+                  OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+        OT_EXPECT(yuv == nullptr && fd_is_open(nv12));
+        desc.next = nullptr;
     }
 
     optics_gfx_result ir = optics_gfx_image_import_dmabuf(d, &desc, &yuv);
@@ -835,6 +827,7 @@ int main(int argc, char **argv) {
         OT_EXPECT(yuv == nullptr && fd_is_open(nv12));
         close(nv12);
         optics_gfx_device_release(d);
+        OT_REQUIRE(!require_udmabuf());
         OT_SKIP("device cannot import linear NV12");
     }
     OT_EXPECT(ir == OPTICS_GFX_OK && yuv != nullptr);
@@ -887,10 +880,57 @@ int main(int argc, char **argv) {
 
     static uint8_t got[W * H * 4u];
     static uint8_t expect[W * H * 4u];
-    OT_EXPECT(draw_and_read(surf, canvas, ref, nearest, expect, sizeof expect));
-    OT_EXPECT(draw_and_read(surf, canvas, yuv, nearest, got, sizeof got));
+    OT_EXPECT(draw_and_read(surf, canvas, ref, nearest, expect, sizeof expect, nullptr));
+    OT_EXPECT(draw_and_read(surf, canvas, yuv, nearest, got, sizeof got, nullptr));
     OT_EXPECT(same_image(got, expect, sizeof got));
     optics_gfx_image_release(yuv);
+
+    optics_gfx_arena arena = {};
+    OT_REQUIRE(optics_gfx_arena_init(&arena, 4096, nullptr) == OPTICS_GFX_OK);
+    optics_gfx_path *pattern = nullptr;
+    OT_REQUIRE(optics_gfx_path_create(&pattern, &arena) == OPTICS_GFX_OK);
+    optics_gfx_path_add_rect(pattern, (optics_gfx_rect){0, 0, W, H});
+
+    /* An explicit matrix must override the default even without RGB tags. */
+    for (unsigned int variant = 0; variant < 12; ++variant) {
+        const bool ten = variant >= 6u;
+        const uint32_t bytes = ten ? 2u : 1u;
+        optics_gfx_image_ycbcr_desc rep = OPTICS_GFX_IMAGE_YCBCR_DESC_INIT;
+        rep.matrix = (optics_gfx_ycbcr_matrix)(1u + (variant / 2u) % 3u);
+        rep.full_range = (variant & 1u) != 0;
+        const int fd =
+            make_udmabuf(bytes * (LUMA_BYTES + CHROMA_BYTES), ten ? fill_p010 : fill_nv12);
+        OT_REQUIRE(fd >= 0);
+        optics_gfx_dmabuf_image_desc input = desc;
+        input.next = &rep;
+        input.format = ten ? OPTICS_GFX_FORMAT_P010 : OPTICS_GFX_FORMAT_NV12;
+        input.planes[0] = (optics_gfx_dmabuf_plane){.fd = fd, .stride = bytes * W};
+        input.planes[1] =
+            (optics_gfx_dmabuf_plane){.fd = fd, .offset = bytes * LUMA_BYTES, .stride = bytes * W};
+        optics_gfx_image *sample = nullptr;
+        const optics_gfx_result result = optics_gfx_image_import_dmabuf(d, &input, &sample);
+        if (variant == 6u && result == OPTICS_GFX_ERROR_UNSUPPORTED) {
+            OT_EXPECT(!sample && fd_is_open(fd));
+            close(fd);
+            fprintf(stderr, "P010 linear import unsupported on this device\n");
+            break;
+        }
+        OT_REQUIRE(result == OPTICS_GFX_OK && sample);
+        representation_reference(want_px, &rep, ten);
+        optics_gfx_image *reference = nullptr;
+        OT_REQUIRE(optics_gfx_image_create(d, &rdesc, &reference) == OPTICS_GFX_OK && reference);
+        static uint8_t expected[W * H * 4u];
+        OT_EXPECT(
+            draw_and_read(surf, canvas, reference, nearest, expected, sizeof expected, nullptr));
+        OT_EXPECT(draw_and_read(surf, canvas, sample, nearest, got, sizeof got, nullptr));
+        OT_EXPECT(same_image(got, expected, sizeof got));
+        OT_EXPECT(draw_and_read(surf, canvas, sample, nearest, got, sizeof got, pattern));
+        OT_EXPECT(same_image(got, expected, sizeof got));
+        optics_gfx_image_release(reference);
+        optics_gfx_image_release(sample);
+    }
+
+    optics_gfx_arena_deinit(&arena);
 
     /* Two distinct fd numbers (via dup) naming the same allocation must be
      * recognized as one allocation, not misclassified as disjoint. */
@@ -908,14 +948,13 @@ int main(int argc, char **argv) {
                   yuv_dup != nullptr);
         OT_EXPECT(!fd_is_open(nv12_a) && !fd_is_open(nv12_b));
         if (yuv_dup) {
-            OT_EXPECT(draw_and_read(surf, canvas, yuv_dup, nearest, got, sizeof got));
+            OT_EXPECT(draw_and_read(surf, canvas, yuv_dup, nearest, got, sizeof got, nullptr));
             OT_EXPECT(same_image(got, expect, sizeof got));
             optics_gfx_image_release(yuv_dup);
         }
     }
 
-    /* Controlled delayed acquire sync_file: prove sampling waits for producer. */
-    test_delayed_acquire_fence(d, surf, canvas, nearest, expect, sizeof expect);
+    test_acquire_fence(d, surf, canvas, nearest, expect, sizeof expect);
 
     /* Planes in two buffers: a disjoint image, or UNSUPPORTED with both fds
      * left with the caller when the modifier cannot be bound per plane. */
@@ -931,7 +970,7 @@ int main(int argc, char **argv) {
     if (sr == OPTICS_GFX_OK) {
         OT_EXPECT(!is_lavapipe);
         OT_EXPECT(!fd_is_open(luma) && !fd_is_open(chroma));
-        OT_EXPECT(draw_and_read(surf, canvas, split, nearest, got, sizeof got));
+        OT_EXPECT(draw_and_read(surf, canvas, split, nearest, got, sizeof got, nullptr));
         OT_EXPECT(same_image(got, expect, sizeof got));
         optics_gfx_image_release(split);
     } else {

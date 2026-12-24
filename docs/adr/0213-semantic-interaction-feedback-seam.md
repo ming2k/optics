@@ -85,9 +85,9 @@ typedef struct optics_ui_feedback_event {
 
 - **Edge-triggered hover (`HOVER_ENTER`)**: Each retained `optics_ui_node` stores a persistent `bool prev_hovered` bit. `optics_ui__interact` emits `HOVER_ENTER` strictly on the `false -> true` edge (cleared when disabled).
 - **Capture edge (`PRESS`)**: Emitted once when `ui->active_id` transitions to the node on left-button press.
-- **Activation (`CLICK` / `SECONDARY_CLICK`)**: Emitted on pointer release inside, same-frame fast tap, Return/Space keyboard activation, or `optics_ui_a11y_activate` ([ADR-0062](0062-accessibility-action-and-value-seam.md)). Right-button release inside emits `SECONDARY_CLICK`.
+- **Activation (`CLICK` / `SECONDARY_CLICK`)**: Emitted on pointer release inside, same-frame fast tap, Return/Space keyboard activation, or `optics_ui_a11y_activate` ([ADR-0062](0062-lens-bidirectional-a11y-action-and-text-changed.md)). Right-button release inside emits `SECONDARY_CLICK`.
 - **Semantic upgrade & non-spurious suppression**:
-  - `optics_ui_checkbox` (checkbox, switch, radio): when activation mutates `*value`, the node's `CLICK` event in the current ring is upgraded in place to `TOGGLE_ON` or `TOGGLE_OFF`.
+  - `optics_ui_checkbox` (checkbox, switch, radio): when activation mutates `*value`, the node's `CLICK` event in the current frame is upgraded in place to `TOGGLE_ON` or `TOGGLE_OFF`.
   - `optics_ui_textedit`: when single-line Return sets `r.submitted`, the node's `CLICK` event is upgraded in place to `SUBMIT`; non-submit Space/Return typing suppresses spurious `CLICK`.
   - `optics_ui_slider` & `optics_ui_split_handle`: drag controls drop spurious `CLICK` on drag release / Space / Return (`slider` emits `PRESS` + `VALUE_CHANGE`).
   - `optics_ui_button` with non-default `mouse_button` (`RIGHT` / `MIDDLE`): maps `CLICK` strictly to the configured trigger button.
@@ -95,7 +95,7 @@ typedef struct optics_ui_feedback_event {
 - **Value changes (`VALUE_CHANGE`)**: `optics_ui_slider` emits `VALUE_CHANGE` with `value = ratio` in `[0, 1]` whenever the scalar value changes (naturally quantized to detents when `step > 0`).
 - **Keyboard focus traversal (`FOCUS_MOVE`)**: Resolved once in `optics_ui_end` whenever keyboard modality is active (`ui->focus_visible`) and `ui->focused_id` moved to a different non-zero widget — unifying Tab / Shift+Tab traversal and roving arrow-key navigation in menus, trees, and grids.
 - **Disabled rejection (`REJECTED`)**: Pressing left mouse on a `disabled` control that is hit-tested inside its `prev_rect` (respecting scroll clipping and band occlusion, [ADR-0060](0060-lens-single-tree-placement-and-z-bands.md)) emits `REJECTED`.
-- **Post-build role resolution**: Widgets frequently call `optics_ui__node_semantics` after `optics_ui__interact`, and callers may refine semantics via `optics_ui_a11y`. During `optics_ui_end` (after `optics_ui__focus_tab`), `ui` resolves `ev->role = node->semantics.role` for any queued event whose `role == OPTICS_UI_ROLE_NONE` and `id != 0`.
+- **Post-build role resolution**: Widgets frequently call `optics_ui__node_semantics` after `optics_ui__interact`, and callers may refine semantics via `optics_ui_a11y`. During `optics_ui_end` (after `optics_ui__focus_tab`), `ui` resolves `ev->role = node->semantics.role` for each event emitted in the current frame whose `role == OPTICS_UI_ROLE_NONE` and `id != 0`.
 
 ### 3. Host Sink in `libs/app` and Rust Parity
 

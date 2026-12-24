@@ -1,4 +1,4 @@
-//! Safe Rust bindings to **gfx** — a C23 Vulkan-first 2D graphics library.
+//! Safe Rust bindings to **gfx** — a C23 native GPU 2D graphics library.
 //!
 //! This crate wraps the raw FFI in [`optics_gfx_sys`] with RAII handles and a
 //! Rust-native error type.
@@ -11,7 +11,7 @@
 //!
 //! Modules mirror the C headers: devices and surfaces, frames and render
 //! targets, the canvas and its display lists, paints and paths, images,
-//! samplers, blur/shadow effects and dma-buf interop. Everything is
+//! samplers and, on Linux, blur/shadow effects and dma-buf interop. Everything is
 //! re-exported at the crate root.
 
 #![deny(rust_2018_idioms)]
@@ -60,6 +60,7 @@ mod corner_radii;
 mod device;
 mod display_list;
 mod dmabuf;
+#[cfg(target_os = "linux")]
 mod effect;
 mod error;
 mod format;
@@ -79,6 +80,7 @@ pub use corner_radii::*;
 pub use device::*;
 pub use display_list::*;
 pub use dmabuf::*;
+#[cfg(target_os = "linux")]
 pub use effect::*;
 pub use error::*;
 pub use format::*;
@@ -97,6 +99,7 @@ pub(crate) fn vec3(v: [f32; 3]) -> sys::optics_gfx_vec3 {
     }
 }
 
+#[cfg(target_os = "linux")]
 pub(crate) fn vec4(v: [f32; 4]) -> sys::optics_gfx_vec4 {
     sys::optics_gfx_vec4 {
         x: v[0],

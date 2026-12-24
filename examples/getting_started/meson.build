@@ -14,8 +14,13 @@ executable('canvas_window',
   install      : false,
 )
 
+if not gfx_vulkan
+  subdir_done()
+endif
+
 # The extension seam: a caller-owned image-domain effect registered as a
 # deferred pass, built on the published bindless ABI (<optics/gfx/shader_abi.h>).
+gs_shader_dir = fs.relative_to(meson.current_build_dir(), meson.global_build_root())
 gs_slangc = find_program('slangc', required : true)
 gs_gfx_inc = meson.project_source_root() / 'libs/gfx/include'
 
@@ -31,7 +36,7 @@ gs_shader = custom_target('gs_custom_effect_spv',
 
 custom_effect_exe = executable('custom_effect',
   ['custom_effect.c', gs_shader],
-  c_args       : ['--embed-dir=' + meson.current_build_dir()],
+  c_args       : ['--embed-dir=' + gs_shader_dir],
   dependencies : [gfx_dep, vulkan_dep, m_dep],
   install      : false,
 )
@@ -55,7 +60,7 @@ endforeach
 
 executable('shader_window',
   ['shader_window.c', sw_shaders],
-  c_args       : ['--embed-dir=' + meson.current_build_dir()],
+  c_args       : ['--embed-dir=' + gs_shader_dir],
   dependencies : [window_dep, gfx_dep, vulkan_dep, m_dep],
   install      : false,
 )

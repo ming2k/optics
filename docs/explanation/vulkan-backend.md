@@ -1,8 +1,6 @@
 # Vulkan Backend
 
-Vulkan 1.3+ is `gfx` (`liboptics_gfx`)'s native Linux GPU backend (and the
-transitional backend on Windows and macOS until native Direct3D 12 and
-Metal 3/4 backends land; see
+Vulkan 1.3+ is `gfx` (`liboptics_gfx`)'s native Linux GPU backend (see
 [ADR-0212](../adr/0212-native-platform-gpu-backends-and-cross-native-shader-abi.md)).
 There is no runtime-dispatched RHI vtable ([ADR-0006](../adr/0006-no-runtime-rhi.md)):
 each OS selects its native backend at compile time, `<optics/gfx/core.h>` keeps

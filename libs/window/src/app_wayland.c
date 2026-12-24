@@ -309,9 +309,8 @@ static bool wp_emit_key(wp_platform *pl, int key, bool pressed, bool repeat, uin
         .keyboard = {.key = key, .pressed = pressed, .repeat = repeat, .mods = mods}};
     if (!optics_window__event_seam_emit(&ev))
         return false;
-    if (ev.keyboard.key != 0 && pl->acc.key_count < OPTICS_WINDOW_INPUT_MAX_KEYS)
-        pl->acc.keys[pl->acc.key_count++] = (optics_window_key_event){
-            .key = ev.keyboard.key, .pressed = ev.keyboard.pressed, .repeat = ev.keyboard.repeat};
+    if (ev.keyboard.key != 0)
+        optics_window_fold_key(pl->acc.keys, &pl->acc.key_count, &pl->acc.key_state, ev.keyboard);
     return true;
 }
 
@@ -1144,6 +1143,21 @@ static void kb_keymap(void *data, struct wl_keyboard *k, uint32_t format, int32_
     /* The held key's meaning may have changed under it. */
     wp_repeat_cancel(pl);
 }
+static int kb_id(wp_platform *pl, xkb_keycode_t code) {
+    /* Keyboard contract (platform_internal.h, ADR-0202): both edges are
+     * reported and the id comes from the shared keymap. The level-0 keysym
+     * of the key's active layout is its unmodified one, so press and release
+     * agree on the id whatever the modifiers did in between; keypad keys also
+     * need the effective keysym, where Num Lock picks digit or navigation. */
+    xkb_layout_index_t layout = xkb_state_key_get_layout(pl->xkb_state, code);
+    const xkb_keysym_t *level0 = nullptr;
+    int n_level0 = xkb_keymap_key_get_syms_by_level(pl->xkb_keymap, code, layout, 0, &level0);
+    xkb_keysym_t effective = xkb_state_key_get_one_sym(pl->xkb_state, code);
+    xkb_keysym_t sym = (n_level0 > 0) ? level0[0] : effective;
+
+    return optics_window_key_from_xkb(sym, effective);
+}
+
 /* Window-level keyboard focus. kb_enter deliberately does NOT enable the
  * text input: the wl_keyboard enter arrives before any frame has rendered,
  * so which ui text widget (if any) holds focus is unknowable here —
@@ -1155,24 +1169,44 @@ static void kb_enter(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surfa
                      struct wl_array *keys) {
     (void)k;
     (void)s;
-    (void)keys;
     (void)surf;
     wp_platform *pl = d;
+    /* The modifiers event following enter supplies the layout and Num Lock.
+     * Store the evdev ids until then. No text, repeat or press is generated. */
+    memset(pl->key_ids, 0, sizeof pl->key_ids);
+    optics_window_clear_held_keys(&pl->acc.key_state, &pl->acc.mods);
+    const uint32_t *held = keys->data;
+    for (size_t i = 0; i < keys->size / sizeof *held; ++i)
+        if (held[i] < KEY_CNT)
+            pl->key_ids[held[i]] = -1;
+    pl->enter_keys_pending = keys->size != 0;
     pl->kb_focused = true;
     wp_emit_focus(true);
 }
-static void kb_leave(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *surf) {
-    (void)k;
-    (void)s;
-    (void)surf;
-    wp_platform *pl = d;
+static void kb_lost_focus(wp_platform *pl) {
+    bool focused = pl->kb_focused;
     pl->kb_focused = false;
-    wp_emit_focus(false);
+    pl->enter_keys_pending = false;
+    memset(pl->key_ids, 0, sizeof pl->key_ids);
     wp_repeat_cancel(pl);
+    if (pl->compose_state)
+        xkb_compose_state_reset(pl->compose_state);
+    if (pl->acc.mods)
+        (void)wp_emit_modifiers(pl, 0);
+    optics_window_clear_held_keys(&pl->acc.key_state, &pl->acc.mods);
     if (pl->im_active)
         im_deactivate(pl);
     else
         im_clear_pending(pl);
+    if (focused)
+        wp_emit_focus(false);
+}
+
+static void kb_leave(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *surf) {
+    (void)k;
+    (void)s;
+    (void)surf;
+    kb_lost_focus(d);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1308,27 +1342,11 @@ static void kb_key(void *data, struct wl_keyboard *k, uint32_t serial, uint32_t 
     bool pressed = (state == WL_KEYBOARD_KEY_STATE_PRESSED);
     xkb_keycode_t code = key + 8; /* evdev -> xkb */
 
-    /* Keyboard contract (platform_internal.h, ADR-0202): both edges are
-     * reported and the id comes from the shared keymap. The level-0 keysym
-     * of the key's active layout is its unmodified one, so press and release
-     * agree on the id whatever the modifiers did in between; keypad keys also
-     * need the effective keysym, where Num Lock picks digit or navigation. */
-    xkb_layout_index_t layout = xkb_state_key_get_layout(pl->xkb_state, code);
-    const xkb_keysym_t *level0 = nullptr;
-    int n_level0 = xkb_keymap_key_get_syms_by_level(pl->xkb_keymap, code, layout, 0, &level0);
-    xkb_keysym_t effective = xkb_state_key_get_one_sym(pl->xkb_state, code);
-    xkb_keysym_t sym = (n_level0 > 0) ? level0[0] : effective;
-
-    int fk = 0;
-    if (pl->acc.key_count < OPTICS_WINDOW_INPUT_MAX_KEYS) {
-        fk = optics_window_key_from_xkb(sym, effective);
-        if (fk) {
-            /* Physical press/release edges carry repeat=false; repeats are
-             * synthesised by the timerfd path (repeat_emit_one) and carry
-             * repeat=true. ui treats a repeat like any other press. */
-            (void)wp_emit_key(pl, fk, pressed, false, pl->acc.mods);
-        }
-    }
+    int fk = !pressed && key < KEY_CNT && pl->key_ids[key] > 0 ? pl->key_ids[key] : kb_id(pl, code);
+    if (key < KEY_CNT)
+        pl->key_ids[key] = pressed ? fk : 0;
+    if (fk)
+        (void)wp_emit_key(pl, fk, pressed, false, pl->acc.mods);
 
     /* Key repeat follows the newest press and dies on its release. The
      * timer arms even for unmappable keys (fk == 0): they can still repeat
@@ -1397,6 +1415,15 @@ static void kb_modifiers(void *data, struct wl_keyboard *k, uint32_t serial, uin
     for (size_t i = 0; i < sizeof m / sizeof m[0]; i++) {
         if (xkb_state_mod_name_is_active(pl->xkb_state, m[i].name, XKB_STATE_MODS_EFFECTIVE) > 0)
             new_mods |= m[i].bit;
+    }
+    if (pl->enter_keys_pending) {
+        pl->enter_keys_pending = false;
+        for (uint32_t key = 0; key < KEY_CNT; ++key) {
+            if (pl->key_ids[key] < 0) {
+                pl->key_ids[key] = kb_id(pl, key + 8);
+                optics_window_set_key_level(&pl->acc.key_state, pl->key_ids[key], true);
+            }
+        }
     }
     bool mods_changed = (new_mods != pl->acc.mods);
     (void)wp_emit_modifiers(pl, new_mods);
@@ -1546,14 +1573,7 @@ static void seat_caps(void *data, struct wl_seat *seat, uint32_t caps) {
         pl->keyboard = wl_seat_get_keyboard(seat);
         wl_keyboard_add_listener(pl->keyboard, &keyboard_listener, pl);
     } else if (!has_kb && pl->keyboard) {
-        /* Keyboard gone: end the IM session and any key repeat first, so
-         * no composition or held key outlives the device. */
-        wp_repeat_cancel(pl);
-        if (pl->im_active)
-            im_deactivate(pl);
-        else
-            im_clear_pending(pl);
-        pl->kb_focused = false;
+        kb_lost_focus(pl);
         wp_keyboard_release(pl->keyboard);
         pl->keyboard = nullptr;
     }
@@ -1578,12 +1598,7 @@ static void seat_caps(void *data, struct wl_seat *seat, uint32_t caps) {
  * async drop reads keep their offer via the dnd_job_offer slot, finished
  * on delivery or at app teardown. */
 static void seat_teardown(wp_platform *pl) {
-    wp_repeat_cancel(pl);
-    if (pl->im_active)
-        im_deactivate(pl);
-    else
-        im_clear_pending(pl);
-    pl->kb_focused = false;
+    kb_lost_focus(pl);
 
     if (pl->cursor_shape_device) {
         wp_cursor_shape_device_v1_destroy(pl->cursor_shape_device);
@@ -2033,6 +2048,8 @@ static void drain_input(wp_platform *pl, optics_window_input *in, float dt) {
     in->preedit_cursor = pl->acc.preedit_cursor;
     in->preedit_sel_lo = pl->acc.preedit_sel_lo;
     in->preedit_sel_hi = pl->acc.preedit_sel_hi;
+    in->key_state = pl->acc.key_state;
+    pl->acc.key_state.overflowed = false;
     in->key_count = pl->acc.key_count;
     for (uint32_t i = 0; i < pl->acc.key_count; i++)
         in->keys[i] = pl->acc.keys[i];

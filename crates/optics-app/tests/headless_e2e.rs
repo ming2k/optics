@@ -314,8 +314,9 @@ fn headless_app_delivers_semantic_feedback_events() {
             "expected Click on Button, got {evs:?}"
         );
         assert!(
-            evs.iter()
-                .any(|e| e.kind == FeedbackKind::Custom && e.tag == 77 && (e.value - 0.5).abs() < 1e-5),
+            evs.iter().any(|e| e.kind == FeedbackKind::Custom
+                && e.tag == 77
+                && (e.value - 0.5).abs() < 1e-5),
             "expected Custom(77, 0.5), got {evs:?}"
         );
     }

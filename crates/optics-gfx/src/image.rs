@@ -189,6 +189,20 @@ impl Image {
     /// a sync_file for the producer's write.
     #[cfg(unix)]
     pub unsafe fn import_dmabuf(device: &Device, desc: DmabufImage<'_>) -> Result<Image, Error> {
+        unsafe { Self::import_dmabuf_with_representation(device, desc, None) }
+    }
+
+    /// Import a DMA-BUF with optional explicit NV12/P010 representation.
+    /// When absent, use limited range and infer the matrix from the primaries.
+    ///
+    /// # Safety
+    /// The same descriptor and fence requirements as [`Self::import_dmabuf`] apply.
+    #[cfg(unix)]
+    pub unsafe fn import_dmabuf_with_representation(
+        device: &Device,
+        desc: DmabufImage<'_>,
+        representation: Option<YcbcrRepresentation>,
+    ) -> Result<Image, Error> {
         if desc.planes.is_empty() || desc.planes.len() > sys::OPTICS_GFX_DMABUF_MAX_PLANES as usize
         {
             return Err(Error::from_raw(
@@ -210,13 +224,29 @@ impl Image {
                 .unwrap_or(std::ptr::null()),
         };
         let tagged = raw_space.is_some() || desc.color_space.icc.is_some();
+        let color = if tagged {
+            std::ptr::from_ref(&color_extension).cast()
+        } else {
+            std::ptr::null()
+        };
+        let video = representation.map(|rep| {
+            use sys::optics_gfx_ycbcr_matrix::*;
+            sys::optics_gfx_image_ycbcr_desc {
+                type_: sys::optics_gfx_struct_type::OPTICS_GFX_TYPE_IMAGE_YCBCR_DESC,
+                next: color,
+                matrix: match rep.matrix {
+                    YcbcrMatrix::Bt601 => OPTICS_GFX_YCBCR_BT601,
+                    YcbcrMatrix::Bt709 => OPTICS_GFX_YCBCR_BT709,
+                    YcbcrMatrix::Bt2020 => OPTICS_GFX_YCBCR_BT2020,
+                },
+                full_range: rep.full_range,
+            }
+        });
         let mut raw = sys::optics_gfx_dmabuf_image_desc {
             type_: sys::optics_gfx_struct_type::OPTICS_GFX_TYPE_DMABUF_IMAGE_DESC,
-            next: if tagged {
-                &color_extension as *const _ as *const std::ffi::c_void
-            } else {
-                std::ptr::null()
-            },
+            next: video
+                .as_ref()
+                .map_or(color, |v| std::ptr::from_ref(v).cast()),
             width: desc.width,
             height: desc.height,
             format: desc.format.raw(),

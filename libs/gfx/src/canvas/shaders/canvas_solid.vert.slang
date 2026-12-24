@@ -1,9 +1,8 @@
 /*
  * canvas_solid.vert.slang — Canvas vertex shader in Slang.
  *
- * Vertex pulling via buffer device address: push constants carry the
- * GPU pointer to the per-frame vertex slice, and the shader indexes
- * it by SV_VertexID. No vertex input layout configured.
+ * Push constants identify the per-frame vertex slice by bindless buffer
+ * handle and byte offset. SV_VertexID indexes that slice.
  */
 
 #include "canvas_color.slang"

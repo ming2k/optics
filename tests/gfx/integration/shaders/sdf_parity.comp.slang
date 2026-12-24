@@ -7,10 +7,12 @@
  * <optics/gfx/sdf.h> on the CPU.
  */
 
+#define OPTICS_GFX_BUFFER_WRITES 1
+#include "optics_gfx_bindless.slang"
 #include "optics_gfx_sdf.slang"
 
 struct Params {
-    uint64_t out_address;
+    OpticsBufRef output;
     float2   half_extent;
     float4   radii;      /* (tl, tr, br, bl) */
     float    curvature;
@@ -58,6 +60,5 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
         s = optics_gfx_sdf_rrect_sample(p, half_extent, pc.radii, pc.curvature, pc.aa);
     }
 
-    float4* dst = (float4*)pc.out_address;
-    dst[i] = float4(s.x, s.y, s.z, 0.0f);
+    optics_gfx_buf_store<float4>(pc.output, i * 16u, float4(s, 0.0f));
 }

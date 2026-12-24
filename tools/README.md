@@ -29,7 +29,8 @@ Registered in the Meson `lint` suite and runnable directly:
 python3 tools/check_versions.py           # Meson / C headers / Cargo version lockstep
 python3 tools/check_listeners.py          # Wayland listener-slot safety (ADR-0145)
 python3 tools/check_library_purity.py     # no stdout in libs, core purity & GPU-API boundary (ADR-0174/ADR-0212)
-python3 tools/check_shader_targets.py     # cross-native Slang shader gate (SPIR-V/DXIL/MSL, ADR-0212)
+python3 tools/check_shader_targets.py     # local platform shader checks (ADR-0212)
+python3 tools/check_shader_targets.py --target all  # explicit SPIR-V, DXIL and MSL checks
 python3 tools/check_canvas_parity.py      # GPU vs CPU canvas pipeline oracle parity
 python3 tools/check_gpu_object_ledger.py  # Vulkan object observation ledger coverage
 python3 tools/check_leaks.py              # leak-test lane coverage against leak-lanes.toml
@@ -75,5 +76,6 @@ tools/
     ├── leak-exempt.toml           # Documented leak-gate exemptions
     ├── leak-lanes.toml            # Leak-checked test lanes
     ├── lsan.supp                  # LeakSanitizer suppression list (fontconfig cache)
+    ├── vk_layer_settings.txt      # Vulkan synchronization validation
     └── wayland-listeners.toml     # Pinned Wayland event contract (ADR-0145)
 ```

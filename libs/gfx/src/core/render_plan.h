@@ -12,7 +12,12 @@
 
 #include <optics/gfx/canvas.h>
 #include <optics/gfx/core.h>
+#ifdef OPTICS_GFX_NATIVE
+typedef struct optics_gfx_native_command *optics_gfx_plan_command;
+#else
 #include <vulkan/vulkan.h>
+typedef VkCommandBuffer optics_gfx_plan_command;
+#endif
 
 struct optics_gfx_image;
 
@@ -96,7 +101,7 @@ typedef struct optics_gfx_render_target {
     size_t transient_budget_bytes; /* zero = unbounded */
 } optics_gfx_render_target;
 
-typedef void (*optics_gfx_render_record_fn)(void *params, VkCommandBuffer cmd);
+typedef void (*optics_gfx_render_record_fn)(void *params, optics_gfx_plan_command cmd);
 
 typedef struct optics_gfx_render_effect_desc {
     optics_gfx_render_record_fn record;
@@ -130,7 +135,7 @@ typedef struct optics_gfx_render_node {
     void *effect_params;
     struct optics_gfx_image *effect_outputs[2];
     uint32_t effect_output_count;
-    VkCommandBuffer effect_segment;
+    optics_gfx_plan_command effect_segment;
     bool effect_required;
     bool effect_built;
     bool effect_executed;

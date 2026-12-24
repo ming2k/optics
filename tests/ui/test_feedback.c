@@ -212,13 +212,25 @@ static void test_widget_interactions(void) {
     OT_EXPECT(evs[0].kind == OPTICS_UI_FEEDBACK_SECONDARY_CLICK);
     OT_EXPECT(evs[0].id == btn_id);
 
-    /* Checkbox click upgrades CLICK -> TOGGLE_ON (no double-fire). */
+    /* Overflow must advance the previous-frame boundary with the FIFO head.
+     * The new checkbox click still upgrades to TOGGLE_ON exactly once. */
+    for (uint32_t tag = 0; tag < 32; tag++)
+        optics_ui_emit_feedback(ui, &(optics_ui_feedback_opts){
+                                        .kind = OPTICS_UI_FEEDBACK_CUSTOM,
+                                        .tag = tag,
+                                    });
     const float chk_x = chk_rect.x + chk_rect.w * 0.5f;
     const float chk_y = chk_rect.y + chk_rect.h * 0.5f;
     in = make_input(chk_x, chk_y);
     in.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = true;
     in.mouse_released[OPTICS_UI_MOUSE_LEFT] = true;
     BUILD_SCENE(in);
+    for (uint32_t tag = 3; tag < 32; tag++) {
+        optics_ui_feedback_event prior = {};
+        OT_REQUIRE(optics_ui_take_feedback(ui, &prior));
+        OT_EXPECT(prior.kind == OPTICS_UI_FEEDBACK_CUSTOM);
+        OT_EXPECT(prior.tag == tag);
+    }
     size_t n = drain_all(ui, evs, 16);
     OT_REQUIRE(n == 3); /* HOVER_ENTER, PRESS, TOGGLE_ON */
     OT_EXPECT(evs[0].kind == OPTICS_UI_FEEDBACK_HOVER_ENTER);
@@ -237,6 +249,21 @@ static void test_widget_interactions(void) {
     OT_REQUIRE(n == 2); /* PRESS, TOGGLE_OFF */
     OT_EXPECT(evs[1].kind == OPTICS_UI_FEEDBACK_TOGGLE_OFF);
     OT_EXPECT(checked == false);
+
+    /* A delayed consumer must still see the previous frame's event. The
+     * slider only suppresses clicks produced by its own current interaction. */
+    optics_ui_emit_feedback(ui, &(optics_ui_feedback_opts){
+                                    .kind = OPTICS_UI_FEEDBACK_CLICK,
+                                    .id = sld_id,
+                                    .tag = 42,
+                                });
+    in = make_input(-10.0f, -10.0f);
+    BUILD_SCENE(in);
+    n = drain_all(ui, evs, 16);
+    OT_REQUIRE(n == 1);
+    OT_EXPECT(evs[0].kind == OPTICS_UI_FEEDBACK_CLICK);
+    OT_EXPECT(evs[0].tag == 42);
+    OT_EXPECT(evs[0].role == OPTICS_UI_ROLE_NONE);
 
     /* Slider drag -> VALUE_CHANGE with normalized ratio. */
     const float sld_x = sld_rect.x + sld_rect.w * 0.75f;

@@ -928,25 +928,25 @@ optics_gfx_result optics_gfx_uploads_flush(optics_gfx_device *d) {
  * transfer-write -> shader-read dependency — the buffer counterpart of
  * record_image_upload's post barrier. Shared by the direct graphics-queue
  * path and by upload batches (which record graphics-side too). */
-static void record_buffer_copy_barrier(VkCommandBuffer cmd, VkBuffer dst, VkDeviceSize offset,
-                                       VkDeviceSize size) {
-    VkBufferMemoryBarrier2 post = {
-        .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2,
+static void record_buffer_copy_barrier(VkCommandBuffer cmd) {
+    /* Recycled slab ranges may become a copy source or destination through
+     * a different VkBuffer. A buffer-scoped barrier cannot cover aliases. */
+    VkMemoryBarrier2 post = {
+        .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
         .srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
         .srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
-        .dstStageMask =
-            VK_PIPELINE_STAGE_2_VERTEX_INPUT_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT |
-            VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-        .dstAccessMask = VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_2_INDEX_READ_BIT |
+        .dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_VERTEX_INPUT_BIT |
+                        VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT |
+                        VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
+                        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+        .dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT |
+                         VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_2_INDEX_READ_BIT |
                          VK_ACCESS_2_UNIFORM_READ_BIT | VK_ACCESS_2_SHADER_READ_BIT,
-        .buffer = dst,
-        .offset = offset,
-        .size = size,
     };
     VkDependencyInfo di = {
         .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-        .bufferMemoryBarrierCount = 1,
-        .pBufferMemoryBarriers = &post,
+        .memoryBarrierCount = 1,
+        .pMemoryBarriers = &post,
     };
     vkCmdPipelineBarrier2(cmd, &di);
 }
@@ -1028,7 +1028,7 @@ optics_gfx_result optics_gfx_vk_upload_to_buffer(optics_gfx_device *d, VkBuffer 
         flush_upload_batch_images(d);
         VkBufferCopy region = {.srcOffset = 0, .dstOffset = offset, .size = size};
         vkCmdCopyBuffer(d->upload_batch_cmd, staging->buffer, dst, 1, &region);
-        record_buffer_copy_barrier(d->upload_batch_cmd, dst, offset, size);
+        record_buffer_copy_barrier(d->upload_batch_cmd);
         optics_gfx_vk_upload_batch_attach_staging(d, staging);
         optics_gfx_platform_mutex_unlock(&d->upload_lock);
         return OPTICS_GFX_OK;
@@ -1067,7 +1067,7 @@ optics_gfx_result optics_gfx_vk_upload_to_buffer(optics_gfx_device *d, VkBuffer 
         /* Same-queue direct upload: execution order with later batches is
          * implicit, visibility is not — make the transfer write readable by
          * the frame work that follows on the graphics queue. */
-        record_buffer_copy_barrier(xfer_cmd, dst, offset, size);
+        record_buffer_copy_barrier(xfer_cmd);
     }
 
     vr = vkEndCommandBuffer(xfer_cmd);

@@ -44,7 +44,8 @@ alignas(uint32_t) static const unsigned char sdf_parity_comp_spv[] = {
 #define BYTES (SAMPLE_COUNT * FLOATS_PER_SAMPLE * sizeof(float))
 
 typedef struct push_constants {
-    uint64_t out_address;
+    uint32_t out_handle;
+    uint32_t out_offset;
     float half_extent[2];
     float radii[4];
     float curvature;
@@ -90,51 +91,18 @@ int main(void) {
     VkQueue queue = optics_gfx_device_vk_graphics_queue(d);
     uint32_t qfam = optics_gfx_device_vk_graphics_family(d);
 
-    VkBuffer buffer = VK_NULL_HANDLE;
-    VkDeviceMemory memory = VK_NULL_HANDLE;
-    void *mapped = nullptr;
-    {
-        VkBufferCreateInfo bci = {
-            .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-            .size = BYTES,
-            .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-            .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
-        };
-        OT_EXPECT(vkCreateBuffer(vk, &bci, nullptr, &buffer) == VK_SUCCESS);
-
-        VkMemoryRequirements mr;
-        vkGetBufferMemoryRequirements(vk, buffer, &mr);
-        uint32_t mt = optics_gfx_test_find_memory_type(d, mr.memoryTypeBits,
-                                                       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                                                           VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-        OT_EXPECT(mt != UINT32_MAX);
-        VkMemoryAllocateFlagsInfo flags = {
-            .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO,
-            .flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT,
-        };
-        VkMemoryAllocateInfo mai = {
-            .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-            .pNext = &flags,
-            .allocationSize = mr.size,
-            .memoryTypeIndex = mt,
-        };
-        OT_EXPECT(vkAllocateMemory(vk, &mai, nullptr, &memory) == VK_SUCCESS);
-        OT_EXPECT(vkBindBufferMemory(vk, buffer, memory, 0) == VK_SUCCESS);
-
-        VkBufferDeviceAddressInfo bdai = {
-            .sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO,
-            .buffer = buffer,
-        };
-        (void)bdai;
-        OT_EXPECT(vkMapMemory(vk, memory, 0, BYTES, 0, &mapped) == VK_SUCCESS);
-    }
-
-    VkBufferDeviceAddressInfo bdai = {
-        .sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO,
-        .buffer = buffer,
-    };
-    const uint64_t buffer_address = vkGetBufferDeviceAddress(vk, &bdai);
-    OT_EXPECT(buffer_address != 0);
+    optics_gfx_buffer_desc desc = OPTICS_GFX_BUFFER_DESC_INIT;
+    desc.size = BYTES;
+    desc.usage = OPTICS_GFX_BUFFER_USAGE_STORAGE;
+    desc.location = OPTICS_GFX_BUFFER_HOST_VISIBLE;
+    optics_gfx_buffer *buffer = nullptr;
+    OT_REQUIRE(optics_gfx_buffer_create(d, &desc, &buffer) == OPTICS_GFX_OK);
+    void *mapped = optics_gfx_buffer_mapped(buffer);
+    OT_REQUIRE(mapped != nullptr);
+    optics_gfx_bindless_storage_buffer_desc storage = OPTICS_GFX_BINDLESS_STORAGE_BUFFER_DESC_INIT;
+    storage.buffer = buffer;
+    optics_gfx_bindless_handle handle = OPTICS_GFX_BINDLESS_INVALID;
+    OT_REQUIRE(optics_gfx_bindless_register_storage_buffer(d, &storage, &handle) == OPTICS_GFX_OK);
 
     optics_gfx_compute_pipeline *pipeline = nullptr;
     {
@@ -208,7 +176,7 @@ int main(void) {
             }
 
             push_constants pc = {
-                .out_address = buffer_address,
+                .out_handle = handle,
                 .half_extent = {cs->half_x, cs->half_y},
                 .radii = {cs->radii.tl, cs->radii.tr, cs->radii.br, cs->radii.bl},
                 .curvature = cs->curvature,
@@ -401,9 +369,8 @@ int main(void) {
     }
 
     optics_gfx_compute_pipeline_release(pipeline);
-    vkUnmapMemory(vk, memory);
-    vkDestroyBuffer(vk, buffer, nullptr);
-    vkFreeMemory(vk, memory, nullptr);
+    optics_gfx_bindless_release(d, handle);
+    optics_gfx_buffer_release(buffer);
     optics_gfx_device_release(d);
 
     return OT_REPORT();

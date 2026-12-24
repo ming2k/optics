@@ -69,9 +69,9 @@ typedef struct optics_gfx_dmabuf_plane {
 
 typedef struct optics_gfx_dmabuf_image_desc {
     optics_gfx_struct_type type; /* OPTICS_GFX_TYPE_DMABUF_IMAGE_DESC */
-    const void *next;            /* optional optics_gfx_image_color_space_desc (ADR-0069/0070):
-                                  * tags the imported content's color space so texels
-                                  * decode into the working space when sampled */
+    /* Optional optics_gfx_image_color_space_desc (RGB content) and
+     * optics_gfx_image_ycbcr_desc (NV12/P010 matrix and range). */
+    const void *next;
     uint32_t width;
     uint32_t height;
     optics_gfx_format format; /* a optics_gfx_format matching the fourcc */

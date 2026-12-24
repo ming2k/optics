@@ -20,15 +20,15 @@ optics_test_dep = declare_dependency(
 
 gfx_test_lib = static_library(
   'gfx_test',
-  'gfx_test.c',
-  dependencies : [gfx_dep, m_dep, vulkan_dep],
+  gfx_vulkan ? 'gfx_test.c' : 'native_test.c',
+  dependencies : [gfx_dep, m_dep],
   install      : false,
 )
 
 gfx_test_dep = declare_dependency(
   link_with           : gfx_test_lib,
   include_directories : include_directories('.'),
-  dependencies        : [gfx_dep, m_dep, vulkan_dep],
+  dependencies        : [gfx_dep, m_dep],
 )
 
 if opt_ui

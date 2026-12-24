@@ -259,6 +259,7 @@ impl Surface {
     /// `vk_surface_khr` must be a live `VkSurfaceKHR` created from the same
     /// `VkInstance` as `device` ([`Device::vk_instance`]), and must outlive the
     /// returned `Surface`.
+    #[cfg(target_os = "linux")]
     pub unsafe fn from_vk(
         device: &Device,
         vk_surface_khr: *mut std::os::raw::c_void,
@@ -289,6 +290,7 @@ impl Surface {
     ///
     /// # Safety
     /// Same contract as [`Surface::from_vk`].
+    #[cfg(target_os = "linux")]
     pub unsafe fn from_vk_with_color_options(
         device: &Device,
         vk_surface_khr: *mut std::os::raw::c_void,
@@ -789,9 +791,7 @@ impl Surface {
 
     /// Backend-neutral color format selected for this surface.
     pub fn format(&self) -> Format {
-        Format::from_raw(unsafe {
-            sys::optics_gfx_format_from_vk(sys::optics_gfx_surface_vk_format(self.raw))
-        })
+        self.info().format
     }
 
     /// Acquire the next frame. Returns the backend result so callers can handle

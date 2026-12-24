@@ -52,6 +52,10 @@ if opt_ui
   )
   test('e2e_perf_invariants', test_e2e_perf_invariants, suite : 'e2e')
 
+  if not gfx_vulkan
+    # The full-stack scenario exercises the Vulkan Dual-Kawase effect.
+    subdir_done()
+  endif
   # Full-stack public-API GPU composition scenario (gfx + text + ui).
   # Uses public headers only, registered under `integration` so GPU-less hosts
   # skip it while Lavapipe CI runs it.

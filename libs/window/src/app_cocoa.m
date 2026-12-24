@@ -119,6 +119,7 @@ typedef struct cp_accum {
     uint32_t preedit_sel_hi;
     optics_window_key_event keys[OPTICS_WINDOW_INPUT_MAX_KEYS];
     uint32_t key_count;
+    optics_window_key_state key_state;
 } cp_accum;
 
 /* The staging buffers feed optics_window_input by whole-buffer memcpy in
@@ -570,9 +571,8 @@ static bool cocoa_emit_key(OpticsWindowPlatform *pl, int key, bool pressed, bool
         .keyboard = {.key = key, .pressed = pressed, .repeat = repeat, .mods = mods}};
     if (!optics_window__event_seam_emit(&ev))
         return false;
-    if (ev.keyboard.key != 0 && pl->acc.key_count < OPTICS_WINDOW_INPUT_MAX_KEYS)
-        pl->acc.keys[pl->acc.key_count++] = (optics_window_key_event){
-            .key = ev.keyboard.key, .pressed = ev.keyboard.pressed, .repeat = ev.keyboard.repeat};
+    if (ev.keyboard.key != 0)
+        optics_window_fold_key(pl->acc.keys, &pl->acc.key_count, &pl->acc.key_state, ev.keyboard);
     return true;
 }
 
@@ -809,7 +809,7 @@ static int key_id(NSEvent *event) {
     return [CAMetalLayer layer];
 }
 
-/* contentsScale + drawableSize in *device* pixels; the Vulkan swapchain is
+/* contentsScale + drawableSize in *device* pixels; the Metal content buffer is
  * sized to match drawableSize. Safe to call before the view has a window. */
 - (void)irisUpdateMetalLayer {
     CALayer *layer = [self layer];
@@ -1203,6 +1203,9 @@ static uint32_t utf8_byte_offset(NSString *s, NSUInteger loc) {
 
 - (void)windowDidResignKey:(NSNotification *)notification {
     (void)notification;
+    OpticsWindowPlatform *pl = _platform;
+    if (pl)
+        optics_window_clear_held_keys(&pl->acc.key_state, &pl->acc.mods);
     cocoa_emit_focus(false);
 }
 
@@ -1324,6 +1327,8 @@ static void drain_input(OpticsWindowPlatform *pl, optics_window_input *in, float
     in->preedit_cursor = pl->acc.preedit_cursor;
     in->preedit_sel_lo = pl->acc.preedit_sel_lo;
     in->preedit_sel_hi = pl->acc.preedit_sel_hi;
+    in->key_state = pl->acc.key_state;
+    pl->acc.key_state.overflowed = false;
     in->key_count = pl->acc.key_count;
     for (uint32_t i = 0; i < pl->acc.key_count; i++)
         in->keys[i] = pl->acc.keys[i];

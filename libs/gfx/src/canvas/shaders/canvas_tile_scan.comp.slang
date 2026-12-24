@@ -7,6 +7,7 @@
  *   backdrop : inclusive right-to-left suffix scan across each pixel row
  */
 
+#define OPTICS_GFX_BUFFER_WRITES 1
 #include "canvas_tile_common.slang"
 
 struct TilePush {

@@ -20,7 +20,6 @@
 #include "optics_test.h"
 #include <optics/gfx.h>
 #include <optics/gfx/canvas_cpu.h>
-#include <optics/gfx/vulkan.h>
 
 #include <stdlib.h>
 #include <string.h>
@@ -300,14 +299,14 @@ int main(void) {
     OT_EXPECT(cpu != nullptr);
 
     optics_gfx_arena arena;
-    OT_EXPECT(optics_gfx_arena_init(&arena, 64 * 1024, nullptr) == OPTICS_GFX_OK);
+    OT_REQUIRE(optics_gfx_arena_init(&arena, 64 * 1024, nullptr) == OPTICS_GFX_OK);
 
     optics_gfx_color clear = optics_gfx_color_rgba(12, 12, 16, 255);
-    OT_EXPECT(optics_gfx_canvas_begin(
-                  cpu, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
-                                                      .clear_color = &clear}) == OPTICS_GFX_OK);
+    OT_REQUIRE(optics_gfx_canvas_begin(
+                   cpu, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
+                                                       .clear_color = &clear}) == OPTICS_GFX_OK);
     draw_scene(cpu, &arena, nullptr, nullptr);
-    OT_EXPECT(optics_gfx_canvas_end(cpu) == OPTICS_GFX_OK);
+    OT_REQUIRE(optics_gfx_canvas_end(cpu) == OPTICS_GFX_OK);
 
     uint32_t cpu_w = 0, cpu_h = 0, cpu_stride = 0;
     const uint8_t *cpu_px = optics_gfx_canvas_cpu_pixels(cpu, &cpu_w, &cpu_h, &cpu_stride);
@@ -316,8 +315,8 @@ int main(void) {
     /* ---- GPU ---- */
     optics_gfx_device *d = optics_gfx_test_make_headless_device();
     if (!d) {
-        fprintf(stderr, "test_canvas_consistency: no Vulkan device; skipping\n");
-        OT_SKIP("no Vulkan device");
+        fprintf(stderr, "test_canvas_consistency: no native GPU; skipping\n");
+        OT_SKIP("no native GPU");
     }
 
     optics_gfx_surface *s = nullptr;
@@ -325,13 +324,13 @@ int main(void) {
         optics_gfx_surface_desc sd = OPTICS_GFX_SURFACE_DESC_INIT;
         sd.width = W;
         sd.height = H;
-        OT_EXPECT(optics_gfx_surface_create(d, &sd, &s) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_surface_create(d, &sd, &s) == OPTICS_GFX_OK);
     }
     optics_gfx_canvas *gpu = nullptr;
     {
         optics_gfx_canvas_desc cd = OPTICS_GFX_CANVAS_DESC_INIT;
         cd.surface = s;
-        OT_EXPECT(optics_gfx_canvas_create(&cd, &gpu) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_canvas_create(&cd, &gpu) == OPTICS_GFX_OK);
     }
 
     /* The glyph pipeline's GPU half needs a real atlas image and an explicit
@@ -345,29 +344,29 @@ int main(void) {
         idesc.height = GLYPH_ATLAS_H;
         idesc.format = OPTICS_GFX_FORMAT_R8_UNORM;
         idesc.initial_data = glyph_atlas_r8;
-        OT_EXPECT(optics_gfx_image_create(d, &idesc, &atlas) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_image_create(d, &idesc, &atlas) == OPTICS_GFX_OK);
 
         optics_gfx_sampler_desc sdesc = OPTICS_GFX_SAMPLER_DESC_INIT;
         sdesc.min_filter = OPTICS_GFX_FILTER_NEAREST;
         sdesc.mag_filter = OPTICS_GFX_FILTER_NEAREST;
         sdesc.address_u = OPTICS_GFX_ADDRESS_CLAMP_TO_EDGE;
         sdesc.address_v = OPTICS_GFX_ADDRESS_CLAMP_TO_EDGE;
-        OT_EXPECT(optics_gfx_sampler_create(d, &sdesc, &atlas_sampler) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_sampler_create(d, &sdesc, &atlas_sampler) == OPTICS_GFX_OK);
     }
 
     static uint8_t gpu_px[BYTES];
     {
         optics_gfx_frame *frame = nullptr;
-        OT_EXPECT(optics_gfx_surface_begin_frame(s, nullptr, &frame) == OPTICS_GFX_OK);
-        OT_EXPECT(optics_gfx_canvas_begin(
-                      gpu, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
-                                                          .frame = frame,
-                                                          .clear_color = &clear}) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_surface_begin_frame(s, nullptr, &frame) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_canvas_begin(gpu, &(optics_gfx_canvas_pass_desc){
+                                                    .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
+                                                    .frame = frame,
+                                                    .clear_color = &clear}) == OPTICS_GFX_OK);
         draw_scene(gpu, &arena, atlas, atlas_sampler);
-        OT_EXPECT(optics_gfx_canvas_end(gpu) == OPTICS_GFX_OK);
-        OT_EXPECT(optics_gfx_frame_submit(frame) == OPTICS_GFX_OK);
-        OT_EXPECT(optics_gfx_frame_present(frame) == OPTICS_GFX_OK);
-        OT_EXPECT(optics_gfx_surface_read_pixels(s, gpu_px, BYTES) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_canvas_end(gpu) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_frame_submit(frame) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_frame_present(frame) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_surface_read_pixels(s, gpu_px, BYTES) == OPTICS_GFX_OK);
     }
 
     /* ---- Interior probes (CPU value is the reference) ---- */
@@ -429,25 +428,25 @@ int main(void) {
     {
         optics_gfx_arena_reset(&arena);
         optics_gfx_color dark_bg = optics_gfx_color_rgba(9, 10, 13, 255);
-        OT_EXPECT(optics_gfx_canvas_begin(cpu, &(optics_gfx_canvas_pass_desc){
-                                                   .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
-                                                   .clear_color = &dark_bg}) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_canvas_begin(cpu, &(optics_gfx_canvas_pass_desc){
+                                                    .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
+                                                    .clear_color = &dark_bg}) == OPTICS_GFX_OK);
         draw_low_alpha_parity_scene(cpu, &arena, nullptr, nullptr);
-        OT_EXPECT(optics_gfx_canvas_end(cpu) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_canvas_end(cpu) == OPTICS_GFX_OK);
         cpu_px = optics_gfx_canvas_cpu_pixels(cpu, &cpu_w, &cpu_h, &cpu_stride);
 
         optics_gfx_arena_reset(&arena);
         optics_gfx_frame *frame = nullptr;
-        OT_EXPECT(optics_gfx_surface_begin_frame(s, nullptr, &frame) == OPTICS_GFX_OK);
-        OT_EXPECT(optics_gfx_canvas_begin(gpu, &(optics_gfx_canvas_pass_desc){
-                                                   .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
-                                                   .frame = frame,
-                                                   .clear_color = &dark_bg}) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_surface_begin_frame(s, nullptr, &frame) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_canvas_begin(gpu, &(optics_gfx_canvas_pass_desc){
+                                                    .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
+                                                    .frame = frame,
+                                                    .clear_color = &dark_bg}) == OPTICS_GFX_OK);
         draw_low_alpha_parity_scene(gpu, &arena, atlas, atlas_sampler);
-        OT_EXPECT(optics_gfx_canvas_end(gpu) == OPTICS_GFX_OK);
-        OT_EXPECT(optics_gfx_frame_submit(frame) == OPTICS_GFX_OK);
-        OT_EXPECT(optics_gfx_frame_present(frame) == OPTICS_GFX_OK);
-        OT_EXPECT(optics_gfx_surface_read_pixels(s, gpu_px, BYTES) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_canvas_end(gpu) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_frame_submit(frame) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_frame_present(frame) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_surface_read_pixels(s, gpu_px, BYTES) == OPTICS_GFX_OK);
 
         static const struct {
             uint32_t x, y;

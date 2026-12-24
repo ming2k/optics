@@ -3,6 +3,7 @@
  * reading pre-binned segment lists and per-pixel-row backdrops (ADR-0116 / ADR-0120).
  */
 
+#define OPTICS_GFX_BUFFER_WRITES 1
 #include "canvas_tile_common.slang"
 
 struct PushConstants {

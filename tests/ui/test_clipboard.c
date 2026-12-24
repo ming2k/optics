@@ -105,6 +105,17 @@ static void test_input_size_guard(void) {
     modern.size = sizeof(optics_ui_input);
     memcpy(modern.preedit_utf8, "abc", 3);
     modern.preedit_cursor = 2;
+    modern.key_state.down['a' / 32] = UINT32_C(1) << ('a' % 32);
+    OT_EXPECT(optics_ui_input_key_down(&modern, 'a'));
+    modern.size = 0;
+    OT_EXPECT(optics_ui_input_key_down(&modern, 'a'));
+    modern.size = offsetof(optics_ui_input, key_state);
+    OT_EXPECT(!optics_ui_input_key_down(&modern, 'a'));
+    modern.size += sizeof modern.key_state.down;
+    OT_EXPECT(!optics_ui_input_key_down(&modern, 'a'));
+    optics_ui_begin(ui, &modern);
+    optics_ui_test_end(ui);
+    modern.size = sizeof modern;
     optics_ui_begin(ui, &modern);
     optics_ui_test_end(ui);
     /* nothing crashes; preedit copied through */

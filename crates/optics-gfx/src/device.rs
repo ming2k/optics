@@ -311,27 +311,32 @@ impl Device {
 
     /// Raw `VkInstance` gfx created. Feed to `ash` (as a `u64` via `as_raw`)
     /// when constructing a `VkSurfaceKHR` for a windowed backend.
+    #[cfg(target_os = "linux")]
     pub fn vk_instance(&self) -> sys::VkInstance {
         unsafe { sys::optics_gfx_device_vk_instance(self.raw) }
     }
 
     /// Raw Vulkan handle — for integrating native Vulkan code. The handle
     /// is owned by the device; do not destroy it.
+    #[cfg(target_os = "linux")]
     pub fn vk_physical_device(&self) -> sys::VkPhysicalDevice {
         unsafe { sys::optics_gfx_device_vk_physical_device(self.raw) }
     }
 
     /// Raw Vulkan device handle. Owned by gfx; do not destroy.
+    #[cfg(target_os = "linux")]
     pub fn vk_device(&self) -> sys::VkDevice {
         unsafe { sys::optics_gfx_device_vk_device(self.raw) }
     }
 
     /// Raw Vulkan graphics queue handle. Owned by gfx; do not destroy.
+    #[cfg(target_os = "linux")]
     pub fn vk_graphics_queue(&self) -> sys::VkQueue {
         unsafe { sys::optics_gfx_device_vk_graphics_queue(self.raw) }
     }
 
     /// Queue family index of the graphics queue.
+    #[cfg(target_os = "linux")]
     pub fn vk_graphics_family(&self) -> u32 {
         unsafe { sys::optics_gfx_device_vk_graphics_family(self.raw) }
     }

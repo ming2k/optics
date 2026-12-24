@@ -9,11 +9,9 @@
 #include <optics/gfx/vulkan.h>
 
 /* Immutable color interpretation shared by an image and every pixel version
- * derived from it. ICC profiles, the params buffer, and the baked LUT are
- * content-independent, so copy-on-write never duplicates them. */
+ * derived from it. Copy-on-write shares the params buffer and baked LUT. */
 typedef struct optics_gfx_image_color {
     atomic_uint refs;
-    optics_gfx_icc_profile *icc;
     optics_gfx_buffer *color_params;
     optics_gfx_bindless_handle color_params_bindless;
     uint64_t color_params_address;
@@ -34,16 +32,6 @@ typedef struct optics_gfx_image_shared {
     _Atomic(const void *) canonical;
     atomic_bool deferred_pending;
 } optics_gfx_image_shared;
-
-/* How a sampled image's texels become colour. Every image except a 2-plane
- * YCbCr dma-buf import is NONE; an import picks the matrix from the primaries
- * of its content colour space (optics_gfx_image_init_color), because a video
- * producer encodes with the matrix of the gamut it targets. */
-typedef enum optics_gfx_ycbcr_matrix : uint32_t {
-    OPTICS_GFX_YCBCR_NONE = 0,
-    OPTICS_GFX_YCBCR_BT709 = 1,  /* limited range, BT.709 */
-    OPTICS_GFX_YCBCR_BT2020 = 2, /* limited range, BT.2020 non-constant luminance */
-} optics_gfx_ycbcr_matrix;
 
 /* The planar YCbCr formats. They are sampleable only as dma-buf imports and
  * deliberately absent from optics_gfx_format_to_vk, so every other path
@@ -77,6 +65,7 @@ struct optics_gfx_image {
     optics_gfx_bindless_handle bindless;
     optics_gfx_bindless_handle bindless_chroma; /* INVALID unless view_chroma is set */
     optics_gfx_bindless_handle bindless_storage;
+    bool ycbcr_full_range;
     optics_gfx_ycbcr_matrix ycbcr; /* NONE unless view_chroma is set */
     VkImageLayout current_layout;
     bool render_target;

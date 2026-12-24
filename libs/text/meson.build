@@ -7,7 +7,9 @@
 
 ft_dep = dependency('freetype2',  required : true)
 hb_dep = dependency('harfbuzz',   required : true)
-fb_dep = dependency('fribidi',    required : true)
+# Only the library is embedded. The standalone CLI vendors a pre-C23 getopt.
+fb_dep = dependency('fribidi', required : true,
+  default_options : ['bin=false', 'docs=false', 'tests=false'])
 text_backend_deps = [ft_dep, hb_dep, fb_dep]
 
 text_host_system = host_machine.system()

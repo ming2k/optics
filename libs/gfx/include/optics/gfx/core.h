@@ -181,11 +181,10 @@ typedef enum optics_gfx_format : uint32_t {
     /* 10-bit colour (packed A2B10G10R10; DRM_FORMAT_ABGR2101010) */
     OPTICS_GFX_FORMAT_RGB10A2_UNORM = 14,
 
-    /* 2-plane 4:2:0 limited-range YCbCr video (DRM_FORMAT_NV12 / P010). Only
+    /* 2-plane 4:2:0 YCbCr video (DRM_FORMAT_NV12 / P010). Only
      * optics_gfx_image_import_dmabuf accepts them; every other image, target,
-     * surface and pipeline path rejects them as unsupported. The canvas
-     * decodes with BT.2020 NCL when the import's colour tag has BT.2020
-     * primaries, BT.709 otherwise. */
+     * surface and pipeline path rejects them as unsupported. See
+     * optics_gfx_image_ycbcr_desc for matrix and range defaults. */
     OPTICS_GFX_FORMAT_NV12 = 15,
     OPTICS_GFX_FORMAT_P010 = 16,
 
@@ -343,6 +342,7 @@ typedef enum optics_gfx_struct_type : uint32_t {
     /* 56 was the present-timing stub descriptor tag (ADR-0187) — retired. Never reuse. */
     /* 57 was shader module descriptor tag — retired. Never reuse. */
     OPTICS_GFX_TYPE_SURFACE_NATIVE_DESC = 58,
+    OPTICS_GFX_TYPE_IMAGE_YCBCR_DESC = 59,
     /* Append only. Never repurpose. */
 } optics_gfx_struct_type;
 
@@ -370,6 +370,7 @@ static_assert(OPTICS_GFX_TYPE_DISPLAY_LIST_SERIALIZE_OPTS == 53,
               "optics_gfx_struct_type: append only — never renumber");
 static_assert(OPTICS_GFX_TYPE_DISPLAY_LIST_DESERIALIZE_OPTS == 54,
               "optics_gfx_struct_type: append only — never renumber");
+static_assert(OPTICS_GFX_TYPE_IMAGE_YCBCR_DESC == 59, "append-only image representation tag");
 static_assert(OPTICS_GFX_TYPE_SURFACE_NATIVE_DESC == 58,
               "optics_gfx_struct_type: append only — never renumber");
 
@@ -535,6 +536,26 @@ typedef struct optics_gfx_image_desc {
 
 #define OPTICS_GFX_IMAGE_DESC_INIT {.type = OPTICS_GFX_TYPE_IMAGE_DESC}
 
+/* Optional representation for NV12/P010 dma-buf imports (ADR-0214).
+ * Absent: limited range and BT.709 (BT.2020 NCL for BT.2020 primaries).
+ * This conversion precedes the independent RGB content color transform. */
+typedef enum optics_gfx_ycbcr_matrix : uint32_t {
+    OPTICS_GFX_YCBCR_NONE = 0,
+    OPTICS_GFX_YCBCR_BT709 = 1,
+    OPTICS_GFX_YCBCR_BT2020 = 2,
+    OPTICS_GFX_YCBCR_BT601 = 3,
+} optics_gfx_ycbcr_matrix;
+
+typedef struct optics_gfx_image_ycbcr_desc {
+    optics_gfx_struct_type type;
+    const void *next;
+    optics_gfx_ycbcr_matrix matrix; /* NONE is invalid for explicit tags. */
+    bool full_range;
+} optics_gfx_image_ycbcr_desc;
+
+#define OPTICS_GFX_IMAGE_YCBCR_DESC_INIT                                                           \
+    {.type = OPTICS_GFX_TYPE_IMAGE_YCBCR_DESC, .matrix = OPTICS_GFX_YCBCR_BT709}
+
 /* Optional optics_gfx_image_desc extension tagging the content's color space
  * (ADR-0069/0070). Untagged images keep the format-derived default:
  * 8-bit formats are sRGB, RGBA16_SFLOAT is working-space linear.
@@ -542,8 +563,8 @@ typedef struct optics_gfx_image_desc {
  * `space` tags parametric content (e.g. a Display P3 texture). `icc`
  * takes precedence: a parametric-extractable profile behaves like
  * `space`; a LUT-only profile is baked into a 3D LUT at creation and
- * sampled by the canvas image pipeline. Both are read only during
- * optics_gfx_image_create. Tagging changes how texels are decoded into the
+ * sampled by the canvas image pipeline. Both are borrowed only during
+ * image creation or dma-buf import. Tagging changes how texels are decoded into the
  * working space — it never re-encodes the stored pixels. */
 typedef struct optics_gfx_image_color_space_desc {
     optics_gfx_struct_type type; /* OPTICS_GFX_TYPE_IMAGE_COLOR_SPACE_DESC */
@@ -691,9 +712,9 @@ typedef void (*optics_gfx_pipeline_cache_save_fn)(void *userdata, const void *da
 /* ================================================================== */
 
 typedef enum optics_gfx_validation_mode : uint32_t {
-    OPTICS_GFX_VALIDATION_AUTO = 0, /* on iff debug build */
+    OPTICS_GFX_VALIDATION_AUTO = 0, /* best effort in builds without NDEBUG */
     OPTICS_GFX_VALIDATION_OFF = 1,
-    OPTICS_GFX_VALIDATION_ON = 2,
+    OPTICS_GFX_VALIDATION_ON = 2, /* require the layer and diagnostic messenger */
 } optics_gfx_validation_mode;
 
 /* Optional optics_gfx_device_desc extension that makes physical-device selection
@@ -1126,7 +1147,7 @@ typedef struct optics_gfx_surface_desc {
  * handle so callers (including liboptics_window) remain graphics-API-agnostic
  * (ADR-0212). When chained on optics_gfx_surface_desc.next, liboptics_gfx
  * creates and owns the underlying native surface/swapchain (VkSurfaceKHR on
- * Linux Vulkan, IDXGISwapChain4 on Windows D3D12, CAMetalLayer on macOS Metal). */
+ * Linux Vulkan, IDXGISwapChain3 on Windows D3D12, CAMetalLayer on macOS Metal). */
 typedef struct optics_gfx_surface_native_desc {
     optics_gfx_struct_type type; /* OPTICS_GFX_TYPE_SURFACE_NATIVE_DESC */
     const void *next;

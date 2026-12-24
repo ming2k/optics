@@ -101,6 +101,22 @@ pub struct DmabufImage<'a> {
     pub acquire_sync_fd: Option<OwnedFd>,
     pub ownership: DmabufOwnership,
     /// Content colour space (ADR-0069/0070); for a YCbCr import its primaries
-    /// also select the decode matrix (BT.2020 or BT.709).
+    /// select the fallback matrix when no explicit representation is supplied.
     pub color_space: ImageColorSpace<'a>,
+}
+
+/// Matrix converting YCbCr samples into encoded RGB before color management.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum YcbcrMatrix {
+    Bt601,
+    Bt709,
+    /// BT.2020 non-constant luminance.
+    Bt2020,
+}
+
+/// Explicit representation of a planar video buffer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct YcbcrRepresentation {
+    pub matrix: YcbcrMatrix,
+    pub full_range: bool,
 }

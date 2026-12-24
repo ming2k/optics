@@ -211,6 +211,14 @@ typedef struct optics_ui_key_event {
 
 #define OPTICS_UI_PREEDIT_MAX 256
 
+/* Portable key levels from focus snapshots and accepted non-repeat edges.
+ * The level persists across frames and clears on focus loss. The history
+ * flag applies only to this frame. Custom ids above F12 are edge-only. */
+typedef struct optics_ui_key_state {
+    uint32_t down[OPTICS_UI_KEY_F12 / 32 + 1];
+    bool overflowed;
+} optics_ui_key_state;
+
 typedef struct optics_ui_input {
     uint32_t size; /* sizeof(optics_ui_input); 0 = trust
                       full struct (forward-compat
@@ -267,7 +275,14 @@ typedef struct optics_ui_input {
     bool pen_active;
     float pen_pressure;
     bool pen_eraser;
+    optics_ui_key_state key_state;
 } optics_ui_input;
+
+[[nodiscard]] static inline bool optics_ui_input_key_down(const optics_ui_input *in, int key) {
+    return in && key > 0 && key <= OPTICS_UI_KEY_F12 &&
+           (!in->size || in->size >= offsetof(optics_ui_input, key_state) + sizeof in->key_state) &&
+           (in->key_state.down[key / 32] & (UINT32_C(1) << (key % 32))) != 0;
+}
 
 /* Host clipboard interface (ADR-0036). Supplied in optics_ui_desc; optional.
  * Paste is asynchronous (matches Wayland wl_data_device): a request is

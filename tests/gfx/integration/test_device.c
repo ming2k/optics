@@ -45,6 +45,14 @@ static uint32_t selected_drm_nodes(optics_gfx_device *device,
 }
 
 int main(void) {
+    {
+        optics_gfx_device_desc desc = OPTICS_GFX_DEVICE_DESC_INIT;
+        desc.headless = true;
+        desc.validation = (optics_gfx_validation_mode)UINT32_MAX;
+        optics_gfx_device *invalid = nullptr;
+        OT_EXPECT(optics_gfx_device_create(&desc, &invalid) == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+        OT_EXPECT(invalid == nullptr);
+    }
     /* --- descriptor validation never reaches a driver ------------------ */
     {
         optics_gfx_drm_device_identity identity = {

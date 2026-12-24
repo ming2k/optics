@@ -68,8 +68,7 @@ compares the GPU backend against the CPU oracle pixel-by-pixel across both
 opaque geometry and low-alpha straight sRGB draws on every parity-covered
 pipeline (`solid`, `gradient`, `sdf`, `vector`, `glyph`, per [ADR-0211](../adr/0211-straight-srgb-color-contract-and-linear-premultiplication.md))
 and is expected to pass on every platform's native GPU backend (Vulkan 1.3+ on
-Linux, and transitional Vulkan/MoltenVK on Windows/macOS until ADR-0212 Phases
-4–5 land native D3D12 and Metal 3/4). Low-alpha transition monotonicity (preventing quantization flicker at
+Linux, D3D12 on Windows and Metal 4 on macOS). Low-alpha transition monotonicity (preventing quantization flicker at
 $A \in [1, 12]$) is additionally gated end-to-end on both CPU (`test_canvas_cpu`)
 and GPU (`test_canvas_render`). See [Cross-platform](cross-platform.md).
 
@@ -147,14 +146,24 @@ to the program under test and to benchmarks.
 Vulkan fixtures live in `tests/support/gfx_test.h`, separately from assertions:
 
 ```c
-optics_gfx_device *d = gfx_test_make_headless_device();
+optics_gfx_device *d = optics_gfx_test_make_headless_device();
 if (!d)
     OT_SKIP("no Vulkan device");
 ```
 
 The split is intentional: a CPU-only unit test links `optics_test` alone, while
-`gfx_test` is the one place that owns ICD pinning, validation-layer probing, and
-memory-type selection.
+`gfx_test` owns ICD pinning, validation policy and memory-type selection.
+The Vulkan backend checks layer availability. Set
+`OPTICS_TEST_REQUIRE_VALIDATION=1` to request explicit validation across
+shared GPU fixtures and fail on validation errors. Dedicated diagnostic
+tests also check warnings. To reproduce Linux CI's synchronization checks
+from the repository root, run
+
+```bash
+OPTICS_TEST_REQUIRE_GPU=1 OPTICS_TEST_REQUIRE_VALIDATION=1 \
+  VK_LAYER_SETTINGS_PATH="$PWD/tools/config/vk_layer_settings.txt" \
+  meson test -C build --suite integration --print-errorlogs
+```
 
 ## Topology and Registration
 
@@ -182,11 +191,11 @@ The `lint` lane runs essential tree-level gates that no single test binary can o
 
 | Gate | What it proves |
 |------|----------------|
-| `wayland_listeners` | Every Wayland listener event has a non-NULL slot (prevents `libwayland` aborts). |
+| `wayland_listeners` | With the Wayland backend enabled, every listener event has a non-NULL slot (prevents `libwayland` aborts). |
 | `version_lockstep_tree` | Meson, the umbrella header, every library header, and the Cargo workspace name one version. |
 | `library_purity` | Shared libraries do not write to stdout; no retired top-level libraries or branded materials in `.c`, `.h` **or `.slang`**; zero graphics-API headers above `libs/gfx` (ADR-0212); window presenters record damage in the gfx ledger (ADR-0205); every public header is installed with an `extern "C"` guard. |
 | `library_purity_selftest` | The branded-material matchers still reject every spelling the rule claims to forbid, and still accept prose and unrelated identifiers (ADR-0183). |
-| `shader_cross_targets` | Every internal `.slang` shader compiles cleanly to SPIR-V 1.6, DXIL SM 6.6, and Metal MSL under the cross-native shader ABI (ADR-0212). |
+| `shader_native` | Compiles internal Slang shaders for the Meson host system (Linux SPIR-V, Windows DXIL, macOS MSL). Run `python3 tools/check_shader_targets.py --target all` for cross-platform coverage (ADR-0212). |
 | `canvas_pipeline_parity` | Every GPU canvas pipeline is witnessed by the CPU oracle or carries a live documented exemption. |
 | `gpu_object_ledger` | Every Vulkan object allocation in `liboptics_gfx` is accounted for in the observation ledger. |
 | `gpu_object_ledger_selftest` | The GPU object ledger scanner still catches unrecorded Vulkan creations and accepts clean TUs. |
@@ -246,9 +255,16 @@ OPTICS_GFX_ALLOW_SOFTWARE_DEVICE=1 OPTICS_TEST_REQUIRE_GPU=1 \
 The ICD file name varies by distribution (`lvp_icd.json`, `lvp_icd.x86_64.json`).
 `OPTICS_TEST_REQUIRE_GPU=1` makes a missing device fail the run instead of
 skipping every GPU test: without it, a wrong ICD path reports green.
-The Linux and Windows Lavapipe CI jobs also set
+The Linux Lavapipe CI jobs also set
 `OPTICS_TEST_REQUIRE_LAVAPIPE=1` so `device_hardware` verifies the selected
 driver's Vulkan ID. The Linux jobs require a readable native ICD manifest.
+
+The Sway runner starts a private headless compositor, selects Lavapipe
+unless a driver is specified, and enables `OPTICS_TEST_VIRTUAL_POINTER=1`.
+The test sends motion and clicks through a test-only client generated from
+[wlroots virtual pointer v1](https://github.com/swaywm/wlr-protocols/blob/master/unstable/wlr-virtual-pointer-unstable-v1.xml).
+The protocol XML and its license live in `tests/window/integration/`.
+Running directly on a desktop without this flag leaves pointer injection off.
 
 The Linux `dmabuf_unwind` unit test compiles `libs/gfx/src/core/dmabuf.c`
 against mock Vulkan/internal stubs to exercise Lavapipe disjoint rejection
@@ -256,30 +272,41 @@ before Vulkan allocation, `dup()`-FD single-allocation identity, second-plane
 allocation/property failures, pre-submit view/bindless/colour failures, and
 acquire-submit failures (`DEVICE_LOST`, `TIMEOUT`, `BACKEND_FAILURE`), asserting
 exact-once teardown, zero leaked descriptors, and caller FD preservation.
+It checks both plane view formats and the acquire semaphore and stage passed
+to submission, independent of producer timing.
 
-The Linux `dmabuf_ycbcr` integration test enforces `OPTICS_TEST_REQUIRE_LAVAPIPE=1`
+The Linux `dmabuf_ycbcr` integration test honors `OPTICS_TEST_REQUIRE_LAVAPIPE=1`
 (verifying `VK_DRIVER_ID_MESA_LLVMPIPE` and exercising the Lavapipe disjoint
 rejection guard even when `/dev/udmabuf` is absent). When `/dev/udmabuf` is
-present it also verifies same-FD and `dup()`-FD NV12 pixel decode, a real
+accessible and linear import is supported, it also verifies same-FD and `dup()`-FD NV12 pixel decode, a real
 producer `SYNC_FD` acquire fence, and padded disjoint buffers so an early size
 failure cannot mask a plane-binding regression on Lavapipe. The
 [production DMA-BUF gate](release.md#linux-dma-buf-zero-copy-gate) uses a real
 producer and requires successful import on the specified DRM device.
 
-On Windows (MSYS2 UCRT64), install `mingw-w64-ucrt-x86_64-mesa` for the same
-lavapipe ICD; the loader needs the Windows form of the path. An elevated shell
-ignores `VK_ICD_FILENAMES`: register the manifest instead, as CI does
-(`reg add HKLM\SOFTWARE\Khronos\Vulkan\Drivers /v <manifest> /t REG_DWORD /d 0`).
+On Windows (MSYS2 UCRT64), run the same WARP and Win32 checks as CI.
+Each software device can use the full CPU pool, so run one process at a time.
 
-```bash
-VK_ICD_FILENAMES="$(cygpath -w /ucrt64/share/vulkan/icd.d/lvp_icd.x86_64.json)" \
-OPTICS_GFX_ALLOW_SOFTWARE_DEVICE=1 OPTICS_TEST_REQUIRE_GPU=1 \
-  meson test -C build --suite integration
+```sh
+OPTICS_GFX_D3D12_WARP=1 OPTICS_TEST_REQUIRE_GPU=1 OPTICS_TEST_REQUIRE_CONFORMS=1 \
+  meson test -C build -j 1 --print-errorlogs --suite integration --suite conformance
 ```
 
-On macOS, `integration` needs a Metal device for MoltenVK; without one, run
-`unit`, `e2e`, and `lint`. Which suites CI runs per platform is the platform's
-support tier ([Cross-platform](cross-platform.md#support-tiers), ADR-0202).
+Unset `OPTICS_GFX_D3D12_WARP` for hardware qualification. The WARP job does
+not require the D3D12 debug layer. To require it on a machine with Graphics
+Tools installed, set `OPTICS_TEST_REQUIRE_VALIDATION=1` as well.
+
+On macOS, run the strict integration suite on a Metal 4 GPU.
+
+```sh
+MTL_DEBUG_LAYER=1 OPTICS_TEST_REQUIRE_VALIDATION=1 OPTICS_TEST_REQUIRE_GPU=1 \
+  meson test -C build --print-errorlogs --suite integration
+```
+
+The manual `ci-cross` macOS job reports the default Metal device and its Metal 4
+support. The [release job](release.md#metal-4-release-gate) requires a supported
+device, API validation, all eight rendering tests and zero integration skips. Shader compilation alone and skipped rendering tests do not qualify a
+host for the [Renders tier](cross-platform.md#support-tiers).
 
 ### Regional canvas and image repair
 
@@ -322,6 +349,10 @@ meson setup build-asan -Dtests=true \
 meson compile -C build-asan
 meson test -C build-asan
 ```
+
+Run `test_zero_alloc` in a regular glibc build. It counts allocator calls
+by interposing the libc entry points and skips under ASan, which uses those
+same hooks.
 
 Standalone leak inspection (`-Db_sanitize=leak`) and thread safety
 (`-Db_sanitize=thread`) are also supported.

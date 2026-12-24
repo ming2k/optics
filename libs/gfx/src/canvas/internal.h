@@ -5,11 +5,13 @@
 #define OPTICS_GFX_CANVAS_INTERNAL_H
 
 #include "../core/internal.h"
+#include "shaders/canvas_image_flags.h"
 #include <assert.h>
 #include <math.h>
 #include <optics/gfx/canvas.h>
+#ifndef OPTICS_GFX_NATIVE
 #include <optics/gfx/compute.h>
-#include <optics/gfx/vulkan.h>
+#endif
 #include <stdint.h>
 
 void canvas_fail(optics_gfx_canvas *c, optics_gfx_result result, const char *message);
@@ -544,7 +546,7 @@ typedef struct optics_gfx_canvas_gradient_stop_pc {
 typedef struct optics_gfx_canvas_push {
     uint64_t verts_address;        /* offset  0 */
     float inv_window_size[2];      /* offset  8 */
-    uint64_t color_params_address; /* offset 16 — optics_gfx_image_color_params BDA,
+    uint64_t color_params_address; /* offset 16 — packed image color buffer reference,
                                     * 0 = format-default content space (ADR-0069) */
     uint32_t kind;                 /* offset 24 (0 solid, 1 linear, 2 radial, 3 image) */
     uint32_t num_stops;            /* offset 28 */
@@ -565,7 +567,7 @@ typedef struct optics_gfx_canvas_push {
                     float image_src[4];      /* offset 144 — u, v, du, dv (normalised) */
                 };
                 struct {
-                    uint64_t tile_dispatch;  /* offset 120 — BDA to optics_gfx_gpu_tile_dispatch */
+                    uint64_t tile_dispatch;  /* offset 120 — packed tile dispatch reference */
                     uint32_t image_handle;   /* offset 128 — image pattern bindless handle */
                     uint32_t sampler_handle; /* offset 132 — image pattern sampler handle */
                     float uv_row0[2];        /* offset 136 — du/dx, du/dy */
@@ -590,6 +592,7 @@ typedef struct optics_gfx_canvas_push {
 
 static_assert(sizeof(optics_gfx_canvas_push) == 160,
               "optics_gfx_canvas_push must remain 160 bytes");
+static_assert(offsetof(optics_gfx_canvas_push, chroma_handle) == 52, "chroma handle offset");
 static_assert(offsetof(optics_gfx_canvas_push, sdf.inv) == 32, "sdf.inv offset");
 static_assert(offsetof(optics_gfx_canvas_push, sdf.radii) == 64, "sdf.radii offset");
 static_assert(offsetof(optics_gfx_canvas_push, sdf.box) == 128, "sdf.box offset");
@@ -680,7 +683,9 @@ struct optics_gfx_canvas_record_slot {
 /*  geometry helpers, or path/paint internals.                         */
 /* ------------------------------------------------------------------ */
 
+#ifndef OPTICS_GFX_NATIVE
 #include "../core/image_internal.h"
+#endif
 
 /* ------------------------------------------------------------------ */
 /*  Path                                                              */
@@ -717,17 +722,7 @@ typedef enum canvas_pipe_id : uint32_t {
     CANVAS_PIPE_COUNT,
 } canvas_pipe_id;
 
-/* optics_gfx_canvas_push.kind high bits: content decode hints (ADR-0069).
- * Set when the sampled 8-bit UNORM image holds sRGB-encoded content
- * that hardware views cannot decode for us. */
-#define OPTICS_GFX_CANVAS_PUSH_DECODE_SRGB 0x100u
-/* color_params_address holds a live buffer reference (ADR-0070). */
-#define OPTICS_GFX_CANVAS_PUSH_HAS_COLOR_PARAMS 0x200u
-/* 2-plane YCbCr image: luma in image_handle, CbCr in chroma_handle,
- * limited range, BT.709 matrix unless YCBCR_BT2020 is also set. */
-#define OPTICS_GFX_CANVAS_PUSH_YCBCR 0x400u
-#define OPTICS_GFX_CANVAS_PUSH_YCBCR_BT2020 0x800u
-
+#ifndef OPTICS_GFX_NATIVE
 optics_gfx_result get_canvas_pipeline_id(optics_gfx_device *device, VkFormat color_format,
                                          canvas_pipe_id id, optics_gfx_blend_mode blend,
                                          VkPipelineLayout *out_layout, VkPipeline *out_pipeline);
@@ -745,6 +740,8 @@ optics_gfx_result
 canvas_get_tile_compute_pipelines(optics_gfx_device *device,
                                   optics_gfx_compute_pipeline *out[CANVAS_TILE_PIPE_COUNT]);
 
+#endif
+
 /* Software-backend constructor behind optics_gfx_canvas_create (backend_cpu.c). */
 OPTICS_GFX_NODISCARD optics_gfx_result optics_gfx_canvas_cpu_create(uint32_t width, uint32_t height,
                                                                     float scale,
@@ -761,6 +758,8 @@ void optics_gfx_canvas_free_scratch(optics_gfx_canvas *c);
 
 void push_vertex(optics_gfx_canvas_vertex *v, optics_gfx_point p, optics_gfx_mat3x2 tx,
                  optics_gfx_color c);
+void canvas_set_image_color(optics_gfx_canvas_push *out, const optics_gfx_image *img,
+                            uint32_t kind);
 void build_push(optics_gfx_canvas *c, const canvas_paint *paint, optics_gfx_canvas_push *out);
 void submit_triangles(optics_gfx_canvas *c, const canvas_paint *paint,
                       const optics_gfx_canvas_vertex *verts, uint32_t vertex_count);

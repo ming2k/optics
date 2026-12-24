@@ -681,10 +681,10 @@ OPTICS_GFX_API void optics_gfx_canvas_draw_glyph_run(optics_gfx_canvas *c,
  * ring size. */
 OPTICS_GFX_API uint64_t optics_gfx_canvas_dropped_draws(const optics_gfx_canvas *c);
 
-/* Vulkan batching diagnostics, cumulative since canvas creation.
+/* GPU batching diagnostics, cumulative since canvas creation.
  * `submit_calls` counts front-end batches handed to the backend;
- * `recorded_draws` counts vkCmdDraw commands after consecutive compatible
- * submits are merged. Both are zero for the CPU backend. */
+ * `recorded_draws` counts merged Vulkan draws or passes encoded into the
+ * D3D12/Metal compute stream. Both are zero for the CPU backend. */
 OPTICS_GFX_API uint64_t optics_gfx_canvas_submit_calls(const optics_gfx_canvas *c);
 OPTICS_GFX_API uint64_t optics_gfx_canvas_recorded_draws(const optics_gfx_canvas *c);
 

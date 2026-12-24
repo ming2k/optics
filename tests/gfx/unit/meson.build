@@ -74,11 +74,13 @@ test_icc = executable('test_icc',
 )
 test('icc', test_icc, suite : 'unit')
 
-test_format = executable('test_format',
-  'test_format.c',
-  dependencies : [gfx_dep, vulkan_dep, m_dep, optics_test_dep],
-)
-test('format', test_format, suite : 'unit')
+if gfx_vulkan
+  test_format = executable('test_format',
+    'test_format.c',
+    dependencies : [gfx_dep, vulkan_dep, m_dep, optics_test_dep],
+  )
+  test('format', test_format, suite : 'unit')
+endif
 
 test_canvas_paint = executable('test_canvas_paint',
   'test_canvas_paint.c',

@@ -7,7 +7,31 @@
 #define CANVAS_IMAGE_COMMON_SLANG
 
 #include "canvas_color.slang"
+#include "canvas_image_flags.h"
 #include "optics_gfx_bindless.slang"
+
+float4 optics_gfx_canvas_ycbcr(float y, float2 cbcr, uint32_t kind) {
+    /* Reconstruct code values before removing the digital pedestal.
+     * P010 stores each ten-bit sample in the high bits of a UNORM16. */
+    bool p010 = (kind & OPTICS_GFX_CANVAS_PUSH_YCBCR_P010) != 0u;
+    bool full = (kind & OPTICS_GFX_CANVAS_PUSH_YCBCR_FULL) != 0u;
+    float scale = p010 ? (65535.0f / 64.0f) : 255.0f;
+    float stepSize = p010 ? 4.0f : 1.0f;
+    float peak = p010 ? 1023.0f : 255.0f;
+    float yy = (y * scale - (full ? 0.0f : 16.0f * stepSize))
+               / (full ? peak : 219.0f * stepSize);
+    float2 uvCode = (cbcr * scale - 128.0f * stepSize) / (full ? peak : 224.0f * stepSize);
+    float cb = uvCode.x;
+    float cr = uvCode.y;
+    float3 rgb;
+    if ((kind & OPTICS_GFX_CANVAS_PUSH_YCBCR_BT2020) != 0u)
+        rgb = float3(yy + 1.4746f * cr, yy - 0.164553f * cb - 0.571353f * cr, yy + 1.8814f * cb);
+    else if ((kind & OPTICS_GFX_CANVAS_PUSH_YCBCR_BT601) != 0u)
+        rgb = float3(yy + 1.402f * cr, yy - 0.344136f * cb - 0.714136f * cr, yy + 1.772f * cb);
+    else
+        rgb = float3(yy + 1.5748f * cr, yy - 0.187324f * cb - 0.468124f * cr, yy + 1.8556f * cb);
+    return float4(saturate(rgb), 1.0f);
+}
 
 struct ColorParams {
     float4   primaries[3];

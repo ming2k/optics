@@ -161,9 +161,10 @@ typedef struct optics_gfx_bindless_storage_buffer_desc {
  *
  * Errors:
  *   OPTICS_GFX_ERROR_INVALID_ARGUMENT — null device/desc/out, wrong `type`,
- *     non-null `next`, or a null/empty buffer.
- *   OPTICS_GFX_ERROR_OUT_OF_RANGE     — `offset` beyond the buffer, or a
- *     `range` (other than VK_WHOLE_SIZE) that leaves it.
+ *     non-null `next`, or no storage buffer belonging to this device.
+ *   OPTICS_GFX_ERROR_OUT_OF_RANGE     — empty or out-of-bounds window,
+ *     offset misaligned to min_storage_buffer_offset_alignment, or
+ *     effective range exceeding maxStorageBufferRange.
  *   OPTICS_GFX_ERROR_OUT_OF_MEMORY    — the binding's slot pool is exhausted. */
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_bindless_register_storage_buffer(
     optics_gfx_device *d, const optics_gfx_bindless_storage_buffer_desc *desc,

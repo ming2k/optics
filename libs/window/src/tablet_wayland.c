@@ -19,6 +19,7 @@
 #ifdef OPTICS_WINDOW_BACKEND_WAYLAND
 
 #include "platform_internal.h"
+#include <stdlib.h>
 
 /* Generated protocol glue (meson wayland module, see libs/window/meson.build). */
 #include "tablet-unstable-v2-client-protocol.h"
@@ -28,7 +29,14 @@
 /*  Pen state accumulated between frames                               */
 /* ------------------------------------------------------------------ */
 
+typedef struct wp_pen {
+    struct zwp_tablet_tool_v2 *tool;
+    struct wp_pen *next;
+    bool eraser;
+} wp_pen;
+
 typedef struct wp_tablet {
+    wp_pen *pens;
     struct zwp_tablet_manager_v2 *mgr;
     struct zwp_tablet_seat_v2 *seat;
     /* Tool currently in proximity (at most one drives pointer semantics;
@@ -95,10 +103,6 @@ static bool tablet_emit_proximity(bool proximity) {
 /*  Tool events → pointer accumulator                                  */
 /* ------------------------------------------------------------------ */
 
-static void tool_type_eraser(uint32_t type) {
-    (void)tablet_emit_eraser(type == ZWP_TABLET_TOOL_V2_TYPE_ERASER);
-}
-
 static void tool_apply_down(bool down) {
     if (down == g_tablet.down)
         return;
@@ -109,12 +113,13 @@ static void tool_apply_down(bool down) {
 
 static void tablet_tool_proximity_in(void *data, struct zwp_tablet_tool_v2 *tool, uint32_t serial,
                                      struct zwp_tablet_v2 *tablet, struct wl_surface *surface) {
-    (void)data;
+    const wp_pen *pen = data;
     (void)tablet;
     (void)surface;
     if (g_tablet.active_tool && g_tablet.active_tool != tool)
         return; /* a second tool while one is live: ignore until it leaves */
     g_tablet.active_tool = tool;
+    (void)tablet_emit_eraser(pen->eraser);
     (void)tablet_emit_proximity(true);
     g_tablet.proximity_serial = serial;
     if (g_host.serial)
@@ -125,8 +130,7 @@ static void tablet_tool_proximity_in(void *data, struct zwp_tablet_tool_v2 *tool
 
 static void tablet_tool_proximity_out(void *data, struct zwp_tablet_tool_v2 *tool) {
     (void)data;
-    (void)tool;
-    if (!g_tablet.in_proximity)
+    if (tool != g_tablet.active_tool)
         return;
     tool_apply_down(false);
     (void)tablet_emit_proximity(false);
@@ -139,7 +143,8 @@ static void tablet_tool_proximity_out(void *data, struct zwp_tablet_tool_v2 *too
 
 static void tablet_tool_down(void *data, struct zwp_tablet_tool_v2 *tool, uint32_t serial) {
     (void)data;
-    (void)tool;
+    if (tool != g_tablet.active_tool)
+        return;
     if (g_host.serial)
         g_host.serial(g_host.user, serial);
     tool_apply_down(true);
@@ -147,21 +152,24 @@ static void tablet_tool_down(void *data, struct zwp_tablet_tool_v2 *tool, uint32
 
 static void tablet_tool_up(void *data, struct zwp_tablet_tool_v2 *tool) {
     (void)data;
-    (void)tool;
+    if (tool != g_tablet.active_tool)
+        return;
     tool_apply_down(false);
 }
 
 static void tablet_tool_motion(void *data, struct zwp_tablet_tool_v2 *tool, wl_fixed_t x,
                                wl_fixed_t y) {
     (void)data;
-    (void)tool;
+    if (tool != g_tablet.active_tool)
+        return;
     if (g_host.motion)
         g_host.motion(g_host.user, wl_fixed_to_double(x), wl_fixed_to_double(y));
 }
 
 static void tablet_tool_pressure(void *data, struct zwp_tablet_tool_v2 *tool, uint32_t p) {
     (void)data;
-    (void)tool;
+    if (tool != g_tablet.active_tool)
+        return;
     /* Normalised 0..65535 per the protocol. Tools that report no pressure
      * axis deliver none of these events; the default below covers them. */
     (void)tablet_emit_pressure(p / 65535.0);
@@ -173,18 +181,19 @@ static void tablet_tool_distance(void *data, struct zwp_tablet_tool_v2 *tool, ui
     (void)d; /* hover distance: not consumed yet */
 }
 
-static void tablet_tool_tilt(void *data, struct zwp_tablet_tool_v2 *tool, wl_fixed_t tx,
+static void ignore_tool_axes(void *data, struct zwp_tablet_tool_v2 *tool, wl_fixed_t tx,
                              wl_fixed_t ty) {
     (void)data;
     (void)tool;
     (void)tx;
-    (void)ty; /* tilt: not consumed yet */
+    (void)ty;
 }
 
 static void tablet_tool_button(void *data, struct zwp_tablet_tool_v2 *tool, uint32_t serial,
                                uint32_t button, uint32_t state) {
     (void)data;
-    (void)tool;
+    if (tool != g_tablet.active_tool)
+        return;
     if (g_host.serial)
         g_host.serial(g_host.user, serial);
     /* Barrel buttons map onto mouse semantics: BTN_STYLUS → RIGHT,
@@ -208,13 +217,20 @@ static void tablet_tool_frame(void *data, struct zwp_tablet_tool_v2 *tool, uint3
 
 static void tablet_tool_removed(void *data, struct zwp_tablet_tool_v2 *tool) {
     tablet_tool_proximity_out(data, tool);
+    wp_pen *pen = data;
+    wp_pen **link = &g_tablet.pens;
+    while (*link && *link != pen)
+        link = &(*link)->next;
+    if (*link)
+        *link = pen->next;
     zwp_tablet_tool_v2_destroy(tool);
+    free(pen);
 }
 
 static void tablet_tool_type(void *data, struct zwp_tablet_tool_v2 *tool, uint32_t type) {
-    (void)data;
     (void)tool;
-    tool_type_eraser(type);
+    wp_pen *pen = data;
+    pen->eraser = type == ZWP_TABLET_TOOL_V2_TYPE_ERASER;
 }
 
 static void tablet_tool_capability(void *data, struct zwp_tablet_tool_v2 *tool, uint32_t cap) {
@@ -228,10 +244,14 @@ static void tablet_tool_done(void *data, struct zwp_tablet_tool_v2 *tool) {
     (void)tool;
 }
 
+/* The protocol can send these events even when the host does not use them. */
+static void ignore_tool_id(void *, struct zwp_tablet_tool_v2 *, uint32_t, uint32_t) {}
+static void ignore_tool_axis(void *, struct zwp_tablet_tool_v2 *, int32_t) {}
+
 static const struct zwp_tablet_tool_v2_listener tablet_tool_listener = {
     .type = tablet_tool_type,
-    .hardware_serial = nullptr,
-    .hardware_id_wacom = nullptr,
+    .hardware_serial = ignore_tool_id,
+    .hardware_id_wacom = ignore_tool_id,
     .capability = tablet_tool_capability,
     .done = tablet_tool_done,
     .removed = tablet_tool_removed,
@@ -242,10 +262,10 @@ static const struct zwp_tablet_tool_v2_listener tablet_tool_listener = {
     .motion = tablet_tool_motion,
     .pressure = tablet_tool_pressure,
     .distance = tablet_tool_distance,
-    .tilt = tablet_tool_tilt,
-    .rotation = nullptr,
-    .slider = nullptr,
-    .wheel = nullptr,
+    .tilt = ignore_tool_axes,
+    .rotation = ignore_tool_axis,
+    .slider = ignore_tool_axis,
+    .wheel = ignore_tool_axes,
     .button = tablet_tool_button,
     .frame = tablet_tool_frame,
 };
@@ -257,13 +277,30 @@ static const struct zwp_tablet_tool_v2_listener tablet_tool_listener = {
 static void tablet_seat_tool_added(void *data, struct zwp_tablet_seat_v2 *seat,
                                    struct zwp_tablet_tool_v2 *tool) {
     (void)seat;
-    zwp_tablet_tool_v2_add_listener(tool, &tablet_tool_listener, data);
+    (void)data;
+    wp_pen *pen = malloc(sizeof *pen);
+    if (!pen || zwp_tablet_tool_v2_add_listener(tool, &tablet_tool_listener, pen) < 0) {
+        zwp_tablet_tool_v2_destroy(tool);
+        free(pen);
+        return;
+    }
+    *pen = (wp_pen){.tool = tool, .next = g_tablet.pens};
+    g_tablet.pens = pen;
+}
+
+/* Pointer input consumes tool events only. Release unused child proxies. */
+static void ignore_tablet(void *, struct zwp_tablet_seat_v2 *, struct zwp_tablet_v2 *tablet) {
+    zwp_tablet_v2_destroy(tablet);
+}
+
+static void ignore_pad(void *, struct zwp_tablet_seat_v2 *, struct zwp_tablet_pad_v2 *pad) {
+    zwp_tablet_pad_v2_destroy(pad);
 }
 
 static const struct zwp_tablet_seat_v2_listener tablet_seat_listener = {
-    .tablet_added = nullptr,
+    .tablet_added = ignore_tablet,
     .tool_added = tablet_seat_tool_added,
-    .pad_added = nullptr,
+    .pad_added = ignore_pad,
 };
 
 /* ------------------------------------------------------------------ */
@@ -282,10 +319,7 @@ void optics_window_wayland__tablet_bind_manager(struct wl_registry *reg, uint32_
         return;
     if (host)
         g_host = *host;
-    if (g_pending_seat) {
-        g_tablet.seat = zwp_tablet_manager_v2_get_tablet_seat(g_tablet.mgr, g_pending_seat);
-        zwp_tablet_seat_v2_add_listener(g_tablet.seat, &tablet_seat_listener, nullptr);
-    }
+    optics_window_wayland__tablet_attach_seat(g_pending_seat);
 }
 
 void optics_window_wayland__tablet_attach_seat(struct wl_seat *seat) {
@@ -293,7 +327,11 @@ void optics_window_wayland__tablet_attach_seat(struct wl_seat *seat) {
     if (!g_tablet.mgr || g_tablet.seat || !seat)
         return;
     g_tablet.seat = zwp_tablet_manager_v2_get_tablet_seat(g_tablet.mgr, seat);
-    zwp_tablet_seat_v2_add_listener(g_tablet.seat, &tablet_seat_listener, nullptr);
+    if (g_tablet.seat &&
+        zwp_tablet_seat_v2_add_listener(g_tablet.seat, &tablet_seat_listener, nullptr) < 0) {
+        zwp_tablet_seat_v2_destroy(g_tablet.seat);
+        g_tablet.seat = nullptr;
+    }
 }
 
 void optics_window_wayland__tablet_fill_input(optics_window_input *in) {
@@ -306,7 +344,19 @@ void optics_window_wayland__tablet_fill_input(optics_window_input *in) {
 }
 
 void optics_window_wayland__tablet_reset(void) {
+    while (g_tablet.pens) {
+        wp_pen *pen = g_tablet.pens;
+        g_tablet.pens = pen->next;
+        zwp_tablet_tool_v2_destroy(pen->tool);
+        free(pen);
+    }
+    if (g_tablet.seat)
+        zwp_tablet_seat_v2_destroy(g_tablet.seat);
+    if (g_tablet.mgr)
+        zwp_tablet_manager_v2_destroy(g_tablet.mgr);
     g_tablet = (wp_tablet){};
+    g_host = (optics_window_tablet_host){};
+    g_pending_seat = nullptr;
 }
 
 #endif /* OPTICS_WINDOW_BACKEND_WAYLAND */

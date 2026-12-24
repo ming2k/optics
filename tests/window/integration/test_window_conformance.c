@@ -2,7 +2,7 @@
  *
  * Opens a real OS window through optics_window_run(), verifies that the
  * swapchain presents expected pixels via OPTICS_WINDOW_CAPTURE, injects native
- * input (Win32 via PostMessageW; Wayland via OPTICS_CONFORMANCE_INJECT_CMD in
+ * input (Win32 via PostMessageW; Wayland via a virtual pointer in
  * headless CI, or cross-thread wakeup on a live desktop to avoid hijacking the
  * user's cursor), verifies the resulting optics_window_event stream and the
  * updated presented pixels, and closes the window cleanly via
@@ -15,6 +15,9 @@
  */
 
 #include "optics_test.h"
+#if defined(__linux__)
+#include "wayland_test_pointer.h"
+#endif
 
 #include <optics/gfx.h>
 #include <optics/window.h>
@@ -54,7 +57,7 @@ typedef struct conformance_state {
     _Atomic bool saw_green;
     _Atomic bool driver_failed;
 
-    /* Native input verification (Win32 PostMessageW; Linux CI swaymsg). */
+    /* Native input verification (Win32 PostMessageW; isolated Sway virtual pointer). */
     bool expect_pointer_input;
     bool expect_key_input;
     _Atomic bool saw_pointer_move;
@@ -330,17 +333,27 @@ static void run_driver(conformance_state *st) {
     (void)PostMessageW(hwnd, WM_KEYDOWN, 'A', 1);
     (void)PostMessageW(hwnd, WM_KEYUP, 'A', (LPARAM)(1u | (1u << 30) | (1u << 31)));
 #else
-    const char *inject_cmd = getenv("OPTICS_CONFORMANCE_INJECT_CMD");
-    if (inject_cmd && inject_cmd[0]) {
-        if (system(inject_cmd) != 0) {
-            fprintf(stderr, "conformance: OPTICS_CONFORMANCE_INJECT_CMD failed: %s\n", inject_cmd);
+#if defined(__linux__)
+    if (st->expect_pointer_input) {
+        /* Capture can finish before the compositor maps the surface. Wait
+         * for motion delivered to this window before sending a single click. */
+        const int64_t deadline = optics_window_now_ns() + 3000000000ll;
+        do {
+            if (!test_pointer_move())
+                break;
+            sleep_ms(10u);
+        } while (!atomic_load_explicit(&st->saw_pointer_move, memory_order_acquire) &&
+                 optics_window_now_ns() < deadline);
+        if (!atomic_load_explicit(&st->saw_pointer_move, memory_order_acquire) ||
+            !test_pointer_click()) {
+            fprintf(stderr, "conformance: virtual pointer delivery failed\n");
             atomic_store_explicit(&st->driver_failed, true, memory_order_release);
             (void)optics_window_post_to_main_thread(main_close_window, nullptr);
             return;
         }
-    } else {
+    } else
+#endif
         (void)optics_window_post_to_main_thread(main_advance_phase, st);
-    }
 #endif
 
     /* 3. Wait for the updated green frame to land in OPTICS_WINDOW_CAPTURE. */
@@ -374,9 +387,10 @@ int main(void) {
 #ifdef _WIN32
     st.expect_pointer_input = true;
     st.expect_key_input = true;
-#else
-    const char *inject_cmd = getenv("OPTICS_CONFORMANCE_INJECT_CMD");
-    if (inject_cmd && inject_cmd[0]) {
+#elif defined(__linux__)
+    const char *inject = getenv("OPTICS_TEST_VIRTUAL_POINTER");
+    if (inject && strcmp(inject, "1") == 0) {
+        OT_REQUIRE(test_pointer_open());
         st.expect_pointer_input = true;
     }
 #endif
@@ -429,6 +443,7 @@ int main(void) {
     (void)remove(st.capture_tmp);
 
 #if defined(__linux__)
+    test_pointer_close();
     OT_EXPECT(trace_has_paint_and_present(trace_path));
     (void)remove(trace_path);
 #endif

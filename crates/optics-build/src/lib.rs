@@ -135,7 +135,7 @@ pub fn probe_and_link(cfg: &SysLibConfig<'_>) -> ProbedLib {
     if let Some(dir) = &prebuilt_dir {
         let pc_dirs = collect_prebuilt_pkg_config_dirs(dir);
         if !pc_dirs.is_empty() {
-            set_pkg_config_path(&pc_dirs, &os);
+            set_pkg_config_path(&pc_dirs);
         }
     }
 
@@ -217,6 +217,7 @@ pub fn probe_and_link(cfg: &SysLibConfig<'_>) -> ProbedLib {
         for dep in cfg.dep_env_prefixes {
             let var = format!("{dep}_BUILD_DIR");
             let other = non_empty_env_path(&var)
+                .or_else(|| non_empty_env_path("OPTICS_BUILD_DIR"))
                 .or_else(|| checkout_root.as_ref().map(|root| root.join("build")));
             if let Some(other) = other {
                 let uninstalled = other.join("meson-uninstalled");
@@ -225,7 +226,7 @@ pub fn probe_and_link(cfg: &SysLibConfig<'_>) -> ProbedLib {
                 }
             }
         }
-        set_pkg_config_path(&dirs, &os);
+        set_pkg_config_path(&dirs);
     }
 
     let lib = probe_and_emit_link(
@@ -326,11 +327,11 @@ fn verify_build_artifacts(
     use_installed_var: &str,
 ) {
     let static_name = static_lib_file_name(lib_stem, os);
-    let shared_name = shared_lib_file_name(lib_stem, os);
+    let shared_name = shared_link_file_names(lib_stem, os).join(" or ");
     let sub = format!("libs/{dir_name}");
-    let found = [&static_name, &shared_name]
-        .iter()
-        .any(|name| dir.join(name).exists() || dir.join(&sub).join(name).exists());
+    let dirs = [dir.to_path_buf(), dir.join(sub)];
+    let found = has_shared_link_artifact(&dirs, lib_stem, os)
+        || find_static_archive(&dirs, lib_stem, os).is_some();
     if !found {
         panic!(
             "stale or incomplete meson build dir at {}\n\
@@ -766,9 +767,7 @@ fn resolve_header_includes(
         if optics_inc.is_dir() {
             header_base = Some(optics_inc);
         }
-    } else if !use_installed
-        && let Some(root) = checkout_root
-    {
+    } else if let Some(root) = checkout_root.filter(|_| !use_installed) {
         let mut prepend = Vec::with_capacity(include_libs.len());
         for &inc_lib in include_libs {
             prepend.push(format!(
@@ -787,10 +786,10 @@ fn resolve_header_includes(
 fn include_paths_from_clang_args(clang_args: &[String]) -> Vec<String> {
     let mut out = Vec::new();
     for arg in clang_args {
-        if let Some(dir) = arg.strip_prefix("-I")
-            && !dir.is_empty()
-            && !out.iter().any(|existing| existing == dir)
-        {
+        let Some(dir) = arg.strip_prefix("-I") else {
+            continue;
+        };
+        if !dir.is_empty() && !out.iter().any(|existing| existing == dir) {
             out.push(dir.to_owned());
         }
     }
@@ -1255,17 +1254,13 @@ fn emit_search_paths(lib: &pkg_config::Library) {
     }
 }
 
-fn set_pkg_config_path(dirs: &[PathBuf], os: &str) {
-    let sep = if os == "windows" { ';' } else { ':' };
-    let mut search = dirs
-        .iter()
-        .map(|d| d.display().to_string())
-        .collect::<Vec<_>>()
-        .join(&sep.to_string());
+fn set_pkg_config_path(dirs: &[PathBuf]) {
+    // pkg-config executes on the build host even for a foreign target.
+    let mut paths = dirs.to_vec();
     if let Some(existing) = env::var_os("PKG_CONFIG_PATH") {
-        search.push(sep);
-        search.push_str(&existing.to_string_lossy());
+        paths.extend(env::split_paths(&existing));
     }
+    let search = env::join_paths(paths).expect("invalid pkg-config search directory");
     // SAFETY: build scripts run single-threaded before invoking pkg-config or
     // bindgen.
     unsafe { env::set_var("PKG_CONFIG_PATH", search) };
@@ -1298,6 +1293,8 @@ fn stage_windows_dlls(link_dirs: &[PathBuf], stems: &[&str]) {
         for stem in stems {
             let mut dll = search_dirs.iter().flat_map(|dir| {
                 [
+                    dir.join(format!("lib{stem}-{}.dll", env!("CARGO_PKG_VERSION"))),
+                    dir.join(format!("{stem}-{}.dll", env!("CARGO_PKG_VERSION"))),
                     dir.join(format!("{stem}.dll")),
                     dir.join(format!("lib{stem}.dll")),
                 ]
@@ -1460,15 +1457,8 @@ mod tests {
     fn resolve_header_includes_skips_checkout_when_use_installed_is_set() {
         let pkg = vec![PathBuf::from("/usr/include")];
         let checkout = PathBuf::from("/checkout/optics");
-        let (args, header_base) = resolve_header_includes(
-            &pkg,
-            None,
-            None,
-            Some(&checkout),
-            true,
-            "gfx",
-            &["gfx"],
-        );
+        let (args, header_base) =
+            resolve_header_includes(&pkg, None, None, Some(&checkout), true, "gfx", &["gfx"]);
         assert_eq!(args, vec!["-I/usr/include"]);
         assert_eq!(header_base, None);
     }

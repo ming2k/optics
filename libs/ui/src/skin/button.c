@@ -16,7 +16,6 @@
 void optics_ui__skin_button(optics_ui *ui, optics_ui_node *n, const optics_ui_widget_record *rec) {
     const optics_ui_style_resolved *rs = &rec->style;
     bool disabled = (rec->state & OPTICS_UI_STATE_DISABLED) != 0;
-    bool pressed = (rec->state & OPTICS_UI_STATE_PRESSED) != 0;
     float w = rec->bounds.w;
     float h = rec->bounds.h;
 

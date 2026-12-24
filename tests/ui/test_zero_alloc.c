@@ -297,7 +297,11 @@ int main(void) {
 #else
 
 int main(void) {
+#if defined(OT_HAS_ASAN)
+    OT_SKIP("ASan owns the allocator hooks");
+#else
     OT_SKIP("allocator interposition needs glibc");
+#endif
 }
 
 #endif

@@ -163,6 +163,7 @@ impl<'surface> Frame<'surface> {
     /// `depth` must match the surface extent. The target's previous contents
     /// are discarded and depth is cleared to 1.0. The returned guard ends the
     /// pass on drop.
+    #[cfg(target_os = "linux")]
     pub fn begin_render_pass<'frame>(
         &'frame mut self,
         depth: &'frame Target,
@@ -190,6 +191,7 @@ impl<'surface> Frame<'surface> {
     /// is transitioned from sampleable to color-attachment layout for the
     /// pass and restored when the returned guard ends, so Canvas and image
     /// effects can consume it immediately afterward.
+    #[cfg(target_os = "linux")]
     pub fn begin_image_render_pass<'frame>(
         &'frame mut self,
         target: &'frame Image,
@@ -206,6 +208,7 @@ impl<'surface> Frame<'surface> {
         self.begin_render_pass_raw(target.raw, target.format(), size, depth, color)
     }
 
+    #[cfg(target_os = "linux")]
     fn begin_render_pass_raw<'frame>(
         &'frame mut self,
         target: *mut sys::optics_gfx_image,
@@ -306,12 +309,14 @@ pub enum ColorLoad {
 }
 
 /// Active depth-tested render pass. Dropping the guard ends the pass.
+#[cfg(target_os = "linux")]
 pub struct RenderPass<'frame, 'surface> {
     pub(crate) frame: &'frame mut Frame<'surface>,
     pub(crate) active: bool,
     pub(crate) target: *mut sys::optics_gfx_image,
 }
 
+#[cfg(target_os = "linux")]
 impl RenderPass<'_, '_> {
     /// Raw frame pointer for custom Vulkan/RHI drawing inside this pass.
     pub fn as_raw(&self) -> *mut sys::optics_gfx_frame {
@@ -337,6 +342,7 @@ impl RenderPass<'_, '_> {
     }
 }
 
+#[cfg(target_os = "linux")]
 impl Drop for RenderPass<'_, '_> {
     fn drop(&mut self) {
         self.finish();

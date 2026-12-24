@@ -1,29 +1,39 @@
 name: ci-cross
 
-# Cross-platform gate: native Windows + macOS builds and tests.
-#
-# Each job is the gate for one platform support tier (ADR-0202):
-#   Builds  — native compile + unit/e2e/lint            (windows, macos)
-#   Renders — + the GPU 'integration' suite against the
-#             CPU oracle, on Mesa lavapipe               (windows)
-# macOS stays at Builds until a job proves a Metal device MoltenVK can drive
-# (unverified on hosted runners). 'bench'/'fuzz' are Linux-only.
-
+permissions:
+  contents: read
 on:
   workflow_dispatch:
+    inputs:
+      platform:
+        description: Native backend to validate
+        type: choice
+        options: [all, windows, macos]
+        default: windows
+      macos_image:
+        description: Apple SDK and hardware image
+        type: choice
+        options: [macos-26, xcode-27, macos-26-intel]
+        default: macos-26
+      require_metal:
+        description: Run the strict Metal 4 release gate
+        type: boolean
+        default: false
   push:
     branches: [main, master]
   pull_request:
     branches: [main, master]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.platform || 'windows' }}-${{ inputs.macos_image || 'macos-26' }}-${{ inputs.require_metal && 'release' || 'daily' }}
+  cancel-in-progress: ${{ !inputs.require_metal }}
 
 jobs:
   windows:
-    name: build & test (windows-2022, MSYS2 UCRT64)
-    runs-on: windows-2022
+    if: inputs.platform != 'macos'
+    name: build & test (windows-2025, D3D12)
+    runs-on: windows-2025
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
 
@@ -34,10 +44,19 @@ jobs:
           Invoke-WebRequest -Uri "https://github.com/shader-slang/slang/releases/download/v$ver/slang-$ver-windows-x86_64.zip" -OutFile slang.zip
           Expand-Archive -Path slang.zip -DestinationPath C:\slang -Force
 
-      # MinGW-w64 GCC has the C23 support this tree needs. The Vulkan
-      # headers/loader and text dependencies come from MSYS2 instead of the
-      # Windows Vulkan SDK installer, so the job does not depend on MSVC's
-      # development shell. fontconfig is Linux-only; DirectWrite is used here.
+      - name: Install Microsoft DXIL compiler and validator for Slang
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP "dxc.zip"
+          Invoke-WebRequest "https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.10.2611/dxc_2026_11_26.zip" -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne "c3a3a2ae487b80907671eb2b141749a875fe316f50de228d1bf20eb96374f113") {
+            throw "Unexpected DXC archive digest"
+          }
+          Expand-Archive $archive "$env:RUNNER_TEMP/dxc"
+          foreach ($dll in "dxcompiler.dll", "dxil.dll") {
+            Copy-Item "$env:RUNNER_TEMP/dxc/bin/x64/$dll" "C:/slang/bin/" -Force
+          }
+
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
@@ -46,11 +65,6 @@ jobs:
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-gcc
-            mingw-w64-ucrt-x86_64-vulkan-headers
-            mingw-w64-ucrt-x86_64-vulkan-loader
-            mingw-w64-ucrt-x86_64-mesa
-            mingw-w64-ucrt-x86_64-vulkan-validation-layers
-            mingw-w64-ucrt-x86_64-spirv-tools
             mingw-w64-ucrt-x86_64-freetype
             mingw-w64-ucrt-x86_64-harfbuzz
             mingw-w64-ucrt-x86_64-fribidi
@@ -75,85 +89,45 @@ jobs:
           meson test -C build --print-errorlogs \
             --suite unit --suite e2e --suite lint --suite tooling
 
-      # Renders tier (ADR-0202): the same lavapipe the Linux lane uses, so a
-      # failure here is a Windows bug, not a driver difference.
-      # canvas_consistency compares the GPU canvas to the CPU oracle pixel by
-      # pixel. The loader is a native program, so the ICD path is Windows-form.
-      # The runner is elevated, and the Vulkan loader ignores VK_ICD_FILENAMES /
-      # VK_DRIVER_FILES in elevated processes, so lavapipe is registered the
-      # way an installed driver is: its manifest path as a DWORD 0 value under
-      # HKLM\SOFTWARE\Khronos\Vulkan\Drivers. MSYS2_ARG_CONV_EXCL stops MSYS2
-      # rewriting reg.exe's /v /t /d switches as paths.
-      - name: "Test (integration: Lavapipe)"
+      - name: Verify Direct3D imports and render with D3D12 WARP
         shell: msys2 {0}
         env:
-          OPTICS_GFX_ALLOW_SOFTWARE_DEVICE: 1
-          OPTICS_TEST_REQUIRE_GPU: 1
-          OPTICS_TEST_REQUIRE_LAVAPIPE: 1
-          VK_LOADER_DEBUG: error,warn
+          OPTICS_GFX_D3D12_WARP: "1"
+          OPTICS_TEST_REQUIRE_GPU: "1"
+          OPTICS_TEST_REQUIRE_CONFORMS: "1"
         run: |
           export PATH="/c/slang/bin:$PATH"
-          icd="$(cygpath -w /ucrt64/share/vulkan/icd.d/lvp_icd.x86_64.json)"
-          MSYS2_ARG_CONV_EXCL='*' reg add 'HKLM\SOFTWARE\Khronos\Vulkan\Drivers' \
-            /v "$icd" /t REG_DWORD /d 0 /f
-          # Explicit layers follow the same rule (VK_LAYER_PATH is ignored when
-          # elevated), so the validation layer is registered too.
-          # MSYS2 installs the manifest beside its DLL in /ucrt64/bin.
-          layer="$(cygpath -w /ucrt64/bin/VkLayer_khronos_validation.json)"
-          MSYS2_ARG_CONV_EXCL='*' reg add 'HKLM\SOFTWARE\Khronos\Vulkan\ExplicitLayers' \
-            /v "$layer" /t REG_DWORD /d 0 /f
-          meson test -C build --print-errorlogs --suite integration
+          imports="$(objdump -p build/libs/gfx/*.dll | grep 'DLL Name')"
+          echo "$imports"
+          grep -qi 'd3d12.dll' <<< "$imports"
+          grep -qi 'dxgi.dll' <<< "$imports"
+          if grep -qi vulkan <<< "$imports"; then exit 1; fi
+          # WARP uses the entire CPU pool for each software device.
+          meson test -C build -j 1 --print-errorlogs --suite integration --suite conformance
 
-      # Conforms tier (ADR-0202): real Win32 window on lavapipe, native
-      # PostMessageW input injection, event + OPTICS_WINDOW_CAPTURE pixel check.
-      - name: "Test (conformance: Win32 window + native input)"
-        shell: msys2 {0}
-        env:
-          OPTICS_GFX_ALLOW_SOFTWARE_DEVICE: 1
-          OPTICS_TEST_REQUIRE_CONFORMS: 1
-        run: |
-          export PATH="/c/slang/bin:$PATH"
-          meson test -C build --print-errorlogs --suite conformance
-
+  # Automatic macOS CI disabled. Hosted ARM64 jobs have queued for ~15 min
+  # without a runner, blocking PR feedback. Intel VMs lacked Metal 4.
+  # Private/internal repos beyond included usage pay much more per minute
+  # for macOS than Linux or Windows. See docs/dev/cross-platform.md.
   macos:
-    name: build & test (macos-15, MoltenVK)
-    runs-on: macos-15
+    # if: inputs.platform != 'windows' && !inputs.require_metal
+    if: github.event_name == 'workflow_dispatch' && inputs.platform != 'windows' && !inputs.require_metal
+    name: macOS build and tests
+    runs-on: ${{ inputs.macos_image || 'macos-26' }}
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/test-metal
+        with:
+          strict: 'false'
 
-      - name: Install build dependencies
-        run: |
-          brew install meson ninja llvm \
-            molten-vk vulkan-loader vulkan-headers spirv-tools \
-            freetype harfbuzz fribidi
-
-      # Homebrew has no Slang formula. Fetch the pinned official build matching
-      # the runner architecture so the same compiler version is used on every CI
-      # platform.
-      - name: Install Slang compiler
-        run: |
-          SLANG_VER="2026.21"
-          SLANG_ARCH="$(uname -m)"
-          if [ "$SLANG_ARCH" = "arm64" ]; then SLANG_ARCH="aarch64"; fi
-          sudo mkdir -p /opt/slang
-          curl -fsSL "https://github.com/shader-slang/slang/releases/download/v${SLANG_VER}/slang-${SLANG_VER}-macos-${SLANG_ARCH}.tar.gz" | sudo tar -xz -C /opt/slang
-          echo "/opt/slang/bin" >> "$GITHUB_PATH"
-
-      # Homebrew's vulkan-loader ships vulkan.pc; MoltenVK is plugged in as
-      # the ICD. gfx auto-enables VK_KHR_portability_enumeration /
-      # VK_KHR_portability_subset when advertised (required by MoltenVK).
-      # Use Homebrew LLVM clang for native C23 #embed support.
-      - name: Configure
-        run: |
-          export CC="$(brew --prefix llvm)/bin/clang"
-          meson setup build -Dexamples=false -Dtests=true \
-            -Dfreetype2:harfbuzz=disabled -Dharfbuzz:cairo=disabled
-
-      - name: Compile
-        run: meson compile -C build
-
-      - name: Test (headless layers)
-        run: |
-          export VK_ICD_FILENAMES="$(brew --prefix)/share/vulkan/icd.d/MoltenVK_icd.json"
-          meson test -C build --print-errorlogs \
-            --suite unit --suite e2e --suite lint --suite tooling
+  metal4:
+    if: github.event_name == 'workflow_dispatch' && inputs.require_metal && inputs.platform != 'windows'
+    name: Metal 4 release qualification
+    runs-on: ${{ inputs.macos_image || 'macos-26' }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/test-metal
+        with:
+          strict: 'true'

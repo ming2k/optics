@@ -236,6 +236,9 @@ static void ap_fold_input(const optics_window_input *in, optics_ui_input *out) {
     out->scroll_pixels_x = in->scroll_pixels_x;
     out->scroll_pixels_y = in->scroll_pixels_y;
     out->mods = in->mods;
+    static_assert(sizeof out->key_state.down == sizeof in->key_state.down, "key masks must match");
+    memcpy(out->key_state.down, in->key_state.down, sizeof out->key_state.down);
+    out->key_state.overflowed = in->key_state.overflowed;
     memcpy(out->text_utf8, in->text_utf8, sizeof out->text_utf8);
     out->key_count =
         in->key_count < OPTICS_UI_INPUT_MAX_KEYS ? in->key_count : OPTICS_UI_INPUT_MAX_KEYS;

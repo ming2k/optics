@@ -14,6 +14,7 @@
 
 #include "event_internal.h"
 #include "frame_mailbox.h"
+#include "platform_input.h"
 #include "platform_internal.h"
 #include "platform_text.h"
 
@@ -520,13 +521,8 @@ OPTICS_WINDOW_API bool optics_window_headless_push_event(optics_window_headless 
         break;
     case OPTICS_WINDOW_EVENT_KEY:
         s->input.mods = ev.keyboard.mods;
-        if (s->input.key_count < OPTICS_WINDOW_INPUT_MAX_KEYS) {
-            s->input.keys[s->input.key_count++] = (optics_window_key_event){
-                .key = ev.keyboard.key,
-                .pressed = ev.keyboard.pressed,
-                .repeat = ev.keyboard.repeat,
-            };
-        }
+        optics_window_fold_key(s->input.keys, &s->input.key_count, &s->input.key_state,
+                               ev.keyboard);
         break;
     case OPTICS_WINDOW_EVENT_MODIFIERS:
         s->input.mods = ev.modifiers.mods;
@@ -583,6 +579,8 @@ OPTICS_WINDOW_API bool optics_window_headless_push_event(optics_window_headless 
         }
         break;
     case OPTICS_WINDOW_EVENT_FOCUS:
+        if (!ev.focus.focused)
+            optics_window_clear_held_keys(&s->input.key_state, &s->input.mods);
         break;
     case OPTICS_WINDOW_EVENT_CLOSE:
         s->closed = true;
@@ -604,6 +602,7 @@ static void hl_clear_edge_input(optics_window_headless *s) {
     s->input.scroll_pixels_y = 0.0f;
     s->input.text_utf8[0] = '\0';
     s->input.key_count = 0u;
+    s->input.key_state.overflowed = false;
     s->input.ime_delete_before = 0u;
     s->input.ime_delete_after = 0u;
     s->has_input_delta = false;

@@ -10,7 +10,7 @@
  *   - alpha 0 produces a fully transparent output
  *   - optics_gfx_effect_reset returns leases; a second shadow works
  */
-#include "gfx_test.h"
+#include "effect_readback.h"
 #include "optics_test.h"
 #include <optics/gfx.h>
 #include <optics/gfx/effect.h>
@@ -63,56 +63,6 @@ static float expected_blur_at(uint32_t px, uint32_t py) {
     return (sum / wsum) * 255.0f;
 }
 
-typedef void (*record_fn)(VkCommandBuffer cmd, void *user);
-
-static void run_one_shot(optics_gfx_device *d, record_fn rec, void *user) {
-    VkDevice vk = optics_gfx_device_vk_device(d);
-    VkQueue queue = optics_gfx_device_vk_graphics_queue(d);
-    uint32_t qfam = optics_gfx_device_vk_graphics_family(d);
-
-    VkCommandPool pool = VK_NULL_HANDLE;
-    VkCommandPoolCreateInfo pci = {
-        .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
-        .queueFamilyIndex = qfam,
-        .flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT,
-    };
-    vkCreateCommandPool(vk, &pci, nullptr, &pool);
-
-    VkCommandBuffer cmd = VK_NULL_HANDLE;
-    VkCommandBufferAllocateInfo cbai = {
-        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
-        .commandPool = pool,
-        .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
-        .commandBufferCount = 1,
-    };
-    vkAllocateCommandBuffers(vk, &cbai, &cmd);
-
-    VkCommandBufferBeginInfo cbbi = {
-        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
-        .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
-    };
-    vkBeginCommandBuffer(cmd, &cbbi);
-    rec(cmd, user);
-    vkEndCommandBuffer(cmd);
-
-    VkCommandBufferSubmitInfo cbsi = {
-        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
-        .commandBuffer = cmd,
-    };
-    VkSubmitInfo2 si = {
-        .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
-        .commandBufferInfoCount = 1,
-        .pCommandBufferInfos = &cbsi,
-    };
-    VkFence fence = VK_NULL_HANDLE;
-    VkFenceCreateInfo fci = {.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
-    vkCreateFence(vk, &fci, nullptr, &fence);
-    vkQueueSubmit2(queue, 1, &si, fence);
-    vkWaitForFences(vk, 1, &fence, VK_TRUE, UINT64_MAX);
-    vkDestroyFence(vk, fence, nullptr);
-    vkDestroyCommandPool(vk, pool, nullptr);
-}
-
 typedef struct shadow_record_ctx {
     const optics_gfx_effect_shadow_desc *desc;
     optics_gfx_image **out;
@@ -123,52 +73,9 @@ static void record_shadow_and_readback(VkCommandBuffer cmd, void *user) {
     shadow_record_ctx *ctx = user;
     OT_EXPECT(optics_gfx_effect_shadow(&(optics_gfx_effect_shadow_opts){
                   .cmd = cmd, .desc = ctx->desc, .out = ctx->out}) == OPTICS_GFX_OK);
-    OT_EXPECT(*ctx->out != nullptr);
+    OT_REQUIRE(*ctx->out != nullptr);
 
-    VkImage img = optics_gfx_image_vk_image(*ctx->out);
-    VkImageMemoryBarrier2 b = {
-        .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-        .srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-        .srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-        .dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
-        .dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT,
-        .oldLayout = VK_IMAGE_LAYOUT_GENERAL,
-        .newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-        .image = img,
-        .subresourceRange =
-            {
-                .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-                .levelCount = 1,
-                .layerCount = 1,
-            },
-    };
-    VkDependencyInfo di = {
-        .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-        .imageMemoryBarrierCount = 1,
-        .pImageMemoryBarriers = &b,
-    };
-    vkCmdPipelineBarrier2(cmd, &di);
-
-    VkBufferImageCopy region = {
-        .imageSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .layerCount = 1},
-        .imageExtent = {W, H, 1},
-    };
-    vkCmdCopyImageToBuffer(cmd, img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, ctx->dst_buffer, 1,
-                           &region);
-
-    VkMemoryBarrier2 mb = {
-        .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
-        .srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
-        .srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
-        .dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT,
-        .dstAccessMask = VK_ACCESS_2_HOST_READ_BIT,
-    };
-    VkDependencyInfo di2 = {
-        .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-        .memoryBarrierCount = 1,
-        .pMemoryBarriers = &mb,
-    };
-    vkCmdPipelineBarrier2(cmd, &di2);
+    read_effect_image(cmd, *ctx->out, VK_IMAGE_LAYOUT_GENERAL, ctx->dst_buffer);
 }
 
 int main(void) {

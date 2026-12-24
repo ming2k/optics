@@ -42,7 +42,6 @@ alignas(uint32_t) static const unsigned char bindless_contract_comp_spv[] = {
 #define H 8u
 #define BYTES (W * H * 4u)
 #define TABLE_COUNT 4u
-#define TABLE_BYTES (TABLE_COUNT * sizeof(uint32_t))
 /* Source texel (0,0) is 0x10 in red; table[0] is 0x20; the kernel writes
  * their sum, so a correct dispatch leaves 0x30 at output (0,0) and zero
  * everywhere else. Both numbers stay well inside 8-bit unorm. */
@@ -366,8 +365,12 @@ static void test_dispatch_through_published_contract(optics_gfx_device *d) {
 /* ---- 5. Storage-buffer registration validates its window ------------- */
 
 static void test_storage_buffer_window_validation(optics_gfx_device *d) {
-    const uint32_t table[TABLE_COUNT] = {1u, 2u, 3u, 4u};
-    optics_gfx_buffer *buf = make_table(d, table, TABLE_COUNT);
+    optics_gfx_device_limits limits = {};
+    OT_REQUIRE(optics_gfx_device_get_limits(d, &limits) == OPTICS_GFX_OK);
+    const VkDeviceSize alignment = limits.min_storage_buffer_offset_alignment;
+    const uint32_t words = (uint32_t)(alignment / sizeof(uint32_t)) + 2u;
+    const size_t bytes = words * sizeof(uint32_t);
+    optics_gfx_buffer *buf = make_table(d, nullptr, words);
     OT_REQUIRE(buf != nullptr);
 
     optics_gfx_bindless_handle h = OPTICS_GFX_BINDLESS_INVALID;
@@ -393,11 +396,28 @@ static void test_storage_buffer_window_validation(optics_gfx_device *d) {
                   d,
                   &(optics_gfx_bindless_storage_buffer_desc){
                       .type = OPTICS_GFX_TYPE_BINDLESS_STORAGE_BUFFER_DESC,
-                      .next = &table,
+                      .next = &limits,
                       .buffer = buf,
                       .range = VK_WHOLE_SIZE,
                   },
                   &h) == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+
+    optics_gfx_bindless_storage_buffer_desc window = OPTICS_GFX_BINDLESS_STORAGE_BUFFER_DESC_INIT;
+    window.buffer = make_readback(d, bytes);
+    OT_REQUIRE(window.buffer != nullptr);
+    OT_EXPECT(optics_gfx_bindless_register_storage_buffer(d, &window, &h) ==
+              OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+    optics_gfx_buffer_release(window.buffer);
+    window.buffer = buf;
+    window.offset = bytes;
+    OT_EXPECT(optics_gfx_bindless_register_storage_buffer(d, &window, &h) ==
+              OPTICS_GFX_ERROR_OUT_OF_RANGE);
+    if (alignment > 1) {
+        window.offset = 1;
+        OT_EXPECT(optics_gfx_bindless_register_storage_buffer(d, &window, &h) ==
+                  OPTICS_GFX_ERROR_OUT_OF_RANGE);
+        OT_EXPECT(h == OPTICS_GFX_BINDLESS_INVALID);
+    }
 
     /* Offset past the end. */
     OT_EXPECT(optics_gfx_bindless_register_storage_buffer(
@@ -405,7 +425,7 @@ static void test_storage_buffer_window_validation(optics_gfx_device *d) {
                   &(optics_gfx_bindless_storage_buffer_desc){
                       .type = OPTICS_GFX_TYPE_BINDLESS_STORAGE_BUFFER_DESC,
                       .buffer = buf,
-                      .offset = TABLE_BYTES + 1u,
+                      .offset = bytes + 1u,
                       .range = VK_WHOLE_SIZE,
                   },
                   &h) == OPTICS_GFX_ERROR_OUT_OF_RANGE);
@@ -417,7 +437,7 @@ static void test_storage_buffer_window_validation(optics_gfx_device *d) {
                       .type = OPTICS_GFX_TYPE_BINDLESS_STORAGE_BUFFER_DESC,
                       .buffer = buf,
                       .offset = 0,
-                      .range = TABLE_BYTES + 4u,
+                      .range = bytes + 4u,
                   },
                   &h) == OPTICS_GFX_ERROR_OUT_OF_RANGE);
     /* Zero range is not "the whole buffer" — VK_WHOLE_SIZE is. */
@@ -446,7 +466,7 @@ static void test_storage_buffer_window_validation(optics_gfx_device *d) {
                   &(optics_gfx_bindless_storage_buffer_desc){
                       .type = OPTICS_GFX_TYPE_BINDLESS_STORAGE_BUFFER_DESC,
                       .buffer = buf,
-                      .offset = sizeof(uint32_t),
+                      .offset = alignment,
                       .range = sizeof(uint32_t),
                   },
                   &h) == OPTICS_GFX_OK);

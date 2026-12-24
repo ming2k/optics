@@ -22,6 +22,15 @@
 #include <optics/gfx/core.h>
 #include <optics/gfx/math.h> /* optics_gfx_rect */
 
+typedef struct optics_gfx_frame_damage_set {
+    /* Disjoint device-pixel rectangles. The surrounding frame decides what an
+     * empty set means: `damage_full` / `repaint_full` carry the whole-extent
+     * verdict separately, so "no change" and "everything changed" never share
+     * one representation. An over-capacity set degrades to the full flag. */
+    optics_gfx_rect rects[OPTICS_GFX_DAMAGE_CAPACITY];
+    uint32_t count;
+} optics_gfx_frame_damage_set;
+
 /* How many frames of write history are retained. A swapchain rotation is
  * `minImageCount + 1` images deep in the worst case, so a deeper window than the
  * rotation is required for a steady-state frame to be describable; anything

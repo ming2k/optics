@@ -40,6 +40,7 @@ fn frame_begin_desc_maps_timeout_and_non_blocking() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn shadow_params_map_to_descriptor_fields() {
     let params = ShadowParams {
         blur: 8.0,

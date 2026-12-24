@@ -73,92 +73,67 @@ static void no_device(void) {
     abort();
 }
 
-optics_gfx_device *optics_gfx_test_make_headless_device_in_flight(uint32_t frames_in_flight) {
-    optics_gfx_device_desc d = OPTICS_GFX_DEVICE_DESC_INIT;
-    d.headless = true;
-    d.frames_in_flight = frames_in_flight;
-    d.validation = OPTICS_GFX_VALIDATION_OFF;
+static void validation_log(optics_gfx_log_level level, const char *file, int line, const char *fmt,
+                           const char *msg, void *user) {
+    (void)line;
+    (void)fmt;
+    (void)user;
+    if (level >= OPTICS_GFX_LOG_WARN && file && strcmp(file, "vulkan-validation") == 0) {
+        fprintf(stderr, "[gfx validation] %s\n", msg);
+        if (level >= OPTICS_GFX_LOG_ERROR)
+            abort();
+    }
+}
+
+/* One fixture policy for ordinary and external-memory devices. Tests that
+ * count diagnostics supply their own callback and always require validation. */
+static optics_gfx_device *make_device(uint32_t frames, bool dmabuf, optics_gfx_log_fn log) {
+    optics_gfx_device_features_desc features = OPTICS_GFX_DEVICE_FEATURES_DESC_INIT;
+    features.required =
+        OPTICS_GFX_DEVICE_FEATURE_DMABUF | OPTICS_GFX_DEVICE_FEATURE_DMABUF_SYNC_FILE;
+    const char *required = getenv("OPTICS_TEST_REQUIRE_VALIDATION");
+    const bool strict = required && *required && strcmp(required, "0") != 0;
+    optics_gfx_device_desc desc = OPTICS_GFX_DEVICE_DESC_INIT;
+    desc.next = dmabuf ? &features : nullptr;
+    desc.headless = true;
+    desc.frames_in_flight = frames;
+    desc.validation = log || strict ? OPTICS_GFX_VALIDATION_ON : OPTICS_GFX_VALIDATION_OFF;
+    desc.log = log ? log : strict ? validation_log : nullptr;
     optics_gfx_device *out = nullptr;
-    if (optics_gfx_device_create(&d, &out) != OPTICS_GFX_OK) {
-        no_device();
+    if (optics_gfx_device_create(&desc, &out) != OPTICS_GFX_OK) {
+        if (!dmabuf && strict) {
+            optics_gfx_error_info err = {};
+            optics_gfx_get_last_error(&err);
+            fprintf(stderr, "required validation device unavailable: %s\n",
+                    err.message ? err.message : "no diagnostic");
+            exit(EXIT_FAILURE);
+        }
+        if (!dmabuf && !log)
+            no_device();
         return nullptr;
     }
     pin_loaded_vulkan_drivers();
     return out;
+}
+
+optics_gfx_device *optics_gfx_test_make_headless_device_in_flight(uint32_t frames_in_flight) {
+    return make_device(frames_in_flight, false, nullptr);
 }
 
 optics_gfx_device *optics_gfx_test_make_headless_device(void) {
-    return optics_gfx_test_make_headless_device_in_flight(1);
-}
-
-static bool validation_layer_available(void) {
-    uint32_t count = 0;
-    if (vkEnumerateInstanceLayerProperties(&count, nullptr) != VK_SUCCESS || count == 0)
-        return false;
-    VkLayerProperties *props = calloc(count, sizeof *props);
-    if (!props)
-        return false;
-    bool found = false;
-    if (vkEnumerateInstanceLayerProperties(&count, props) == VK_SUCCESS) {
-        for (uint32_t i = 0; i < count; ++i) {
-            if (strcmp(props[i].layerName, "VK_LAYER_KHRONOS_validation") == 0) {
-                found = true;
-                break;
-            }
-        }
-    }
-    free(props);
-    return found;
+    return make_device(1, false, nullptr);
 }
 
 optics_gfx_device *optics_gfx_test_make_dmabuf_device(void) {
-    optics_gfx_device_features_desc features = OPTICS_GFX_DEVICE_FEATURES_DESC_INIT;
-    features.required =
-        OPTICS_GFX_DEVICE_FEATURE_DMABUF | OPTICS_GFX_DEVICE_FEATURE_DMABUF_SYNC_FILE;
-    optics_gfx_device_desc d = OPTICS_GFX_DEVICE_DESC_INIT;
-    d.next = &features;
-    d.headless = true;
-    d.frames_in_flight = 1;
-    d.validation = OPTICS_GFX_VALIDATION_OFF;
-    optics_gfx_device *out = nullptr;
-    if (optics_gfx_device_create(&d, &out) != OPTICS_GFX_OK)
-        return nullptr;
-    pin_loaded_vulkan_drivers();
-    return out;
+    return make_device(1, true, nullptr);
 }
 
 optics_gfx_device *optics_gfx_test_make_validation_device(optics_gfx_log_fn log) {
-    if (!validation_layer_available())
-        return nullptr;
-    optics_gfx_device_desc d = OPTICS_GFX_DEVICE_DESC_INIT;
-    d.headless = true;
-    d.frames_in_flight = 1;
-    d.validation = OPTICS_GFX_VALIDATION_ON;
-    d.log = log;
-    optics_gfx_device *out = nullptr;
-    if (optics_gfx_device_create(&d, &out) != OPTICS_GFX_OK)
-        return nullptr;
-    pin_loaded_vulkan_drivers();
-    return out;
+    return make_device(1, false, log ? log : validation_log);
 }
 
 optics_gfx_device *optics_gfx_test_make_validation_dmabuf_device(optics_gfx_log_fn log) {
-    if (!validation_layer_available())
-        return nullptr;
-    optics_gfx_device_features_desc features = OPTICS_GFX_DEVICE_FEATURES_DESC_INIT;
-    features.required =
-        OPTICS_GFX_DEVICE_FEATURE_DMABUF | OPTICS_GFX_DEVICE_FEATURE_DMABUF_SYNC_FILE;
-    optics_gfx_device_desc d = OPTICS_GFX_DEVICE_DESC_INIT;
-    d.next = &features;
-    d.headless = true;
-    d.frames_in_flight = 1;
-    d.validation = OPTICS_GFX_VALIDATION_ON;
-    d.log = log;
-    optics_gfx_device *out = nullptr;
-    if (optics_gfx_device_create(&d, &out) != OPTICS_GFX_OK)
-        return nullptr;
-    pin_loaded_vulkan_drivers();
-    return out;
+    return make_device(1, true, log ? log : validation_log);
 }
 
 uint32_t optics_gfx_test_find_memory_type(optics_gfx_device *device, uint32_t filter,

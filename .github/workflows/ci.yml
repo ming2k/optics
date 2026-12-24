@@ -88,6 +88,10 @@ jobs:
           SLANG_VER="2026.21"
           curl -sSL "https://github.com/shader-slang/slang/releases/download/v${SLANG_VER}/slang-${SLANG_VER}-linux-x86_64.tar.gz" | sudo tar -xz -C /usr/local
 
+      - name: Check Metal shader translation on Linux
+        if: matrix.config == 'release'
+        run: python3 tools/check_shader_targets.py --target metal
+
       # Wayland listener contract (ADR-0145): libwayland abort()s the whole
       # process when the compositor sends an event whose slot in the wl_proxy
       # listener table is NULL.
@@ -133,23 +137,17 @@ jobs:
         run: |
           icd="$(sh tools/ci/find-lavapipe-icd.sh)"
           export VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd"
-          meson test -C build --suite integration --print-errorlogs
+          export VK_LAYER_SETTINGS_PATH="$PWD/tools/config/vk_layer_settings.txt"
+          # Each Lavapipe process uses all runner cores. Avoid competing
+          # software GPUs while retaining the normal frame fence deadline.
+          meson test -C build --suite integration -j 1 --print-errorlogs --max-lines 500
 
       # Conforms tier (ADR-0202): real Wayland window on headless sway +
-      # lavapipe, injecting real wl_pointer motion/click via swaymsg and
+      # lavapipe, injecting real wl_pointer motion/click via a virtual pointer and
       # checking both optics_window_event delivery and OPTICS_WINDOW_CAPTURE pixels.
       - name: "Test (conformance: headless sway + native input)"
-        env:
-          OPTICS_GFX_ALLOW_SOFTWARE_DEVICE: 1
         run: |
-          icd="$(sh tools/ci/find-lavapipe-icd.sh)"
-          export VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd"
-          if [ "${{ matrix.config }}" = asan-ubsan ]; then
-            layer_dir="$(mktemp -d)"
-            trap 'rm -rf "$layer_dir"' EXIT
-            printf 'khronos_validation.validate_sync = true\n' > "$layer_dir/vk_layer_settings.txt"
-            export VK_LAYER_SETTINGS_PATH="$layer_dir/vk_layer_settings.txt"
-          fi
+          export VK_LAYER_SETTINGS_PATH="$PWD/tools/config/vk_layer_settings.txt"
           sh tools/ci/run-conformance-sway.sh build
           if [ "${{ matrix.config }}" = asan-ubsan ]; then
             grep -q 'validation=on, headless=no' build/meson-logs/testlog.txt
@@ -304,7 +302,7 @@ jobs:
             vulkan-headers vulkan-loader-devel vulkan-validation-layers mesa-vulkan-drivers spirv-tools \
             freetype-devel harfbuzz-devel fontconfig-devel fribidi-devel \
             wayland-devel wayland-protocols-devel libxkbcommon-devel systemd-devel \
-            google-noto-sans-cjk-fonts sway
+            google-noto-sans-cjk-fonts sway util-linux
           python3 -m pip install 'meson>=1.8.0'
 
       - uses: actions/checkout@v4
@@ -330,10 +328,14 @@ jobs:
           OPTICS_GFX_ALLOW_SOFTWARE_DEVICE: 1
           OPTICS_TEST_REQUIRE_GPU: 1
           OPTICS_TEST_REQUIRE_LAVAPIPE: 1
+          OPTICS_TEST_REQUIRE_VALIDATION: 1
         run: |
           icd="$(sh tools/ci/find-lavapipe-icd.sh)"
           export VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd"
-          meson test -C build --suite integration --print-errorlogs
+          export VK_LAYER_SETTINGS_PATH="$PWD/tools/config/vk_layer_settings.txt"
+          # Each Lavapipe process uses all runner cores. Avoid competing
+          # software GPUs while retaining the normal frame fence deadline.
+          meson test -C build --suite integration -j 1 --print-errorlogs --max-lines 500
 
       - name: "Perf Suite (Schema v1 cross-machine report)"
         env:
@@ -360,15 +362,18 @@ jobs:
           if-no-files-found: error
 
       # Conforms tier (ADR-0202): real Wayland window on headless sway +
-      # lavapipe, injecting real wl_pointer motion/click via swaymsg and
+      # lavapipe, injecting real wl_pointer motion/click via a virtual pointer and
       # checking both optics_window_event delivery and OPTICS_WINDOW_CAPTURE pixels.
       - name: "Test (conformance: headless sway + native input)"
-        env:
-          OPTICS_GFX_ALLOW_SOFTWARE_DEVICE: 1
         run: |
-          icd="$(sh tools/ci/find-lavapipe-icd.sh)"
-          export VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd"
-          sh tools/ci/run-conformance-sway.sh build
+          export VK_LAYER_SETTINGS_PATH="$PWD/tools/config/vk_layer_settings.txt"
+          # Headless Sway needs neither root nor Fedora's file capabilities.
+          # Use an unprivileged copy inside the disposable container.
+          home="$(mktemp -d)"
+          install -m 0755 "$(command -v sway)" "$home/sway"
+          chown nobody "$home" build/meson-logs
+          runuser -u nobody -- env HOME="$home" PATH="$home:$PATH" \
+            sh tools/ci/run-conformance-sway.sh build --no-rebuild --logbase conformance
 
   rust-crates:
     name: rust crates (workspace)

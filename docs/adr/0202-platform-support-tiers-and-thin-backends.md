@@ -105,7 +105,7 @@ At this decision:
 
 The **Conforms** gate (`tests/window/integration/test_window_conformance.c`,
 `--suite conformance`, gated by `OPTICS_TEST_REQUIRE_CONFORMS=1`) is now wired
-for Linux (headless `sway` + `swaymsg` native pointer injection) and Windows
+for Linux (headless `sway` + a Wayland virtual pointer) and Windows
 (interactive Win32 window + `PostMessageW` pointer/key injection), with
 `frame_capture.c` wired into Wayland, Win32, and Cocoa. IME, DPI transitions
 and the accessibility bridges on Windows and macOS remain verified by each

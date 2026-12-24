@@ -6,7 +6,7 @@
  * Also covers: input validation, sigma=0 acts as a copy,
  * optics_gfx_effect_reset is harmless when called twice.
  */
-#include "gfx_test.h"
+#include "effect_readback.h"
 #include "optics_test.h"
 #include <optics/gfx.h>
 #include <optics/gfx/effect.h>
@@ -32,64 +32,6 @@ static void fill_edge_pattern(uint8_t *px) {
         }
     }
 }
-
-/* Run a one-shot cmd buffer that records `record(cmd, user)` and
- * waits for completion. */
-typedef void (*record_fn)(VkCommandBuffer cmd, void *user);
-
-static void run_one_shot(optics_gfx_device *d, record_fn rec, void *user) {
-    VkDevice vk = optics_gfx_device_vk_device(d);
-    VkQueue queue = optics_gfx_device_vk_graphics_queue(d);
-    uint32_t qfam = optics_gfx_device_vk_graphics_family(d);
-
-    VkCommandPool pool = VK_NULL_HANDLE;
-    VkCommandPoolCreateInfo pci = {
-        .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
-        .queueFamilyIndex = qfam,
-        .flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT,
-    };
-    vkCreateCommandPool(vk, &pci, nullptr, &pool);
-
-    VkCommandBuffer cmd = VK_NULL_HANDLE;
-    VkCommandBufferAllocateInfo cbai = {
-        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
-        .commandPool = pool,
-        .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
-        .commandBufferCount = 1,
-    };
-    vkAllocateCommandBuffers(vk, &cbai, &cmd);
-
-    VkCommandBufferBeginInfo cbbi = {
-        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
-        .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
-    };
-    vkBeginCommandBuffer(cmd, &cbbi);
-    rec(cmd, user);
-    vkEndCommandBuffer(cmd);
-
-    VkCommandBufferSubmitInfo cbsi = {
-        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
-        .commandBuffer = cmd,
-    };
-    VkSubmitInfo2 si = {
-        .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
-        .commandBufferInfoCount = 1,
-        .pCommandBufferInfos = &cbsi,
-    };
-    VkFence fence = VK_NULL_HANDLE;
-    VkFenceCreateInfo fci = {.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
-    vkCreateFence(vk, &fci, nullptr, &fence);
-    vkQueueSubmit2(queue, 1, &si, fence);
-    vkWaitForFences(vk, 1, &fence, VK_TRUE, UINT64_MAX);
-    vkDestroyFence(vk, fence, nullptr);
-    vkDestroyCommandPool(vk, pool, nullptr);
-}
-
-typedef struct blur_record_ctx {
-    const optics_gfx_effect_blur_desc *bdesc;
-    optics_gfx_image **out;
-    VkBuffer dst_buffer;
-} blur_record_ctx;
 
 /* IEEE-754 binary16 helpers for the 16F effect cases. */
 static uint16_t f32_to_f16(float f) {
@@ -131,119 +73,56 @@ static float f16_to_f32(uint16_t h) {
     return out;
 }
 
-typedef struct blur16_record_ctx {
+typedef struct blur_record_ctx {
     const optics_gfx_effect_blur_desc *bdesc;
     optics_gfx_image **out;
     VkBuffer dst_buffer;
     optics_gfx_result result;
-} blur16_record_ctx;
+} blur_record_ctx;
 
-static void record_blur16_and_readback(VkCommandBuffer cmd, void *user) {
-    blur16_record_ctx *ctx = user;
+static void record_blur(VkCommandBuffer cmd, void *user) {
+    blur_record_ctx *ctx = user;
     ctx->result = optics_gfx_effect_blur(
         &(optics_gfx_effect_blur_opts){.cmd = cmd, .desc = ctx->bdesc, .out = ctx->out});
     if (ctx->result != OPTICS_GFX_OK)
         return;
 
-    VkImage img = optics_gfx_image_vk_image(*ctx->out);
-    VkImageMemoryBarrier2 b = {
-        .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-        .srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-        .srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-        .dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
-        .dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT,
-        .oldLayout = VK_IMAGE_LAYOUT_GENERAL,
-        .newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-        .image = img,
-        .subresourceRange =
-            {
-                .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-                .levelCount = 1,
-                .layerCount = 1,
-            },
-    };
-    VkDependencyInfo di = {
-        .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-        .imageMemoryBarrierCount = 1,
-        .pImageMemoryBarriers = &b,
-    };
-    vkCmdPipelineBarrier2(cmd, &di);
-
-    VkBufferImageCopy region = {
-        .imageSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .layerCount = 1},
-        .imageExtent = {W, H, 1},
-    };
-    vkCmdCopyImageToBuffer(cmd, img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, ctx->dst_buffer, 1,
-                           &region);
-
-    VkMemoryBarrier2 mb = {
-        .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
-        .srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
-        .srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
-        .dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT,
-        .dstAccessMask = VK_ACCESS_2_HOST_READ_BIT,
-    };
-    VkDependencyInfo di2 = {
-        .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-        .memoryBarrierCount = 1,
-        .pMemoryBarriers = &mb,
-    };
-    vkCmdPipelineBarrier2(cmd, &di2);
+    OT_REQUIRE(*ctx->out != nullptr);
+    if (ctx->dst_buffer)
+        read_effect_image(cmd, *ctx->out, VK_IMAGE_LAYOUT_GENERAL, ctx->dst_buffer);
 }
 
-static void record_blur_and_readback(VkCommandBuffer cmd, void *user) {
+static void record_pair(VkCommandBuffer cmd, void *user) {
+    const optics_gfx_effect_blur_desc *desc = user;
+    optics_gfx_image *a = nullptr;
+    optics_gfx_image *b = nullptr;
+    OT_REQUIRE(optics_gfx_effect_blur(&(optics_gfx_effect_blur_opts){
+                   .cmd = cmd, .desc = desc, .out = &a}) == OPTICS_GFX_OK);
+    OT_REQUIRE(optics_gfx_effect_blur(&(optics_gfx_effect_blur_opts){
+                   .cmd = cmd, .desc = desc, .out = &b}) == OPTICS_GFX_OK);
+    OT_EXPECT(a && b && a != b);
+}
+
+static void read_promoted(VkCommandBuffer cmd, void *user) {
     blur_record_ctx *ctx = user;
+    read_effect_image(cmd, *ctx->out, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, ctx->dst_buffer);
+}
+
+static void record_invalid_blur(VkCommandBuffer cmd, void *user) {
+    (void)user;
+    optics_gfx_image *out = nullptr;
+    optics_gfx_effect_blur_desc bdesc = OPTICS_GFX_EFFECT_BLUR_DESC_INIT;
+    bdesc.type = OPTICS_GFX_TYPE_UNKNOWN; /* wrong tag */
+    bdesc.sigma = 1.0f;
+
     OT_EXPECT(optics_gfx_effect_blur(&(optics_gfx_effect_blur_opts){
-                  .cmd = cmd, .desc = ctx->bdesc, .out = ctx->out}) == OPTICS_GFX_OK);
-    OT_EXPECT(*ctx->out != nullptr);
+                  .cmd = cmd, .desc = &bdesc, .out = &out}) == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+    OT_EXPECT(out == nullptr);
 
-    /* Transition the output from GENERAL to TRANSFER_SRC_OPTIMAL so
-     * the copy is valid. The blur's trailing barrier already made
-     * the storage writes visible to subsequent reads. */
-    VkImage img = optics_gfx_image_vk_image(*ctx->out);
-    VkImageMemoryBarrier2 b = {
-        .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-        .srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-        .srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-        .dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
-        .dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT,
-        .oldLayout = VK_IMAGE_LAYOUT_GENERAL,
-        .newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-        .image = img,
-        .subresourceRange =
-            {
-                .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-                .levelCount = 1,
-                .layerCount = 1,
-            },
-    };
-    VkDependencyInfo di = {
-        .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-        .imageMemoryBarrierCount = 1,
-        .pImageMemoryBarriers = &b,
-    };
-    vkCmdPipelineBarrier2(cmd, &di);
-
-    VkBufferImageCopy region = {
-        .imageSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .layerCount = 1},
-        .imageExtent = {W, H, 1},
-    };
-    vkCmdCopyImageToBuffer(cmd, img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, ctx->dst_buffer, 1,
-                           &region);
-
-    VkMemoryBarrier2 mb = {
-        .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
-        .srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
-        .srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
-        .dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT,
-        .dstAccessMask = VK_ACCESS_2_HOST_READ_BIT,
-    };
-    VkDependencyInfo di2 = {
-        .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-        .memoryBarrierCount = 1,
-        .pMemoryBarriers = &mb,
-    };
-    vkCmdPipelineBarrier2(cmd, &di2);
+    bdesc.type = OPTICS_GFX_TYPE_EFFECT_BLUR_DESC;
+    bdesc.input = nullptr;
+    OT_EXPECT(optics_gfx_effect_blur(&(optics_gfx_effect_blur_opts){
+                  .cmd = cmd, .desc = &bdesc, .out = &out}) == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
 }
 
 int main(void) {
@@ -264,43 +143,7 @@ int main(void) {
         OT_SKIP("no Vulkan device");
     }
     VkDevice vk = optics_gfx_device_vk_device(d);
-
-    /* --- input validation against a real device --- */
-    {
-        optics_gfx_image *out = nullptr;
-        optics_gfx_effect_blur_desc bdesc = OPTICS_GFX_EFFECT_BLUR_DESC_INIT;
-        bdesc.type = OPTICS_GFX_TYPE_UNKNOWN; /* wrong tag */
-        bdesc.sigma = 1.0f;
-
-        VkCommandPool pool = VK_NULL_HANDLE;
-        VkCommandPoolCreateInfo pci = {
-            .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
-            .queueFamilyIndex = optics_gfx_device_vk_graphics_family(d),
-            .flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT,
-        };
-        vkCreateCommandPool(vk, &pci, nullptr, &pool);
-        VkCommandBuffer cmd = VK_NULL_HANDLE;
-        VkCommandBufferAllocateInfo cbai = {
-            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
-            .commandPool = pool,
-            .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
-            .commandBufferCount = 1,
-        };
-        vkAllocateCommandBuffers(vk, &cbai, &cmd);
-
-        OT_EXPECT(optics_gfx_effect_blur(
-                      &(optics_gfx_effect_blur_opts){.cmd = cmd, .desc = &bdesc, .out = &out}) ==
-                  OPTICS_GFX_ERROR_INVALID_ARGUMENT);
-        OT_EXPECT(out == nullptr);
-
-        bdesc.type = OPTICS_GFX_TYPE_EFFECT_BLUR_DESC;
-        bdesc.input = nullptr;
-        OT_EXPECT(optics_gfx_effect_blur(
-                      &(optics_gfx_effect_blur_opts){.cmd = cmd, .desc = &bdesc, .out = &out}) ==
-                  OPTICS_GFX_ERROR_INVALID_ARGUMENT);
-
-        vkDestroyCommandPool(vk, pool, nullptr);
-    }
+    run_one_shot(d, record_invalid_blur, nullptr);
 
     /* --- build input image --- */
     uint8_t pixels[BYTES];
@@ -351,7 +194,8 @@ int main(void) {
         bdesc.sigma = 4.0f;
 
         blur_record_ctx ctx = {.bdesc = &bdesc, .out = &out, .dst_buffer = buffer};
-        run_one_shot(d, record_blur_and_readback, &ctx);
+        run_one_shot(d, record_blur, &ctx);
+        OT_REQUIRE(ctx.result == OPTICS_GFX_OK);
 
         const uint8_t *px = mapped;
 
@@ -378,7 +222,8 @@ int main(void) {
         bdesc.sigma = 0.0f;
 
         blur_record_ctx ctx = {.bdesc = &bdesc, .out = &out, .dst_buffer = buffer};
-        run_one_shot(d, record_blur_and_readback, &ctx);
+        run_one_shot(d, record_blur, &ctx);
+        OT_REQUIRE(ctx.result == OPTICS_GFX_OK);
 
         const uint8_t *px = mapped;
         for (uint32_t i = 0; i < BYTES; ++i) {
@@ -396,52 +241,7 @@ int main(void) {
         optics_gfx_effect_blur_desc bdesc = OPTICS_GFX_EFFECT_BLUR_DESC_INIT;
         bdesc.input = input;
         bdesc.sigma = 2.0f;
-        optics_gfx_image *a = nullptr;
-        optics_gfx_image *b = nullptr;
-
-        VkCommandPool pool = VK_NULL_HANDLE;
-        VkCommandPoolCreateInfo pci = {
-            .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
-            .queueFamilyIndex = optics_gfx_device_vk_graphics_family(d),
-            .flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT,
-        };
-        vkCreateCommandPool(vk, &pci, nullptr, &pool);
-        VkCommandBuffer cmd = VK_NULL_HANDLE;
-        VkCommandBufferAllocateInfo cbai = {
-            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
-            .commandPool = pool,
-            .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
-            .commandBufferCount = 1,
-        };
-        vkAllocateCommandBuffers(vk, &cbai, &cmd);
-        VkCommandBufferBeginInfo cbbi = {
-            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
-            .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
-        };
-        vkBeginCommandBuffer(cmd, &cbbi);
-        OT_EXPECT(optics_gfx_effect_blur(&(optics_gfx_effect_blur_opts){
-                      .cmd = cmd, .desc = &bdesc, .out = &a}) == OPTICS_GFX_OK);
-        OT_EXPECT(optics_gfx_effect_blur(&(optics_gfx_effect_blur_opts){
-                      .cmd = cmd, .desc = &bdesc, .out = &b}) == OPTICS_GFX_OK);
-        OT_EXPECT(a != nullptr && b != nullptr && a != b);
-        vkEndCommandBuffer(cmd);
-
-        VkCommandBufferSubmitInfo cbsi = {
-            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
-            .commandBuffer = cmd,
-        };
-        VkSubmitInfo2 si = {
-            .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
-            .commandBufferInfoCount = 1,
-            .pCommandBufferInfos = &cbsi,
-        };
-        VkFence fence = VK_NULL_HANDLE;
-        VkFenceCreateInfo fci = {.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
-        vkCreateFence(vk, &fci, nullptr, &fence);
-        vkQueueSubmit2(optics_gfx_device_vk_graphics_queue(d), 1, &si, fence);
-        vkWaitForFences(vk, 1, &fence, VK_TRUE, UINT64_MAX);
-        vkDestroyFence(vk, fence, nullptr);
-        vkDestroyCommandPool(vk, pool, nullptr);
+        run_one_shot(d, record_pair, &bdesc);
         optics_gfx_effect_reset(d);
     }
 
@@ -453,117 +253,21 @@ int main(void) {
         bdesc.input = input;
         bdesc.sigma = 4.0f;
 
-        /* Run the blur to populate the transient. We do NOT read it
-         * back here — that's the read-back path's job. We're going
-         * to promote it, then read the promoted image instead. */
-        VkCommandPool pool = VK_NULL_HANDLE;
-        VkCommandPoolCreateInfo pci = {
-            .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
-            .queueFamilyIndex = optics_gfx_device_vk_graphics_family(d),
-            .flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT,
-        };
-        vkCreateCommandPool(vk, &pci, nullptr, &pool);
-        VkCommandBuffer cmd = VK_NULL_HANDLE;
-        VkCommandBufferAllocateInfo cbai = {
-            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
-            .commandPool = pool,
-            .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
-            .commandBufferCount = 1,
-        };
-        vkAllocateCommandBuffers(vk, &cbai, &cmd);
-        VkCommandBufferBeginInfo cbbi = {
-            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
-            .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
-        };
-        vkBeginCommandBuffer(cmd, &cbbi);
-        OT_EXPECT(optics_gfx_effect_blur(&(optics_gfx_effect_blur_opts){
-                      .cmd = cmd, .desc = &bdesc, .out = &transient}) == OPTICS_GFX_OK);
-        vkEndCommandBuffer(cmd);
-
-        VkCommandBufferSubmitInfo cbsi = {
-            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
-            .commandBuffer = cmd,
-        };
-        VkSubmitInfo2 si = {
-            .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
-            .commandBufferInfoCount = 1,
-            .pCommandBufferInfos = &cbsi,
-        };
-        VkFence fence = VK_NULL_HANDLE;
-        VkFenceCreateInfo fci = {.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
-        vkCreateFence(vk, &fci, nullptr, &fence);
-        vkQueueSubmit2(optics_gfx_device_vk_graphics_queue(d), 1, &si, fence);
-        vkWaitForFences(vk, 1, &fence, VK_TRUE, UINT64_MAX);
-        vkDestroyFence(vk, fence, nullptr);
-        vkDestroyCommandPool(vk, pool, nullptr);
+        blur_record_ctx ctx = {.bdesc = &bdesc, .out = &transient};
+        run_one_shot(d, record_blur, &ctx);
+        OT_REQUIRE(ctx.result == OPTICS_GFX_OK);
 
         /* Promote. Synchronous: returns after the copy completes. */
         optics_gfx_image *owned = nullptr;
         OT_EXPECT(optics_gfx_effect_promote(transient, &owned) == OPTICS_GFX_OK);
-        OT_EXPECT(owned != nullptr);
+        OT_REQUIRE(owned != nullptr);
         /* The promoted image must have a fresh sampled bindless handle
          * (regular optics_gfx_image lifecycle), distinct from the transient. */
         OT_EXPECT(optics_gfx_image_bindless_handle(owned) != OPTICS_GFX_BINDLESS_INVALID);
         OT_EXPECT(optics_gfx_image_bindless_handle(owned) !=
                   optics_gfx_image_bindless_handle(transient));
 
-        /* Read the promoted image back via vkCmdCopyImageToBuffer.
-         * Owned image is in SHADER_READ_ONLY_OPTIMAL after promote. */
-        vkCreateCommandPool(vk, &pci, nullptr, &pool);
-        vkAllocateCommandBuffers(vk, &cbai, &cmd);
-        vkBeginCommandBuffer(cmd, &cbbi);
-
-        VkImageMemoryBarrier2 to_xfer = {
-            .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-            .srcStageMask = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
-            .srcAccessMask = 0,
-            .dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
-            .dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT,
-            .oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-            .newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-            .image = optics_gfx_image_vk_image(owned),
-            .subresourceRange =
-                {
-                    .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-                    .levelCount = 1,
-                    .layerCount = 1,
-                },
-        };
-        VkDependencyInfo dito = {
-            .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-            .imageMemoryBarrierCount = 1,
-            .pImageMemoryBarriers = &to_xfer,
-        };
-        vkCmdPipelineBarrier2(cmd, &dito);
-
-        VkBufferImageCopy region = {
-            .imageSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .layerCount = 1},
-            .imageExtent = {W, H, 1},
-        };
-        vkCmdCopyImageToBuffer(cmd, optics_gfx_image_vk_image(owned),
-                               VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buffer, 1, &region);
-
-        VkMemoryBarrier2 mb = {
-            .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
-            .srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
-            .srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
-            .dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT,
-            .dstAccessMask = VK_ACCESS_2_HOST_READ_BIT,
-        };
-        VkDependencyInfo dim = {
-            .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-            .memoryBarrierCount = 1,
-            .pMemoryBarriers = &mb,
-        };
-        vkCmdPipelineBarrier2(cmd, &dim);
-        vkEndCommandBuffer(cmd);
-
-        cbsi.commandBuffer = cmd; /* fresh handle from the re-alloc above */
-        vkCreateFence(vk, &fci, nullptr, &fence);
-        vkQueueSubmit2(optics_gfx_device_vk_graphics_queue(d), 1, &si, fence);
-        vkWaitForFences(vk, 1, &fence, VK_TRUE, UINT64_MAX);
-        vkDestroyFence(vk, fence, nullptr);
-        vkDestroyCommandPool(vk, pool, nullptr);
+        run_one_shot(d, read_promoted, &(blur_record_ctx){.out = &owned, .dst_buffer = buffer});
 
         const uint8_t *px = mapped;
         /* Same edge-softening assertions as the direct read-back path. */
@@ -645,8 +349,8 @@ int main(void) {
         optics_gfx_effect_blur_desc bdesc = OPTICS_GFX_EFFECT_BLUR_DESC_INIT;
         bdesc.input = f16input;
         bdesc.sigma = 4.0f;
-        blur16_record_ctx ctx = {.bdesc = &bdesc, .out = &out, .dst_buffer = buffer16};
-        run_one_shot(d, record_blur16_and_readback, &ctx);
+        blur_record_ctx ctx = {.bdesc = &bdesc, .out = &out, .dst_buffer = buffer16};
+        run_one_shot(d, record_blur, &ctx);
 
         if (ctx.result == OPTICS_GFX_ERROR_UNSUPPORTED) {
             skipped_16f = true;

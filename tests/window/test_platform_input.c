@@ -18,7 +18,101 @@
 
 #include <optics/window/host.h>
 
+/* Compare the bounded history against an independent, unbounded level model. */
+static bool key_levels_match_model(void) {
+    optics_window_input in = {};
+    bool held[26] = {};
+    uint32_t events = 0;
+    uint32_t seed = 42;
+    for (int step = 0; step < 100000; ++step) {
+        seed = seed * UINT32_C(1664525) + UINT32_C(1013904223);
+        unsigned op = seed >> 26;
+        if (op < 2) {
+            events = in.key_count = 0;
+            in.key_state.overflowed = false;
+        } else if (op == 2) {
+            optics_window_clear_held_keys(&in.key_state, &in.mods);
+            for (int i = 0; i < 26; ++i)
+                held[i] = false;
+        } else {
+            int index = (int)((seed >> 8) % 26);
+            bool repeat = op < 12;
+            bool pressed = repeat || op >= 38;
+            if (!repeat)
+                held[index] = pressed;
+            ++events;
+            optics_window_fold_key(in.keys, &in.key_count, &in.key_state,
+                                   (optics_window_event_keyboard){
+                                       .key = 'a' + index, .pressed = pressed, .repeat = repeat});
+        }
+        if (in.key_count > OPTICS_WINDOW_INPUT_MAX_KEYS ||
+            in.key_state.overflowed != (events > OPTICS_WINDOW_INPUT_MAX_KEYS))
+            return false;
+        for (int i = 0; i < 26; ++i)
+            if (held[i] != optics_window_input_key_down(&in, 'a' + i))
+                return false;
+    }
+    return true;
+}
+
 int main(void) {
+    OT_EXPECT(key_levels_match_model());
+    {
+        optics_window_input in = {};
+        for (int i = 0; i < OPTICS_WINDOW_INPUT_MAX_KEYS; ++i)
+            optics_window_fold_key(
+                in.keys, &in.key_count, &in.key_state,
+                (optics_window_event_keyboard){.key = 'a' + i, .pressed = true, .repeat = i == 1});
+        optics_window_fold_key(in.keys, &in.key_count, &in.key_state,
+                               (optics_window_event_keyboard){.key = 'a'});
+        OT_EXPECT(in.key_count == OPTICS_WINDOW_INPUT_MAX_KEYS);
+        OT_EXPECT(in.keys[0].key == 'a' && in.keys[1].key == 'c');
+        OT_EXPECT(in.keys[in.key_count - 1].key == 'a' && !in.keys[in.key_count - 1].pressed);
+        optics_window_fold_key(in.keys, &in.key_count, &in.key_state,
+                               (optics_window_event_keyboard){.key = 'c'});
+        OT_EXPECT(in.keys[1].key == 'd');
+        OT_EXPECT(in.keys[in.key_count - 1].key == 'c' && !in.keys[in.key_count - 1].pressed);
+        optics_window_fold_key(
+            in.keys, &in.key_count, &in.key_state,
+            (optics_window_event_keyboard){.key = 'z', .pressed = true, .repeat = true});
+        OT_EXPECT(in.keys[in.key_count - 1].key == 'c');
+    }
+
+    {
+        optics_window_input in = {};
+        for (int key = 32; key < 127; ++key)
+            optics_window_fold_key(in.keys, &in.key_count, &in.key_state,
+                                   (optics_window_event_keyboard){.key = key, .pressed = true});
+        OT_EXPECT(in.key_state.overflowed);
+        OT_EXPECT(in.key_count == OPTICS_WINDOW_INPUT_MAX_KEYS);
+        for (int key = 32; key < 127; ++key)
+            OT_EXPECT(optics_window_input_key_down(&in, key));
+        in.key_count = 0;
+        in.key_state.overflowed = false;
+        for (int key = 32; key < 127; ++key)
+            optics_window_fold_key(in.keys, &in.key_count, &in.key_state,
+                                   (optics_window_event_keyboard){.key = key});
+        OT_EXPECT(in.key_state.overflowed);
+        for (int key = 32; key < 127; ++key)
+            OT_EXPECT(!optics_window_input_key_down(&in, key));
+        optics_window_fold_key(
+            in.keys, &in.key_count, &in.key_state,
+            (optics_window_event_keyboard){.key = OPTICS_WINDOW_KEY_F12, .pressed = true});
+        OT_EXPECT(optics_window_input_key_down(&in, OPTICS_WINDOW_KEY_F12));
+        in.mods = OPTICS_WINDOW_MOD_SUPER;
+        optics_window_clear_held_keys(&in.key_state, &in.mods);
+        OT_EXPECT(!optics_window_input_key_down(&in, OPTICS_WINDOW_KEY_F12));
+        OT_EXPECT(in.mods == 0 && in.key_state.overflowed);
+        OT_EXPECT(!optics_window_input_key_down(&in, -1));
+        OT_EXPECT(!optics_window_input_key_down(&in, INT32_MAX));
+        in = (optics_window_input){};
+        optics_window_set_key_level(&in.key_state, 'a', true);
+        OT_EXPECT(optics_window_input_key_down(&in, 'a') && in.key_count == 0);
+        optics_window_fold_key(in.keys, &in.key_count, &in.key_state,
+                               (optics_window_event_keyboard){.key = 'a'});
+        OT_EXPECT(!optics_window_input_key_down(&in, 'a') && in.key_count == 1);
+    }
+
     /* --- pointer button mapping -------------------------------------- */
 
     OT_EXPECT(optics_window_pointer_button_index(OPTICS_WINDOW_POINTER_BUTTON_LEFT) ==

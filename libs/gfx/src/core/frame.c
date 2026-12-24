@@ -1214,7 +1214,7 @@ optics_gfx_result optics_gfx_frame_request_completion_fd(optics_gfx_frame *f) {
         return OPTICS_GFX_ERROR_INVALID_STATE;
     optics_gfx_surface *s = f->surface;
     optics_gfx_device *d = s->device;
-    if (s->offscreen || !d->has_external_semaphore_fd)
+    if (s->offscreen || !d->pfn_get_semaphore_fd)
         return OPTICS_GFX_ERROR_UNSUPPORTED;
 
     optics_gfx_per_frame *pf = &s->frames[f->slot];
@@ -1768,31 +1768,6 @@ uint32_t optics_gfx_frame_image_index(const optics_gfx_frame *f) {
     if (!f || !f->surface)
         return 0;
     return f->surface->current_image;
-}
-
-optics_gfx_result optics_gfx_frame_repaint_scope(const optics_gfx_frame *f,
-                                                 const optics_gfx_frame_repaint_scope_opts *opts) {
-    if (!f || !opts || !f->surface || !opts->out_count || !opts->out_full)
-        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    optics_gfx_rect *out_rects = opts->out_rects;
-    uint32_t capacity = opts->capacity;
-    uint32_t *out_count = opts->out_count;
-    bool *out_full = opts->out_full;
-    *out_count = 0;
-    *out_full = f->repaint_full;
-    if (f->repaint_full)
-        return OPTICS_GFX_OK;
-    if (f->repaint.count > capacity) {
-        *out_full = true;
-        return OPTICS_GFX_ERROR_OUT_OF_RANGE;
-    }
-    if (f->repaint.count > 0) {
-        if (!out_rects)
-            return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-        memcpy(out_rects, f->repaint.rects, (size_t)f->repaint.count * sizeof(*out_rects));
-    }
-    *out_count = f->repaint.count;
-    return OPTICS_GFX_OK;
 }
 
 optics_gfx_frame_state optics_gfx_frame_get_state(const optics_gfx_frame *f) {

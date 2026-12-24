@@ -2,7 +2,7 @@
  * canvas_sdf.vert.slang — Batched SDF vertex shader in Slang.
  *
  * Pulls per-vertex position, straight sRGB colour, and per-shape SDF
- * instance index (`_pad`) from the frame's transient ring via BDA. Passing the
+ * instance index (`_pad`) from the frame's transient ring via OpticsBufRef. Passing the
  * shape index as a flat (nointerpolation) integer lets consecutive rounded
  * rects, circles, rings, and shadows coalesce into a single vkCmdDraw.
  */
