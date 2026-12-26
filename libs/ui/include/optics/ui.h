@@ -47,7 +47,7 @@ extern "C" {
 
 #define OPTICS_UI_VERSION_MAJOR 0
 #define OPTICS_UI_VERSION_MINOR 0
-#define OPTICS_UI_VERSION_PATCH 124
+#define OPTICS_UI_VERSION_PATCH 125
 
 /* Expand macro arguments before stringification. */
 #define OPTICS_UI_STRINGIFY_(x) #x

@@ -15,6 +15,8 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.125] - 2026-12-26
+
 ### Added
 
 - Applications can query the configured frame owner, window state and
