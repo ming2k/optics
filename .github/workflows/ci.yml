@@ -124,6 +124,7 @@ jobs:
       # Require the native manifest, a working device, and Lavapipe's Vulkan driver ID.
       - name: "Test (integration: Lavapipe)"
         env:
+          OPTICS_TEST_REQUIRE_CJK: 1
           OPTICS_TEST_REQUIRE_GPU: 1
           OPTICS_TEST_REQUIRE_LAVAPIPE: 1
           OPTICS_TEST_REQUIRE_VALIDATION: 1
@@ -255,6 +256,7 @@ jobs:
 
       - name: "Test (integration: Lavapipe)"
         env:
+          OPTICS_TEST_REQUIRE_CJK: 1
           OPTICS_GFX_ALLOW_SOFTWARE_DEVICE: 1
           OPTICS_TEST_REQUIRE_GPU: 1
           OPTICS_TEST_REQUIRE_LAVAPIPE: 1

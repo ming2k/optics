@@ -27,8 +27,11 @@ static void request_resize(void *user) {
     requested = true;
     if (!require_fullscreen_resize && optics_window_get_state().can_maximize) {
         optics_window_maximize();
-    } else if (optics_window_get_frame_hints().can_fullscreen) {
-        /* Tiling compositors such as Sway omit maximize. */
+    } else if (require_fullscreen_resize || optics_window_get_frame_hints().can_fullscreen) {
+        /* The private Sway fixture supports fullscreen even when an older
+         * release omits it from wm_capabilities. Require a real resize and
+         * the corresponding wire order regardless of its advertised hints.
+         * Outside that fixture, respect the compositor's capabilities. */
         optics_window_fullscreen();
     } else {
         unsupported = true;
@@ -139,8 +142,12 @@ int main(void) {
     OT_REQUIRE(rc == 0);
     /* The private Sway fixture guarantees this transition. A skip there
      * would mask a missing configure, a stalled presenter or a lost resize. */
-    if (require_fullscreen_resize)
-        OT_REQUIRE(!inline_present && !unsupported && requested && resized && !timed_out);
+    if (require_fullscreen_resize) {
+        OT_REQUIRE(!inline_present);
+        OT_REQUIRE(requested);
+        OT_REQUIRE(resized);
+        OT_REQUIRE(!timed_out);
+    }
     OT_SKIP_IF(inline_present, "Wayland presenter thread unavailable");
     OT_SKIP_IF(unsupported, "compositor offers neither maximize nor fullscreen");
     OT_SKIP_IF(!requested && new_frames, "compositor started the window expanded");

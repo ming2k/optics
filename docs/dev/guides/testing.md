@@ -115,7 +115,8 @@ errors reported to either output stream.
 On Linux, `text_soak_latin` exercises glyph eviction using sizes and
 subpixel positions. `text_soak` separately checks 9,000 distinct CJK
 characters and reports a skip if the loaded fonts lack that coverage.
-Install Noto CJK on qualification runners and check that both tests ran.
+Install Noto CJK on qualification runners and set `OPTICS_TEST_REQUIRE_CJK=1`
+to fail on missing shaping support or insufficient CJK coverage.
 
 ### End-to-end
 

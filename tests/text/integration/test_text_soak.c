@@ -31,6 +31,7 @@
 #include <optics/gfx/math.h>
 #include <optics/text.h>
 
+#include <stdlib.h>
 #include <string.h>
 
 /* Each workload exceeds the production table's 8192 live-entry ceiling. */
@@ -103,11 +104,14 @@ static void draw_window(optics_text_ctx *t, optics_gfx_canvas *c, bool latin, ui
 int main(int argc, char **argv) {
     const bool latin = argc == 2 && strcmp(argv[1], "--latin") == 0;
     OT_REQUIRE(argc == 1 || latin);
+    const char *required = getenv("OPTICS_TEST_REQUIRE_CJK");
+    const bool require_cjk = required && required[0] == '1';
     optics_text_ctx *t = nullptr;
     OT_REQUIRE(optics_text_create(&(optics_text_desc){.scale = 1.0f}, &t) == OPTICS_GFX_OK);
     OT_REQUIRE(t != nullptr);
     if (!t->has_backend) {
         optics_text_release(t);
+        OT_REQUIRE(!require_cjk);
         OT_SKIP("no shaping backend");
     }
     if (!latin) {
@@ -116,6 +120,7 @@ int main(int argc, char **argv) {
             fprintf(stderr, "text_soak: only %u of %u required CJK characters covered\n", count,
                     WORKING_SET);
             optics_text_release(t);
+            OT_REQUIRE(!require_cjk);
             OT_SKIP("insufficient CJK font coverage");
         }
     }
