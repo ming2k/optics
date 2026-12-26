@@ -1,5 +1,6 @@
 /* Private Wayland connection. Advertise an xdg_surface directly so no GPU,
  * display server or desktop session is needed to exercise the role protocol. */
+#include "input/event_internal.h"
 #include "optics_test.h"
 #include "wayland/internal.h"
 #include <sys/socket.h>
@@ -8,6 +9,9 @@
 thread_local wp_platform *g_active_pl;
 static struct wl_display *server;
 static struct wl_resource *surface, *top, *decoration;
+static struct wl_resource *seat, *pointer, *touch, *content;
+static struct wl_resource *tablet_seat, *tool, *tablet;
+static struct zwp_tablet_v2 *tablet_proxy;
 static uint32_t ack, requested, move_serial, resize_serial, edge;
 static unsigned resizes, acknowledgements;
 static uint32_t menu_serial;
@@ -17,10 +21,31 @@ static bool headless;
 bool optics_window_headless__active(void) {
     return headless;
 }
-void optics_window_emit_close(void) {}
-void optics_window_emit_resize(uint32_t w, uint32_t h) {
-    OT_EXPECT(w == (uint32_t)g_active_pl->width && h == (uint32_t)g_active_pl->height);
-    ++resizes;
+/* No cursor surfaces or selection managers in this private connection. */
+void wp_cursor_focus(void *, struct zwp_tablet_tool_v2 *, uint32_t, bool) {}
+void wp_cursor_reset(wp_cursor_target *) {}
+void wp_maybe_create_data_device(wp_platform *) {}
+void wp_maybe_create_primsel_device(wp_platform *) {}
+void wp_primsel_paste(wp_platform *) {}
+
+static bool consume_press;
+static unsigned presses;
+static optics_window_event_disposition observe(optics_window_event *ev, void *) {
+    if (ev->type == OPTICS_WINDOW_EVENT_RESIZE) {
+        OT_EXPECT(ev->resize.width == (uint32_t)g_active_pl->width &&
+                  ev->resize.height == (uint32_t)g_active_pl->height);
+        ++resizes;
+    }
+    if (ev->type == OPTICS_WINDOW_EVENT_POINTER_BUTTON && ev->button.pressed) {
+        ++presses;
+        if (consume_press) {
+            /* The CSD host needs the grab before the press reaches the accumulator. */
+            optics_window_start_move();
+            optics_window_start_resize(OPTICS_WINDOW_RESIZE_TOP);
+            return OPTICS_WINDOW_EVENT_DROP;
+        }
+    }
+    return OPTICS_WINDOW_EVENT_PASS;
 }
 
 static void bind_object(struct wl_client *client, void *data, uint32_t version, uint32_t id);
@@ -33,6 +58,12 @@ static int dispatch(const void *impl, void *object, uint32_t opcode, const struc
     if (!strcmp(msg->name, "get_toplevel"))
         bind_object(client, (void *)&xdg_toplevel_interface, wl_resource_get_version(resource),
                     args[0].n);
+    else if (!strcmp(msg->name, "get_tablet_seat"))
+        bind_object(client, (void *)&zwp_tablet_seat_v2_interface, 1, args[0].n);
+    else if (!strcmp(msg->name, "get_touch"))
+        bind_object(client, (void *)&wl_touch_interface, 1, args[0].n);
+    else if (!strcmp(msg->name, "get_pointer"))
+        bind_object(client, (void *)&wl_pointer_interface, 1, args[0].n);
     else if (!strcmp(msg->name, "get_toplevel_decoration"))
         bind_object(client, (void *)&zxdg_toplevel_decoration_v1_interface, 1, args[0].n);
     else if (!strcmp(msg->name, "set_mode"))
@@ -60,6 +91,20 @@ static void bind_object(struct wl_client *client, void *data, uint32_t version, 
     struct wl_resource *r = wl_resource_create(client, data, (int)version, id);
     OT_REQUIRE(r);
     wl_resource_set_dispatcher(r, dispatch, nullptr, nullptr, nullptr);
+    if (data == &zwp_tablet_seat_v2_interface)
+        tablet_seat = r;
+    if (data == &zwp_tablet_tool_v2_interface)
+        tool = r;
+    if (data == &zwp_tablet_v2_interface)
+        tablet = r;
+    if (data == &wl_seat_interface)
+        seat = r;
+    if (data == &wl_touch_interface)
+        touch = r;
+    if (data == &wl_pointer_interface)
+        pointer = r;
+    if (data == &wl_surface_interface)
+        content = r;
     if (data == &xdg_surface_interface)
         surface = r;
     if (data == &xdg_toplevel_interface)
@@ -74,7 +119,13 @@ static void advertise(void *data, struct wl_registry *registry, uint32_t name, c
     if (!strcmp(iface, "xdg_surface"))
         pl->xdg_surface = wl_registry_bind(registry, name, &xdg_surface_interface, version);
     if (!strcmp(iface, "wl_seat"))
-        pl->seat = wl_registry_bind(registry, name, &wl_seat_interface, version);
+        wp_bind_seat(pl, name, version);
+    if (!strcmp(iface, "zwp_tablet_manager_v2"))
+        wp_bind_tablet_manager(pl, name, version);
+    if (!strcmp(iface, "zwp_tablet_v2"))
+        tablet_proxy = wl_registry_bind(registry, name, &zwp_tablet_v2_interface, version);
+    if (!strcmp(iface, "wl_surface"))
+        pl->surface = wl_registry_bind(registry, name, &wl_surface_interface, version);
     if (!strcmp(iface, "zxdg_decoration_manager_v1"))
         pl->deco_mgr =
             wl_registry_bind(registry, name, &zxdg_decoration_manager_v1_interface, version);
@@ -93,7 +144,151 @@ static void requests(void) {
 
 static void events(void) {
     wl_display_flush_clients(server);
+    struct pollfd fd = {.fd = wl_display_get_fd(g_active_pl->display), .events = POLLIN};
+    OT_REQUIRE(poll(&fd, 1, 1000) == 1);
     OT_REQUIRE(wl_display_dispatch(g_active_pl->display) >= 0);
+}
+
+static void exercise_devices(wp_platform *pl) {
+    OT_REQUIRE(tablet_seat && tablet);
+    bind_object(wl_resource_get_client(tablet_seat), (void *)&zwp_tablet_tool_v2_interface, 1, 0);
+    wl_resource_post_event(tablet_seat, 1, tool);          /* tool_added */
+    wl_resource_post_event(tool, 6, 60u, tablet, content); /* proximity_in */
+    wl_touch_send_down(touch, 61, 0, content, 12, wl_fixed_from_int(5), wl_fixed_from_int(9));
+    events();
+    const unsigned before = presses;
+    /* A pen must not enter a CSD callback with the finger's serial. */
+    consume_press = true;
+    move_serial = resize_serial = 0;
+    wl_resource_post_event(tool, 10, wl_fixed_from_int(40), wl_fixed_from_int(50));
+    wl_resource_post_event(tool, 8, 62u); /* tip down */
+    wl_resource_post_event(tool, 9);      /* tip up */
+    wl_pointer_send_motion(pointer, 0, wl_fixed_from_int(123), wl_fixed_from_int(456));
+    events();
+    requests();
+    OT_EXPECT(presses == before && !move_serial && !resize_serial);
+    OT_EXPECT(pl->acc.cx == 5 && pl->acc.cy == 9 && pl->acc.down[OPTICS_WINDOW_BUTTON_LEFT]);
+    consume_press = false;
+    wl_touch_send_up(touch, 63, 0, 12);
+    wl_pointer_send_button(pointer, 64, 0, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED);
+    wl_resource_post_event(tool, 10, wl_fixed_from_int(80), wl_fixed_from_int(90));
+    wl_resource_post_event(tool, 8, 65u);
+    wl_resource_post_event(tool, 9);
+    events();
+    OT_EXPECT(pl->acc.cx == 123 && pl->acc.cy == 456 && pl->acc.down[OPTICS_WINDOW_BUTTON_LEFT]);
+    optics_window_start_move();
+    requests();
+    OT_EXPECT(move_serial == 64 && pl->last_serial == 64);
+
+    /* Pen-only clicks use the latest pen coordinates and never borrow the
+     * mouse serial. A foreign press and release cannot end a pen stroke. */
+    wl_pointer_send_button(pointer, 66, 0, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED);
+    wl_resource_post_event(tool, 8, 67u);
+    wl_pointer_send_leave(pointer, 68, content);
+    wl_pointer_send_enter(pointer, 69, content, wl_fixed_from_int(345), wl_fixed_from_int(123));
+    wl_pointer_send_button(pointer, 70, 0, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED);
+    wl_pointer_send_button(pointer, 71, 0, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED);
+    wl_touch_send_down(touch, 72, 0, content, 13, 0, 0);
+    wl_touch_send_cancel(touch);
+    events();
+    move_serial = 0;
+    optics_window_start_move();
+    requests();
+    OT_EXPECT(!move_serial && pl->acc.cx == 80 && pl->acc.cy == 90 &&
+              pl->acc.down[OPTICS_WINDOW_BUTTON_LEFT]);
+    wl_resource_post_event(tool, 9);
+    /* A barrel button held across proximity_out must not block the mouse. */
+    wl_resource_post_event(tool, 17, 72u, BTN_STYLUS, ZWP_TABLET_TOOL_V2_BUTTON_STATE_PRESSED);
+    events();
+    OT_EXPECT(pl->acc.down[OPTICS_WINDOW_BUTTON_RIGHT]);
+    wl_resource_post_event(tool, 7); /* proximity_out */
+    wl_pointer_send_button(pointer, 73, 0, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED);
+    wl_pointer_send_button(pointer, 74, 0, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED);
+    events();
+    OT_EXPECT(pl->acc.cx == 345 && pl->acc.cy == 123 && !pl->acc.down[OPTICS_WINDOW_BUTTON_LEFT] &&
+              !pl->acc.down[OPTICS_WINDOW_BUTTON_RIGHT]);
+}
+
+static void exercise_grabs(wp_platform *pl) {
+    const uint32_t both = WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_TOUCH;
+    wl_seat_send_capabilities(seat, both);
+    events();
+    requests();
+    OT_REQUIRE(pointer && touch && content);
+    consume_press = true;
+    wl_pointer_send_enter(pointer, 30, content, 0, 0);
+    wl_touch_send_down(touch, 31, 0, content, 7, 0, 0);
+    events();
+    requests();
+    OT_EXPECT(move_serial == 31 && resize_serial == 31 && presses == 1);
+    OT_EXPECT(!pl->acc.down[OPTICS_WINDOW_BUTTON_LEFT]);
+
+    /* A consumed press still owns the native grab. Other contacts, a
+     * pointer press and even pointer removal must leave its serial intact. */
+    wl_touch_send_down(touch, 32, 0, content, 8, 0, 0);
+    wl_touch_send_up(touch, 33, 0, 8);
+    wl_pointer_send_button(pointer, 34, 0, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED);
+    wl_pointer_send_button(pointer, 35, 0, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED);
+    wl_pointer_send_leave(pointer, 36, content);
+    wl_seat_send_capabilities(seat, WL_SEAT_CAPABILITY_TOUCH);
+    events();
+    move_serial = 0;
+    optics_window_start_move();
+    requests();
+    OT_EXPECT(move_serial == 31 && presses == 1);
+    wl_touch_send_up(touch, 37, 0, 7);
+    wl_seat_send_capabilities(seat, both);
+    events();
+    move_serial = 0;
+    optics_window_start_move();
+    requests();
+    OT_EXPECT(!move_serial && !pl->acc.released[OPTICS_WINDOW_BUTTON_LEFT]);
+
+    /* The converse case protects an ordinary mouse drag from touch cancel. */
+    consume_press = false;
+    wl_pointer_send_enter(pointer, 38, content, 0, 0);
+    wl_pointer_send_button(pointer, 39, 0, BTN_LEFT, WL_POINTER_BUTTON_STATE_PRESSED);
+    wl_touch_send_down(touch, 40, 0, content, 9, 0, 0);
+    wl_touch_send_cancel(touch);
+    events();
+    optics_window_start_move();
+    requests();
+    OT_EXPECT(move_serial == 39 && pl->acc.down[OPTICS_WINDOW_BUTTON_LEFT]);
+    wl_pointer_send_button(pointer, 41, 0, BTN_LEFT, WL_POINTER_BUTTON_STATE_RELEASED);
+    events();
+    OT_EXPECT(!pl->acc.down[OPTICS_WINDOW_BUTTON_LEFT]);
+
+    /* An unconsumed tap still reaches the UI. The pointer cannot redirect
+     * the touch release or open its context menu at the finger's position. */
+    pl->acc = (optics_window_accum){};
+    wl_touch_send_down(touch, 42, 0, content, 10, 0, 0);
+    wl_touch_send_motion(touch, 0, 10, wl_fixed_from_int(7), wl_fixed_from_int(13));
+    wl_pointer_send_motion(pointer, 0, 0, 0);
+    wl_pointer_send_button(pointer, 43, 0, BTN_RIGHT, WL_POINTER_BUTTON_STATE_PRESSED);
+    wl_touch_send_up(touch, 44, 0, 10);
+    events();
+    OT_EXPECT(pl->acc.pressed[OPTICS_WINDOW_BUTTON_LEFT] &&
+              pl->acc.released[OPTICS_WINDOW_BUTTON_LEFT] &&
+              !pl->acc.down[OPTICS_WINDOW_BUTTON_LEFT]);
+    OT_EXPECT(pl->acc.cx == 7 && pl->acc.cy == 13 && !pl->acc.down[OPTICS_WINDOW_BUTTON_RIGHT]);
+
+    exercise_devices(pl);
+    for (int loss = 0; loss < 2; ++loss) {
+        pl->acc = (optics_window_accum){};
+        wl_touch_send_down(touch, 45 + loss, 0, content, 11, 0, 0);
+        events();
+        OT_EXPECT(pl->acc.down[OPTICS_WINDOW_BUTTON_LEFT]);
+        if (loss)
+            wl_seat_send_capabilities(seat, WL_SEAT_CAPABILITY_POINTER);
+        else
+            wl_touch_send_cancel(touch);
+        events();
+        resize_serial = 0;
+        optics_window_start_resize(OPTICS_WINDOW_RESIZE_LEFT);
+        requests();
+        OT_EXPECT(!resize_serial && !pl->acc.down[OPTICS_WINDOW_BUTTON_LEFT] &&
+                  !pl->acc.pressed[OPTICS_WINDOW_BUTTON_LEFT]);
+    }
 }
 
 static void configure(uint32_t serial) {
@@ -139,6 +334,14 @@ static void exercise(bool manager, bool client_side_decorations) {
         (void *)&xdg_surface_interface, bind_object));
     OT_REQUIRE(
         wl_global_create(server, &wl_seat_interface, 1, (void *)&wl_seat_interface, bind_object));
+    OT_REQUIRE(wl_global_create(server, &wl_surface_interface, 1, (void *)&wl_surface_interface,
+                                bind_object));
+    if (!manager && !client_side_decorations) {
+        OT_REQUIRE(wl_global_create(server, &zwp_tablet_manager_v2_interface, 1,
+                                    (void *)&zwp_tablet_manager_v2_interface, bind_object));
+        OT_REQUIRE(wl_global_create(server, &zwp_tablet_v2_interface, 1,
+                                    (void *)&zwp_tablet_v2_interface, bind_object));
+    }
     if (manager)
         OT_REQUIRE(wl_global_create(server, &zxdg_decoration_manager_v1_interface, 1,
                                     (void *)&zxdg_decoration_manager_v1_interface, bind_object));
@@ -189,9 +392,11 @@ static void exercise(bool manager, bool client_side_decorations) {
     headless = true;
     OT_EXPECT(optics_window_get_state().decoration == OPTICS_WINDOW_DECORATION_NONE);
     headless = false;
+    if (!manager && !client_side_decorations)
+        exercise_grabs(&pl);
     pl.last_serial = 90;
     pl.press_serial = 37;
-    pl.primary_held = true;
+    pl.held_by[OPTICS_WINDOW_BUTTON_LEFT] = WP_SOURCE_POINTER;
     optics_window_start_move();
     optics_window_start_resize(OPTICS_WINDOW_RESIZE_BOTTOM_LEFT);
     requests();
@@ -199,7 +404,7 @@ static void exercise(bool manager, bool client_side_decorations) {
               edge == XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM_LEFT);
     optics_window_start_resize((optics_window_resize_edge)3);
     optics_window_start_resize((optics_window_resize_edge)UINT32_MAX);
-    pl.primary_held = false;
+    pl.held_by[OPTICS_WINDOW_BUTTON_LEFT] = WP_SOURCE_NONE;
     optics_window_start_resize(OPTICS_WINDOW_RESIZE_TOP);
     requests();
     OT_EXPECT(edge == XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM_LEFT);
@@ -211,7 +416,7 @@ static void exercise(bool manager, bool client_side_decorations) {
     events();
     OT_EXPECT(!optics_window_get_state().maximized && pl.width == 640);
     configure(12);
-    pl.primary_held = true;
+    pl.held_by[OPTICS_WINDOW_BUTTON_LEFT] = WP_SOURCE_POINTER;
     OT_EXPECT(pl.state.maximized && pl.state.activated && pl.width == 1600);
     optics_window_start_resize(OPTICS_WINDOW_RESIZE_RIGHT);
     requests();
@@ -351,7 +556,13 @@ static void exercise(bool manager, bool client_side_decorations) {
     wp_toplevel_destroy(&pl);
     if (pl.deco_mgr)
         zxdg_decoration_manager_v1_destroy(pl.deco_mgr);
-    wl_seat_destroy(pl.seat);
+    wp_seat_removed(&pl);
+    optics_window_wayland__tablet_reset();
+    if (tablet_proxy) {
+        zwp_tablet_v2_destroy(tablet_proxy);
+        tablet_proxy = nullptr;
+    }
+    wl_surface_destroy(pl.surface);
     wl_registry_destroy(pl.registry);
     requests();
     wl_display_disconnect(pl.display);
@@ -361,9 +572,11 @@ static void exercise(bool manager, bool client_side_decorations) {
 }
 
 int main(void) {
+    optics_window__event_seam_configure(observe, nullptr);
     exercise(false, false);
     exercise(false, true);
     exercise(true, false);
     exercise(true, true);
+    optics_window__event_seam_clear();
     return OT_REPORT();
 }

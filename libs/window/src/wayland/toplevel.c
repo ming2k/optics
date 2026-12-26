@@ -27,7 +27,10 @@ OPTICS_WINDOW_API bool optics_window_show_window_menu(int32_t x, int32_t y) {
 }
 
 static bool has_grab(const wp_platform *pl) {
-    return pl && pl->seat && pl->toplevel && pl->primary_held && !optics_window_headless__active();
+    if (!pl || !pl->seat || !pl->toplevel || optics_window_headless__active())
+        return false;
+    const wp_button_source source = pl->held_by[OPTICS_WINDOW_BUTTON_LEFT];
+    return source == WP_SOURCE_POINTER || source == WP_SOURCE_TOUCH;
 }
 
 OPTICS_WINDOW_API void optics_window_start_move(void) {

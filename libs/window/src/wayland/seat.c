@@ -65,21 +65,62 @@ static int mouse_index(uint32_t button) {
     return optics_window_pointer_button_index(b);
 }
 
+/* Several native devices share one UI cursor. Keep each chord with the
+ * device that started it, including when the host consumes a press. */
+static bool can_drive_pointer(const wp_platform *pl, wp_button_source source) {
+    for (unsigned i = 0; i < OPTICS_WINDOW_BUTTON_COUNT; ++i)
+        if (pl->held_by[i] != WP_SOURCE_NONE && pl->held_by[i] != source)
+            return false;
+    return true;
+}
+
+static bool button_transition(wp_platform *pl, wp_button_source source, int button, bool down) {
+    if (down) {
+        if (pl->held_by[button] != WP_SOURCE_NONE || !can_drive_pointer(pl, source))
+            return false;
+    } else if (pl->held_by[button] != source) {
+        return false;
+    }
+    pl->held_by[button] = down ? source : WP_SOURCE_NONE;
+    return true;
+}
+
+static void cancel_buttons(wp_platform *pl, wp_button_source source) {
+    for (unsigned i = 0; i < OPTICS_WINDOW_BUTTON_COUNT; ++i) {
+        if (pl->held_by[i] != source)
+            continue;
+        pl->held_by[i] = WP_SOURCE_NONE;
+        pl->acc.down[i] = false;
+        pl->acc.pressed[i] = false;
+    }
+}
+
+/* Pointer and tablet button events carry no position. Retain native motion
+ * even while another device owns the shared cursor. */
+static void mouse_position(wp_platform *pl, optics_window_event_type type, wl_fixed_t x,
+                           wl_fixed_t y) {
+    pl->mouse.position =
+        (optics_gfx_point){(float)wl_fixed_to_double(x), (float)wl_fixed_to_double(y)};
+    if (can_drive_pointer(pl, WP_SOURCE_POINTER))
+        optics_window_emit_pointer(&pl->acc, type, pl->mouse.position.x, pl->mouse.position.y);
+}
+
 static void ptr_enter(void *data, struct wl_pointer *p, uint32_t serial, struct wl_surface *surf,
                       wl_fixed_t x, wl_fixed_t y) {
     (void)p;
     (void)surf;
     wp_platform *pl = data;
     wp_cursor_focus(pl, nullptr, serial, true);
-    optics_window_emit_pointer(&pl->acc, OPTICS_WINDOW_EVENT_POINTER_ENTER, wl_fixed_to_double(x),
-                               wl_fixed_to_double(y));
+    mouse_position(pl, OPTICS_WINDOW_EVENT_POINTER_ENTER, x, y);
 }
 static void ptr_leave(void *data, struct wl_pointer *p, uint32_t serial, struct wl_surface *surf) {
     (void)p;
     (void)surf;
     wp_platform *pl = data;
-    pl->primary_held = false;
     wp_cursor_focus(pl, nullptr, serial, false);
+    if (!can_drive_pointer(pl, WP_SOURCE_POINTER))
+        return;
+    cancel_buttons(pl, WP_SOURCE_POINTER);
     /* Off-window sentinel clears hover. */
     optics_window_emit_pointer(&pl->acc, OPTICS_WINDOW_EVENT_POINTER_LEAVE, -100000.0, -100000.0);
 }
@@ -87,8 +128,7 @@ static void ptr_motion(void *data, struct wl_pointer *p, uint32_t t, wl_fixed_t 
     (void)p;
     (void)t;
     wp_platform *pl = data;
-    optics_window_emit_pointer(&pl->acc, OPTICS_WINDOW_EVENT_POINTER_MOVE, wl_fixed_to_double(x),
-                               wl_fixed_to_double(y));
+    mouse_position(pl, OPTICS_WINDOW_EVENT_POINTER_MOVE, x, y);
 }
 
 static void ptr_button(void *data, struct wl_pointer *p, uint32_t serial, uint32_t t,
@@ -99,18 +139,16 @@ static void ptr_button(void *data, struct wl_pointer *p, uint32_t serial, uint32
     int i = mouse_index(button);
     if (i < 0)
         return;
-    /* Keep the serial fresh for pointer-initiated selection operations
-     * (middle-click paste below, clipboard ops driven by mouse chords). */
-    pl->last_serial = serial;
     bool down = (state == WL_POINTER_BUTTON_STATE_PRESSED);
-    if (button == BTN_LEFT) {
-        pl->primary_held = down;
+    if (!button_transition(pl, WP_SOURCE_POINTER, i, down))
+        return;
+    pl->last_serial = serial;
+    if (down && button == BTN_LEFT)
         pl->press_serial = serial;
-    }
     pl->menu_press = down && button == BTN_RIGHT;
     pl->menu_serial = serial;
-    optics_window_emit_button(&pl->acc, (optics_window_event_button){.x = (float)pl->acc.cx,
-                                                                     .y = (float)pl->acc.cy,
+    optics_window_emit_button(&pl->acc, (optics_window_event_button){.x = pl->mouse.position.x,
+                                                                     .y = pl->mouse.position.y,
                                                                      .button = i,
                                                                      .pressed = down});
     pl->menu_press = false;
@@ -192,52 +230,47 @@ static const struct wl_pointer_listener pointer_listener = {
 /*  Touch (wl_touch) — single-touch mapped to mouse + OPTICS_WINDOW_BUTTON_LEFT  */
 /* ------------------------------------------------------------------ */
 
-/* Multi-touch is intentionally collapsed to a single pointer; ui's input
- * model is mouse + IME, and a proper multi-touch widget API is a follow-on.
- * The first finger down drives the cursor and button state; subsequent
- * fingers without an explicit ID up are tracked but ignored. */
-
+/* The first finger or mouse press owns the shared primary button until
+ * release or cancellation. Never substitute a different contact's serial. */
 static void touch_down(void *data, struct wl_touch *t, uint32_t serial, uint32_t time,
                        struct wl_surface *surf, int32_t id, wl_fixed_t x, wl_fixed_t y) {
     (void)t;
-    (void)serial;
     (void)time;
     (void)surf;
     wp_platform *pl = data;
-    if (pl->touch_active_id == -1) {
-        pl->touch_active_id = id;
-        double tx = wl_fixed_to_double(x), ty = wl_fixed_to_double(y);
-        if (!pl->acc.down[OPTICS_WINDOW_BUTTON_LEFT])
-            optics_window_emit_button(
-                &pl->acc, (optics_window_event_button){.x = (float)tx,
-                                                       .y = (float)ty,
-                                                       .button = OPTICS_WINDOW_BUTTON_LEFT,
-                                                       .pressed = true});
-        else
-            optics_window_emit_pointer(&pl->acc, OPTICS_WINDOW_EVENT_POINTER_MOVE, tx, ty);
-    }
+    if (!button_transition(pl, WP_SOURCE_TOUCH, OPTICS_WINDOW_BUTTON_LEFT, true))
+        return;
+    pl->touch_active_id = id;
+    pl->press_serial = serial;
+    optics_window_emit_button(&pl->acc, (optics_window_event_button){
+                                            .x = (float)wl_fixed_to_double(x),
+                                            .y = (float)wl_fixed_to_double(y),
+                                            .button = OPTICS_WINDOW_BUTTON_LEFT,
+                                            .pressed = true,
+                                        });
 }
 static void touch_up(void *data, struct wl_touch *t, uint32_t serial, uint32_t time, int32_t id) {
     (void)t;
     (void)serial;
     (void)time;
     wp_platform *pl = data;
-    if (pl->touch_active_id == id) {
-        pl->touch_active_id = -1;
-        if (pl->acc.down[OPTICS_WINDOW_BUTTON_LEFT])
-            optics_window_emit_button(
-                &pl->acc, (optics_window_event_button){.x = (float)pl->acc.cx,
-                                                       .y = (float)pl->acc.cy,
-                                                       .button = OPTICS_WINDOW_BUTTON_LEFT,
-                                                       .pressed = false});
-    }
+    if (pl->touch_active_id != id ||
+        !button_transition(pl, WP_SOURCE_TOUCH, OPTICS_WINDOW_BUTTON_LEFT, false))
+        return;
+    if (pl->acc.down[OPTICS_WINDOW_BUTTON_LEFT])
+        optics_window_emit_button(&pl->acc, (optics_window_event_button){
+                                                .x = (float)pl->acc.cx,
+                                                .y = (float)pl->acc.cy,
+                                                .button = OPTICS_WINDOW_BUTTON_LEFT,
+                                                .pressed = false,
+                                            });
 }
 static void touch_motion(void *data, struct wl_touch *t, uint32_t time, int32_t id, wl_fixed_t x,
                          wl_fixed_t y) {
     (void)t;
     (void)time;
     wp_platform *pl = data;
-    if (pl->touch_active_id == id)
+    if (pl->held_by[OPTICS_WINDOW_BUTTON_LEFT] == WP_SOURCE_TOUCH && pl->touch_active_id == id)
         optics_window_emit_pointer(&pl->acc, OPTICS_WINDOW_EVENT_POINTER_MOVE,
                                    wl_fixed_to_double(x), wl_fixed_to_double(y));
 }
@@ -247,11 +280,7 @@ static void touch_frame(void *d, struct wl_touch *t) {
 }
 static void touch_cancel(void *data, struct wl_touch *t) {
     (void)t;
-    /* The compositor cancels the entire active sequence; reset state so we
-     * do not leave the mouse "stuck down". */
-    wp_platform *pl = data;
-    pl->acc.down[OPTICS_WINDOW_BUTTON_LEFT] = false;
-    pl->touch_active_id = -1;
+    cancel_buttons(data, WP_SOURCE_TOUCH);
 }
 static void touch_shape(void *d, struct wl_touch *t, int32_t id, wl_fixed_t maj, wl_fixed_t min) {
     (void)d;
@@ -617,18 +646,29 @@ static void wp_data_device_release(struct wl_data_device *d) {
  * RIGHT/MIDDLE — so every existing widget works with a pen unchanged. */
 static void tablet_motion(void *user, double x, double y) {
     wp_platform *pl = user;
-    optics_window_emit_pointer(&pl->acc, OPTICS_WINDOW_EVENT_POINTER_MOVE, x, y);
+    pl->pen.position = (optics_gfx_point){(float)x, (float)y};
+    if (can_drive_pointer(pl, WP_SOURCE_TABLET))
+        optics_window_emit_pointer(&pl->acc, OPTICS_WINDOW_EVENT_POINTER_MOVE, x, y);
 }
 static void tablet_button(void *user, int i, bool down) {
     wp_platform *pl = user;
-    optics_window_emit_button(&pl->acc, (optics_window_event_button){.x = (float)pl->acc.cx,
-                                                                     .y = (float)pl->acc.cy,
+    if (!button_transition(pl, WP_SOURCE_TABLET, i, down))
+        return;
+    optics_window_emit_button(&pl->acc, (optics_window_event_button){.x = pl->pen.position.x,
+                                                                     .y = pl->pen.position.y,
                                                                      .button = i,
                                                                      .pressed = down});
 }
+static void tablet_proximity(void *user, struct zwp_tablet_tool_v2 *tool, uint32_t serial,
+                             bool in) {
+    if (!in)
+        cancel_buttons(user, WP_SOURCE_TABLET);
+    wp_cursor_focus(user, tool, serial, in);
+}
 static void tablet_serial(void *user, uint32_t serial) {
     wp_platform *pl = user;
-    pl->last_serial = serial;
+    if (can_drive_pointer(pl, WP_SOURCE_TABLET))
+        pl->last_serial = serial;
 }
 void wp_bind_tablet_manager(wp_platform *pl, uint32_t name, uint32_t version) {
     const optics_window_tablet_host host = {
@@ -636,7 +676,7 @@ void wp_bind_tablet_manager(wp_platform *pl, uint32_t name, uint32_t version) {
         .motion = tablet_motion,
         .button = tablet_button,
         .serial = tablet_serial,
-        .tool_proximity = wp_cursor_focus,
+        .tool_proximity = tablet_proximity,
     };
     optics_window_wayland__tablet_bind_manager(pl->registry, name, version, &host);
 }
@@ -655,7 +695,7 @@ static void seat_caps(void *data, struct wl_seat *seat, uint32_t caps) {
         wp_cursor_reset(&pl->mouse);
         wp_pointer_release(pl->pointer);
         pl->pointer = nullptr;
-        pl->primary_held = false;
+        cancel_buttons(pl, WP_SOURCE_POINTER);
         pl->scroll_frame = (wp_scroll_frame){};
     }
     if (has_kb && !pl->keyboard) {
@@ -667,14 +707,13 @@ static void seat_caps(void *data, struct wl_seat *seat, uint32_t caps) {
         pl->keyboard = nullptr;
     }
     if (has_touch && !pl->touch) {
-        pl->touch_active_id = -1;
         pl->touch = wl_seat_get_touch(seat);
         if (pl->touch)
             wl_touch_add_listener(pl->touch, &touch_listener, pl);
     } else if (!has_touch && pl->touch) {
         wp_touch_release(pl->touch);
         pl->touch = nullptr;
-        pl->touch_active_id = -1;
+        cancel_buttons(pl, WP_SOURCE_TOUCH);
     }
 
     wp_maybe_create_data_device(pl);
@@ -695,7 +734,7 @@ void wp_seat_removed(wp_platform *pl) {
     if (pl->pointer) {
         wp_pointer_release(pl->pointer);
         pl->pointer = nullptr;
-        pl->primary_held = false;
+        cancel_buttons(pl, WP_SOURCE_POINTER);
         pl->scroll_frame = (wp_scroll_frame){};
     }
     if (pl->keyboard) {
@@ -705,7 +744,7 @@ void wp_seat_removed(wp_platform *pl) {
     if (pl->touch) {
         wp_touch_release(pl->touch);
         pl->touch = nullptr;
-        pl->touch_active_id = -1;
+        cancel_buttons(pl, WP_SOURCE_TOUCH);
     }
     wp_ime_detach(pl);
     if (pl->selection_offer) {

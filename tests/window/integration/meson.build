@@ -98,7 +98,11 @@ if window_backend == 'wayland'
   wl_server = dependency('wayland-server', required : false)
   if wl_server.found()
     exe_toplevel_protocol = executable('test_wayland_toplevel',
-      ['test_wayland_toplevel.c', '../../../libs/window/src/wayland/toplevel.c', optics_window_proto_src],
+      ['test_wayland_toplevel.c', '../../../libs/window/src/wayland/toplevel.c',
+       '../../../libs/window/src/wayland/seat.c', '../../../libs/window/src/wayland/tablet.c',
+       '../../../libs/window/src/wayland/ime.c', '../../../libs/window/src/input/event.c',
+       '../../../libs/window/src/input/platform_input.c', '../../../libs/window/src/input/platform_keymap.c',
+       '../../../libs/window/src/input/platform_text.c', optics_window_proto_src],
       include_directories : [window_inc, src_inc, include_directories('../../../libs/window')],
       c_args              : ['-DOPTICS_WINDOW_BACKEND_WAYLAND=1'],
       dependencies        : [gfx_dep, optics_test_dep, wl_server, wl_client_dep, xkb_dep],

@@ -55,6 +55,12 @@ grab so the same press cannot activate content underneath. For resize
 feedback, [select a cursor](set-pointer-cursors.md) and restore
 `Cursor::Default` when leaving the edge.
 
+On Wayland, the first touch contact uses the same primary-press callback
+as a mouse click. Start the move or resize in that callback so the request
+uses the contact's `wl_touch.down` serial. Releasing the contact, cancelling
+the gesture or removing the device ends the grab. Additional fingers do
+not take over an active drag.
+
 Use `event::secondary_press(event)` in the same callback for the system
 menu. Pass surface-local logical coordinates and consume the press only
 if the request was sent. The serial expires at the end of dispatch.

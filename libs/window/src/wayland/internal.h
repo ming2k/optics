@@ -72,6 +72,7 @@
  * reassigned to another tool, even after proximity_out. */
 typedef struct wp_cursor_target {
     struct wl_surface *cursor_surface;
+    optics_gfx_point position; /* last coordinates from this device */
     struct wp_cursor_shape_device_v1 *device;
     struct zwp_tablet_tool_v2 *tool;
     uint32_t serial;
@@ -147,6 +148,15 @@ typedef struct wp_pending_configure {
     int bounds_w, bounds_h;
 } wp_pending_configure;
 
+/* The host may consume a press before it reaches the UI accumulator.
+ * Keep the native grab independent of the folded button state. */
+typedef enum wp_button_source : uint8_t {
+    WP_SOURCE_NONE,
+    WP_SOURCE_POINTER,
+    WP_SOURCE_TOUCH,
+    WP_SOURCE_TABLET,
+} wp_button_source;
+
 typedef struct wp_platform {
     struct wl_display *display;
     struct wl_registry *registry;
@@ -169,8 +179,6 @@ typedef struct wp_platform {
     struct wl_data_source *copy_source;    /* our outgoing selection  */
     char *copy_buf;                        /* text we currently advertise for copy     */
     size_t copy_len;
-    uint32_t press_serial; /* valid only during the primary pointer grab */
-    bool primary_held;
     uint32_t menu_serial;
     bool menu_press;          /* scoped to synchronous secondary button dispatch */
     uint32_t last_serial;     /* most recent input serial (set_selection) */
@@ -201,7 +209,9 @@ typedef struct wp_platform {
     wp_scroll_frame scroll_frame;
     struct wl_keyboard *keyboard;
     struct wl_touch *touch;
-    int32_t touch_active_id; /* -1 while no finger owns the pointer */
+    wp_button_source held_by[OPTICS_WINDOW_BUTTON_COUNT];
+    uint32_t press_serial;   /* primary pointer or touch press only */
+    int32_t touch_active_id; /* valid only for WP_SOURCE_TOUCH */
 
     struct wl_surface *surface;
     struct xdg_surface *xdg_surface;
