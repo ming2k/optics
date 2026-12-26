@@ -129,47 +129,6 @@ impl Color {
     }
 }
 
-#[cfg(test)]
-mod color_tests {
-    use super::Color;
-
-    #[test]
-    fn color_lerp_endpoints_midpoint_and_low_alpha_monotonicity() {
-        let black = Color::rgb(0, 0, 0);
-        let white = Color::rgb(255, 255, 255);
-        assert_eq!(black.lerp(white, 0.0), black);
-        assert_eq!(black.lerp(white, 1.0), white);
-        assert_eq!(black.lerp(white, -1.0), black);
-        assert_eq!(black.lerp(white, 2.0), white);
-        assert_eq!(black.lerp(white, f32::NAN), black);
-
-        // Linear-light midpoint of black and white is ~0.5 linear (~188 sRGB).
-        let mid = black.lerp(white, 0.5);
-        assert_eq!(mid.a(), 255);
-        assert!((mid.r() as i32 - 188).abs() <= 1);
-        assert!((mid.g() as i32 - 188).abs() <= 1);
-        assert!((mid.b() as i32 - 188).abs() <= 1);
-
-        // Fading from transparent preserves straight RGB hue and is strictly
-        // monotonic in linear luminance (regression for 8-bit premul flicker).
-        let wash = Color::rgba(120, 132, 162, 10);
-        let mut prev_lin_sum = -1.0f32;
-        for step in 0..=100 {
-            let c = Color::TRANSPARENT.lerp(wash, step as f32 / 100.0);
-            if c.a() > 0 {
-                assert_eq!((c.r(), c.g(), c.b()), (120, 132, 162));
-            }
-            let lin = unsafe { crate::sys::optics_gfx_color_to_linear(c.0) };
-            let sum = lin.x + lin.y + lin.z;
-            assert!(
-                sum >= prev_lin_sum - 1e-6,
-                "non-monotonic luminance at step {step}: {sum} < {prev_lin_sum}"
-            );
-            prev_lin_sum = sum;
-        }
-    }
-}
-
 /// Widget-kind tags for skin replacement ([`crate::default_skin`],
 /// ADR-0059). Re-exported from the raw bindings.
 pub use sys::optics_ui_widget_kind as WidgetKind;
@@ -748,6 +707,47 @@ impl Stats {
             text_atlas_pages,
             text_atlas_uploads,
             pending_feedback,
+        }
+    }
+}
+
+#[cfg(test)]
+mod color_tests {
+    use super::Color;
+
+    #[test]
+    fn color_lerp_endpoints_midpoint_and_low_alpha_monotonicity() {
+        let black = Color::rgb(0, 0, 0);
+        let white = Color::rgb(255, 255, 255);
+        assert_eq!(black.lerp(white, 0.0), black);
+        assert_eq!(black.lerp(white, 1.0), white);
+        assert_eq!(black.lerp(white, -1.0), black);
+        assert_eq!(black.lerp(white, 2.0), white);
+        assert_eq!(black.lerp(white, f32::NAN), black);
+
+        // Linear-light midpoint of black and white is ~0.5 linear (~188 sRGB).
+        let mid = black.lerp(white, 0.5);
+        assert_eq!(mid.a(), 255);
+        assert!((mid.r() as i32 - 188).abs() <= 1);
+        assert!((mid.g() as i32 - 188).abs() <= 1);
+        assert!((mid.b() as i32 - 188).abs() <= 1);
+
+        // Fading from transparent preserves straight RGB hue and is strictly
+        // monotonic in linear luminance (regression for 8-bit premul flicker).
+        let wash = Color::rgba(120, 132, 162, 10);
+        let mut prev_lin_sum = -1.0f32;
+        for step in 0..=100 {
+            let c = Color::TRANSPARENT.lerp(wash, step as f32 / 100.0);
+            if c.a() > 0 {
+                assert_eq!((c.r(), c.g(), c.b()), (120, 132, 162));
+            }
+            let lin = unsafe { crate::sys::optics_gfx_color_to_linear(c.0) };
+            let sum = lin.x + lin.y + lin.z;
+            assert!(
+                sum >= prev_lin_sum - 1e-6,
+                "non-monotonic luminance at step {step}: {sum} < {prev_lin_sum}"
+            );
+            prev_lin_sum = sum;
         }
     }
 }
