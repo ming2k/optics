@@ -25,7 +25,7 @@ tests = ['test_version', 'test_app_api', 'test_uri', 'test_clock']
 foreach t : tests
   exe = executable(t, t + '.c',
     dependencies        : [window_dep, m_dep, optics_test_dep],
-    include_directories : window_inc,
+    include_directories : [window_inc, src_inc],
   )
   test(t, exe, suite : 'unit')
 endforeach
@@ -35,8 +35,8 @@ endforeach
 # "no AT-SPI ⇒ CAP_A11Y == 0" holds in every configuration.
 cap_c_args = []
 if host_machine.system() == 'linux'
-  if dependency('libsystemd', required : false).found()
-    cap_c_args += '-DOPTICS_WINDOW_HAVE_ATSPI=1'
+  if sd_dep.found()
+    cap_c_args += ['-DOPTICS_WINDOW_HAVE_ATSPI=1', '-DOPTICS_WINDOW_HAVE_PORTAL_WATCH=1']
   endif
 endif
 exe_cap = executable('test_capability', 'test_capability.c',
@@ -50,13 +50,13 @@ test('test_capability', exe_cap, suite : 'unit')
 # directly (the helpers are internal / hidden-visibility, so they are not
 # exported from liboptics_window.so).
 exe_a11y = executable('test_a11y_util',
-  ['test_a11y_util.c', '../../libs/window/src/a11y_util.c', '../../libs/window/src/platform_text.c'],
+  ['test_a11y_util.c', '../../libs/window/src/a11y/a11y_util.c', '../../libs/window/src/input/platform_text.c'],
   include_directories : [window_inc, src_inc],
   dependencies        : [gfx_dep, m_dep, optics_test_dep],
 )
 test('test_a11y_util', exe_a11y, suite : 'unit')
 
-# test_theme pins the Linux theme_linux.c GTK_THEME/gsettings branch; the
+# test_theme pins the Linux linux/theme.c GTK_THEME/gsettings branch; the
 # Cocoa and Win32 backends answer from the OS instead.
 if host_machine.system() == 'linux'
   exe_theme = executable('test_theme', 'test_theme.c',
@@ -67,7 +67,7 @@ endif
 
 if window_backend == 'wayland'
   exe_pace_trace = executable('test_wayland_pace_trace',
-    ['test_wayland_pace_trace.c', '../../libs/window/src/wayland_pace_trace.c'],
+    ['test_wayland_pace_trace.c', '../../libs/window/src/wayland/pace_trace.c'],
     include_directories : src_inc,
     dependencies : optics_test_dep,
   )
@@ -95,17 +95,17 @@ test('test_a11y_prefs', exe_prefs, suite : 'unit')
 # test_platform_text also pins the optics_window_input buffer sizes the backends
 # stage into (text_utf8/preedit_utf8).
 exe_ptext = executable('test_platform_text',
-  ['test_platform_text.c', '../../libs/window/src/platform_text.c'],
+  ['test_platform_text.c', '../../libs/window/src/input/platform_text.c'],
   include_directories : [window_inc, src_inc],
   dependencies        : [gfx_dep, m_dep, optics_test_dep],
 )
 test('test_platform_text', exe_ptext, suite : 'unit')
 
 # test_platform_input pins the shared pointer-button mapping and the
-# scroll-channel classification policy (header-only, so nothing to compile
-# in beyond the test itself).
+# scroll-channel classification, host-event folding and per-frame drain.
 exe_pinput = executable('test_platform_input',
-  ['test_platform_input.c'],
+  ['test_platform_input.c', '../../libs/window/src/input/platform_input.c',
+   '../../libs/window/src/input/platform_text.c', '../../libs/window/src/input/event.c'],
   include_directories : [window_inc, src_inc],
   dependencies        : [gfx_dep, m_dep, optics_test_dep],
 )
@@ -115,7 +115,7 @@ test('test_platform_input', exe_pinput, suite : 'unit')
 # backends at once (ADR-0202): closed vocabulary over every native code,
 # cross-platform parity per physical key, and the past divergences.
 exe_pkeymap = executable('test_platform_keymap',
-  ['test_platform_keymap.c', '../../libs/window/src/platform_keymap.c'],
+  ['test_platform_keymap.c', '../../libs/window/src/input/platform_keymap.c'],
   include_directories : [window_inc, src_inc],
   dependencies        : [m_dep, optics_test_dep],
 )
@@ -125,7 +125,7 @@ test('test_platform_keymap', exe_pkeymap, suite : 'unit')
 # PASS/DROP dispositions, host rewrites, and the undroppable rule. event.c
 # is compiled directly because the seam helper has hidden visibility.
 exe_event = executable('test_event',
-  ['test_event.c', '../../libs/window/src/event.c'],
+  ['test_event.c', '../../libs/window/src/input/event.c'],
   include_directories : [window_inc, src_inc],
   dependencies        : [gfx_dep, m_dep, optics_test_dep],
 )
@@ -138,7 +138,7 @@ test('test_event', exe_event, suite : 'unit')
 # visibility, and deliberately free of platform dependencies so the whole
 # policy is testable headlessly.
 exe_pacer = executable('test_display_pacer',
-  ['test_display_pacer.c', '../../libs/window/src/display_pacer.c'],
+  ['test_display_pacer.c', '../../libs/window/src/frame/display_pacer.c'],
   include_directories : [window_inc, src_inc],
   dependencies        : [gfx_dep, m_dep, optics_test_dep],
 )
@@ -148,7 +148,7 @@ test('test_display_pacer', exe_pacer, suite : 'unit')
 # handoff contract: wait-free atomic exchange, monotonic sequence ordering,
 # fast-producer superseding, and multithreaded producer-consumer integrity.
 exe_mailbox = executable('test_frame_mailbox',
-  ['test_frame_mailbox.c', '../../libs/window/src/frame_mailbox.c'],
+  ['test_frame_mailbox.c', '../../libs/window/src/frame/frame_mailbox.c'],
   include_directories : [window_inc, src_inc],
   dependencies        : [gfx_dep, m_dep, optics_test_dep],
 )
@@ -179,9 +179,9 @@ test('test_platform_wakeup', exe_wakeup, suite : 'unit')
 # platform_wakeup together in a headless dual-thread frame loop simulation.
 exe_pipeline_seam = executable('test_frame_pipeline_seam',
   ['test_frame_pipeline_seam.c',
-   '../../libs/window/src/event.c',
-   '../../libs/window/src/display_pacer.c',
-   '../../libs/window/src/frame_mailbox.c',
+   '../../libs/window/src/input/event.c',
+   '../../libs/window/src/frame/display_pacer.c',
+   '../../libs/window/src/frame/frame_mailbox.c',
    '../../libs/window/src/platform_wakeup.c'],
   include_directories : [window_inc, src_inc],
   dependencies        : [gfx_dep, m_dep, optics_test_dep],
@@ -189,3 +189,11 @@ exe_pipeline_seam = executable('test_frame_pipeline_seam',
 test('test_frame_pipeline_seam', exe_pipeline_seam, suite : 'unit')
 
 subdir('integration')
+
+exe_cursor = executable('test_cursor',
+  ['test_cursor.c', '../../libs/window/src/input/cursor.c'],
+  include_directories : [window_inc, src_inc],
+  c_args              : ['-DOPTICS_WINDOW_BUILDING=1'],
+  dependencies        : [gfx_dep, optics_test_dep],
+)
+test('test_cursor', exe_cursor, suite : 'unit')

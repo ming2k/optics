@@ -15,6 +15,10 @@
  * toggles, a click anywhere else on the row selects. */
 
 #include "../internal.h"
+#include "../layout/geometry.h"
+#include "../render/drawlist.h"
+#include "../store/node.h"
+#include "../style/style.h"
 #include <optics/ui/patterns.h>
 
 #include <stdio.h>

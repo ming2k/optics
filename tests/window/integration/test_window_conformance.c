@@ -50,6 +50,7 @@ typedef struct conformance_state {
     char capture_path[1024];
     char capture_tmp[1028];
 
+    optics_window_cursor_id tool;
     _Atomic int phase; /* 0 = red, 1 = green */
     _Atomic bool started;
     _Atomic bool loop_done;
@@ -58,6 +59,7 @@ typedef struct conformance_state {
     _Atomic bool driver_failed;
 
     /* Native input verification (Win32 PostMessageW; isolated Sway virtual pointer). */
+    bool client_frame;
     bool expect_pointer_input;
     bool expect_key_input;
     _Atomic bool saw_pointer_move;
@@ -228,6 +230,30 @@ static bool wait_for_center_color(const conformance_state *st, unsigned char r, 
 static bool on_start(optics_gfx_device *device, void *user) {
     (void)device;
     conformance_state *st = user;
+    const optics_window_state state = optics_window_get_state();
+    if (st->client_frame)
+        OT_EXPECT(state.decoration == OPTICS_WINDOW_DECORATION_CLIENT);
+    else if (optics_window_supports(OPTICS_WINDOW_CAP_DECORATIONS))
+        OT_EXPECT(state.decoration == OPTICS_WINDOW_DECORATION_NATIVE);
+    else
+        OT_EXPECT(state.decoration != OPTICS_WINDOW_DECORATION_NONE);
+    /* Exercise native copies with caller storage that ends at callback return. */
+    uint8_t pixels[16 * 16 * 4] = {};
+    for (size_t i = 0; i < sizeof pixels; i += 4)
+        pixels[i + 3] = 255;
+    const optics_window_cursor_image_opts image = {
+        .width = 16,
+        .height = 16,
+        .hotspot_x = 8,
+        .hotspot_y = 8,
+        .count = 1,
+        .variants = {pixels},
+        .byte_counts = {sizeof pixels},
+    };
+    st->tool = optics_window_cursor_create(&image);
+    OT_EXPECT(st->tool != 0);
+    OT_EXPECT(optics_window_set_cursor_image(OPTICS_WINDOW_CURSOR_CROSSHAIR, &image));
+    optics_window_set_cursor(OPTICS_WINDOW_CURSOR_CROSSHAIR);
     atomic_store_explicit(&st->started, true, memory_order_release);
     return true;
 }
@@ -235,6 +261,8 @@ static bool on_start(optics_gfx_device *device, void *user) {
 static void on_record(optics_gfx_encoder *enc, float scale, void *user) {
     conformance_state *st = user;
     const int phase = atomic_load_explicit(&st->phase, memory_order_acquire);
+    if (phase == 1)
+        OT_EXPECT(optics_window_set_custom_cursor(st->tool));
     const optics_gfx_color fill = (phase == 0) ? optics_gfx_color_rgba(200, 40, 40, 255)
                                                : optics_gfx_color_rgba(40, 200, 40, 255);
     optics_gfx_geometry geom =
@@ -387,10 +415,11 @@ static void *driver_thread_proc(void *param) {
 }
 #endif
 
-int main(void) {
+int main(int argc, char **argv) {
     OT_REQUIRE_CONFORMS();
 
-    conformance_state st = {};
+    conformance_state st = {.client_frame = argc == 2 && !strcmp(argv[1], "--client-frame")};
+    OT_EXPECT(optics_window_get_state().decoration == OPTICS_WINDOW_DECORATION_NONE);
 #ifdef _WIN32
     st.expect_pointer_input = true;
     st.expect_key_input = true;
@@ -429,6 +458,7 @@ int main(void) {
     const optics_window_opts opts = {
         .title = WINDOW_TITLE,
         .app_id = "org.optics.conformance",
+        .client_side_decorations = st.client_frame,
         .width = WIN_W,
         .height = WIN_H,
         .start = on_start,
@@ -437,6 +467,9 @@ int main(void) {
         .user = &st,
     };
     const int rc = optics_window_run(&opts);
+    OT_EXPECT(optics_window_get_state().decoration == OPTICS_WINDOW_DECORATION_NONE);
+    OT_EXPECT(!optics_window_set_custom_cursor(st.tool));
+    optics_window_cursor_release(st.tool);
     atomic_store_explicit(&st.loop_done, true, memory_order_release);
 
 #ifdef _WIN32

@@ -91,3 +91,6 @@ events = ["enter", "leave", "preedit_string", "commit_string", "delete_surroundi
 
 [interface.zxdg_exported_v2]
 events = ["handle"]
+
+[interface.zxdg_toplevel_decoration_v1]
+events = ["configure"]

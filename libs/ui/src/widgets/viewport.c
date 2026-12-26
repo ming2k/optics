@@ -9,7 +9,9 @@
  * pixels the list can touch. Lifetime is owned by the frame reference ledger
  * (optics_ui__drawlist_push retains the list), never by the caller. */
 
+#include "../input/input.h"
 #include "../internal.h"
+#include "../render/drawlist.h"
 
 optics_ui_response optics_ui_viewport(optics_ui *ui, const optics_ui_viewport_opts *opts) {
     optics_ui_viewport_opts default_opts = {};

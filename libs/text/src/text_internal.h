@@ -404,7 +404,7 @@ struct optics_text_ctx {
     uint32_t para_span_cap;
     void *para_piece_buf; /* one line's runs before reordering      */
     uint32_t para_piece_cap;
-    void *para_cache; /* opaque to non-paragraph TUs; owned by paragraph.c */
+    struct txt_para_cache *para_cache;
 };
 
 /* ------------------------------------------------------------------ */
@@ -748,7 +748,7 @@ void txt_layout_cache_reset(optics_text_ctx *t);
  * (shutdown + optics_text_compact). Null-safe and idempotent. */
 void txt_paragraph_release_all(optics_text_ctx *t);
 
-/* paragraph.c — fills the paragraph half of `optics_text_stats`. Reported so
+/* paragraph_cache.c — fills the paragraph half of `optics_text_stats`. Reported so
  * a host can prove its steady-state frame is cache-stable: a frame that
  * bumps `paragraph_misses` re-shaped (and re-allocated) text it already laid
  * out, which is a regression of the zero-allocation frame contract. */

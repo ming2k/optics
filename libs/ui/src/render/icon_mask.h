@@ -29,7 +29,7 @@
 #ifndef OPTICS_UI_ICON_MASK_H
 #define OPTICS_UI_ICON_MASK_H
 
-#include "../internal.h"
+#include <optics/ui.h>
 #include <stdint.h>
 
 #ifdef __cplusplus

@@ -21,10 +21,12 @@ requirements, CI coverage and limits on each backend.
 | Frame target | `optics_gfx_frame_get_target_info` (device-pixel extent + negotiated format, one snapshot); caller: `examples/getting_started/shader_window.c` builds its pipeline from it (ADR-0200) | `tests/gfx/integration/test_frame_target_info.c`, `test_shader_window_pixels.c` |
 | Platform conformance | Wayland (headless `sway` + Lavapipe) and Win32 (real window + D3D12 WARP) Conforms-tier lanes with native input injection and `OPTICS_WINDOW_CAPTURE` pixel verification (ADR-0202) | `tests/window/integration/test_window_conformance.c` |
 | Identity & frame diagnostics | Explicit widget identity rules, typed frame diagnostics, and C/Rust binding parity (ADR-0203) | `tests/ui/test_devtools.c`, `crates/optics-ui` |
-| Styled text spans | `optics_ui_rich_text` multi-span styled paragraphs in C and Rust (ADR-0204) | `tests/ui/test_rich_text.c`, `crates/optics-ui` |
-| Presenter damage ledger | Window presenters record committed damage into the `gfx` frame ledger, enforced by `tools/check_library_purity.py` (ADR-0205) | `tests/optics/meson.build` (`library_purity`) |
-| Retained & host-cached upload buffers | `optics_gfx_upload_buffer` + `optics_gfx_upload_timer` for zero-staging-churn streaming uploads, explicit flush on host-cached memory, and GPU batch timestamps (ADR-0206, ADR-0207, ADR-0209) | `tests/gfx/integration/test_upload_buffer.c`, `test_upload_batch.c` |
-| Custom font registration | `optics_ui_register_font_family` / `optics_text_register_font_family` runtime font-family registration across C and Rust (ADR-0208) | `tests/text/unit/test_font_registration.c`, `tests/ui/test_custom_font.c` |
+| Styled text spans | `optics_ui_label_opts.spans` for multi-span styled paragraphs in C and Rust (ADR-0204) | `tests/ui/test_rich_label.c`, `crates/optics-ui` |
+| Swapchain damage | Presenters use one gfx ledger and the WSI owns swapchain damage ([ADR-0205](../adr/0205-window-presenters-record-damage-in-the-gfx-ledger.md)) | `tests/window/integration/test_present_damage.c`, `library_purity` |
+| Pointer images | The window selector resolves host pins and UI hints. Dedicated Wayland cursor surfaces own their image updates ([ADR-0217](../adr/0217-wayland-cursor-surface-damage.md)) | `tests/window/test_cursor.c`, `tests/window/integration/test_wayland_cursor.c`, `library_purity` |
+| Window controls | C and Rust hosts read the applied frame owner and available controls. Wayland batches role changes until surface configure ([ADR-0218](../adr/0218-configured-window-frame-ownership.md)) | `tests/window/integration/test_wayland_toplevel.c`, `window_conformance`, `wayland_client_frame` |
+| Retained & host-cached upload buffers | `optics_gfx_upload_buffer` + `optics_gfx_frame_timestamp_uploads` for zero-staging-churn streaming uploads, explicit flush on host-cached memory, and GPU batch timestamps (ADR-0206, ADR-0207, ADR-0209) | `tests/gfx/integration/test_upload_batch.c` |
+| Custom font registration | `optics_ui_register_font_family` / `optics_text_register_font_family` runtime font-family registration across C and Rust (ADR-0208) | `tests/text/unit/test_text_lifecycle.c`, `crates/optics-ui/tests/custom_fonts.rs` |
 | Linux custom shader boundary | Retired `optics-sc` and runtime/SDK shader compilation; `<optics/gfx/shader_abi.h>` + offline SPIR-V via `optics_gfx_compute_pipeline_create` / `optics_gfx_graphics_pipeline_create` (ADR-0210) | `tests/gfx/integration/test_compute.c`, `test_shader_window_pixels.c`, `spirv-val` (`--suite tooling`) |
 | Straight sRGB color contract | `optics_gfx_color` (`0xAARRGGBB`) stores straight sRGB and premultiplies in linear light on entry; `optics_gfx_color_rgba_premul` retired; low-alpha monotonicity and CPU/GPU parity locked across all 5 pipelines (ADR-0211) | `tests/gfx/unit/test_math.c`, `test_canvas_cpu.c`, `tests/gfx/integration/test_canvas_render.c`, `test_canvas_consistency.c` |
 | Native GPU boundary and shader targets | Zero graphics-API headers above `libs/gfx`; `optics_gfx_surface_native_desc` + backend-agnostic bindless/sampler in `<optics/gfx/core.h>`; internal `.slang` shaders migrated from BDA pointers to bindless storage buffers and verified against SPIR-V 1.6, DXIL SM 6.6, and Metal MSL (ADR-0212) | `tests/optics/meson.build` (`library_purity`, `shader_native`), `tests/gfx/unit/test_public_contracts.c` |
@@ -71,9 +73,9 @@ requirements, CI coverage and limits on each backend.
 - **Native transient surfaces** (ADR-0190 §4): no `wl_subsurface`, no layered
   window, no child `NSWindow`. Every overlay stays an in-surface layer.
 - **UIA / NSAccessibility** (ADR-0191 §4): both transports are **implemented**
-  — `src/a11y_win32.c` (UIA fragment root answered from `WM_GETOBJECT`, with
+  — `src/win32/a11y.c` (UIA fragment root answered from `WM_GETOBJECT`, with
   Invoke/Toggle/ExpandCollapse/SelectionItem/Value patterns and
-  `SetFocus` → `host.a11y_focus`) and `src/a11y_cocoa.m` (an
+  `SetFocus` → `host.a11y_focus`) and `src/cocoa/a11y.m` (an
   `NSAccessibilityElement` graph rebuilt from the walk, `AXPress` →
   `host.a11y_activate`). **Neither is behaviourally validated yet**, which is
   the remaining gate, and both are marked so in their file headers:
@@ -113,7 +115,7 @@ and 1x `optics_gfx_canvas_cpu_coverage` readback. Image draws remain GPU-only.
 
 1. **Tiled GPU compute rasterizer landed** (`canvas_tile_common.slang`,
    `canvas_tile_bin.comp.slang`, `canvas_tile_scan.comp.slang`, deferred pass
-   batching in `backend_vk.c` with exact per-pixel-row suffix backdrops): the
+   batching in `canvas/vulkan/backend.c` with exact per-pixel-row suffix backdrops): the
    4096-segment and 64M-evaluation caps are deleted; `test_tile_b3_backdrop`
    and `test_canvas_edge_quality` verify paths >5k segments and strokes >4k edges.
 2. **Dynamic flattening & stroking capacity landed**: `canvas_flatten_path` and

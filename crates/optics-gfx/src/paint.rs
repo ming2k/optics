@@ -91,6 +91,64 @@ impl Brush {
             },
         }
     }
+    /// A gradient between two points in the geometry's local coordinates.
+    /// Supply one to eight stops in nondecreasing offset order. The brush
+    /// copies the first eight stops inline and ignores additional stops.
+    pub fn linear_gradient(from: (f32, f32), to: (f32, f32), stops: &[GradientStop]) -> Self {
+        Self::gradient(
+            sys::optics_gfx_brush_kind::OPTICS_GFX_BRUSH_LINEAR_GRADIENT,
+            from,
+            to,
+            0.0,
+            stops,
+        )
+    }
+
+    /// A circular gradient in local coordinates. The current transform
+    /// applies to both the center and radius. Stops follow the same rules
+    /// as [`Self::linear_gradient`].
+    pub fn radial_gradient(center: (f32, f32), radius: f32, stops: &[GradientStop]) -> Self {
+        Self::gradient(
+            sys::optics_gfx_brush_kind::OPTICS_GFX_BRUSH_RADIAL_GRADIENT,
+            center,
+            (0.0, 0.0),
+            radius.max(0.0),
+            stops,
+        )
+    }
+
+    fn gradient(
+        kind: sys::optics_gfx_brush_kind,
+        start: (f32, f32),
+        end: (f32, f32),
+        radius: f32,
+        stops: &[GradientStop],
+    ) -> Self {
+        let mut samples = sys::optics_gfx_gradient_stops::default();
+        for (sample, stop) in samples.stops.iter_mut().zip(stops) {
+            sample.t = stop.offset;
+            sample.color = stop.color;
+            samples.count += 1;
+        }
+        let gradient = sys::optics_gfx_brush_gradient_data {
+            stops: samples,
+            start: sys::optics_gfx_point {
+                x: start.0,
+                y: start.1,
+            },
+            end: sys::optics_gfx_point { x: end.0, y: end.1 },
+            radius,
+        };
+        Self {
+            raw: sys::optics_gfx_brush {
+                kind,
+                blend: sys::optics_gfx_blend_mode::OPTICS_GFX_BLEND_SRC_OVER,
+                opacity: 1.0,
+                __bindgen_anon_1: sys::optics_gfx_brush__bindgen_ty_1 { gradient },
+            },
+        }
+    }
+
     pub fn with_blend(mut self, blend: BlendMode) -> Self {
         self.raw.blend = blend.raw();
         self
@@ -197,6 +255,25 @@ impl<'arena> Path<'arena> {
             raw: out,
             _arena: std::marker::PhantomData,
         })
+    }
+
+    // The returned descriptor borrows this path for a single FFI draw.
+    pub(crate) fn geometry(
+        &self,
+        rule: FillRule,
+        stroke: Option<StrokeStyle>,
+    ) -> sys::optics_gfx_geometry {
+        sys::optics_gfx_geometry {
+            kind: sys::optics_gfx_geom_kind::OPTICS_GFX_GEOM_PATH,
+            _pad: [0; 3],
+            stroke: stroke.map(StrokeStyle::raw).unwrap_or_default(),
+            __bindgen_anon_1: sys::optics_gfx_geometry__bindgen_ty_1 {
+                path: sys::optics_gfx_geom_path_data {
+                    path: self.raw,
+                    fill_rule: rule.raw(),
+                },
+            },
+        }
     }
 
     /// Begin a new subpath at `(x, y)`.

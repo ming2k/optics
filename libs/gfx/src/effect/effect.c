@@ -1,20 +1,10 @@
-/*
- * Image-domain effects. v1 ships the Gaussian blur operator (see
- * ADR-0008). Module state hangs off optics_gfx_device via the same
- * pattern the canvas module uses (ADR-0002): a typed pointer + a
- * destroy callback set lazily on first use.
- *
- * Layout in this file:
- *   - module state struct + per-device init/destroy
- *   - transient-image pool (intermediate cache + output list)
- *   - compute pipeline lazy-build (single shader, axis push-const)
- *   - optics_gfx_effect_blur exact Gaussian entry point
- *   - fixed-cost multi-resolution filter for animated backdrops
- */
-
-#include "../compute/internal.h"    /* optics_gfx_compute_pipeline_make_device_weak */
-#include "../core/image_internal.h" /* struct optics_gfx_image layout */
-#include "../core/internal.h"
+/* Device-local pipelines and dispatch for blur, backdrop and shadow.
+ * Transient leases and persistent frame-slot filters have separate lifetimes. */
+#include "../compute/internal.h" /* optics_gfx_compute_pipeline_make_device_weak */
+#include "../vulkan/frame.h"
+#include "../vulkan/image_internal.h" /* struct optics_gfx_image layout */
+#include "../vulkan/spirv.h"
+#include "pool.h"
 #include <optics/gfx/compute.h>
 #include <optics/gfx/effect.h>
 #include <optics/gfx/vulkan.h>
@@ -139,67 +129,6 @@ static_assert(sizeof(optics_gfx_effect_shadow_desc) == 56,
 /*  Module state                                                      */
 /* ------------------------------------------------------------------ */
 
-/* Cached intermediate target keyed by (format, width, height). One
- * intermediate per key is enough — the horizontal pass writes it,
- * the vertical pass reads it, and the two passes are serialised
- * within a single optics_gfx_effect_blur call. Callers issuing concurrent
- * blurs on the same device are already required to serialise per
- * the header doc. */
-typedef struct intermediate_entry {
-    uint32_t width;
-    uint32_t height;
-    optics_gfx_format format;
-    optics_gfx_image *image;
-    bool leased;
-    uint64_t last_used_serial;
-    struct intermediate_entry *next;
-} intermediate_entry;
-
-/* Intermediate and output slots are exclusively leased within one reset epoch.
- * They are returned to the pool only at a caller-proven GPU quiescent point. */
-typedef struct output_entry {
-    uint32_t width;
-    uint32_t height;
-    optics_gfx_format format;
-    optics_gfx_image *image;
-    bool leased;
-    uint64_t last_used_serial;
-    struct output_entry *next;
-} output_entry;
-
-/* Pool growth bound.
- *
- * The pools historically grew unbounded — every distinct (format,w,h) key
- * observed lived until device teardown — which was fine for fixed-size blurs
- * but turns a size-sweeping animation (resizes, reveals) into one pooled image
- * per visited size.
- *
- * Bounding the pool by *entry count* is the wrong dimension: at 3072x1920 an
- * RGBA16F transient is 45 MiB, so 16 intermediates plus 16 outputs is 1.4 GiB
- * of resident image memory for a desktop with two glass bodies on it. On a
- * small display the same entry count is a few MiB. The budget must be the
- * thing that actually hurts — bytes.
- *
- * EFFECT_POOL_BUDGET_BYTES is the per-pool ceiling on the summed byte size of
- * every resident transient. EFFECT_POOL_MIN_ENTRIES guarantees progress: an
- * entry larger than a quarter of the budget must still be admissible when the
- * pool is otherwise empty, or a single full-resolution blur could never run.
- * Eviction is LRU over unleased entries and parks the resources on the device
- * retire queue, so eviction at lease time is safe with batches still in
- * flight. */
-/* Bounding the pool by bytes with a tight budget: 32 MiB per pool
- * bounds steady-state memory while EFFECT_POOL_MIN_ENTRIES (2) guarantees
- * progress for large dispatches without hoarding stale textures. */
-#define EFFECT_POOL_BUDGET_BYTES (32ull * 1024ull * 1024ull)
-#define EFFECT_POOL_MIN_ENTRIES 2u
-
-/* Bytes one pooled transient of this key occupies, assuming the 4-byte-per-
- * channel floor. 16F keys double it via the format's own component size. */
-static uint64_t transient_bytes(uint32_t w, uint32_t h, optics_gfx_format fmt) {
-    uint64_t bpp = (fmt == OPTICS_GFX_FORMAT_RGBA16_SFLOAT) ? 8ull : 4ull;
-    return (uint64_t)w * (uint64_t)h * bpp;
-}
-
 typedef struct effect_state {
     optics_gfx_platform_mutex lock;
     /* Pipeline slots, indexed by storage class: [0] rgba8, [1] rgba16f
@@ -209,83 +138,8 @@ typedef struct effect_state {
     optics_gfx_compute_pipeline *backdrop_pipelines[2]; /* fixed-cost live-compositor filter */
     optics_gfx_compute_pipeline *shadow_pipelines[2];   /* ADR-0074 drop-shadow operator */
     bool storage_16f_supported; /* VK_FORMAT_R16G16B16A16_SFLOAT STORAGE_IMAGE */
-    intermediate_entry *intermediates;
-    output_entry *outputs;
-    uint64_t pool_serial;
-    uint32_t intermediate_count;
-    uint32_t output_count;
-    /* Summed byte size of every resident entry in each pool. */
-    uint64_t intermediate_bytes;
-    uint64_t output_bytes;
+    effect_pools pools;
 } effect_state;
-
-/* Whether a pool may take one more entry of `bytes`: under the byte budget, or
- * below the minimum entry count. */
-static bool pool_has_room(uint64_t resident_bytes, uint32_t resident_count, uint64_t bytes) {
-    if (resident_count < EFFECT_POOL_MIN_ENTRIES)
-        return true;
-    return resident_bytes <= EFFECT_POOL_BUDGET_BYTES &&
-           bytes <= EFFECT_POOL_BUDGET_BYTES - resident_bytes;
-}
-
-/* Evict the least-recently-used *unleased* entry from the intermediate pool.
- * Returns false when every entry is in flight. */
-static bool evict_lru_intermediate(optics_gfx_device *d, effect_state *st) {
-    intermediate_entry **prev_target = nullptr;
-    intermediate_entry *lru = nullptr;
-    for (intermediate_entry *e = st->intermediates, **prev = &st->intermediates; e;
-         prev = &e->next, e = e->next) {
-        if (!e->leased && (!lru || e->last_used_serial < lru->last_used_serial)) {
-            lru = e;
-            prev_target = prev;
-        }
-    }
-    if (!lru)
-        return false;
-    *prev_target = lru->next;
-    st->intermediate_bytes -= transient_bytes(lru->width, lru->height, lru->format);
-    st->intermediate_count -= 1;
-    /* Parks the resources on the device retire queue, so an in-flight batch
-     * that still samples this image stays valid. */
-    optics_gfx_image_release(lru->image);
-    optics_gfx_internal_free(d, lru);
-    return true;
-}
-
-/* Output-pool counterpart of `evict_lru_intermediate`. */
-static bool evict_lru_output(optics_gfx_device *d, effect_state *st) {
-    output_entry **prev_target = nullptr;
-    output_entry *lru = nullptr;
-    for (output_entry *o = st->outputs, **prev = &st->outputs; o; prev = &o->next, o = o->next) {
-        if (!o->leased && (!lru || o->last_used_serial < lru->last_used_serial)) {
-            lru = o;
-            prev_target = prev;
-        }
-    }
-    if (!lru)
-        return false;
-    *prev_target = lru->next;
-    st->output_bytes -= transient_bytes(lru->width, lru->height, lru->format);
-    st->output_count -= 1;
-    optics_gfx_image_release(lru->image);
-    optics_gfx_internal_free(d, lru);
-    return true;
-}
-
-/* Evict LRU unleased entries until an entry of `incoming` bytes fits inside the
- * pool's byte budget. Returns false when it still cannot fit — every candidate
- * is leased — in which case the caller refuses the operation rather than grow
- * past the budget. */
-static bool pool_make_room(optics_gfx_device *d, effect_state *st, bool intermediates,
-                           uint64_t incoming) {
-    while (!pool_has_room(intermediates ? st->intermediate_bytes : st->output_bytes,
-                          intermediates ? st->intermediate_count : st->output_count, incoming)) {
-        bool evicted = intermediates ? evict_lru_intermediate(d, st) : evict_lru_output(d, st);
-        if (!evicted)
-            return false;
-    }
-    return true;
-}
 
 typedef struct blur_filter_slot {
     uint32_t width;
@@ -390,20 +244,7 @@ static void effect_state_destroy(optics_gfx_device *d) {
     if (!st)
         return;
 
-    for (output_entry *o = st->outputs; o;) {
-        output_entry *next = o->next;
-        if (o->image)
-            optics_gfx_image_release(o->image);
-        optics_gfx_internal_free(d, o);
-        o = next;
-    }
-    for (intermediate_entry *e = st->intermediates; e;) {
-        intermediate_entry *next = e->next;
-        if (e->image)
-            optics_gfx_image_release(e->image);
-        optics_gfx_internal_free(d, e);
-        e = next;
-    }
+    effect_pools_destroy(d, &st->pools);
     if (st->blur_pipelines[0])
         optics_gfx_compute_pipeline_release(st->blur_pipelines[0]);
     if (st->blur_pipelines[1])
@@ -463,131 +304,6 @@ static effect_state *effect_state_get_or_init(optics_gfx_device *d) {
         optics_gfx_internal_free(d, candidate);
     }
     return published;
-}
-
-/* ------------------------------------------------------------------ */
-/*  Transient acquisition                                             */
-/* ------------------------------------------------------------------ */
-
-/* Look up or allocate the intermediate for this key. Returned image is owned
- * by the pool and lives until reset. The pool admits a new key only while its
- * summed byte size stays inside EFFECT_POOL_BUDGET_BYTES; above that the
- * least-recently-used unleased entry is evicted — released through the device
- * retire queue, so in-flight batches that still sample it stay safe. */
-static optics_gfx_result acquire_intermediate(optics_gfx_device *d, effect_state *st, uint32_t w,
-                                              uint32_t h, optics_gfx_format fmt,
-                                              optics_gfx_image **out,
-                                              intermediate_entry **out_lease) {
-    st->pool_serial++;
-    uint64_t now = st->pool_serial;
-    for (intermediate_entry *e = st->intermediates; e; e = e->next) {
-        if (!e->leased && e->width == w && e->height == h && e->format == fmt) {
-            e->leased = true;
-            e->last_used_serial = now;
-            *out = e->image;
-            *out_lease = e;
-            return OPTICS_GFX_OK;
-        }
-    }
-    uint64_t bytes = transient_bytes(w, h, fmt);
-    if (!pool_make_room(d, st, true, bytes)) {
-        OPTICS_GFX_FAILF(
-            OPTICS_GFX_ERROR_OUT_OF_MEMORY,
-            "intermediate pool at its %llu MiB budget: %u entries / %llu MiB resident, "
-            "requesting %ux%u (%llu MiB), every evictable entry in flight",
-            (unsigned long long)(EFFECT_POOL_BUDGET_BYTES >> 20), st->intermediate_count,
-            (unsigned long long)(st->intermediate_bytes >> 20), w, h,
-            (unsigned long long)(bytes >> 20));
-        return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
-    }
-    optics_gfx_image *img = nullptr;
-    optics_gfx_result r = optics_gfx_image_create(
-        d,
-        &(optics_gfx_image_desc){.type = OPTICS_GFX_TYPE_IMAGE_DESC,
-                                 .width = w,
-                                 .height = h,
-                                 .format = fmt,
-                                 .usage = OPTICS_GFX_IMAGE_USAGE_COMPUTE_WRITE},
-        &img);
-    if (r != OPTICS_GFX_OK)
-        return r;
-
-    intermediate_entry *e = optics_gfx_internal_alloc(d, sizeof(*e));
-    if (!e) {
-        optics_gfx_image_release(img);
-        return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
-    }
-    e->width = w;
-    e->height = h;
-    e->format = fmt;
-    e->image = img;
-    e->leased = true;
-    e->last_used_serial = now;
-    e->next = st->intermediates;
-    st->intermediates = e;
-    st->intermediate_count++;
-    st->intermediate_bytes += bytes;
-    *out = img;
-    *out_lease = e;
-    return OPTICS_GFX_OK;
-}
-
-/* Lease a same-key output, growing the pool while it fits the byte budget;
- * evicted LRU-first like the intermediates. */
-static optics_gfx_result acquire_output(optics_gfx_device *d, effect_state *st, uint32_t w,
-                                        uint32_t h, optics_gfx_format fmt, optics_gfx_image **out,
-                                        output_entry **out_lease) {
-    st->pool_serial++;
-    uint64_t now = st->pool_serial;
-    for (output_entry *o = st->outputs; o; o = o->next) {
-        if (!o->leased && o->width == w && o->height == h && o->format == fmt) {
-            o->leased = true;
-            o->last_used_serial = now;
-            *out = o->image;
-            *out_lease = o;
-            return OPTICS_GFX_OK;
-        }
-    }
-    uint64_t bytes = transient_bytes(w, h, fmt);
-    if (!pool_make_room(d, st, false, bytes)) {
-        OPTICS_GFX_FAILF(OPTICS_GFX_ERROR_OUT_OF_MEMORY,
-                         "output pool at its %llu MiB budget: %u entries / %llu MiB resident, "
-                         "requesting %ux%u (%llu MiB), every evictable entry in flight",
-                         (unsigned long long)(EFFECT_POOL_BUDGET_BYTES >> 20), st->output_count,
-                         (unsigned long long)(st->output_bytes >> 20), w, h,
-                         (unsigned long long)(bytes >> 20));
-        return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
-    }
-    optics_gfx_image *img = nullptr;
-    optics_gfx_result r = optics_gfx_image_create(
-        d,
-        &(optics_gfx_image_desc){.type = OPTICS_GFX_TYPE_IMAGE_DESC,
-                                 .width = w,
-                                 .height = h,
-                                 .format = fmt,
-                                 .usage = OPTICS_GFX_IMAGE_USAGE_COMPUTE_WRITE},
-        &img);
-    if (r != OPTICS_GFX_OK)
-        return r;
-
-    output_entry *o = optics_gfx_internal_alloc(d, sizeof(*o));
-    if (!o) {
-        optics_gfx_image_release(img);
-        return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
-    }
-    o->width = w;
-    o->height = h;
-    o->format = fmt;
-    o->image = img;
-    o->leased = true;
-    o->last_used_serial = now;
-    o->next = st->outputs;
-    st->outputs = o;
-    st->output_count++;
-    st->output_bytes += bytes;
-    *out = img;
-    *out_lease = o;
-    return OPTICS_GFX_OK;
 }
 
 /* ------------------------------------------------------------------ */
@@ -866,36 +582,23 @@ optics_gfx_result optics_gfx_effect_blur(const optics_gfx_effect_blur_opts *opts
     optics_gfx_platform_mutex_lock(&st->lock);
 
     optics_gfx_result r = ensure_blur_pipeline(d, st, is16f, storage_format);
-    if (r != OPTICS_GFX_OK) {
-        optics_gfx_platform_mutex_unlock(&st->lock);
-        return r;
-    }
 
-    optics_gfx_image *intermediate = nullptr;
-    intermediate_entry *intermediate_lease = nullptr;
-    r = acquire_intermediate(d, st, in->width, in->height, storage_format, &intermediate,
-                             &intermediate_lease);
-    if (r != OPTICS_GFX_OK) {
-        optics_gfx_platform_mutex_unlock(&st->lock);
-        return r;
-    }
-
-    optics_gfx_image *output = nullptr;
-    output_entry *output_lease = nullptr;
-    r = acquire_output(d, st, in->width, in->height, storage_format, &output, &output_lease);
-    if (r != OPTICS_GFX_OK) {
-        intermediate_lease->leased = false;
-        optics_gfx_platform_mutex_unlock(&st->lock);
-        return r;
-    }
-    (void)output_lease;
-
+    effect_images images = {};
+    if (r == OPTICS_GFX_OK)
+        r = effect_pools_acquire(d, &st->pools,
+                                 &(effect_request){.width = in->width,
+                                                   .height = in->height,
+                                                   .format = storage_format,
+                                                   .needs_pong = false},
+                                 &images);
     optics_gfx_platform_mutex_unlock(&st->lock);
-
-    r = record_blur_dispatch(st, d, cmd, in, intermediate, output, desc->sigma, is16f);
     if (r != OPTICS_GFX_OK)
         return r;
-    *out = output;
+
+    r = record_blur_dispatch(st, d, cmd, in, images.ping, images.output, desc->sigma, is16f);
+    if (r != OPTICS_GFX_OK)
+        return r;
+    *out = images.output;
     return OPTICS_GFX_OK;
 }
 
@@ -1051,48 +754,24 @@ optics_gfx_result optics_gfx_effect_shadow(const optics_gfx_effect_shadow_opts *
     optics_gfx_platform_mutex_lock(&st->lock);
 
     optics_gfx_result r = ensure_shadow_pipeline(d, st, is16f, storage_format);
-    if (r != OPTICS_GFX_OK) {
-        optics_gfx_platform_mutex_unlock(&st->lock);
-        return r;
-    }
 
-    /* Ping and pong intermediates: same key as the blur's single
-     * intermediate, so a mixed blur+shadow workload reuses pool entries
-     * once leases return at reset. */
-    optics_gfx_image *ping = nullptr;
-    intermediate_entry *ping_lease = nullptr;
-    r = acquire_intermediate(d, st, in->width, in->height, storage_format, &ping, &ping_lease);
-    if (r != OPTICS_GFX_OK) {
-        optics_gfx_platform_mutex_unlock(&st->lock);
-        return r;
-    }
-
-    optics_gfx_image *pong = nullptr;
-    intermediate_entry *pong_lease = nullptr;
-    r = acquire_intermediate(d, st, in->width, in->height, storage_format, &pong, &pong_lease);
-    if (r != OPTICS_GFX_OK) {
-        ping_lease->leased = false;
-        optics_gfx_platform_mutex_unlock(&st->lock);
-        return r;
-    }
-
-    optics_gfx_image *output = nullptr;
-    output_entry *output_lease = nullptr;
-    r = acquire_output(d, st, in->width, in->height, storage_format, &output, &output_lease);
-    if (r != OPTICS_GFX_OK) {
-        ping_lease->leased = false;
-        pong_lease->leased = false;
-        optics_gfx_platform_mutex_unlock(&st->lock);
-        return r;
-    }
-    (void)output_lease;
-
+    effect_images images = {};
+    if (r == OPTICS_GFX_OK)
+        r = effect_pools_acquire(d, &st->pools,
+                                 &(effect_request){.width = in->width,
+                                                   .height = in->height,
+                                                   .format = storage_format,
+                                                   .needs_pong = true},
+                                 &images);
     optics_gfx_platform_mutex_unlock(&st->lock);
-
-    r = record_shadow_dispatch(st, d, cmd, in, ping, pong, output, desc, is16f);
     if (r != OPTICS_GFX_OK)
         return r;
-    *out = output;
+
+    r = record_shadow_dispatch(st, d, cmd, in, images.ping, images.pong, images.output, desc,
+                               is16f);
+    if (r != OPTICS_GFX_OK)
+        return r;
+    *out = images.output;
     return OPTICS_GFX_OK;
 }
 
@@ -1722,151 +1401,6 @@ optics_gfx_result optics_gfx_shadow_filter_apply(optics_gfx_shadow_filter *filte
     return OPTICS_GFX_OK;
 }
 
-/* ------------------------------------------------------------------ */
-/*  Public: optics_gfx_effect_promote                                       */
-/* ------------------------------------------------------------------ */
-
-static optics_gfx_result promote_copy_submit(optics_gfx_device *d, VkImage src_image,
-                                             VkImage dst_image, uint32_t width, uint32_t height) {
-    VkCommandPool pool = VK_NULL_HANDLE;
-    VkCommandBuffer cmd = VK_NULL_HANDLE;
-    VkResult vr = optics_gfx_vk_new_transient_cmd(d, d->graphics_family, &pool, &cmd);
-    if (vr != VK_SUCCESS) {
-        OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE,
-                           "promote command buffer allocation failed", vr);
-        return OPTICS_GFX_ERROR_BACKEND_FAILURE;
-    }
-
-    VkImageSubresourceRange subres = {
-        .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-        .levelCount = 1,
-        .layerCount = 1,
-    };
-
-    VkImageMemoryBarrier2 pre[2] = {
-        /* src: GENERAL → TRANSFER_SRC */
-        {
-            .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-            .srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-            .srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-            .dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
-            .dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT,
-            .oldLayout = VK_IMAGE_LAYOUT_GENERAL,
-            .newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-            .image = src_image,
-            .subresourceRange = subres,
-        },
-        /* dst: SHADER_READ_ONLY (optics_gfx_image_create's terminal layout) → TRANSFER_DST */
-        {
-            .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-            .srcStageMask = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
-            .srcAccessMask = 0,
-            .dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
-            .dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
-            .oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-            .newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-            .image = dst_image,
-            .subresourceRange = subres,
-        },
-    };
-    VkDependencyInfo pre_di = {
-        .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-        .imageMemoryBarrierCount = 2,
-        .pImageMemoryBarriers = pre,
-    };
-    vkCmdPipelineBarrier2(cmd, &pre_di);
-
-    VkImageCopy region = {
-        .srcSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .layerCount = 1},
-        .dstSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .layerCount = 1},
-        .extent = {width, height, 1},
-    };
-    vkCmdCopyImage(cmd, src_image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst_image,
-                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
-
-    VkImageMemoryBarrier2 post[2] = {
-        /* src: TRANSFER_SRC → GENERAL (restore for future effect re-use) */
-        {
-            .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-            .srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
-            .srcAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT,
-            .dstStageMask = VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT,
-            .dstAccessMask = 0,
-            .oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-            .newLayout = VK_IMAGE_LAYOUT_GENERAL,
-            .image = src_image,
-            .subresourceRange = subres,
-        },
-        /* dst: TRANSFER_DST → SHADER_READ_ONLY (caller will sample it) */
-        {
-            .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-            .srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
-            .srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
-            .dstStageMask =
-                VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-            .dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
-            .oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-            .newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-            .image = dst_image,
-            .subresourceRange = subres,
-        },
-    };
-    VkDependencyInfo post_di = {
-        .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-        .imageMemoryBarrierCount = 2,
-        .pImageMemoryBarriers = post,
-    };
-    vkCmdPipelineBarrier2(cmd, &post_di);
-
-    vr = vkEndCommandBuffer(cmd);
-    if (vr == VK_SUCCESS)
-        vr = optics_gfx_vk_submit_one_shot_and_wait(d, cmd);
-    optics_gfx_vk_cmd_object_destroyed(d, pool);
-
-    if (vr != VK_SUCCESS) {
-        optics_gfx_result r = vr == VK_TIMEOUT             ? OPTICS_GFX_ERROR_TIMEOUT
-                              : vr == VK_ERROR_DEVICE_LOST ? OPTICS_GFX_ERROR_DEVICE_LOST
-                                                           : OPTICS_GFX_ERROR_BACKEND_FAILURE;
-        OPTICS_GFX_FAIL_VK(r, "promote copy submit failed", vr);
-        return r;
-    }
-    return OPTICS_GFX_OK;
-}
-
-optics_gfx_result optics_gfx_effect_promote(optics_gfx_image *transient, optics_gfx_image **out) {
-    if (!transient || !out)
-        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    if (transient->bindless_storage == OPTICS_GFX_BINDLESS_INVALID) {
-        OPTICS_GFX_FAIL(
-            OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-            "optics_gfx_effect_promote source is not an effect output (no storage handle)");
-        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    }
-    *out = nullptr;
-
-    optics_gfx_device *d = transient->device;
-    optics_gfx_image_desc ddesc = OPTICS_GFX_IMAGE_DESC_INIT;
-    ddesc.width = transient->width;
-    ddesc.height = transient->height;
-    ddesc.format = transient->format;
-    optics_gfx_image *dst = nullptr;
-    optics_gfx_result r = optics_gfx_image_create(d, &ddesc, &dst);
-    if (r != OPTICS_GFX_OK)
-        return r;
-
-    r = promote_copy_submit(d, transient->image, dst->image, transient->width, transient->height);
-    if (r != OPTICS_GFX_OK) {
-        optics_gfx_image_release(dst);
-        return r;
-    }
-    *out = dst;
-    return OPTICS_GFX_OK;
-}
-
-/* ------------------------------------------------------------------ */
-/*  Public: optics_gfx_effect_reset                                         */
-/* ------------------------------------------------------------------ */
-
 void optics_gfx_effect_reset(optics_gfx_device *d) {
     if (!d)
         return;
@@ -1876,9 +1410,6 @@ void optics_gfx_effect_reset(optics_gfx_device *d) {
     if (!st)
         return;
     optics_gfx_platform_mutex_lock(&st->lock);
-    for (output_entry *o = st->outputs; o; o = o->next)
-        o->leased = false;
-    for (intermediate_entry *e = st->intermediates; e; e = e->next)
-        e->leased = false;
+    effect_pools_reset(&st->pools);
     optics_gfx_platform_mutex_unlock(&st->lock);
 }

@@ -173,6 +173,7 @@ pub struct Config {
     height: i32,
     dark: bool,
     log_raw: bool,
+    client_side_decorations: bool,
     devtools: DevtoolsMode,
     key_convention: Option<ui::KeyConvention>,
 }
@@ -189,6 +190,7 @@ impl Config {
             height: 640,
             dark: false,
             log_raw: false,
+            client_side_decorations: false,
             devtools: DevtoolsMode::Off,
             key_convention: None,
         })
@@ -205,6 +207,14 @@ impl Config {
     pub fn size(mut self, width: i32, height: i32) -> Self {
         self.width = width;
         self.height = height;
+        self
+    }
+
+    /// Keep window controls in the application's layout on Wayland.
+    /// This opts out of server decoration negotiation for this window.
+    /// Other platforms retain their native frames.
+    pub fn client_side_decorations(mut self) -> Self {
+        self.client_side_decorations = true;
         self
     }
 
@@ -739,6 +749,7 @@ impl Application {
             dark: config.dark,
             log_raw: config.log_raw,
             no_clear: false,
+            client_side_decorations: config.client_side_decorations,
             on_event: event_fn,
             start: start_fn,
             stop: stop_fn,
@@ -849,8 +860,8 @@ where
 }
 
 /// The semantic cursor ui reports for the hovered widget, as the platform
-/// cursor window shows for it. The backends apply this mapping themselves every
-/// frame; it is exposed for hosts that draw their own cursor.
+/// cursor window shows for it. The application shell translates hints every
+/// frame. Hosts that draw their own cursor can use the same mapping.
 pub fn cursor_for_hint(hint: CursorHint) -> window::Cursor {
     match hint {
         CursorHint::Default => window::Cursor::Default,
@@ -860,6 +871,16 @@ pub fn cursor_for_hint(hint: CursorHint) -> window::Cursor {
         CursorHint::ResizeNs => window::Cursor::ResizeNs,
         CursorHint::Grab => window::Cursor::Grab,
         CursorHint::Grabbing => window::Cursor::Grabbing,
+        CursorHint::Busy => window::Cursor::Busy,
+        CursorHint::Crosshair => window::Cursor::Crosshair,
+        CursorHint::NotAllowed => window::Cursor::NotAllowed,
+        CursorHint::ResizeNwse => window::Cursor::ResizeNwse,
+        CursorHint::ResizeNesw => window::Cursor::ResizeNesw,
+        CursorHint::Move => window::Cursor::Move,
+        CursorHint::Copy => window::Cursor::Copy,
+        CursorHint::ZoomIn => window::Cursor::ZoomIn,
+        CursorHint::ZoomOut => window::Cursor::ZoomOut,
+        CursorHint::Hidden => window::Cursor::Hidden,
     }
 }
 
@@ -907,6 +928,7 @@ mod tests {
         assert_eq!((cfg.width, cfg.height), (960, 640));
         assert!(!cfg.dark);
         assert!(!cfg.log_raw);
+        assert!(!cfg.client_side_decorations);
         assert_eq!(cfg.devtools, DevtoolsMode::Off);
     }
 
@@ -917,6 +939,7 @@ mod tests {
             .app_id("io.example.Demo")
             .unwrap()
             .size(720, 480)
+            .client_side_decorations()
             .force_dark()
             .log_raw()
             .devtools(DevtoolsMode::Env);
@@ -924,6 +947,7 @@ mod tests {
         assert_eq!(cfg.app_id.to_str().unwrap(), "io.example.Demo");
         assert!(cfg.dark);
         assert!(cfg.log_raw);
+        assert!(cfg.client_side_decorations);
         assert_eq!(cfg.devtools, DevtoolsMode::Env);
     }
 

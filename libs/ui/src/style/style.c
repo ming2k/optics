@@ -53,6 +53,7 @@
  * construction.
  */
 
+#include "style.h"
 #include "../internal.h"
 
 /* Per-field overlay: `over` wins where its mask is set, `base` fills the

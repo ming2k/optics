@@ -358,11 +358,8 @@ static void test_disjoint_bands_stay_disjoint(void) {
     optics_ui_release(ui);
 }
 
-/* A host whose presentation API takes one rectangle must collapse the list
- * itself. This test pins the property that makes that collapse a deliberate,
- * local decision: the list is strictly more informative than its union, so
- * collapsing inside the producer would destroy information no consumer could
- * recover. */
+/* A host can request the full list or choose to collapse it at presentation.
+ * The complete list preserves the gap between separated regions. */
 static void test_the_list_is_strictly_more_informative_than_its_union(void) {
     optics_ui *ui = nullptr;
     optics_gfx_canvas *canvas = nullptr;
@@ -411,6 +408,15 @@ static void test_the_list_is_strictly_more_informative_than_its_union(void) {
     }
     const int64_t boxed = (int64_t)collapsed.w * (int64_t)collapsed.h;
     OT_EXPECT(boxed > covered * 4);
+
+    /* The caller can also request a one-slot buffer. A complete list
+     * exists here, so its union is tighter than the full viewport. */
+    OT_EXPECT(collapsed.w < IN0.display_size.x || collapsed.h < IN0.display_size.y);
+    optics_gfx_rect one = {};
+    const optics_ui_damage_opts limited = {.rects = &one, .capacity = 1};
+    OT_EXPECT(optics_ui_damage_rects(ui, &limited) == 1);
+    OT_EXPECT(rect_covers(one, collapsed) && rect_covers(collapsed, one));
+    OT_EXPECT(optics_ui_damage_rects(ui, nullptr) == count);
 
     optics_gfx_canvas_release(canvas);
     optics_ui_release(ui);
@@ -653,9 +659,42 @@ static void test_overflow_collapses_to_one_bounding_box(void) {
                                                             .capacity = 1,
                                                         });
     OT_EXPECT(trimmed == 1);
-    OT_EXPECT(one[0].w > 0.0f && one[0].h > 0.0f);
+    OT_EXPECT(optics_ui_damage_rects(ui, nullptr) == count);
+    OT_EXPECT_NEAR(one[0].w, wide.display_size.x, 0.01f);
+    OT_EXPECT_NEAR(one[0].h, wide.display_size.y, 0.01f);
 
     optics_gfx_canvas_release(canvas);
+    optics_ui_release(ui);
+}
+
+/* With no display size the layout takes its extent from the content.
+ * Overflow must still include every row, including the final rows. */
+static void test_damage_overflow_without_viewport(void) {
+    optics_ui *ui = nullptr;
+    OT_REQUIRE(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    const uint32_t rows = OPTICS_UI_DAMAGE_RECTS_CAPACITY + 8;
+    optics_ui_begin(ui, &(optics_ui_input){.dt_seconds = 0.016f});
+    for (uint32_t i = 0; i < rows; ++i) {
+        optics_ui_push_id_int(ui, i);
+        optics_ui_label(
+            ui, &(optics_ui_label_opts){.text = "cell", .box = {.id = "cell", .height = 28}});
+        optics_ui_pop_id(ui);
+    }
+    optics_ui_end(ui);
+
+    optics_gfx_rect one = {};
+    const optics_ui_damage_opts opts = {.rects = &one, .capacity = 1};
+    OT_EXPECT(optics_ui_damage_rects(ui, nullptr) == 1);
+    OT_EXPECT(optics_ui_damage_rects(ui, &opts) == 1);
+    uint32_t seen = 0;
+    for (const optics_ui_node *node = optics_ui_node_first_child(optics_ui_root(ui)); node;
+         node = optics_ui_node_next_sibling(node)) {
+        const optics_gfx_rect paint = optics_ui_node_paint_rect(node);
+        OT_EXPECT(paint.w > 0 && paint.h > 0);
+        OT_EXPECT(rect_covers(one, paint));
+        ++seen;
+    }
+    OT_EXPECT(seen == rows);
     optics_ui_release(ui);
 }
 
@@ -2178,6 +2217,7 @@ int main(void) {
     test_count_only_query_matches_the_written_list();
     test_centered_text_damage_follows_the_glyphs();
     test_overflow_collapses_to_one_bounding_box();
+    test_damage_overflow_without_viewport();
     test_damage_rects_null_safety();
     test_removed_child_repaints_its_vacated_band();
     test_removed_container_repaints_its_children();

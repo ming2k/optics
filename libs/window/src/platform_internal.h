@@ -6,7 +6,7 @@
  * headers never change per platform).
  *
  * ============================================================================
- *  Backend contract — what app_wayland.c / app_win32.c / app_cocoa.m must
+ *  Backend contract — what wayland/run.c / win32/run.c / cocoa/run.m must
  *  each implement
  * ============================================================================
  *
@@ -30,7 +30,7 @@
  * Public window/cursor APIs (window/window.h, window/cursor.h) are context-free
  * — optics_window_minimize(), optics_window_set_cursor(), etc. take no handle. Each
  * backend therefore keeps a single static "active platform" pointer (see
- * g_active_pl in app_wayland.c), published at the top of
+ * g_active_pl in wayland/run.c), published at the top of
  * optics_window_app_run_<backend>() and cleared before teardown, and implements
  * every function declared in window/window.h and window/cursor.h against it.
  * They are documented as thread-affine to optics_window_run and must be safe
@@ -121,7 +121,7 @@
  * optics_window_input per frame; wire optics_window_ui_services
  * clipboard{set_text,request_text,user} to the native clipboard; drive
  * optics_window_a11y_update(ui) once per frame after the UI frame when the a11y bridge is running
- * (Linux: also integrate the bridge's fd via src/a11y_internal.h; Win32/Cocoa ship their own
+ * (Linux: also integrate the bridge's fd via src/a11y/a11y_internal.h; Win32/Cocoa ship their own
  * bridge).
  */
 #ifndef OPTICS_WINDOW_PLATFORM_INTERNAL_H
@@ -129,7 +129,7 @@
 
 #include "optics/window/loop.h"
 
-#include "event_internal.h"
+#include "input/event_internal.h"
 
 /* Record the host canvas callback into an immutable display list.
  * Implemented once in app.c so every backend uses the same recording path. */
@@ -146,21 +146,21 @@ void optics_window_headless__record_mark_static(void);
 void optics_window_headless__request_frame_skip_render(void);
 int optics_window_headless__post_to_main_thread(optics_window_main_thread_fn fn, void *user);
 
-/* Wayland — implemented by app_wayland.c (Linux). */
+/* Wayland — implemented by wayland/run.c (Linux). */
 int optics_window_run_wayland(const optics_window_opts *cfg);
 void optics_window_request_animation_frame_wayland(void);
 void optics_window_schedule_wake_ms_wayland(uint32_t delay_ms);
 void optics_window_record_mark_static_wayland(void);
 void optics_window_request_frame_skip_render_wayland(void);
 
-/* Win32 — implemented by app_win32.c (ADR-0056). */
+/* Win32 — implemented by win32/run.c (ADR-0056). */
 int optics_window_run_win32(const optics_window_opts *cfg);
 void optics_window_request_animation_frame_win32(void);
 void optics_window_schedule_wake_ms_win32(uint32_t delay_ms);
 void optics_window_record_mark_static_win32(void);
 void optics_window_request_frame_skip_render_win32(void);
 
-/* Cocoa — implemented by app_cocoa.m (ADR-0056). */
+/* Cocoa — implemented by cocoa/run.m (ADR-0056). */
 int optics_window_run_cocoa(const optics_window_opts *cfg);
 void optics_window_request_animation_frame_cocoa(void);
 void optics_window_schedule_wake_ms_cocoa(uint32_t delay_ms);

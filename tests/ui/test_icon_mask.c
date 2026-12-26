@@ -17,10 +17,12 @@
  * icon registry it resolves through) directly — the same pattern test_drawlist_hash
  * and test_icon_runtime_content use.
  */
-#include "../../../libs/ui/src/internal.h"
-#include "../../../libs/ui/src/render/icon_mask.h"
+#include "../../libs/ui/src/internal.h"
+#include "../../libs/ui/src/render/icon_mask.h"
+#include "../../libs/ui/src/render/icon_registry.h"
 #include "optics_test.h"
 #include "ui_test.h"
+#include <optics/gfx/observe.h>
 
 /* This test compiles ui's icon_mask.c directly, and that TU now allocates
  * through the ui funnel (ADR-0135), which lives in context.c and is hidden in

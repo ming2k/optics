@@ -1,4 +1,4 @@
-/* test_theme.c — system colour-scheme query (theme_linux.c).
+/* test_theme.c — system colour-scheme query (linux/theme.c).
  *
  * Headless. The query consults, in order: gsettings → GTK_THEME env →
  * PREFER_DARK default. gsettings is host-dependent (GNOME boxes return a
@@ -55,7 +55,7 @@ static void on_scheme_changed(optics_window_color_scheme scheme, void *user) {
 
 int main(void) {
     /* 1. Build the failing-gsettings sandbox and prepend it to PATH so the
-     *    popen("gsettings ...") in theme_linux.c hits our shim. */
+     *    popen("gsettings ...") in linux/theme.c hits our shim. */
     char dir[256];
     OT_EXPECT(make_failing_gsettings(dir, sizeof dir) == 0);
 

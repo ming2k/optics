@@ -1,6 +1,9 @@
 /* image.c — raster texture rendering */
 
 #include "../internal.h"
+#include "../skin/skin.h"
+#include "../store/node.h"
+#include "../style/style.h"
 
 optics_ui_response optics_ui_image(optics_ui *ui, const optics_ui_image_opts *opts) {
     optics_ui_image_opts default_opts = {};

@@ -4,7 +4,8 @@
  * outline atoms), the wrapped form draws the pre-wrapped `lines` slices —
  * wrapping itself is measure behaviour and stays in the widget. */
 
-#include "../internal.h"
+#include "../render/drawlist.h"
+#include "skin.h"
 
 void optics_ui__skin_label(optics_ui *ui, optics_ui_node *n, const optics_ui_widget_record *rec) {
     const optics_ui_style_resolved *rs = &rec->style;

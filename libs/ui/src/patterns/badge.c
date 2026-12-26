@@ -6,6 +6,7 @@
  * label-only badge drew bare text. */
 
 #include "../internal.h"
+#include "../style/style.h"
 #include <optics/ui/patterns.h>
 
 OPTICS_UI_API optics_ui_response optics_ui_badge(optics_ui *ui, const optics_ui_badge_opts *opts) {

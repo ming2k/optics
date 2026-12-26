@@ -3,7 +3,7 @@
  * File descriptors, Wayland proxies and buffers are OPTICS_GFX_SCOPE_PROCESS
  * resources: they are created before any optics_gfx_device exists, they are
  * unbounded by construction, and a leak of one is invisible to every GPU or
- * host counter the stack keeps. Before this header, `app_wayland.c` carried
+ * host counter the stack keeps. Before this header, `wayland/run.c` carried
  * comments admitting the hazard in prose ("or it leaks").
  *
  * The wrappers below are the sanctioned way to open, duplicate or close a

@@ -1,6 +1,10 @@
 /* checkbox.c — boolean toggle widget (checkbox, switch, radio) */
 
+#include "../input/input.h"
 #include "../internal.h"
+#include "../skin/skin.h"
+#include "../style/style.h"
+#include "../text/seam.h"
 #include <math.h>
 
 optics_ui_response optics_ui_checkbox(optics_ui *ui, const optics_ui_checkbox_opts *opts) {

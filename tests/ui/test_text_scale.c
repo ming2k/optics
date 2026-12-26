@@ -8,11 +8,13 @@
  *   - text-draw commands carry the scaled font_size.
  *   - invalidation: changing the factor forces a redraw (records invalidated).
  *
- * Direct include of internal.h (same pattern as test_drawlist_hash) to read
+ * Direct include of render/drawlist.h (same pattern as test_drawlist_hash) to read
  * resolved font metrics without a mock backend.
  */
 
 #include "../../libs/ui/src/internal.h"
+#include "../../libs/ui/src/render/paint_bounds.h"
+#include "../../libs/ui/src/style/style.h"
 #include "optics_test.h"
 #include "ui_test.h"
 

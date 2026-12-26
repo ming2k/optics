@@ -6,7 +6,10 @@
  * mapping, and the monospace fallback live in liboptics_text; ui->text is always
  * usable (it degrades internally), so there is no backend branching here. */
 
+#include "seam.h"
 #include "../internal.h"
+#include "../render/drawlist.h"
+#include "../store/node.h"
 
 static_assert((uint32_t)OPTICS_UI_TEXT_FAMILY_CUSTOM_BASE ==
                   (uint32_t)OPTICS_TEXT_FAMILY_CUSTOM_BASE,

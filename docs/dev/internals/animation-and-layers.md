@@ -2,8 +2,9 @@
 
 ## Command and group opacity
 
-[UI replay](../../../libs/ui/src/render/replay.c) applies node opacity
-to drawing commands. [Ghost rendering](../../../libs/ui/src/render/ghost.c)
+[UI replay](../../../libs/ui/src/render/replay.c) passes node opacity to
+the [command encoder](../../../libs/ui/src/render/commands.c), which applies
+it to drawing commands. [Ghost rendering](../../../libs/ui/src/render/ghost.c)
 combines the exit animation with the captured node opacity. Both paths can
 fade a panel without allocating an offscreen surface for each node.
 
@@ -23,7 +24,7 @@ transparent endpoints. See [ADR-0211](../../adr/0211-straight-srgb-color-contrac
 
 ## Layer bounds
 
-The [Vulkan backend](../../../libs/gfx/src/canvas/backend_vk.c) intersects
+The [Vulkan backend](../../../libs/gfx/src/canvas/vulkan/backend.c) intersects
 the layer bounds with the active scissor. The offscreen pass and restore
 composite cover that intersection. A small visual change can still incur
 full-surface work if the requested bounds span the screen. See

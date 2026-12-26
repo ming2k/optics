@@ -1,4 +1,6 @@
 #include "../canvas/backend.h"
+#include "../canvas/damage.h"
+#include "state.h"
 #include "stream.h"
 static_assert(sizeof(optics_gfx_canvas_push) == (NATIVE_VERTICES - NATIVE_PUSH) * 4);
 static_assert(sizeof(optics_gfx_canvas_vertex) * 3 == (NATIVE_PACKET - NATIVE_VERTICES) * 4);

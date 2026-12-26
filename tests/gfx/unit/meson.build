@@ -92,6 +92,7 @@ test('canvas_paint', test_canvas_paint, suite : 'unit')
 # (optics_gfx_canvas_backend_cpu) end to end with no Vulkan device.
 test_canvas_cpu = executable('test_canvas_cpu',
   'test_canvas_cpu.c',
+  'test_canvas_headers.c',
   dependencies : [optics_gfx_unit_support_dep],
 )
 test('canvas_cpu', test_canvas_cpu, suite : 'unit')
@@ -271,10 +272,10 @@ test('damage_history', test_damage_history, suite : 'unit')
 # failure unwind, acquire-submit failure unwind, and exact-once resource cleanup.
 if host_machine.system() == 'linux'
   test_dmabuf_unwind = executable('test_dmabuf_unwind',
-    ['test_dmabuf_unwind.c', '../../../libs/gfx/src/core/dmabuf.c'],
+    ['test_dmabuf_unwind.c', '../../../libs/gfx/src/vulkan/dmabuf.c'],
     include_directories : [
       include_directories('../../../libs/gfx/include'),
-      include_directories('../../../libs/gfx/src/core'),
+      include_directories('../../../libs/gfx/src/vulkan'),
     ],
     dependencies : [
       vulkan_dep.partial_dependency(compile_args : true, includes : true),

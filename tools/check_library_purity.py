@@ -20,10 +20,9 @@
    `libs/window`, a frame begins only through `optics_window_frame_begin`
    (`frame_mailbox.c`), which records the presenter's damage in the surface's
    ledger; a direct `optics_gfx_surface_begin_frame` records every frame as
-   full and the compositor receives whole-surface damage. And no window
-   source damages a `wl_surface` itself: the Vulkan WSI owns the swapchain
-   surface's commits and damages it from `VkPresentRegionsKHR`, so a second
-   channel can only widen what the compositor repaints.
+   full and the compositor receives whole-surface damage. Vulkan WSI owns
+   all swapchain buffer attachment and damage. Only the dedicated cursor
+   surface may attach and damage its own wl_shm images (ADR-0217).
 
 7. Graphics API headers stay in gfx. Optics includes follow the library graph.
 
@@ -79,12 +78,15 @@ MATERIAL_RE = re.compile(
 RETIRED_MOTION_RE = re.compile(r"optics_motion_|OPTICS_MOTION_")
 
 
-# Rule 6 (ADR-0205). The begin-frame call is matched as a call, so the
-# descriptor type `optics_gfx_frame_begin_desc` and prose naming the function
-# (stripped anyway) cannot fail the rule.
-WINDOW_BEGIN_FRAME_RE = re.compile(r"(?<![A-Za-z0-9_])optics_gfx_surface_begin_frame\s*\(")
-WINDOW_BEGIN_FRAME_OWNER = Path("libs/window/src/frame_mailbox.c")
-WSI_SURFACE_DAMAGE_RE = re.compile(r"(?<![A-Za-z0-9_])wl_surface_damage(?:_buffer)?\s*\(")
+# Match whole identifiers, including address-taking and parenthesized calls.
+# Comments and literals have already been stripped when these run.
+WINDOW_BEGIN_FRAME_RE = re.compile(r"\boptics_gfx_surface_begin_frame\b")
+WINDOW_BEGIN_FRAME_OWNER = Path("libs/window/src/frame/frame_mailbox.c")
+SURFACE_WRITE_RE = re.compile(r"\bwl_surface_(?:attach|damage(?:_buffer)?)\b")
+CURSOR_SURFACE_OWNER = Path("libs/window/src/wayland/cursor.c")
+CURSOR_TARGET_RE = re.compile(r"\s*\(\s*target\s*->\s*cursor_surface\s*,")
+CURSOR_MEMBER_RE = re.compile(r"(?:->|\.)\s*cursor_surface\b")
+WINDOW_SURFACE_MEMBER_RE = re.compile(r"(?:->|\.)\s*surface\b")
 SOURCE_SUFFIXES = {".c", ".h", ".m", ".mm"}
 
 PUBLIC_SYMBOL_DECL_RE = re.compile(
@@ -201,7 +203,17 @@ def check_source(path: Path, raw: str) -> list[str]:
     if mod == "window" and path.suffix in SOURCE_SUFFIXES:
         if rel != WINDOW_BEGIN_FRAME_OWNER:
             reject(WINDOW_BEGIN_FRAME_RE, "use optics_window_frame_begin to record damage (ADR-0205)")
-        reject(WSI_SURFACE_DAMAGE_RE, "Vulkan WSI owns swapchain surface damage (ADR-0205)")
+        if rel == CURSOR_SURFACE_OWNER:
+            reject(WINDOW_SURFACE_MEMBER_RE, "keep the window surface out of cursor.c (ADR-0217)")
+        else:
+            reject(CURSOR_MEMBER_RE, "cursor.c owns the cursor surface (ADR-0217)")
+        for match in SURFACE_WRITE_RE.finditer(code):
+            if rel == CURSOR_SURFACE_OWNER and CURSOR_TARGET_RE.match(code, match.end()):
+                continue
+            errors.append(
+                f"{rel}:{line_of(code, match.start())}: "
+                "WSI owns swapchain buffers and damage (ADR-0205, ADR-0217)"
+            )
 
     # Read quoted paths from raw text, but ignore directives inside comments.
     for match in INCLUDE_RE.finditer(raw):
@@ -396,15 +408,30 @@ def self_test() -> list[str]:
     ):
         if WINDOW_BEGIN_FRAME_RE.search(text):
             errors.append(f"WINDOW_BEGIN_FRAME_RE over-matches {text!r}")
-    for text in (
-        "wl_surface_damage_buffer(pl->surface, 0, 0, INT32_MAX, INT32_MAX);",
-        "wl_surface_damage(surface, x, y, w, h);",
-    ):
-        if not WSI_SURFACE_DAMAGE_RE.search(text):
-            errors.append(f"WSI_SURFACE_DAMAGE_RE misses {text!r}")
-    for text in ("wl_surface_commit(pl->surface);", "wl_surface_damage_count = 0;"):
-        if WSI_SURFACE_DAMAGE_RE.search(text):
-            errors.append(f"WSI_SURFACE_DAMAGE_RE over-matches {text!r}")
+    cursor = ROOT / CURSOR_SURFACE_OWNER
+    presenter = ROOT / "libs/window/src/wayland/presenter.c"
+    errors += check_source(presenter, "wl_surface_commit(pl->surface); wl_surface_damage_count = 0;")
+    errors += check_source(presenter, '/* wl_surface_damage */ const char *s = "wl_surface_attach";')
+    for name in ("wl_surface_attach", "wl_surface_damage", "wl_surface_damage_buffer"):
+        allowed = f"{name} /* cursor */ (target -> cursor_surface, 0, 0, w, h);"
+        errors += check_source(cursor, allowed)
+        for file, code in (
+            (presenter, allowed),
+            (presenter, f"{name}(pl->surface, 0, 0, w, h);"),
+            (cursor, f"{name}(pl->surface, 0, 0, w, h);"),
+            (cursor, f"{name}(surface, 0, 0, w, h);"),
+            (cursor, f"{name}(target->cursor_surface_other, 0, 0, w, h);"),
+            (cursor, f"auto indirect = &{name};"),
+            (cursor, f"({name})(pl->surface, 0, 0, w, h);"),
+        ):
+            if not check_source(file, code):
+                errors.append(f"{file} permits an unowned surface write: {code!r}")
+    if not check_source(presenter, "pl->mouse.cursor_surface = pl->surface;"):
+        errors.append("cursor surface assignment escaped its owner")
+    if not check_source(cursor, "target->cursor_surface = pl->surface;"):
+        errors.append("cursor backend can alias the window surface")
+    if not cursor.is_file():
+        errors.append(f"{CURSOR_SURFACE_OWNER} (the cursor surface owner) does not exist")
     if not (ROOT / WINDOW_BEGIN_FRAME_OWNER).is_file():
         errors.append(f"{WINDOW_BEGIN_FRAME_OWNER} (the begin-frame owner) does not exist")
 
@@ -465,8 +492,8 @@ def main() -> int:
                 sys.stderr.write(f"  - {error}\n")
             return 1
         print(
-            "library purity self-test ok: every branded-material spelling and window "
-            "damage bypass is rejected, prose and unrelated identifiers are not"
+            "library purity self-test ok: branded materials, window frame entry and "
+            "cursor surface ownership verified"
         )
         return 0
 

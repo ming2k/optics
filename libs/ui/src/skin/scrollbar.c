@@ -10,6 +10,11 @@
  * for snapshot capture. Input reads the geometry activated after presentation. */
 
 #include "../internal.h"
+#include "../layout/geometry.h"
+#include "../layout/scroll.h"
+#include "../render/drawlist.h"
+#include "../style/style.h"
+#include "skin.h"
 
 /* Draw one scroll container's scrollbar and persist its thumb geometry.
  * Reads solved geometry only: the container's final_rect and its arranged

@@ -1,12 +1,12 @@
 /* theme_watch_internal.h — shared header for the theme watcher sources.
  *
- * Houses the OPTICS_WINDOW_HAVE_PORTAL_WATCH gate so theme_watch_portal.c and
+ * Houses the OPTICS_WINDOW_HAVE_PORTAL_WATCH gate so linux/theme_watch_portal.c and
  * theme_watch_stub.c stay mutually exclusive, plus the backend-reserved
  * watcher slot.
  *
  * Why a second slot: theme.h's public contract is "one watcher per
  * process, re-watching replaces the registration". The platform backends
- * (app_wayland.c / app_win32.c / app_cocoa.m) need their own "apply the
+ * (wayland/run.c / win32/run.c / cocoa/run.m) need their own "apply the
  * new scheme to the ui theme" registration that must NOT consume the
  * host's public slot — previously the backends registered through the
  * public API, so a host watch silently overwrote the backend's (or vice

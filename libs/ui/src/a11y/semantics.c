@@ -7,6 +7,7 @@
  * (ADR-0029) and the text backend (ADR-0033). */
 
 #include "../internal.h"
+#include "../store/node.h"
 
 void optics_ui__node_semantics(optics_ui *ui, optics_ui_node *n, optics_ui_role role,
                                const char *name, const char *value, uint32_t flags) {

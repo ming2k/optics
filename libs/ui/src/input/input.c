@@ -1,6 +1,9 @@
 /* input.c — interaction resolved against last frame's geometry (ADR-0029). */
 
+#include "input.h"
 #include "../internal.h"
+#include "../layout/geometry.h"
+#include "../layout/scroll.h"
 
 /* Append a focusable id to this frame's tab order (arena-backed).
  * tab_cap survives the per-frame reset (see optics_ui_begin), so the first
@@ -76,7 +79,9 @@ optics_ui_response optics_ui__interact(optics_ui *ui, optics_ui_node *n, bool fo
     }
 
     if (focusable)
-        optics_ui__node_set_cursor(n, OPTICS_UI_CURSOR_POINTER);
+        optics_ui__node_set_cursor(n, ui->control_cursor_policy == OPTICS_UI_CURSOR_POLICY_ARROW
+                                          ? OPTICS_UI_CURSOR_DEFAULT
+                                          : OPTICS_UI_CURSOR_POINTER);
 
     bool inside = n->has_prev && optics_ui__point_in(ui->input.cursor, n->prev_rect) &&
                   !optics_ui__point_clipped_by_scroll(n, ui->input.cursor);
@@ -183,34 +188,13 @@ void optics_ui_consume_key(optics_ui *ui, int32_t key) {
 
 typedef struct cursor_hit {
     bool valid;
-    optics_ui_band band;
-    uint32_t band_order;
-    bool split_handle;
+    optics_ui_hit_order order;
     optics_ui_cursor_hint cursor;
 } cursor_hit;
 
-static unsigned cursor_band_rank(optics_ui_band band) {
-    return band == OPTICS_UI_BAND_BACKDROP ? 0 : band == OPTICS_UI_BAND_BASE ? 1 : (unsigned)band;
-}
-
-static bool cursor_hit_replaces(const cursor_hit *cand, const cursor_hit *best) {
-    if (!best->valid)
-        return true;
-    const unsigned cr = cursor_band_rank(cand->band);
-    const unsigned br = cursor_band_rank(best->band);
-    if (cr != br)
-        return cr > br;
-    if (cand->band_order != best->band_order)
-        return cand->band_order > best->band_order;
-    if (cand->split_handle != best->split_handle)
-        return cand->split_handle;
-    return true;
-}
-
-static void cursor_walk(const optics_ui *ui, const optics_ui_node *n, optics_gfx_point p,
-                        optics_gfx_rect clip, optics_ui_band band, uint32_t order,
-                        bool hit_transparent, bool disabled, optics_ui_cursor_hint inherited_cursor,
-                        cursor_hit *best) {
+static void cursor_walk(const optics_ui_node *n, optics_gfx_point p, optics_gfx_rect clip,
+                        optics_ui_band band, uint32_t order, bool hit_transparent, bool disabled,
+                        optics_ui_cursor_hint inherited_cursor, cursor_hit *best) {
     if (!n)
         return;
 
@@ -219,9 +203,7 @@ static void cursor_walk(const optics_ui *ui, const optics_ui_node *n, optics_gfx
         band = n->band;
         hit_transparent = band == OPTICS_UI_BAND_BACKDROP && !n->interactive;
         inherited_cursor = OPTICS_UI_CURSOR_DEFAULT;
-        for (order = 0; order < ui->band_counts[band]; order++)
-            if (ui->bands[band][order] == n)
-                break;
+        order = n->band_order;
     }
 
     if (n->has_frame_clip)
@@ -241,12 +223,10 @@ static void cursor_walk(const optics_ui *ui, const optics_ui_node *n, optics_gfx
         if (node_has_cursor || eff_cursor != OPTICS_UI_CURSOR_DEFAULT || is_occluder) {
             const cursor_hit cand = {
                 .valid = true,
-                .band = band,
-                .band_order = order,
-                .split_handle = split_handle,
+                .order = {band, order, split_handle},
                 .cursor = eff_cursor,
             };
-            if (cursor_hit_replaces(&cand, best))
+            if (!best->valid || optics_ui__hit_above(cand.order, best->order, true))
                 *best = cand;
         }
     }
@@ -258,7 +238,7 @@ static void cursor_walk(const optics_ui *ui, const optics_ui_node *n, optics_gfx
     }
 
     for (const optics_ui_node *c = n->first_child; c; c = c->next_sibling) {
-        cursor_walk(ui, c, p, child_clip, band, order, hit_transparent, disabled, eff_cursor, best);
+        cursor_walk(c, p, child_clip, band, order, hit_transparent, disabled, eff_cursor, best);
     }
 }
 
@@ -271,7 +251,7 @@ void optics_ui__cursor_resolve(optics_ui *ui) {
     }
     cursor_hit best = {};
     if (ui->root) {
-        cursor_walk(ui, ui->root, ui->input.cursor, (optics_gfx_rect){-1e6f, -1e6f, 2e6f, 2e6f},
+        cursor_walk(ui->root, ui->input.cursor, (optics_gfx_rect){-1e6f, -1e6f, 2e6f, 2e6f},
                     OPTICS_UI_BAND_BASE, 0, false, false, OPTICS_UI_CURSOR_DEFAULT, &best);
     }
     ui->cursor_hint = best.valid ? best.cursor : OPTICS_UI_CURSOR_DEFAULT;

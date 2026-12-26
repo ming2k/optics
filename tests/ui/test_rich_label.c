@@ -1,6 +1,6 @@
 /* test_rich_label.c — labels with styled spans (ADR-0204). CPU-only. */
 
-#include "../../libs/ui/src/internal.h"
+#include "../../libs/ui/src/render/paint_bounds.h"
 #include "optics_test.h"
 #include "ui_test.h"
 #include <optics/ui.h>

@@ -11,11 +11,14 @@
  *     reclaimed with the node by the store GC.
  *
  * style.c is compiled into the test binary directly (same pattern as
- * test_state_style): the cascade helpers are hidden in liboptics_ui. internal.h
+ * test_state_style): the cascade helpers are hidden in liboptics_ui. render/drawlist.h
  * is included for the node draw-list walk.
  */
 
 #include "../../libs/ui/src/internal.h"
+#include "../../libs/ui/src/render/drawlist.h"
+#include "../../libs/ui/src/store/node.h"
+#include "../../libs/ui/src/style/style.h"
 #include "optics_test.h"
 #include "ui_test.h"
 #include <optics/ui.h>

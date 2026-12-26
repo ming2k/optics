@@ -11,6 +11,7 @@
  */
 
 #include "../internal.h"
+#include "../store/node.h"
 #include <optics/ui/patterns.h>
 
 #include <string.h>

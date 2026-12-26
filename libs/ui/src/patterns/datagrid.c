@@ -1,6 +1,8 @@
 /* datagrid.c — high-performance interactive data grid pattern (ADR-0188). */
 
+#include "../input/input.h"
 #include "../internal.h"
+#include "../style/style.h"
 #include <optics/ui/patterns.h>
 
 #include <math.h>

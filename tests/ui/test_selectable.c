@@ -1,6 +1,7 @@
 /* test_selectable.c — selectable row click + selected-state semantics. */
 
-#include "../../libs/ui/src/internal.h"
+#include "../../libs/ui/src/render/drawlist.h"
+#include "../../libs/ui/src/store/node.h"
 #include "optics_test.h"
 #include "ui_test.h"
 #include <optics/gfx/canvas_cpu.h>
@@ -117,6 +118,61 @@ static void test_selected_surface_uses_theme(void) {
     OT_EXPECT(p[0] < 5 && p[1] < 5 && p[2] < 5); /* left corner remains rounded */
 
     optics_gfx_canvas_release(canvas);
+    optics_ui_release(ui);
+}
+
+/* An opaque selection fill must not cover the inside half of the stroke.
+ * Ordinary list rows stay borderless even when the theme has a stroke. */
+static void test_selectable_outline(void) {
+    optics_ui *ui = nullptr;
+    OT_REQUIRE(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    optics_ui_theme theme = optics_ui_theme_default();
+    theme.border_width = 2.0f;
+    optics_ui_set_theme(ui, theme);
+
+    optics_ui_selectable_opts row = {
+        .label = "Disk",
+        .selected = true,
+        .box.style = {.fields = OPTICS_UI_STYLE_BORDER | OPTICS_UI_STYLE_CORNER_RADIUS,
+                      .border = optics_gfx_color_rgba(73, 78, 196, 255),
+                      .corner_radius = 10.0f}};
+    optics_ui_input in = IN0;
+    in.cursor = (optics_gfx_point){300, 180};
+    optics_ui_begin(ui, &in);
+    optics_ui_id id = optics_ui_selectable(ui, &row).id;
+    optics_ui_test_end(ui);
+    const optics_ui_node *n = optics_ui_find(ui, id);
+    OT_REQUIRE(n != nullptr && n->cmd_count == 2);
+    OT_EXPECT(n->cmds[0].kind == OPTICS_UI_DRAW_RECT);
+    OT_EXPECT(n->cmds[1].kind == OPTICS_UI_DRAW_TEXT);
+
+    row.box.style.fields |= OPTICS_UI_STYLE_BORDER_WIDTH;
+    row.box.style.border_width = 1.0f;
+    optics_ui_begin(ui, &in);
+    optics_ui_selectable(ui, &row);
+    optics_ui_test_end(ui);
+    n = optics_ui_find(ui, id);
+    OT_REQUIRE(n != nullptr && n->cmd_count == 3);
+    OT_EXPECT(n->cmds[0].kind == OPTICS_UI_DRAW_RECT);
+    OT_EXPECT(n->cmds[1].kind == OPTICS_UI_DRAW_BORDER);
+    OT_EXPECT(n->cmds[2].kind == OPTICS_UI_DRAW_TEXT);
+    OT_EXPECT(n->cmds[1].color == row.box.style.border);
+    OT_EXPECT(n->cmds[1].width == 1.0f);
+    for (int i = 0; i < 2; ++i) {
+        const optics_ui_draw_cmd *cmd = &n->cmds[i];
+        OT_EXPECT(cmd->rel.x == 0 && cmd->rel.y == 0 && cmd->rel.w == 0 && cmd->rel.h == 0);
+        OT_EXPECT(cmd->corner_radii.tl == 10 && cmd->corner_radii.tr == 10 &&
+                  cmd->corner_radii.bl == 10 && cmd->corner_radii.br == 10);
+    }
+
+    row.selected = false;
+    optics_ui_begin(ui, &in);
+    optics_ui_selectable(ui, &row);
+    optics_ui_test_end(ui);
+    n = optics_ui_find(ui, id);
+    OT_REQUIRE(n != nullptr && n->cmd_count == 2);
+    OT_EXPECT(n->cmds[0].kind == OPTICS_UI_DRAW_BORDER);
+    OT_EXPECT(n->cmds[1].kind == OPTICS_UI_DRAW_TEXT);
     optics_ui_release(ui);
 }
 
@@ -326,6 +382,7 @@ int main(void) {
     test_selectable_click();
     test_selectable_selected_and_disabled();
     test_selected_surface_uses_theme();
+    test_selectable_outline();
     test_selectable_hover_blends_from_transparent();
     test_selectable_hover_cursor_policy();
     test_selectable_ink_hierarchy();

@@ -2,7 +2,8 @@
  * Path builder. Arena-allocated, dynamically growing.
  * Curves stored as control points; flattening happens at fill time.
  */
-#include "internal.h"
+#include "../core/internal.h"
+#include "geometry.h"
 
 #include <math.h>
 #include <string.h>

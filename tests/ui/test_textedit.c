@@ -3,6 +3,7 @@
  * cursor hints, and vertical centering. */
 
 #include "../../libs/ui/src/internal.h"
+#include "../../libs/ui/src/render/paint_bounds.h"
 #include "optics_test.h"
 #include "ui_test.h"
 #include <math.h>
@@ -159,6 +160,8 @@ static void test_multiline_enter_inserts_newline(void) {
     OT_EXPECT(changed);
     OT_EXPECT(strcmp(buf, "line1\n") == 0);
 
+    const optics_gfx_rect after_break = optics_ui_caret_rect(ui);
+
     /* Add "line2" */
     in.keys[0] = (optics_ui_key_event){};
     in.key_count = 0;
@@ -173,6 +176,11 @@ static void test_multiline_enter_inserts_newline(void) {
 
     OT_EXPECT(changed);
     OT_EXPECT(strcmp(buf, "line1\nline2") == 0);
+    /* Return must move the caret to line two in the frame that edits
+     * the text. The next frame only advances it horizontally. */
+    const optics_gfx_rect after_text = optics_ui_caret_rect(ui);
+    OT_EXPECT_NEAR(after_break.y, after_text.y, 0.01f);
+    OT_EXPECT(after_text.x > after_break.x);
 
     optics_ui_release(ui);
 }
@@ -782,9 +790,10 @@ static void test_leading_adornment_reserves_the_text_viewport(void) {
      * stays at the text padding. A symmetric clip would eat glyph + gap off the
      * right — exactly the strip scroll_follow believes is visible, so the
      * caret would scroll into a region the clip removes (ADR-0196). */
-    OT_EXPECT(clip->rel.w > 0.0f && clip->rel.h > 0.0f);
-    const float right_inset = 240.0f - clip->rel.x - clip->rel.w;
-    OT_EXPECT(fabsf((clip->rel.x + clip->rel.w) - (240.0f - clip->rel.x)) > glyph->rel.w);
+    const optics_gfx_rect viewport = optics_ui__cmd_rel_rect(n->final_rect, clip);
+    OT_EXPECT(viewport.w > 0.0f && viewport.h > 0.0f);
+    const float right_inset = n->final_rect.x + n->final_rect.w - viewport.x - viewport.w;
+    OT_EXPECT(clip->rel.x - right_inset > glyph->rel.w);
     /* Left inset = right inset + glyph + gap, i.e. the asymmetry is exactly the
      * adornment (plus one `gap`), not an arbitrary difference. */
     const float extra = clip->rel.x - right_inset - glyph->rel.w;
@@ -838,7 +847,7 @@ static void test_pill_radius_keeps_text_inside_the_arc(void) {
     OT_EXPECT(text->rel.x > 0.0f && text->rel.x < 20.0f);
     OT_EXPECT(clip->rel.x == text->rel.x);
     /* The clip still leaves the text a usable viewport. */
-    OT_EXPECT(clip->rel.w != 0.0f || clip->rel.x * 2.0f < 240.0f);
+    OT_EXPECT(optics_ui__cmd_rel_rect(n->final_rect, clip).w > 0.0f);
 
     optics_ui_release(ui);
 }
@@ -1352,6 +1361,22 @@ static const edit_case mac_cases[] = {
 };
 
 static const edit_case pc_cases[] = {
+    {"End follows deletion in the same frame",
+     "abc",
+     0,
+     true,
+     0,
+     {DEL, OPTICS_UI_KEY_END},
+     "bc",
+     2},
+    {"Home sees the newly inserted line",
+     "abc",
+     1,
+     true,
+     0,
+     {OPTICS_UI_KEY_RETURN, OPTICS_UI_KEY_HOME},
+     "a\nbc",
+     2},
     {"Ctrl+Left is a word", "hello world", 11, false, CTRL, {OPTICS_UI_KEY_LEFT}, "hello world", 6},
     {"Ctrl+Right is the next word start",
      "hello world",

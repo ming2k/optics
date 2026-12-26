@@ -1,5 +1,5 @@
 /*
- * window/window.h — host-driven window state for the active app.
+ * window/state.h — host-driven window state for the active app.
  *
  * window owns the window; hosts request state changes through this API.
  * The window operated on is the one opened by the most recent
@@ -29,6 +29,46 @@ extern "C" {
 /* ================================================================== */
 /*  Window state                                                       */
 /* ================================================================== */
+
+/* Ownership of the window frame. NONE also covers headless and inactive
+ * hosts. A client draws controls only for CLIENT outside fullscreen. */
+typedef enum optics_window_decoration : uint32_t {
+    OPTICS_WINDOW_DECORATION_NONE,
+    OPTICS_WINDOW_DECORATION_NATIVE,
+    OPTICS_WINDOW_DECORATION_CLIENT,
+} optics_window_decoration;
+
+/* One coherent snapshot of the last applied configuration. Requests do
+ * not change it. Older xdg-shell versions without wm_capabilities allow
+ * attempts at both operations. The compositor can still decline them. */
+typedef struct optics_window_state {
+    optics_window_decoration decoration;
+    bool maximized;
+    bool fullscreen;
+    bool activated;
+    bool resizing;
+    bool can_minimize;
+    bool can_maximize;
+} optics_window_state;
+
+/* Return the applied frame owner, state and available controls for the
+ * active window. Outside a native run every field is zero. */
+OPTICS_WINDOW_API optics_window_state optics_window_get_state(void);
+
+typedef enum optics_window_resize_edge : uint32_t {
+    OPTICS_WINDOW_RESIZE_TOP = 1,
+    OPTICS_WINDOW_RESIZE_BOTTOM = 2,
+    OPTICS_WINDOW_RESIZE_LEFT = 4,
+    OPTICS_WINDOW_RESIZE_TOP_LEFT = 5,
+    OPTICS_WINDOW_RESIZE_BOTTOM_LEFT = 6,
+    OPTICS_WINDOW_RESIZE_RIGHT = 8,
+    OPTICS_WINDOW_RESIZE_TOP_RIGHT = 9,
+    OPTICS_WINDOW_RESIZE_BOTTOM_RIGHT = 10,
+} optics_window_resize_edge;
+
+/* Start a client-frame resize on a primary pointer press. Native frames
+ * handle their own edges. No effect outside an eligible pointer grab. */
+OPTICS_WINDOW_API void optics_window_start_resize(optics_window_resize_edge edge);
 
 /* Minimize (iconify) the active window. */
 OPTICS_WINDOW_API void optics_window_minimize(void);

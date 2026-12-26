@@ -1,5 +1,5 @@
 #include "optics_test.h"
-#include "wayland_pace_trace.h"
+#include "wayland/pace_trace.h"
 
 #include <fcntl.h>
 #include <stdio.h>

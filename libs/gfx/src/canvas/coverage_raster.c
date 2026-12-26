@@ -43,7 +43,7 @@
  * crossings rather than from an algebraic area sum — so a self-intersecting
  * contour is painted, not cancelled.
  */
-#include "internal.h"
+#include "geometry.h"
 
 #include <float.h>
 #include <math.h>

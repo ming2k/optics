@@ -35,7 +35,7 @@ cover gaps, overflow and multiple passes.
 
 ## Recording and dispatch
 
-[Canvas](../../../libs/gfx/src/canvas/canvas.c) forwards clipped, integral,
+[Canvas](../../../libs/gfx/src/canvas/primitives.c) forwards clipped, integral,
 axis-aligned solid rectangles to capable backends. Fractional edges, general
 transforms and cache recording retain the triangle path. CPU fills spans
 for replacement and opaque source-over. The [native recorder](../../../libs/gfx/src/native/canvas.c)

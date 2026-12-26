@@ -8,7 +8,7 @@
 /* Internal store fields: this test asserts the shrink hysteresis itself
  * (capacity floor and the idle-frame counters), which has no public
  * accessor by design. */
-#include "../../libs/ui/src/internal.h"
+#include "../../libs/ui/src/store/store.h"
 
 #include <stdlib.h>
 

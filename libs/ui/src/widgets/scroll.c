@@ -1,6 +1,9 @@
 /* scroll.c — scrollable container (ADR-0031). */
 
+#include "../layout/scroll.h"
+#include "../input/input.h"
 #include "../internal.h"
+#include "../layout/geometry.h"
 
 #define OPTICS_UI_SCROLL_SPEED 40.0f
 

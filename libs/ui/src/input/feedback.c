@@ -7,6 +7,7 @@
  */
 
 #include "../internal.h"
+#include "input.h"
 #include <optics/ui.h>
 
 static_assert(OPTICS_UI_FEEDBACK_SLOTS <= UINT8_MAX, "ring indices are uint8_t");

@@ -18,7 +18,7 @@ Rules, all mechanically checkable:
      function also calls the matching `optics_gfx_*_object_created`. A factory
      that forgets to account is a build break, not a review comment.
   2. **A destroy is entirely inside the chokepoint.** `vkDestroyPipeline` and
-     `vkDestroyPipelineLayout` may appear only in `src/core/device.c`, inside the
+     `vkDestroyPipelineLayout` may appear only in `src/vulkan/objects.c`, inside the
      `..._object_destroyed` helpers, which must also perform the ledger release.
      Destroying without releasing leaves clean books on a leaked object;
      releasing without destroying is a leak with clean books. Neither is
@@ -47,7 +47,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CHOKEPOINT = ROOT / "libs" / "gfx" / "src" / "core" / "device.c"
+CHOKEPOINT = ROOT / "libs" / "gfx" / "src" / "vulkan" / "objects.c"
 
 # create site -> accountant that must appear in the same function
 CREATES = {

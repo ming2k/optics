@@ -1,6 +1,9 @@
 /* grid.c — two-dimensional grid track placement, track sizing, and cell arrangement (ADR-0104). */
 
 #include "../internal.h"
+#include "../store/node.h"
+#include "geometry.h"
+#include "solve.h"
 
 /* ================================================================== */
 /*  Occupancy bitset                                                  */

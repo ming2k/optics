@@ -53,11 +53,11 @@ typedef enum optics_window_capability : uint32_t {
 
     /* Assistive-technology bridge (a11y.h). Degradation: all optics_window_a11y_*
      * entry points return -1 and the app is simply not exposed to AT.
-     * Backends: Wayland (AT-SPI); Win32/Cocoa pending (ADR-0056 D5). */
+     * Bridges: AT-SPI, UI Automation and NSAccessibility (ADR-0191). */
     OPTICS_WINDOW_CAP_A11Y = 2,
 
-    /* File dialogs (file_dialog.h). Degradation: optics_window_pick_* return 0
-     * (documented "no selection") and optics_window_file_uri_to_path still works.
+    /* File dialogs (file_dialog.h). Unavailable pickers return
+     * OPTICS_WINDOW_PICK_UNAVAILABLE. URI conversion remains available.
      * Backends: Wayland (portal), Win32 (IFileOpen/SaveDialog),
      * Cocoa (NSOpen/SavePanel). */
     OPTICS_WINDOW_CAP_FILE_DIALOG = 3,
@@ -77,14 +77,14 @@ typedef enum optics_window_capability : uint32_t {
 
     /* Server-side window decorations. Degradation on Wayland without
      * xdg-decoration: the window has no title bar (the app draws its
-     * own or runs chromeless); window reports the condition once on
-     * stderr at startup. Win32/Cocoa: always native. */
+     * own or runs chromeless). For the negotiated frame owner query
+     * optics_window_get_state(). Win32/Cocoa: always native. */
     OPTICS_WINDOW_CAP_DECORATIONS = 8,
 
     /* Fractional (non-integer) UI scale factors flowing into ui.
-     * Degradation: fractional scales are rounded to the nearest integer
-     * buffer scale (ADR-0067 follow-on). Win32 reports true per-monitor
-     * DPI today; Wayland/Cocoa currently quantize. */
+     * Win32 uses per-monitor DPI. Wayland needs both fractional-scale-v1
+     * and viewporter at runtime and falls back to integer scale without
+     * them (ADR-0178). Cocoa uses integer backing scale. */
     OPTICS_WINDOW_CAP_FRACTIONAL_SCALE = 9,
 
     /* Drag-and-drop *source* (initiating drags, ADR-0086).

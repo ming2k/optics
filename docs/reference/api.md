@@ -14,7 +14,8 @@ lookup surfaces for this checkout.
 | `<optics/gfx/curve.h>`      | Yes              | Analytic Bézier curve kernel (reduction, inflections, offset, winding). |
 | `<optics/gfx/sdf.h>`        | Yes              | Analytic signed distance fields (`circle`, per-corner `rrect`/squircle) and derivatives. |
 | `<optics/gfx/vulkan.h>` | Linux              | Raw Vulkan interop handle accessors, graphics pipeline, pass, one-shot submission. |
-| `<optics/gfx/canvas.h>`     | Yes              | 2D drawing: path, paint, image drawing, canvas.                    |
+| `<optics/gfx/canvas.h>`     | Yes              | Canvas passes, geometry, brushes, glyph runs and display lists.                    |
+| `<optics/gfx/canvas_helpers.h>` | Yes | Inline shape, path and image helpers over `optics_gfx_canvas_draw_geometry`. |
 | `<optics/gfx/canvas_cpu.h>` | Yes              | Headless software (CPU) canvas: `optics_gfx_canvas_create (CPU backend)`, pixel readback. No Vulkan. |
 | `<optics/gfx/dmabuf.h>`     | Linux | Linux dma-buf import into sampled `optics_gfx_image` objects.            |
 | `<optics/gfx/shader_abi.h>` | Yes (preprocessor-only) | The shader-visible bindless and push-constant ABI: `OPTICS_GFX_SHADER_ABI`, the four set-0 binding numbers, the handle mask/shift, and `OPTICS_GFX_SHADER_PUSH_CONSTANT_BYTES` (160). Usable from C, C++, GLSL, HLSL, or Slang (ADR-0210). |
@@ -45,7 +46,7 @@ or pull a raw `VkCommandBuffer` back.
 | Pattern              | Applied to                                                                                  |
 |----------------------|---------------------------------------------------------------------------------------------|
 | Opaque pointer       | `optics_gfx_device`, `optics_gfx_surface`, `optics_gfx_frame`, `optics_gfx_buffer`, `optics_gfx_target`, `optics_gfx_image`, `optics_gfx_canvas`, `optics_gfx_path`, `optics_gfx_sampler`, `optics_gfx_graphics_pipeline`, `optics_gfx_compute_pipeline`. Never dereferenced by the caller. |
-| Atomic refcount      | Every heavy resource above. `_retain` is `[[nodiscard]]` and returns the same pointer; `_release` is null-safe.  |
+| Atomic refcount      | Resources with a matching `_retain` and `_release` pair. `_retain` is `[[nodiscard]]` and returns the same pointer; `_release` is null-safe.  |
 | Value type           | `optics_gfx_vec2/3/4`, `optics_gfx_mat3x2`, `optics_gfx_mat4`, `optics_gfx_quat`, `optics_gfx_color`, `optics_gfx_point`, `optics_gfx_corner_radii`, `optics_gfx_rect`, `optics_gfx_brush`, `optics_gfx_geometry`. Pass by value; live on the stack or in a `optics_gfx_arena`. |
 | Arena-owned          | `optics_gfx_path`. Reset/destroy the arena to free; no per-element release. |
 
@@ -62,37 +63,36 @@ Heavy resources are refcounted with atomic counters. The conventions:
 - `_release(handle)` decrements and destroys when the count hits zero.
   Null-safe.
 
-### Retention by descriptors
+### Descriptor ownership
 
-When a `_desc` struct holds a pointer to another gfx resource, that
-pointer is **retained by the constructor**:
+Ownership depends on the field and the outcome of the constructor.
 
-| Desc field                              | Retained? |
-|-----------------------------------------|-----------|
-| `optics_gfx_canvas_desc.surface`              | Yes       |
-| `optics_gfx_surface_desc.vk_surface_khr`      | No (raw Vulkan handle, caller-owned) |
-| `optics_gfx_surface_native_desc`              | No (OS window/layer handles are caller-owned; gfx creates and owns the native swapchain surface, ADR-0212) |
-| `optics_gfx_image_desc.initial_data`          | No (copied once at upload time) |
-| `optics_gfx_dmabuf_image_desc.planes[].fd`    | Yes, only when `optics_gfx_image_import_dmabuf` returns `OPTICS_GFX_OK` |
+| Descriptor field | Caller responsibility |
+|---|---|
+| `optics_gfx_canvas_desc.surface` | A GPU canvas retains the surface until canvas destruction. The caller may release its own reference after successful creation. |
+| `optics_gfx_surface_desc.vk_surface_khr` | The caller owns this Vulkan handle and keeps it alive through surface destruction. |
+| `optics_gfx_surface_native_desc` | Keep the OS window or layer alive. The backend owns the presentation resources it creates (ADR-0212). |
+| `optics_gfx_image_desc.initial_data` | Supply readable bytes through the creation call. |
+| `optics_gfx_dmabuf_image_desc` | Ownership of the plane and supplied acquire-sync file descriptors transfers to gfx only when import returns `OPTICS_GFX_OK`. On failure the caller still owns them. |
 
-The retain happens at `_create`; the matching release happens at the
-container's final `_release`. Callers are free to drop their own
-reference to the dependency immediately after `_create` returns.
+### Recording and replay
 
-### Per-call references
+The inline helpers in `<optics/gfx/canvas_helpers.h>` consume path and style
+arguments during the call. A cached canvas segment retains its images and
+custom samplers for the segment lifetime. Host glyph coverage has a separate
+borrowing and generation contract in `<optics/gfx/canvas.h>`.
 
-Pointers passed to a recording function (not stored in a desc) are
-**not retained**. The caller must keep the dependency alive at least
-until the frame consuming it has been submitted and presented:
+| Call | Inputs |
+|---|---|
+| `optics_gfx_canvas_fill_path(c, path, rule, brush)` | Path and fill rule with a brush |
+| `optics_gfx_canvas_stroke_path(c, path, stroke, brush)` | Path and stroke style with a brush |
+| `optics_gfx_canvas_fill_rect(c, rect, brush)` | Rectangle and brush |
+| `optics_gfx_canvas_draw_image(c, image, dst, style)` | Image with destination rectangle and image style |
+| `optics_gfx_canvas_draw_image_sampled(c, image, sampler, dst, style)` | Image with an explicit sampler |
 
-| Call                                          | Borrows                |
-|-----------------------------------------------|------------------------|
-| `optics_gfx_canvas_draw_image(c, image, ...)`       | `image`                |
-| `optics_gfx_canvas_draw_image_sampled(c, image, sampler, ...)` | `image`, `sampler` |
-| `optics_gfx_canvas_fill_path(c, path, paint)`       | `path`, `paint`        |
-| `optics_gfx_canvas_stroke_path(c, path, paint)`     | `path`, `paint`        |
-| `optics_gfx_canvas_fill_rect(c, r, paint)`          | `paint`                |
-| `optics_gfx_compute_dispatch(opts)`                 | `pipeline`, `push_constants` |
+For raw Vulkan recording with `optics_gfx_compute_dispatch(opts)`, push
+constant bytes are consumed during recording. Keep the pipeline and all
+referenced GPU resources alive until the submitted work completes.
 
 ### GPU completion
 
@@ -150,18 +150,23 @@ gfx supports both immediate target-driven execution and pure CPU command
 encoding with immutable publication (ADR-0089 through ADR-0094):
 
 1. **Draw merging** (automatic): consecutive canvas submits with an
-   identical pipeline, scissor, and push constants merge into a single
-   `vkCmdDraw`, so `recorded_draws <= submit_calls`
+   identical pipeline, scissor, and push constants can merge into a single
+   draw, so `recorded_draws <= submit_calls`
    (`optics_gfx_canvas_recorded_draws` / `optics_gfx_canvas_submit_calls` report
    both).
 2. **Immutable DisplayLists & Encoder** (ADR-0089, ADR-0090): `optics_gfx_encoder`
-   records drawing commands into an owned command stream on CPU with zero
-   GPU dependency. `optics_gfx_encoder_finish` transfers buffer ownership to
-   `optics_gfx_display_list`. Commands embed deep-copied path segments, inlined
-   gradient stops, cloned glyph quads/coverage, and retain GPU image/sampler
-   references. Destroying or resetting the encoder leaves published display lists
-   fully intact. `optics_gfx_canvas_submit_display_list` submits a published list to
-   the active canvas pass.
+   records on the CPU. Call `optics_gfx_encoder_finish` once and destroy the
+   encoder after success or failure. A published list owns the command
+   buffer, copied paths, glyph quads and host coverage. It snapshots image
+   content and retains samplers. Supply borrowed dma-buf images through
+   dynamic input slots at submission. The canvas retains the supplied
+   image for the frame.
+
+   [Display list serialization](../adr/0157-display-list-serialization-protocol.md)
+   uses little-endian fields and caller-assigned resource IDs. The writer
+   emits version 2 for geometry and version 3 when a rounded-rectangle
+   shadow is present. The reader accepts both versions and checks command
+   boundaries and glyph coverage sizes before publishing a list.
 3. **Algebraic Geometry x Brush Model** (ADR-0091, ADR-0175): Primitives are expressed
    strictly as the orthogonal product `optics_gfx_geometry` $\times$ `optics_gfx_brush`
    dispatched via `optics_gfx_canvas_draw_geometry`. Geometries support Rect, unified
@@ -389,7 +394,7 @@ The Rust binding mirrors it as `Frame::target_info()`.
   vocabulary — AT-SPI on Linux, UI Automation on Windows (`WM_GETOBJECT` →
   `UiaReturnRawElementProvider`), NSAccessibility on macOS. Role → affordance,
   role → UIA control type and role → AX role all live in one table
-  (`libs/window/src/a11y_util.c`) that is unit-tested on every platform, so a new
+  (`libs/window/src/a11y/a11y_util.c`) that is unit-tested on every platform, so a new
   role fails the test suite, not one backend. `optics_window_ui_host.a11y_focus`
   moves focus and `a11y_activate` activates; a transport must never use the second
   for the first.
@@ -426,6 +431,19 @@ when no application loop is active. A host that paints its own palette reads it
 instead of running a second colour-scheme watcher; `optics_app_opts.dark` still
 decides the scheme the UI theme is built from.
 
+## Window frame ownership
+
+Read `optics_window_get_state()` or Rust `window_state()` on the event-loop
+thread. The snapshot reports the applied decoration owner, maximized,
+fullscreen, activated and resizing flags, and available minimize and
+maximize controls. A request can be declined. Outside a native run the
+snapshot is empty.
+
+On Wayland, a host may receive a new owner or control set at the same
+size. Read the snapshot on each build before deciding to skip rendering.
+See [window decorations](../how-to/window-decorations.md) for control
+visibility and interactive move and resize requests.
+
 ## Host wake scheduling
 
 `optics_window_schedule_wake_ms(delay_ms)` (ADR-0178) arms a one-shot wake of
@@ -436,7 +454,7 @@ the loop never polls without blocking, and the wake runs exactly one build
 before the deadline is cleared. The call is thread-affine to
 `optics_window_run` and is a no-op outside an active loop. The same merge,
 clamp and consume rules apply on Wayland, Win32 and Cocoa
-(`libs/window/src/display_pacer.h`).
+(`libs/window/src/frame/display_pacer.h`).
 
 ## Headless sessions
 

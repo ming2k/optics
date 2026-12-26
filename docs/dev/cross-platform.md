@@ -6,13 +6,15 @@ Optics targets three desktop platforms from one source tree:
 |---|---|---|---|
 | gfx rendering ([ADR-0212](../adr/0212-native-platform-gpu-backends-and-cross-native-shader-abi.md)) | Vulkan 1.3+ | Direct3D 12 (SM 6.6) | Metal 4 |
 | gfx internal shaders | Slang → SPIR-V 1.6 | Slang → DXIL SM 6.6 | Slang → Metal MSL (MTL4ArgumentTable) |
-| gfx text fonts | fontconfig | DirectWrite | CoreText |
-| window backend | Wayland (`app_wayland.c`) | Win32 (`app_win32.c`) | Cocoa (`app_cocoa.m`) |
+| text font discovery | fontconfig | DirectWrite | CoreText |
+| window backend | Wayland (`wayland/run.c`) | Win32 (`win32/run.c`) | Cocoa (`cocoa/run.m`) |
 | ui | platform-neutral, unchanged everywhere | | |
 
-Backend selection is compile-time (ADR-0044); `optics_window_run` is the only
-entry point and never exposes the backend. Non-Linux builds without a
-backend still link via `OPTICS_WINDOW_BUILD_NO_BACKEND`.
+Meson selects the window backend at compile time (ADR-0044). Linux builds
+without `wayland-client`, `wayland-cursor` or `xkbcommon` retain the public
+window API for headless use. In that configuration,
+`optics_window_backend_name()` returns `"none"` and `optics_window_run`
+returns a nonzero status. See [setup](guides/setup.md) for dependencies.
 
 ## Browser rendering
 
@@ -42,22 +44,25 @@ What each tier does *not* prove: lavapipe is not a hardware driver, so
 **Renders** says nothing about NVIDIA/AMD/Intel/Apple driver behaviour, and
 nothing below **Conforms** says anything about IME, DPI changes or the
 accessibility bridge on that OS. Those stay on the per-backend verification
-checklists in `app_win32.c` / `app_cocoa.m` until the conformance suite covers
+checklists in `win32/run.c` / `cocoa/run.m` until the conformance suite covers
 them.
 
 ## Thin backends
 
-A backend file (`app_wayland.c`, `app_win32.c`, `app_cocoa.m`) *translates*:
-it reads native events and state and calls shared code. Any decision every
+The platform backends in `wayland/`, `win32/` and `cocoa/` translate native
+events and state into calls to shared code. Any decision every
 backend must make identically lives in a platform-neutral translation unit
 with headless tests that run on every platform (ADR-0202):
 
 | Policy | Shared home | Test |
 |---|---|---|
-| Native key → key id | `src/platform_keymap.c` | `tests/window/test_platform_keymap.c` |
-| Pointer buttons, scroll channel and sign | `src/platform_input.h` | `tests/window/test_platform_input.c` |
-| UTF-8 clipping, text predicate | `src/platform_text.c` | `tests/window/test_platform_text.c` |
-| Frame cadence | `src/display_pacer.c` | `tests/window/test_display_pacer.c` |
+| Native key → key id | `src/input/platform_keymap.c` | `tests/window/test_platform_keymap.c` |
+| Input accumulation, pointer buttons and scrolling | `src/input/platform_input.c` and `src/input/platform_input.h` | `tests/window/test_platform_input.c` |
+| UTF-8 clipping, text predicate | `src/input/platform_text.c` | `tests/window/test_platform_text.c` |
+| Cursor policy and image validation | `src/input/cursor.c` and `src/input/cursor_image.h` | `tests/window/test_cursor.c`, `tests/window/test_app_api.c` |
+| File selection size and termination | `src/picker.h` | `tests/window/test_uri.c`, `tests/window/integration/test_file_dialog_portal.c` |
+| Frame cadence | `src/frame/display_pacer.c` | `tests/window/test_display_pacer.c` |
+| Frame packet preparation and damage | `src/frame/frame_mailbox.c` | `tests/window/test_frame_mailbox.c` |
 
 Text editing binds the identical events the platform's way: ui's
 `optics_ui_key_convention` (`optics_ui_desc.key_convention`, zero = the
@@ -67,8 +72,8 @@ should use. The table is in ADR-0202 §5.
 
 A shared TU never includes a platform header, so native constants it needs are
 written as numbers and **pinned** with `static_assert` in the backend that does
-include the header (`app_wayland.c` against xkbcommon, `app_win32.c` against
-`<winuser.h>` — checked by the native `windows` job in `ci-cross.yml` — and `app_cocoa.m` against
+include the header (`wayland/seat.c` against xkbcommon, `win32/events.c` against
+`<winuser.h>` — checked by the native `windows` job in `ci-cross.yml` — and `cocoa/view.m` against
 HIToolbox). A wrong number fails the build of the backend it would break.
 
 ## Platform requirements
@@ -138,7 +143,7 @@ platform code must preserve them:
    NSTextInputClient) must reduce to exactly these fields. Strings clipped
    into the fixed-size input buffers (`text_utf8[256]`,
    `preedit_utf8[OPTICS_WINDOW_PREEDIT_MAX=256]`) go through the shared
-   boundary-aware helpers (`src/platform_text.h`) — never a raw byte cap
+   boundary-aware helpers (`src/input/platform_text.h`) — never a raw byte cap
    that could split a multi-byte UTF-8 sequence.
 6. **Accessibility-preference contract (ADR-0075).** Every backend
    queries the OS accessibility preference set at startup
@@ -157,7 +162,7 @@ platform code must preserve them:
    is running.
 8. **Keyboard contract.** Every backend reports both press and release
    edges for each mappable key, and the key id comes from the shared keymap
-   (`src/platform_keymap.c`), never from a backend's own table: named keys by
+   (`src/input/platform_keymap.c`), never from a backend's own table: named keys by
    native code, every other key by its unmodified character in the active
    layout, letters lowercased (`'a'`, never `'A'`), keypad keys as the key they
    act as. Shift travels in `optics_window_input.mods` only; `optics_window_key_event.repeat` marks synthesised
@@ -167,7 +172,7 @@ platform code must preserve them:
    `src/platform_internal.h`.
 9. **Event seam (ADR-0107).** Every backend reifies each native event into
    an `optics_window_event` (`<optics/window/event.h>`) and routes it through
-   `optics_window__event_seam_emit` (`src/event_internal.h`) *before* folding
+   `optics_window__event_seam_emit` (`src/input/event_internal.h`) *before* folding
    survivors into `optics_window_input`. No backend writes the input accumulator
    directly for ui-facing input. The host may observe, drop, or rewrite
    each event at the single pre-fold seam (`optics_window_opts.on_event`).
@@ -189,21 +194,18 @@ elsewhere:
   mirrored onto `zwp_primary_selection_unstable_v1` and a middle-button
   press pastes it (async, same channel as clipboard paste). Win32 and
   Cocoa have no native equivalent.
-- **Live theme watching** on Linux requires libsystemd at build time
-  (portal watcher thread); without it the startup query still works and
-  `optics_window_color_scheme_watch` reports unavailable. The same applies to live
-  accessibility-preference watching (`optics_window_a11y_prefs_watch`); the
-  startup query itself shells gsettings/kreadconfig and needs no
-  D-Bus client library.
+- **Live theme and accessibility preference watching** on Linux requires
+  libsystemd. Without it the initial colour scheme query still works,
+  while `optics_window_a11y_prefs_query` returns default settings.
 - **Accessibility preference coverage** (ADR-0075): the macOS
   `text_scale` field reports 1.0 — macOS has no global text-size knob
   (Dynamic Type is per-app); "Large text" changes the display resolution,
   which arrives as a scale change instead. The Win32 and macOS a11y-pref
   watchers share their platform's verification ceiling
-  (`theme_win32.c` / `theme_cocoa.m` caveats: compile-checked
+  (`win32/theme.c` / `cocoa/theme.m` caveats: compile-checked
   cross-platform, not yet exercised on real hardware).
-- **File dialogs** on Linux keep the app responsive while the modal
+- **File dialogs** on Linux require libsystemd and an XDG portal. They keep the app responsive while the modal
   picker is open (the wait loop pumps the Wayland display fd and the
   AT-SPI bus fd alongside the portal bus) and pass the window's
-  xdg-foreign handle as `parent_window` when the compositor exports one;
-  without xdg-foreign-unstable-v2 the picker opens unparented.
+  xdg-foreign handle as `parent_window` when the compositor exports one.
+  Without xdg-foreign-unstable-v2 the picker opens unparented.

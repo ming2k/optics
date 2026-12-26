@@ -6,6 +6,10 @@
  * accent rails are flavor and belong to caller skins (ADR-0061). */
 
 #include "../internal.h"
+#include "../render/drawlist.h"
+#include "../render/icon_registry.h"
+#include "../style/style.h"
+#include "skin.h"
 
 void optics_ui__skin_selectable(optics_ui *ui, optics_ui_node *n,
                                 const optics_ui_widget_record *rec) {
@@ -21,6 +25,7 @@ void optics_ui__skin_selectable(optics_ui *ui, optics_ui_node *n,
 
     /* Background: transparent at rest, smooth hover wash and press tint. A
      * selected row holds the active-surface colour. */
+    const optics_gfx_corner_radii radii = optics_gfx_corner_radii_uniform(rs->corner_radius);
     float fill = rec->hover_t * 0.6f;
     if (selected || fill > 0.001f || rec->active_t > 0.001f) {
         optics_gfx_color hover_bg = optics_ui__lerp_color(0, rs->bg_hover, fill);
@@ -28,14 +33,24 @@ void optics_ui__skin_selectable(optics_ui *ui, optics_ui_node *n,
                                   ? rs->bg_pressed
                                   : optics_ui__lerp_color(hover_bg, rs->bg_pressed, rec->active_t);
         if ((bg & 0xFF000000u) != 0) {
-            optics_ui__drawlist_push(
-                ui, n,
-                (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_RECT,
-                                     .rel = {0, 0, 0, 0},
-                                     .color = bg,
-                                     .corner_radii =
-                                         optics_gfx_corner_radii_uniform(rs->corner_radius)});
+            optics_ui__drawlist_push(ui, n,
+                                     (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_RECT,
+                                                          .rel = {0, 0, 0, 0},
+                                                          .color = bg,
+                                                          .corner_radii = radii});
         }
+    }
+
+    /* Only an explicit width opts a row into an outline. Stroke the same
+     * contour after the fill so opaque selections keep the full stroke. */
+    if ((rec->style_fields & OPTICS_UI_STYLE_BORDER_WIDTH) && rs->border_width > 0.0f &&
+        (rs->border & 0xFF000000u) != 0) {
+        optics_ui__drawlist_push(ui, n,
+                                 (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_BORDER,
+                                                      .rel = {0, 0, 0, 0},
+                                                      .color = rs->border,
+                                                      .width = rs->border_width,
+                                                      .corner_radii = radii});
     }
 
     /* Horizontal inset uses the resolved padding token (matching textedit and

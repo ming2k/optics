@@ -1,6 +1,9 @@
 /* slider.c — scalar value dragging widget (horizontal or vertical) */
 
+#include "../input/input.h"
 #include "../internal.h"
+#include "../skin/skin.h"
+#include "../style/style.h"
 #include <math.h>
 #include <stdio.h>
 

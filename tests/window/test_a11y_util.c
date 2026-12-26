@@ -9,7 +9,7 @@
  * liboptics_window) because the helpers are internal / hidden-visibility.
  */
 
-#include "a11y_util.h"
+#include "a11y/a11y_util.h"
 #include "optics_test.h"
 
 int main(void) {

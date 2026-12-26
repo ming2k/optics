@@ -1,7 +1,7 @@
 /* test_platform_input.c — platform-neutral input mapping policy.
  *
  * Headless: the shared input-layer policy (platform_input.h) decides
- * things every backend must agree on. Two policies live there today:
+ * things every backend must agree on.
  *
  *   - pointer button mapping (native code → ui mouse index)
  *   - scroll-channel classification: which optics_window_input field a scroll
@@ -12,11 +12,82 @@
  *     re-derived (and re-broken) per platform.
  */
 
-#include "platform_input.h"
+#include "input/event_internal.h"
+#include "input/platform_input.h"
 
 #include "optics_test.h"
 
 #include <optics/window/host.h>
+#include <string.h>
+
+static optics_window_event_disposition rewrite_input(optics_window_event *ev, void *user) {
+    unsigned *events = user;
+    ++*events;
+    OT_EXPECT(ev->sequence == *events);
+    switch (ev->type) {
+    case OPTICS_WINDOW_EVENT_POINTER_MOVE:
+        return OPTICS_WINDOW_EVENT_DROP;
+    case OPTICS_WINDOW_EVENT_POINTER_BUTTON:
+        ev->button.button = OPTICS_WINDOW_BUTTON_RIGHT;
+        ev->button.x = 12;
+        break;
+    case OPTICS_WINDOW_EVENT_SCROLL:
+        ev->scroll = (optics_window_event_scroll){.dx = 2, .dy = -4, .continuous = true};
+        break;
+    case OPTICS_WINDOW_EVENT_KEY:
+        OT_EXPECT(ev->keyboard.mods == OPTICS_WINDOW_MOD_SHIFT);
+        ev->keyboard.key = 'b';
+        break;
+    default:
+        break;
+    }
+    return OPTICS_WINDOW_EVENT_PASS;
+}
+
+/* All three native backends apply the host's edits before accumulating
+ * input. Edges clear once per frame. Held states and composition persist. */
+static void test_native_input(void) {
+    optics_window_accum acc = {};
+    optics_window_input in = {};
+    const optics_gfx_point size = {800, 600};
+    double x = 0, y = 0;
+    unsigned events = 0;
+    optics_window__event_seam_configure(rewrite_input, &events);
+    optics_window_emit_pointer(&acc, OPTICS_WINDOW_EVENT_POINTER_MOVE, 8, 9);
+    OT_EXPECT(!optics_window_input_active(&acc, &x, &y));
+    optics_window_emit_button(
+        &acc, (optics_window_event_button){
+                  .button = OPTICS_WINDOW_BUTTON_LEFT, .pressed = true, .x = 6, .y = 7});
+    optics_window_emit_scroll(&acc, 0, 1, false);
+    optics_window_emit_modifiers(&acc, OPTICS_WINDOW_MOD_SHIFT);
+    optics_window_emit_key(&acc, 'a', true, false);
+    optics_window_emit_text(&acc, "A", 1);
+    optics_window_emit_preedit(
+        &acc, (optics_window_event_preedit){.utf8 = "ime", .cursor = 5, .sel_lo = 1, .sel_hi = 7});
+    optics_window__event_seam_clear();
+    OT_EXPECT(events == 7);
+    OT_EXPECT(optics_window_input_active(&acc, &x, &y) && x == 12 && y == 7);
+
+    optics_window_input_drain(&acc, &in, size, 0.25f);
+    OT_EXPECT(in.display_size.x == 800 && in.display_size.y == 600 && in.dt_seconds == 0.25f);
+    OT_EXPECT(!in.mouse_pressed[OPTICS_WINDOW_BUTTON_LEFT] &&
+              in.mouse_pressed[OPTICS_WINDOW_BUTTON_RIGHT]);
+    OT_EXPECT(in.scroll_x == 0 && in.scroll_y == 0);
+    OT_EXPECT(in.scroll_pixels_x == 2 && in.scroll_pixels_y == -4);
+    OT_EXPECT(in.key_count == 1 && in.keys[0].key == 'b' && strcmp(in.text_utf8, "A") == 0);
+    OT_EXPECT(in.preedit_cursor == 3 && in.preedit_sel_lo == 1 && in.preedit_sel_hi == 3);
+
+    optics_window_input_drain(&acc, &in, size, 0.5f);
+    OT_EXPECT(!in.mouse_pressed[OPTICS_WINDOW_BUTTON_RIGHT] &&
+              in.mouse_down[OPTICS_WINDOW_BUTTON_RIGHT]);
+    OT_EXPECT(in.cursor.x == 12 && in.cursor.y == 7);
+    OT_EXPECT(in.scroll_pixels_x == 0 && in.scroll_pixels_y == 0);
+    OT_EXPECT(in.key_count == 0 && optics_window_input_key_down(&in, 'b'));
+    OT_EXPECT(in.text_utf8[0] == '\0' && strcmp(in.preedit_utf8, "ime") == 0);
+    optics_window_emit_preedit(&acc, (optics_window_event_preedit){.utf8 = ""});
+    OT_EXPECT(!optics_window_input_discrete(&acc));
+    OT_EXPECT(optics_window_input_active(&acc, &x, &y));
+}
 
 /* Compare the bounded history against an independent, unbounded level model. */
 static bool key_levels_match_model(void) {
@@ -56,6 +127,7 @@ static bool key_levels_match_model(void) {
 }
 
 int main(void) {
+    test_native_input();
     OT_EXPECT(key_levels_match_model());
     {
         optics_window_input in = {};

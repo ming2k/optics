@@ -2,6 +2,9 @@
  * Unifies single-line and multi-line text input rendering. */
 
 #include "../internal.h"
+#include "../render/drawlist.h"
+#include "../style/style.h"
+#include "skin.h"
 
 void optics_ui__skin_textedit(optics_ui *ui, optics_ui_node *n,
                               const optics_ui_widget_record *rec) {
@@ -58,20 +61,16 @@ void optics_ui__skin_textedit(optics_ui *ui, optics_ui_node *n,
                 });
     }
 
-    /* Everything the field scrolls is clipped to its viewport (ADR-0185).
-     * The clip is the recorded four-sided inset, spelled out as a rect: the
-     * left edge is past the adornment, the right edge is the text padding, so
-     * the visible viewport is exactly the region the widget's caret-following,
-     * scrolling and hit-testing already assume (ADR-0196). A degenerate box
-     * still gets a non-empty rect — the renderer intersects it with the frame
-     * anyway, and `rel.w == 0` would mean "symmetric", which is the one reading
-     * a four-sided inset must never collapse into. */
-    const float clip_w = fmaxf(rec->bounds.w - c->edit_inset.left - c->edit_inset.right, 1.0f);
-    const float clip_h = fmaxf(rec->bounds.h - c->edit_inset.top - c->edit_inset.bottom, 1.0f);
-    optics_ui_skin_clip_push(ui, &(optics_ui_skin_clip_push_opts){
-                                     .node = n,
-                                     .rel = {c->edit_inset.left, c->edit_inset.top, clip_w, clip_h},
-                                 });
+    /* The field's measured size can differ from the solved box even on
+     * the first frame. Keep all four insets until replay so a leading icon
+     * only reduces the left side of the viewport (ADR-0185, ADR-0196). */
+    optics_ui__drawlist_push(ui, n,
+                             (optics_ui_draw_cmd){
+                                 .kind = OPTICS_UI_DRAW_CLIP_PUSH,
+                                 .clip_insets = true,
+                                 .rel = {c->edit_inset.left, c->edit_inset.top, c->edit_inset.right,
+                                         c->edit_inset.bottom},
+                             });
 
     /* Selection highlight (behind text) */
     for (int i = 0; i < c->sel_rect_count; i++) {

@@ -4,8 +4,18 @@
  * are resolved at replay, after layout. Commands live in the per-frame
  * arena (ADR-0032). */
 
+#include "drawlist.h"
 #include "../internal.h"
+#include "../store/node.h"
 #include <stdio.h>
+
+/* A host object a draw command of this frame references (frame reference
+ * ledger). Retained on push, released at the next optics_ui_begin or at
+ * optics_ui_release — after which no command of that frame can be compiled. */
+typedef struct optics_ui_frame_ref {
+    optics_ui_draw_kind kind; /* OPTICS_UI_DRAW_IMAGE or OPTICS_UI_DRAW_DISPLAY_LIST */
+    void *object;
+} optics_ui_frame_ref;
 
 #ifndef NDEBUG
 static const char *overflow_cause_text(optics_ui_overflow cause) {
@@ -100,7 +110,7 @@ static uint32_t hash_cmd(const optics_ui_draw_cmd *c) {
     h = h * 31 + hash_f32(c->text_height);
     h = h * 31 + hash_f32(c->text_weight);
     h = h * 31 + (uint32_t)c->text_family;
-    h = h * 31 + (uint32_t)c->text_italic;
+    h = h * 31 + ((uint32_t)c->text_italic | ((uint32_t)c->clip_insets << 1));
     if (c->text) {
         const char *p = c->text;
         while (*p)

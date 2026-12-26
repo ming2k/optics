@@ -1,4 +1,4 @@
-#include <optics/gfx/core.h>
+#include "internal.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>

@@ -1,14 +1,17 @@
 /* ghost.c — leave-animation snapshots and their replay (ADR-0078). */
 
+#include "ghost.h"
 #include "../internal.h"
+#include "../layout/geometry.h"
+#include "../layout/scroll.h"
+#include "../store/store.h"
+#include "replay.h"
 #include <math.h>
 #include <string.h>
 
-static inline optics_gfx_rect rect_intersect(optics_gfx_rect a, optics_gfx_rect b) {
-    float x = fmaxf(a.x, b.x), y = fmaxf(a.y, b.y);
-    return (optics_gfx_rect){x, y, fmaxf(0, fminf(a.x + a.w, b.x + b.w) - x),
-                             fmaxf(0, fminf(a.y + a.h, b.y + b.h) - y)};
-}
+#define OPTICS_UI_GHOST_MAX_FRAMES 64
+
+static bool ghost_wants(const optics_ui *ui, optics_ui_id id);
 
 /* ---- deep clone into optics_ui__alloc memory -------------------------------- */
 
@@ -25,7 +28,6 @@ static optics_ui_ghost_node *snapshot_node(optics_ui *ui, optics_ui_node *n) {
         (n->final_rect.w > 0.0f && n->final_rect.h > 0.0f) ? n->final_rect : n->prev_rect;
     g->is_scroll = n->is_scroll;
     g->opacity = n->opacity;
-    g->pad = n->pad;
     g->scroll_gutter = n->scroll_gutter;
     g->place_bounds = n->place_bounds;
     g->has_place_bounds = n->has_place_bounds;
@@ -41,28 +43,27 @@ static optics_ui_ghost_node *snapshot_node(optics_ui *ui, optics_ui_node *n) {
         }
         for (uint32_t i = 0; i < n->cmd_count; i++) {
             optics_ui_draw_cmd *c = &n->cmds[i];
-            g->cmds[i].cmd = *c;
+            g->cmds[i] = *c;
             g->cmd_count++;
             if (c->kind == OPTICS_UI_DRAW_IMAGE)
-                g->cmds[i].cmd.image = optics_gfx_image_retain(c->image);
+                g->cmds[i].image = optics_gfx_image_retain(c->image);
             if (c->kind == OPTICS_UI_DRAW_DISPLAY_LIST && c->display_list)
-                g->cmds[i].cmd.display_list =
+                g->cmds[i].display_list =
                     optics_gfx_display_list_retain((optics_gfx_display_list *)c->display_list);
             if (c->kind == OPTICS_UI_DRAW_TEXT && c->text) {
                 size_t len = strlen(c->text) + 1;
                 char *copy = optics_ui__alloc(ui, len);
                 if (copy) {
                     memcpy(copy, c->text, len);
-                    g->cmds[i].cmd.text = copy;
+                    g->cmds[i].text = copy;
                 } else {
-                    g->cmds[i].cmd.text = nullptr;
+                    g->cmds[i].text = nullptr;
                     free_snapshot(ui, g);
                     optics_ui__flag_overflow(ui, OPTICS_UI_OVERFLOW_MEMORY);
                     return nullptr;
                 }
             }
         }
-        g->cmd_count = n->cmd_count;
     }
 
     /* Tail-pointer append: `next` always points at a real link slot
@@ -90,14 +91,13 @@ static void free_snapshot(optics_ui *ui, optics_ui_ghost_node *g) {
             free_snapshot(ui, g->first_child);
         if (g->cmds) {
             for (uint32_t i = 0; i < g->cmd_count; i++) {
-                if (g->cmds[i].cmd.kind == OPTICS_UI_DRAW_IMAGE)
-                    optics_gfx_image_release(g->cmds[i].cmd.image);
-                if (g->cmds[i].cmd.kind == OPTICS_UI_DRAW_DISPLAY_LIST &&
-                    g->cmds[i].cmd.display_list)
+                if (g->cmds[i].kind == OPTICS_UI_DRAW_IMAGE)
+                    optics_gfx_image_release(g->cmds[i].image);
+                if (g->cmds[i].kind == OPTICS_UI_DRAW_DISPLAY_LIST && g->cmds[i].display_list)
                     optics_gfx_display_list_release(
-                        (optics_gfx_display_list *)g->cmds[i].cmd.display_list);
-                const char *t = g->cmds[i].cmd.text;
-                if (g->cmds[i].cmd.kind == OPTICS_UI_DRAW_TEXT && t)
+                        (optics_gfx_display_list *)g->cmds[i].display_list);
+                const char *t = g->cmds[i].text;
+                if (g->cmds[i].kind == OPTICS_UI_DRAW_TEXT && t)
                     optics_ui__free(ui, (void *)t);
             }
             optics_ui__free(ui, g->cmds);
@@ -119,15 +119,9 @@ static uint32_t snapshot_cmd_count(const optics_ui_node *n) {
 void optics_ui__ghost_capture(optics_ui *ui) {
     if (!ui)
         return;
-    optics_ui_store *s = &ui->store;
-    const uint32_t link_none = UINT32_MAX;
-
-    uint32_t cursor = s->live_head;
-    while (cursor != link_none) {
-        uint32_t i = cursor;
-        optics_ui_node *n = s->slots[i].node;
-        cursor = s->slots[i].next_live;
-
+    uint32_t cursor = ui->store.live_head;
+    optics_ui_node *n;
+    while ((n = optics_ui__store_next(&ui->store, &cursor))) {
         if (!ghost_wants(ui, n->id))
             continue;
 
@@ -221,7 +215,7 @@ void optics_ui__ghost_end_frame(optics_ui *ui) {
 
 /* ---- public API (optics_ui_set_ghost) ---------------------------------------- */
 
-void optics_ui__ghost_pin(optics_ui *ui, optics_ui_id id, float alpha) {
+static void ghost_pin(optics_ui *ui, optics_ui_id id, float alpha) {
     if (!ui || id == 0)
         return;
     alpha = alpha < 0.0f ? 0.0f : (alpha > 1.0f ? 1.0f : alpha);
@@ -247,7 +241,19 @@ void optics_ui__ghost_pin(optics_ui *ui, optics_ui_id id, float alpha) {
     }
 }
 
-bool ghost_wants(const optics_ui *ui, optics_ui_id id) {
+/* Ghost replay (ADR-0078): the public pin. */
+void optics_ui_set_ghost(optics_ui *ui, const optics_ui_set_ghost_opts *opts) {
+    if (!opts)
+        return;
+    float alpha = opts->alpha;
+    if (!isfinite(alpha) || alpha < 0.0f)
+        alpha = 0.0f;
+    else if (alpha > 1.0f)
+        alpha = 1.0f;
+    ghost_pin(ui, opts->subtree_root, alpha);
+}
+
+static bool ghost_wants(const optics_ui *ui, optics_ui_id id) {
     if (!ui)
         return false;
     for (uint32_t i = 0; i < ui->ghost_pin_count; i++)
@@ -272,7 +278,7 @@ static optics_gfx_result compile_ghost_node(optics_ui *ui, optics_gfx_encoder *e
     if (box.w <= 0.0f || box.h <= 0.0f)
         return OPTICS_GFX_OK;
     if (g->has_frame_clip)
-        clip = rect_intersect(clip, g->frame_clip);
+        clip = optics_ui__rect_intersect(clip, g->frame_clip);
     if (clip.w <= 0.0f || clip.h <= 0.0f)
         return OPTICS_GFX_OK;
     bool pushed_frame_clip = false;
@@ -281,10 +287,14 @@ static optics_gfx_result compile_ghost_node(optics_ui *ui, optics_gfx_encoder *e
         optics_gfx_encoder_clip_rect(encoder, clip);
         pushed_frame_clip = true;
     }
-    float effective_alpha = ghost_alpha * g->opacity;
-    optics_gfx_result result = optics_ui__compile_commands(ui, encoder, box, clip,
-                                                           g->cmd_count ? &g->cmds[0].cmd : nullptr,
-                                                           g->cmd_count, effective_alpha);
+    optics_gfx_result result = optics_ui__compile_commands(ui, encoder,
+                                                           &(optics_ui_replay_batch){
+                                                               .box = box,
+                                                               .clip = clip,
+                                                               .cmds = g->cmds,
+                                                               .count = g->cmd_count,
+                                                               .alpha = ghost_alpha * g->opacity,
+                                                           });
     if (result != OPTICS_GFX_OK) {
         if (pushed_frame_clip)
             optics_gfx_encoder_restore(encoder);
@@ -293,7 +303,7 @@ static optics_gfx_result compile_ghost_node(optics_ui *ui, optics_gfx_encoder *e
     bool pushed = g->is_scroll && g->first_child;
     if (pushed) {
         optics_gfx_rect viewport = optics_ui__scroll_clip_rect(box, g->scroll_gutter);
-        clip = rect_intersect(clip, viewport);
+        clip = optics_ui__rect_intersect(clip, viewport);
         if (clip.w <= 0 || clip.h <= 0) {
             if (pushed_frame_clip)
                 optics_gfx_encoder_restore(encoder);

@@ -1,6 +1,8 @@
 /* segmented.c — segmented control pattern implementation. */
 
 #include "../internal.h"
+#include "../store/node.h"
+#include "../style/style.h"
 #include <optics/ui/patterns.h>
 
 #include <math.h>

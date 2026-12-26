@@ -14,6 +14,61 @@ carries the full version and a mismatched binary fails to load instead of
 silently reading a different descriptor layout.
 
 ## [Unreleased]
+
+### Added
+
+- Applications can query the configured frame owner, window state and
+  available controls with `optics_window_get_state` or Rust `window_state`.
+  Wayland hosts can [provide client-side decorations](docs/how-to/window-decorations.md)
+  and start interactive resizing during a primary pointer press. Apps with
+  integrated controls can opt in with `Config::client_side_decorations()`.
+
+- [Pointer cursors](docs/how-to/set-pointer-cursors.md) support static shape
+  overrides and independent tool images at up to four densities on Wayland,
+  Win32 and Cocoa. C callers use `optics_window_cursor_create` for tools.
+  Rust callers keep a `window::CustomCursor` until the tool is retired.
+- Window and UI cursor choices now include hidden, diagonal resize, move,
+  copy and zoom. UI hints also support busy, crosshair and forbidden.
+- `optics_ui_set_control_cursor_policy` and Rust `Frame::set_control_cursor_policy`
+  let an application use the arrow over controls while links keep the hand.
+
+### Changed
+
+- Wayland builds link `wayland-cursor` to supply themed fallback images when
+  the compositor lacks `cursor-shape-v1`. Win32 immediately follows the latest
+  UI hint when an application releases its pin.
+- Rust consumers with exhaustive `Cursor` or `CursorHint` matches must handle
+  the new variants. Existing C discriminants keep their values.
+
+### Fixed
+
+- Wayland waits for the negotiated frame owner before presenting. Changes
+  to available controls reach the host even at the same window size.
+- Cursor updates cover the logical image extent on the dedicated Wayland
+  surface. Removing an input seat during pen contact releases the tool
+  and its cursor so a replacement seat can bind cleanly.
+
+- Display lists serialize empty streams safely, count each rounded shadow
+  once and reject inconsistent command and glyph lengths. Failed image
+  snapshots preserve the caller's sampler reference.
+- Removing a UI clip invalidates the newly exposed area, including when
+  intermediate builds were skipped before presentation.
+- Wayland reports fractional scaling support and checks build dependencies
+  for portal dialogs and theme watching. Linux sends the initial folder as
+  a decoded path to the file chooser.
+- Desktop file pickers agree on multi-selection sizes, terminators and
+  error codes. URI decoding rejects encoded NUL bytes. Rust retains
+  pattern-only filters and rejects invalid UTF-8 selections as a whole.
+
+- Paragraph cache hits preserve the current text colour, including after a
+  measurement query with no output buffers.
+- Text edits larger than the undo buffer now clear the undo history and
+  apply safely. Subsequent edits can be undone as usual.
+- Caret placement and line navigation now reflect edits made earlier in
+  the same frame.
+- UI damage queries now agree on the affected area when a frame exceeds
+  the internal rectangle limit.
+
 ## [0.0.124] - 2026-12-25
 
 ### Breaking changes

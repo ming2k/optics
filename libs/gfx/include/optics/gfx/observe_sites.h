@@ -33,14 +33,14 @@ extern "C" {
 typedef enum optics_gfx_site : uint16_t {
     OPTICS_GFX_SITE_NONE = 0,
     /* gfx core — host objects */
-    OPTICS_GFX_SITE_HOST_ALLOC,  /* device.c: optics_gfx_internal_alloc */
-    OPTICS_GFX_SITE_VK_MEMORY,   /* vk_allocator.c: optics_gfx_vk_allocate */
-    OPTICS_GFX_SITE_VK_IMAGE,    /* canvas/image.c: optics_gfx_image_create */
-    OPTICS_GFX_SITE_VK_BUFFER,   /* core/buffer.c: optics_gfx_buffer_create */
-    OPTICS_GFX_SITE_VK_SAMPLER,  /* core/sampler.c: optics_gfx_sampler_create */
-    OPTICS_GFX_SITE_VK_PIPELINE, /* core/device.c: the Vulkan object ledger (all factories) */
-    OPTICS_GFX_SITE_VK_TARGET,   /* core/target.c: optics_gfx_target_create */
-    OPTICS_GFX_SITE_BINDLESS,    /* device.c: bindless slot pop */
+    OPTICS_GFX_SITE_HOST_ALLOC,  /* core/host_alloc.c: optics_gfx_internal_alloc */
+    OPTICS_GFX_SITE_VK_MEMORY,   /* vulkan/vk_allocator.c: optics_gfx_vk_allocate */
+    OPTICS_GFX_SITE_VK_IMAGE,    /* vulkan/image.c: optics_gfx_image_create */
+    OPTICS_GFX_SITE_VK_BUFFER,   /* vulkan/buffer.c: optics_gfx_buffer_create */
+    OPTICS_GFX_SITE_VK_SAMPLER,  /* vulkan/sampler.c: optics_gfx_sampler_create */
+    OPTICS_GFX_SITE_VK_PIPELINE, /* vulkan/objects.c: the Vulkan object ledger (all factories) */
+    OPTICS_GFX_SITE_VK_TARGET,   /* vulkan/target.c: optics_gfx_target_create */
+    OPTICS_GFX_SITE_BINDLESS,    /* vulkan/bindless.c: bindless slot pop */
     OPTICS_GFX_SITE_COUNT,
 } optics_gfx_site;
 

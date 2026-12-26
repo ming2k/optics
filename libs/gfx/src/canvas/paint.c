@@ -1,4 +1,4 @@
-#include "internal.h"
+#include "geometry.h"
 
 #include <math.h>
 #include <string.h>

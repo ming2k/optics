@@ -1,4 +1,4 @@
-#include "../core/internal.h"
+#include "state.h"
 bool optics_gfx_device_supports_image_usage(const optics_gfx_device *d, optics_gfx_format fmt,
                                             optics_gfx_image_usage usage) {
     return d &&

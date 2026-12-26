@@ -322,20 +322,10 @@ pub struct GradientStop {
 }
 
 impl GradientStop {
-    /// Create a stop, clamping its offset to the gradient's `[0, 1]` domain.
+    /// Create a stop with an offset in the gradient's `[0, 1]` domain.
     pub fn new(offset: f32, color: u32) -> Self {
         Self { offset, color }
     }
-}
-
-pub(crate) fn gradient_stops(stops: &[GradientStop]) -> Vec<sys::optics_gfx_gradient_stop> {
-    stops
-        .iter()
-        .map(|stop| sys::optics_gfx_gradient_stop {
-            t: stop.offset,
-            color: stop.color,
-        })
-        .collect()
 }
 
 impl Drop for Canvas {

@@ -17,7 +17,8 @@
  *
  * CPU backend on purpose: no device, no ICD.
  */
-#include "../../libs/ui/src/internal.h"
+#include "../../libs/ui/src/render/drawlist.h"
+#include "../../libs/ui/src/store/node.h"
 #include "optics_test.h"
 #include "ui_test.h"
 
@@ -162,6 +163,13 @@ static void check_contained(widget kind, bool focus_end, const char *what) {
                 inside, outside, box.x, box.y, box.w, box.h);
     OT_EXPECT(inside > 0u);
     OT_EXPECT(outside == 0u);
+    if (focus_end) {
+        /* Exclude both caret positions. Even a completely culled text run
+         * would move the caret between the two frames. */
+        const optics_gfx_rect middle = {box.x + box.w * 0.25f, box.y, box.w * 0.5f, box.h};
+        diff(frame_long, frame_empty, middle, &inside, &outside);
+        OT_EXPECT(inside > 0u);
+    }
     fixture_close(&f);
 }
 
@@ -175,6 +183,48 @@ static void test_textedit_at_rest_is_contained(void) {
 
 static void test_textedit_scrolled_to_end_is_contained(void) {
     check_contained(WIDGET_TEXTEDIT, true, "textedit scrolled");
+}
+
+/* First frame, then a resize. Neither the field's intrinsic width nor
+ * the preceding frame's viewport can stand in for this frame's layout. */
+static void test_textedit_flex_clip_tracks_solved_width(void) {
+    fixture f = {};
+    fixture_open(&f);
+    char buf[128];
+    const float widths[] = {W - 2 * PAD, BOX_W};
+    for (int i = 0; i < 2; i++) {
+        const optics_gfx_rect box = {PAD, PAD, widths[i], BOX_H};
+        for (int empty = 0; empty < 2; empty++) {
+            snprintf(buf, sizeof buf, "%s", empty ? "" : LONG_TEXT);
+            optics_ui_begin(f.ui, &IN0);
+            optics_ui_column_begin(f.ui, &(optics_ui_layout_opts){
+                                             .box = {.width = box.w + 2 * PAD, .height = H},
+                                             .cross = OPTICS_UI_STRETCH,
+                                             .padding = optics_ui_insets_all(PAD),
+                                         });
+            optics_ui_response response =
+                optics_ui_textedit(f.ui, &(optics_ui_textedit_opts){
+                                             .box = {.id = "search", .height = BOX_H},
+                                             .leading_icon = OPTICS_UI_ICON_CHECK,
+                                             .leading_icon_size = 16.0f,
+                                             .buf = buf,
+                                             .cap = sizeof buf,
+                                         });
+            optics_ui_column_end(f.ui);
+            optics_ui_test_end(f.ui);
+            const optics_gfx_rect actual = optics_ui_node_bounds(optics_ui_find(f.ui, response.id));
+            OT_EXPECT(actual.x == box.x && actual.w == box.w);
+            paint(&f);
+            grab(&f, empty ? frame_empty : frame_long);
+        }
+        uint32_t inside = 0, outside = 0;
+        diff(frame_long, frame_empty, box, &inside, &outside);
+        OT_EXPECT(outside == 0);
+        const optics_gfx_rect tail = {box.x + box.w - 48, box.y, 48, box.h};
+        diff(frame_long, frame_empty, tail, &inside, &outside);
+        OT_EXPECT(inside > 0);
+    }
+    fixture_close(&f);
 }
 
 static void test_tab_title_ellipsized_before_close_slot(void) {
@@ -225,6 +275,7 @@ int main(void) {
     test_selectable_label_is_cut_at_box();
     test_textedit_at_rest_is_contained();
     test_textedit_scrolled_to_end_is_contained();
+    test_textedit_flex_clip_tracks_solved_width();
     test_tab_title_ellipsized_before_close_slot();
     return OT_REPORT();
 }

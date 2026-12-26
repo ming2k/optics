@@ -12,7 +12,7 @@
 #include <optics/window/event.h>
 #include <optics/window/loop.h>
 
-#include "event_internal.h"
+#include "input/event_internal.h"
 #include "optics_test.h"
 
 static int g_calls;

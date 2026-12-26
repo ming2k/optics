@@ -7,7 +7,7 @@
  * filesystem UI of its own.
  *
  * Blocking: the call runs the portal's modal loop and returns when the
- * user confirms or cancels. Returns 0 on success, non-zero otherwise.
+ * user confirms or cancels. Single pickers return zero on success. Multi-selection returns a count.
  */
 #ifndef OPTICS_WINDOW_FILE_DIALOG_H
 #define OPTICS_WINDOW_FILE_DIALOG_H
@@ -22,9 +22,10 @@ extern "C" {
 
 /* A name + glob pair such as {"Text", "*.txt"}. `pattern` may be a single
  * glob ("*.txt") or a semicolon-separated list ("*.txt;*.md"). A nullptr or
- * empty pattern means "any file". */
+ * empty pattern means "any file". A nullptr name terminates the array.
+ * Use the pattern as the name when a separate label is unnecessary. */
 typedef struct optics_window_file_filter {
-    const char *name;    /* human label, UTF-8 (optional)            */
+    const char *name;    /* human label, UTF-8            */
     const char *pattern; /* glob expression, UTF-8 (optional)        */
 } optics_window_file_filter;
 
@@ -40,7 +41,7 @@ typedef struct optics_window_file_dialog_opts {
     size_t *out_bytes_used;                   /* bytes written / needed (pick_files)   */
 } optics_window_file_dialog_opts;
 
-/* Result codes shared by every picker. Non-zero means "no selection".
+/* Negative result codes are shared by every picker.
  * The specific negative values let a host distinguish "the user changed
  * their mind" from "your buffer was too small" — which previously
  * behaved differently per backend (portal reported a cancel, Win32
@@ -80,7 +81,8 @@ optics_window_pick_save_path(const optics_window_file_dialog_opts *opts);
  * dialog with a larger buffer. *opts->out_bytes_used (optional) receives the
  * total bytes written excluding the trailing list terminator NUL; on
  * OPTICS_WINDOW_PICK_TRUNCATED it receives the number of bytes the FULL selection
- * would have required, so the retry size is directly computable. */
+ * would have required, also excluding the list terminator. Add one byte
+ * for the terminator when sizing the retry. */
 [[nodiscard]] OPTICS_WINDOW_API int
 optics_window_pick_files(const optics_window_file_dialog_opts *opts);
 
@@ -88,10 +90,9 @@ optics_window_pick_files(const optics_window_file_dialog_opts *opts);
  * filesystem path, percent-decoding %XX escapes. Returns 0 on success.
  * Returns -1 for invalid arguments or a URI that is not `file://`,
  * -2 for a non-empty authority component (`file://host/...` is a remote
- * resource, not a local path), -3 for a malformed escape (a '%' not
- * followed by two hex digits), and -4 when out_cap is too small for the
- * decoded path. Non-ASCII bytes pass through verbatim: the portal emits
- * percent-encoded ASCII, and a host supplying raw UTF-8 gets it back. */
+ * resource, not a local path), -3 for a malformed escape or encoded NUL, and -4 when
+ * out_cap is too small for the decoded path. Non-ASCII bytes pass through verbatim: the portal
+ * emits percent-encoded ASCII, and a host supplying raw UTF-8 gets it back. */
 typedef struct optics_window_file_uri_to_path_opts {
     const char *uri;
     char *out_path;

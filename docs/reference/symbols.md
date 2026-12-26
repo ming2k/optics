@@ -510,7 +510,11 @@ For the shape of the API (object model, lifecycle, error model), see
 
 | Symbol | Description |
 |--------|-------------|
-| `optics_window_set_cursor` | Set the cursor the next (and subsequent) pointer enter / motion event will attach to the surface. |
+| `optics_window_set_cursor` | Pin a semantic cursor or pass DEFAULT to follow the hovered widget. |
+| `optics_window_set_cursor_image` | Replace the image for one shape (including DEFAULT, excluding HIDDEN) without pinning it. |
+| `optics_window_cursor_create` | Copy an independent tool image in the format above. |
+| `optics_window_set_custom_cursor` | Pin a tool until another selection or set_cursor call. |
+| `optics_window_cursor_release` | Free a tool and resume UI hints immediately if it was selected. |
 
 ### `<optics/window/dnd.h>`
 
@@ -567,6 +571,8 @@ For the shape of the API (object model, lifecycle, error model), see
 
 | Symbol | Description |
 |--------|-------------|
+| `optics_window_get_state` | Return the applied frame owner, state and available controls for the active window. |
+| `optics_window_start_resize` | Start a client-frame resize on a primary pointer press. |
 | `optics_window_minimize` | Minimize (iconify) the active window. |
 | `optics_window_maximize` | Ask the compositor to maximise the active window. |
 | `optics_window_unmaximize` | Ask the compositor to un-maximise the active window. |
@@ -660,7 +666,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_snapshot_display_list` | Borrowed immutable list, valid while the snapshot is retained. |
 | `optics_ui_anim_pending` | True if an eased value (hover/active fade, …) was still in transit during the frame just built. |
 | `optics_ui_frame_needs_repaint` | True if the frame just built would paint anything different from what is already on screen: base-tree or placed-subtree damage (geometry, draw lists, lifecycle), a transient node or tooltip changing appearance or position, an eased value still in transit, or the caret's blink phase *flipping* against the phase that is actually presented. |
-| `optics_ui_damage_rects` | Returns the number of rectangles written. |
+| `optics_ui_damage_rects` | Returns the number of rectangles written, or the required count if opts or opts->rects is nullptr or opts->capacity is zero. |
 | `optics_ui_set_reduced_motion` | Accessibility reduced-motion switch. |
 | `optics_ui_reduced_motion` |  |
 | `optics_ui_node_motion_get` | Retained-node transition queries (ADR-0027 / ADR-0177). |
@@ -711,6 +717,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_separator` |  |
 | `optics_ui_button` |  |
 | `optics_ui_checkbox` |  |
+| `optics_ui_set_control_cursor_policy` | Set the default hover cursor for subsequently built controls on this context. |
 | `optics_ui_selectable` |  |
 | `optics_ui_slider` |  |
 | `optics_ui_consume_key` |  |

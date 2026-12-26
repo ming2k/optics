@@ -9,6 +9,7 @@
  * focused text widget drains it via optics_ui__take_paste. (ADR-0036) */
 
 #include "../internal.h"
+#include "input.h"
 
 /* ---- caret rect (set by the focused text widget; read by the host) ---- */
 

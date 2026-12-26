@@ -49,6 +49,18 @@ build time. The driver owns rendering resources and presentation. The
 host owns registration, input, scheduling and recovery. Verify both
 [installed SDKs](../guides/profile-wasi-canvas.md#verify-the-installed-sdks).
 
+## Window surface ownership
+
+Route swapchain damage through the [gfx frame ledger](../../adr/0205-window-presenters-record-damage-in-the-gfx-ledger.md).
+The [Wayland cursor backend](../../adr/0217-wayland-cursor-surface-damage.md)
+owns its separate shared-memory surfaces. The purity check enforces the
+call sites and private compositor tests verify the target objects.
+
+Keep [configured window state](../../adr/0218-configured-window-frame-ownership.md)
+in `window`. The application chooses control layout and hit testing from
+the applied snapshot. A static platform capability cannot tell a host
+who owns the current window frame.
+
 ## Steady-state UI allocation
 
 A frame building the same widgets as the previous frame must make no
@@ -74,4 +86,4 @@ with the behavior they protect.
 | :--- | :--- |
 | `[INV-ARCH-WLSLOT]` Wayland listeners cover every declared event | [Listener checker](../../../tools/check_listeners.py) |
 | `[INV-ARCH-ARENA]` Steady-state UI frames avoid heap calls | [Allocator interception test](../../../tests/ui/test_zero_alloc.c) |
-| `[INV-ARCH-SCOPEDRAIN]` Live counts return to zero at the declared drain point | [Frame checks](../../../libs/gfx/src/core/frame.c) and [resource tests](../../../tests/gfx/integration/test_resource_leak.c) |
+| `[INV-ARCH-SCOPEDRAIN]` Live counts return to zero at the declared drain point | [Frame checks](../../../libs/gfx/src/vulkan/frame.c) and [resource tests](../../../tests/gfx/integration/test_resource_leak.c) |

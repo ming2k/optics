@@ -23,15 +23,10 @@
  * Invert behaviour: both inverts return identity on a singular
  * matrix. Pre-check the determinant if you need to distinguish.
  */
+#include "../core/internal.h"
 #include <math.h>
 #include <optics/gfx/math.h>
 #include <string.h>
-
-/* Forward declare the core's last-error shim so we can record an
- * INVALID_ARGUMENT diagnostic when an invert falls back to identity.
- * Defined in src/core/result.c. */
-void optics_gfx_set_last_error(optics_gfx_result code, const char *function, const char *file,
-                               int line, const char *message, int32_t backend_code);
 
 /* ================================================================== */
 /*  mat3x2                                                            */

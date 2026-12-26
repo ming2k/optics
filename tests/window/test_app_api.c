@@ -10,6 +10,7 @@
  *     contacting the desktop portal.
  */
 
+#include "input/cursor_image.h"
 #include "optics_test.h"
 #include <optics/window.h>
 
@@ -28,7 +29,36 @@ static void host_record(optics_gfx_encoder *enc, float scale, void *user) {
     (void)user;
 }
 
+static void test_cursor_images(void) {
+    static const uint8_t pixels[4 * 96 * 96] = {};
+    optics_window_cursor_image_opts opts = {
+        .width = 24,
+        .height = 24,
+        .hotspot_x = 2,
+        .hotspot_y = 3,
+        .count = 4,
+        .variants = {pixels, pixels, pixels, pixels},
+        .byte_counts = {4 * 24 * 24, 4 * 48 * 48, 4 * 72 * 72, 4 * 96 * 96},
+    };
+    OT_EXPECT(optics_window_cursor_image_bytes(&opts) == 69120);
+    OT_EXPECT(!optics_window_set_cursor_image(OPTICS_WINDOW_CURSOR_DEFAULT, &opts));
+    OT_EXPECT(optics_window_cursor_density(4, 1.f) == 1);
+    OT_EXPECT(optics_window_cursor_density(4, 1.25f) == 2);
+    OT_EXPECT(optics_window_cursor_density(4, 3.f) == 3);
+    OT_EXPECT(optics_window_cursor_density(2, 3.f) == 2);
+    opts.byte_counts[3]--;
+    OT_EXPECT(!optics_window_cursor_image_bytes(&opts));
+    opts.count = 1;
+    OT_EXPECT(optics_window_cursor_image_bytes(&opts) == 2304);
+    opts.hotspot_x = opts.width;
+    OT_EXPECT(!optics_window_cursor_image_bytes(&opts));
+    opts.hotspot_x = 0;
+    opts.width = opts.height = UINT32_MAX;
+    OT_EXPECT(!optics_window_cursor_image_bytes(&opts));
+}
+
 int main(void) {
+    test_cursor_images();
     /* Lifecycle callbacks are part of the public, designated-init API.
      * Do not run this config headlessly; assigning it catches declaration
      * and function-signature regressions at compile time. */
@@ -49,6 +79,19 @@ int main(void) {
     /* Safe outside a running app; the dispatcher/backend seam treats this
      * exactly like a request made after the window has closed. */
     optics_window_request_animation_frame();
+    optics_window_minimize();
+    optics_window_maximize();
+    optics_window_unmaximize();
+    optics_window_fullscreen();
+    optics_window_unfullscreen();
+    optics_window_restore();
+    optics_window_focus();
+    optics_window_start_move();
+    optics_window_start_resize(OPTICS_WINDOW_RESIZE_LEFT);
+    optics_window_set_title("inactive");
+    optics_window_set_min_size(nullptr);
+    optics_window_set_max_size(nullptr);
+    OT_EXPECT(optics_window_get_state().decoration == OPTICS_WINDOW_DECORATION_NONE);
 
     /* optics_window_record_mark_static: same headless contract — a no-op without an
      * active app, and never a crash. */
@@ -84,7 +127,7 @@ int main(void) {
                   &(optics_window_file_dialog_opts){.out_path = buf, .out_cap = 0}) != 0);
     OT_EXPECT(optics_window_pick_save_path(&(optics_window_file_dialog_opts){
                   .out_path = nullptr, .out_cap = sizeof buf}) != 0);
-    OT_EXPECT(optics_window_pick_files(nullptr) != 0);
+    OT_EXPECT(optics_window_pick_files(nullptr) == OPTICS_WINDOW_PICK_UNAVAILABLE);
     OT_EXPECT(optics_window_pick_files(
                   &(optics_window_file_dialog_opts){.out_path = buf, .out_cap = 0}) != 0);
     OT_EXPECT(optics_window_pick_files(&(optics_window_file_dialog_opts){

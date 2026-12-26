@@ -25,6 +25,7 @@
  * from it. */
 #include "../math/colorspace_internal.h"
 #include "backend.h"
+#include "damage.h"
 
 #include <math.h>
 #include <optics/gfx/canvas.h>
@@ -914,10 +915,10 @@ static const uint8_t *cpu_read_pixels(const optics_gfx_canvas_backend *self, opt
 
 /* RGBA8 targets are the authoritative storage between passes. Load every
  * sample from that target, preserving untouched pixels across dirty passes. */
-static void cpu_load_target(optics_gfx_cpu_canvas *v, const optics_gfx_target *target) {
+static void cpu_load_target(optics_gfx_cpu_canvas *v, const canvas_cpu_target *target) {
     for (uint32_t y = 0; y < v->height; ++y) {
         for (uint32_t x = 0; x < v->width; ++x) {
-            const uint8_t *px = target->cpu_buffer + y * target->cpu_stride + x * 4;
+            const uint8_t *px = target->pixels + y * target->stride + x * 4;
             vec4f color = decode_premul_rgba8(px);
             float *dst = v->fb + ((size_t)y * v->width + x) * 4;
             dst[0] = color.r;
@@ -952,7 +953,7 @@ static optics_gfx_result cpu_begin_pass(const optics_gfx_canvas_backend *self, o
     }
     optics_gfx_cpu_canvas *root = cpu(c);
     optics_gfx_cpu_canvas *v = root;
-    optics_gfx_target *host = c->bound_cpu_target;
+    const canvas_cpu_target *host = c->cpu_target.pixels ? &c->cpu_target : nullptr;
     uint32_t width = host ? host->width : root->width;
     uint32_t height = host ? host->height : root->height;
     optics_gfx_recti area;
@@ -1026,13 +1027,13 @@ static optics_gfx_result cpu_begin_pass(const optics_gfx_canvas_backend *self, o
 static void cpu_end_pass(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c) {
     (void)self;
     optics_gfx_cpu_canvas *v = cpu(c);
-    if (c->bound_cpu_target) {
+    if (c->cpu_target.pixels) {
         const uint8_t *pixels = cpu_read_pixels(self, c, nullptr, nullptr, nullptr);
-        optics_gfx_target *target = c->bound_cpu_target;
+        const canvas_cpu_target *target = &c->cpu_target;
         for (uint32_t a = 0; a < v->pass_area_count; a++) {
             const optics_gfx_recti r = v->pass_areas[a];
             for (uint32_t y = r.y; y < r.y + r.h; ++y) {
-                memcpy(target->cpu_buffer + y * target->cpu_stride + (size_t)r.x * 4u,
+                memcpy(target->pixels + y * target->stride + (size_t)r.x * 4u,
                        pixels + ((size_t)y * v->width + r.x) * 4u, (size_t)r.w * 4u);
             }
         }

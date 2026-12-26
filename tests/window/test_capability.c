@@ -27,14 +27,20 @@ int main(void) {
      * shows a "primary selection" affordance on Windows would be wrong. */
     OT_EXPECT(optics_window_supports(OPTICS_WINDOW_CAP_PRIMARY_SELECTION) == is_wayland);
     OT_EXPECT(optics_window_supports(OPTICS_WINDOW_CAP_TABLET) == is_wayland);
-    OT_EXPECT(optics_window_supports(OPTICS_WINDOW_CAP_FRACTIONAL_SCALE) == is_win32);
+    OT_EXPECT(optics_window_supports(OPTICS_WINDOW_CAP_FRACTIONAL_SCALE) ==
+              (is_win32 || is_wayland));
     OT_EXPECT(optics_window_supports(OPTICS_WINDOW_CAP_ACTIVATION_TOKEN) == is_wayland);
 
-    /* The window/file-dialog/DnD capability is backend-level, not OS-level:
-     * only the linkable shell (no backend) lacks them. */
+    /* The Linux portal and AT-SPI both depend on libsystemd. */
     bool has_backend = strcmp(backend, "none") != 0;
     OT_EXPECT(optics_window_supports(OPTICS_WINDOW_CAP_WINDOW_CONTROL) == has_backend);
-    OT_EXPECT(optics_window_supports(OPTICS_WINDOW_CAP_FILE_DIALOG) == has_backend);
+#if defined(__linux__) && !defined(OPTICS_WINDOW_HAVE_PORTAL_WATCH)
+    const bool has_dialog = false;
+#else
+    const bool has_dialog = has_backend;
+#endif
+    OT_EXPECT(optics_window_supports(OPTICS_WINDOW_CAP_FILE_DIALOG) == has_dialog);
+    OT_EXPECT(optics_window_supports(OPTICS_WINDOW_CAP_THEME_WATCH) == has_dialog);
     OT_EXPECT(optics_window_supports(OPTICS_WINDOW_CAP_DROP_TARGET) == has_backend);
     OT_EXPECT(optics_window_supports(OPTICS_WINDOW_CAP_DRAG_SOURCE) == has_backend);
 

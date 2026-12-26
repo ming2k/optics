@@ -1,6 +1,7 @@
 /* id.c — widget identity: FNV-1a hashing over an id stack (ADR-0026). */
 
 #include "../internal.h"
+#include "../store/node.h"
 
 #define OPTICS_UI_FNV_OFFSET 1469598103934665603ull
 #define OPTICS_UI_FNV_PRIME 1099511628211ull

@@ -1,6 +1,11 @@
 /* tree.c — container stack, child wiring, and the layout-input setters. */
 
+#include "../input/input.h"
 #include "../internal.h"
+#include "../render/drawlist.h"
+#include "../style/style.h"
+#include "../text/seam.h"
+#include "geometry.h"
 
 optics_ui_node *optics_ui__open_container(optics_ui *ui) {
     return ui->cont_top ? ui->cont_stack[ui->cont_top - 1] : nullptr;
@@ -31,7 +36,7 @@ void optics_ui__link_child(optics_ui *ui, optics_ui_node *n) {
     parent->last_child = n;
     parent->child_count++;
     /* Fold the child id sequence into a per-frame hash so the damage pass
-     * (optics_ui__mark_subtree_changed) notices removed/reordered children even
+     * (render/damage.c) notices removed/reordered children even
      * when every remaining child is individually unchanged — otherwise a
      * stale display-list record would replay ghost content. */
     parent->child_hash = parent->child_hash * 31 + (uint32_t)(n->id ^ (n->id >> 32));

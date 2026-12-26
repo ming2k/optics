@@ -2,6 +2,9 @@
  * Renders based on content.appearance (BOX, SWITCH, RADIO). */
 
 #include "../internal.h"
+#include "../render/drawlist.h"
+#include "../style/style.h"
+#include "skin.h"
 #include <math.h>
 
 /* The surface an unchecked/off box rests on. Same rule as every other

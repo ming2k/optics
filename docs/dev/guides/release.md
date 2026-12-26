@@ -47,6 +47,10 @@ meson compile -C build-release-asan
 meson test -C build-release-asan
 ```
 
+On Linux, run the separate Wayland conformance suite in an isolated
+compositor with `sh tools/ci/run-conformance-sway.sh build-release`. Keep
+the native desktop smoke checks below for compositor and hardware coverage.
+
 Set `export OPTICS_BUILD_DIR="$PWD/build-release"` before running the
 [Cargo workspace checks](testing.md#rust-workspace). Verify
 that `meson install -C build-release --destdir=<stage>` produces a self-contained

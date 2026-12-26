@@ -1,6 +1,8 @@
 /* combobox.c — trigger + popup exclusive choice (ADR-0188). */
 
 #include "../internal.h"
+#include "../store/node.h"
+#include "../style/style.h"
 #include <optics/ui/patterns.h>
 
 #include <stdio.h>

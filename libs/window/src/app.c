@@ -13,11 +13,21 @@
 #include <optics/window/loop.h>
 #include <optics/window/state.h>
 
-#include "event_internal.h"
+#include "input/event_internal.h"
 #include "platform_internal.h"
 #include "platform_wakeup.h"
 
 #if !defined(OPTICS_WINDOW_BACKEND_WAYLAND)
+OPTICS_WINDOW_API void optics_window_start_resize(optics_window_resize_edge edge) {
+    (void)edge;
+}
+
+OPTICS_WINDOW_API int
+optics_window_create_activation_token(const optics_window_create_activation_token_opts *opts) {
+    (void)opts;
+    return -1;
+}
+
 OPTICS_WINDOW_API bool optics_window_activate_with_token(const char *token) {
     (void)token;
     return false;
@@ -105,7 +115,7 @@ OPTICS_WINDOW_API int optics_window_post_to_main_thread(optics_window_main_threa
     /* The backend wakeup seam (platform_wakeup.h) IS the delivery
      * mechanism: each backend registers a thread-safe kick that makes its
      * event-loop wait return, and drains the shared FIFO on the loop
-     * thread. See window/app.h for the public contract. */
+     * thread. See window/loop.h for the public contract. */
     return optics_window_platform_wakeup_post(fn, user);
 #else
     (void)fn;
@@ -115,9 +125,7 @@ OPTICS_WINDOW_API int optics_window_post_to_main_thread(optics_window_main_threa
 }
 
 OPTICS_WINDOW_API int optics_window_run(const optics_window_opts *cfg) {
-    /* Both callbacks are optional: a pure-ui app leaves paint NULL, a
-     * pure-canvas demo leaves build NULL. Rejecting an empty config here
-     * would force every minimal example to register a no-op closure. */
+    /* The host canvas and the UI host are independently optional. */
     if (!cfg) {
         return 1;
     }
@@ -143,7 +151,28 @@ OPTICS_WINDOW_API int optics_window_run(const optics_window_opts *cfg) {
 #if !defined(OPTICS_WINDOW_BACKEND_WAYLAND) && !defined(OPTICS_WINDOW_BACKEND_WIN32) &&            \
     !defined(OPTICS_WINDOW_BACKEND_COCOA)
 #include <optics/window/dnd.h>
-#include <optics/window/state.h>
+
+/* The linkable shell keeps the same public control surface (ADR-0044). */
+OPTICS_WINDOW_API void optics_window_minimize(void) {}
+OPTICS_WINDOW_API void optics_window_maximize(void) {}
+OPTICS_WINDOW_API void optics_window_unmaximize(void) {}
+OPTICS_WINDOW_API void optics_window_fullscreen(void) {}
+OPTICS_WINDOW_API void optics_window_unfullscreen(void) {}
+OPTICS_WINDOW_API void optics_window_restore(void) {}
+OPTICS_WINDOW_API void optics_window_focus(void) {}
+OPTICS_WINDOW_API void optics_window_start_move(void) {}
+
+OPTICS_WINDOW_API void optics_window_set_title(const char *title) {
+    (void)title;
+}
+
+OPTICS_WINDOW_API void optics_window_set_min_size(const optics_window_set_min_size_opts *opts) {
+    (void)opts;
+}
+
+OPTICS_WINDOW_API void optics_window_set_max_size(const optics_window_set_max_size_opts *opts) {
+    (void)opts;
+}
 
 OPTICS_WINDOW_API int optics_window_dnd_start(const optics_window_dnd_source *source) {
     (void)source;
@@ -159,6 +188,10 @@ OPTICS_WINDOW_API void optics_window_dnd_cancel(void) {}
 OPTICS_WINDOW_API void optics_window_close(void) {
     if (optics_window_headless__active())
         optics_window_headless__close();
+}
+
+OPTICS_WINDOW_API optics_window_state optics_window_get_state(void) {
+    return (optics_window_state){};
 }
 
 OPTICS_WINDOW_API bool optics_window_get_geometry(int32_t *out_width, int32_t *out_height) {

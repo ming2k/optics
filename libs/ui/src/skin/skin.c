@@ -8,7 +8,10 @@
  * pre-skin emission code moved verbatim — default rendering is
  * unchanged. */
 
+#include "skin.h"
 #include "../internal.h"
+#include "../render/drawlist.h"
+#include "../store/node.h"
 
 optics_ui_skin_fn optics_ui_default_skin(optics_ui_widget_kind kind) {
     switch (kind) {

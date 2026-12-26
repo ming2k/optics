@@ -481,7 +481,7 @@ static void lane_pipeline_row_reports_at_teardown(void) {
          * the ledger chokepoint rather than one factory, because one chokepoint
          * serves all of them (ADR-0197 §6c). */
         OT_EXPECT(strstr(g_last_leak_line, "site=") != nullptr &&
-                  strstr(g_last_leak_line, "core/device.c:optics_gfx_vk_") != nullptr);
+                  strstr(g_last_leak_line, "vulkan/objects.c:optics_gfx_vk_") != nullptr);
 
         /* Consumed: the release parks the object, the drain destroys it, and the
          * report goes quiet. */

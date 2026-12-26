@@ -3,7 +3,7 @@
  * padded height. CPU-only.
  */
 
-#include "../../libs/ui/src/internal.h"
+#include "../../libs/ui/src/render/paint_bounds.h"
 #include "optics_test.h"
 #include "ui_test.h"
 #include <optics/ui.h>

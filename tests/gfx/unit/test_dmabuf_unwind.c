@@ -1,6 +1,6 @@
 /*
  * Deterministic fault-injection and unwind verification for
- * optics_gfx_image_import_dmabuf (compiled directly against libs/gfx/src/core/dmabuf.c).
+ * optics_gfx_image_import_dmabuf (compiled directly against libs/gfx/src/vulkan/dmabuf.c).
  *
  * Covers the boundaries that a live GPU driver cannot trigger reliably:
  *   - Lavapipe disjoint rejection before any Vulkan image/memory/submit call,
@@ -13,7 +13,6 @@
  *     caller FD ownership preservation on error, and zero leaked dup'd FDs.
  */
 #include "image_internal.h"
-#include "internal.h"
 #include "optics_test.h"
 #include <optics/gfx/dmabuf.h>
 

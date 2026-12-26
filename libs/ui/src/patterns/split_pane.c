@@ -1,6 +1,9 @@
 /* split_pane.c — interactive pane boundary (ADR-0188). */
 
+#include "../input/input.h"
 #include "../internal.h"
+#include "../render/drawlist.h"
+#include "../style/style.h"
 #include <optics/ui/patterns.h>
 
 #define OPTICS_UI_SPLIT_KEY_STEP 8.0f

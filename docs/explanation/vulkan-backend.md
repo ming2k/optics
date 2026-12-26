@@ -220,7 +220,7 @@ hooks."*
 ## GPU memory allocator
 
 Every `VkDeviceMemory` gfx hands out goes through
-`libs/gfx/src/core/vk_allocator.c`. Pools are keyed by
+`libs/gfx/src/vulkan/vk_allocator.c`. Pools are keyed by
 `(memory_type, is_image_pool, has_dev_addr)`; each pool is a linked
 list of fixed-size blocks (default 64 MiB) with a per-block free
 list. Allocation walks the free list of the matching pool, splits

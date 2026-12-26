@@ -20,7 +20,8 @@
  * TOLERANCE / pixel_scale, so a curve occupying few screen pixels is
  * flattened coarsely and a magnified one tightly.
  */
-#include "internal.h"
+#include "../core/internal.h"
+#include "geometry.h"
 
 #include <optics/gfx/curve.h>
 

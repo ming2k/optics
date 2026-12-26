@@ -140,7 +140,7 @@ VSR maps directly to modern explicit graphics APIs (Vulkan 1.3+ on Linux, Direct
 * Temporary contour and link arrays (`scratch_pts`, `scratch_verts`) are pre-allocated per canvas. Draw operations never trigger `malloc` or `free`.
 
 ### 2. Presentation Modes (`FIFO` vs `MAILBOX`)
-* In `libs/gfx/src/core/surface.c`, `pick_present_mode` selects `VK_PRESENT_MODE_FIFO_KHR` when `vsync = true` (the default in `OPTICS_GFX_SURFACE_DESC_INIT`) for tear-free, vblank-paced presentation.
+* In `libs/gfx/src/vulkan/surface/swapchain.c`, `pick_present_mode` selects `VK_PRESENT_MODE_FIFO_KHR` when `vsync = true` (the default in `OPTICS_GFX_SURFACE_DESC_INIT`) for tear-free, vblank-paced presentation.
 * When `vsync = false`, gfx prioritises `VK_PRESENT_MODE_MAILBOX_KHR` (falling back to `IMMEDIATE` / `FIFO` if unavailable). Mailbox does not build a deep present queue; it replaces the pending backbuffer with the newest completed frame before vblank, reducing input-to-photon latency.
 
 ### 3. Register-Direct Data Flow (Bindless Storage Buffers & Push Constants)

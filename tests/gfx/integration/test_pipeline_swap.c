@@ -51,7 +51,7 @@
  * is free to tolerate the inline-destroy mistake instead of crashing on it, so
  * the queue's own pending count is what makes this assertion mechanical rather
  * than "it did not crash today". */
-#include "../../../libs/gfx/src/core/internal.h"
+#include "../../../libs/gfx/src/vulkan/device.h"
 
 #include <stdalign.h>
 #include <stdatomic.h>

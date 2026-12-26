@@ -1,6 +1,7 @@
 /* store.c — open-addressing id->node map and node lifecycle (ADR-0027). */
 
-#include "../internal.h"
+#include "store.h"
+#include <optics/gfx/profile.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,14 +15,14 @@ static uint32_t slot_index(optics_ui_id id, uint32_t cap) {
     return (uint32_t)h & (cap - 1);
 }
 
-/* Singly-linked list of live slots in insertion order, threaded through
+/* Doubly-linked list of live slots in insertion order, threaded through
  * a `next_live` index on each slot. The reap pass used to scan all `cap`
  * slots every frame — O(cap) even at 1 % load — so a transient
  * population spike (scrolling a 100 k-row table once) raised the
  * per-frame cost for the 300 frames the shrink hysteresis waits.
  * Maintaining the list costs one index store per insert/remove; reap
  * becomes O(live). Slot 0 is a valid index, so the terminator is
- * OPTICS_UI_STORE_LINK_NONE (see internal.h), not 0. */
+ * OPTICS_UI_STORE_LINK_NONE (see store.h). */
 
 static void live_link(optics_ui_store *s, uint32_t i) {
     s->slots[i].prev_live = s->live_tail;

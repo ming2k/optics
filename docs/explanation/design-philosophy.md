@@ -73,7 +73,7 @@ Canonical orthogonal widget primitives:
 4. **`optics_ui_viewport`**: Retained GPU/display-list viewport surface (ADR-0181).
 5. **`optics_ui_separator`**: 1D geometric dividing lines.
 6. **`optics_ui_button`**: 0D transient pulse/action trigger (Default, Primary, Subtle, Link, Icon/Image content).
-7. **`optics_ui_pressable`**: General interactive surface primitive for custom clickable/draggable regions.
+7. **`optics_ui_pressable_begin` and `optics_ui_pressable_end`** enclose the children of a custom interactive region.
 8. **`optics_ui_checkbox`**: 0D discrete boolean toggle (Box, Switch, Radio appearance).
 9. **`optics_ui_selectable`**: Row selection and highlight atom (for menus, lists, tabs, trees).
 10. **`optics_ui_slider`**: 1D scalar value dragging along an axis.

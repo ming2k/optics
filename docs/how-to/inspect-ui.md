@@ -155,7 +155,7 @@ if (hit != nullptr) {
 
 ## 5. Contracts and Boundaries
 
-- **Compile-time stripping**: Release builds (`-Ddevtools=auto` with `debug=false`, or `-Ddevtools=disabled`) omit `devtools.c` and resolve `optics_ui_devtools()` to a zero-cost inline no-op.
+- **Compile-time stripping**: Release builds (`-Ddevtools=auto` with `debug=false`, or `-Ddevtools=disabled`) omit the DevTools implementation and resolve `optics_ui_devtools()` to a zero-cost inline no-op.
 - **One-frame snapshot latency**: `optics_ui_node_at` queries the last activated snapshot (matching interaction hit-testing). Before the first present it returns `nullptr`.
 - **On-demand style probe**: Resolved style is not stored per node. `optics_ui_node_style` only succeeds for the single node probed on the previous build while DevTools is open; all other nodes return `false` and pay zero overhead.
 - **Steady-state allocation**: Static panels (**Elements**, **Rendering**, **Input & A11y** with a fixed selection) allocate no heap memory in steady state (`tests/ui/test_zero_alloc.c`). The **Frame** panel is outside that claim because its changing numeric labels populate the text layout cache.

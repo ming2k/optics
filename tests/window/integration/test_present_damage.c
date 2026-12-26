@@ -10,7 +10,7 @@
  * null descriptor, the ledger recorded each frame as full, and the compositor
  * re-composited the whole window on every frame.
  */
-#include "frame_mailbox.h"
+#include "frame/frame_mailbox.h"
 #include "gfx_test.h"
 #include "optics_test.h"
 

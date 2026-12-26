@@ -8,8 +8,8 @@
  * internal / hidden-visibility, so they are not exported from liboptics_window.so).
  */
 
+#include "input/platform_text.h"
 #include "optics_test.h"
-#include "platform_text.h"
 
 #include <optics/window/host.h>
 #include <string.h>

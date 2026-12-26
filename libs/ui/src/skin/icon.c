@@ -3,7 +3,8 @@
  * not rescale the glyph); the outline atoms (ADR-0061) come through the
  * resolved style. */
 
-#include "../internal.h"
+#include "../render/drawlist.h"
+#include "skin.h"
 
 void optics_ui__skin_icon(optics_ui *ui, optics_ui_node *n, const optics_ui_widget_record *rec) {
     const optics_ui_style_resolved *rs = &rec->style;

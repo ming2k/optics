@@ -20,7 +20,7 @@
  *     one was delivered, not the wall clock at build time.
  */
 
-#include "display_pacer.h"
+#include "frame/display_pacer.h"
 
 #include "optics_test.h"
 

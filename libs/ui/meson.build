@@ -7,6 +7,7 @@ ui_inc = include_directories('include')
 
 ui_sources = files(
   'src/core/context.c',
+  'src/core/frame.c',
   'src/core/id.c',
   'src/core/borrow.c',
   'src/core/memo.c',
@@ -22,9 +23,13 @@ ui_sources = files(
   'src/input/clipboard.c',
   'src/input/dnd.c',
   'src/render/drawlist.c',
+  'src/render/damage.c',
+  'src/render/commands.c',
   'src/render/replay.c',
+  'src/render/snapshot.c',
   'src/render/ghost.c',
   'src/render/icon_mask.c',
+  'src/render/icon_registry.c',
   'src/style/style.c',
   'src/skin/skin.c',
   'src/skin/button.c',
@@ -42,7 +47,10 @@ ui_sources = files(
   'src/widgets/label.c',
   'src/widgets/checkbox.c',
   'src/widgets/slider.c',
-  'src/widgets/textedit.c',
+  'src/widgets/textedit/widget.c',
+  'src/widgets/textedit/model.c',
+  'src/widgets/textedit/input.c',
+  'src/widgets/textedit/view.c',
   'src/widgets/scroll.c',
   'src/widgets/separator.c',
   'src/widgets/icon.c',
@@ -61,7 +69,6 @@ ui_sources = files(
   'src/patterns/palette.c',
   'src/patterns/progress.c',
   'src/patterns/badge.c',
-  'src/icon_runtime.c',
   'src/a11y/semantics.c',
   'src/a11y/announce.c',
   'src/place/place.c',
@@ -70,7 +77,13 @@ ui_sources = files(
 )
 
 if opt_devtools
-  ui_sources += files('src/devtools/devtools.c')
+  ui_sources += files(
+    'src/devtools/devtools.c',
+    'src/devtools/elements.c',
+    'src/devtools/metrics.c',
+    'src/devtools/input.c',
+    'src/devtools/overlay.c',
+  )
 endif
 
 ui_lib = library('optics_ui',

@@ -1,6 +1,7 @@
 /* test_audit_fixes.c — regression coverage for the audit round. */
 
-#include "../../libs/ui/src/internal.h" /* node->cmds: draw-command claims */
+#include "../../libs/ui/src/render/drawlist.h" /* node->cmds: draw-command claims */
+#include "../../libs/ui/src/store/node.h"
 #include "optics_test.h"
 #include "ui_test.h"
 #include <math.h>

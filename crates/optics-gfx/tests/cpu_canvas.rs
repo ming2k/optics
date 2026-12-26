@@ -3,7 +3,7 @@
 
 use optics_gfx::{
     Arena, Brush, Canvas, CanvasPassOptions, CornerRadii, Encoder, FillRule, GradientStop, Path,
-    Target, rgba,
+    StrokeStyle, Target, rgba,
 };
 
 #[test]
@@ -203,6 +203,68 @@ fn linear_gradient_follows_canvas_transform() {
         "device x=64 should sit mid-gradient, R = {}",
         pixels[mid]
     );
+}
+
+#[test]
+fn recorded_gradient_paths_keep_local_coordinates_and_outlive_the_arena() {
+    let red = rgba(255, 0, 0, 255);
+    let blue = rgba(0, 0, 255, 255);
+    let mut enc = Encoder::new().unwrap();
+    enc.translate(4.0, 4.0);
+    {
+        let arena = Arena::with_capacity(8192).unwrap();
+        let stops = [GradientStop::new(0.0, red), GradientStop::new(1.0, blue)];
+        let fill = Brush::linear_gradient((0.0, 0.0), (32.0, 0.0), &stops);
+        let rect = Path::new(&arena).unwrap();
+        rect.add_rect(0.0, 0.0, 32.0, 12.0)
+            .add_rect(3.0, 4.0, 6.0, 4.0);
+        enc.fill_path(&rect, FillRule::EvenOdd, &fill);
+
+        let stroke = Brush::radial_gradient((16.0, 20.0), 12.0, &stops);
+        let line = Path::new(&arena).unwrap();
+        line.move_to(0.0, 20.0).line_to(32.0, 20.0);
+        enc.stroke_path(
+            &line,
+            StrokeStyle {
+                width: 4.0,
+                ..Default::default()
+            },
+            &stroke,
+        );
+    }
+    let list = enc.finish().unwrap();
+    let mut c = Canvas::new_cpu(80, 64, 2.0).unwrap();
+    let session = c
+        .begin_session(
+            (),
+            CanvasPassOptions {
+                clear: Some(0),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    session.submit_display_list(&list).unwrap();
+    session.end().unwrap();
+    let px = c.pixels().unwrap();
+    let at = |x: usize, y: usize| &px[(y * 80 + x) * 4..][..4];
+    assert!(at(10, 20)[0] > 240);
+    assert_eq!(at(20, 20)[3], 0); // even-odd hole
+    assert!(at(70, 20)[2] > 240);
+    assert!(at(40, 48)[0] > 240);
+    assert!(at(66, 48)[2] > 240);
+    assert_eq!(at(40, 41)[3], 0); // above the stroke
+}
+
+#[test]
+fn gradient_ignores_stops_beyond_the_inline_limit() {
+    let red = rgba(255, 0, 0, 255);
+    let mut stops = [GradientStop::new(0.0, red); 9];
+    stops[8] = GradientStop::new(0.1, rgba(0, 0, 255, 255));
+    let mut c = Canvas::new_cpu(8, 8, 1.0).unwrap();
+    let session = c.begin_session((), CanvasPassOptions::default()).unwrap();
+    session.fill_rect_linear_gradient((0.0, 0.0, 8.0, 8.0), (0.0, 0.0), (8.0, 0.0), &stops);
+    session.end().unwrap();
+    assert_eq!(&c.pixels().unwrap()[4 * 7..4 * 8], &[255, 0, 0, 255]);
 }
 
 #[test]

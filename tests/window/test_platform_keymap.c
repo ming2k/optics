@@ -13,8 +13,8 @@
  * platform_keymap.c is compiled directly (its symbols are internal).
  */
 
+#include "input/platform_keymap.h"
 #include "optics_test.h"
-#include "platform_keymap.h"
 
 #include <optics/window/event.h>
 

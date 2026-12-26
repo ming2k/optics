@@ -1,5 +1,5 @@
 /* Compile the store against a faulting allocator: no GPU/platform hooks. */
-#include "../../libs/ui/src/internal.h"
+#include "../../libs/ui/src/store/store.h"
 #include "optics_test.h"
 #include "ui_test.h"
 

@@ -1,8 +1,8 @@
 //! A WASI build must never discover the host's native Meson tree or GPU SDK.
 
 use super::{
-    LinkMode, bindings_builder, discover_optics_checkout, env_flag_set, non_empty_env_path,
-    requested_link_mode,
+    bindings_builder, discover_optics_checkout, env_flag_set, link::requires_dynamic_link,
+    non_empty_env_path,
 };
 use std::path::PathBuf;
 use std::{env, fs, process::Command};
@@ -26,9 +26,8 @@ pub fn wasi_gfx_bindgen() -> bindgen::Builder {
     ] {
         println!("cargo:rerun-if-env-changed={var}");
     }
-    assert_ne!(
-        requested_link_mode().mode,
-        LinkMode::Dynamic,
+    assert!(
+        !requires_dynamic_link(),
         "wasm32-wasip1 requires static Optics"
     );
     let sdk = non_empty_env_path("WASI_SDK_PATH").unwrap_or_else(|| PathBuf::from("/opt/wasi-sdk"));

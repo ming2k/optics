@@ -65,6 +65,33 @@ int main(void) {
         OT_EXPECT(near(para.height, 42.0f));
     }
 
+    /* The cache owns full geometry. Each call supplies its own output storage
+     * and paint, even when the first request had room for no lines. */
+    {
+        optics_text_style style = STYLE_10;
+        style.color = 0xff102030u;
+        optics_text_paragraph_layout_opts o = opts_for("paint\nonly", 0.0f, nullptr, 0);
+        o.paragraph.style = &style;
+        optics_text_paragraph cold = {};
+        OT_REQUIRE(optics_text_paragraph_layout(t, &o, &cold) == OPTICS_GFX_OK);
+        OT_EXPECT(cold.line_count == 0 && cold.total_lines == 2);
+        OT_EXPECT(cold.style.color == style.color);
+
+        optics_text_stats before = {}, after = {};
+        optics_text_get_stats(t, &before);
+        style.color = 0xff908070u;
+        o.lines = lines;
+        o.line_capacity = 1;
+        optics_text_paragraph warm = {};
+        OT_REQUIRE(optics_text_paragraph_layout(t, &o, &warm) == OPTICS_GFX_OK);
+        optics_text_get_stats(t, &after);
+        OT_EXPECT(after.paragraph_hits == before.paragraph_hits + 1);
+        OT_EXPECT(warm.lines == lines && warm.line_count == 1 && warm.total_lines == 2);
+        OT_EXPECT(warm.lines[0].byte_end == 5);
+        OT_EXPECT(warm.width == cold.width && warm.height == cold.height);
+        OT_EXPECT(warm.style.color == style.color);
+    }
+
     /* 2. An empty hard line still occupies a line box. */
     {
         optics_text_paragraph_layout_opts o = opts_for("a\n\nb", 0.0f, lines, 16);

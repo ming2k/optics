@@ -4,6 +4,7 @@
  */
 
 #include "optics_test.h"
+#include "picker.h"
 #include <optics/window/file_dialog.h>
 #include <stdio.h>
 #include <string.h>
@@ -30,7 +31,38 @@ static int check_decodes(const char *uri, const char *want) {
     return 1;
 }
 
+static void test_selection_buffers(void) {
+    const char expected[] = "file:///a\0file:///b\0";
+    char buf[sizeof expected];
+    for (size_t cap = 1; cap <= sizeof buf; ++cap) {
+        memset(buf, 'x', sizeof buf);
+        size_t used = 0;
+        optics_window_file_dialog_opts opts = {
+            .out_path = buf, .out_cap = cap, .out_bytes_used = &used};
+        picker_selection selection = {.opts = &opts, .multiple = true};
+        picker_append(&selection, "file:///a");
+        picker_append(&selection, "file:///b");
+        int result = picker_finish(&selection);
+        OT_EXPECT(used == sizeof expected - 1);
+        if (cap == sizeof buf) {
+            OT_EXPECT(result == 2);
+            OT_EXPECT(memcmp(buf, expected, sizeof buf) == 0);
+        } else {
+            OT_EXPECT(result == OPTICS_WINDOW_PICK_TRUNCATED);
+            OT_EXPECT(buf[0] == '\0' && buf[cap] == 'x');
+        }
+    }
+    optics_window_file_dialog_opts opts = {.out_path = buf, .out_cap = sizeof "file:///a"};
+    picker_selection single = {.opts = &opts};
+    picker_append(&single, "file:///a");
+    OT_EXPECT(picker_finish(&single) == 0);
+    OT_EXPECT(strcmp(buf, "file:///a") == 0);
+    picker_append(&single, "file:///b");
+    OT_EXPECT(picker_finish(&single) == OPTICS_WINDOW_PICK_UNAVAILABLE);
+}
+
 int main(void) {
+    test_selection_buffers();
     char buf[512];
 
     /* Plain paths pass through. */
@@ -55,6 +87,8 @@ int main(void) {
     OT_EXPECT(uri_to_path("file:///a%2", buf, sizeof buf) == -3);
     OT_EXPECT(uri_to_path("file:///a%zz", buf, sizeof buf) == -3);
     OT_EXPECT(uri_to_path("file:///a%", buf, sizeof buf) == -3);
+
+    OT_EXPECT(uri_to_path("file:///a%00b", buf, sizeof buf) == -3);
 
     /* Wrong scheme / missing path are refused. */
     OT_EXPECT(uri_to_path("http://example.com/x", buf, sizeof buf) == -1);

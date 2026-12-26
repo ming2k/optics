@@ -6,7 +6,8 @@
  * bind it (cheap). Push constants are declared exactly as the
  * caller asked, so the SPIR-V matches.
  */
-#include "../core/internal.h"
+#include "../vulkan/device.h"
+#include "../vulkan/spirv.h"
 #include "internal.h"
 #include <optics/gfx/compute.h>
 

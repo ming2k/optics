@@ -82,13 +82,15 @@ typedef enum optics_app_devtools_mode : uint32_t {
 } optics_app_devtools_mode;
 
 typedef struct optics_app_opts {
-    const char *title;                /* window title (UTF-8, optional)        */
-    const char *app_id;               /* desktop application id (optional)     */
-    int32_t width;                    /* initial logical width (0 = default)   */
-    int32_t height;                   /* initial logical height (0 = default)  */
-    bool dark;                        /* force dark; false = follow the system */
-    bool log_raw;                     /* log folded input to stderr            */
-    bool no_clear;                    /* keep content rendered in `prepare`    */
+    const char *title;  /* window title (UTF-8, optional)        */
+    const char *app_id; /* desktop application id (optional)     */
+    int32_t width;      /* initial logical width (0 = default)   */
+    int32_t height;     /* initial logical height (0 = default)  */
+    bool dark;          /* force dark; false = follow the system */
+    bool log_raw;       /* log folded input to stderr            */
+    bool no_clear;      /* keep content rendered in `prepare`    */
+    bool
+        client_side_decorations; /* Wayland host draws its own controls, without negotiating SSD. */
     optics_window_event_fn on_event;  /* pre-fold event interception (optional) */
     optics_app_start_fn start;        /* resource setup (optional)             */
     optics_app_stop_fn stop;          /* resource teardown (optional)          */

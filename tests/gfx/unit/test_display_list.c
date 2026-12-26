@@ -95,6 +95,30 @@ static void captured_glyphs(void) {
     optics_gfx_display_list *list = nullptr;
     OT_EXPECT(optics_gfx_encoder_finish(enc, &list) == OPTICS_GFX_OK);
     optics_gfx_encoder_destroy(enc);
+    uint8_t *data = nullptr;
+    size_t size = 0;
+    optics_gfx_display_list_serialize_opts write = OPTICS_GFX_DISPLAY_LIST_SERIALIZE_OPTS_INIT;
+    write.out_data = &data;
+    write.out_size = &size;
+    OT_REQUIRE(optics_gfx_display_list_serialize(list, &write) == OPTICS_GFX_OK);
+    optics_gfx_display_list_release(list);
+    optics_gfx_display_list_deserialize_opts read = OPTICS_GFX_DISPLAY_LIST_DESERIALIZE_OPTS_INIT;
+    read.data = data;
+    read.size = size;
+    read.out_list = &list;
+    /* One host glyph has six u32 fields, a 28-byte quad and one coverage byte. */
+    enum : uint32_t { HEADER = 24, PAYLOAD = HEADER + 8, PADDING = PAYLOAD + 53 };
+    OT_REQUIRE(size > PADDING && data[HEADER + 4] == 53);
+    const size_t fields[] = {HEADER + 4, PAYLOAD + 12, PAYLOAD + 16, PADDING};
+    for (size_t i = 0; i < sizeof fields / sizeof *fields; ++i) {
+        ++data[fields[i]];
+        OT_EXPECT(optics_gfx_display_list_deserialize(&read) == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+        OT_EXPECT(list == nullptr);
+        optics_gfx_display_list_release(list);
+        --data[fields[i]];
+    }
+    OT_REQUIRE(optics_gfx_display_list_deserialize(&read) == OPTICS_GFX_OK);
+    optics_gfx_display_list_serialized_free(data);
     optics_gfx_canvas *c = canvas();
     optics_gfx_color clear = 0;
     OT_EXPECT(optics_gfx_canvas_begin(
@@ -458,6 +482,30 @@ static void dynamic_image_inputs(void) {
     optics_gfx_display_list_release(list);
 }
 
+static void serialized_empty_list(void) {
+    optics_gfx_encoder *enc = nullptr;
+    optics_gfx_display_list *list = nullptr, *loaded = nullptr;
+    OT_REQUIRE(optics_gfx_encoder_create(nullptr, &enc) == OPTICS_GFX_OK);
+    OT_REQUIRE(optics_gfx_encoder_finish(enc, &list) == OPTICS_GFX_OK);
+    optics_gfx_encoder_destroy(enc);
+    uint8_t *data = nullptr;
+    size_t size = 0;
+    optics_gfx_display_list_serialize_opts write = OPTICS_GFX_DISPLAY_LIST_SERIALIZE_OPTS_INIT;
+    write.out_data = &data;
+    write.out_size = &size;
+    OT_REQUIRE(optics_gfx_display_list_serialize(list, &write) == OPTICS_GFX_OK);
+    OT_EXPECT(size == 24);
+    optics_gfx_display_list_deserialize_opts read = OPTICS_GFX_DISPLAY_LIST_DESERIALIZE_OPTS_INIT;
+    read.data = data;
+    read.size = size;
+    read.out_list = &loaded;
+    OT_EXPECT(optics_gfx_display_list_deserialize(&read) == OPTICS_GFX_OK);
+    OT_EXPECT(loaded && optics_gfx_display_list_command_count(loaded) == 0);
+    optics_gfx_display_list_release(loaded);
+    optics_gfx_display_list_serialized_free(data);
+    optics_gfx_display_list_release(list);
+}
+
 static void serialized_round_trip(bool shadow) {
     optics_gfx_encoder *enc = nullptr;
     OT_EXPECT(optics_gfx_encoder_create(nullptr, &enc) == OPTICS_GFX_OK);
@@ -488,6 +536,7 @@ static void serialized_round_trip(bool shadow) {
     OT_EXPECT(optics_gfx_encoder_finish(enc, &list) == OPTICS_GFX_OK);
     optics_gfx_encoder_destroy(enc);
 
+    OT_EXPECT(optics_gfx_display_list_command_count(list) == (shadow ? 6u : 5u));
     uint8_t *data = nullptr;
     size_t size = 0;
     optics_gfx_display_list_serialize_opts sopts = OPTICS_GFX_DISPLAY_LIST_SERIALIZE_OPTS_INIT;
@@ -619,6 +668,7 @@ int main(void) {
     cropped_glyph_capture_and_execution_budget();
     child_nesting_and_sticky_failure();
     dynamic_image_inputs();
+    serialized_empty_list();
     serialized_round_trip(false);
     serialized_round_trip(true);
     serialized_rounded_layer_round_trip();

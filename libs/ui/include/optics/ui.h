@@ -356,6 +356,16 @@ typedef enum optics_ui_cursor_hint : uint32_t {
     OPTICS_UI_CURSOR_RESIZE_NS,
     OPTICS_UI_CURSOR_GRAB,
     OPTICS_UI_CURSOR_GRABBING,
+    OPTICS_UI_CURSOR_BUSY,
+    OPTICS_UI_CURSOR_CROSSHAIR,
+    OPTICS_UI_CURSOR_NOT_ALLOWED,
+    OPTICS_UI_CURSOR_RESIZE_NWSE,
+    OPTICS_UI_CURSOR_RESIZE_NESW,
+    OPTICS_UI_CURSOR_MOVE,
+    OPTICS_UI_CURSOR_COPY,
+    OPTICS_UI_CURSOR_ZOOM_IN,
+    OPTICS_UI_CURSOR_ZOOM_OUT,
+    OPTICS_UI_CURSOR_HIDDEN,
 } optics_ui_cursor_hint;
 
 /* ================================================================== */
@@ -1273,11 +1283,10 @@ OPTICS_UI_API bool optics_ui_frame_needs_repaint(const optics_ui *ui);
  *   - the caret, changed tooltip paint (both old and new bounds), and
  *     device-space fade ghosts contribute independently.
  *
- * Degradation is always toward covering more, never less. A frame that needs a
- * repaint but names no region reports the viewport. A frame whose damage exceeds
- * `OPTICS_UI_DAMAGE_RECTS_CAPACITY` — a compile-time bound, so the walk allocates
- * nothing — reports the viewport, because the regions that did not fit have no
- * coordinates to contribute and any smaller answer would strand their pixels. */
+ * A repaint with no named region reports the viewport. The walk uses a fixed
+ * buffer and allocates nothing. If more than `OPTICS_UI_DAMAGE_RECTS_CAPACITY`
+ * regions accumulate, it reports the full viewport. Without a display size,
+ * it reports one bounding box covering every accumulated region instead. */
 enum : uint32_t {
     OPTICS_UI_DAMAGE_RECTS_CAPACITY = 64,
 };
@@ -1290,10 +1299,11 @@ typedef struct optics_ui_damage_opts {
     uint32_t capacity;
 } optics_ui_damage_opts;
 
-/* Returns the number of rectangles written. When damage exceeds
- * `opts->capacity` the answer is one full-viewport rectangle and the count is 1.
- * When the frame needs no repaint the count is 0. Valid between optics_ui_end and the
- * next optics_ui_begin. */
+/* Returns the number of rectangles written, or the required count if opts or
+ * opts->rects is nullptr or opts->capacity is zero. If the resolved list does
+ * not fit a nonempty caller buffer, writes its bounding box and returns 1
+ * (ADR-0143). Returns 0 when the frame needs no repaint. Valid between
+ * optics_ui_end and the next optics_ui_begin. */
 OPTICS_UI_API uint32_t optics_ui_damage_rects(const optics_ui *ui,
                                               const optics_ui_damage_opts *opts);
 
@@ -1658,29 +1668,24 @@ typedef struct optics_ui_checkbox_opts {
 OPTICS_UI_API optics_ui_response optics_ui_checkbox(optics_ui *ui,
                                                     const optics_ui_checkbox_opts *opts);
 
-/* 7. Selectable — selectable row item */
-
-/* What a selectable row asks the platform cursor to be while the pointer is
- * over it.
- *
- * The interaction seam already requests the hand for EVERY interactive widget
- * under the pointer (buttons, tabs, pressable rows, menus): "clickable" and
- * "hand" are the same statement in this library. A row used to cancel that
- * hint back to the arrow, which made a navigation rail — a column of clickable
- * rows — the one place in an application where nothing reacted to the pointer.
- * The policy keeps that choice available, but as an explicit one:
- *
- *   AUTO    (default) follow the seam: hand while hovered.
- *   ARROW   keep the desktop arrow: a row that selects data (a file list, a
- *           table row) rather than navigating somewhere.
- *   POINTER force the hand, e.g. for a row whose host would otherwise leave the
- *           cursor alone.
- */
+/* Default hover cursor for controls and optional override for individual rows.
+ * AUTO uses the context policy on a row and the hand at context level.
+ * ARROW uses the desktop arrow. POINTER explicitly requests the hand. */
 typedef enum optics_ui_cursor_policy : uint32_t {
     OPTICS_UI_CURSOR_POLICY_AUTO = 0,
     OPTICS_UI_CURSOR_POLICY_ARROW = 1,
     OPTICS_UI_CURSOR_POLICY_POINTER = 2,
 } optics_ui_cursor_policy;
+
+/* Set the default hover cursor for subsequently built controls on this context.
+ * Persists across frames. AUTO restores the hand. Links retain the hand, and
+ * explicit row cursors, text fields, resize handles and drag hints take priority. */
+OPTICS_UI_API void optics_ui_set_control_cursor_policy(optics_ui *ui,
+                                                       optics_ui_cursor_policy policy);
+
+/* 7. Selectable — selectable row item
+ * The default skin draws an outline only when the style explicitly sets
+ * OPTICS_UI_STYLE_BORDER_WIDTH to a positive width. */
 
 typedef struct optics_ui_selectable_opts {
     optics_ui_box box;
@@ -1688,7 +1693,7 @@ typedef struct optics_ui_selectable_opts {
     bool selected;
     optics_ui_icon_id icon;
     float icon_size;                  /* 0 = fall back to style / theme icon_size */
-    optics_ui_cursor_policy cursor;   /* hover cursor; 0 = AUTO (hand) */
+    optics_ui_cursor_policy cursor;   /* 0 = AUTO (context policy) */
     optics_ui_text_overflow overflow; /* single-line overflow policy (CLIP / ELLIPSIS) */
 } optics_ui_selectable_opts;
 

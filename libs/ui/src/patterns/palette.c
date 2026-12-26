@@ -1,6 +1,8 @@
 /* palette.c — modal command palette over a host-owned command table (ADR-0188). */
 
 #include "../internal.h"
+#include "../store/node.h"
+#include "../style/style.h"
 #include <optics/ui/patterns.h>
 
 #include <stdio.h>

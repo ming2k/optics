@@ -381,6 +381,7 @@ impl<'a> HeadlessApp<'a> {
             dark: config.dark,
             log_raw: config.log_raw,
             no_clear: false,
+            client_side_decorations: config.client_side_decorations,
             on_event: if has_event {
                 Some(event_trampoline)
             } else {

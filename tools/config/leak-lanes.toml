@@ -53,6 +53,9 @@ lane = "tests/gfx/integration/test_resource_leak.c::lane_effect_filters"
 [kind.optics_gfx_shadow_filter_create]
 lane = "tests/gfx/integration/test_resource_leak.c::lane_effect_filters"
 
+[kind.optics_window_cursor_create]
+lane = "tests/window/test_cursor.c::main"
+
 [kind.optics_window_headless_create]
 lane = "tests/e2e/test_e2e_perf_invariants.c::test_window_headless_lifecycle"
 

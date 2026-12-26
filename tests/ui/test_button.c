@@ -263,6 +263,45 @@ static void test_icon_button_requests_pointer_cursor(void) {
     optics_ui_release(ui);
 }
 
+static void test_control_cursor_policy(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    optics_ui_input hover = IN0;
+    hover.cursor = (optics_gfx_point){10.0f, 8.0f};
+    const optics_ui_button_opts action = {.label = "Save", .variant = OPTICS_UI_BUTTON_PRIMARY};
+    const optics_ui_button_opts link = {.label = "Details", .variant = OPTICS_UI_BUTTON_LINK};
+
+    optics_ui_begin(ui, &hover);
+    optics_ui_set_control_cursor_policy(ui, OPTICS_UI_CURSOR_POLICY_ARROW);
+    optics_ui_button(ui, &action);
+    optics_ui_test_end(ui);
+    OT_EXPECT(optics_ui_get_cursor_hint(ui) == OPTICS_UI_CURSOR_DEFAULT);
+
+    /* The policy persists without suppressing hover feedback. */
+    optics_ui_begin(ui, &hover);
+    OT_EXPECT(optics_ui_button(ui, &action).hovered);
+    optics_ui_test_end(ui);
+    OT_EXPECT(optics_ui_get_cursor_hint(ui) == OPTICS_UI_CURSOR_DEFAULT);
+
+    optics_ui_begin(ui, &hover);
+    optics_ui_button(ui, &link);
+    optics_ui_test_end(ui);
+    OT_EXPECT(optics_ui_get_cursor_hint(ui) == OPTICS_UI_CURSOR_POINTER);
+
+    optics_ui_begin(ui, &hover);
+    optics_ui_set_cursor_hint(ui, OPTICS_UI_CURSOR_GRABBING);
+    optics_ui_button(ui, &action);
+    optics_ui_test_end(ui);
+    OT_EXPECT(optics_ui_get_cursor_hint(ui) == OPTICS_UI_CURSOR_GRABBING);
+
+    optics_ui_begin(ui, &hover);
+    optics_ui_set_control_cursor_policy(ui, OPTICS_UI_CURSOR_POLICY_AUTO);
+    optics_ui_button(ui, &action);
+    optics_ui_test_end(ui);
+    OT_EXPECT(optics_ui_get_cursor_hint(ui) == OPTICS_UI_CURSOR_POINTER);
+    optics_ui_release(ui);
+}
+
 static void test_button_mouse_secondary(void) {
     optics_ui *ui = nullptr;
     OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
@@ -306,5 +345,6 @@ int main(void) {
     test_filled_and_stroked_vector_icons_distinguish_center();
     test_icon_outline_adds_a_contour_without_changing_intrinsic_size();
     test_icon_button_requests_pointer_cursor();
+    test_control_cursor_policy();
     return OT_REPORT();
 }

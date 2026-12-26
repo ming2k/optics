@@ -166,7 +166,7 @@ impl Encoder {
                 },
             },
         };
-        self.draw_solid_geometry(&geom, color);
+        self.draw_geometry(&geom, &Brush::solid(color));
     }
 
     /// Stroke an axis-aligned rectangle with a packed straight sRGB colour.
@@ -184,7 +184,7 @@ impl Encoder {
                 },
             },
         };
-        self.draw_solid_geometry(&geom, color);
+        self.draw_geometry(&geom, &Brush::solid(color));
     }
 
     /// Fill a rounded rectangle or continuous-curvature squircle (`curvature` in `0.0..=1.0`).
@@ -200,7 +200,7 @@ impl Encoder {
         color: u32,
     ) {
         let geom = Self::rrect_geom(x, y, w, h, radii.into(), curvature, 0.0);
-        self.draw_solid_geometry(&geom, color);
+        self.draw_geometry(&geom, &Brush::solid(color));
     }
 
     /// Record an analytic outer-only Gaussian drop shadow for a rounded
@@ -247,7 +247,7 @@ impl Encoder {
         width: f32,
     ) {
         let geom = Self::rrect_geom(x, y, w, h, radii.into(), curvature, width);
-        self.draw_solid_geometry(&geom, color);
+        self.draw_geometry(&geom, &Brush::solid(color));
     }
 
     fn rrect_geom(
@@ -280,8 +280,18 @@ impl Encoder {
         }
     }
 
-    fn draw_solid_geometry(&mut self, geom: &sys::optics_gfx_geometry, color: u32) {
-        let brush = Brush::solid(color);
+    /// Record a path fill. The encoder copies the segments and brush before
+    /// returning, so the arena can be reset before display-list playback.
+    pub fn fill_path(&mut self, path: &Path<'_>, rule: FillRule, brush: &Brush) {
+        self.draw_geometry(&path.geometry(rule, None), brush);
+    }
+
+    /// Record a path stroke, copying its segments, style and brush.
+    pub fn stroke_path(&mut self, path: &Path<'_>, stroke: StrokeStyle, brush: &Brush) {
+        self.draw_geometry(&path.geometry(FillRule::NonZero, Some(stroke)), brush);
+    }
+
+    fn draw_geometry(&mut self, geom: &sys::optics_gfx_geometry, brush: &Brush) {
         let opts = sys::optics_gfx_encoder_draw_geometry_opts {
             geom,
             brush: brush.as_raw(),

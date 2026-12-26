@@ -1,6 +1,10 @@
 /* icon.c — bare vector icon rendering */
 
 #include "../internal.h"
+#include "../render/icon_registry.h"
+#include "../skin/skin.h"
+#include "../store/node.h"
+#include "../style/style.h"
 
 optics_ui_response optics_ui_icon(optics_ui *ui, const optics_ui_icon_opts *opts) {
     optics_ui_icon_opts default_opts = {};

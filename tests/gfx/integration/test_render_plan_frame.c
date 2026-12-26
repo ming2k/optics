@@ -6,7 +6,7 @@
  * created by optics_gfx_image_create, optics_gfx_image_update_region and a Canvas draw,
  * then inspected through the frame's plan.
  */
-#include "../../../libs/gfx/src/core/internal.h"
+#include "../../../libs/gfx/src/vulkan/frame.h"
 #include "gfx_test.h"
 #include "optics_test.h"
 #include <optics/gfx.h>

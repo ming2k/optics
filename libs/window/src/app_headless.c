@@ -12,11 +12,11 @@
 #include <optics/gfx/core.h>
 #include <optics/window/headless.h>
 
-#include "event_internal.h"
-#include "frame_mailbox.h"
-#include "platform_input.h"
+#include "frame/frame_mailbox.h"
+#include "input/event_internal.h"
+#include "input/platform_input.h"
+#include "input/platform_text.h"
 #include "platform_internal.h"
-#include "platform_text.h"
 
 #include <math.h>
 #include <stdatomic.h>
@@ -279,6 +279,8 @@ static optics_gfx_result hl_create_targets(optics_window_headless *s) {
     s->px_width = hl_scaled_dim(s->width, s->scale);
     s->px_height = hl_scaled_dim(s->height, s->scale);
 
+    /* Native window backends replay into a pixel-space canvas. Both the
+     * UI snapshot and the host recorder already encode the display scale. */
     if (s->gpu) {
         optics_gfx_surface_desc sd = OPTICS_GFX_SURFACE_DESC_INIT;
         sd.width = s->px_width;
@@ -290,7 +292,6 @@ static optics_gfx_result hl_create_targets(optics_window_headless *s) {
         optics_gfx_canvas_desc cd = {
             .type = OPTICS_GFX_TYPE_CANVAS_DESC,
             .surface = s->surface,
-            .scale = s->scale,
         };
         res = optics_gfx_canvas_create(&cd, &s->canvas);
         if (res != OPTICS_GFX_OK) {
@@ -302,7 +303,6 @@ static optics_gfx_result hl_create_targets(optics_window_headless *s) {
         optics_gfx_canvas_desc cd = {
             .type = OPTICS_GFX_TYPE_CANVAS_DESC,
             .backend = OPTICS_GFX_CANVAS_BACKEND_CPU,
-            .scale = s->scale,
             .width = s->px_width,
             .height = s->px_height,
         };

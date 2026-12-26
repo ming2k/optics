@@ -1,6 +1,11 @@
 /* button.c — unified button widget */
 
+#include "../input/input.h"
 #include "../internal.h"
+#include "../render/icon_registry.h"
+#include "../skin/skin.h"
+#include "../style/style.h"
+#include "../text/seam.h"
 #include <math.h>
 
 optics_ui_response optics_ui_button(optics_ui *ui, const optics_ui_button_opts *opts) {
@@ -82,6 +87,8 @@ optics_ui_response optics_ui__button(optics_ui *ui, const optics_ui_button_opts 
     n->measured = (optics_gfx_point){w, h};
 
     optics_ui_response r = optics_ui__interact(ui, n, true, !opts->skip_tab, disabled);
+    if (!disabled && opts->variant == OPTICS_UI_BUTTON_LINK)
+        optics_ui__node_set_cursor(n, OPTICS_UI_CURSOR_POINTER);
     if (opts->mouse_button == OPTICS_UI_MOUSE_RIGHT) {
         optics_ui__feedback_drop(ui, n->id, OPTICS_UI_FEEDBACK_CLICK);
         r.clicked = r.right_clicked;

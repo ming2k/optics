@@ -2,6 +2,11 @@
  * Handles default, primary, subtle, and link variants, with text, icon, and image content. */
 
 #include "../internal.h"
+#include "../render/drawlist.h"
+#include "../render/icon_registry.h"
+#include "../store/node.h"
+#include "../style/style.h"
+#include "skin.h"
 #include <math.h>
 
 /* Disabled chrome strengths. A disabled control keeps its silhouette: the

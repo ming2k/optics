@@ -68,18 +68,12 @@ optics_window_file_uri_to_path(const optics_window_file_uri_to_path_opts *opts) 
             if (hi < 0)
                 return -3; /* '%' not followed by two hex digits */
             int lo = hex_val((unsigned char)p[2]);
-            if (lo < 0)
+            if (lo < 0 || (hi == 0 && lo == 0))
                 return -3;
             if (!push(out_path, out_cap, &n, (char)((hi << 4) | lo)))
                 return -4; /* out too small */
             p += 2;
-        } else if ((unsigned char)*p < 0x80) {
-            if (!push(out_path, out_cap, &n, *p))
-                return -4;
         } else {
-            /* UTF-8 passes through verbatim: URIs from the portal are
-             * percent-encoded ASCII, but a host may hand us a raw-UTF-8
-             * URI; forwarding the bytes keeps the conversion total. */
             if (!push(out_path, out_cap, &n, *p))
                 return -4;
         }

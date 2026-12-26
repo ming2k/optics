@@ -1,5 +1,6 @@
 /* node.c — per-node frame reset and the optics_ui_node_* escape hatch (ADR-0031). */
 
+#include "node.h"
 #include "../internal.h"
 
 /* Clear the per-frame fields of a node when it is first touched this
@@ -22,6 +23,7 @@ void optics_ui__node_reset_frame(optics_ui_node *n) {
     n->button_join = OPTICS_UI_BUTTON_JOIN_NONE;
     n->place = OPTICS_UI_PLACE_FLOW;
     n->band = OPTICS_UI_BAND_BASE;
+    n->band_order = 0;
     n->mode = OPTICS_UI_PLACE_EXACT;
     n->place_rect = (optics_gfx_rect){0, 0, 0, 0};
     n->place_bounds = (optics_gfx_rect){0, 0, 0, 0};

@@ -191,6 +191,10 @@ impl CanvasCommands<'_> {
 
     /// Fill a rectangle with a packed solid color.
     pub fn fill_rect(&self, x: f32, y: f32, w: f32, h: f32, color: u32) {
+        self.fill_rect_brush((x, y, w, h), &Brush::solid(color));
+    }
+
+    fn fill_rect_brush(&self, (x, y, w, h): (f32, f32, f32, f32), brush: &Brush) {
         let geom = sys::optics_gfx_geometry {
             kind: sys::optics_gfx_geom_kind::OPTICS_GFX_GEOM_RECT,
             _pad: [0; 3],
@@ -204,18 +208,16 @@ impl CanvasCommands<'_> {
                 },
             },
         };
-        let brush = sys::optics_gfx_brush {
-            kind: sys::optics_gfx_brush_kind::OPTICS_GFX_BRUSH_SOLID,
-            blend: sys::optics_gfx_blend_mode::OPTICS_GFX_BLEND_SRC_OVER,
-            opacity: 1.0,
-            __bindgen_anon_1: sys::optics_gfx_brush__bindgen_ty_1 {
-                solid: sys::optics_gfx_brush_solid_data { color },
-            },
-        };
+        self.draw_geometry(&geom, brush);
+    }
+
+    fn draw_geometry(&self, geom: &sys::optics_gfx_geometry, brush: &Brush) {
         let opts = sys::optics_gfx_canvas_draw_geometry_opts {
-            geom: &geom,
-            brush: &brush,
+            geom,
+            brush: brush.as_raw(),
         };
+        // SAFETY: the canvas session and the geometry and brush borrows are
+        // valid for this synchronous draw.
         unsafe { sys::optics_gfx_canvas_draw_geometry(self.raw, &opts) };
     }
 
@@ -338,54 +340,17 @@ impl CanvasCommands<'_> {
         unsafe { sys::optics_gfx_canvas_draw_geometry(self.raw, &opts) };
     }
 
-    /// Fill `path` with `paint` (the paint's fill rule applies).
+    /// Fill `path` using the supplied fill rule and brush.
     pub fn fill_path(&self, path: &Path<'_>, rule: FillRule, brush: &Brush) {
-        let geom = sys::optics_gfx_geometry {
-            kind: sys::optics_gfx_geom_kind::OPTICS_GFX_GEOM_PATH,
-            _pad: [0; 3],
-            stroke: sys::optics_gfx_stroke_style {
-                width: 0.0,
-                ..Default::default()
-            },
-            __bindgen_anon_1: sys::optics_gfx_geometry__bindgen_ty_1 {
-                path: sys::optics_gfx_geom_path_data {
-                    path: path.raw,
-                    fill_rule: rule.raw(),
-                },
-            },
-        };
-        let brush = brush.raw;
-        let opts = sys::optics_gfx_canvas_draw_geometry_opts {
-            geom: &geom,
-            brush: &brush,
-        };
-        unsafe { sys::optics_gfx_canvas_draw_geometry(self.raw, &opts) };
+        self.draw_geometry(&path.geometry(rule, None), brush);
     }
 
-    /// Stroke `path` with `paint` (width, cap, and join apply).
+    /// Stroke `path` with the supplied style and brush.
     pub fn stroke_path(&self, path: &Path<'_>, stroke: StrokeStyle, brush: &Brush) {
-        let geom = sys::optics_gfx_geometry {
-            kind: sys::optics_gfx_geom_kind::OPTICS_GFX_GEOM_PATH,
-            _pad: [0; 3],
-            stroke: stroke.raw(),
-            __bindgen_anon_1: sys::optics_gfx_geometry__bindgen_ty_1 {
-                path: sys::optics_gfx_geom_path_data {
-                    path: path.raw,
-                    fill_rule: sys::optics_gfx_fill_rule::OPTICS_GFX_FILL_NON_ZERO,
-                },
-            },
-        };
-        let brush = brush.raw;
-        let opts = sys::optics_gfx_canvas_draw_geometry_opts {
-            geom: &geom,
-            brush: &brush,
-        };
-        unsafe { sys::optics_gfx_canvas_draw_geometry(self.raw, &opts) };
+        self.draw_geometry(&path.geometry(FillRule::NonZero, Some(stroke)), brush);
     }
 
-    /// Fill a rectangle with a linear gradient in canvas pixel space.
-    ///
-    /// gfx supports at most eight stops; additional stops are ignored.
+    /// Fill a rectangle with a [linear gradient](Brush::linear_gradient).
     pub fn fill_rect_linear_gradient(
         &self,
         rect: (f32, f32, f32, f32),
@@ -393,57 +358,10 @@ impl CanvasCommands<'_> {
         to: (f32, f32),
         stops: &[GradientStop],
     ) {
-        let raw_stops = gradient_stops(stops);
-        let geom = sys::optics_gfx_geometry {
-            kind: sys::optics_gfx_geom_kind::OPTICS_GFX_GEOM_RECT,
-            _pad: [0; 3],
-            stroke: sys::optics_gfx_stroke_style {
-                width: 0.0,
-                ..Default::default()
-            },
-            __bindgen_anon_1: sys::optics_gfx_geometry__bindgen_ty_1 {
-                rect: sys::optics_gfx_geom_rect_data {
-                    rect: sys::optics_gfx_rect {
-                        x: rect.0,
-                        y: rect.1,
-                        w: rect.2,
-                        h: rect.3,
-                    },
-                },
-            },
-        };
-        let mut stops_arr = [sys::optics_gfx_gradient_stop { t: 0.0, color: 0 }; 8];
-        let count = raw_stops.len().min(8);
-        stops_arr[..count].copy_from_slice(&raw_stops[..count]);
-        let brush = sys::optics_gfx_brush {
-            kind: sys::optics_gfx_brush_kind::OPTICS_GFX_BRUSH_LINEAR_GRADIENT,
-            blend: sys::optics_gfx_blend_mode::OPTICS_GFX_BLEND_SRC_OVER,
-            opacity: 1.0,
-            __bindgen_anon_1: sys::optics_gfx_brush__bindgen_ty_1 {
-                gradient: sys::optics_gfx_brush_gradient_data {
-                    stops: sys::optics_gfx_gradient_stops {
-                        stops: stops_arr,
-                        count: raw_stops.len().try_into().unwrap_or(u32::MAX),
-                    },
-                    start: sys::optics_gfx_point {
-                        x: from.0,
-                        y: from.1,
-                    },
-                    end: sys::optics_gfx_point { x: to.0, y: to.1 },
-                    radius: 0.0,
-                },
-            },
-        };
-        let opts = sys::optics_gfx_canvas_draw_geometry_opts {
-            geom: &geom,
-            brush: &brush,
-        };
-        unsafe { sys::optics_gfx_canvas_draw_geometry(self.raw, &opts) };
+        self.fill_rect_brush(rect, &Brush::linear_gradient(from, to, stops));
     }
 
-    /// Fill a rectangle with a radial gradient in canvas pixel space.
-    ///
-    /// gfx supports at most eight stops; additional stops are ignored.
+    /// Fill a rectangle with a [radial gradient](Brush::radial_gradient).
     pub fn fill_rect_radial_gradient(
         &self,
         rect: (f32, f32, f32, f32),
@@ -451,52 +369,7 @@ impl CanvasCommands<'_> {
         radius: f32,
         stops: &[GradientStop],
     ) {
-        let raw_stops = gradient_stops(stops);
-        let geom = sys::optics_gfx_geometry {
-            kind: sys::optics_gfx_geom_kind::OPTICS_GFX_GEOM_RECT,
-            _pad: [0; 3],
-            stroke: sys::optics_gfx_stroke_style {
-                width: 0.0,
-                ..Default::default()
-            },
-            __bindgen_anon_1: sys::optics_gfx_geometry__bindgen_ty_1 {
-                rect: sys::optics_gfx_geom_rect_data {
-                    rect: sys::optics_gfx_rect {
-                        x: rect.0,
-                        y: rect.1,
-                        w: rect.2,
-                        h: rect.3,
-                    },
-                },
-            },
-        };
-        let mut stops_arr = [sys::optics_gfx_gradient_stop { t: 0.0, color: 0 }; 8];
-        let count = raw_stops.len().min(8);
-        stops_arr[..count].copy_from_slice(&raw_stops[..count]);
-        let brush = sys::optics_gfx_brush {
-            kind: sys::optics_gfx_brush_kind::OPTICS_GFX_BRUSH_RADIAL_GRADIENT,
-            blend: sys::optics_gfx_blend_mode::OPTICS_GFX_BLEND_SRC_OVER,
-            opacity: 1.0,
-            __bindgen_anon_1: sys::optics_gfx_brush__bindgen_ty_1 {
-                gradient: sys::optics_gfx_brush_gradient_data {
-                    stops: sys::optics_gfx_gradient_stops {
-                        stops: stops_arr,
-                        count: raw_stops.len().try_into().unwrap_or(u32::MAX),
-                    },
-                    start: sys::optics_gfx_point {
-                        x: center.0,
-                        y: center.1,
-                    },
-                    end: sys::optics_gfx_point { x: 0.0, y: 0.0 },
-                    radius: radius.max(0.0),
-                },
-            },
-        };
-        let opts = sys::optics_gfx_canvas_draw_geometry_opts {
-            geom: &geom,
-            brush: &brush,
-        };
-        unsafe { sys::optics_gfx_canvas_draw_geometry(self.raw, &opts) };
+        self.fill_rect_brush(rect, &Brush::radial_gradient(center, radius, stops));
     }
 
     /// Draw an image into the destination rectangle (pixel space) with default options.

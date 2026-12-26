@@ -8,7 +8,7 @@
  *   - Multithreaded concurrent producer/consumer stress test.
  */
 
-#include "frame_mailbox.h"
+#include "frame/frame_mailbox.h"
 #include "optics_test.h"
 
 #include <pthread.h>
@@ -329,6 +329,67 @@ static void test_no_packet_is_ever_lost(void) {
     optics_window_mailbox_destroy(&mb);
 }
 
+static uint32_t report_damage(void *user, optics_gfx_rect *rects, uint32_t capacity) {
+    uint32_t *queries = user;
+    ++*queries;
+    OT_EXPECT(capacity == OPTICS_WINDOW_DAMAGE_RECTS_CAPACITY);
+    rects[0] = (optics_gfx_rect){1, 2, 3, 4};
+    return 1;
+}
+
+static uint32_t report_incomplete_damage(void *user, optics_gfx_rect *rects, uint32_t capacity) {
+    (void)user;
+    for (uint32_t i = 0; i < capacity; ++i)
+        rects[i] = (optics_gfx_rect){1, 1, 1, 1};
+    return capacity + 1;
+}
+
+static void test_incomplete_damage_repaints_everything(void) {
+    const optics_window_ui_host ui = {.damage_rects = report_incomplete_damage};
+    OT_EXPECT(optics_window_frame_ui_damage(&ui, 1.0f, 100, 50, false).full);
+    optics_window_frame_mailbox mb;
+    optics_window_mailbox_init(&mb, &ui);
+    const optics_window_frame_packet *pkt = optics_window_mailbox_prepare(
+        &mb, &(optics_window_frame_packet_desc){.width = 100, .height = 50, .scale = 1.0f});
+    OT_REQUIRE(pkt != nullptr);
+    OT_EXPECT(optics_window_frame_packet_damage(pkt).full);
+    optics_window_mailbox_destroy(&mb);
+}
+
+static void test_prepare_packet(void) {
+    uint32_t queries = 0;
+    const optics_window_ui_host ui = {.user = &queries, .damage_rects = report_damage};
+    optics_window_frame_mailbox mb;
+    optics_window_mailbox_init(&mb, &ui);
+    optics_window_frame_packet_desc desc = {
+        .width = 100,
+        .height = 50,
+        .scale = 1.5f,
+        .has_clear = true,
+        .clear_color = optics_gfx_color_rgba(1, 2, 3, 255),
+    };
+    optics_window_frame_packet *pkt = optics_window_mailbox_prepare(&mb, &desc);
+    OT_REQUIRE(pkt != nullptr);
+    OT_EXPECT(pkt->width == 100 && pkt->height == 50 && pkt->scale == 1.5f);
+    OT_EXPECT(pkt->has_clear && pkt->clear_color == desc.clear_color);
+    OT_EXPECT(!pkt->force_paint && pkt->damage_count == 1 && pkt->damage[0].x == 1);
+    OT_EXPECT(queries == 1);
+    OT_EXPECT(optics_window_frame_ui_damage(&ui, 1.5f, 150, 75, true).full);
+    OT_EXPECT(queries == 1);
+
+    /* A host that recorded nothing this time can still erase prior pixels. */
+    desc.has_host_content = true;
+    pkt = optics_window_mailbox_prepare(&mb, &desc);
+    OT_REQUIRE(pkt != nullptr);
+    OT_EXPECT(pkt->force_paint && pkt->damage_count == 0 && queries == 1);
+    desc.has_host_content = false;
+    desc.surface_forced = true;
+    pkt = optics_window_mailbox_prepare(&mb, &desc);
+    OT_REQUIRE(pkt != nullptr);
+    OT_EXPECT(pkt->force_paint && pkt->damage_count == 0 && queries == 1);
+    optics_window_mailbox_destroy(&mb);
+}
+
 /* Regression: a frame packet carrying an opaque host display list must NEVER
  * be scissored to ui's localized damage rects (e.g. a status-bar word count
  * update clipping out the host's custom editor canvas). */
@@ -466,6 +527,8 @@ int main(void) {
     test_fast_producer_supersede();
     test_snapshot_handoff_lifecycle();
     test_host_list_forces_full_damage();
+    test_prepare_packet();
+    test_incomplete_damage_repaints_everything();
     test_present_damage_reaches_the_ledger_descriptor();
     test_no_packet_is_ever_lost();
     test_multithreaded_stress();

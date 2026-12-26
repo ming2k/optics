@@ -46,6 +46,14 @@ foreach t : tests
   test(t, exe, suite : 'unit')
 endforeach
 
+# The edit model is independent of the UI, text engine and graphics runtime.
+test_textedit_model = executable('test_textedit_model',
+  'test_textedit_model.c',
+  '../../libs/ui/src/widgets/textedit/model.c',
+  dependencies : [optics_test_dep, m_dep],
+)
+test('textedit_model', test_textedit_model, suite : 'unit')
+
 # drawlist.c is compiled into the test binary directly (same pattern
 # as test_canvas_tess): optics_ui__drawlist_push is hidden in liboptics_ui, so
 # the test needs its own copy to push scripted commands onto a live
@@ -120,7 +128,7 @@ endif
 test_icon_mask = executable('test_icon_mask',
   'test_icon_mask.c',
   '../../libs/ui/src/render/icon_mask.c',
-  '../../libs/ui/src/icon_runtime.c',
+  '../../libs/ui/src/render/icon_registry.c',
   dependencies        : [ui_dep, m_dep, optics_test_dep],
   include_directories : [ui_inc, gfx_inc],
   c_args              : ['-DOPTICS_UI_STATIC=1'],

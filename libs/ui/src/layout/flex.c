@@ -1,6 +1,9 @@
 /* flex.c — one-dimensional flexbox measure and arrange layout strategy (ADR-0028, ADR-0104). */
 
 #include "../internal.h"
+#include "geometry.h"
+#include "scroll.h"
+#include "solve.h"
 
 /* Axis projections: "main" follows the container axis, "cross" is perpendicular */
 static inline float pt_main(optics_gfx_point p, optics_ui_axis a) {

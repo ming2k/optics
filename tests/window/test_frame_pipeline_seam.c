@@ -14,9 +14,9 @@
  *      main loop when frames finish presenting.
  */
 
-#include "display_pacer.h"
-#include "event_internal.h"
-#include "frame_mailbox.h"
+#include "frame/display_pacer.h"
+#include "frame/frame_mailbox.h"
+#include "input/event_internal.h"
 #include "optics_test.h"
 #include "platform_wakeup.h"
 

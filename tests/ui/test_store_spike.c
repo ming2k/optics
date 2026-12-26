@@ -24,7 +24,7 @@
 #include "ui_test.h"
 #include <optics/ui.h>
 
-#define GRACE_FRAMES 8 /* OPTICS_UI_LEAVE_GRACE_FRAMES (internal.h); see also below */
+#define GRACE_FRAMES 8 /* OPTICS_UI_LEAVE_GRACE_FRAMES (store/store.h), see also below */
 
 static bool g_seen_button;
 static void saw_button(const optics_ui_semantics *s, optics_gfx_rect b, optics_ui_id id,

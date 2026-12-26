@@ -35,6 +35,40 @@ static int try_dma_heap_alloc(size_t bytes) {
     return (int)data.fd;
 }
 
+/* A failed snapshot must leave the caller's sampler alive after teardown. */
+static void check_borrowed_recording(optics_gfx_device *device, optics_gfx_image *image) {
+    optics_gfx_sampler_desc sd = OPTICS_GFX_SAMPLER_DESC_INIT;
+    optics_gfx_sampler *sampler = nullptr;
+    OT_REQUIRE(optics_gfx_sampler_create(device, &sd, &sampler) == OPTICS_GFX_OK);
+    const uint32_t handle = optics_gfx_sampler_bindless_handle(sampler);
+    OT_REQUIRE(handle != OPTICS_GFX_BINDLESS_INVALID);
+
+    optics_gfx_encoder *enc = nullptr;
+    OT_REQUIRE(optics_gfx_encoder_create(nullptr, &enc) == OPTICS_GFX_OK);
+    optics_gfx_geometry g = optics_gfx_geom_rect((optics_gfx_rect){0, 0, 1, 1});
+    optics_gfx_brush b = {.kind = OPTICS_GFX_BRUSH_IMAGE_PATTERN,
+                          .opacity = 1,
+                          .image = {.image = image, .sampler = sampler, .tint = 0xffffffffu}};
+    optics_gfx_encoder_draw_geometry(
+        enc, &(optics_gfx_encoder_draw_geometry_opts){.geom = &g, .brush = &b});
+    OT_EXPECT(optics_gfx_encoder_status(enc) == OPTICS_GFX_ERROR_INVALID_STATE);
+    optics_gfx_encoder_destroy(enc);
+    OT_EXPECT(optics_gfx_sampler_bindless_handle(sampler) == handle);
+
+    OT_REQUIRE(optics_gfx_encoder_create(nullptr, &enc) == OPTICS_GFX_OK);
+    optics_gfx_glyph_quad q = {.sw = 1, .sh = 1, .aw = 1, .ah = 1, .color = 0xffffffffu};
+    optics_gfx_encoder_draw_glyph_run(
+        enc, &(optics_gfx_glyph_run_desc){.type = OPTICS_GFX_TYPE_GLYPH_RUN_DESC,
+                                          .atlas = image,
+                                          .sampler = sampler,
+                                          .quads = &q,
+                                          .quad_count = 1});
+    OT_EXPECT(optics_gfx_encoder_status(enc) == OPTICS_GFX_ERROR_INVALID_STATE);
+    optics_gfx_encoder_destroy(enc);
+    OT_EXPECT(optics_gfx_sampler_bindless_handle(sampler) == handle);
+    optics_gfx_sampler_release(sampler);
+}
+
 int main(void) {
     bool imported_rgb = false;
     OT_EXPECT(optics_gfx_dmabuf_supported(nullptr) == false);
@@ -205,6 +239,7 @@ int main(void) {
                         OT_EXPECT(optics_gfx_image_snapshot(sampled, &borrowed_snapshot) ==
                                   OPTICS_GFX_ERROR_INVALID_STATE);
                         OT_EXPECT(borrowed_snapshot == nullptr);
+                        check_borrowed_recording(dd, sampled);
 
                         optics_gfx_surface_desc consumer_desc = OPTICS_GFX_SURFACE_DESC_INIT;
                         consumer_desc.width = 16;

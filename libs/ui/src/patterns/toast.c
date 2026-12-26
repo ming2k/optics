@@ -1,6 +1,7 @@
 /* toast.c — bounded notification queue and its BAND_NOTIFY stack (ADR-0188). */
 
 #include "../internal.h"
+#include "../style/style.h"
 #include <optics/ui/patterns.h>
 
 #include <stdio.h>

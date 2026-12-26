@@ -23,6 +23,9 @@
  * a11y, scrollbar chrome, and GC all flow through the one tree. */
 
 #include "../internal.h"
+#include "../layout/geometry.h"
+#include "../render/drawlist.h"
+#include "../store/node.h"
 
 /* ---- open-set helpers --------------------------------------------- */
 /* Tracked only for transients (dismissal + is_open queries); persistent
@@ -112,7 +115,7 @@ bool optics_ui_place_hovered(const optics_ui *ui, const char *id) {
         return false;
     optics_ui_node *n = optics_ui__store_find(ui, place_id);
     return n && n->has_prev && optics_ui__point_in(ui->input.cursor, n->prev_rect) &&
-           (!n->has_prev_clip || optics_ui__point_in(ui->input.cursor, n->prev_clip));
+           optics_ui__point_in(ui->input.cursor, n->prev_clip);
 }
 
 bool optics_ui_has_open_overlay(const optics_ui *ui) {
@@ -270,6 +273,7 @@ static void band_push(optics_ui *ui, optics_ui_band band, optics_ui_node *n) {
         ui->bands[band] = na;
         ui->band_caps[band] = nc;
     }
+    n->band_order = ui->band_counts[band];
     ui->bands[band][ui->band_counts[band]++] = n;
 }
 

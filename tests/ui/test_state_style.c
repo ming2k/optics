@@ -3,6 +3,9 @@
  */
 
 #include "../../libs/ui/src/internal.h"
+#include "../../libs/ui/src/render/drawlist.h"
+#include "../../libs/ui/src/store/node.h"
+#include "../../libs/ui/src/style/style.h"
 #include "optics_test.h"
 #include "ui_test.h"
 #include <optics/ui.h>

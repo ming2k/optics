@@ -1,7 +1,8 @@
 /* skin/separator.c — default separator skin (ADR-0059): one rect, moved
  * verbatim from the widget. Orientation arrives via content.vertical. */
 
-#include "../internal.h"
+#include "../render/drawlist.h"
+#include "skin.h"
 
 void optics_ui__skin_separator(optics_ui *ui, optics_ui_node *n,
                                const optics_ui_widget_record *rec) {

@@ -46,6 +46,7 @@ text_sources = files(
   'src/layout.c',
   'src/uax14.c',
   'src/paragraph.c',
+  'src/paragraph_cache.c',
 ) + text_platform_sources
 
 text_c_args = ['-DOPTICS_TEXT_BUILDING=1']

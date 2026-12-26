@@ -1,19 +1,9 @@
-/*
- * window/cursor.h — host-driven cursor appearance.
- *
- * window owns the window, so it owns the cursor surface. Hosts tell window
- * what cursor to show via optics_window_set_cursor(); window loads the matching
- * image from the system cursor theme (wayland-cursor on Linux) and
- * attaches it to the seat's pointer surface.
- *
- * The enum is intentionally small: covering the common desktop cursors
- * lets an app (editor, browser, tool) drive UX affordances without
- * owning any window-system code. New values can be added without
- * breaking the ABI (callers default to OPTICS_WINDOW_CURSOR_DEFAULT).
- */
+/* Pointer appearance for the active window. All calls are confined to the
+ * thread driving optics_window_run. No active native run means no change. */
 #ifndef OPTICS_WINDOW_CURSOR_H
 #define OPTICS_WINDOW_CURSOR_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 /* OPTICS_WINDOW_API lives in <optics/window/loop.h>. Every declaring window header includes
@@ -30,9 +20,8 @@ extern "C" {
 /*  Cursor enum                                                       */
 /* ================================================================== */
 
-/* The cursor appearance window currently shows for the app's window.
- * Pass OPTICS_WINDOW_CURSOR_DEFAULT to reset to the platform's arrow. Unknown
- * values (forward-compat from a newer liboptics_window) fall back to DEFAULT. */
+/* DEFAULT follows the last UI hint, falling back to the arrow. HIDDEN
+ * affects only pointer appearance. Hit testing and motion continue. */
 typedef enum : uint32_t {
     OPTICS_WINDOW_CURSOR_DEFAULT = 0, /* arrow                                    */
     OPTICS_WINDOW_CURSOR_TEXT,        /* I-beam — over text the user can edit    */
@@ -44,18 +33,55 @@ typedef enum : uint32_t {
     OPTICS_WINDOW_CURSOR_RESIZE_NS,   /* vertical resize                          */
     OPTICS_WINDOW_CURSOR_GRAB,        /* open hand — grabbable / draggable surface */
     OPTICS_WINDOW_CURSOR_GRABBING,    /* closed hand — actively dragging          */
+    OPTICS_WINDOW_CURSOR_RESIZE_NWSE,
+    OPTICS_WINDOW_CURSOR_RESIZE_NESW,
+    OPTICS_WINDOW_CURSOR_MOVE,
+    OPTICS_WINDOW_CURSOR_COPY,
+    OPTICS_WINDOW_CURSOR_ZOOM_IN,
+    OPTICS_WINDOW_CURSOR_ZOOM_OUT,
+    OPTICS_WINDOW_CURSOR_HIDDEN,
 } optics_window_cursor;
 
-/* Set the cursor the next (and subsequent) pointer enter / motion event
- * will attach to the surface. The call is idempotent; passing the same
- * value twice does no work. The change takes effect on the next pointer
- * frame the compositor delivers — typically the same frame, since most
- * motion events are immediately followed by a frame.
- *
- * No-op on backends without cursor-theme support (e.g. a build without
- * wayland-cursor linked). Thread-affine: call from the same thread that
- * drives optics_window_run. */
+/* Pin a semantic cursor or pass DEFAULT to follow the hovered widget.
+ * Call on the thread that drives optics_window_run. */
 OPTICS_WINDOW_API void optics_window_set_cursor(optics_window_cursor cursor);
+
+#define OPTICS_WINDOW_CURSOR_MAX_SCALE 4
+
+/* Dimensions and hotspot are in logical pixels. Supply 1 to 4 consecutive
+ * variants starting at 1x. Element i contains width*(i+1) by height*(i+1)
+ * tightly packed pixels, premultiplied ARGB8888 in little-endian byte order
+ * (B, G, R, A). Set byte_counts[i] to the exact length of variants[i]. */
+typedef struct optics_window_cursor_image_opts {
+    uint32_t width, height;
+    uint32_t hotspot_x, hotspot_y;
+    uint32_t count;
+    const uint8_t *variants[OPTICS_WINDOW_CURSOR_MAX_SCALE];
+    size_t byte_counts[OPTICS_WINDOW_CURSOR_MAX_SCALE];
+} optics_window_cursor_image_opts;
+
+/* Replace the image for one shape (including DEFAULT, excluding HIDDEN)
+ * without pinning it. Pass nullptr to restore the platform image. The
+ * window copies all bytes before return. Invalid input, resource failure
+ * or no active native run returns false and preserves the previous image. */
+[[nodiscard]] OPTICS_WINDOW_API bool
+optics_window_set_cursor_image(optics_window_cursor cursor,
+                               const optics_window_cursor_image_opts *opts);
+
+/* Tool IDs expire on release or run teardown. Zero is invalid. */
+typedef uint64_t optics_window_cursor_id;
+
+/* Copy an independent tool image in the format above. Returns zero on failure. */
+[[nodiscard]] OPTICS_WINDOW_API optics_window_cursor_id
+optics_window_cursor_create(const optics_window_cursor_image_opts *opts);
+
+/* Pin a tool until another selection or set_cursor call. Returns false for
+ * an unknown ID and leaves the current selection unchanged. */
+[[nodiscard]] OPTICS_WINDOW_API bool optics_window_set_custom_cursor(optics_window_cursor_id id);
+
+/* Free a tool and resume UI hints immediately if it was selected.
+ * Expired IDs are harmless. */
+OPTICS_WINDOW_API void optics_window_cursor_release(optics_window_cursor_id id);
 
 #ifdef __cplusplus
 }

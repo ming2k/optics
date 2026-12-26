@@ -32,7 +32,6 @@ gfx_sources = files(
   'src/core/result.c',
   'src/core/host_alloc.c',
   'src/core/target_common.c',
-  'src/canvas/draw.c',
   'src/core/version.c',
   'src/core/log.c',
   'src/core/observe.c',
@@ -47,6 +46,8 @@ gfx_sources = files(
   'src/curve/curve.c',
   'src/sdf/sdf.c',
   'src/canvas/canvas.c',
+  'src/canvas/draw.c',
+  'src/canvas/primitives.c',
   'src/canvas/canvas_dispatch.c',
   'src/canvas/path.c',
   'src/canvas/paint.c',
@@ -56,28 +57,42 @@ gfx_sources = files(
   'src/canvas/record.c',
   'src/canvas/backend_cpu.c',
   'src/canvas/encoder.c',
+  'src/canvas/display_list_codec.c',
 )
 if gfx_vulkan
   gfx_sources += files(
-    'src/core/device.c',
-    'src/core/surface.c',
-    'src/core/memory.c',
-    'src/core/oneshot.c',
-    'src/core/frame.c',
-    'src/core/plan.c',
-    'src/core/format.c',
-    'src/core/sampler.c',
-    'src/core/buffer.c',
-    'src/core/target.c',
-    'src/core/graphics_pipeline.c',
-    'src/core/vk_allocator.c',
-    'src/canvas/image.c',
+    'src/vulkan/bindless.c',
+    'src/vulkan/bootstrap.c',
+    'src/vulkan/buffer.c',
+    'src/vulkan/device.c',
+    'src/vulkan/format.c',
+    'src/vulkan/frame.c',
+    'src/vulkan/frame_commands.c',
+    'src/vulkan/frame_resources.c',
+    'src/vulkan/graphics_pipeline.c',
+    'src/vulkan/image.c',
+    'src/vulkan/memory.c',
+    'src/vulkan/objects.c',
+    'src/vulkan/oneshot.c',
+    'src/vulkan/plan.c',
+    'src/vulkan/sampler.c',
+    'src/vulkan/target.c',
+    'src/vulkan/upload.c',
+    'src/vulkan/vk_allocator.c',
+    'src/vulkan/surface/offscreen.c',
+    'src/vulkan/surface/readback.c',
+    'src/vulkan/surface/surface.c',
+    'src/vulkan/surface/swapchain.c',
     'src/canvas/canvas_tile.c',
-    'src/canvas/renderer.c',
-    'src/canvas/backend_vk.c',
-    'src/canvas/dmabuf_acquire.c',
     'src/compute/compute.c',
     'src/effect/effect.c',
+    'src/effect/pool.c',
+    'src/effect/promote.c',
+    'src/canvas/vulkan/backend.c',
+    'src/canvas/vulkan/dmabuf_acquire.c',
+    'src/canvas/vulkan/pass.c',
+    'src/canvas/vulkan/renderer.c',
+    'src/canvas/vulkan/tile_compute.c',
   )
 else
   gfx_sources += files('src/native/runtime.c', 'src/native/resources.c')
@@ -95,7 +110,7 @@ else
   endif
 endif
 if have_dmabuf
-  gfx_sources += files('src/core/dmabuf.c')
+  gfx_sources += files('src/vulkan/dmabuf.c', 'src/vulkan/surface/dmabuf_export.c')
 else
   gfx_sources += files('src/core/dmabuf_stub.c')
 endif

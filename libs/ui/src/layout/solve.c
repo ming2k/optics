@@ -1,6 +1,10 @@
 /* solve.c — layout tree solver and lifecycle driver (ADR-0028, ADR-0104). */
 
+#include "solve.h"
 #include "../internal.h"
+#include "geometry.h"
+#include "scroll.h"
+#include <optics/gfx/profile.h>
 
 /* ================================================================== */
 /*  Pass 1: Measure (bottom-up traversal)                             */

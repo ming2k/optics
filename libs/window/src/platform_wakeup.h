@@ -23,20 +23,20 @@
  *
  * Per-backend contract:
  *
- *   Wayland (app_wayland.c):
+ *   Wayland (wayland/run.c):
  *     kick  — write() one byte to a non-blocking eventfd that sits in the
  *             loop's poll(2) set.
  *     drain — when poll reports the eventfd readable, read it empty and
  *             call optics_window_platform_wakeup_drain() before dispatching.
  *
- *   Win32 (app_win32.c, implemented):
+ *   Win32 (win32/run.c, implemented):
  *     kick  — PostThreadMessage(loop_thread_id, WM_WINDOW_WAKEUP, 0, 0)
  *             where WM_WINDOW_WAKEUP is a WM_APP-based message the backend
  *             reserves. PostThreadMessage is thread-safe by design.
  *     drain — the GetMessage/DispatchMessage pump calls
  *             optics_window_platform_wakeup_drain() when it retrieves WM_WINDOW_WAKEUP.
  *
- *   Cocoa (app_cocoa.m, implemented — note the deviation):
+ *   Cocoa (cocoa/run.m, implemented — note the deviation):
  *     kick  — posts an NSEventTypeApplicationDefined event via
  *             [NSApp postEvent:atStart:NO]. Do NOT substitute the literal
  *             CFRunLoopPerformBlock recipe that earlier revisions of this

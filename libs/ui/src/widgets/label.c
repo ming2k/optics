@@ -1,7 +1,26 @@
 /* label.c — unified label widget (text rendering, sizing, UAX#14 wrapping via ADR-0186). */
 
 #include "../internal.h"
+#include "../layout/solve.h"
+#include "../skin/skin.h"
+#include "../store/node.h"
+#include "../style/style.h"
+#include "../text/seam.h"
 #include <string.h>
+
+struct optics_ui_wrap_label {
+    const char *text;
+    float text_size;
+    float text_weight;
+    float padding;
+    float laid_width;
+    optics_ui_align align;
+    bool justify;
+    int text_family;
+    optics_ui_style_resolved style;
+    uint32_t style_fields;
+    optics_ui_text_metrics intrinsic;
+};
 
 static void push_line_slice(optics_ui *ui, optics_ui_text_line **lines, int *count, int *cap,
                             const char *text, size_t len, bool ellipsized, float x, float y,

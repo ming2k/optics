@@ -5,7 +5,7 @@
 #ifndef OPTICS_GFX_CANVAS_TILE_H
 #define OPTICS_GFX_CANVAS_TILE_H
 
-#include "internal.h"
+#include "geometry.h"
 #include <stddef.h>
 #include <stdint.h>
 

@@ -32,17 +32,17 @@ from an exact path.
 | Path → polyline bridge | Uniform sampling at the kernel's Wang count (no recursion, no flatness search) | `libs/gfx/src/canvas/curve_flatten.c` |
 | Fill dispatch | Flattened contours in physical pixels go to the backend's `submit_cover`, for either fill rule | `libs/gfx/src/canvas/canvas_dispatch.c` |
 | Analytic coverage (host) | Exact per-pixel area by sub-band integration over an active edge table | `libs/gfx/src/canvas/coverage_raster.c`, `backend_cpu.c` |
-| Analytic coverage (device) | 16×16 tile binning, prefix scan, per-row winding backdrop, per-pixel area | `libs/gfx/src/canvas/canvas_tile.c`, `shaders/canvas_tile_*.slang`, `backend_vk.c` |
+| Analytic coverage (device) | 16×16 tile binning, prefix scan, per-row winding backdrop, per-pixel area | `libs/gfx/src/canvas/canvas_tile.c`, `shaders/canvas_tile_*.slang`, `vulkan/tile_compute.c` |
 | Stroke expansion | Per-vertex mitre frames; inner offset clamped at the local radius of curvature; miter/bevel/round joins; butt/square/round caps; each body, join and cap emitted as one positively oriented convex contour | `libs/gfx/src/canvas/geometry_stroke.c` |
 | Path building | `MOVE`/`LINE`/`QUAD`/`CUBIC`/`CLOSE` verbs; rect / circle / per-corner rrect & squircle constructors (`optics_gfx_path_add_rrect`, two cubics per corner fitted to `optics_gfx_sdf_rrect`'s zero set) | `libs/gfx/src/canvas/path.c` |
 | Distance fields (primitives) | Circle, per-corner rrect/squircle (circular↔L4 corner blend) + analytic derivatives, border ring, analytic coverage | `libs/gfx/include/optics/gfx/sdf.h`, `libs/gfx/src/sdf/sdf.c` |
 | Distance field (device) | Rounded-rect field, border ring adjustment, one-pixel analytic coverage | `libs/gfx/src/canvas/shaders/canvas_sdf.frag.slang` |
 | Distance field (host) | The same field via the shared primitive | `libs/gfx/src/canvas/backend_cpu.c` (`frag_sdf`) |
-| Strategy dispatch | Which geometry class takes the analytic path and under which paint/blend/transform. Rounded rect, circle and squircle are analytic when solid + SRC_OVER + axis-uniform | `libs/gfx/src/canvas/canvas.c` (`canvas_draw_geometry`, `draw_sdf_shape`) |
+| Strategy dispatch | Which geometry class takes the analytic path and under which paint/blend/transform. Rounded rect, circle and squircle are analytic when solid + SRC_OVER + axis-uniform | `libs/gfx/src/canvas/primitives.c` (`canvas_draw_geometry`, `draw_sdf_shape`) |
 | Internal SDF shader snippet | Analytic rounded-rect and squircle signed distance + derivatives shared across internal shaders | `libs/gfx/src/shaders/optics_gfx_sdf.slang` |
 | Baked coverage (opt-in) | Device-resolution icon coverage mask, rasterized once per icon size by the CPU canvas | `libs/ui/src/render/icon_mask.c` |
 | Glyph coverage | FreeType-rasterised coverage atlas (host-resident or device) | `libs/text/src/atlas.c` |
-| Icon vector source | Format-agnostic per-context vector command streams (`optics_ui_icon_desc`) | `libs/ui/src/icon_runtime.c` |
+| Icon vector source | Format-agnostic per-context vector command streams (`optics_ui_icon_desc`) | `libs/ui/src/render/icon_registry.c` |
 
 ## The curve pipeline, in order
 

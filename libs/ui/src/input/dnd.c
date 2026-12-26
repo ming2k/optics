@@ -1,6 +1,8 @@
 /* dnd.c — Immediate-mode Drag-and-Drop support for ui. (ADR-0086) */
 
 #include "../internal.h"
+#include "../layout/geometry.h"
+#include "../store/node.h"
 #include <string.h>
 
 #define OPTICS_UI_DRAG_THRESHOLD_SQ 196.0f /* 14px Euclidean movement threshold */

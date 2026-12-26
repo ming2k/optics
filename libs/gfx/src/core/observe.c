@@ -25,7 +25,7 @@
  * report that claims to be complete is worse than no report.
  */
 
-#include "internal.h"
+#include "backend.h"
 
 #include <optics/gfx/observe.h>
 #include <optics/gfx/observe_sites.h>
@@ -46,25 +46,25 @@
 const char *optics_gfx_site_label(optics_gfx_site site) {
     switch (site) {
     case OPTICS_GFX_SITE_HOST_ALLOC:
-        return "core/device.c:optics_gfx_internal_alloc";
+        return "core/host_alloc.c:optics_gfx_internal_alloc";
     case OPTICS_GFX_SITE_VK_MEMORY:
-        return "core/vk_allocator.c:optics_gfx_vk_allocate";
+        return "vulkan/vk_allocator.c:optics_gfx_vk_allocate";
     case OPTICS_GFX_SITE_VK_IMAGE:
-        return "canvas/image.c:optics_gfx_image_create";
+        return "vulkan/image.c:optics_gfx_image_create";
     case OPTICS_GFX_SITE_VK_BUFFER:
-        return "core/buffer.c:optics_gfx_buffer_create";
+        return "vulkan/buffer.c:optics_gfx_buffer_create";
     case OPTICS_GFX_SITE_VK_SAMPLER:
-        return "core/sampler.c:optics_gfx_sampler_create";
+        return "vulkan/sampler.c:optics_gfx_sampler_create";
     case OPTICS_GFX_SITE_VK_PIPELINE:
         /* One chokepoint serves all three factories — graphics, compute and the
          * canvas cache — so the label names the chokepoint, not one caller
          * (ADR-0197). A per-factory label would be a fourth place to keep in
          * sync and would still be wrong for canvas. */
-        return "core/device.c:optics_gfx_vk_*_object_created";
+        return "vulkan/objects.c:optics_gfx_vk_*_object_created";
     case OPTICS_GFX_SITE_VK_TARGET:
-        return "core/target.c:optics_gfx_target_create";
+        return "vulkan/target.c:optics_gfx_target_create";
     case OPTICS_GFX_SITE_BINDLESS:
-        return "core/device.c:bindless slot";
+        return "vulkan/bindless.c:bindless slot";
     case OPTICS_GFX_SITE_COUNT:
     case OPTICS_GFX_SITE_NONE:
         break;

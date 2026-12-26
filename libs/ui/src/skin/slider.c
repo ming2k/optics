@@ -10,6 +10,10 @@
  * documented one-frame latency, ADR-0029). */
 
 #include "../internal.h"
+#include "../render/drawlist.h"
+#include "../store/node.h"
+#include "../style/style.h"
+#include "skin.h"
 
 void optics_ui__skin_slider(optics_ui *ui, optics_ui_node *n, const optics_ui_widget_record *rec) {
     const optics_ui_style_resolved *rs = &rec->style;

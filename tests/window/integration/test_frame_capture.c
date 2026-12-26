@@ -16,7 +16,7 @@
 #include "gfx_test.h"
 #include "optics_test.h"
 
-#include "frame_capture.h"
+#include "frame/frame_capture.h"
 
 #include <stdio.h>
 #include <stdlib.h>

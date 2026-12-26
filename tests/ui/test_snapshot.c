@@ -1,6 +1,7 @@
 /* Publication, presentation and failure semantics through the public snapshot
- * API. Internal access is used only to inject scratch-allocation failure. */
+ * API. Private access covers scroll state and scratch-allocation failure. */
 #include "../../libs/ui/src/internal.h"
+#include "../../libs/ui/src/layout/scroll.h"
 #include "optics_test.h"
 #include "ui_test.h"
 #include <optics/gfx/canvas_cpu.h>
@@ -117,13 +118,8 @@ static void capture_failure_is_not_partial_success(void) {
     optics_ui_begin(ui, &in);
     optics_ui_icon(ui, &(optics_ui_icon_opts){.id = OPTICS_UI_ICON_CHEVRON_RIGHT, .size = 24});
     optics_ui_end(ui);
-    /* Inject a compile failure through the canonical "frame could not be
-     * compiled" flag (optics_ui__flag_overflow), which is what arena exhaustion
-     * ultimately surfaces as to compile_visuals. Icons no longer allocate from
-     * the frame arena themselves — ADR-0112 bakes their coverage masks once
-     * into a heap-backed device-resolution cache — so exhausting the arena
-     * would no longer fail this frame, and the invariant under test is about
-     * the failure propagating, not about which allocation tripped it. */
+    /* Arena exhaustion sets the frame overflow flag. Inject it directly to
+     * verify failure propagation even when the cached icon needs no scratch. */
     ui->overflow = true;
     optics_ui_scene_snapshot *snapshot = (void *)(uintptr_t)1;
     OT_EXPECT(optics_ui_snapshot_create(ui, &snapshot) == OPTICS_GFX_ERROR_OUT_OF_MEMORY);

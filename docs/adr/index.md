@@ -234,7 +234,7 @@ module names. Earlier decisions keep their original vocabulary.
 | 0202 | [Platform support is a tier CI proves, and backends translate while shared code decides](0202-platform-support-tiers-and-thin-backends.md) | Accepted | [0212](0212-native-platform-gpu-backends-and-cross-native-shader-abi.md) |
 | 0203 | [Widget identity follows meaning, frame diagnostics are typed, and bindings cannot drift](0203-identity-rule-typed-frame-diagnostics-and-binding-parity.md) | Accepted |  |
 | 0204 | [Styled text spans: one paragraph, many styles, runs in visual order](0204-styled-text-spans.md) | Accepted |  |
-| 0205 | [Window presenters record their damage in the gfx ledger; the WSI is the only compositor damage channel](0205-window-presenters-record-damage-in-the-gfx-ledger.md) | Accepted |  |
+| 0205 | [Window presenters record their damage in the gfx ledger; the WSI is the only compositor damage channel](0205-window-presenters-record-damage-in-the-gfx-ledger.md) | Accepted | [0217](0217-wayland-cursor-surface-damage.md) |
 | 0206 | [Retain coherent upload buffers across image updates](0206-retained-upload-buffers.md) | Accepted | [0209](0209-host-cached-upload-buffers-with-explicit-flush.md) |
 | 0207 | [Measure graphics upload batches separately from frame commands](0207-upload-batch-timestamps.md) | Accepted |  |
 | 0208 | [Runtime Custom Font Family Registration and Extensible `FontFamily` Handles](0208-custom-font-family-registration.md) | Accepted |  |
@@ -246,3 +246,5 @@ module names. Earlier decisions keep their original vocabulary.
 | 0214 | [Explicit sample representation for planar video](0214-video-sample-representation.md) | Accepted |  |
 | 0215 | [WASI Canvas and a compile-time WebGPU driver](0215-wasi-canvas-and-webgpu.md) | Accepted |  |
 | 0216 | [Separate project governance from engineering standards](0216-project-governance-and-engineering-standards.md) | Accepted |  |
+| 0217 | [Allow Wayland pointer images to damage their own shared-memory surface](0217-wayland-cursor-surface-damage.md) | Accepted |  |
+| 0218 | [Expose configured window frame ownership to hosts](0218-configured-window-frame-ownership.md) | Accepted |  |

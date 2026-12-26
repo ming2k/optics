@@ -50,6 +50,46 @@ fn version_links_and_runs() {
 }
 
 #[test]
+fn frame_cursor_hints_round_trip_and_expire() {
+    use optics_ui::CursorHint::*;
+    let mut ui = Ui::headless().unwrap();
+    let input = Input::new((320.0, 200.0), 1.0 / 60.0);
+    for hint in [
+        Busy, Crosshair, NotAllowed, ResizeNwse, ResizeNesw, Move, Copy, ZoomIn, ZoomOut, Hidden,
+    ] {
+        ui.frame(&input, |f| f.set_cursor_hint(hint));
+        assert_eq!(ui.cursor_hint(), hint);
+        ui.frame(&input, |_| {});
+        assert_eq!(ui.cursor_hint(), Default);
+    }
+}
+
+#[test]
+fn control_cursor_policy_keeps_explicit_and_text_cursors() {
+    use optics_ui::{CursorHint, CursorPolicy};
+    let mut ui = Ui::headless().unwrap();
+    let mut input = Input::new((320.0, 200.0), 1.0 / 60.0);
+    input.set_cursor(10.0, 10.0);
+    ui.frame(&input, |f| {
+        f.set_control_cursor_policy(CursorPolicy::Arrow);
+        f.checkbox("Confirm", &mut false);
+    });
+    assert_eq!(ui.cursor_hint(), CursorHint::Default);
+
+    ui.frame(&input, |f| f.item("Disk").show());
+    assert_eq!(ui.cursor_hint(), CursorHint::Default);
+    ui.frame(&input, |f| f.item("Disk").pointer().show());
+    assert_eq!(ui.cursor_hint(), CursorHint::Pointer);
+    let mut name = TextBuf::new(32, "Name");
+    ui.frame(&input, |f| f.textfield("Name", &mut name));
+    assert_eq!(ui.cursor_hint(), CursorHint::Text);
+
+    let mut other = Ui::headless().unwrap();
+    other.frame(&input, |f| f.item("Disk").show());
+    assert_eq!(other.cursor_hint(), CursorHint::Pointer);
+}
+
+#[test]
 fn headless_frame_drives_widgets() {
     let mut ui = Ui::headless().expect("create headless ui");
 
@@ -424,6 +464,32 @@ fn a_failed_call_carries_the_gfx_diagnostic() {
         diagnostic.line > 0,
         "the diagnostic must point at the rejecting site: {rendered}"
     );
+}
+
+#[test]
+fn frame_focus_targets_only_the_field_in_the_current_scope() {
+    let mut ui = Ui::headless().unwrap();
+    let mut fields = [TextBuf::new(32, ""), TextBuf::new(32, "")];
+    for (frame, text) in ["a", "b"].into_iter().enumerate() {
+        let mut input = Input::new((400., 200.), 1. / 60.);
+        input.set_text(text);
+        ui.frame(&input, |f| {
+            f.column().show(|f| {
+                for (index, buf) in fields.iter_mut().enumerate() {
+                    f.push_id_int(index as i64);
+                    if frame == 0 && index == 1 {
+                        assert!(f.focus("search"));
+                        assert!(!f.focus(""));
+                    }
+                    f.textfield("search", buf);
+                    assert_eq!(f.response().focused, index == 1);
+                    f.pop_id();
+                }
+            });
+        });
+    }
+    assert_eq!(fields[0].as_str(), "");
+    assert_eq!(fields[1].as_str(), "ab");
 }
 
 /// The caret blink is a *phase*, and the host's two questions about it are not

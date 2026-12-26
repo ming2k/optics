@@ -1,5 +1,5 @@
 /*
- * window/app.h — cross-platform application entry point.
+ * window/loop.h — cross-platform application entry point.
  *
  * optics_window_run() opens a window, creates a gfx device, surface and canvas,
  * runs the platform event loop and drives the frame cadence. window depends on
@@ -17,7 +17,7 @@
  * start/stop/destroy.
  *
  * One platform backend is compiled in per build (ADR-0044): Wayland
- * (src/app_wayland.c), Win32 (src/app_win32.c), or Cocoa (src/app_cocoa.m) —
+ * (src/wayland/run.c), Win32 (src/win32/run.c), or Cocoa (src/cocoa/run.m) —
  * dispatched from optics_window_run in src/app.c. Defining OPTICS_WINDOW_BUILD_NO_BACKEND
  * produces a linkable liboptics_window whose optics_window_run returns non-zero, for
  * platform-less CI / bindgen builds.
@@ -136,14 +136,16 @@ typedef void (*optics_window_stop_fn)(optics_gfx_device *device, void *user);
  * OPTICS_WINDOW_EVENT_F_UNDROPPABLE (CLOSE / RESIZE / SCALE / FOCUS) are still
  * delivered to the callback but cannot be dropped. */
 typedef struct optics_window_opts {
-    const char *title;                /* window title (UTF-8, optional)       */
-    const char *app_id;               /* Wayland desktop app ID (optional)    */
-    int32_t width;                    /* initial logical width (0 = default)  */
-    int32_t height;                   /* initial logical height (0 = default) */
-    bool dark;                        /* force dark; false = follow system    */
-    const optics_window_ui_host *ui;  /* UI layer (window/host.h); nullptr = canvas only */
-    bool log_raw;                     /* debug raw input events to stderr     */
-    bool no_clear;                    /* skip canvas clear; preserves content rendered in prepare */
+    const char *title;               /* window title (UTF-8, optional)       */
+    const char *app_id;              /* Wayland desktop app ID (optional)    */
+    int32_t width;                   /* initial logical width (0 = default)  */
+    int32_t height;                  /* initial logical height (0 = default) */
+    bool dark;                       /* force dark; false = follow system    */
+    const optics_window_ui_host *ui; /* UI layer (window/host.h); nullptr = canvas only */
+    bool log_raw;                    /* debug raw input events to stderr     */
+    bool no_clear;                   /* skip canvas clear; preserves content rendered in prepare */
+    bool
+        client_side_decorations; /* Wayland host draws its own controls, without negotiating SSD. */
     optics_window_event_fn on_event;  /* pre-fold event interception (optional, ADR-0107) */
     optics_window_start_fn start;     /* resource setup before first frame (optional) */
     optics_window_stop_fn stop;       /* resource teardown before window GPU teardown (optional) */

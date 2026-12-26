@@ -1,4 +1,4 @@
-#include "../core/internal.h"
+#include "state.h"
 #include "stream.h"
 
 typedef struct chain {

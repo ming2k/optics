@@ -22,6 +22,8 @@
  *     1:1, so the mask is as sharp as the display, not upscaled to it.
  */
 #include "icon_mask.h"
+#include "../internal.h"
+#include "icon_registry.h"
 
 #include <math.h>
 #include <optics/gfx/canvas.h>
@@ -34,9 +36,8 @@
 /* Bounded pool. Sized for the realistic working set: a nav rail plus toolbar
  * plus menu (well under 100 distinct icons) at two states/sizes each. Eviction
  * is LRU, and eviction is safe for published snapshots because every recorded
- * glyph-run segment retains the image it draws. The capacity lives in
- * internal.h (OPTICS_UI_ICON_MASK_POOL_CAP) so the pool's inline sizing and this
- * module cannot drift apart. */
+ * glyph-run segment retains the image it draws. */
+#define OPTICS_UI_ICON_MASK_POOL_CAP 96
 
 /* Halo around the icon box, in device pixels: enough for half the stroke, its
  * round cap, and the analytic fringe. Caps the clamp so a pathological

@@ -1,6 +1,5 @@
 /* virtual.c — virtual grid and list math calculations. */
 
-#include "../internal.h"
 #include <optics/ui/patterns.h>
 
 #include <math.h>

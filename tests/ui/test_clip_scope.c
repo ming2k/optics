@@ -171,15 +171,34 @@ static void test_placed_node_is_clipped_for_rendering(void) {
     optics_ui_clip_opts clip = {.rect = {0, 0, 50, 50}};
     optics_gfx_rect outside = {100, 100, 90, 30};
 
-    optics_ui_begin(ui, &IN0);
-    build_placed_label(ui, outside, &clip);
-    optics_ui_test_end(ui);
+    for (int i = 0; i < 3; ++i) {
+        optics_ui_begin(ui, &IN0);
+        build_placed_label(ui, outside, &clip);
+        optics_ui_test_end(ui);
+    }
+    OT_EXPECT(!optics_ui_frame_needs_repaint(ui));
     OT_EXPECT(rendered_ink(ui) == 0);
 
+    /* A skipped build must not consume the transition out of the clip. */
+    for (int i = 0; i < 2; ++i) {
+        optics_ui_begin(ui, &IN0);
+        build_placed_label(ui, outside, nullptr);
+        optics_ui_end(ui);
+        OT_EXPECT(optics_ui_frame_needs_repaint(ui));
+        optics_gfx_rect damage = {};
+        OT_EXPECT(optics_ui_damage_rects(
+                      ui, &(optics_ui_damage_opts){.rects = &damage, .capacity = 1}) == 1);
+        OT_EXPECT(damage.x <= outside.x && damage.x + damage.w > outside.x);
+    }
+    OT_EXPECT(rendered_ink(ui) > 0);
+    optics_ui_scene_snapshot *snapshot = nullptr;
+    OT_REQUIRE(optics_ui_snapshot_create(ui, &snapshot) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_ui_snapshot_activate(ui, snapshot) == OPTICS_GFX_OK);
+    optics_ui_snapshot_release(snapshot);
     optics_ui_begin(ui, &IN0);
     build_placed_label(ui, outside, nullptr);
     optics_ui_test_end(ui);
-    OT_EXPECT(rendered_ink(ui) > 0);
+    OT_EXPECT(!optics_ui_frame_needs_repaint(ui));
 
     optics_ui_release(ui);
 }

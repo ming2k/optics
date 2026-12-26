@@ -10,8 +10,8 @@
  *     rather than committed under state it contradicts.
  */
 
+#include "frame/surface_geometry.h"
 #include "optics_test.h"
-#include "surface_geometry.h"
 
 static void test_integer_scale_is_an_exact_multiple(void) {
     const optics_window_surface_geometry g =

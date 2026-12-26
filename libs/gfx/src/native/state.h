@@ -1,7 +1,12 @@
-/* Internal storage common to D3D12 and Metal. Included from core/internal.h. */
+/* Internal storage shared by non-Vulkan drivers. */
 #pragma once
 #include "../core/damage_history.h"
+#include "../core/damage_rect.h"
+#include "../core/internal.h"
+#include "../core/observe_internal.h"
+#include "../core/render_plan.h"
 #include "driver.h"
+#include <optics/gfx/profile.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -84,8 +89,6 @@ struct optics_gfx_surface {
     uint32_t used, capacity;
 };
 
-void *optics_gfx_internal_alloc(optics_gfx_device *d, size_t bytes);
-void optics_gfx_internal_free(optics_gfx_device *d, void *ptr);
 bool optics_gfx_frame_track_resource(optics_gfx_frame *, void *, void *(*)(void *),
                                      void (*)(void *));
 optics_gfx_device *optics_gfx_sampler_owner(const optics_gfx_sampler *);

@@ -56,8 +56,8 @@ static void run_one_shot(optics_gfx_device *d, record_fn rec, void *user) {
     vkDestroyCommandPool(vk, pool, nullptr);
 }
 
-static void read_effect_image(VkCommandBuffer cmd, optics_gfx_image *image, VkImageLayout layout,
-                              VkBuffer dst) {
+static inline void read_effect_image(VkCommandBuffer cmd, optics_gfx_image *image,
+                                     VkImageLayout layout, VkBuffer dst) {
     VkImage img = optics_gfx_image_vk_image(image);
     VkImageMemoryBarrier2 b = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,

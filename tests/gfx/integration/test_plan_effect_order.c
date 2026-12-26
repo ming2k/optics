@@ -15,8 +15,8 @@
  *      still sees its input as of `apply`: deferral never changes pixels.
  *   4. A pass the RenderPlan rejects leaves a diagnostic in the last-error slot.
  */
-#include "../../../libs/gfx/src/core/image_internal.h"
-#include "../../../libs/gfx/src/core/internal.h"
+#include "../../../libs/gfx/src/vulkan/frame.h"
+#include "../../../libs/gfx/src/vulkan/image_internal.h"
 #include "gfx_test.h"
 #include "optics_test.h"
 #include <optics/gfx.h>

@@ -1,6 +1,7 @@
 /* CPU-only builds provide the same API without importing any GPU functions.
  * Device creation is rejected before allocation by the shared runtime. */
 #include "../canvas/backend.h"
+#include "state.h"
 
 const optics_gfx_canvas_backend *optics_gfx_canvas_backend_gpu(void) {
     return nullptr;

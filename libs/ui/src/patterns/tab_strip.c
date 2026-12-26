@@ -1,6 +1,10 @@
 /* tab_strip.c — tab strip interaction pattern. */
 
 #include "../internal.h"
+#include "../layout/geometry.h"
+#include "../render/drawlist.h"
+#include "../store/node.h"
+#include "../style/style.h"
 #include <optics/ui/patterns.h>
 
 #include <stdio.h>

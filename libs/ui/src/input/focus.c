@@ -1,6 +1,7 @@
 /* focus.c — Tab / Shift+Tab keyboard focus traversal (ADR-0029). */
 
 #include "../internal.h"
+#include "input.h"
 
 /* OPTICS_UI_KEY_TAB and OPTICS_UI_MOD_SHIFT are defined in <optics/ui.h>. */
 

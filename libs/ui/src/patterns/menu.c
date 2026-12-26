@@ -1,6 +1,8 @@
 /* menu.c — cascading popup menu and menubar pattern (ADR-0188). */
 
 #include "../internal.h"
+#include "../store/node.h"
+#include "../style/style.h"
 #include <optics/ui/patterns.h>
 
 #include <stdio.h>

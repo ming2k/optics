@@ -17,9 +17,15 @@ The [root README](../../../README.md) contains the shorter build-only path.
 **Linux**: the default feature set requires Vulkan headers and loader plus FreeType,
 HarfBuzz, Fontconfig, and FriBidi. `slangc` is provided by recent LunarG Vulkan
 SDKs or the standalone Slang release. The `window` Wayland backend additionally
-uses `wayland-client`, Wayland protocols, and XKB Common. `libsystemd` is
-optional; without it, live theme watching and AT-SPI use their stub
-implementations.
+requires `wayland-client`, `wayland-cursor`, XKB Common and Wayland protocol
+definitions. If any of the first three libraries is missing, Meson builds a
+linkable window library with no native event loop. Install `wayland-server`
+for the in-process cursor, input method and toplevel tests. The Linux
+conformance suite also needs Sway and Lavapipe.
+
+Install `libsystemd` for portal file dialogs, live theme and accessibility
+preferences, and AT-SPI. With `dbus-run-session`, the integration suite
+checks file selection on a private bus without opening a desktop dialog.
 
 **Windows** requires Direct3D 12 with enhanced barriers, Shader Model 6.6,
 DXGI, standalone Slang with DXIL support and modern MinGW-w64 headers.
@@ -27,13 +33,13 @@ Use MinGW-w64 GCC 15+ (CI uses MSYS2 UCRT64) or Clang 19+. FreeType/HarfBuzz/Fri
 bundled `subprojects/*.wrap` fallbacks; font discovery uses DirectWrite, so
 fontconfig is not needed. When forcing the fallbacks, disable two optional
 dependency cycles: `-Dfreetype2:harfbuzz=disabled -Dharfbuzz:cairo=disabled`.
-The window backend is Win32 (`app_win32.c`).
+The window backend is Win32 (`win32/run.c`).
 
 **macOS** requires macOS 26+, a Metal 4 GPU, Xcode with the macOS 26 SDK,
 standalone Slang and the same three text libraries. Use Homebrew LLVM for
 both C and Objective-C (`export CC="$(brew --prefix llvm)/bin/clang"` followed
 by `export OBJC="$CC"`) before Meson setup. Font discovery uses CoreText.
-The window backend is Cocoa (`app_cocoa.m`); Objective-C is enabled
+The window backend is Cocoa (`cocoa/run.m`); Objective-C is enabled
 automatically by the root `meson.build`. See
 [Cross-platform](../cross-platform.md) for the full matrix and invariants.
 
@@ -45,7 +51,7 @@ sudo apt-get install -y --no-install-recommends \
   libvulkan-dev vulkan-validationlayers mesa-vulkan-drivers \
   libfreetype-dev libharfbuzz-dev libfontconfig1-dev libfribidi-dev \
   libwayland-dev wayland-protocols libxkbcommon-dev \
-  libsystemd-dev
+  libsystemd-dev dbus-daemon spirv-tools sway
 ```
 
 If the distribution compiler is older than the requirement above, install a

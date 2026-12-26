@@ -8,7 +8,7 @@
 //! item per frame, for labels that are almost always `&'static str`.
 //!
 //! Labels are therefore borrowed (`Cow`), NUL termination is stack-based
-//! ([`crate::cstr`]), and both staging buffers are reused across calls.
+//! (`crate::cstr`), and both staging buffers are reused across calls.
 
 use crate::{CSTR_INLINE, Frame, NulTerminated, cstr};
 use std::borrow::Cow;

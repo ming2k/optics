@@ -1,4 +1,10 @@
 #include "backend.h"
+#ifdef OPTICS_GFX_NATIVE
+#include "../native/state.h"
+#else
+#include "../vulkan/image_internal.h"
+#endif
+#include <math.h>
 #include <string.h>
 
 /* ------------------------------------------------------------------ */

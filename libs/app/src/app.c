@@ -217,6 +217,26 @@ static optics_window_cursor ap_cursor(optics_ui_cursor_hint hint) {
         return OPTICS_WINDOW_CURSOR_GRAB;
     case OPTICS_UI_CURSOR_GRABBING:
         return OPTICS_WINDOW_CURSOR_GRABBING;
+    case OPTICS_UI_CURSOR_BUSY:
+        return OPTICS_WINDOW_CURSOR_BUSY;
+    case OPTICS_UI_CURSOR_CROSSHAIR:
+        return OPTICS_WINDOW_CURSOR_CROSSHAIR;
+    case OPTICS_UI_CURSOR_NOT_ALLOWED:
+        return OPTICS_WINDOW_CURSOR_NOT_ALLOWED;
+    case OPTICS_UI_CURSOR_RESIZE_NWSE:
+        return OPTICS_WINDOW_CURSOR_RESIZE_NWSE;
+    case OPTICS_UI_CURSOR_RESIZE_NESW:
+        return OPTICS_WINDOW_CURSOR_RESIZE_NESW;
+    case OPTICS_UI_CURSOR_MOVE:
+        return OPTICS_WINDOW_CURSOR_MOVE;
+    case OPTICS_UI_CURSOR_COPY:
+        return OPTICS_WINDOW_CURSOR_COPY;
+    case OPTICS_UI_CURSOR_ZOOM_IN:
+        return OPTICS_WINDOW_CURSOR_ZOOM_IN;
+    case OPTICS_UI_CURSOR_ZOOM_OUT:
+        return OPTICS_WINDOW_CURSOR_ZOOM_OUT;
+    case OPTICS_UI_CURSOR_HIDDEN:
+        return OPTICS_WINDOW_CURSOR_HIDDEN;
     case OPTICS_UI_CURSOR_DEFAULT:
     default:
         return OPTICS_WINDOW_CURSOR_DEFAULT;
@@ -548,6 +568,7 @@ OPTICS_APP_API int optics_app_run(const optics_app_opts *opts) {
         .ui = &host,
         .log_raw = opts->log_raw,
         .no_clear = opts->no_clear,
+        .client_side_decorations = opts->client_side_decorations,
         .on_event = opts->on_event,
         .record = opts->record,
         .prepare = opts->prepare,

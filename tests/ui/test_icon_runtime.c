@@ -1,6 +1,9 @@
 /* test_icon_runtime.c — per-context vector icon registration & widget integration. CPU-only. */
 
 #include "../../libs/ui/src/internal.h"
+#include "../../libs/ui/src/render/drawlist.h"
+#include "../../libs/ui/src/render/icon_registry.h"
+#include "../../libs/ui/src/store/node.h"
 #include "optics_test.h"
 #include "ui_test.h"
 #include <optics/ui.h>

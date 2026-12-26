@@ -1,4 +1,4 @@
-#include "internal.h"
+#include "backend.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -35,6 +35,16 @@ void optics_gfx_internal_free(optics_gfx_device *d, void *ptr) {
         free(ptr);
 }
 
+/* Device-owned host allocation (ADR-0135).
+ *
+ * The ownership pair is what makes adoption safe: a peer library routing its
+ * memory through here is attributed to itself rather than to gfx. Counting
+ * still happens at one chokepoint, but with the caller's (owner, kind, scope)
+ * instead of a hardcoded gfx pair.
+ *
+ * optics_gfx_internal_alloc stays the funnel for gfx's own objects and keeps
+ * reporting owner="gfx/core"; this function deliberately does not use it,
+ * because that would re-attribute the caller's memory to gfx. */
 optics_gfx_result optics_gfx_device_alloc(optics_gfx_device *d,
                                           const optics_gfx_device_alloc_opts *opts, void **out) {
     if (!out)

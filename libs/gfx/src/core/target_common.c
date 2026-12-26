@@ -1,4 +1,4 @@
-#include "internal.h"
+#include "backend.h"
 #include <stdlib.h>
 
 optics_gfx_result optics_gfx_target_create_cpu(const optics_gfx_cpu_target_desc *desc,

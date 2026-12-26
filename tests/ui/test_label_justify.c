@@ -1,4 +1,5 @@
-#include "../../libs/ui/src/internal.h"
+#include "../../libs/ui/src/render/drawlist.h"
+#include "../../libs/ui/src/store/node.h"
 /* test_label_justify.c — label justification draws per-gap runs (ADR-0186). */
 
 #include "optics_test.h"

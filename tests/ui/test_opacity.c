@@ -4,11 +4,14 @@
  * its source paint colours, so
  * siblings built at different opacities coexist in one frame, and reset
  * to 1.0 at optics_ui_begin so a forgotten restore cannot dim the next frame.
- * CPU-only; reads the node's draw list via internal.h (same pattern as
+ * CPU-only; reads the node's draw list via render/drawlist.h (same pattern as
  * test_drawlist_hash).
  */
 
 #include "../../libs/ui/src/internal.h"
+#include "../../libs/ui/src/render/drawlist.h"
+#include "../../libs/ui/src/store/node.h"
+#include "../../libs/ui/src/style/style.h"
 #include "optics_test.h"
 #include "ui_test.h"
 #include <optics/ui.h>

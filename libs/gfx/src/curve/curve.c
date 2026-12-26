@@ -17,27 +17,10 @@
  * OPTICS_GFX_CURVE_QUAD_REDUCTION_ERROR = 1/(6·2√3).
  */
 
+#include "../core/internal.h"
 #include <optics/gfx/curve.h>
 
 #include <math.h>
-
-/* ------------------------------------------------------------------ */
-/*  Core error surface                                                 */
-/*                                                                    */
-/*  optics_gfx_set_last_error is declared by src/core/internal.h. It is       */
-/*  re-declared here, verbatim and deliberately, so this translation    */
-/*  unit does not drag core's Vulkan-bearing internal header into a     */
-/*  pure-curve compilation (INV-CRV-02: the kernel has no device or     */
-/*  backend dependency). The symbol lives in core/result.c and is       */
-/*  always linked into liboptics_gfx.                                         */
-/* ------------------------------------------------------------------ */
-void optics_gfx_set_last_error(optics_gfx_result code, const char *function, const char *file,
-                               int line, const char *message, int32_t backend_code);
-
-#define CURVE_FAIL(code, msg)                                                                      \
-    do {                                                                                           \
-        optics_gfx_set_last_error((code), __func__, __FILE__, __LINE__, (msg), 0);                 \
-    } while (0)
 
 /* Subdivision budget. A cubic reaches the reduction tolerance within a
  * handful of halvings for any sane tolerance; the cap turns "tolerance is
@@ -361,19 +344,19 @@ optics_gfx_result optics_gfx_curve_cubic_reduce(optics_gfx_point p0, optics_gfx_
     if (out_count)
         *out_count = 0;
     if (!out || cap == 0) {
-        CURVE_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                   "optics_gfx_curve_cubic_reduce: no output storage");
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                        "optics_gfx_curve_cubic_reduce: no output storage");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
     if (!(tol > 0.0f) || !isfinite(tol)) {
-        CURVE_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                   "optics_gfx_curve_cubic_reduce: tol must be finite > 0");
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                        "optics_gfx_curve_cubic_reduce: tol must be finite > 0");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
     if (!optics_gfx_curve_point_is_finite(p0) || !optics_gfx_curve_point_is_finite(p1) ||
         !optics_gfx_curve_point_is_finite(p2) || !optics_gfx_curve_point_is_finite(p3)) {
-        CURVE_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                   "optics_gfx_curve_cubic_reduce: non-finite control point");
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                        "optics_gfx_curve_cubic_reduce: non-finite control point");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
 
@@ -424,8 +407,8 @@ optics_gfx_result optics_gfx_curve_cubic_reduce(optics_gfx_point p0, optics_gfx_
         if (!reduce_piece(piece, (double)tol, 0, out, cap, &count)) {
             if (out_count)
                 *out_count = 0;
-            CURVE_FAIL(OPTICS_GFX_ERROR_OUT_OF_RANGE,
-                       "optics_gfx_curve_cubic_reduce: tolerance not met within cap/budget");
+            OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_OUT_OF_RANGE,
+                            "optics_gfx_curve_cubic_reduce: tolerance not met within cap/budget");
             return OPTICS_GFX_ERROR_OUT_OF_RANGE;
         }
     }
@@ -441,15 +424,15 @@ optics_gfx_result optics_gfx_curve_cubic_reduce(optics_gfx_point p0, optics_gfx_
 optics_gfx_result optics_gfx_curve_seg_offset(optics_gfx_curve_seg s, float dist,
                                               optics_gfx_curve_seg *out) {
     if (!out || !optics_gfx_curve_seg_is_finite(s) || !isfinite(dist)) {
-        CURVE_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                   "optics_gfx_curve_seg_offset: bad segment or distance");
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                        "optics_gfx_curve_seg_offset: bad segment or distance");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
     optics_gfx_point n0 = optics_gfx_curve_quad_normal(s, 0.0f);
     optics_gfx_point n2 = optics_gfx_curve_quad_normal(s, 1.0f);
     if ((n0.x == 0.0f && n0.y == 0.0f) || (n2.x == 0.0f && n2.y == 0.0f)) {
-        CURVE_FAIL(OPTICS_GFX_ERROR_INVALID_STATE,
-                   "optics_gfx_curve_seg_offset: tangent vanishes at an endpoint (cusp)");
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_STATE,
+                        "optics_gfx_curve_seg_offset: tangent vanishes at an endpoint (cusp)");
         return OPTICS_GFX_ERROR_INVALID_STATE;
     }
 
@@ -463,8 +446,8 @@ optics_gfx_result optics_gfx_curve_seg_offset(optics_gfx_curve_seg s, float dist
 
     optics_gfx_point nm = optics_gfx_curve_quad_normal(s, 0.5f);
     if (nm.x == 0.0f && nm.y == 0.0f) {
-        CURVE_FAIL(OPTICS_GFX_ERROR_INVALID_STATE,
-                   "optics_gfx_curve_seg_offset: tangent vanishes at the midpoint");
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_STATE,
+                        "optics_gfx_curve_seg_offset: tangent vanishes at the midpoint");
         return OPTICS_GFX_ERROR_INVALID_STATE;
     }
     optics_gfx_point mid = optics_gfx_curve_quad_eval(s, 0.5f);
@@ -480,13 +463,13 @@ optics_gfx_result optics_gfx_curve_seg_offset(optics_gfx_curve_seg s, float dist
 optics_gfx_result optics_gfx_curve_seg_offset_retrograde(optics_gfx_curve_seg s, float dist,
                                                          float *t0, float *t1, bool *has) {
     if (!t0 || !t1 || !has) {
-        CURVE_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                   "optics_gfx_curve_seg_offset_retrograde: null out-parameter");
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                        "optics_gfx_curve_seg_offset_retrograde: null out-parameter");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
     if (!optics_gfx_curve_seg_is_finite(s) || !isfinite(dist)) {
-        CURVE_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                   "optics_gfx_curve_seg_offset_retrograde: non-finite segment or distance");
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                        "optics_gfx_curve_seg_offset_retrograde: non-finite segment or distance");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
     *t0 = 0.0f;

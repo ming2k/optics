@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use optics_app::{Application, Config, HeadlessApp, HeadlessConfig};
-use optics_ui::{A11yRole, TextBuf, a11y_flags};
+use optics_ui::{A11yRole, Color, TextBuf, a11y_flags};
 use optics_window::sys as wsys;
 
 struct AppState {
@@ -205,6 +205,46 @@ fn run_headless_e2e_scenario(headless: HeadlessConfig) {
     }
 
     assert!(state.borrow().stopped, "on_stop must run on Drop");
+    check_display_scale(headless);
+}
+
+// A correctly sized framebuffer can still contain a doubly scaled scene.
+// Check both independently recorded layers, including a live scale change.
+fn check_display_scale(headless: HeadlessConfig) {
+    let mut app = HeadlessApp::builder(
+        Config::new("Display scale").unwrap().size(100, 100),
+        headless.with_scale(1.5),
+    )
+    .on_record(|mut host| {
+        let s = host.scale();
+        let mut enc = host.encoder();
+        enc.scale(s, s);
+        enc.fill_rect(40., 40., 10., 10., optics_app::gfx::rgba(255, 0, 0, 255));
+    })
+    .start(|f, _| {
+        f.column()
+            .width(18.)
+            .height(18.)
+            .bg(Color::rgb(0, 255, 0))
+            .empty();
+    })
+    .unwrap();
+    for scale in [1.5, 2.0] {
+        if app.scale() != scale {
+            app.set_scale(scale).unwrap();
+        }
+        let (width, _) = app.pixel_size();
+        let px = app.read_pixels().unwrap();
+        let sample = |logical: f32| {
+            let coord = (logical * scale) as usize;
+            let offset = coord * (width as usize + 1) * 4;
+            &px[offset..offset + 3]
+        };
+        assert_eq!(sample(16.), &[0, 255, 0], "UI interior at {scale}x");
+        assert_ne!(sample(20.), &[0, 255, 0], "UI exterior at {scale}x");
+        assert_eq!(sample(45.), &[255, 0, 0], "host interior at {scale}x");
+        assert_ne!(sample(52.), &[255, 0, 0], "host exterior at {scale}x");
+    }
 }
 
 #[test]

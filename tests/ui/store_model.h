@@ -29,7 +29,7 @@
 #ifndef OPTICS_TESTS_UI_STORE_MODEL_H
 #define OPTICS_TESTS_UI_STORE_MODEL_H
 
-#include "../../libs/ui/src/internal.h"
+#include "../../libs/ui/src/store/store.h"
 
 #include <stdint.h>
 #include <stdio.h>

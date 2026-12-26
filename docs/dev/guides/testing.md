@@ -77,6 +77,21 @@ When the integration suite runs on a software Vulkan ICD (Lavapipe), set
 fails by design on llvmpipe; with the variable set it still reports the detected
 device and asserts the compute prerequisites.
 
+### Window surface ownership
+
+On a Wayland build with `wayland-server`, the protocol tests run against
+private compositor connections. Verify the two surface roles and the
+configured frame state together. The presenter test needs a Vulkan device.
+
+```sh
+python3 tools/check_library_purity.py --self-test
+meson test -C build test_cursor wayland_cursor wayland_toplevel present_damage
+sh tools/ci/run-conformance-sway.sh build
+```
+
+The Sway suite exercises both the default decoration policy and explicit
+client ownership, including native input, frame capture and shutdown.
+
 ### End-to-end
 
 An E2E test uses the public API the way an application does and asserts an
@@ -270,7 +285,7 @@ The wheel travels 15 surface units. The host must receive one scroll event
 with a vertical delta of −1 notch. Running directly on a desktop without
 this flag leaves pointer injection off.
 
-The Linux `dmabuf_unwind` unit test compiles `libs/gfx/src/core/dmabuf.c`
+The Linux `dmabuf_unwind` unit test compiles `libs/gfx/src/vulkan/dmabuf.c`
 against mock Vulkan/internal stubs to exercise Lavapipe disjoint rejection
 before Vulkan allocation, `dup()`-FD single-allocation identity, second-plane
 allocation/property failures, pre-submit view/bindless/colour failures, and
@@ -414,7 +429,7 @@ OPTICS_PERF_REPORT_JSON="$results/after.json" \
 | Vulkan test skips | Vulkan 1.3 device discovery, ICD selection, and required extensions. |
 | Vulkan validation error | The integration test's frame/resource lifetime and `libs/gfx/src/`. |
 | `ui` widget or layout failure | The same-named test in `tests/ui/` and `libs/ui/src/`. |
-| `window` theme or API failure | `libs/window/src/theme_linux.c` or `libs/window/src/app.c`. |
+| `window` theme or API failure | `libs/window/src/linux/theme.c` or `libs/window/src/app.c`. |
 | E2E pixel mismatch | Start at the first failing layer in the chain: vector/icon raster, ui snapshot, display-list serialization, or replay. |
 | Window is blank or examples fail to start | Wayland/Vulkan setup and the relevant example; this path is not covered by headless tests. |
 
