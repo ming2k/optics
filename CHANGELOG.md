@@ -15,6 +15,19 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.128] - 2026-12-26
+
+### Fixed
+
+- On Wayland, dragging a [client-side title bar or resize edge](docs/how-to/window-decorations.md)
+  with a finger now starts a native move or resize using the first touch
+  contact's serial. Mouse and tablet input no longer interfere with the drag.
+
+### Verification
+
+- Metal 4 coverage remains limited to static review. Native macOS builds,
+  rendering and presentation remain unverified.
+
 ## [0.0.127] - 2026-12-26
 
 ### Added
