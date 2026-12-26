@@ -7,12 +7,9 @@
  * is built here from the ui layer's semantic walk — one element per semantic node,
  * rebuilt whenever optics_window_a11y_update() sees the tree.
  *
- * Every role -> AX role decision lives in a11y_util.c, which is compiled and
- * unit-tested on all platforms; this file is only the AppKit adapter.
- *
- * NOT YET VERIFIED ON A REAL MAC. Compile-checked by the macOS CI lane
- * (.github/workflows/ci-cross.yml, job `macos`) only. Needs on-hardware
- * validation with VoiceOver: that the element tree is walked rather than the view
+ * Role mapping lives in the shared, unit-tested a11y_util.c.
+ * The AppKit adapter still needs a native build and VoiceOver checks
+ * to confirm that the element tree is walked rather than the view
  * treated as opaque, that frames stay correct after an NSWindow move, and that
  * AXPress reaches optics_window_ui_host.a11y_activate. */
 

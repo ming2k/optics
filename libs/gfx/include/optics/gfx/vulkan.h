@@ -304,7 +304,7 @@ typedef struct optics_gfx_graphics_pipeline_desc {
     const uint32_t *fragment_spirv;
     size_t fragment_spirv_word_count;
     const char *fragment_entry;   /* nullptr => "main" */
-    uint32_t push_constant_bytes; /* 0..OPTICS_GFX_PUSH_CONSTANT_BYTES */
+    uint32_t push_constant_bytes; /* Multiple of 4, up to OPTICS_GFX_PUSH_CONSTANT_BYTES. */
 
     /* Vertex input. nullptr ⇒ no vertex input state (caller pulls via
      * buffer-device-address or uses gl_VertexIndex). */
@@ -343,7 +343,10 @@ optics_gfx_graphics_pipeline_vk_layout(const optics_gfx_graphics_pipeline *p);
 
 /* Bind the pipeline and push `push_bytes` of `push_constants` (may be
  * nullptr/0). Records into the frame's command buffer. The device
- * bindless set is bound at slot 0 to match the pipeline layout. */
+ * bindless set is bound at slot 0 to match the pipeline layout.
+ * Nonzero push_bytes requires data and must be a multiple of four within
+ * the pipeline's range. Invalid push data or a pipeline from another device
+ * records no commands and sets OPTICS_GFX_ERROR_INVALID_ARGUMENT. */
 typedef struct optics_gfx_graphics_pipeline_bind_opts {
     optics_gfx_graphics_pipeline *pipeline;
     const void *push_constants;

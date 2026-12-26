@@ -27,15 +27,9 @@
 #define W 128
 #define H 128
 
-/* Self-calibrated: with this paint the single-coverage reference reads 188 and
- * a fully double-blended pixel reads 255 (deviation 67). The clamp removes
- * whole-pixel double blending; a sub-supersample residual (~1 of 4 samples on
- * a handful of pixels, deviation ~15) remains in the extreme retrograde case,
- * so the threshold sits between the two. */
+/* The interior tolerance separates small coverage errors from an extra blend. */
 #define TOL 20
-/* Pixels closer than this to the analytic boundary are anti-aliased and
- * excluded: it covers the flattening tolerance (0.25 px), the supersample
- * footprint (0.25 px) and the polygon-vs-arc difference. */
+/* Exclude the edge footprint and the polygonal approximation of the arc. */
 #define EDGE_MARGIN 2.0f
 
 static uint8_t ink_at(const uint8_t *fb, int x, int y) {

@@ -93,20 +93,26 @@ Useful overrides:
 
 | Variable | Effect |
 | :--- | :--- |
-| `OPTICS_BUILD_DIR=/path/to/build` | Probe a build tree other than `<checkout>/build`. |
+| `OPTICS_BUILD_DIR=/path/to/build` | Require this tree to supply each requested uninstalled package. |
 | `OPTICS_SOURCE_DIR=/path/to/checkout` | Point `bindgen` at headers from a different checkout. |
 | `OPTICS_STATIC=1` / `OPTICS_DYNAMIC=1` | Force one link mode for every Optics module in the build. |
 
-A C change always needs a Meson rebuild before Cargo sees it:
+When developing against an existing Meson tree, rebuild it after C edits.
 
 ```bash
 meson compile -C build
 cargo run -p optics-app --example hello
 ```
 
-`cargo` does not drive Meson. With a shared link, a rebuilt library is loaded on
-the next process start; with `OPTICS_STATIC=1` or the `static` feature, relink
-with `cargo build` first. External Rust projects follow the same rules plus the
+Shared libraries reload at process start. With `OPTICS_STATIC=1` or the
+`static` feature, relink the binary after changing an archive.
+
+When no build is pinned, the default tree lacks the requested package and
+pkg-config finds no exact installed match, `optics-build` can configure a
+separate Meson tree in the user cache. Cargo watches checkout sources and
+reruns incremental compilation for that tree. Use `OPTICS_NO_AUTO_BUILD=1`
+to disable this fallback or `OPTICS_USE_INSTALLED=1` for installed packages.
+External Rust projects follow the same rules plus the
 loader setup in [Use Optics from a Rust Project](../../how-to/use-optics-from-rust.md).
 
 ---
@@ -389,7 +395,7 @@ smoke sequence in [Release](release.md#manual-pre-release-smoke-run).
 | `pkg-config failed for optics-gfx` in a Cargo build | `build/meson-uninstalled/optics-gfx-uninstalled.pc` exists; run `meson setup build -Dtests=false && meson compile -C build`. |
 | The same error although `pkg-config --modversion optics-gfx` works | The C tree and crate versions differ; the probe requires an exact match. |
 | `cannot open shared object file` when a Rust example starts | The link is shared and the loader cannot see the build tree. Keep `build/` discoverable, use the emitted rpaths, or set `OPTICS_STATIC=1`. |
-| A C change does not appear in a Cargo run | `cargo` does not rebuild Meson output; run `meson compile -C build` first. |
+| A C change does not appear in a Cargo run | Rebuild the selected development tree with `meson compile -C build` and check `OPTICS_BUILD_DIR`. |
 | `validation=off` in a debug run | The validation layer is not installed or not enumerated by the loader. |
 | A windowed run fails before `device created` | Loader, driver, or compositor setup — not widget code. |
 | A window is blank after `first frame presented` | The `record` / `build` callback drew nothing or drew outside the damage set. |

@@ -11,15 +11,6 @@
 /*  Draw helpers                                                      */
 /* ------------------------------------------------------------------ */
 
-void push_vertex(optics_gfx_canvas_vertex *v, optics_gfx_point p, optics_gfx_mat3x2 tx,
-                 optics_gfx_color c) {
-    optics_gfx_point t = optics_gfx_mat3x2_transform_point(tx, p);
-    v->pos[0] = t.x;
-    v->pos[1] = t.y;
-    v->color = c;
-    v->_pad = 0;
-}
-
 /* A quad and an image-pattern path sample the same image representation.
  * Handles without image metadata refer to already-linear layer textures. */
 void canvas_set_image_color(optics_gfx_canvas_push *out, const optics_gfx_image *img,
@@ -135,30 +126,4 @@ void build_push(optics_gfx_canvas *c, const canvas_paint *paint, optics_gfx_canv
             out->stops[i].color = stops->stops[i].color;
         }
     }
-}
-
-/* Front end for a triangle batch: assemble the backend-neutral push block
- * from the paint and hand the batch to the active backend, which owns vertex
- * transport and the draw itself. The paint's blend mode is forwarded to
- * c->pending_blend so the GPU backend can key into the per-blend pipeline
- * cache; paint == nullptr keeps the current blend (used by the stencil write
- * pass, which ignores blend entirely). */
-void submit_triangles_id(optics_gfx_canvas *c, const canvas_paint *paint, canvas_pipe_id id,
-                         const optics_gfx_canvas_vertex *verts, uint32_t vertex_count) {
-    if (!c->recording || vertex_count == 0)
-        return;
-    if (paint)
-        c->pending_blend = paint->blend;
-    optics_gfx_canvas_push pc;
-    build_push(c, paint, &pc);
-    canvas_emit(c, id, &pc, verts, vertex_count);
-}
-
-void submit_triangles(optics_gfx_canvas *c, const canvas_paint *paint,
-                      const optics_gfx_canvas_vertex *verts, uint32_t vertex_count) {
-    canvas_paint_kind kind = paint ? paint->kind : CANVAS_PAINT_SOLID;
-    canvas_pipe_id id = CANVAS_PIPE_SOLID;
-    if (kind == CANVAS_PAINT_LINEAR_GRADIENT || kind == CANVAS_PAINT_RADIAL_GRADIENT)
-        id = CANVAS_PIPE_GRADIENT;
-    submit_triangles_id(c, paint, id, verts, vertex_count);
 }

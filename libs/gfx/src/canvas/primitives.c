@@ -8,15 +8,25 @@
 #include <math.h>
 #include <string.h>
 
-static bool canvas_rect_is_pixel_aligned(const optics_gfx_canvas *c, optics_gfx_rect r) {
-    optics_gfx_mat3x2 tx = c->states[c->state_top].transform;
-    optics_gfx_point tp0 = optics_gfx_mat3x2_transform_point(tx, (optics_gfx_point){r.x, r.y});
-    optics_gfx_point tp1 =
-        optics_gfx_mat3x2_transform_point(tx, (optics_gfx_point){r.x + r.w, r.y});
-    optics_gfx_point tp2 =
-        optics_gfx_mat3x2_transform_point(tx, (optics_gfx_point){r.x + r.w, r.y + r.h});
-    optics_gfx_point tp3 =
-        optics_gfx_mat3x2_transform_point(tx, (optics_gfx_point){r.x, r.y + r.h});
+static void transform_quad(optics_gfx_point pts[4], optics_gfx_rect r, optics_gfx_mat3x2 tx) {
+    pts[0] = optics_gfx_mat3x2_transform_point(tx, (optics_gfx_point){r.x, r.y});
+    pts[1] = optics_gfx_mat3x2_transform_point(tx, (optics_gfx_point){r.x + r.w, r.y});
+    pts[2] = optics_gfx_mat3x2_transform_point(tx, (optics_gfx_point){r.x + r.w, r.y + r.h});
+    pts[3] = optics_gfx_mat3x2_transform_point(tx, (optics_gfx_point){r.x, r.y + r.h});
+}
+
+static void quad_vertices(optics_gfx_canvas_vertex v[6], const optics_gfx_point pts[4],
+                          optics_gfx_color color) {
+    v[0] = (optics_gfx_canvas_vertex){{pts[0].x, pts[0].y}, color, 0};
+    v[1] = (optics_gfx_canvas_vertex){{pts[1].x, pts[1].y}, color, 0};
+    v[2] = (optics_gfx_canvas_vertex){{pts[2].x, pts[2].y}, color, 0};
+    v[3] = v[0];
+    v[4] = v[2];
+    v[5] = (optics_gfx_canvas_vertex){{pts[3].x, pts[3].y}, color, 0};
+}
+
+static bool quad_is_pixel_aligned(const optics_gfx_point pts[4]) {
+    const optics_gfx_point tp0 = pts[0], tp1 = pts[1], tp2 = pts[2], tp3 = pts[3];
     bool axis_aligned = (fabsf(tp0.y - tp1.y) < 1e-4f && fabsf(tp1.x - tp2.x) < 1e-4f &&
                          fabsf(tp2.y - tp3.y) < 1e-4f && fabsf(tp3.x - tp0.x) < 1e-4f) ||
                         (fabsf(tp0.x - tp1.x) < 1e-4f && fabsf(tp1.y - tp2.y) < 1e-4f &&
@@ -25,6 +35,12 @@ static bool canvas_rect_is_pixel_aligned(const optics_gfx_canvas *c, optics_gfx_
         return false;
     return fabsf(tp0.x - roundf(tp0.x)) < 1e-4f && fabsf(tp0.y - roundf(tp0.y)) < 1e-4f &&
            fabsf(tp2.x - roundf(tp2.x)) < 1e-4f && fabsf(tp2.y - roundf(tp2.y)) < 1e-4f;
+}
+
+static bool canvas_rect_is_pixel_aligned(const optics_gfx_canvas *c, optics_gfx_rect r) {
+    optics_gfx_point pts[4];
+    transform_quad(pts, r, c->states[c->state_top].transform);
+    return quad_is_pixel_aligned(pts);
 }
 
 /* Preserve the triangle stream for capture and replay. Only exact physical
@@ -55,39 +71,21 @@ static bool canvas_solid_rect(optics_gfx_canvas *c, optics_gfx_rect r, optics_gf
 
 static void canvas_fill_rect_internal(optics_gfx_canvas *c, optics_gfx_rect r,
                                       const canvas_paint *paint) {
-    optics_gfx_mat3x2 tx = c->states[c->state_top].transform;
-    optics_gfx_color vc = paint->color;
-
-    optics_gfx_point p0 = {r.x, r.y};
-    optics_gfx_point p1 = {r.x + r.w, r.y};
-    optics_gfx_point p2 = {r.x + r.w, r.y + r.h};
-    optics_gfx_point p3 = {r.x, r.y + r.h};
-
-    bool is_img = paint->kind == CANVAS_PAINT_IMAGE;
-    if ((is_img || !canvas_rect_is_pixel_aligned(c, r)) && c->backend && c->backend->submit_cover) {
-        optics_gfx_point quad_pts[4] = {
-            optics_gfx_mat3x2_transform_point(tx, p0),
-            optics_gfx_mat3x2_transform_point(tx, p1),
-            optics_gfx_mat3x2_transform_point(tx, p2),
-            optics_gfx_mat3x2_transform_point(tx, p3),
-        };
-        optics_gfx_canvas_contour con = {.start = 0, .count = 4, .closed = true};
-        optics_gfx_recti sc = c->states[c->state_top].scissor;
-        if (c->backend->submit_cover(c->backend, c, quad_pts, &con, 1, OPTICS_GFX_FILL_NON_ZERO,
-                                     paint, sc) == OPTICS_GFX_OK)
-            return;
-        if (is_img)
-            return;
+    optics_gfx_point pts[4];
+    transform_quad(pts, r, c->states[c->state_top].transform);
+    if (paint->kind == CANVAS_PAINT_IMAGE || !quad_is_pixel_aligned(pts)) {
+        const optics_gfx_canvas_contour con = {.count = 4, .closed = true};
+        canvas_submit_cover(c, pts, &con, 1, OPTICS_GFX_FILL_NON_ZERO, paint);
+        return;
     }
 
     optics_gfx_canvas_vertex v[6];
-    push_vertex(&v[0], p0, tx, vc);
-    push_vertex(&v[1], p1, tx, vc);
-    push_vertex(&v[2], p2, tx, vc);
-    push_vertex(&v[3], p0, tx, vc);
-    push_vertex(&v[4], p2, tx, vc);
-    push_vertex(&v[5], p3, tx, vc);
-    submit_triangles(c, paint, v, 6);
+    quad_vertices(v, pts, paint->color);
+    optics_gfx_canvas_push pc;
+    build_push(c, paint, &pc);
+    c->pending_blend = paint->blend;
+    canvas_emit(c, paint->kind == CANVAS_PAINT_SOLID ? CANVAS_PIPE_SOLID : CANVAS_PIPE_GRADIENT,
+                &pc, v, 6);
 }
 
 /* Pack a normalised UV pair into the vertex `_pad` field as unorm16x2.
@@ -96,6 +94,13 @@ static uint32_t pack_uv(float u, float v) {
     uint32_t pu = (uint32_t)(fminf(fmaxf(u, 0.0f), 1.0f) * 65535.0f + 0.5f);
     uint32_t pv = (uint32_t)(fminf(fmaxf(v, 0.0f), 1.0f) * 65535.0f + 0.5f);
     return pu | (pv << 16);
+}
+
+static void quad_uv(optics_gfx_canvas_vertex v[6], float u0, float v0, float u1, float v1) {
+    v[0]._pad = v[3]._pad = pack_uv(u0, v0);
+    v[1]._pad = pack_uv(u1, v0);
+    v[2]._pad = v[4]._pad = pack_uv(u1, v1);
+    v[5]._pad = pack_uv(u0, v1);
 }
 
 /* Reject image quads fully outside the active physical-pixel scissor before
@@ -175,15 +180,30 @@ static bool canvas_plan_note_read(optics_gfx_canvas *c, optics_gfx_image *img) {
 bool canvas_track_foreign_image(optics_gfx_canvas *c, optics_gfx_image *img) {
     if (!c || !img)
         return false;
+    if (img->device != c->device) {
+        canvas_fail(c, OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                    "sampled image belongs to another device");
+        return false;
+    }
 #ifndef OPTICS_GFX_NATIVE
+    if (c->frame && optics_gfx_plan_image_pending(&c->frame->plan, img)) {
+        canvas_fail(
+            c, OPTICS_GFX_ERROR_INVALID_STATE,
+            "call optics_gfx_frame_materialize_image before optics_gfx_canvas_begin (ADR-0147)");
+        return false;
+    }
     bool *foreign_owned = img->imported ? &img->foreign_owned : nullptr;
-    if (!optics_gfx_frame_track_foreign_image(c->frame, img->image, img, frame_retain_image,
-                                              frame_release_image, foreign_owned))
-        return false;
+    bool tracked = optics_gfx_frame_track_foreign_image(
+        c->frame, img->image, img, frame_retain_image, frame_release_image, foreign_owned);
 #else
-    if (img->device != c->device ||
-        !optics_gfx_frame_track_resource(c->frame, img, frame_retain_image, frame_release_image))
+    bool tracked =
+        optics_gfx_frame_track_resource(c->frame, img, frame_retain_image, frame_release_image);
+#endif
+    if (!tracked) {
+        canvas_fail(c, OPTICS_GFX_ERROR_OUT_OF_MEMORY, "cannot track sampled image");
         return false;
+    }
+#ifdef OPTICS_GFX_NATIVE
     for (size_t i = 0; i < c->frame->count; i++)
         if (c->frame->refs[i].object == img)
             c->frame->refs[i].image = img->bindless;
@@ -204,8 +224,12 @@ bool canvas_track_sampler(optics_gfx_canvas *c, optics_gfx_sampler *sampler) {
         return true;
     if (!c->frame)
         return true;
-    return optics_gfx_frame_track_resource(c->frame, sampler, frame_retain_sampler,
-                                           frame_release_sampler);
+    if (!optics_gfx_frame_track_resource(c->frame, sampler, frame_retain_sampler,
+                                         frame_release_sampler)) {
+        canvas_fail(c, OPTICS_GFX_ERROR_OUT_OF_MEMORY, "cannot track sampler");
+        return false;
+    }
+    return true;
 }
 
 static void *frame_retain_display_list(void *resource) {
@@ -234,38 +258,15 @@ void draw_image_with_sampler_handle(optics_gfx_canvas *c, optics_gfx_image *img,
      * a headless CPU canvas. */
     if (!c->device || sh == OPTICS_GFX_BINDLESS_INVALID)
         return;
-    /* ADR-0147: sampling a deferred pass output is legal only after the
-     * producer has been materialized — and materializing requires a pass
-     * boundary, which this draw, by definition, is not inside of. A host that
-     * wants a blur composed by the canvas must therefore materialize it
-     * before beginning the pass that draws it. Rejecting the draw keeps the
-     * failure at the caller's line instead of presenting an unwritten image. */
-#ifndef OPTICS_GFX_NATIVE
-    if (img && c->frame && optics_gfx_plan_image_pending(&c->frame->plan, img)) {
-        OPTICS_GFX_FAIL(
-            OPTICS_GFX_ERROR_INVALID_STATE,
-            "canvas sampled a deferred effect output inside a pass; call "
-            "optics_gfx_frame_materialize_image before optics_gfx_canvas_begin (ADR-0147)");
-        return;
-    }
-#endif
     optics_gfx_mat3x2 tx = c->states[c->state_top].transform;
-    optics_gfx_point p0 = {dst.x, dst.y};
-    optics_gfx_point p1 = {dst.x + dst.w, dst.y};
-    optics_gfx_point p2 = {dst.x + dst.w, dst.y + dst.h};
-    optics_gfx_point p3 = {dst.x, dst.y + dst.h};
-
+    optics_gfx_point pts[4];
+    transform_quad(pts, dst, tx);
     /* UVs live on the vertices instead of being reconstructed from the
      * destination's screen-space AABB. That keeps sampling correct under
      * every affine canvas transform, including rotation and skew. The colour
      * carries a straight sRGB tint for plain images and coverage glyphs. */
     optics_gfx_canvas_vertex v[6];
-    push_vertex(&v[0], p0, tx, tint);
-    push_vertex(&v[1], p1, tx, tint);
-    push_vertex(&v[2], p2, tx, tint);
-    push_vertex(&v[3], p0, tx, tint);
-    push_vertex(&v[4], p2, tx, tint);
-    push_vertex(&v[5], p3, tx, tint);
+    quad_vertices(v, pts, tint);
     if (!image_quad_intersects_scissor(c, v))
         return;
     if (img && !canvas_track_foreign_image(c, img))
@@ -282,12 +283,7 @@ void draw_image_with_sampler_handle(optics_gfx_canvas *c, optics_gfx_image *img,
     const float v0 = unit_src ? src.y : 0.0f;
     const float u1 = unit_src ? src.x + src.w : 1.0f;
     const float v1 = unit_src ? src.y + src.h : 1.0f;
-    v[0]._pad = pack_uv(u0, v0);
-    v[1]._pad = pack_uv(u1, v0);
-    v[2]._pad = pack_uv(u1, v1);
-    v[3]._pad = pack_uv(u0, v0);
-    v[4]._pad = pack_uv(u1, v1);
-    v[5]._pad = pack_uv(u0, v1);
+    quad_uv(v, u0, v0, u1, v1);
 
     optics_gfx_canvas_push pc;
     build_push(c, nullptr, &pc);
@@ -550,17 +546,18 @@ static const optics_gfx_rect OPTICS_GFX_SRC_WHOLE = {0.0f, 0.0f, 1.0f, 1.0f};
 /* ------------------------------------------------------------------ */
 
 void optics_gfx_canvas_draw_glyph_run(optics_gfx_canvas *c, const optics_gfx_glyph_run_desc *desc) {
-    if (!c || !c->recording || !desc)
+    if (!c || !c->recording) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_STATE, "glyph run requires an active Canvas pass");
         return;
-    if (desc->type != OPTICS_GFX_TYPE_GLYPH_RUN_DESC) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                        "desc->type != OPTICS_GFX_TYPE_GLYPH_RUN_DESC");
+    }
+    if (!desc || desc->type != OPTICS_GFX_TYPE_GLYPH_RUN_DESC) {
+        canvas_fail(c, OPTICS_GFX_ERROR_INVALID_ARGUMENT, "invalid glyph run descriptor");
         return;
     }
     if (desc->quad_count == 0)
         return;
     if (!desc->quads) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT, "glyph run needs quads");
+        canvas_fail(c, OPTICS_GFX_ERROR_INVALID_ARGUMENT, "glyph run needs quads");
         return;
     }
 
@@ -592,8 +589,8 @@ void optics_gfx_canvas_draw_glyph_run(optics_gfx_canvas *c, const optics_gfx_gly
 
     if (host) {
         if (!desc->host_coverage || !desc->host_atlas_w || !desc->host_atlas_h) {
-            OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                            "device-less canvas requires host_coverage in glyph run");
+            canvas_fail(c, OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                        "device-less canvas requires host_coverage in glyph run");
             return;
         }
         atlas_w = desc->host_atlas_w;
@@ -605,28 +602,20 @@ void optics_gfx_canvas_draw_glyph_run(optics_gfx_canvas *c, const optics_gfx_gly
         if (host_atlas_gen != OPTICS_GFX_HOST_ATLAS_UNVERSIONED)
             canvas_host_atlas_gen_track(c, desc->host_coverage, host_atlas_gen);
     } else {
-        /* GPU path needs a device + a bindless atlas image. */
-        if (!desc->atlas) {
-            OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                            "GPU canvas requires atlas image in glyph run");
-            return;
-        }
-        /* Ownership: the atlas must live on the canvas's device, else the
-         * batch would carry a bindless handle from a foreign heap. Void
-         * entry point, so the failure surfaces through the pass's sticky
-         * error (first error wins) as well as optics_gfx_get_last_error. */
-        if (desc->atlas->device != c->device) {
-            if (c->pass_error == OPTICS_GFX_OK)
-                c->pass_error = OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-            OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                            "glyph run atlas belongs to a different device than the canvas");
+        if (!desc->atlas || desc->atlas->device != c->device ||
+            (desc->sampler && optics_gfx_sampler_owner(desc->sampler) != c->device)) {
+            canvas_fail(c, OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                        "glyph run requires an atlas and optional sampler on the canvas device");
             return;
         }
         sh = desc->sampler ? optics_gfx_sampler_bindless_handle(desc->sampler)
                            : optics_gfx_device_default_sampler_handle(c->device);
         if (sh == OPTICS_GFX_BINDLESS_INVALID ||
-            desc->atlas->bindless == OPTICS_GFX_BINDLESS_INVALID)
+            desc->atlas->bindless == OPTICS_GFX_BINDLESS_INVALID) {
+            canvas_fail(c, OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                        "glyph run requires sampleable resources");
             return;
+        }
         atlas_w = desc->atlas->width;
         atlas_h = desc->atlas->height;
         if (!canvas_track_foreign_image(c, desc->atlas))
@@ -662,23 +651,10 @@ void optics_gfx_canvas_draw_glyph_run(optics_gfx_canvas *c, const optics_gfx_gly
             float u1 = (float)(q->ax + q->aw) * inv_w;
             float v1 = (float)(q->ay + q->ah) * inv_h;
 
-            optics_gfx_point p0 = {q->sx, q->sy};
-            optics_gfx_point p1 = {q->sx + q->sw, q->sy};
-            optics_gfx_point p2 = {q->sx + q->sw, q->sy + q->sh};
-            optics_gfx_point p3 = {q->sx, q->sy + q->sh};
-
-            push_vertex(&verts[v_count], p0, tx, q->color);
-            push_vertex(&verts[v_count + 1], p1, tx, q->color);
-            push_vertex(&verts[v_count + 2], p2, tx, q->color);
-            push_vertex(&verts[v_count + 3], p0, tx, q->color);
-            push_vertex(&verts[v_count + 4], p2, tx, q->color);
-            push_vertex(&verts[v_count + 5], p3, tx, q->color);
-            verts[v_count]._pad = pack_uv(u0, v0);
-            verts[v_count + 1]._pad = pack_uv(u1, v0);
-            verts[v_count + 2]._pad = pack_uv(u1, v1);
-            verts[v_count + 3]._pad = pack_uv(u0, v0);
-            verts[v_count + 4]._pad = pack_uv(u1, v1);
-            verts[v_count + 5]._pad = pack_uv(u0, v1);
+            optics_gfx_point pts[4];
+            transform_quad(pts, (optics_gfx_rect){q->sx, q->sy, q->sw, q->sh}, tx);
+            quad_vertices(verts + v_count, pts, q->color);
+            quad_uv(verts + v_count, u0, v0, u1, v1);
             v_count += 6;
         }
 

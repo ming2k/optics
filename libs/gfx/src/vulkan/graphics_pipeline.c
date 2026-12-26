@@ -107,11 +107,11 @@ optics_gfx_result optics_gfx_graphics_pipeline_create(optics_gfx_device *d,
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT, "invalid depth mode");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
-    if (desc->push_constant_bytes > OPTICS_GFX_PUSH_CONSTANT_BYTES ||
-        desc->push_constant_bytes > d->props.limits.maxPushConstantsSize) {
+    if (!optics_gfx_push_range_valid(desc->push_constant_bytes,
+                                     d->props.limits.maxPushConstantsSize)) {
         OPTICS_GFX_FAIL(
             OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-            "push_constant_bytes exceeds OPTICS_GFX_PUSH_CONSTANT_BYTES or device limit");
+            "push_constant_bytes must fit the device and gfx limits in whole 32-bit words");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
     if (desc->vertex_binding) {
@@ -351,13 +351,12 @@ void optics_gfx_graphics_pipeline_release(optics_gfx_graphics_pipeline *p) {
         optics_gfx_vk_retire_pipeline(d, p->pipeline);
         p->pipeline = VK_NULL_HANDLE;
     }
-    optics_gfx_device *pd = p->device;
-    optics_gfx_vk_layout_object_destroyed(pd, p->layout);
+    optics_gfx_vk_layout_object_destroyed(d, p->layout);
     /* No "vk_pipeline" release here: the row follows the VkPipeline object, which
      * the retire queue owns from this point. The wrapper's host bytes are the
      * "host" row, cleared by optics_gfx_internal_free below. */
-    optics_gfx_internal_free(pd, p);
-    optics_gfx_device_release(pd);
+    optics_gfx_internal_free(d, p);
+    optics_gfx_device_release(d);
 }
 
 VkPipeline optics_gfx_graphics_pipeline_vk_pipeline(const optics_gfx_graphics_pipeline *p) {
@@ -373,8 +372,12 @@ void optics_gfx_graphics_pipeline_bind(optics_gfx_frame *f,
     if (!f || !opts || !opts->pipeline || !opts->pipeline->pipeline)
         return;
     optics_gfx_graphics_pipeline *p = opts->pipeline;
-    const void *push_constants = opts->push_constants;
-    uint32_t push_bytes = opts->push_bytes;
+    if (p->device != optics_gfx_frame_device(f) ||
+        !optics_gfx_push_data_valid(opts->push_constants, opts->push_bytes, p->push_bytes)) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                        "invalid graphics pipeline device or push data");
+        return;
+    }
     VkCommandBuffer cmd = optics_gfx_frame_vk_command_buffer(f);
     if (!cmd)
         return;
@@ -387,14 +390,8 @@ void optics_gfx_graphics_pipeline_bind(optics_gfx_frame *f,
                                 nullptr);
     }
 
-    if (push_constants && push_bytes > 0) {
-        if (push_bytes > p->push_bytes) {
-            OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                            "optics_gfx_graphics_pipeline_bind push_bytes exceeds pipeline range");
-            return;
-        }
+    if (opts->push_bytes)
         vkCmdPushConstants(cmd, p->layout,
-                           VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, push_bytes,
-                           push_constants);
-    }
+                           VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                           opts->push_bytes, opts->push_constants);
 }

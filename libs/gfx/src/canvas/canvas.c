@@ -607,21 +607,19 @@ optics_gfx_result optics_gfx_canvas_end(optics_gfx_canvas *c) {
         while (c->state_top)
             optics_gfx_canvas_restore(c);
     }
-    optics_gfx_result result = c->pass_error;
     /* ADR-0089 1B-2B: draws may have appended sampled-image reads to this
      * pass's node while it recorded. Re-validate before the output transform
      * consumes the pass's write: a read the plan cannot order fails closed. */
     if (c->plan_node != UINT32_MAX && c->frame && c->frame->surface) {
         optics_gfx_result plan_result =
             optics_gfx_render_plan_validate_reported(&c->frame->render_plan);
-        if (plan_result != OPTICS_GFX_OK) {
-            if (c->pass_error == OPTICS_GFX_OK)
-                c->pass_error = plan_result;
-            result = plan_result;
-        }
+        if (c->pass_error == OPTICS_GFX_OK)
+            c->pass_error = plan_result;
     }
     c->plan_node = UINT32_MAX;
     c->backend->end_pass(c->backend, c);
+    /* Closing the pass can flush the last deferred batch. */
+    const optics_gfx_result result = c->pass_error;
 
     c->cpu_target = (canvas_cpu_target){};
     if (c->bound_target) {
@@ -689,14 +687,14 @@ void optics_gfx_canvas_save_layer(optics_gfx_canvas *c,
         return;
     }
 
+    if (c->pass_error != OPTICS_GFX_OK)
+        return;
     if (!opts) {
         c->pass_error = OPTICS_GFX_ERROR_INVALID_ARGUMENT;
         return;
     }
     const optics_gfx_rect *bounds = opts->bounds;
     float opacity = opts->opacity;
-    if (c->pass_error != OPTICS_GFX_OK)
-        return;
     if (!isfinite(opacity) || opacity < 0.0f || opacity > 1.0f ||
         !isfinite(opts->corner_radii.tl) || opts->corner_radii.tl < 0.0f ||
         !isfinite(opts->corner_radii.tr) || opts->corner_radii.tr < 0.0f ||
@@ -752,6 +750,7 @@ void optics_gfx_canvas_save_layer(optics_gfx_canvas *c,
                           clip.radii.bl > 0.0f;
         }
     }
+    canvas_record_discard(c);
     optics_gfx_result result =
         c->backend->save_layer(c->backend, c, &area, opacity, clip.active ? &clip : nullptr);
     if (result != OPTICS_GFX_OK) {
@@ -768,8 +767,6 @@ void optics_gfx_canvas_save_layer(optics_gfx_canvas *c,
         c->layer_depth_peak = depth;
     size_t layer_bytes = (size_t)c->fb_width * c->fb_height * 8;
     c->transient_bytes_allocated += layer_bytes;
-
-    /* Bounds are allocation hints. Only an explicit clip truncates content. */
 }
 
 void optics_gfx_canvas_restore(optics_gfx_canvas *c) {
@@ -784,8 +781,8 @@ void optics_gfx_canvas_restore(optics_gfx_canvas *c) {
     }
     bool was_layer = c->states[c->state_top].is_layer;
     c->state_top--;
-    c->backend->set_scissor(c->backend, c, c->states[c->state_top].scissor);
     if (was_layer && c->backend && c->backend->restore_layer) {
+        canvas_record_discard(c);
         c->backend->restore_layer(c->backend, c);
     }
 }
@@ -932,7 +929,6 @@ void optics_gfx_canvas_clip_rect(optics_gfx_canvas *c, optics_gfx_rect r) {
     }
 
     state->scissor = sc;
-    c->backend->set_scissor(c->backend, c, sc);
 }
 
 uint64_t optics_gfx_canvas_dropped_draws(const optics_gfx_canvas *c) {

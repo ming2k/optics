@@ -149,13 +149,6 @@ static void end(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c) {
     if (c->pass_error != OPTICS_GFX_OK)
         c->frame->error = c->pass_error;
 }
-static void scissor(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c,
-                    optics_gfx_recti clip) {
-    /* The clip is captured with each draw. */
-}
-static bool bind(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c, canvas_pipe_id id) {
-    return id <= CANVAS_PIPE_VECTOR;
-}
 static uint32_t texture(optics_gfx_canvas *c, uint32_t handle) {
     optics_gfx_frame *f = c->frame;
     for (size_t k = 0; k < f->count; k++) {
@@ -242,8 +235,9 @@ static optics_gfx_result cover(const optics_gfx_canvas_backend *self, optics_gfx
     build_push(c, paint, &pc);
     uint32_t im = 0;
     if (paint->kind == CANVAS_PAINT_IMAGE) {
-        if (!canvas_track_foreign_image(c, paint->gradient.image.image))
-            return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+        if (!canvas_track_foreign_image(c, paint->gradient.image.image) ||
+            !canvas_track_sampler(c, paint->gradient.image.sampler))
+            return c->pass_error;
         im = texture(c, pc.vector.image_handle);
         if (!im)
             return c->pass_error;
@@ -297,8 +291,6 @@ const optics_gfx_canvas_backend *optics_gfx_canvas_backend_gpu(void) {
                                                   .end_pass = end,
                                                   .save_layer = save,
                                                   .restore_layer = restore,
-                                                  .set_scissor = scissor,
-                                                  .bind_program = bind,
                                                   .fill_rect = fill_rect,
                                                   .submit = submit,
                                                   .submit_cover = cover};

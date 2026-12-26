@@ -19,6 +19,8 @@ meson setup build -Dexamples=true
 meson compile -C build
 ```
 
+The Vulkan starters `shader_window` and `custom_effect` build on Linux only.
+With `-Dtext=false`, Meson omits `hello_app` and both showcases.
 Binaries are placed under `./build/examples/getting_started/` and `./build/examples/showcase/`.
 
 ---

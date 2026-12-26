@@ -38,8 +38,7 @@ static int partial_levels(const uint8_t *buf, uint32_t w, uint32_t h, uint32_t s
     return count;
 }
 
-/* Draw one stroked circle path — general path geometry, so it goes through the
- * tessellator and therefore through sample coverage. */
+/* Exercise analytic coverage of a stroke outline through the general path API. */
 static void draw_stroked_path(optics_gfx_canvas *c) {
     optics_gfx_arena arena;
     if (optics_gfx_arena_init(&arena, 32u * 1024u, nullptr) != OPTICS_GFX_OK)

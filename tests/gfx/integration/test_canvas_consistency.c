@@ -3,15 +3,8 @@
  * by the GPU backend (offscreen surface, ADR-0013) and by the software
  * CPU backend (ADR-0019), then compared pixel-by-pixel.
  *
- * The CPU backend is the rendering oracle: it is a pure-C, bit-exact
- * reimplementation of the canvas pipeline, so it produces the same
- * output on every OS. A platform port is consistent when its GPU path
- * agrees with that oracle within tolerance — this is the test the
- * Windows/macOS CI lanes run to prove it.
- *
- * MSAA (GPU, 4x) and supersampling (CPU, 4x) antialiasing legitimately
- * differ at coverage edges, so the assertions combine tight probes at
- * interior points with global statistics that bound the edge deviation:
+ * Compare the GPU path against the CPU reference at native resolution.
+ * Allow small differences in edge coverage and output quantization.
  *   - probe points (flat interiors, gradient stops) must match closely;
  *   - the mean absolute channel difference over the frame stays small;
  *   - only a small fraction of pixels may show large (edge) deviation.

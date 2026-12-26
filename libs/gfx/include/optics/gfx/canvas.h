@@ -500,9 +500,7 @@ typedef struct optics_gfx_display_list_binding {
     optics_gfx_sampler *sampler; /* optional (nullptr = default linear) */
 } optics_gfx_display_list_binding;
 
-/* Submit an immutable display list to a canvas for batch execution. A list
- * that declares dynamic inputs fails with OPTICS_GFX_ERROR_INVALID_STATE here; use
- * the bound form below. */
+/* Provide one binding for each dynamic image slot declared by the list. */
 typedef struct optics_gfx_canvas_submit_display_list_opts {
     const optics_gfx_display_list *list;
     const optics_gfx_display_list_binding *bindings;
@@ -704,19 +702,17 @@ typedef struct optics_gfx_canvas_cache_entry {
 
 #define OPTICS_GFX_CANVAS_CACHE_ENTRY_INIT {.slot = nullptr, .generation = 0}
 
-/* Start capturing every draw submitted between here and the matching
- * optics_gfx_canvas_cache_end into a new segment. Recording is passive: draws
- * are still submitted live, so a recorded frame renders exactly as an
- * unrecorded one. Recordings nest (e.g. a re-recording parent subtree
- * around a recording child); every active recording captures every draw.
- * Returns false (and records nothing) when called outside
- * begin_frame/end_frame or when the nesting-depth cap is hit — the caller
- * then simply draws without recording and must not call end_record. */
+/* Begin a best-effort recording during an active pass. Draws still execute
+ * live. Recordings may nest. Only call optics_gfx_canvas_cache_end when
+ * this function returns true. */
 OPTICS_GFX_API bool optics_gfx_canvas_cache_begin(optics_gfx_canvas *c);
 
-/* Close the innermost recording and return its handle (null on budget
- * overflow or allocation failure — the live draws still happened, only
- * the recording is lost). The segment stays valid until
+/* Close the innermost recording. A null slot means no reusable segment.
+ * Analytic contours, layer boundaries and list-owned host glyph data
+ * invalidate open recordings. The cache stores triangle batches and
+ * borrows only caller-managed host coverage. A pass error,
+ * budget overflow or allocation failure can also prevent caching.
+ * A successful segment stays valid until
  * optics_gfx_canvas_cache_release, LRU eviction under the canvas-wide byte
  * budget, or canvas destruction. */
 OPTICS_GFX_API optics_gfx_canvas_cache_entry optics_gfx_canvas_cache_end(optics_gfx_canvas *c);

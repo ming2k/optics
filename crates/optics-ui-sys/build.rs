@@ -9,13 +9,6 @@ fn main() {
         dep_env_prefixes: &["OPTICS_TEXT", "OPTICS_GFX"],
         include_libs: &["ui", "text", "gfx"],
         extra_pkg_config_includes: &[],
-        headers: &[
-            "ui.h",
-            "ui/export.h",
-            "ui/icon.h",
-            "ui/motion.h",
-            "ui/patterns.h",
-        ],
     });
 
     let bindings = probed

@@ -81,10 +81,10 @@ requirements, CI coverage and limits on each backend.
   the remaining gate, and both are marked so in their file headers:
   - Windows: compiled by the native `windows` CI lane (MSYS2 UCRT64). Needs
     Narrator/NVDA on hardware.
-  - macOS: compiled by the `macos` CI lane only. Needs VoiceOver.
-  Both consume the same platform-neutral mapping (`a11y_util.c`: affordances,
-  UIA control types, AX roles), which *is* unit-tested on every platform, so the
-  transports contain no role logic that could drift from AT-SPI.
+  - macOS has static review only. It needs a native build and VoiceOver tests.
+
+  The shared mapping in `a11y_util.c` has unit tests for affordances, UIA
+  control types and AX roles. The platform transports need separate checks.
 - **Live-region platform transport** (ADR-0191 §4, still open): the **channel**
   is landed and tested; AT-SPI `Announcement`, UIA `NotificationEvent` and Cocoa
   `NSAccessibilityAnnouncementRequested` are gated on verifying the signal shape
@@ -96,37 +96,28 @@ requirements, CI coverage and limits on each backend.
 
 ## Vulkan and CPU rasterization
 
-**Device (Vulkan) path.** Every Canvas pass runs cleanly at single-sample 1x with
-no MSAA attachment and no stencil attachment (`VK_FORMAT_UNDEFINED`). Geometry
-reaches pixels by one of three routes:
+Vulkan uses single-sample canvas passes without a stencil attachment. The
+front end transforms geometry to physical pixels and selects a route.
 
-| Route | Used for | Edge quality |
+| Route | Selection | Verification |
 |---|---|---|
-| Tiled analytic coverage (`CANVAS_PIPE_VECTOR`, `vk_submit_cover` + `canvas_tile_bin_*` / `canvas_tile_scan_*` compute pre-pass) | Path fills (nonzero and even-odd) and strokes across solid, linear/radial gradient, and image-pattern brushes (`OPTICS_GFX_BRUSH_IMAGE_PATTERN`), rotated/skewed/fractional rectangles, and rounded clips, across all 4 blend modes | Exact per-pixel area + analytical `.SampleGrad` image UVs; 80–155 distinct levels measured by `tests/gfx/integration/test_canvas_edge_quality.c` |
-| Distance fields (`canvas_sdf.frag.slang`) | Circles, rounded rects, squircles and their ring strokes under a similarity transform | Exact |
-| Axis-aligned integer fast path | Integer axis-aligned solid/gradient rectangles (batched via `submit_triangles`) and unclipped unrotated integer images (`CANVAS_PIPE_IMAGE`) | Pixel-aligned; preserves 2-draw rect batching |
+| Tiled coverage | Path fills, stroke outlines and rectangles that need fractional coverage. The Vulkan backend bins contours and computes coverage before compositing. | `test_canvas_coverage_ceiling.c` requires at least 80 GPU levels and more than 16 CPU levels along the same oblique edge. |
+| Distance fields | Solid `SRC_OVER` circles and rounded rectangles under rotation, translation and uniform positive scale. Shear, reflection and nonuniform scaling use contours. | `test_canvas_consistency.c` compares pixels with the CPU implementation. |
+| Triangle batches | Pixel-aligned solid and gradient rectangles, sampled image quads and glyph runs. Each batch captures its scissor. | `test_canvas_render.c` checks pixels after transformation, clipping and replay. |
 
-**CPU path.** `backend_cpu.c` runs at native 1x resolution across all 4 blend
-modes (`SRC_OVER`, `SRC`, `PLUS`, `MULTIPLY`) with `canvas_coverage_rasterize`
-for both path fills and stroke outlines, `frag_sdf` for SDF primitives,
-and 1x `optics_gfx_canvas_cpu_coverage` readback. Image draws remain GPU-only.
+The CPU backend uses destination-resolution coverage for both fill contours
+and stroke outlines. It accepts host glyph coverage. GPU image sampling
+requires a device. Both paths can grow scratch buffers for complex paths.
+Rounded layer clips apply when the group is composited on restore.
 
-**Closed limits & retired legacy routes.**
+### Failure and cache behavior
 
-1. **Tiled GPU compute rasterizer landed** (`canvas_tile_common.slang`,
-   `canvas_tile_bin.comp.slang`, `canvas_tile_scan.comp.slang`, deferred pass
-   batching in `canvas/vulkan/backend.c` with exact per-pixel-row suffix backdrops): the
-   4096-segment and 64M-evaluation caps are deleted; `test_tile_b3_backdrop`
-   and `test_canvas_edge_quality` verify paths >5k segments and strokes >4k edges.
-2. **Dynamic flattening & stroking capacity landed**: `canvas_flatten_path` and
-   `geometry_stroke.c` grow scratch buffers dynamically instead of dropping
-   points past 2048 points / 64 contours.
-3. **Image-pattern & rotated/fractional rect AA landed**: `OPTICS_GFX_BRUSH_IMAGE_PATTERN`
-   and non-pixel-aligned rectangles route through `CANVAS_PIPE_VECTOR` while
-   unclipped integer axis-aligned rects keep batched draws.
-4. **Deleted ("retired") legacy paths**: the ear-clip tessellator (`geometry_tess.c`,
-   its cache, and the installed "algorithm vault" copy, ADR-0173), the
-   stencil-then-cover fallback (stencil and cover pipelines, the no-stencil
-   canvas descriptor; its struct tag stays reserved), the MSAA option (canvas
-   antialias enum, Vulkan MSAA attachment and pipeline sample axis), and CPU
-   supersampling (the supersample field and its sample buffer).
+- `canvas_submit_cover` routes fills, strokes and fractional rectangles
+  through the same backend operation. Submission failures propagate to
+  pass end. `test_canvas_cpu.c` injects coverage and flush failures.
+- The canvas cache stores triangle batches. Contours and layer boundaries
+  invalidate open recordings, including ancestors. `test_canvas_record.c`
+  checks that live pixels survive and no partial entry is published.
+- Replaying a child while recording its parent retains the referenced
+  images and samplers in the parent. `test_canvas_render.c` releases the
+  child before comparing the parent's pixels with the original frame.

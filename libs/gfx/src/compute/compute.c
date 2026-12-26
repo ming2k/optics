@@ -38,11 +38,11 @@ optics_gfx_result optics_gfx_compute_pipeline_create(optics_gfx_device *d,
     }
     if (!optics_gfx_validate_spirv(desc->spirv, desc->spirv_word_count, "compute"))
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    if (desc->push_constant_bytes > OPTICS_GFX_PUSH_CONSTANT_BYTES ||
-        desc->push_constant_bytes > d->props.limits.maxPushConstantsSize) {
+    if (!optics_gfx_push_range_valid(desc->push_constant_bytes,
+                                     d->props.limits.maxPushConstantsSize)) {
         OPTICS_GFX_FAIL(
             OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-            "push_constant_bytes exceeds OPTICS_GFX_PUSH_CONSTANT_BYTES or device limit");
+            "push_constant_bytes must fit the device and gfx limits in whole 32-bit words");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
     *out = nullptr;
@@ -161,12 +161,11 @@ void optics_gfx_compute_pipeline_release(optics_gfx_compute_pipeline *p) {
         optics_gfx_vk_retire_pipeline(d, p->pipeline);
         p->pipeline = VK_NULL_HANDLE;
     }
-    optics_gfx_device *pd = p->device;
     bool weak = p->device_weak;
-    optics_gfx_vk_layout_object_destroyed(pd, p->layout);
-    optics_gfx_internal_free(pd, p);
+    optics_gfx_vk_layout_object_destroyed(d, p->layout);
+    optics_gfx_internal_free(d, p);
     if (!weak)
-        optics_gfx_device_release(pd);
+        optics_gfx_device_release(d);
 }
 
 void optics_gfx_compute_pipeline_make_device_weak(optics_gfx_compute_pipeline *p) {
@@ -183,17 +182,16 @@ VkPipelineLayout optics_gfx_compute_pipeline_vk_layout(optics_gfx_compute_pipeli
     return p ? p->layout : VK_NULL_HANDLE;
 }
 
-void optics_gfx_compute_dispatch(const optics_gfx_compute_dispatch_opts *opts) {
-    if (!opts || !opts->cmd || !opts->pipeline || !opts->pipeline->pipeline)
-        return;
-    VkCommandBuffer cmd = opts->cmd;
-    optics_gfx_compute_pipeline *pipeline = opts->pipeline;
-    const void *push_constants = opts->push_constants;
-    uint32_t push_bytes = opts->push_bytes;
-    uint32_t group_x = opts->group_x;
-    uint32_t group_y = opts->group_y;
-    uint32_t group_z = opts->group_z;
+static bool dispatch_valid(const optics_gfx_compute_dispatch_opts *opts) {
+    const optics_gfx_compute_pipeline *p = opts->pipeline;
+    if (!p || !optics_gfx_push_data_valid(opts->push_constants, opts->push_bytes, p->push_bytes))
+        return false;
+    const uint32_t *limit = p->device->props.limits.maxComputeWorkGroupCount;
+    return opts->group_x <= limit[0] && opts->group_y <= limit[1] && opts->group_z <= limit[2];
+}
 
+static void record_dispatch(VkCommandBuffer cmd, const optics_gfx_compute_dispatch_opts *opts) {
+    const optics_gfx_compute_pipeline *pipeline = opts->pipeline;
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline->pipeline);
 
     /* Bind the device bindless set. Even pipelines that don't reach
@@ -205,21 +203,18 @@ void optics_gfx_compute_dispatch(const optics_gfx_compute_dispatch_opts *opts) {
                                 &bindless, 0, nullptr);
     }
 
-    if (push_constants && push_bytes > 0) {
-        if (push_bytes > pipeline->push_bytes) {
-            /* Refuse to write past the pipeline's declared range — the
-             * shader would read garbage beyond what its push block
-             * declared, masking a mismatched build silently. Skip the
-             * dispatch entirely and surface the error. */
-            OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                            "optics_gfx_compute_dispatch push_bytes exceeds pipeline range");
-            return;
-        }
-        vkCmdPushConstants(cmd, pipeline->layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, push_bytes,
-                           push_constants);
-    }
+    if (opts->push_bytes)
+        vkCmdPushConstants(cmd, pipeline->layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, opts->push_bytes,
+                           opts->push_constants);
+    vkCmdDispatch(cmd, opts->group_x, opts->group_y, opts->group_z);
+}
 
-    vkCmdDispatch(cmd, group_x, group_y, group_z);
+void optics_gfx_compute_dispatch(const optics_gfx_compute_dispatch_opts *opts) {
+    if (!opts || !opts->cmd || !dispatch_valid(opts)) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT, "invalid compute dispatch");
+        return;
+    }
+    record_dispatch(opts->cmd, opts);
 }
 
 /* Bindless indices and device addresses live inside arbitrary push data.
@@ -246,13 +241,10 @@ optics_gfx_result optics_gfx_compute_submit(const optics_gfx_compute_dispatch_op
     if (!count || !dispatches || !dispatches[0].pipeline)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     optics_gfx_device *d = dispatches[0].pipeline->device;
-    const uint32_t *limit = d->props.limits.maxComputeWorkGroupCount;
     for (size_t i = 0; i < count; i++) {
         const optics_gfx_compute_dispatch_opts *o = &dispatches[i];
-        if (o->cmd || !o->pipeline || o->pipeline->device != d ||
-            (o->push_bytes && !o->push_constants) || o->push_bytes % 4 ||
-            o->push_bytes > o->pipeline->push_bytes || !o->group_x || !o->group_y || !o->group_z ||
-            o->group_x > limit[0] || o->group_y > limit[1] || o->group_z > limit[2]) {
+        if (o->cmd || !dispatch_valid(o) || o->pipeline->device != d || !o->group_x ||
+            !o->group_y || !o->group_z) {
             OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT, "invalid compute batch entry");
             return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
         }
@@ -272,9 +264,7 @@ optics_gfx_result optics_gfx_compute_submit(const optics_gfx_compute_dispatch_op
                             i ? VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
                               : VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
                             VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
-            optics_gfx_compute_dispatch_opts dispatch = dispatches[i];
-            dispatch.cmd = cmd;
-            optics_gfx_compute_dispatch(&dispatch);
+            record_dispatch(cmd, &dispatches[i]);
         }
         compute_barrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                         VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT | VK_PIPELINE_STAGE_2_HOST_BIT);

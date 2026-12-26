@@ -9,7 +9,6 @@ fn main() {
         dep_env_prefixes: &["OPTICS_GFX"],
         include_libs: &["text", "gfx"],
         extra_pkg_config_includes: &[],
-        headers: &["text.h"],
     });
 
     let bindings = probed

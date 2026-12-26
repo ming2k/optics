@@ -303,10 +303,7 @@ test_frame_damage = executable('test_frame_damage',
 )
 test('frame_damage', test_frame_damage, suite : 'integration')
 
-# Coverage ceiling (ADR-0119 S3 target): measures the distinct coverage levels
-# along one oblique edge on the GPU path (4x MSAA) against the CPU coverage
-# path, so S3's motivation is a number in the suite and its completion inverts
-# the assertion rather than going unnoticed.
+# Compare CPU and GPU analytic coverage along one oblique edge (ADR-0119).
 test_canvas_coverage_ceiling = executable('test_canvas_coverage_ceiling',
   'test_canvas_coverage_ceiling.c',
   dependencies : [optics_gfx_test_support_dep],

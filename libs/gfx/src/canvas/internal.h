@@ -30,9 +30,6 @@ typedef struct canvas_paint {
     canvas_paint_kind kind;
     optics_gfx_color color; /* SOLID: fill colour; IMAGE: tint; gradient: ignored */
 
-    /* Extension chain head; tagged with an OPTICS_GFX_TYPE_* value (optics_gfx_struct_type). NULL
-     * for every paint produced by the constructors below and by zero-init. */
-
     /* Stroke parameters — apply to every stroke_path regardless of kind. */
     float stroke_width;
     float miter_limit;
@@ -271,11 +268,7 @@ struct optics_gfx_canvas {
     optics_gfx_host_atlas_gen host_atlas_gens[OPTICS_GFX_CANVAS_HOST_ATLAS_GEN_CAP];
     uint32_t host_atlas_gen_next; /* round-robin insert slot */
 
-    /* Active blend mode for the next submit, set by submit_triangles*
-     * from the paint (ADR: canvas blend modes). The GPU backend uses
-     * it to key into the per-blend pipeline cache; the CPU backend
-     * uses it to pick the compositing routine. STENCIL_WRITE ignores
-     * it (color writes are off). Defaults to SRC_OVER. */
+    /* Per-draw blend for pipeline selection, CPU compositing and replay. */
     optics_gfx_blend_mode pending_blend;
 
     /* Display-list segments (see "Display-list segments" above). The
@@ -470,15 +463,9 @@ void optics_gfx_canvas_free(optics_gfx_device *d, void *p);
 bool optics_gfx_canvas_alloc_scratch(optics_gfx_canvas *c);
 void optics_gfx_canvas_free_scratch(optics_gfx_canvas *c);
 
-void push_vertex(optics_gfx_canvas_vertex *v, optics_gfx_point p, optics_gfx_mat3x2 tx,
-                 optics_gfx_color c);
 void canvas_set_image_color(optics_gfx_canvas_push *out, const optics_gfx_image *img,
                             uint32_t kind);
 void build_push(optics_gfx_canvas *c, const canvas_paint *paint, optics_gfx_canvas_push *out);
-void submit_triangles(optics_gfx_canvas *c, const canvas_paint *paint,
-                      const optics_gfx_canvas_vertex *verts, uint32_t vertex_count);
-void submit_triangles_id(optics_gfx_canvas *c, const canvas_paint *paint, canvas_pipe_id id,
-                         const optics_gfx_canvas_vertex *verts, uint32_t vertex_count);
 void draw_image_with_sampler_handle(optics_gfx_canvas *c, optics_gfx_image *img,
                                     uint32_t image_handle, optics_gfx_sampler *sampler,
                                     optics_gfx_bindless_handle sh, optics_gfx_rect dst,
@@ -490,9 +477,9 @@ void draw_image_with_sampler_handle(optics_gfx_canvas *c, optics_gfx_image *img,
 /* ------------------------------------------------------------------ */
 
 /* Single submission choke point: capture into every active recording
- * (when any), then hand the batch to the backend. All front-end draw
- * paths route through here instead of calling backend->submit directly
- * so a recording never misses a draw. */
+ * (when any), then hand the batch to the backend. Only triangle batches have a
+ * cache encoding. Other operations invalidate active recordings. */
+void canvas_record_discard(optics_gfx_canvas *c);
 void canvas_emit(optics_gfx_canvas *c, canvas_pipe_id id, const optics_gfx_canvas_push *push,
                  const optics_gfx_canvas_vertex *verts, uint32_t vertex_count);
 
@@ -558,6 +545,9 @@ static inline optics_gfx_point pt_scale(optics_gfx_point a, float k) {
 /*  Internal rasterization primitives (ADR-0087)                      */
 /* ------------------------------------------------------------------ */
 
+void canvas_submit_cover(optics_gfx_canvas *c, const optics_gfx_point *pts,
+                         const optics_gfx_canvas_contour *contours, uint32_t count,
+                         optics_gfx_fill_rule rule, const canvas_paint *paint);
 void canvas_fill_path_internal(optics_gfx_canvas *c, const optics_gfx_path *p,
                                const canvas_paint *paint);
 void canvas_stroke_path_internal(optics_gfx_canvas *c, const optics_gfx_path *p,

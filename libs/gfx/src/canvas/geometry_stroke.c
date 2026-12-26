@@ -422,12 +422,6 @@ void canvas_stroke_path_internal(optics_gfx_canvas *c, const optics_gfx_path *p,
         return;
     if (paint->stroke_width <= 0.0f)
         return;
-    if (!c->backend || !c->backend->submit_cover) {
-        canvas_fail(c, OPTICS_GFX_ERROR_UNSUPPORTED,
-                    "analytic stroke coverage unsupported by canvas backend");
-        return;
-    }
-
     optics_gfx_mat3x2 tx = c->states[c->state_top].transform;
     float pixel_scale = optics_gfx_canvas_mat3x2_pixel_scale(tx);
 
@@ -451,9 +445,6 @@ void canvas_stroke_path_internal(optics_gfx_canvas *c, const optics_gfx_path *p,
     if (o.failed || o.contour_count == 0)
         return;
 
-    optics_gfx_result r = c->backend->submit_cover(
-        c->backend, c, c->scratch_outline_pts, c->scratch_outline_contours, o.contour_count,
-        OPTICS_GFX_FILL_NON_ZERO, paint, c->states[c->state_top].scissor);
-    if (r != OPTICS_GFX_OK)
-        canvas_fail(c, r, "analytic stroke submission failed");
+    canvas_submit_cover(c, c->scratch_outline_pts, c->scratch_outline_contours, o.contour_count,
+                        OPTICS_GFX_FILL_NON_ZERO, paint);
 }

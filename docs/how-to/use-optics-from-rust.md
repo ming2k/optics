@@ -90,14 +90,23 @@ fn main() {
 
 ## 4. Point the build at the libraries
 
-Cargo checks the dependency out without a Meson build tree, so tell the build
-scripts where the libraries are. Use the variable that matches step 2:
+Choose the C libraries for the Git dependency. An explicit build directory
+must contain the requested components in `meson-uninstalled/`. The build
+scripts use the selected package's header paths unless you override them.
 
 | Optics build | Set |
 | :--- | :--- |
 | Uninstalled tree | `OPTICS_BUILD_DIR=/path/to/optics/build` |
-| Installed prefix | `PKG_CONFIG_PATH=$HOME/.local/optics/lib/pkgconfig` (the libdir may be `lib64` or `lib/<triplet>`) |
-| System install (`/usr`, `/usr/local`) | nothing |
+| Prebuilt prefix | `OPTICS_PREBUILT_DIR=/path/to/prefix` |
+| Installed prefix | `OPTICS_USE_INSTALLED=1` and `PKG_CONFIG_PATH=$HOME/.local/optics/lib/pkgconfig` (the libdir may be `lib64` or `lib/<triplet>`) |
+| System install (`/usr`, `/usr/local`) | `OPTICS_USE_INSTALLED=1` |
+
+With no overrides, the scripts try the checkout's default build and an
+exact pkg-config match. If neither is available and the checkout includes
+the C sources, they can build into a separate cache with Meson and Ninja.
+Set `OPTICS_NO_AUTO_BUILD=1` to require an existing build or installation.
+For a prefix with multiple target architectures, select the target-specific
+pkg-config directory using the installed-prefix option.
 
 Set them for every build of the project in `.cargo/config.toml`, so that
 `cargo build`, `cargo test`, and Rust Analyzer all see them:

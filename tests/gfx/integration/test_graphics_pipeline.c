@@ -175,13 +175,17 @@ int main(void) {
                   OPTICS_GFX_ERROR_INVALID_ARGUMENT);
     }
 
-    /* --- push constant budget exceeded --- */
+    /* --- push constant budget and word alignment --- */
     {
         optics_gfx_graphics_pipeline_desc desc = base_desc();
-        desc.push_constant_bytes = OPTICS_GFX_PUSH_CONSTANT_BYTES + 1u;
+        desc.push_constant_bytes = OPTICS_GFX_PUSH_CONSTANT_BYTES + 4u;
         optics_gfx_graphics_pipeline *p = nullptr;
         OT_EXPECT(optics_gfx_graphics_pipeline_create(d, &desc, &p) ==
                   OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+        desc.push_constant_bytes = 3;
+        OT_EXPECT(optics_gfx_graphics_pipeline_create(d, &desc, &p) ==
+                  OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+        OT_EXPECT(p == nullptr);
     }
 
     /* --- missing colour format and invalid depth mode rejected --- */

@@ -376,11 +376,20 @@ directly on Linux via `meson test -C build`:
 
 #### macOS verification status
 
-Both macOS jobs, their manual inputs and the Linux Metal translation step
-are disabled. The hosted ARM64 pool could not allocate a runner. The
-[Intel VM](https://github.com/ming2k/optics/actions/runs/51600387610)
-lacked Metal 4. The [platform matrix](../cross-platform.md#support-tiers)
-records this gap in coverage.
+CI runs no native macOS jobs. Shader translation checks the generated
+MSL. A native test requires a macOS 26+ host with a Metal 4 device and
+the matching SDK. After configuring and compiling the full test build,
+run the integration suite locally with validation enabled.
+
+```sh
+OPTICS_TEST_REQUIRE_GPU=1 OPTICS_TEST_REQUIRE_VALIDATION=1 MTL_DEBUG_LAYER=1 \
+  meson test -C build --print-errorlogs --suite integration --logbase metal4
+python3 tools/ci/check-metal-tests.py build/meson-logs/metal4.json
+```
+
+The checker rejects skipped tests and missing rendering coverage. Record
+the host, GPU, SDK and test log with any native results. The
+[platform matrix](../cross-platform.md#support-tiers) tracks CI coverage.
 
 ### Browser rendering
 

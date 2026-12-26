@@ -9,21 +9,6 @@ fn main() {
         dep_env_prefixes: &["OPTICS_GFX"],
         include_libs: &["window", "gfx"],
         extra_pkg_config_includes: &[],
-        headers: &[
-            "window.h",
-            "window/loop.h",
-            "window/state.h",
-            "window/capability.h",
-            "window/cursor.h",
-            "window/dnd.h",
-            "window/event.h",
-            "window/headless.h",
-            "window/host.h",
-            "window/a11y_prefs.h",
-            "window/theme.h",
-            "window/file_dialog.h",
-            "window/a11y.h",
-        ],
     });
 
     let bindings = probed

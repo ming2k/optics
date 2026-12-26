@@ -10,10 +10,8 @@
  *
  * Entries are now keyed by 128-pixel buckets, so a sweep across 21 extents
  * that all fall inside 3 buckets must park only 3 entries per slot. The
- * allocator's live-allocation count is the observable: unlike slab-pooled
- * bytes, it counts one allocation per canvas-owned image (linear, stencil,
- * msaa variants), so the difference between 3 and 16 parked entries is a
- * multiple of images per slot, far outside any slack the allocator adds.
+ * allocator's live-allocation count tracks each canvas-owned image even
+ * when the allocator reuses its backing slabs.
  *
  * Asserts the bucketed steady state is materially smaller than the exact-
  * dimension steady state would be: fewer than half the allocations of the

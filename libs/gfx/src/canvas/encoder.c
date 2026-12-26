@@ -612,7 +612,6 @@ static void execute_commands(optics_gfx_canvas *c, const optics_gfx_display_list
             optics_gfx_canvas_state saved_state = c->states[c->state_top];
             execute_commands(c, cmd->list, bindings);
             c->states[c->state_top] = saved_state;
-            c->backend->set_scissor(c->backend, c, saved_state.scissor);
             break;
         }
         case OPTICS_GFX_CMD_DRAW_GEOM: {
@@ -658,6 +657,9 @@ static void execute_commands(optics_gfx_canvas *c, const optics_gfx_display_list
                 payload += (size_t)cmd->quad_count * sizeof(optics_gfx_glyph_quad);
             }
             if (cmd->host_cov_bytes > 0) {
+                /* The list owns these bytes. A cache entry can outlive it. */
+                if (!c->device)
+                    canvas_record_discard(c);
                 desc.host_coverage = payload;
             }
 
@@ -767,12 +769,10 @@ optics_gfx_canvas_submit_display_list(optics_gfx_canvas *c,
         .transform = optics_gfx_mat3x2_scale(c->content_scale, c->content_scale),
         .scissor = c->pass_scissor,
     };
-    c->backend->set_scissor(c->backend, c, c->states[0].scissor);
     execute_commands(c, list, &bound);
     optics_gfx_result result = c->pass_error;
     memcpy(c->states, saved, sizeof(saved));
     c->state_top = saved_top;
-    c->backend->set_scissor(c->backend, c, c->states[c->state_top].scissor);
     return result;
 }
 

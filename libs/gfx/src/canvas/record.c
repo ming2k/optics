@@ -95,6 +95,11 @@ static void slot_poison(optics_gfx_canvas_record_slot *s) {
         s->state = OPTICS_GFX_RECORD_SLOT_POISONED;
 }
 
+void canvas_record_discard(optics_gfx_canvas *c) {
+    for (uint32_t i = 0; i < c->record_depth; ++i)
+        slot_poison(c->record_stack[i]);
+}
+
 /* Grow `*buf` (element size `esz`) to `need` elements. Returns false on
  * allocation failure; the old buffer stays valid for slot_free_contents. */
 static bool slot_grow(optics_gfx_canvas *c, void **buf, uint32_t *cap, uint32_t need, size_t esz) {
@@ -278,11 +283,11 @@ optics_gfx_canvas_cache_entry optics_gfx_canvas_cache_end(optics_gfx_canvas *c) 
     optics_gfx_canvas_cache_entry null_rec = OPTICS_GFX_CANVAS_CACHE_ENTRY_INIT;
     if (!c || c->record_depth == 0) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_STATE,
-                        "optics_gfx_canvas_cache_end without begin_record");
+                        "optics_gfx_canvas_cache_end without optics_gfx_canvas_cache_begin");
         return null_rec;
     }
     optics_gfx_canvas_record_slot *s = c->record_stack[--c->record_depth];
-    if (s->state == OPTICS_GFX_RECORD_SLOT_POISONED) {
+    if (s->state == OPTICS_GFX_RECORD_SLOT_POISONED || c->pass_error != OPTICS_GFX_OK) {
         slot_free_contents(c, s);
         s->state = OPTICS_GFX_RECORD_SLOT_FREE;
         s->generation++;
@@ -345,6 +350,17 @@ bool optics_gfx_canvas_cache_replay(optics_gfx_canvas *c, optics_gfx_canvas_cach
             return false;
     }
 
+    for (uint32_t i = 0; i < s->sampler_count; ++i) {
+        if (!canvas_track_sampler(c, s->samplers[i]))
+            return false;
+    }
+    if (c->record_depth) {
+        for (uint32_t i = 0; i < s->image_count; ++i)
+            canvas_record_retain_image(c, s->images[i]);
+        for (uint32_t i = 0; i < s->sampler_count; ++i)
+            canvas_record_retain_sampler(c, s->samplers[i]);
+    }
+
     const optics_gfx_recti saved_scissor = cur->scissor;
     const optics_gfx_blend_mode saved_blend = c->pending_blend;
     const uint8_t *saved_atlas = c->pending_host_atlas;
@@ -354,11 +370,8 @@ bool optics_gfx_canvas_cache_replay(optics_gfx_canvas *c, optics_gfx_canvas_cach
 
     for (uint32_t i = 0; i < s->op_count; ++i) {
         const optics_gfx_record_op *op = &s->ops[i];
-        /* The CPU backend reads states[top].scissor directly, so the
-         * recorded scissor must be poked into the live state (restored
-         * below), not just sent to the backend. */
+        /* Every backend captures the active scissor at submission. */
         cur->scissor = op->scissor;
-        c->backend->set_scissor(c->backend, c, op->scissor);
         c->pending_blend = (optics_gfx_blend_mode)op->blend;
         c->pending_host_atlas = op->host_atlas;
         c->pending_host_atlas_w = op->host_atlas_w;
@@ -372,7 +385,6 @@ bool optics_gfx_canvas_cache_replay(optics_gfx_canvas *c, optics_gfx_canvas_cach
     }
 
     cur->scissor = saved_scissor;
-    c->backend->set_scissor(c->backend, c, saved_scissor);
     c->pending_blend = saved_blend;
     c->pending_host_atlas = saved_atlas;
     c->pending_host_atlas_w = saved_atlas_w;

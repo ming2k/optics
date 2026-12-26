@@ -32,7 +32,7 @@ typedef struct optics_gfx_compute_pipeline_desc {
     const uint32_t *spirv;
     size_t spirv_word_count;
     const char *entry_point;      /* nullptr => "main" */
-    uint32_t push_constant_bytes; /* 0..OPTICS_GFX_PUSH_CONSTANT_BYTES */
+    uint32_t push_constant_bytes; /* Multiple of 4, up to OPTICS_GFX_PUSH_CONSTANT_BYTES. */
 } optics_gfx_compute_pipeline_desc;
 
 #define OPTICS_GFX_COMPUTE_PIPELINE_DESC_INIT {.type = OPTICS_GFX_TYPE_COMPUTE_PIPELINE_DESC}
@@ -57,9 +57,9 @@ optics_gfx_compute_pipeline_vk_layout(optics_gfx_compute_pipeline *p);
  * (the module's reflected push block), binds the device bindless descriptor set
  * at set=0, and issues vkCmdDispatch.
  *
- * `push_bytes` is the caller's own push struct size; gfx rejects a value above
- * the pipeline's range with OPTICS_GFX_ERROR_INVALID_ARGUMENT rather than
- * letting the driver clip it. */
+ * Nonzero `push_bytes` requires data and must be a multiple of four within
+ * the pipeline's range. Invalid push data or group counts above device
+ * limits record no commands and set OPTICS_GFX_ERROR_INVALID_ARGUMENT. */
 typedef struct optics_gfx_compute_dispatch_opts {
     VkCommandBuffer cmd;
     optics_gfx_compute_pipeline *pipeline;

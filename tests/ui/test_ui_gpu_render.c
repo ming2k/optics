@@ -37,13 +37,15 @@ typedef struct ui_state {
     float slider_val;
     int clicks;
     char text[64];
+    optics_ui_response heading;
     optics_ui_response button;
     optics_ui_response checkbox;
     optics_ui_response textedit;
 } ui_state;
 
 static void build_scene(optics_ui *ui, ui_state *st) {
-    optics_ui_label(ui, &(optics_ui_label_opts){.text = "Optics GPU UI Integration"});
+    st->heading = optics_ui_label(
+        ui, &(optics_ui_label_opts){.box.id = "heading", .text = "Optics GPU UI Integration"});
     optics_ui_row_begin(ui, &(optics_ui_layout_opts){.gap = 8.0f});
     st->button = optics_ui_button(
         ui, &(optics_ui_button_opts){.box = {.id = "gpu_btn", .width = 110.0f, .height = 34.0f},
@@ -103,9 +105,8 @@ static size_t count_diff_in_rect(const uint8_t *a, const uint8_t *b, uint32_t w,
 }
 
 static size_t count_non_bg(const uint8_t *px, uint32_t w, uint32_t h, optics_gfx_color bg) {
-    int br = (int)((bg >> 24) & 0xFFu);
-    int bg_g = (int)((bg >> 16) & 0xFFu);
-    int bb = (int)((bg >> 8) & 0xFFu);
+    uint8_t br, bg_g, bb;
+    optics_gfx_color_unpack(bg, &br, &bg_g, &bb, nullptr);
     size_t count = 0;
     for (uint32_t i = 0; i < w * h; ++i) {
         const uint8_t *p = px + (size_t)i * 4u;
@@ -133,12 +134,18 @@ static void render_gpu_snapshot(optics_gfx_surface *surface, optics_gfx_canvas *
     OT_REQUIRE(optics_gfx_surface_read_pixels(surface, out_px, BYTES) == OPTICS_GFX_OK);
 }
 
-static void render_cpu_snapshot(const optics_ui_scene_snapshot *snap, optics_gfx_color clear_col,
+static void render_cpu_snapshot(const optics_ui_scene_snapshot *gpu_snapshot,
+                                const optics_ui_scene_snapshot *snap, optics_gfx_color clear_col,
                                 uint8_t *out_px) {
     optics_gfx_canvas *cpu_canvas = nullptr;
     optics_gfx_canvas_desc cd = OPTICS_GFX_INIT(
         canvas_desc, .backend = OPTICS_GFX_CANVAS_BACKEND_CPU, .width = W, .height = H);
     OT_REQUIRE(optics_gfx_canvas_create(&cd, &cpu_canvas) == OPTICS_GFX_OK);
+    /* GPU-only text has no host coverage. Never silently omit it on CPU. */
+    OT_REQUIRE(optics_gfx_canvas_begin(cpu_canvas, nullptr) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_ui_snapshot_submit(gpu_snapshot, cpu_canvas) ==
+              OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+    OT_EXPECT(optics_gfx_canvas_end(cpu_canvas) == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
     OT_REQUIRE(optics_gfx_canvas_begin(
                    cpu_canvas,
                    &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
@@ -152,6 +159,40 @@ static void render_cpu_snapshot(const optics_ui_scene_snapshot *snap, optics_gfx
     for (uint32_t y = 0; y < H; ++y)
         memcpy(out_px + (size_t)y * W * 4u, src + (size_t)y * stride, W * 4u);
     optics_gfx_canvas_release(cpu_canvas);
+}
+
+static optics_ui_icon_id create_scene_ui(optics_gfx_device *device, optics_ui **out) {
+    OT_REQUIRE(optics_ui_create(
+                   &(optics_ui_desc){
+                       .device = device,
+                       .theme = optics_ui_theme_dark(),
+                       .scale = 1.0f,
+                   },
+                   out) == OPTICS_GFX_OK);
+
+    const optics_ui_icon_run icon_runs[2] = {
+        {
+            .first_cmd = 0u,
+            .count = 1u,
+            .color = optics_gfx_color_rgba(0x20, 0xc0, 0x60, 0xff),
+            .paint = OPTICS_UI_ICON_PAINT_FILL,
+        },
+        {
+            .first_cmd = 1u,
+            .count = 3u,
+            .color = optics_gfx_color_rgba(0xff, 0xff, 0xff, 0xff),
+            .paint = OPTICS_UI_ICON_PAINT_STROKE,
+        },
+    };
+    optics_ui_icon_id icon = optics_ui_icon_register(*out, &(optics_ui_icon_desc){
+                                                               .cmds = TEST_ICON_CMDS,
+                                                               .count = 4u,
+                                                               .runs = icon_runs,
+                                                               .run_count = 2u,
+                                                           });
+    OT_REQUIRE(icon != OPTICS_UI_ICON_NONE);
+
+    return icon;
 }
 
 int main(void) {
@@ -171,36 +212,7 @@ int main(void) {
     OT_REQUIRE(optics_gfx_canvas_create(&cd, &gpu_canvas) == OPTICS_GFX_OK);
 
     optics_ui *ui = nullptr;
-    OT_REQUIRE(optics_ui_create(
-                   &(optics_ui_desc){
-                       .device = device,
-                       .theme = optics_ui_theme_dark(),
-                       .scale = 1.0f,
-                   },
-                   &ui) == OPTICS_GFX_OK);
-
-    const optics_ui_icon_run icon_runs[2] = {
-        {
-            .first_cmd = 0u,
-            .count = 1u,
-            .color = optics_gfx_color_rgba(0x20, 0xc0, 0x60, 0xff),
-            .paint = OPTICS_UI_ICON_PAINT_FILL,
-        },
-        {
-            .first_cmd = 1u,
-            .count = 3u,
-            .color = optics_gfx_color_rgba(0xff, 0xff, 0xff, 0xff),
-            .paint = OPTICS_UI_ICON_PAINT_STROKE,
-        },
-    };
-    optics_ui_icon_id icon = optics_ui_icon_register(ui, &(optics_ui_icon_desc){
-                                                             .cmds = TEST_ICON_CMDS,
-                                                             .count = 4u,
-                                                             .runs = icon_runs,
-                                                             .run_count = 2u,
-                                                         });
-    OT_REQUIRE(icon != OPTICS_UI_ICON_NONE);
-
+    optics_ui_icon_id icon = create_scene_ui(device, &ui);
     ui_state st = {.icon = icon, .checked = false, .slider_val = 0.4f};
     optics_gfx_color bg = optics_ui_get_theme(ui).color_bg;
 
@@ -222,7 +234,26 @@ int main(void) {
     OT_REQUIRE(gpu_px1 != nullptr && cpu_px1 != nullptr && gpu_px2 != nullptr);
 
     render_gpu_snapshot(surface, gpu_canvas, snap1, bg, gpu_px1);
-    render_cpu_snapshot(snap1, bg, cpu_px1);
+    /* Build the identical scene with a host atlas for the CPU oracle. */
+    optics_ui *cpu_ui = nullptr;
+    ui_state cpu_st = {.icon = create_scene_ui(nullptr, &cpu_ui), .slider_val = 0.4f};
+    for (int i = 0; i < 2; ++i) {
+        optics_ui_begin(cpu_ui, &base_in);
+        build_scene(cpu_ui, &cpu_st);
+        optics_ui_test_end(cpu_ui);
+        OT_EXPECT(optics_ui_test_overflow(cpu_ui) == 0);
+    }
+    optics_ui_scene_snapshot *cpu_snap = nullptr;
+    OT_REQUIRE(optics_ui_snapshot_create(cpu_ui, &cpu_snap) == OPTICS_GFX_OK);
+    optics_ui_release(cpu_ui);
+    render_cpu_snapshot(snap1, cpu_snap, bg, cpu_px1);
+    optics_ui_snapshot_release(cpu_snap);
+
+    const optics_gfx_rect heading = optics_ui_node_bounds(optics_ui_find(ui, st.heading.id));
+    OT_REQUIRE(heading.h > 0 && heading.y >= 0 && heading.y + heading.h <= H);
+    size_t first = (size_t)heading.y * W * 4;
+    OT_EXPECT(count_non_bg(cpu_px1 + first, W, (uint32_t)heading.h, bg) > 100);
+    OT_EXPECT(count_non_bg(gpu_px1 + first, W, (uint32_t)heading.h, bg) > 100);
 
     /* Both GPU and CPU canvases must draw substantial UI content. */
     size_t gpu_lit = count_non_bg(gpu_px1, W, H, bg);

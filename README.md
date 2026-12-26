@@ -69,15 +69,15 @@ meson compile -C build
 
 - **Minimal GUI App** (`app` + `ui`): `./build/examples/getting_started/hello_app`
 - **Canvas Window without UI** (`window` + `gfx`): `./build/examples/getting_started/canvas_window`
-- **Fragment Shader Window** (`window` + `gfx`): `./build/examples/getting_started/shader_window` — a full-screen fragment shader in a live window, with the target format read from the frame rather than hard-coded ([ADR-0200](docs/adr/0200-frame-target-info-and-caller-owned-pipeline-starter.md))
-- **Custom Image Effect** (`gfx`): `./build/examples/getting_started/custom_effect out.ppm` — capture → blur → your own compute pass on the published bindless contract ([how-to](docs/how-to/write-a-custom-effect.md))
+- **Fragment Shader Window** (Linux) (`window` + `gfx`): `./build/examples/getting_started/shader_window` — a full-screen fragment shader in a live window, with the target format read from the frame rather than hard-coded ([ADR-0200](docs/adr/0200-frame-target-info-and-caller-owned-pipeline-starter.md))
+- **Custom Image Effect** (Linux) (`gfx`): `./build/examples/getting_started/custom_effect out.ppm` — capture → blur → your own compute pass on the published bindless contract ([how-to](docs/how-to/write-a-custom-effect.md))
 
 ---
 
 ## Platforms
 
 Optics targets three desktop platforms from one codebase. CI runs real-window
-conformance on Wayland and Win32 and runs the headless test layers on macOS.
+conformance on Wayland and Win32. macOS and Metal 4 currently have static review only.
 See the [cross-platform verification matrix](docs/dev/cross-platform.md#support-tiers).
 
 | Platform | Windowing Backend | Graphics Backend | Font Discovery |

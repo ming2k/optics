@@ -187,14 +187,30 @@ int main(void) {
         .out_buffer_address = buffer_addr,
         .count = COUNT,
     };
-    optics_gfx_compute_dispatch(
-        &(optics_gfx_compute_dispatch_opts){.cmd = cmd,
-                                            .pipeline = pipe,
-                                            .push_constants = &pc,
-                                            .push_bytes = sizeof(pc),
-                                            .group_x = (COUNT + WORKGROUP - 1) / WORKGROUP,
-                                            .group_y = 1,
-                                            .group_z = 1});
+    optics_gfx_compute_dispatch_opts dispatch = {
+        .cmd = cmd,
+        .pipeline = pipe,
+        .push_constants = &pc,
+        .push_bytes = sizeof(pc),
+        .group_x = (COUNT + WORKGROUP - 1) / WORKGROUP,
+        .group_y = 1,
+        .group_z = 1,
+    };
+    /* Direct and queued dispatch reject the same malformed push data. */
+    optics_gfx_compute_dispatch_opts invalid[] = {dispatch, dispatch, dispatch};
+    invalid[0].push_bytes--;
+    invalid[1].push_constants = nullptr;
+    invalid[2].push_bytes += 4;
+    for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; i++) {
+        optics_gfx_set_diagnostic(&(optics_gfx_error_info){});
+        optics_gfx_compute_dispatch(&invalid[i]);
+        optics_gfx_error_info error = {};
+        optics_gfx_get_last_error(&error);
+        OT_EXPECT(error.code == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+        invalid[i].cmd = nullptr;
+        OT_EXPECT(optics_gfx_compute_submit(&invalid[i], 1) == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+    }
+    optics_gfx_compute_dispatch(&dispatch);
 
     VkMemoryBarrier2 mb = {
         .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,

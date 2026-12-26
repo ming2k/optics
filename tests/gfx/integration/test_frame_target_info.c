@@ -143,8 +143,15 @@ int main(void) {
     optics_gfx_frame_set_scissor(
         frame, &(optics_gfx_frame_set_scissor_opts){.width = info.width, .height = info.height});
 
-    /* triangle.vert declares no push block, so the reflection says zero bytes
-     * and nothing is pushed. */
+    /* A missing payload must be rejected even before binding the pipeline. */
+    optics_gfx_set_diagnostic(&(optics_gfx_error_info){});
+    optics_gfx_graphics_pipeline_bind(
+        frame, &(optics_gfx_graphics_pipeline_bind_opts){.pipeline = pipeline, .push_bytes = 4});
+    optics_gfx_error_info error = {};
+    optics_gfx_get_last_error(&error);
+    OT_EXPECT(error.code == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+
+    /* triangle.vert declares no push block. */
     optics_gfx_graphics_pipeline_bind(
         frame, &(optics_gfx_graphics_pipeline_bind_opts){.pipeline = pipeline});
     vkCmdDraw(optics_gfx_frame_vk_command_buffer(frame), 3, 1, 0, 0);

@@ -30,7 +30,7 @@ a missing dependency, reconfigure:
 meson setup --reconfigure build -Dexamples=true -Dtests=true
 ```
 
-The commands below assume `build/`; every path is relative to that directory.
+Run the commands below from the repository root with the build tree in `build/`.
 
 ---
 
@@ -45,9 +45,8 @@ The commands below assume `build/`; every path is relative to that directory.
 | `build/examples/showcase/widget_gallery` | `app`, `ui`, `window` (`text` comes through `ui`) | yes |
 | `build/examples/showcase/default_theme` | `app`, `ui`, `window` (`text` comes through `ui`) | yes |
 
-The table answers one question only: does this binary need a live session. If a
-listed binary is missing, confirm that the tree was configured with
-`-Dexamples=true`.
+The Vulkan starters `shader_window` and `custom_effect` build on Linux only.
+With `-Dtext=false`, Meson omits `hello_app` and both showcases.
 
 `custom_effect` is the supported headless program: it renders offscreen through
 the GPU path and writes a PPM. For CPU-only rendering without a Vulkan device,
@@ -63,8 +62,7 @@ Quartz on macOS. All of them run until the window is closed; `Esc` also exits
 (`hello_app` and `canvas_window` handle it directly, `widget_gallery` through its
 own key map).
 
-Every windowed host prints a startup handshake, and that handshake is the fastest
-way to tell a healthy launch from a broken one:
+A Linux launch with logging enabled can produce the following messages.
 
 ```text
 [optics_gfx INFO] gfx:0: device created: <GPU> (gfx q=0, xfer q=0, validation=off, headless=no)
@@ -228,7 +226,7 @@ the environment. Use this header:
 
 ```text
 [Optics run report]
-Platform: Linux (Fedora 42) / Windows 11 23H2 / macOS 14.5
+Platform: Linux (Fedora 42) / Windows 11 23H2 / macOS 26+
 Compositor: GNOME 46 (Wayland) / KWin / Sway / DWM / Cocoa
 GPU & driver: AMD RX 6800 XT (RADV 24.1.2) / NVIDIA RTX 4080 (555.58) / Lavapipe
 Build: meson setup build --buildtype=debugoptimized -Dexamples=true -Dtests=true

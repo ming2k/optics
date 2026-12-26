@@ -742,7 +742,6 @@ static optics_gfx_result draw_layout_pass(optics_text_ctx *t, optics_gfx_canvas 
 
     uint32_t n = 0;
     uint64_t clears = t->atlas_clears;
-    uint8_t run_page = 0; /* page the pending batch's UVs were minted on */
     for (int i = 0; i < L->count; i++) {
         const txt_placed_glyph *g = &L->glyphs[i];
 
@@ -807,8 +806,7 @@ static optics_gfx_result draw_layout_pass(optics_text_ctx *t, optics_gfx_canvas 
                 optics_gfx_image *fresh = t->atlas_pages[t->atlas_page];
                 if (fresh)
                     (void)optics_gfx_image_retain(fresh);
-                if (batch_atlas)
-                    optics_gfx_image_release(batch_atlas);
+                optics_gfx_image_release(batch_atlas);
                 batch_atlas = fresh;
                 run.atlas = batch_atlas;
             } else
@@ -831,7 +829,7 @@ static optics_gfx_result draw_layout_pass(optics_text_ctx *t, optics_gfx_canvas 
          * and retargets the run at the entry's page. Cache hits keep the
          * run on one page for whole spans; page changes cluster where the
          * packer rolled over. The batch retain swaps with the page. */
-        if (t->atlas_pages[t->atlas_page] && e->atlas_page != run_page) {
+        if (t->atlas_pages[e->atlas_page] != batch_atlas) {
             if (n > 0) {
                 if (!defer_flush)
                     txt_atlas_flush(t);
@@ -846,7 +844,6 @@ static optics_gfx_result draw_layout_pass(optics_text_ctx *t, optics_gfx_canvas 
                 }
                 n = 0;
             }
-            run_page = e->atlas_page;
             optics_gfx_image *page_img = t->atlas_pages[e->atlas_page];
             if (page_img)
                 (void)optics_gfx_image_retain(page_img);

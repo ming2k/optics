@@ -18,8 +18,6 @@ fn fnv1a_64(bytes: &[u8]) -> u64 {
     hash
 }
 
-const AUTO_BUILD_SENTINEL: &str = ".optics-auto-build-ok";
-
 fn platform_cache_dir() -> Option<PathBuf> {
     #[cfg(windows)]
     {
@@ -66,7 +64,7 @@ fn auto_build_is_ready(
     dir_name: &str,
     os: &str,
 ) -> bool {
-    if !build_dir.join(AUTO_BUILD_SENTINEL).is_file() || !build_dir.join(pc_rel).is_file() {
+    if !build_dir.join(pc_rel).is_file() {
         return false;
     }
     let archive = build_dir
@@ -171,71 +169,68 @@ pub(super) fn ensure_auto_build(
 
     let _lock = LockGuard::acquire(parent.join(format!("{target}.lock")));
 
-    if !auto_build_is_ready(&build_dir, pc_rel, lib_stem, dir_name, os) {
-        let _ = fs::remove_file(build_dir.join(AUTO_BUILD_SENTINEL));
+    // A version and checkout path can stay unchanged across source edits.
+    // Cargo watches the inputs and Ninja decides what needs rebuilding.
+    for entry in ["meson.build", "meson_options.txt", "include", "libs"] {
+        println!(
+            "cargo:rerun-if-changed={}",
+            checkout_root.join(entry).display()
+        );
+    }
 
-        if !build_dir.join("build.ninja").exists() {
-            let output = Command::new("meson")
-                .arg("setup")
-                .arg(&build_dir)
-                .arg(checkout_root)
-                .arg("--buildtype=release")
-                .arg("-Ddefault_library=both")
-                .arg("-Dtests=false")
-                .arg("-Dexamples=false")
-                .stdin(Stdio::null())
-                .output()
-                .unwrap_or_else(|e| {
-                    panic!(
-                        "optics-build: failed to run `meson setup` to auto-build {pkg_name} \
-                         from {}: {e}\n\
-                         Install Meson/Ninja, or install {pkg_name} {pkg_version} on \
-                         PKG_CONFIG_PATH, or set OPTICS_NO_AUTO_BUILD=1.",
-                        checkout_root.display()
-                    )
-                });
-            if !output.status.success() {
-                let _ = fs::remove_dir_all(&build_dir);
-                panic!(
-                    "optics-build: `meson setup` failed with {} while auto-building \
-                     {pkg_name} {pkg_version} from {}:\n{}\n{}",
-                    output.status,
-                    checkout_root.display(),
-                    String::from_utf8_lossy(&output.stdout),
-                    String::from_utf8_lossy(&output.stderr),
-                );
-            }
-        }
-
+    if !build_dir.join("build.ninja").exists() {
         let output = Command::new("meson")
-            .arg("compile")
-            .arg("-C")
+            .arg("setup")
             .arg(&build_dir)
+            .arg(checkout_root)
+            .arg("--buildtype=release")
+            .arg("-Ddefault_library=both")
+            .arg("-Dtests=false")
+            .arg("-Dexamples=false")
             .stdin(Stdio::null())
             .output()
             .unwrap_or_else(|e| {
                 panic!(
-                    "optics-build: failed to run `meson compile` in {}: {e}",
-                    build_dir.display()
+                    "optics-build: failed to run `meson setup` to auto-build {pkg_name} \
+                         from {}: {e}\n\
+                         Install Meson/Ninja, or install {pkg_name} {pkg_version} on \
+                         PKG_CONFIG_PATH, or set OPTICS_NO_AUTO_BUILD=1.",
+                    checkout_root.display()
                 )
             });
         if !output.status.success() {
+            let _ = fs::remove_dir_all(&build_dir);
             panic!(
-                "optics-build: `meson compile` failed with {} in {}:\n{}\n{}",
+                "optics-build: `meson setup` failed with {} while auto-building \
+                     {pkg_name} {pkg_version} from {}:\n{}\n{}",
                 output.status,
-                build_dir.display(),
+                checkout_root.display(),
                 String::from_utf8_lossy(&output.stdout),
                 String::from_utf8_lossy(&output.stderr),
             );
         }
+    }
 
-        let sentinel = build_dir.join(AUTO_BUILD_SENTINEL);
-        fs::write(&sentinel, format!("{pkg_version}\n")).unwrap_or_else(|e| {
+    let output = Command::new("meson")
+        .arg("compile")
+        .arg("-C")
+        .arg(&build_dir)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap_or_else(|e| {
             panic!(
-                "optics-build: failed to write completion marker {}: {e}",
-                sentinel.display()
+                "optics-build: failed to run `meson compile` in {}: {e}",
+                build_dir.display()
             )
         });
+    if !output.status.success() {
+        panic!(
+            "optics-build: `meson compile` failed with {} in {}:\n{}\n{}",
+            output.status,
+            build_dir.display(),
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        );
     }
 
     if !auto_build_is_ready(&build_dir, pc_rel, lib_stem, dir_name, os) {
@@ -275,7 +270,7 @@ mod tests {
         fs::create_dir_all(dir.join("meson-uninstalled")).unwrap();
         fs::create_dir_all(dir.join("libs/gfx")).unwrap();
 
-        // Setup-only state: .pc exists, no sentinel, no archive -> NOT ready!
+        // Setup alone produces the package metadata without the archive.
         fs::write(dir.join(pc_rel), "Name: optics-gfx\n").unwrap();
         assert!(!auto_build_is_ready(
             &dir,
@@ -285,17 +280,7 @@ mod tests {
             "linux"
         ));
 
-        // Sentinel exists, archive still missing -> NOT ready!
-        fs::write(dir.join(AUTO_BUILD_SENTINEL), "0.0.108\n").unwrap();
-        assert!(!auto_build_is_ready(
-            &dir,
-            pc_rel,
-            "optics_gfx",
-            "gfx",
-            "linux"
-        ));
-
-        // Empty archive -> NOT ready!
+        // An empty archive is incomplete.
         fs::write(dir.join("libs/gfx/liboptics_gfx.a"), b"").unwrap();
         assert!(!auto_build_is_ready(
             &dir,
@@ -305,7 +290,7 @@ mod tests {
             "linux"
         ));
 
-        // Non-empty archive + sentinel + .pc -> ready!
+        // Non-empty archive and package metadata.
         fs::write(dir.join("libs/gfx/liboptics_gfx.a"), b"!<arch>\n").unwrap();
         assert!(auto_build_is_ready(
             &dir,

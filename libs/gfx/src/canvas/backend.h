@@ -22,7 +22,7 @@
  *     framebuffer. Used for headless rendering, golden-image tests and
  *     GPU-free environments.
  *
- * Scope is the canvas 2D layer only. scene/compute/effect and the
+ * This interface covers 2D Canvas. Compute, effects and the
  * <optics/gfx/vulkan.h> escape hatch remain Vulkan-only by design.
  */
 #ifndef OPTICS_GFX_CANVAS_BACKEND_H
@@ -80,11 +80,6 @@ struct optics_gfx_canvas_backend {
      * (e.g. an offscreen target back to shader-read layout). */
     void (*end_pass)(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c);
 
-    /* Apply `clip` (the active scissor, in physical pixels) to the live pass.
-     * Called on clip changes and save/restore. No-op when no pass is active. */
-    void (*set_scissor)(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c,
-                        optics_gfx_recti clip);
-
     /* Save/restore isolated compositing layer (ADR-0091, ADR-0190).
      * `bounds` is never null: the layer area in PHYSICAL PIXELS, already
      * transformed and intersected with the active clip by the front end (a
@@ -96,15 +91,6 @@ struct optics_gfx_canvas_backend {
                                     const optics_gfx_recti *bounds, float opacity,
                                     const optics_gfx_layer_clip *clip);
     void (*restore_layer)(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c);
-
-    /* Ensure the program for `id` at the canvas's colour format is ready and
-     * selected for subsequent draws. GPU: build/cache + bind the VkPipeline
-     * (idempotent). CPU: select the raster routine. Returns false when
-     * unavailable (the caller then drops the draw). submit() calls this
-     * internally; it is also exposed for call sites that bind once and emit
-     * several batches (a chunked glyph run). */
-    bool (*bind_program)(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c,
-                         canvas_pipe_id id);
 
     /* Optional exact solid fill in physical pixels, clipped to the scissor.
      * Backends apply the pass areas. Return false to use triangles. */
@@ -142,11 +128,7 @@ struct optics_gfx_canvas_backend {
     const uint8_t *(*read_pixels)(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c,
                                   uint32_t *w, uint32_t *h, uint32_t *stride);
 
-    /* Optional (nullable) single-channel alpha-coverage snapshot: the software
-     * rasteriser's resolved coverage per pixel, which is what a baked coverage
-     * mask is made of. Only the CPU backend implements it (a GPU canvas would
-     * have to resolve an MSAA attachment and read it back); the GPU backend
-     * leaves it NULL, and optics_gfx_canvas_cpu_coverage returns NULL there. */
+    /* Only the CPU backend exposes a single-channel alpha snapshot. */
     const uint8_t *(*read_coverage)(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c,
                                     uint32_t *w, uint32_t *h, uint32_t *stride);
 };

@@ -221,7 +221,40 @@ static void test_nested_recording_captures_replay(void) {
     optics_gfx_canvas_release(c);
 }
 
+/* Analytic contours and layer boundaries have no triangle-cache encoding.
+ * Every open recording must miss, while the original live draw survives. */
+static void test_incomplete_capture(void) {
+    optics_gfx_canvas_desc desc = OPTICS_GFX_CANVAS_DESC_INIT;
+    desc.backend = OPTICS_GFX_CANVAS_BACKEND_CPU;
+    desc.width = W;
+    desc.height = H;
+    optics_gfx_canvas *c = nullptr;
+    OT_REQUIRE(optics_gfx_canvas_create(&desc, &c) == OPTICS_GFX_OK);
+    for (int layer = 0; layer < 2; layer++) {
+        begin_clear(c);
+        OT_REQUIRE(optics_gfx_canvas_cache_begin(c));
+        optics_gfx_canvas_fill_rect_color(c, (optics_gfx_rect){0, 0, 4, 4}, 0xff00ff00u);
+        OT_REQUIRE(optics_gfx_canvas_cache_begin(c));
+        if (layer)
+            optics_gfx_canvas_save_layer(c, &(optics_gfx_canvas_save_layer_opts){.opacity = 0.5f});
+        optics_gfx_canvas_fill_rect_color(c, (optics_gfx_rect){layer ? 8 : 8.5f, 8, 16, 16},
+                                          0xffffffffu);
+        if (layer)
+            optics_gfx_canvas_restore(c);
+        optics_gfx_canvas_cache_entry inner = optics_gfx_canvas_cache_end(c);
+        optics_gfx_canvas_cache_entry outer = optics_gfx_canvas_cache_end(c);
+        OT_EXPECT(inner.slot == nullptr && outer.slot == nullptr);
+        OT_REQUIRE(optics_gfx_canvas_end(c) == OPTICS_GFX_OK);
+        uint8_t live[W * H * 4];
+        snapshot(c, live);
+        OT_EXPECT(live[(12 * W + 12) * 4] > 0);
+        OT_EXPECT(optics_gfx_canvas_cache_entries_created(c) == 0);
+    }
+    optics_gfx_canvas_release(c);
+}
+
 int main(void) {
+    test_incomplete_capture();
     test_replay_pixel_identical();
     test_replay_refuses_clip_change();
     test_replay_refuses_transform_change();

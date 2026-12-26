@@ -10,7 +10,7 @@ Discursive documentation explaining the design rationale, mathematical models, a
 | :--- | :--- |
 | **[Application Architecture](application-architecture.md)** | Subsystem relationships, layer boundaries, and execution models across `gfx`, `ui`, and `window`. |
 | **[Design Philosophy](design-philosophy.md)** | Core principles: Pure C23 baseline, compile-time native GPU backends, one-way library graph, no compatibility shims. |
-| **[Value-Semantic Rendering (VSR)](rendering-model.md)** | Unification of immediate-mode and retained-mode graphics through pure value semantics and frame arena lifetimes. |
+| **[Canvas passes, display lists and caching](rendering-model.md)** | When to draw directly, reuse a command list or replay cached geometry. |
 | **[Geometry & Coverage Algorithms](geometry-and-coverage.md)** | Map of 2D geometry representations: Bézier curves, analytic curve kernels, distance fields, and rasterization coverage. |
 | **[Vulkan Backend Architecture](vulkan-backend.md)** | Pure Vulkan 1.3 RHI design, dynamic rendering, timeline semaphores, descriptor sets, and pipeline caches. |
 | **[Scene Snapshots & Presentation](scene-snapshots.md)** | Frame snapshot generation, multi-layer compositing, overlay z-bands, and decoupling UI from rendering. |

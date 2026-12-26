@@ -207,7 +207,7 @@ int main(void) {
         /* Materializing is refused for the same reason: a pass is active. */
         OT_EXPECT(optics_gfx_frame_materialize_image(frame, blurred) ==
                   OPTICS_GFX_ERROR_INVALID_STATE);
-        OT_EXPECT(optics_gfx_canvas_end(canvas) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_canvas_end(canvas) == OPTICS_GFX_ERROR_INVALID_STATE);
         /* After the boundary it is legal again. */
         OT_EXPECT(optics_gfx_frame_materialize_image(frame, blurred) == OPTICS_GFX_OK);
         OT_EXPECT(optics_gfx_frame_submit(frame) == OPTICS_GFX_OK);

@@ -47,6 +47,17 @@ Candidate version `0.0.126` is undergoing release qualification.
 
 ### Fixed
 
+- Canvas cache entries now miss when a contour or layer would make replay
+  incomplete. Nested replay retains the child images and samplers.
+- Canvas reports invalid glyph runs, premature sampling of deferred effects,
+  analytic rectangle failures and deferred backend errors at pass end.
+  CPU replay of GPU-only text now reports missing host coverage.
+- Text batches select the glyph's actual atlas page even when the first
+  glyph comes from an older page.
+- Vulkan rejects invalid push constant ranges, oversized dispatches and
+  graphics bindings from another device before recording commands.
+- Rust builds honor explicitly selected Meson trees and prebuilt packages,
+  use the selected headers and rebuild cached C sources after local edits.
 - Text fields discard stale undo and redo records when the host replaces
   the buffer contents. Replaying an old edit could split a UTF-8 character.
 - Moving between lines before deleting text in the same frame keeps the

@@ -360,6 +360,15 @@ static void replay_record(optics_gfx_canvas *canvas, void *user) {
     OT_EXPECT(optics_gfx_canvas_cache_replay(canvas, *(optics_gfx_canvas_cache_entry *)user));
 }
 
+static void record_replay(optics_gfx_canvas *canvas, void *user) {
+    optics_gfx_canvas_cache_entry *entry = user;
+    OT_REQUIRE(optics_gfx_canvas_cache_begin(canvas));
+    replay_record(canvas, entry);
+    optics_gfx_canvas_cache_release(canvas, *entry);
+    *entry = optics_gfx_canvas_cache_end(canvas);
+    OT_EXPECT(entry->slot != nullptr);
+}
+
 #if defined(OPTICS_GFX_TEXT_HAVE_FTHB)
 typedef struct text_family_case {
     optics_text_ctx *text;
@@ -1058,6 +1067,8 @@ int main(void) {
         memcpy(live, px, sizeof live);
         optics_gfx_sampler_release(nearest);
         optics_gfx_image_release(image);
+        /* The parent must retain both resources independently of the child. */
+        OT_EXPECT(render_frame(s, canvas, record_replay, &tc.record) == OPTICS_GFX_OK);
         OT_EXPECT(render_frame(s, canvas, replay_record, &tc.record) == OPTICS_GFX_OK);
         memset(px, 0xCD, BYTES);
         OT_EXPECT(optics_gfx_surface_read_pixels(s, px, BYTES) == OPTICS_GFX_OK);

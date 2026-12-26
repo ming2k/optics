@@ -25,7 +25,9 @@ int main(void) {
     }
 
     optics_gfx_device *d = optics_gfx_test_make_headless_device();
-    if (d) {
+    if (!d)
+        OT_SKIP("no Vulkan device");
+    {
         optics_gfx_compute_pipeline *p = nullptr;
 
         /* Wrong type tag / non-null next */
@@ -64,10 +66,17 @@ int main(void) {
         OT_EXPECT(optics_gfx_compute_pipeline_create(d, &desc, &p) ==
                   OPTICS_GFX_ERROR_INVALID_ARGUMENT);
 
-        /* Push-constant budget exceeded */
         desc.spirv = fake_spirv;
+        desc.spirv_word_count = SIZE_MAX / sizeof(uint32_t) + 1;
+        OT_EXPECT(optics_gfx_compute_pipeline_create(d, &desc, &p) ==
+                  OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+
+        /* Both the size limit and word alignment apply. */
         desc.spirv_word_count = 5;
-        desc.push_constant_bytes = OPTICS_GFX_PUSH_CONSTANT_BYTES + 1u;
+        desc.push_constant_bytes = OPTICS_GFX_PUSH_CONSTANT_BYTES + 4u;
+        OT_EXPECT(optics_gfx_compute_pipeline_create(d, &desc, &p) ==
+                  OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+        desc.push_constant_bytes = 3;
         OT_EXPECT(optics_gfx_compute_pipeline_create(d, &desc, &p) ==
                   OPTICS_GFX_ERROR_INVALID_ARGUMENT);
         OT_EXPECT(p == nullptr);

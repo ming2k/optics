@@ -1207,8 +1207,9 @@ OPTICS_UI_API void optics_ui_end(optics_ui *ui);
 typedef struct optics_ui_scene_snapshot optics_ui_scene_snapshot;
 
 /* Create an immutable snapshot of the resolved layout tree and compiled visuals.
- * The published snapshot is GPU-independent, owned, and survives destruction of
- * the mutable ui context. */
+ * The snapshot owns its resources and survives destruction of the UI context.
+ * Use a matching canvas. Device-backed text records GPU atlas images, while
+ * text recorded without a device carries host coverage for CPU rendering. */
 OPTICS_GFX_NODISCARD OPTICS_UI_API optics_gfx_result
 optics_ui_snapshot_create(optics_ui *ui, optics_ui_scene_snapshot **out_snapshot);
 OPTICS_GFX_NODISCARD OPTICS_UI_API optics_ui_scene_snapshot *

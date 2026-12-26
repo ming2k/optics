@@ -90,8 +90,10 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-The `optics-*-sys` build scripts automatically probe
-`build/meson-uninstalled/*.pc` and read headers from `libs/` via `optics-build`.
+The `optics-*-sys` build scripts use `optics-build` to select matching
+libraries and headers via pkg-config. The default development tree provides
+`build/meson-uninstalled/*.pc`. See [build selection](../how-to/use-optics-from-rust.md#4-point-the-build-at-the-libraries)
+for installed packages and the automatic Meson build.
 Linux uses `-Wl,-rpath` into the local build tree, macOS injects `LC_RPATH`, and
 Windows stages dependent DLLs adjacent to target binaries.
 

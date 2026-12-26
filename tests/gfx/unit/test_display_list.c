@@ -124,8 +124,10 @@ static void captured_glyphs(void) {
     OT_EXPECT(optics_gfx_canvas_begin(
                   c, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                     .clear_color = &clear}) == OPTICS_GFX_OK);
+    OT_REQUIRE(optics_gfx_canvas_cache_begin(c));
     OT_EXPECT(optics_gfx_canvas_submit_display_list(
                   c, &(optics_gfx_canvas_submit_display_list_opts){.list = list}) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_gfx_canvas_cache_end(c).slot == nullptr);
     OT_EXPECT(optics_gfx_canvas_end(c) == OPTICS_GFX_OK);
     OT_EXPECT(alpha(c, 5, 5) == 255);
     optics_gfx_canvas_release(c);

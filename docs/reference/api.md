@@ -78,8 +78,8 @@ Ownership depends on the field and the outcome of the constructor.
 ### Recording and replay
 
 The inline helpers in `<optics/gfx/canvas_helpers.h>` consume path and style
-arguments during the call. A cached canvas segment retains its images and
-custom samplers for the segment lifetime. Host glyph coverage has a separate
+arguments during the call. A [canvas cache entry](../explanation/rendering-model.md#reusing-a-canvas-cache-entry)
+retains images and custom samplers until release or eviction. Host glyph coverage has a separate
 borrowing and generation contract in `<optics/gfx/canvas.h>`.
 
 | Call | Inputs |
@@ -91,8 +91,12 @@ borrowing and generation contract in `<optics/gfx/canvas.h>`.
 | `optics_gfx_canvas_draw_image_sampled(c, image, sampler, dst, style)` | Image with an explicit sampler |
 
 For raw Vulkan recording with `optics_gfx_compute_dispatch(opts)`, push
-constant bytes are consumed during recording. Keep the pipeline and all
-referenced GPU resources alive until the submitted work completes.
+constant bytes are consumed during recording. A nonzero size requires a
+data pointer and a multiple of four bytes within the pipeline range. Invalid
+push data or excessive workgroup counts leave the command buffer unchanged.
+Keep the pipeline and gfx resources alive through submission. Retire owned
+bindless slots after the last submit and keep raw Vulkan objects alive until
+the GPU completes the work.
 
 ### GPU completion
 
@@ -202,20 +206,15 @@ encoding with immutable publication (ADR-0089 through ADR-0094):
 | `optics_gfx_canvas_draw_geometry` | Direct dispatch of orthogonal Geometry x Brush primitive (ADR-0091). |
 | `optics_gfx_canvas_save_layer` | Pushes an isolated layer buffer for group opacity compositing. |
 | `optics_gfx_canvas_submit_display_list` | Unpacks and executes an immutable `optics_gfx_display_list`. |
-| `optics_gfx_canvas_*`    | Evaluates analytic SDFs or tiled analytic coverage, writes draw data into the frame's transient ring, and records Vulkan commands against the active pipeline. |
+| `optics_gfx_canvas_*` | Submits geometry and coverage to the selected CPU or GPU backend. |
 | `optics_gfx_compute_dispatch` | Records `vkCmdBindPipeline` + bindless set + push constants + `vkCmdDispatch`. |
 | `optics_gfx_compute_submit` | Queues one or more compute dispatches with dependencies between them on the same device. |
 | `optics_gfx_graphics_pipeline_bind` | Records `vkCmdBindPipeline` + bindless set + push constants. |
 
-Pipeline-bound state is cached per-canvas / per-pass so an identical
-paint kind drawn N times in a row costs one `vkCmdBindPipeline`; with
-unchanged scissor/push constants those draws also merge (see the
-execution model above), so a run of like paints is one `vkCmdDraw`.
-
-Recording is bounded by `optics_gfx_surface_begin_frame` → `optics_gfx_frame_submit`.
-The frame's command buffer is reset (pool-level) at the start of
-every frame, so per-frame allocations and recorded commands do not
-accumulate across frames.
+The Vulkan backend can merge adjacent compatible batches. A change in
+clip, blend mode, push constants or destination can split a batch. Use the
+canvas counters to measure actual draws. The frame owner calls
+`optics_gfx_surface_begin_frame` and submits with `optics_gfx_frame_submit`.
 
 ### Frame damage
 
@@ -224,7 +223,7 @@ and `damage_full` (ADR-0155). The two fields are an explicit verdict:
 
 - `damage_full = true` means the whole extent changed or could not be
   localized. `OPTICS_GFX_FRAME_BEGIN_DESC_INIT` defaults to this conservative
-  value; a `NULL` desc means the same.
+  value; a `nullptr` descriptor means the same.
 - `damage_full = false` with a non-empty `damage` set is a localized
   change. The array is borrowed only for the `begin_frame` call.
 - `damage_full = false` with an empty set is a real no-change frame (pacing
@@ -704,72 +703,23 @@ guarantee; the looser observation should not be relied on.
 
 ### Void-returning calls: the sticky pass error
 
-A handful of hot-path draw calls return `void` (`optics_gfx_canvas_draw_*`,
-`optics_gfx_canvas_fill_*`). Checking a `optics_gfx_result` per call would cost
-more than the call; instead the canvas defers error reporting:
+Check `optics_gfx_canvas_end` after every successful begin, including
+passes containing only `void` draw calls. The canvas reports the first
+pass error, including a failure when flushing deferred work. For example,
+a CPU glyph run without host coverage fails with
+`OPTICS_GFX_ERROR_INVALID_ARGUMENT`. Start a fresh pass after an error.
 
-- The **first** error during a canvas pass is recorded (the "sticky"
-  pass error); later errors this pass do not overwrite it.
-- The error surfaces when the pass completes: `optics_gfx_canvas_end` returns it
-  as the pass result (it is `[[nodiscard]]`).
-- Between the failing call and pass end, `optics_gfx_get_last_error` already
-  carries the diagnostic — a caller that needs the reason inline (not
-  just the pass outcome) can read it there.
-
-Rules for callers:
-
-1. Treat `void` draw calls as fallible at the *pass boundary* — check
-   what `optics_gfx_canvas_end` returns; do not assume per-call success.
-2. Do not try to "retry after error" mid-pass: the pass is poisoned.
-   Build a new frame instead.
-3. Error reason for logging: read `optics_gfx_get_last_error` right after the
-   pass-end call reports non-OK (it still holds the first error).
-
-Rules for the library:
-
-1. Every `void` draw call may record at most one sticky error; it must
-   not abort or reorder rendering on error (the bad call is skipped,
-   the pass continues).
-2. Sticky state lives on the canvas pass object, never in thread-local
-   storage (the pass is single-threaded by contract; `optics_gfx_get_last_error`
-   remains thread-local for the general case).
-3. Any new fallible-but-`void` API must document which call reports its
-   error, in its header comment, before landing.
+`optics_gfx_get_last_error` reads the most recent thread-local diagnostic.
+Another failed call on that thread can replace the diagnostic while the
+canvas still holds the original pass result.
 
 ## Compatibility surface
 
-The following changes are considered breaking and trigger a minor or
-major version bump:
-
-| Change                                                      | Breaking? |
-|-------------------------------------------------------------|-----------|
-| Renaming a public symbol                                    | Yes       |
-| Changing a public function signature                        | Yes       |
-| Removing a public symbol                                    | Yes       |
-| Reordering enum values                                      | Yes       |
-| Restructuring a public struct (field move / union)          | Yes       |
-| Adding a field to a tagged-struct descriptor                | No        |
-| Adding a new enum value at the end                          | No        |
-| Adding a new function                                       | No        |
-| Adding a new header                                         | No        |
-| Internal refactor without ABI change                        | No        |
-
-### Deprecation
-
-When a public symbol is on the way out, the preferred path is:
-
-1. Mark deprecated at minor `0.N`. The header carries a
-   standard C23 `[[deprecated("use X")]]` attribute and the release notes name
-   the replacement.
-2. Remove at minor `0.N+1` or later.
-
-A one-cycle deprecation is the floor, not the ceiling. Symbols with
-no plausible replacement (e.g. a misnamed accessor with no remaining
-callers) may be renamed or removed immediately at a minor bump, with
-the removal called out in the release notes. Historical example: the
-separate GPU-only pass wrappers were removed outright once the backend-agnostic
-`optics_gfx_canvas_begin` / `optics_gfx_canvas_end` pair (returning `optics_gfx_result`)
-covered every caller, including the CPU backend.
+Follow the [descriptor ABI policy](#descriptor-abi-policy) when upgrading.
+Removing or renaming public symbols, changing signatures, renumbering
+enumerators or changing a public structure layout can break consumers.
+Appending a field to a base descriptor can change its size even when
+old source code still compiles.
 
 ## Vulkan handle stability
 

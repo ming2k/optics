@@ -3,6 +3,7 @@
  * the software backend (optics_gfx_canvas_backend_cpu) end to end — create, record,
  * read back pixels — across the solid, SDF rounded-rect, and gradient paths.
  */
+#include "../../../libs/gfx/src/canvas/backend.h"
 #include "optics_test.h"
 #include <math.h>
 #include <optics/gfx/canvas.h>
@@ -112,7 +113,65 @@ static void test_snapshot_damage(void) {
     optics_gfx_canvas_release(c);
 }
 
+static optics_gfx_result reject_cover(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c,
+                                      const optics_gfx_point *points,
+                                      const optics_gfx_canvas_contour *contours, uint32_t count,
+                                      optics_gfx_fill_rule rule, const canvas_paint *paint,
+                                      optics_gfx_recti clip) {
+    return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
+}
+
+static void reject_flush(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c) {
+    if (c->pass_error == OPTICS_GFX_OK)
+        c->pass_error = OPTICS_GFX_ERROR_BACKEND_FAILURE;
+}
+
+/* Inject failures at the private backend boundary. An analytic draw cannot
+ * fall through to aliased triangles, and the next pass starts clean. */
+static void test_pass_failures(void) {
+    optics_gfx_canvas_desc desc = OPTICS_GFX_CANVAS_DESC_INIT;
+    desc.backend = OPTICS_GFX_CANVAS_BACKEND_CPU;
+    desc.width = desc.height = 8;
+    optics_gfx_canvas *c = nullptr;
+    OT_REQUIRE(optics_gfx_canvas_create(&desc, &c) == OPTICS_GFX_OK);
+    const optics_gfx_canvas_backend *cpu = c->backend;
+    optics_gfx_canvas_backend failing = *cpu;
+    failing.submit_cover = reject_cover;
+    c->backend = &failing;
+
+    const optics_gfx_color clear = {};
+    optics_gfx_canvas_pass_desc pass = OPTICS_GFX_CANVAS_PASS_DESC_INIT;
+    pass.clear_color = &clear;
+    OT_REQUIRE(optics_gfx_canvas_begin(c, &pass) == OPTICS_GFX_OK);
+    optics_gfx_canvas_fill_rect_color(c, (optics_gfx_rect){0.25f, 0, 7, 7}, 0xffffffffu);
+    OT_EXPECT(optics_gfx_canvas_end(c) == OPTICS_GFX_ERROR_OUT_OF_MEMORY);
+    const uint8_t *pixels = optics_gfx_canvas_cpu_pixels(c, nullptr, nullptr, nullptr);
+    OT_REQUIRE(pixels != nullptr);
+    OT_EXPECT(pixels[(3 * 8 + 3) * 4 + 3] == 0);
+
+    failing.end_pass = reject_flush;
+    OT_REQUIRE(optics_gfx_canvas_begin(c, &pass) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_gfx_canvas_end(c) == OPTICS_GFX_ERROR_BACKEND_FAILURE);
+    c->backend = cpu;
+
+    optics_gfx_glyph_run_desc run = OPTICS_GFX_GLYPH_RUN_DESC_INIT;
+    run.quad_count = 1;
+    const optics_gfx_glyph_quad quad = {};
+    for (int missing_atlas = 0; missing_atlas < 2; ++missing_atlas) {
+        run.quads = missing_atlas ? &quad : nullptr;
+        OT_REQUIRE(optics_gfx_canvas_begin(c, &pass) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_canvas_cache_begin(c));
+        optics_gfx_canvas_draw_glyph_run(c, &run);
+        OT_EXPECT(optics_gfx_canvas_cache_end(c).slot == nullptr);
+        OT_EXPECT(optics_gfx_canvas_end(c) == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+    }
+    OT_REQUIRE(optics_gfx_canvas_begin(c, &pass) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_gfx_canvas_end(c) == OPTICS_GFX_OK);
+    optics_gfx_canvas_release(c);
+}
+
 int main(void) {
+    test_pass_failures();
     test_disjoint_damage();
     test_snapshot_damage();
 
@@ -261,7 +320,7 @@ int main(void) {
     OT_EXPECT(p[2] > 200 && p[0] < 60);
     optics_gfx_canvas_release(c);
 
-    /* Dimensions that overflow the supersample buffer are rejected before any
+    /* Dimensions that overflow the float framebuffer are rejected before any
      * allocation or wrapped size calculation. */
     c = nullptr;
     OT_EXPECT(

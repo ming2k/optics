@@ -9,7 +9,6 @@ fn main() {
         dep_env_prefixes: &["OPTICS_WINDOW", "OPTICS_UI", "OPTICS_TEXT", "OPTICS_GFX"],
         include_libs: &["app", "window", "ui", "text", "gfx"],
         extra_pkg_config_includes: &[],
-        headers: &["app.h"],
     });
 
     let bindings = probed

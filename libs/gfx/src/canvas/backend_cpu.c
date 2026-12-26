@@ -566,12 +566,7 @@ static inline void unpack_uv(uint32_t pad, float *u, float *v) {
     *v = (float)(pad >> 16) / 65535.0f;
 }
 
-/* Sample the host R8 coverage atlas at normalised (u,v) in [0,1] with
- * NEAREST filtering, matching the GPU path's atlas sampler (txt_engine_init
- * creates a NEAREST sampler for crisp blits). The atlas is rasterised at the
- * device pixel grid, so bilinear here would only blur already-aligned ink;
- * edge anti-aliasing comes from the 2x2 framebuffer supersampling in
- * raster_glyph_quad, not from filtering the coverage map. CLAMP_TO_EDGE. */
+/* Nearest filtering with clamp-to-edge preserves the atlas's R8 coverage. */
 static inline float sample_cov(const uint8_t *atlas, uint32_t aw, uint32_t ah, float u, float v) {
     int x = (int)(u * (float)aw);
     int y = (int)(v * (float)ah);
@@ -586,11 +581,8 @@ static inline float sample_cov(const uint8_t *atlas, uint32_t aw, uint32_t ah, f
     return atlas[(size_t)y * aw + x] * (1.0f / 255.0f);
 }
 
-/* Rasterise one glyph quad (two triangles, indices 0..5 share color + an
- * axis-aligned screen rect) by sampling the host R8 atlas at each supersample
- * and premultiplied SRC_OVER blending into the float framebuffer. Each sample
- * is blended independently, so supersampled edges anti-alias and overlapping
- * runs compose correctly — the same model raster_tri uses for fills. */
+/* Interpolate UVs at each covered pixel centre, then blend the tinted
+ * coverage once, including pixels on the shared triangle edge. */
 static void raster_glyph_quad(optics_gfx_cpu_canvas *v, optics_gfx_recti clip,
                               const optics_gfx_canvas_vertex *verts, const uint8_t *atlas,
                               uint32_t aw, uint32_t ah) {
@@ -1042,21 +1034,6 @@ static void cpu_end_pass(const optics_gfx_canvas_backend *self, optics_gfx_canva
     c->pass_active = false;
 }
 
-static void cpu_set_scissor(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c,
-                            optics_gfx_recti clip) {
-    (void)self;
-    (void)c;
-    (void)clip; /* submit reads c->states[top].scissor directly */
-}
-
-static bool cpu_bind_program(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c,
-                             canvas_pipe_id id) {
-    (void)self;
-    (void)c;
-    (void)id;
-    return true; /* no pipeline objects; submit switches on id */
-}
-
 static bool cpu_fill_rect(optics_gfx_canvas *c, optics_gfx_recti box, optics_gfx_color color,
                           optics_gfx_blend_mode blend) {
     if (blend != OPTICS_GFX_BLEND_SRC &&
@@ -1306,8 +1283,6 @@ static const optics_gfx_canvas_backend cpu_backend = {
     .canvas_destroy = cpu_canvas_destroy,
     .begin_pass = cpu_begin_pass,
     .end_pass = cpu_end_pass,
-    .set_scissor = cpu_set_scissor,
-    .bind_program = cpu_bind_program,
     .fill_rect = cpu_fill_rect,
     .submit = cpu_submit,
     .submit_cover = cpu_submit_cover,

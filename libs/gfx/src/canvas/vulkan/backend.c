@@ -230,20 +230,7 @@ static void vk_end_pass(const optics_gfx_canvas_backend *self, optics_gfx_canvas
     canvas_vk_replay(c);
 }
 
-static void vk_set_scissor(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c,
-                           optics_gfx_recti clip) {
-    (void)self;
-    (void)c;
-    (void)clip;
-}
-
-/* ------------------------------------------------------------------ */
-/*  Program bind + batch submit                                       */
-/* ------------------------------------------------------------------ */
-
-static bool vk_bind_program(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c,
-                            canvas_pipe_id id) {
-    (void)self;
+static bool vk_bind_program(optics_gfx_canvas *c, canvas_pipe_id id) {
     if ((unsigned)id >= (unsigned)CANVAS_PIPE_COUNT)
         return false;
     optics_gfx_vk_canvas *v = vkc(c);
@@ -357,7 +344,7 @@ static void vk_submit(const optics_gfx_canvas_backend *self, optics_gfx_canvas *
     if (id == CANVAS_PIPE_SOLID && tile_job_idx == UINT32_MAX &&
         fold_solid(c, verts, vertex_count, clip))
         return;
-    if (!vk_bind_program(self, c, id))
+    if (!vk_bind_program(c, id))
         return;
     const bool is_sdf = (id == CANVAS_PIPE_SDF);
     uint32_t sdf_idx = 0;
@@ -534,7 +521,6 @@ static void vk_restore_layer(const optics_gfx_canvas_backend *self, optics_gfx_c
                 optics_gfx_recti restore_sc = {(int32_t)l, (int32_t)t, (uint32_t)(rr - l),
                                                (uint32_t)(bb - t)};
                 c->states[c->state_top].scissor = restore_sc;
-                c->backend->set_scissor(c->backend, c, restore_sc);
 
                 optics_gfx_rect dst = layer->clip.rect;
                 optics_gfx_rect src = {
@@ -570,7 +556,6 @@ static void vk_restore_layer(const optics_gfx_canvas_backend *self, optics_gfx_c
                 }
                 batch_flush(c);
                 c->states[c->state_top].scissor = saved_sc;
-                c->backend->set_scissor(c->backend, c, saved_sc);
             }
         } else {
             optics_gfx_rect dst = {
@@ -603,29 +588,6 @@ static void vk_restore_layer(const optics_gfx_canvas_backend *self, optics_gfx_c
 static bool cover_paint_supported(const canvas_paint *paint) {
     return paint->kind == CANVAS_PAINT_SOLID || paint->kind == CANVAS_PAINT_LINEAR_GRADIENT ||
            paint->kind == CANVAS_PAINT_RADIAL_GRADIENT || paint->kind == CANVAS_PAINT_IMAGE;
-}
-
-static optics_gfx_result cover_prepare_image(optics_gfx_canvas *c, const canvas_paint *paint) {
-    if (paint->kind != CANVAS_PAINT_IMAGE)
-        return OPTICS_GFX_OK;
-    optics_gfx_image *img = paint->gradient.image.image;
-    optics_gfx_sampler *sampler = paint->gradient.image.sampler;
-    if (img && c->frame && optics_gfx_plan_image_pending(&c->frame->plan, img)) {
-        OPTICS_GFX_FAIL(
-            OPTICS_GFX_ERROR_INVALID_STATE,
-            "canvas sampled a deferred effect output inside a pass; call "
-            "optics_gfx_frame_materialize_image before optics_gfx_canvas_begin (ADR-0147)");
-        return OPTICS_GFX_ERROR_INVALID_STATE;
-    }
-    if (img && !canvas_track_foreign_image(c, img))
-        return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
-    if (sampler && !canvas_track_sampler(c, sampler))
-        return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
-    if (img)
-        canvas_record_retain_image(c, img);
-    if (sampler)
-        canvas_record_retain_sampler(c, sampler);
-    return OPTICS_GFX_OK;
 }
 
 /* Pixel rectangle covered by `bounds`, intersected with `clip` and [0, fb). */
@@ -730,9 +692,10 @@ static optics_gfx_result vk_submit_cover(const optics_gfx_canvas_backend *self,
     if (!cover_area(c, bounds, draw_clip, &x0, &y0, &x1, &y1))
         return OPTICS_GFX_OK;
 
-    optics_gfx_result ir = cover_prepare_image(c, paint);
-    if (ir != OPTICS_GFX_OK)
-        return ir;
+    if (paint->kind == CANVAS_PAINT_IMAGE &&
+        (!canvas_track_foreign_image(c, paint->gradient.image.image) ||
+         !canvas_track_sampler(c, paint->gradient.image.sampler)))
+        return c->pass_error;
 
     /* Segments go straight into the frame's transient ring: no heap, no
      * intermediate copy, released with the frame. */
@@ -758,10 +721,8 @@ static const optics_gfx_canvas_backend vk_backend = {
     .canvas_destroy = vk_canvas_destroy,
     .begin_pass = canvas_vk_begin_pass,
     .end_pass = vk_end_pass,
-    .set_scissor = vk_set_scissor,
     .save_layer = vk_save_layer,
     .restore_layer = vk_restore_layer,
-    .bind_program = vk_bind_program,
     .submit = vk_submit,
     .submit_cover = vk_submit_cover,
 };

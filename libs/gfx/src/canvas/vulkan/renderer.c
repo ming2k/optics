@@ -80,20 +80,8 @@ OPTICS_GFX_ASSERT_SPV_SIZE(canvas_tile_bin_scatter_comp_spv);
 OPTICS_GFX_ASSERT_SPV_SIZE(canvas_tile_scan_offsets_comp_spv);
 OPTICS_GFX_ASSERT_SPV_SIZE(canvas_tile_scan_backdrop_comp_spv);
 
-/* ------------------------------------------------------------------ */
-/*  Pipeline                                                          */
-/* ------------------------------------------------------------------ */
-
-/* ------------------------------------------------------------------ */
-/*  Device-cached pipeline (format, samples, and stencil contract)    */
-/*                                                                    */
-/*  optics_gfx_canvas_create previously built a fresh VkPipeline per        */
-/*  canvas (~ms each). With multiple short-lived canvases (typical    */
-/*  for gfx-ui-style UIs) that cost added up. The pipeline depends   */
-/*  only on (color_format, samples, stencil contract), so we cache it */
-/*  and share it across canvases. Pipelines outlive any individual    */
-/*  canvas; the device's canvas_state_destroy hook frees them.        */
-/* ------------------------------------------------------------------ */
+/* Device-owned pipelines are shared across canvases by colour format,
+ * draw type and blend mode. canvas_state_destroy releases the cache. */
 
 #define CANVAS_PIPELINE_CACHE_CAP 8
 #define CANVAS_BLEND_VARIANT_COUNT 4 /* SRC_OVER, SRC, PLUS, MULTIPLY */

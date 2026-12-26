@@ -66,8 +66,7 @@ manual smoke sequence below.
 
 ### Metal 4 status
 
-**No resources available (无资源可用).** The macOS and Metal workflows
-are disabled. Only static review is available for this backend. Record that
+**No resources available (无资源可用).** CI has no scheduled macOS build or Metal GPU test. Only static review is available for this backend. Record that
 limitation in the release notes. There is no Metal run ID or hardware gate
 for tagging. Native Apple compilation, rendering, and presentation remain
 unverified.
@@ -138,7 +137,9 @@ it as a separate result.
 
 ## Manual Pre-Release Smoke Run
 
-Use the release build from the [build and test gates](#build-and-test-gates).
+Use the full Linux release build from the [build and test gates](#build-and-test-gates).
+On other desktop platforms run the corresponding windowed examples that
+Meson builds. The two Vulkan starters and validation layer checks are Linux-only.
 
 ```bash
 # 1. Headless run
@@ -204,7 +205,7 @@ consumer's build host.
 
 The [Wayland soak workflow](../../../.github/workflows/ci-wayland-soak.yml)
 runs two 30-minute workloads in parallel on isolated Ubuntu runners.
-Both use the Optics settings example with Sway, Lavapipe and synchronization
+Both run `default_theme --pace-label` with Sway, Lavapipe and synchronization
 validation. One continuously updates a small label. The other also resizes
 the window and moves the pointer. The 60-second option checks the harness.
 

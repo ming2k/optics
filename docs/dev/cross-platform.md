@@ -202,10 +202,8 @@ elsewhere:
 - **Accessibility preference coverage** (ADR-0075): the macOS
   `text_scale` field reports 1.0 — macOS has no global text-size knob
   (Dynamic Type is per-app); "Large text" changes the display resolution,
-  which arrives as a scale change instead. The Win32 and macOS a11y-pref
-  watchers share their platform's verification ceiling
-  (`win32/theme.c` / `cocoa/theme.m` caveats: compile-checked
-  cross-platform, not yet exercised on real hardware).
+  which arrives as a scale change instead. The Windows job builds the Win32 watcher.
+  The Cocoa watcher has static review only. Both still need hardware tests.
 - **File dialogs** on Linux require libsystemd and an XDG portal. They keep the app responsive while the modal
   picker is open (the wait loop pumps the Wayland display fd and the
   AT-SPI bus fd alongside the portal bus) and pass the window's
