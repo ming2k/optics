@@ -341,17 +341,9 @@ Unset `OPTICS_GFX_D3D12_WARP` for hardware qualification. The WARP job does
 not require the D3D12 debug layer. To require it on a machine with Graphics
 Tools installed, set `OPTICS_TEST_REQUIRE_VALIDATION=1` as well.
 
-On macOS, run the strict integration suite on a Metal 4 GPU.
-
-```sh
-MTL_DEBUG_LAYER=1 OPTICS_TEST_REQUIRE_VALIDATION=1 OPTICS_TEST_REQUIRE_GPU=1 \
-  meson test -C build --print-errorlogs --suite integration
-```
-
-The manual `ci-cross` macOS job reports the default Metal device and its Metal 4
-support. The [release job](release.md#metal-4-release-gate) requires a supported
-device, API validation, all eight rendering tests and zero integration skips. Shader compilation alone and skipped rendering tests do not qualify a
-host for the [Renders tier](../cross-platform.md#support-tiers).
+The [Metal 4 status](release.md#metal-4-status) is **no resources available
+(无资源可用)**. Coverage is limited to static review. No macOS build or GPU
+test is scheduled.
 
 ### Documentation checks
 
@@ -382,24 +374,13 @@ directly on Linux via `meson test -C build`:
   graphics-API header (`<vulkan/vulkan*.h>`, `<optics/gfx/vulkan.h>`,
   `<d3d12.h>`, `<Metal/Metal.h>`) in `libs/{text,ui,window,app}`.
 
-#### Manual macOS verification
+#### macOS verification status
 
-Automatic macOS jobs are disabled in `ci-cross.yml`. Pushes and pull requests
-still run Windows and Linux checks. The Linux release job translates shaders
-to Metal Shading Language with Slang. Apple compilation, GPU execution and
-presentation require separate verification.
-
-GitHub-hosted macOS is a poor fit for blocking PR checks here. An
-[ARM64 job](https://github.com/ming2k/optics/actions/runs/51600381522)
-queued for about 15 minutes and failed to acquire a runner. The
+Both macOS jobs, their manual inputs and the Linux Metal translation step
+are disabled. The hosted ARM64 pool could not allocate a runner. The
 [Intel VM](https://github.com/ming2k/optics/actions/runs/51600387610)
-exposed a virtual GPU without Metal 4. Queue delays can hold up unrelated
-changes before any build step starts.
-
-Manually dispatch `ci-cross.yml` with `platform=macos` for a native build.
-Select `macos-26-intel` for compile coverage or `macos-26` for ARM64.
-The [Metal 4 release gate](release.md#metal-4-release-gate) additionally
-requires `require_metal=true`. A build with skipped rendering cannot qualify.
+lacked Metal 4. The [platform matrix](../cross-platform.md#support-tiers)
+records this gap in coverage.
 
 ### Browser rendering
 

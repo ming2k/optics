@@ -1,3 +1,4 @@
+# Disabled in all workflows. 无资源可用 (no suitable runner available).
 name: Test native Metal
 description: Build native libraries and validate Metal rendering on a capable host
 inputs:

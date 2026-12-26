@@ -8,29 +8,33 @@ on:
       platform:
         description: Native backend to validate
         type: choice
-        options: [all, windows, macos]
+        # options: [all, windows, macos]
+        options: [windows]
         default: windows
-      macos_image:
-        description: Apple SDK and hardware image
-        type: choice
-        options: [macos-26, xcode-27, macos-26-intel]
-        default: macos-26
-      require_metal:
-        description: Run the strict Metal 4 release gate
-        type: boolean
-        default: false
+      # macOS / Metal 4 — 无资源可用 (no suitable runner available).
+      # macos_image:
+      #   description: Apple SDK and hardware image
+      #   type: choice
+      #   options: [macos-26, xcode-27, macos-26-intel]
+      #   default: macos-26
+      # require_metal:
+      #   description: Run the strict Metal 4 release gate
+      #   type: boolean
+      #   default: false
   push:
     branches: [main, master]
   pull_request:
     branches: [main, master]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.platform || 'windows' }}-${{ inputs.macos_image || 'macos-26' }}-${{ inputs.require_metal && 'release' || 'daily' }}
-  cancel-in-progress: ${{ !inputs.require_metal }}
+  # group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.platform || 'windows' }}-${{ inputs.macos_image || 'macos-26' }}-${{ inputs.require_metal && 'release' || 'daily' }}
+  # cancel-in-progress: ${{ !inputs.require_metal }}
+  group: ${{ github.workflow }}-${{ github.ref }}-windows
+  cancel-in-progress: true
 
 jobs:
   windows:
-    if: inputs.platform != 'macos'
+    # if: inputs.platform != 'macos'
     name: build & test (windows-2025, D3D12)
     runs-on: windows-2025
     timeout-minutes: 35
@@ -105,29 +109,27 @@ jobs:
           # WARP uses the entire CPU pool for each software device.
           meson test -C build -j 1 --print-errorlogs --suite integration --suite conformance
 
-  # Automatic macOS CI disabled. Hosted ARM64 jobs have queued for ~15 min
-  # without a runner, blocking PR feedback. Intel VMs lacked Metal 4.
-  # Private/internal repos beyond included usage pay much more per minute
-  # for macOS than Linux or Windows. See docs/dev/cross-platform.md.
-  macos:
-    # if: inputs.platform != 'windows' && !inputs.require_metal
-    if: github.event_name == 'workflow_dispatch' && inputs.platform != 'windows' && !inputs.require_metal
-    name: macOS build and tests
-    runs-on: ${{ inputs.macos_image || 'macos-26' }}
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/test-metal
-        with:
-          strict: 'false'
+  # macOS / Metal 4 — 无资源可用 (no suitable runner available).
+  # Both jobs and their dispatch inputs are disabled.
+  # macos:
+  #   # if: inputs.platform != 'windows' && !inputs.require_metal
+  #   if: github.event_name == 'workflow_dispatch' && inputs.platform != 'windows' && !inputs.require_metal
+  #   name: macOS build and tests
+  #   runs-on: ${{ inputs.macos_image || 'macos-26' }}
+  #   timeout-minutes: 35
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - uses: ./.github/actions/test-metal
+  #       with:
+  #         strict: 'false'
 
-  metal4:
-    if: github.event_name == 'workflow_dispatch' && inputs.require_metal && inputs.platform != 'windows'
-    name: Metal 4 release qualification
-    runs-on: ${{ inputs.macos_image || 'macos-26' }}
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/test-metal
-        with:
-          strict: 'true'
+  # metal4:
+  #   if: github.event_name == 'workflow_dispatch' && inputs.require_metal && inputs.platform != 'windows'
+  #   name: Metal 4 release qualification
+  #   runs-on: ${{ inputs.macos_image || 'macos-26' }}
+  #   timeout-minutes: 35
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - uses: ./.github/actions/test-metal
+  #       with:
+  #         strict: 'true'

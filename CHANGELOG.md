@@ -35,6 +35,8 @@ Candidate version `0.0.126` is undergoing release qualification.
 
 ### Changed
 
+- macOS and Metal 4 CI are disabled. No resources are available for native
+  verification (无资源可用). Coverage is limited to static review.
 - **ABI change.** Rebuild C and Rust consumers with matching libraries.
   `optics_ui_textedit_opts` gains `reveal_password` and `trailing_inset`.
   Rust callers using exhaustive `TextEditOpts` or `WindowState` literals

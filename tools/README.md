@@ -77,7 +77,7 @@ tools/
 │
 ├── ci/                            # CI helpers
 │   ├── check-installed-prefix.sh  # Linux staged install, version and consumer checks
-│   ├── check-metal-release.sh     # Verify the hardware run for the release commit
+│   ├── check-metal-release.sh     # Historical Metal run verifier (inactive)
 │   ├── check-metal-tests.py       # Check Metal test results
 │   ├── find-lavapipe-icd.sh       # Locates Lavapipe ICD JSON for headless CI
 │   └── run-conformance-sway.sh    # Runs windowed conformance suite under headless Sway

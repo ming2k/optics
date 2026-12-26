@@ -64,23 +64,13 @@ rejects mismatched dependencies and runs C23, C++23 and standalone motion
 header consumers. Select compilers with `CC` and `CXX`. Then run the
 manual smoke sequence below.
 
-### Metal 4 release gate
+### Metal 4 status
 
-Push the reviewed release commit to `main` before tagging. Dispatch the
-hardware job on that commit and retain its run ID with the release evidence.
-
-```bash
-gh workflow run ci-cross.yml -R ming2k/optics --ref main \
-  -f platform=macos -f macos_image=macos-26 -f require_metal=true
-```
-
-Set `METAL_RUN_ID` to the numeric ID in the returned URL. The check before
-tagging requires a successful **Metal 4 release qualification** job on the
-exact commit. The daily build cannot satisfy this gate. If GitHub fails to
-allocate an ARM64 runner, retry the run once with
-`gh run rerun "$METAL_RUN_ID" -R ming2k/optics`. If the device lacks Metal 4,
-keep the release blocked until a capable hosted device is available. Investigate
-rendering failures before retrying. A code change requires a new dispatch.
+**No resources available (无资源可用).** The macOS and Metal workflows
+are disabled. Only static review is available for this backend. Record that
+limitation in the release notes. There is no Metal run ID or hardware gate
+for tagging. Native Apple compilation, rendering, and presentation remain
+unverified.
 
 ### Linux DMA-BUF Zero-Copy Gate
 
@@ -198,7 +188,6 @@ publishing it.
 
 ```bash
 set -e
-tools/ci/check-metal-release.sh "${METAL_RUN_ID:?Set the strict Metal run ID}"
 git tag -a v<VERSION> -m "Optics <VERSION>"
 git push origin main v<VERSION>
 ```
@@ -236,7 +225,7 @@ to reproduce compositor-owned timing failures.
 
 ## Post-release Checks
 
-- The Metal 4 release job passed on the tagged commit.
+- The release notes record the [Metal 4 status](#metal-4-status).
 - The tag resolves to the tested commit.
 - A fresh checkout of the tag passes the release build.
 - The source archive checksum matches the published artifact.

@@ -33,9 +33,11 @@ release notes use these names; a platform moves up only when its gate is green.
 
 | Tier | Gate (CI) | Linux | Windows | macOS |
 |---|---|---|---|---|
-| **Builds** | native compile; `unit`, `e2e`, `lint` suites | `ci.yml` | `ci-cross.yml` `windows` | Manual `ci-cross.yml` `macos` |
-| **Renders** | Required GPU integration including CPU pixel comparison | Lavapipe | D3D12 WARP | `ci-cross.yml` `metal4` on a Metal 4 GPU |
-| **Conforms** | + backend conformance in a real window on that OS | `ci.yml` uses Sway and native pointer input | `ci-cross.yml` uses a Win32 window and injects native window messages | — interactive session with Metal pending |
+| **Builds** | native compile; `unit`, `e2e`, `lint` suites | `ci.yml` | `ci-cross.yml` `windows` | No resources available |
+| **Renders** | Required GPU integration including CPU pixel comparison | Lavapipe | D3D12 WARP | No resources available |
+| **Conforms** | + backend conformance in a real window on that OS | `ci.yml` uses Sway and native pointer input | `ci-cross.yml` uses a Win32 window and injects native window messages | No resources available |
+
+macOS / Metal 4 is limited to static review. [No resources available (无资源可用)](guides/release.md#metal-4-status) applies to every native tier.
 
 The Conforms jobs verify window lifecycle, input delivery, and presented
 pixels. Hardware and driver qualification is a separate release check.
