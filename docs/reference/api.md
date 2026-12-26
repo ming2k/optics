@@ -543,8 +543,8 @@ differently:
 | Major (`N.0 → N+1.0`)        | May break                  | May break                  |
 
 Before 1.0 the SONAME carries the **full version string**, such as
-`liboptics_ui.so.0.0.126`. A patch update can change descriptor layouts.
-For example, `0.0.126` adds `reveal_password` and `trailing_inset` to
+`liboptics_ui.so.0.0.127`. A patch update can change descriptor layouts.
+For example, `0.0.127` adds `reveal_password` and `trailing_inset` to
 `optics_ui_textedit_opts`. A binary built against `0.0.125` supplies a
 smaller descriptor. Rebuild consumers against matching headers and
 libraries whenever you upgrade.

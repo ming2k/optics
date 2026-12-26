@@ -28,19 +28,18 @@ C one, plus:
 
 Build the C stack at the **same version** as the crates you depend on.
 `optics-build` probes with `pkg-config --exact-version`, and the SONAMEs carry
-the full version, so a `0.0.125` install cannot serve `0.0.126` crates.
+the full version, so a `0.0.125` install cannot serve `0.0.127` crates.
 
-The Git examples below use the published `v0.0.125` tag. To test the
-`0.0.126` candidate, build the C libraries in a fresh directory from the
-candidate checkout and use path dependencies from that same checkout
-(for example, `optics-app = { path = "../optics/crates/optics-app" }`).
+The Git examples below use the `v0.0.127` tag. For local development,
+build the C libraries in a fresh directory and use path dependencies from
+the same checkout (for example, `optics-app = { path = "../optics/crates/optics-app" }`).
 Set `OPTICS_BUILD_DIR` to the new directory and rebuild every consumer.
 
 Either keep an uninstalled build tree:
 
 ```bash
 git clone https://github.com/ming2k/optics && cd optics
-git checkout v0.0.125
+git checkout v0.0.127
 meson setup build -Dtests=false
 meson compile -C build
 ```
@@ -66,14 +65,14 @@ the `optics-*` crate for the layer you need:
 ```toml
 [dependencies]
 # Full desktop application: window + UI + app shell (re-exports gfx, ui, window).
-optics-app = { git = "https://github.com/ming2k/optics", tag = "v0.0.125" }
+optics-app = { git = "https://github.com/ming2k/optics", tag = "v0.0.127" }
 ```
 
 For narrower layers, depend directly on the lower crate:
 
 ```toml
 # Headless rendering only: no window system, no UI toolkit.
-optics-gfx = { git = "https://github.com/ming2k/optics", tag = "v0.0.125" }
+optics-gfx = { git = "https://github.com/ming2k/optics", tag = "v0.0.127" }
 ```
 
 The [crate table](../explanation/rust-bindings.md#crate--subsystem-mapping)
@@ -120,7 +119,7 @@ Then choose the link mode. The default links the shared objects; the `static`
 feature embeds the Optics archives instead:
 
 ```toml
-optics-app = { git = "https://github.com/ming2k/optics", tag = "v0.0.125", features = ["static"] }
+optics-app = { git = "https://github.com/ming2k/optics", tag = "v0.0.127", features = ["static"] }
 ```
 
 [Choose a Static or Shared Link](choose-a-static-or-shared-link.md) explains
@@ -139,7 +138,7 @@ directory the loader already searches, the binary builds and then fails to
 start:
 
 ```text
-error while loading shared libraries: liboptics_gfx.so.0.0.125: cannot open shared object file
+error while loading shared libraries: liboptics_gfx.so.0.0.127: cannot open shared object file
 ```
 
 Use one of:

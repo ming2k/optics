@@ -15,7 +15,7 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
-Candidate version `0.0.126` is undergoing release qualification.
+## [0.0.127] - 2026-12-26
 
 ### Added
 
