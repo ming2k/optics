@@ -10,6 +10,27 @@ pub enum DecorationMode {
     Client,
 }
 
+/// Individual sides of a window, independent of output scale.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WindowEdges {
+    pub top: bool,
+    pub bottom: bool,
+    pub left: bool,
+    pub right: bool,
+}
+
+impl WindowEdges {
+    fn from_mask(mask: u8) -> Self {
+        use sys::optics_window_resize_edge::*;
+        Self {
+            top: mask & OPTICS_WINDOW_RESIZE_TOP as u8 != 0,
+            bottom: mask & OPTICS_WINDOW_RESIZE_BOTTOM as u8 != 0,
+            left: mask & OPTICS_WINDOW_RESIZE_LEFT as u8 != 0,
+            right: mask & OPTICS_WINDOW_RESIZE_RIGHT as u8 != 0,
+        }
+    }
+}
+
 /// Applied state of the active toplevel. Requests may be declined.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct WindowState {
@@ -20,6 +41,13 @@ pub struct WindowState {
     pub resizing: bool,
     pub can_minimize: bool,
     pub can_maximize: bool,
+    pub can_fullscreen: bool,
+    pub can_show_window_menu: bool,
+    pub suspended: bool,
+    /// Adjacency alone does not prohibit resizing.
+    pub tiled: WindowEdges,
+    /// Sides where the compositor disallows interactive resizing.
+    pub constrained: WindowEdges,
 }
 
 impl WindowState {
@@ -36,6 +64,8 @@ pub fn window_state() -> WindowState {
     use sys::optics_window_decoration::*;
     // SAFETY: the backend returns a value with no borrowed data.
     let state = unsafe { sys::optics_window_get_state() };
+    // SAFETY: neither getter dispatches events on the owning thread.
+    let hints = unsafe { sys::optics_window_get_frame_hints() };
     WindowState {
         decoration: match state.decoration {
             OPTICS_WINDOW_DECORATION_NATIVE => DecorationMode::Native,
@@ -48,6 +78,11 @@ pub fn window_state() -> WindowState {
         resizing: state.resizing,
         can_minimize: state.can_minimize,
         can_maximize: state.can_maximize,
+        can_fullscreen: hints.can_fullscreen,
+        can_show_window_menu: hints.can_show_window_menu,
+        suspended: hints.suspended,
+        tiled: WindowEdges::from_mask(hints.tiled),
+        constrained: WindowEdges::from_mask(hints.constrained),
     }
 }
 
@@ -62,6 +97,13 @@ pub enum ResizeEdge {
     TopRight,
     BottomLeft,
     BottomRight,
+}
+
+/// Send a system menu request during a secondary press in logical coordinates.
+#[must_use]
+pub fn window_show_window_menu(x: i32, y: i32) -> bool {
+    // SAFETY: the platform validates the active press and frame ownership.
+    unsafe { sys::optics_window_show_window_menu(x, y) }
 }
 
 /// Ask the compositor to resize during a primary pointer press.

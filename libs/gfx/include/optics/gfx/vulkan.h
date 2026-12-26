@@ -141,9 +141,9 @@ OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_bindless_regist
  * the window the shader sees, and `range == VK_WHOLE_SIZE` extends to the
  * end of the buffer.
  *
- * Destroying or releasing the underlying optics_gfx_buffer while a submission
- * may still index the handle is a use-after-free; release the handle through
- * optics_gfx_bindless_release once every batch that referenced it completed. */
+ * After the last gfx submission using the handle, call
+ * optics_gfx_bindless_retire before releasing the optics_gfx_buffer.
+ * Immediate optics_gfx_bindless_release requires completed GPU work. */
 typedef struct optics_gfx_bindless_storage_buffer_desc {
     optics_gfx_struct_type type; /* OPTICS_GFX_TYPE_BINDLESS_STORAGE_BUFFER_DESC */
     const void *next;            /* must be nullptr */
@@ -169,6 +169,13 @@ typedef struct optics_gfx_bindless_storage_buffer_desc {
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_bindless_register_storage_buffer(
     optics_gfx_device *d, const optics_gfx_bindless_storage_buffer_desc *desc,
     optics_gfx_bindless_handle *out_handle);
+
+/* Transfer one owned registration to the device after submitting its
+ * last gfx use. The descriptor slot becomes reusable after completion.
+ * Borrowed handles from gfx objects remain owned by those objects.
+ * Raw resources and submissions outside gfx require caller-managed
+ * completion. */
+OPTICS_GFX_API void optics_gfx_bindless_retire(optics_gfx_device *d, optics_gfx_bindless_handle h);
 
 OPTICS_GFX_API VkDescriptorSet optics_gfx_device_bindless_set(optics_gfx_device *d);
 OPTICS_GFX_API VkDescriptorSetLayout optics_gfx_device_bindless_layout(optics_gfx_device *d);

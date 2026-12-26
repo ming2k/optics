@@ -71,6 +71,16 @@ if window_backend == 'wayland'
     timeout     : 30,
     is_parallel : false,
   )
+  exe_wayland_configure_order = executable('test_wayland_configure_order',
+    'test_wayland_configure_order.c',
+    dependencies : [window_dep, optics_test_dep, dependency('threads')],
+  )
+  test('wayland_configure_order', py_win,
+    args        : ['-B', files('check_wayland_configure_order.py'), exe_wayland_configure_order],
+    suite       : 'conformance',
+    timeout     : 25,
+    is_parallel : false,
+  )
   exe_wayland_frame_failure = executable('test_wayland_frame_failure',
     'test_wayland_frame_failure.c',
     dependencies   : [window_dep, optics_test_dep],

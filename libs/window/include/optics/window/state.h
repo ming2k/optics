@@ -66,6 +66,24 @@ typedef enum optics_window_resize_edge : uint32_t {
     OPTICS_WINDOW_RESIZE_BOTTOM_RIGHT = 10,
 } optics_window_resize_edge;
 
+/* Applied at the same configure boundary as optics_window_state. Edge
+ * masks use the four cardinal optics_window_resize_edge bits. Tiling
+ * describes adjacency, only constrained edges prohibit a resize. */
+typedef struct optics_window_frame_hints {
+    uint8_t tiled;
+    uint8_t constrained;
+    bool suspended;
+    bool can_fullscreen;
+    bool can_show_window_menu;
+} optics_window_frame_hints;
+
+/* Return the active window's applied edge, suspension and control hints. */
+OPTICS_WINDOW_API optics_window_frame_hints optics_window_get_frame_hints(void);
+
+/* Only during a secondary pointer press, in surface-local logical pixels.
+ * Returns true if a request was sent. */
+OPTICS_WINDOW_API bool optics_window_show_window_menu(int32_t x, int32_t y);
+
 /* Start a client-frame resize on a primary pointer press. Native frames
  * handle their own edges. No effect outside an eligible pointer grab. */
 OPTICS_WINDOW_API void optics_window_start_resize(optics_window_resize_edge edge);

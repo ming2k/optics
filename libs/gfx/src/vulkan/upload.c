@@ -42,7 +42,8 @@ static void record_buffer_copy_barrier(VkCommandBuffer cmd) {
                         VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
         .dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT |
                          VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_2_INDEX_READ_BIT |
-                         VK_ACCESS_2_UNIFORM_READ_BIT | VK_ACCESS_2_SHADER_READ_BIT,
+                         VK_ACCESS_2_UNIFORM_READ_BIT | VK_ACCESS_2_SHADER_READ_BIT |
+                         VK_ACCESS_2_SHADER_WRITE_BIT,
     };
     VkDependencyInfo di = {
         .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
@@ -199,7 +200,7 @@ optics_gfx_result optics_gfx_vk_upload_to_buffer(optics_gfx_device *d, VkBuffer 
             .srcStageMask = 0, /* required for acquire half of QFOT */
             .srcAccessMask = 0,
             .dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-            .dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT,
+            .dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
             .srcQueueFamilyIndex = d->transfer_family,
             .dstQueueFamilyIndex = d->graphics_family,
             .buffer = dst,
@@ -221,7 +222,7 @@ optics_gfx_result optics_gfx_vk_upload_to_buffer(optics_gfx_device *d, VkBuffer 
          * both batches: the graphics batch only starts after the handoff
          * semaphore (signalled by the transfer batch) fires. */
         vr = optics_gfx_vk_submit_upload(d, d->transfer_queue, xfer_cmd, VK_NULL_HANDLE, 0, handoff,
-                                         VK_PIPELINE_STAGE_2_COPY_BIT, nullptr, nullptr);
+                                         VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, nullptr, nullptr);
         if (vr != VK_SUCCESS) {
             OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "transfer-queue submit failed",
                                vr);
@@ -290,8 +291,8 @@ static void record_image_upload(VkCommandBuffer cmd, VkBuffer staging, VkImage d
     bool from_shader = old_layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     VkImageMemoryBarrier2 pre = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-        .srcStageMask = from_shader ? VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
-                                    : VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
+        .srcStageMask =
+            from_shader ? OPTICS_GFX_IMAGE_SHADER_STAGES : VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
         .srcAccessMask = from_shader ? VK_ACCESS_2_SHADER_SAMPLED_READ_BIT : 0,
         .dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
         .dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
@@ -328,7 +329,7 @@ static void record_image_upload(VkCommandBuffer cmd, VkBuffer staging, VkImage d
     VkImageMemoryBarrier2 post = pre;
     post.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
     post.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-    post.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+    post.dstStageMask = OPTICS_GFX_IMAGE_SHADER_STAGES;
     post.dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
     post.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     post.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
@@ -487,9 +488,8 @@ optics_gfx_result optics_gfx_vk_upload_to_image(optics_gfx_device *d,
 
     /* When the image is already SHADER_READ_ONLY_OPTIMAL we're updating
      * a resource that may still be sampled by an in-flight frame on the
-     * graphics queue. Same-queue submissions are implicitly ordered, so
-     * a graphics-queue submission correctly waits on the prior frame's
-     * fragment-shader reads before the layout transition. A dedicated
+     * graphics queue. The pre-copy barrier orders the transition after
+     * earlier fragment and compute reads on that queue. A dedicated
      * transfer queue has *no* implicit ordering against the graphics
      * queue, so the SHADER_READ → TRANSFER_DST transition would race
      * with in-flight reads. The proper fix on a transfer queue is a
@@ -557,7 +557,7 @@ optics_gfx_result optics_gfx_vk_upload_to_image(optics_gfx_device *d,
             .dstStageMask = 0,
             .dstAccessMask = 0,
             .oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-            .newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+            .newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
             .srcQueueFamilyIndex = d->transfer_family,
             .dstQueueFamilyIndex = d->graphics_family,
             .image = dst,
@@ -602,7 +602,7 @@ optics_gfx_result optics_gfx_vk_upload_to_image(optics_gfx_device *d,
             .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
             .srcStageMask = 0,
             .srcAccessMask = 0,
-            .dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+            .dstStageMask = OPTICS_GFX_IMAGE_SHADER_STAGES,
             .dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
             .oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
             .newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
@@ -630,7 +630,7 @@ optics_gfx_result optics_gfx_vk_upload_to_image(optics_gfx_device *d,
          * single fence parked on the graphics submit covers both batches
          * (the graphics batch waits on the transfer-signalled handoff). */
         vr = optics_gfx_vk_submit_upload(d, d->transfer_queue, xfer_cmd, VK_NULL_HANDLE, 0, handoff,
-                                         VK_PIPELINE_STAGE_2_COPY_BIT, nullptr, nullptr);
+                                         VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, nullptr, nullptr);
         if (vr != VK_SUCCESS) {
             OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE,
                                "transfer-queue image submit failed", vr);
@@ -695,8 +695,10 @@ static void record_layout_transition(VkCommandBuffer cmd, VkImage img, VkImageLa
         .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
         .srcStageMask = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
         .srcAccessMask = 0,
-        .dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-        .dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+        .dstStageMask = OPTICS_GFX_IMAGE_SHADER_STAGES,
+        .dstAccessMask = new_layout == VK_IMAGE_LAYOUT_GENERAL
+                             ? VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT
+                             : VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
         .oldLayout = old_layout,
         .newLayout = new_layout,
         .image = img,

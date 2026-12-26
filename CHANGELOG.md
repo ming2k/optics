@@ -15,6 +15,51 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+Candidate version `0.0.126` is undergoing release qualification.
+
+### Added
+
+- Wayland negotiates xdg-shell up to v7. C hosts can read
+  `optics_window_get_frame_hints` and Rust hosts can read `WindowState`
+  for tiled and constrained edges, suspension, fullscreen availability
+  and system menu support. [Client-side frames](docs/how-to/window-decorations.md)
+  can request the system menu during a secondary pointer press.
+- Single-line text fields support a trailing accessory inset. Password
+  fields can reveal text for one frame while retaining clipboard, undo,
+  accessibility and input method protections.
+- Linux Vulkan applications can queue dependent dispatches with
+  [`optics_gfx_compute_submit`](docs/reference/api.md#queued-vulkan-compute).
+  The host can submit up to eight batches without waiting for the GPU.
+  After the last submission, `optics_gfx_bindless_retire` lets callers
+  release owned descriptor slots safely while GPU work is still in flight.
+
+### Changed
+
+- **ABI change.** Rebuild C and Rust consumers with matching libraries.
+  `optics_ui_textedit_opts` gains `reveal_password` and `trailing_inset`.
+  Rust callers using exhaustive `TextEditOpts` or `WindowState` literals
+  must initialize the new fields or use struct update syntax with defaults.
+- On Wayland, animation-driven presentation pauses when the compositor
+  reports `suspended`. Explicit host wakes still run. Resuming forces a
+  full repaint.
+
+### Fixed
+
+- Text fields discard stale undo and redo records when the host replaces
+  the buffer contents. Replaying an old edit could split a UTF-8 character.
+- Vulkan dedicated allocations use the exact resource size, including
+  when a window resize produces an image whose size is not a multiple
+  of its binding alignment.
+- Vulkan texture uploads now synchronize with compute shader reads,
+  including updates to a sampled texture between dispatches.
+- Both Wayland presentation modes acknowledge the configuration associated
+  with each submitted buffer. The presentation thread discards stale queued
+  frames before drawing, preventing a rapid resize or maximize from pairing
+  an earlier buffer with a newer configuration.
+- Leaving a tiled layout restores the last floating dimensions when the
+  compositor delegates sizing to the client. Interactive resizing respects
+  constrained edges while keeping resizable tiled dividers available.
+
 ## [0.0.125] - 2026-12-26
 
 ### Added

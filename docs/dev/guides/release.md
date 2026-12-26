@@ -52,10 +52,17 @@ compositor with `sh tools/ci/run-conformance-sway.sh build-release`. Keep
 the native desktop smoke checks below for compositor and hardware coverage.
 
 Set `export OPTICS_BUILD_DIR="$PWD/build-release"` before running the
-[Cargo workspace checks](testing.md#rust-workspace). Verify
-that `meson install -C build-release --destdir=<stage>` produces a self-contained
-prefix whose `optics.pc` validates via `pkg-config --validate` and compiles C23
-and C++23 umbrella consumers. Then run the manual smoke sequence below.
+[Cargo workspace checks](testing.md#rust-workspace). On Linux, run the same
+[installed-prefix check](../../../tools/ci/check-installed-prefix.sh) as CI.
+
+```bash
+bash tools/ci/check-installed-prefix.sh build-release
+```
+
+It stages a temporary installation, checks all six package versions,
+rejects mismatched dependencies and runs C23, C++23 and standalone motion
+header consumers. Select compilers with `CC` and `CXX`. Then run the
+manual smoke sequence below.
 
 ### Metal 4 release gate
 

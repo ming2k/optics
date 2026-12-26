@@ -107,10 +107,13 @@ static void ptr_button(void *data, struct wl_pointer *p, uint32_t serial, uint32
         pl->primary_held = down;
         pl->press_serial = serial;
     }
+    pl->menu_press = down && button == BTN_RIGHT;
+    pl->menu_serial = serial;
     optics_window_emit_button(&pl->acc, (optics_window_event_button){.x = (float)pl->acc.cx,
                                                                      .y = (float)pl->acc.cy,
                                                                      .button = i,
                                                                      .pressed = down});
+    pl->menu_press = false;
     if (down && button == BTN_MIDDLE)
         wp_primsel_paste(pl);
 }

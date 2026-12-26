@@ -1,8 +1,7 @@
 /* test_text_paragraph.c — paragraph layout contract (ADR-0186).
  *
- * Runs on the measure-only monospace fallback (no GPU, no font), so the
- * expected geometry is deterministic: advance = 0.6 * size per ASCII byte,
- * line height = 1.4 * size, baseline = 1.1 * size.
+ * A device-less context can still use proportional system fonts. Derive
+ * wrap budgets from shaped text and pin only the requested line pitch.
  */
 
 #include "optics_test.h"
@@ -118,12 +117,18 @@ int main(void) {
 
     /* 4. Hard break when a single word cannot fit. */
     {
-        const float budget = measure(t, "ab");
-        optics_text_paragraph_layout_opts o = opts_for("abcdef", budget, lines, 16);
+        /* Every pair has the same advance, even in proportional fonts. */
+        const float pair = measure(t, "aa");
+        const float triple = measure(t, "aaa");
+        OT_REQUIRE(triple > pair);
+        optics_text_paragraph_layout_opts o = opts_for("aaaaaa", (pair + triple) * 0.5f, lines, 16);
         OT_EXPECT(optics_text_paragraph_layout(t, &o, &para) == OPTICS_GFX_OK);
         OT_EXPECT(para.line_count == 3);
-        OT_EXPECT(lines[0].byte_end - lines[0].byte_start == 2);
-        OT_EXPECT(lines[2].byte_end == 6);
+        for (uint32_t i = 0; i < 3; ++i) {
+            OT_EXPECT(lines[i].byte_start == 2 * i);
+            OT_EXPECT(lines[i].byte_end == 2 * i + 2);
+            OT_EXPECT(near(lines[i].width, pair));
+        }
     }
 
     /* 5. Alignment offsets within max_width (font-independent expectations). */
@@ -242,7 +247,9 @@ int main(void) {
     /* 10b. Justification: per-gap runs, last line start-aligned. */
     {
         const float w2 = measure(t, "aa aa");
-        const float max_w = w2 + 10.0f;
+        const float w3 = measure(t, "aa aa aa");
+        OT_REQUIRE(w3 > w2);
+        const float max_w = (w2 + w3) * 0.5f;
         optics_text_line_run runs[16] = {};
         optics_text_paragraph_layout_opts o = opts_for("aa aa aa", max_w, lines, 16);
         o.runs = runs;
@@ -250,14 +257,14 @@ int main(void) {
         o.paragraph.align = OPTICS_TEXT_ALIGN_JUSTIFY;
         optics_text_paragraph p = {};
         OT_EXPECT(optics_text_paragraph_layout(t, &o, &p) == OPTICS_GFX_OK);
-        OT_EXPECT(p.total_lines >= 2);
-        OT_EXPECT(lines[0].byte_end <= 5);
+        OT_EXPECT(p.total_lines == 2);
+        OT_EXPECT(lines[0].byte_end == 5);
         OT_EXPECT(lines[0].run_count == 2);
         OT_EXPECT(p.total_runs == 2);
         OT_EXPECT(runs[0].byte_start == 0);
         OT_EXPECT(runs[0].x == 0.0f);
-        /* The single gap absorbed the whole 10px leftover. */
-        OT_EXPECT(near(runs[1].x, measure(t, "aa ") + 10.0f));
+        /* The single gap absorbs the spare width. */
+        OT_EXPECT(near(runs[1].x, measure(t, "aa ") + (max_w - w2)));
         OT_EXPECT(runs[1].byte_end == lines[0].byte_end);
         /* The last line is not justified. */
         OT_EXPECT(lines[p.line_count - 1].run_count == 0);

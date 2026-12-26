@@ -28,7 +28,13 @@ C one, plus:
 
 Build the C stack at the **same version** as the crates you depend on.
 `optics-build` probes with `pkg-config --exact-version`, and the SONAMEs carry
-the full version, so a `0.0.100` install cannot serve `0.0.125` crates.
+the full version, so a `0.0.125` install cannot serve `0.0.126` crates.
+
+The Git examples below use the published `v0.0.125` tag. To test the
+`0.0.126` candidate, build the C libraries in a fresh directory from the
+candidate checkout and use path dependencies from that same checkout
+(for example, `optics-app = { path = "../optics/crates/optics-app" }`).
+Set `OPTICS_BUILD_DIR` to the new directory and rebuild every consumer.
 
 Either keep an uninstalled build tree:
 

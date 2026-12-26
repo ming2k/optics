@@ -8,10 +8,25 @@
 
 #define OPTICS_UI_TEXTEDIT_LINE_HEIGHT 1.4f
 
+/* The host can replace a buffer between frames or set a caret in the
+ * middle of a UTF-8 sequence. Only edit at boundaries of the current text. */
+static uint32_t clamp_boundary(const char *buf, size_t len, uint32_t pos) {
+    if (pos >= len)
+        return (uint32_t)len;
+    while (pos && ((unsigned char)buf[pos] & 0xc0) == 0x80)
+        --pos;
+    return pos;
+}
+
 optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_opts *opts) {
     optics_ui_textedit_opts default_opts = {};
     if (!opts)
         opts = &default_opts;
+    if (opts->password && opts->multiline) {
+        default_opts = *opts;
+        default_opts.multiline = false;
+        opts = &default_opts;
+    }
 
     optics_ui__apply_box(ui, opts->box);
     const optics_ui_theme *t = &ui->theme;
@@ -34,7 +49,7 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
     optics_ui__node_box(ui, n, &opts->box);
     n->is_container = false;
 
-    char *buf = opts->buf;
+    char *buf = opts->cap ? opts->buf : nullptr;
     size_t buf_cap = opts->cap;
     bool multiline = opts->multiline;
 
@@ -45,10 +60,21 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
     if (buf && buf_cap > 0)
         buf[buf_cap - 1] = '\0';
     size_t len = buf ? strlen(buf) : 0;
-    if (ts->model.cursor > len)
-        ts->model.cursor = (uint32_t)len;
-    if (ts->model.sel_anchor != UINT32_MAX && ts->model.sel_anchor > len)
-        ts->model.sel_anchor = (uint32_t)len;
+    ts->model.cursor = clamp_boundary(buf, len, ts->model.cursor);
+    if (ts->model.sel_anchor != UINT32_MAX)
+        ts->model.sel_anchor = clamp_boundary(buf, len, ts->model.sel_anchor);
+    ts->sel_pivot_lo = clamp_boundary(buf, len, ts->sel_pivot_lo);
+    ts->sel_pivot_hi = clamp_boundary(buf, len, ts->sel_pivot_hi);
+    /* History offsets belong to the last edited value. A host can replace
+     * the bytes in place, including with different UTF-8 boundaries. */
+    if (opts->password) {
+        if (!ts->was_password)
+            memset(&ts->model.undo, 0, sizeof ts->model.undo);
+        ts->history_hash = 0;
+    } else if (ts->model.undo.count && ts->history_hash != optics_ui__hash(buf, len, 0)) {
+        memset(&ts->model.undo, 0, sizeof ts->model.undo);
+    }
+    ts->was_password = opts->password;
 
     optics_ui_text_metrics fm = optics_ui__text_measure(ui, "Ag", font_size, 0.0f);
     float line_h = fm.height > 0.0f ? fm.height : font_size;
@@ -69,7 +95,11 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
         .node = n,
         .opts = opts,
         .state = ts,
-        .edit = {.model = &ts->model, .bytes = buf, .len = len, .cap = buf_cap},
+        .edit = {.model = &ts->model,
+                 .bytes = buf,
+                 .len = len,
+                 .cap = buf_cap,
+                 .password = opts->password},
         .response = r,
         .style = rs,
         .style_fields = eff.fields,
@@ -84,6 +114,8 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
     optics_text_line scratch[32];
     optics_ui__textedit_measure(ui, &frame, scratch, sizeof scratch / sizeof *scratch);
     optics_ui__textedit_input(ui, &frame);
+    if (frame.response.changed && ts->model.undo.count)
+        ts->history_hash = optics_ui__hash(buf, frame.edit.len, 0);
     optics_ui__textedit_emit(ui, &frame);
     r = frame.response;
 
@@ -91,7 +123,7 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
                          (disabled ? OPTICS_UI_A11Y_DISABLED : 0) |
                          (opts->readonly ? OPTICS_UI_A11Y_READONLY : 0);
     optics_ui__node_semantics(ui, n, multiline ? OPTICS_UI_ROLE_TEXTAREA : OPTICS_UI_ROLE_TEXTFIELD,
-                              opts->box.id, buf, sem_flags);
+                              opts->box.id, opts->password ? nullptr : buf, sem_flags);
 
     if (r.submitted) {
         optics_ui__feedback_replace(ui, n->id, OPTICS_UI_FEEDBACK_CLICK, OPTICS_UI_FEEDBACK_SUBMIT);

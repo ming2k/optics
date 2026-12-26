@@ -76,10 +76,15 @@ tools/
 ├── README.md                      # Tooling documentation
 │
 ├── ci/                            # CI helpers
+│   ├── check-installed-prefix.sh  # Linux staged install, version and consumer checks
+│   ├── check-metal-release.sh     # Verify the hardware run for the release commit
+│   ├── check-metal-tests.py       # Check Metal test results
 │   ├── find-lavapipe-icd.sh       # Locates Lavapipe ICD JSON for headless CI
 │   └── run-conformance-sway.sh    # Runs windowed conformance suite under headless Sway
 ├── probes/                        # Frame-pacing probes & Wayland pace capture (built with -Dexamples=true)
-│   ├── capture_wayland_pace.py    # Parses Wayland pace trace JSONL
+│   ├── capture_wayland_pace.py    # Captures live Wayland pacing traces
+│   ├── analyze_wayland_pace.py    # Reports frame intervals and stalls
+│   ├── test_analyze_wayland_pace.py # Offline pacing fixtures
 │   ├── frame_skip_demo.c          # Frame-skipping probe
 │   └── paint_static_demo.c        # Static-damage paint probe
 │

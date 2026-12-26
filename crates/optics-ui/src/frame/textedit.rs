@@ -59,6 +59,7 @@ impl<'frame> Frame<'frame> {
             multiline: opts.multiline,
             rows: opts.rows,
             password: opts.password,
+            reveal_password: opts.reveal_password,
             select_all_on_focus: opts.select_all_on_focus,
             readonly: opts.readonly,
             accept_tab: opts.accept_tab,
@@ -68,6 +69,7 @@ impl<'frame> Frame<'frame> {
                 .leading_icon
                 .unwrap_or(sys::optics_ui_icon_id::OPTICS_UI_ICON_NONE),
             leading_icon_size: opts.leading_icon_size,
+            trailing_inset: opts.trailing_inset,
         };
         Response::from_raw(unsafe { sys::optics_ui_textedit(self.ui, &raw) })
     }

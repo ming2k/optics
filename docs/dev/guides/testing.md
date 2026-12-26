@@ -89,8 +89,33 @@ meson test -C build test_cursor wayland_cursor wayland_toplevel present_damage
 sh tools/ci/run-conformance-sway.sh build
 ```
 
+With no driver overrides the script uses Lavapipe and the Pixman
+compositor renderer. For a hardware run, select the target Vulkan ICD
+and a compositor renderer that can import its buffers. For example,
+on an Intel host with this manifest and GLES2 support, run
+
+```sh
+WLR_RENDERER=gles2 VK_DRIVER_FILES=/usr/share/vulkan/icd.d/intel_icd.x86_64.json \
+  sh tools/ci/run-conformance-sway.sh build
+```
+
+Check the device name in `build/meson-logs/testlog.txt`. If the device
+starts but surface creation fails under Pixman, check the compositor's
+DMA-BUF support. Headless runs leave physical display timing untested.
+
 The Sway suite exercises both the default decoration policy and explicit
 client ownership, including native input, frame capture and shutdown.
+Its `wayland_configure_order` probe holds a frame in the presenter while
+the event thread requests maximization or fullscreen. It checks the
+Wayland trace for a new buffer on the first commit after the resize
+acknowledgement. The private Sway configuration floats the probe so
+fullscreen changes its size. The probe also fails on Vulkan validation
+errors reported to either output stream.
+
+On Linux, `text_soak_latin` exercises glyph eviction using sizes and
+subpixel positions. `text_soak` separately checks 9,000 distinct CJK
+characters and reports a skip if the loaded fonts lack that coverage.
+Install Noto CJK on qualification runners and check that both tests ran.
 
 ### End-to-end
 
@@ -483,7 +508,11 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 OPTICS_STATIC=1 cargo test --workspace --locked
+cargo +1.85.0 check --workspace --all-targets --locked
 ```
+
+The last command checks the minimum supported Rust version. Install it
+with `rustup toolchain install 1.85.0 --profile minimal` if needed.
 
 Use `-Ddefault_library=both` (the default) for this sequence. Cargo reads
 the selected build's `meson-uninstalled/*.pc` files. Compile first so both

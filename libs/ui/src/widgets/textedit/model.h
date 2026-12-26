@@ -42,6 +42,7 @@ typedef struct optics_ui_edit_buffer {
     char *bytes;
     size_t len, cap;
     uint64_t now_ms;
+    bool password;
 } optics_ui_edit_buffer;
 
 static inline bool sel_active(const optics_ui_edit_model *ts) {

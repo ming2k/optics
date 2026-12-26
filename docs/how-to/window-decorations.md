@@ -30,6 +30,12 @@ Explicit configure sizes take precedence. A later change of decoration
 owner keeps the current geometry unless the compositor also requests a
 new size.
 
+Optics tracks the configure serial with each frame. Both presentation
+paths acknowledge a resize with its corresponding buffer. An unchanged
+or newly hidden surface can acknowledge without redrawing when the prior
+configuration has already committed. Hosts never need to acknowledge
+configure events themselves.
+
 ## Wire controls and gestures
 
 | Control | Rust action |
@@ -37,6 +43,8 @@ new size.
 | Close | `window_close()` |
 | Minimize when `can_minimize` | `window_minimize()` |
 | Maximize or restore when `can_maximize` | `window_unmaximize()` if `maximized`, otherwise `window_maximize()` |
+| Enter fullscreen when `can_fullscreen` | `window_fullscreen()` |
+| Secondary press on the title area when `can_show_window_menu` | `window_show_window_menu(x, y)` |
 | Drag the title area | `window_start_move()` |
 | Grab an edge outside maximized or fullscreen mode | `window_start_resize(edge)` |
 
@@ -46,6 +54,23 @@ coordinates. Exclude interactive controls. Return false for a consumed
 grab so the same press cannot activate content underneath. For resize
 feedback, [select a cursor](set-pointer-cursors.md) and restore
 `Cursor::Default` when leaving the edge.
+
+Use `event::secondary_press(event)` in the same callback for the system
+menu. Pass surface-local logical coordinates and consume the press only
+if the request was sent. The serial expires at the end of dispatch.
+
+Optics binds the highest xdg-shell version supported by the compositor
+and generated headers, up to v7. Before v5, the four window management
+capabilities default to available. With v5 or later, use the advertised
+set. Treat `tiled` (v2) as adjacency, and `constrained` (v7) as sides to
+exclude from resize gestures and cursor feedback. For C callers, test
+the cardinal `OPTICS_WINDOW_RESIZE_*` bits in each mask.
+
+During `suspended` (v6), the Wayland loop parks animation-driven paints
+while continuing to process input and scheduled host wakes. Initial
+presentation and resizes remain eligible. Use the hint to pause expensive
+offscreen effects and uploads in your build callback. The first visible
+frame on resume repaints the entire surface, even at the same size.
 
 The compositor can decline a request. Derive button state and layout from
 each applied snapshot. Include snapshot changes in any render-skip

@@ -37,7 +37,8 @@ typedef struct optics_gfx_bindless_pool {
      * default sizes is 3 KiB per device; the alternatives are either a
      * shader-visible ABI break (generational handles) or silent aliasing. */
     uint64_t *allocated;
-    uint32_t live; /* popcount of `allocated`; counted under the heap lock */
+    uint64_t *retiring; /* subset of allocated, owned by the retire queue */
+    uint32_t live;      /* popcount of `allocated`; counted under the heap lock */
 } optics_gfx_bindless_pool;
 
 typedef struct optics_gfx_bindless_heap {
@@ -313,6 +314,7 @@ struct optics_gfx_device {
 
 optics_gfx_result optics_gfx_bindless_heap_init(optics_gfx_device *d);
 void optics_gfx_bindless_heap_destroy(optics_gfx_device *d);
+void optics_gfx_vk_bindless_reclaim(optics_gfx_device *d, optics_gfx_bindless_handle h);
 
 optics_gfx_result optics_gfx_vk_bindless_register_raw_buffer(optics_gfx_device *d, VkBuffer buffer,
                                                              VkDeviceSize offset,

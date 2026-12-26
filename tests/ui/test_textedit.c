@@ -539,108 +539,58 @@ static void test_ctrl_arrow_word_navigation(void) {
     optics_ui_release(ui);
 }
 
+static bool edit_frame(optics_ui *ui, const optics_ui_textedit_opts *opts,
+                       const optics_ui_input *input) {
+    optics_ui_begin(ui, input);
+    const bool changed = optics_ui_textedit(ui, opts).changed;
+    optics_ui_test_end(ui);
+    return changed;
+}
+
 static void test_textedit_undo_redo(void) {
     optics_ui *ui = nullptr;
-    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.key_convention = OPTICS_UI_KEYS_PC}, &ui) ==
-              OPTICS_GFX_OK);
+    OT_REQUIRE(optics_ui_create(&(optics_ui_desc){.key_convention = OPTICS_UI_KEYS_PC}, &ui) ==
+               OPTICS_GFX_OK);
     char buf[64] = {};
-
+    const optics_ui_textedit_opts opts = {.box = {.id = "tf"}, .buf = buf, .cap = sizeof buf};
     focus_field(ui, "tf", buf, sizeof buf);
 
-    /* 1. Type "hello" */
-    optics_ui_input in = IN0;
-    strncpy(in.text_utf8, "hello", sizeof in.text_utf8 - 1);
-    optics_ui_begin(ui, &in);
-    bool changed =
-        optics_ui_textedit(
-            ui, &(optics_ui_textedit_opts){.box = {.id = "tf"}, .buf = buf, .cap = sizeof buf})
-            .changed;
-    optics_ui_test_end(ui);
-    OT_EXPECT(changed);
-    OT_EXPECT(strcmp(buf, "hello") == 0);
+    optics_ui_input typing = IN0;
+    strcpy(typing.text_utf8, "hello");
+    optics_ui_input undo = IN0;
+    undo.mods = OPTICS_UI_MOD_CTRL;
+    undo.key_count = 1;
+    undo.keys[0] = (optics_ui_key_event){.key = 'z', .pressed = true};
+    optics_ui_input redo = undo;
+    redo.keys[0].key = 'y';
+    optics_ui_input shift_redo = undo;
+    shift_redo.mods |= OPTICS_UI_MOD_SHIFT;
+    optics_ui_input backspace = IN0;
+    backspace.key_count = 1;
+    backspace.keys[0] = (optics_ui_key_event){.key = OPTICS_UI_KEY_BACKSPACE, .pressed = true};
 
-    /* 2. Undo with Ctrl+Z */
-    in = IN0;
-    in.mods = OPTICS_UI_MOD_CTRL;
-    in.key_count = 1;
-    in.keys[0] = (optics_ui_key_event){.key = 'z', .pressed = true};
-    optics_ui_begin(ui, &in);
-    changed =
-        optics_ui_textedit(
-            ui, &(optics_ui_textedit_opts){.box = {.id = "tf"}, .buf = buf, .cap = sizeof buf})
-            .changed;
-    optics_ui_test_end(ui);
-    OT_EXPECT(changed);
-    OT_EXPECT(strcmp(buf, "") == 0);
+    OT_EXPECT(edit_frame(ui, &opts, &typing));
+    OT_EXPECT_STR_EQ(buf, "hello");
+    OT_EXPECT(edit_frame(ui, &opts, &undo));
+    OT_EXPECT_STR_EQ(buf, "");
+    OT_EXPECT(edit_frame(ui, &opts, &redo));
+    OT_EXPECT_STR_EQ(buf, "hello");
+    OT_EXPECT(edit_frame(ui, &opts, &undo));
+    OT_EXPECT_STR_EQ(buf, "");
+    OT_EXPECT(edit_frame(ui, &opts, &shift_redo));
+    OT_EXPECT_STR_EQ(buf, "hello");
+    OT_EXPECT(edit_frame(ui, &opts, &backspace));
+    OT_EXPECT_STR_EQ(buf, "hell");
+    OT_EXPECT(edit_frame(ui, &opts, &undo));
+    OT_EXPECT_STR_EQ(buf, "hello");
 
-    /* 3. Redo with Ctrl+Y */
-    in = IN0;
-    in.mods = OPTICS_UI_MOD_CTRL;
-    in.key_count = 1;
-    in.keys[0] = (optics_ui_key_event){.key = 'y', .pressed = true};
-    optics_ui_begin(ui, &in);
-    changed =
-        optics_ui_textedit(
-            ui, &(optics_ui_textedit_opts){.box = {.id = "tf"}, .buf = buf, .cap = sizeof buf})
-            .changed;
-    optics_ui_test_end(ui);
-    OT_EXPECT(changed);
-    OT_EXPECT(strcmp(buf, "hello") == 0);
-
-    /* 4. Undo with Ctrl+Z again */
-    in = IN0;
-    in.mods = OPTICS_UI_MOD_CTRL;
-    in.key_count = 1;
-    in.keys[0] = (optics_ui_key_event){.key = 'z', .pressed = true};
-    optics_ui_begin(ui, &in);
-    changed =
-        optics_ui_textedit(
-            ui, &(optics_ui_textedit_opts){.box = {.id = "tf"}, .buf = buf, .cap = sizeof buf})
-            .changed;
-    optics_ui_test_end(ui);
-    OT_EXPECT(changed);
-    OT_EXPECT(strcmp(buf, "") == 0);
-
-    /* 5. Redo with Ctrl+Shift+Z */
-    in = IN0;
-    in.mods = OPTICS_UI_MOD_CTRL | OPTICS_UI_MOD_SHIFT;
-    in.key_count = 1;
-    in.keys[0] = (optics_ui_key_event){.key = 'z', .pressed = true};
-    optics_ui_begin(ui, &in);
-    changed =
-        optics_ui_textedit(
-            ui, &(optics_ui_textedit_opts){.box = {.id = "tf"}, .buf = buf, .cap = sizeof buf})
-            .changed;
-    optics_ui_test_end(ui);
-    OT_EXPECT(changed);
-    OT_EXPECT(strcmp(buf, "hello") == 0);
-
-    /* 6. Backspace removes 'o' */
-    in = IN0;
-    in.key_count = 1;
-    in.keys[0] = (optics_ui_key_event){.key = OPTICS_UI_KEY_BACKSPACE, .pressed = true};
-    optics_ui_begin(ui, &in);
-    changed =
-        optics_ui_textedit(
-            ui, &(optics_ui_textedit_opts){.box = {.id = "tf"}, .buf = buf, .cap = sizeof buf})
-            .changed;
-    optics_ui_test_end(ui);
-    OT_EXPECT(changed);
-    OT_EXPECT(strcmp(buf, "hell") == 0);
-
-    /* Undo backspace restores 'hello' */
-    in = IN0;
-    in.mods = OPTICS_UI_MOD_CTRL;
-    in.key_count = 1;
-    in.keys[0] = (optics_ui_key_event){.key = 'z', .pressed = true};
-    optics_ui_begin(ui, &in);
-    changed =
-        optics_ui_textedit(
-            ui, &(optics_ui_textedit_opts){.box = {.id = "tf"}, .buf = buf, .cap = sizeof buf})
-            .changed;
-    optics_ui_test_end(ui);
-    OT_EXPECT(changed);
-    OT_EXPECT(strcmp(buf, "hello") == 0);
+    /* The host replaces the value with the same byte length. Replaying
+     * the backspace at byte four would split the last character. */
+    strcpy(buf, "abcé");
+    OT_EXPECT(!edit_frame(ui, &opts, &redo));
+    OT_EXPECT_STR_EQ(buf, "abcé");
+    OT_EXPECT(!edit_frame(ui, &opts, &undo));
+    OT_EXPECT_STR_EQ(buf, "abcé");
 
     optics_ui_release(ui);
 }
@@ -674,6 +624,144 @@ static const optics_ui_draw_cmd *vp_cmd(const optics_ui_node *n, optics_ui_draw_
         if (n->cmds[i].kind == kind)
             return &n->cmds[i];
     return nullptr;
+}
+
+static void count_copies(const char *text, size_t len, void *user) {
+    (void)text;
+    (void)len;
+    ++*(unsigned *)user;
+}
+
+static void password_frame(optics_ui *ui, const optics_ui_textedit_opts *opts,
+                           const optics_ui_input *in, const char *expected) {
+    optics_ui_begin(ui, in);
+    optics_ui_textedit(ui, opts);
+    optics_ui_test_end(ui);
+    const optics_ui_node *n = vp_node(ui);
+    OT_REQUIRE(n);
+    OT_EXPECT(n->semantics.role == OPTICS_UI_ROLE_TEXTFIELD);
+    OT_EXPECT_STR_EQ(n->semantics.name, "vp");
+    OT_EXPECT(n->semantics.value == nullptr);
+    OT_EXPECT(optics_ui_text_context_get(ui).utf8 == nullptr);
+    OT_REQUIRE(vp_cmd(n, OPTICS_UI_DRAW_TEXT));
+    for (uint32_t i = 0; i < n->cmd_count; ++i)
+        if (n->cmds[i].kind == OPTICS_UI_DRAW_TEXT)
+            OT_EXPECT_STR_EQ(n->cmds[i].text, expected);
+}
+
+static void test_password_field(bool reveal) {
+    optics_ui *ui = nullptr;
+    unsigned copies = 0;
+    OT_REQUIRE(optics_ui_create(
+                   &(optics_ui_desc){.key_convention = OPTICS_UI_KEYS_PC,
+                                     .clipboard = {.set_text = count_copies, .user = &copies}},
+                   &ui) == OPTICS_GFX_OK);
+    char buf[64] = {};
+    focus_field(ui, "vp", buf, sizeof buf);
+    optics_ui_textedit_opts opts = {.box = {.id = "vp"},
+                                    .buf = buf,
+                                    .cap = sizeof buf,
+                                    .password = true,
+                                    .reveal_password = reveal};
+    const char *shown = reveal ? "aé界🙂" : "••••";
+    optics_ui_input in = IN0;
+    strcpy(in.text_utf8, "aé界🙂");
+    strcpy(in.preedit_utf8, "private");
+    password_frame(ui, &opts, &in, shown);
+    OT_EXPECT_STR_EQ(buf, "aé界🙂");
+    const float end_x = optics_ui_caret_rect(ui).x;
+    OT_REQUIRE(end_x > 0.0f);
+
+    /* A byte offset inside a UTF-8 character clamps to its beginning.
+     * Pointer hits in either view must map back to the same real offset. */
+    optics_ui_textedit_set_caret(ui,
+                                 &(optics_ui_textedit_set_caret_opts){.label = "vp", .caret = 4});
+    in = IN0;
+    in.ime_delete_before = 1;
+    in.ime_delete_after = 1;
+    password_frame(ui, &opts, &in, shown);
+    uint32_t caret = 0;
+    const optics_ui_textedit_get_caret_opts query = {.label = "vp", .out_caret = &caret};
+    OT_EXPECT(optics_ui_textedit_get_caret(ui, &query) && caret == strlen("aé"));
+    const optics_gfx_rect at = optics_ui_caret_rect(ui);
+    OT_REQUIRE(at.x < end_x);
+    optics_ui_textedit_set_caret(ui,
+                                 &(optics_ui_textedit_set_caret_opts){.label = "vp", .caret = 0});
+    in = IN0;
+    in.cursor = (optics_gfx_point){at.x, at.y + at.h * 0.5f};
+    in.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = true;
+    in.mouse_down[OPTICS_UI_MOUSE_LEFT] = true;
+    password_frame(ui, &opts, &in, shown);
+    OT_EXPECT(optics_ui_textedit_get_caret(ui, &query) && caret == strlen("aé"));
+
+    /* Stale IME edits, copy, cut and history shortcuts expose nothing.
+     * Pasting into the field remains available to password managers. */
+    in = IN0;
+    in.mods = OPTICS_UI_MOD_CTRL;
+    in.key_count = 1;
+    for (const char *key = "acxzy"; *key; ++key) {
+        in.keys[0] = (optics_ui_key_event){.key = *key, .pressed = true};
+        password_frame(ui, &opts, &in, shown);
+        OT_EXPECT_STR_EQ(buf, "aé界🙂");
+        OT_EXPECT(copies == 0);
+    }
+    /* Toggle twice over the same selection, with no edits in between. */
+    opts.reveal_password = true;
+    password_frame(ui, &opts, &IN0, "aé界🙂");
+    opts.reveal_password = false;
+    password_frame(ui, &opts, &IN0, "••••");
+    const float hidden_end_x = optics_ui_caret_rect(ui).x;
+    optics_ui_paste(ui, &(optics_ui_paste_opts){.utf8 = "WiWi", .len = 4});
+    opts.multiline = true;
+    password_frame(ui, &opts, &IN0, "••••");
+    OT_EXPECT_STR_EQ(buf, "WiWi");
+    OT_EXPECT(ui->paste_buf[0] == '\0');
+    OT_EXPECT(optics_ui_caret_rect(ui).x == hidden_end_x);
+
+    /* Reusing the widget for plain text must not revive the old value. */
+    opts.password = false;
+    opts.reveal_password = true;
+    opts.multiline = false;
+    strcpy(buf, "open");
+    in.keys[0].key = 'z';
+    optics_ui_begin(ui, &in);
+    optics_ui_textedit(ui, &opts);
+    optics_ui_test_end(ui);
+    OT_EXPECT_STR_EQ(buf, "open");
+    OT_EXPECT_STR_EQ(vp_node(ui)->semantics.value, "open");
+    OT_EXPECT_STR_EQ(optics_ui_text_context_get(ui).utf8, "open");
+    optics_ui_release(ui);
+}
+
+static void test_trailing_accessory_reserves_the_text_viewport(void) {
+    optics_ui *ui = nullptr;
+    OT_REQUIRE(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    char buf[64] = {};
+    focus_field(ui, "vp", buf, sizeof buf);
+    strcpy(buf, "WWWWWWWWWWWWWWWWWWWWWWWWWWWW");
+    optics_ui_textedit_set_caret(
+        ui, &(optics_ui_textedit_set_caret_opts){.label = "vp", .caret = (uint32_t)strlen(buf)});
+    optics_ui_textedit_opts opts = {
+        .box = {.id = "vp", .width = 110.0f}, .buf = buf, .cap = sizeof buf, .password = true};
+    const float insets[] = {0.0f, 30.0f, 30.0f, -8.0f, NAN};
+    float full_width = 0;
+    for (size_t i = 0; i < sizeof insets / sizeof insets[0]; ++i) {
+        opts.trailing_inset = insets[i];
+        opts.reveal_password = i == 2;
+        password_frame(ui, &opts, &IN0,
+                       opts.reveal_password ? buf : "••••••••••••••••••••••••••••");
+        const optics_ui_node *n = vp_node(ui);
+        const optics_ui_draw_cmd *clip = vp_cmd(n, OPTICS_UI_DRAW_CLIP_PUSH);
+        OT_REQUIRE(clip);
+        const optics_gfx_rect view = optics_ui__cmd_rel_rect(n->final_rect, clip);
+        const optics_gfx_rect caret = optics_ui_caret_rect(ui);
+        if (!i)
+            full_width = view.w;
+        OT_EXPECT(n->final_rect.w == 110.0f);
+        OT_EXPECT(view.w == full_width - (insets[i] > 0.0f ? insets[i] : 0.0f));
+        OT_EXPECT(fabsf(caret.x + caret.w - view.x - view.w) <= 1.0f);
+    }
+    optics_ui_release(ui);
 }
 
 /* A field is one widget: the well it rests on, the radius it is drawn with and
@@ -1496,6 +1584,9 @@ static void test_key_conventions(void) {
 #undef DEL
 
 int main(void) {
+    test_password_field(false);
+    test_password_field(true);
+    test_trailing_accessory_reserves_the_text_viewport();
     test_explicit_transparent_bg_paints_no_surface();
     test_default_surface_is_the_well_and_hover_washes_over_it();
     test_leading_adornment_reserves_the_text_viewport();

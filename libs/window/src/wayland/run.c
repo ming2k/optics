@@ -456,6 +456,8 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
          * or a due host deadline runs one build so ui/host see the new state. */
         if (quiesced && !input_active && !pulse_fired && !woke_on_event && !host_wake_due &&
             !pl.animation_frame_requested) {
+            if (pl.hints.suspended)
+                continue;
             optics_window_pace_inputs idle_in = {
                 .now_ns = now,
                 .refresh_ns = pl.refresh_ns,
@@ -513,6 +515,16 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
             resized_this_frame = true;
         }
 
+        /* Bind this build to one configure before callbacks can enter a
+         * nested event loop (for example, a portal dialog). */
+        const optics_window_frame_configure configure = pl.configure;
+        /* Consume only the state this frame observed. A nested dispatch
+         * during build can request another full paint, even at this size. */
+        if (resized_this_frame || pl.configure_needs_paint)
+            surface_needs_paint = true;
+        pl.configure_needs_paint = false;
+        const bool surface_forced = surface_needs_paint;
+        const optics_window_surface_geometry frame_geometry = wp_current_geometry(&pl);
         /* --- 5. Simulation clock (INV-PACE-04) -------------------------
          * Time-based UI advances on the compositor's pulse timestamp when a
          * grant was delivered, not on the wall clock at build time. That is
@@ -571,7 +583,6 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
          * while chrome damage, a resize, and the not-yet-presented latch still
          * force a real paint because they change what is on screen. */
         bool chrome_damaged = pl.ui_frame.damaged;
-        bool surface_forced = resized_this_frame || surface_needs_paint;
         /* A caret asks for a frame only when its phase flipped, and ui is
          * the single authority for that comparison (ADR-0151): it is the only
          * component that knows which phase reached the display. The host
@@ -580,7 +591,7 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
 
         /* Include any request_animation_frame() raised inside build() so the
          * pacer never quiesces on the very frame the host asked to stay active. */
-        if (pl.animation_frame_requested) {
+        if (pl.animation_frame_requested && pl.configure.generation == configure.generation) {
             host_animating = true;
             pl.animation_frame_requested = false;
         }
@@ -610,6 +621,15 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
         pl.frame_skip_render = false;
         pl.record_static = false;
 
+        /* Keep servicing explicit host wakes and input while hidden. Map
+         * the initial buffer and honour resizes, but park animation pulses
+         * until a resume configure forces a fresh presentation. */
+        if (pl.hints.suspended && !surface_forced) {
+            wp_cancel_pulse(&pl);
+            pulse_from_paint = false;
+            quiesced = true;
+            continue;
+        }
         optics_window_pace_decision d = optics_window_pacer_tick(&pacer, &pace_in);
         if (trace_pace)
             wp_trace_decision(pl.pace_trace, pl.pulse_token, &pace_in, &d, build_ns);
@@ -649,8 +669,8 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
                     const optics_window_frame_packet_desc packet = {
                         .snapshot = snapshot,
                         .host_list = host_list,
-                        .width = pl.width,
-                        .height = pl.height,
+                        .width = frame_geometry.logical_w,
+                        .height = frame_geometry.logical_h,
                         .scale = pl.scale,
                         .clear_color = pl.ui_frame.clear_color,
                         .has_clear = !cfg->no_clear,
@@ -661,7 +681,8 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
                         optics_window_mailbox_prepare(&pl.mailbox, &packet);
                     if (pkt) {
                         pkt->host_record_ns = host_record_ns;
-                        pkt->fractional_viewport = wp_fractional_viewport(&pl);
+                        pkt->configure = configure;
+                        pkt->fractional_viewport = frame_geometry.viewport;
                         /* Arm the next frame callback on the UI thread BEFORE
                          * waking the presenter so wl_callback_add_listener
                          * stays strictly on the event-loop thread, and DO NOT
@@ -817,10 +838,9 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
                 wp_arm_paint_pulse(&pl, &pulse_from_paint);
             /* Buffer, its surface geometry, and the damage the WSI derives
              * from the frame's ledger land in one commit. */
-            const optics_window_surface_geometry frame_geometry = wp_current_geometry(&pl);
             const int64_t pt_submit = trace_pace ? optics_window_now_ns() : 0;
             wp_present_times times = {};
-            r = wp_present_frame(&pl, surface, frame, frame_geometry,
+            r = wp_present_frame(&pl, surface, frame, frame_geometry, configure,
                                  trace_pace ? &times : nullptr);
             if (trace_pace)
                 wp_trace_present(pl.pace_trace, pl.frame_cb_pending ? pl.pulse_token : 0, pt0,
@@ -873,10 +893,16 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
              * swapchain image is acquired and no pixels are touched. */
             if (pl.has_surface_mutex)
                 pthread_mutex_lock(&pl.surface_mutex);
-            wp_request_pulse(&pl);
-            pulse_from_paint = false;
-            wp_commit_without_buffer(&pl);
-            wl_display_flush(pl.display);
+            /* After a failed present a pending ack can only be committed
+             * with a real buffer. Do not strand a new pulse in that case. */
+            if (!pl.ack_pending_commit) {
+                wp_request_pulse(&pl);
+                pulse_from_paint = false;
+                wp_commit_without_buffer(&pl);
+                wl_display_flush(pl.display);
+            } else {
+                surface_needs_paint = true;
+            }
             if (pl.has_surface_mutex)
                 pthread_mutex_unlock(&pl.surface_mutex);
         }

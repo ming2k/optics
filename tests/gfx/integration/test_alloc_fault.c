@@ -13,7 +13,8 @@
  *   B. reclaim-and-retry: an empty pooled block is handed back to the
  *      driver so a retry after one injected failure SUCCEEDS
  *   C. dedicated-path failure (>= 16 MiB) -> OPTICS_GFX_ERROR_OUT_OF_MEMORY
- *      after both the attempt and the reclaim-retry are failed
+ *      after both the attempt and the reclaim-retry are failed, followed
+ *      by an exact-size allocation with stricter offset alignment
  */
 #include "gfx_test.h"
 #include "optics_test.h"
@@ -25,6 +26,25 @@
 
 static atomic_int g_fail_remaining;
 static atomic_uint g_injected_calls;
+static thread_local bool probe_dedicated;
+static thread_local VkDeviceSize required_size, allocated_size;
+
+VKAPI_ATTR void VKAPI_CALL vkGetBufferMemoryRequirements2(
+    VkDevice device, const VkBufferMemoryRequirementsInfo2 *info, VkMemoryRequirements2 *out) {
+    static PFN_vkGetBufferMemoryRequirements2 real_fn;
+    if (!real_fn)
+        *(void **)(&real_fn) = dlsym(RTLD_NEXT, "vkGetBufferMemoryRequirements2");
+    real_fn(device, info, out);
+    if (probe_dedicated) {
+        /* Offset zero satisfies any alignment. Preserve the driver's exact size,
+         * but ensure rounding it up would change the allocation on every GPU. */
+        VkMemoryRequirements *mr = &out->memoryRequirements;
+        required_size = mr->size;
+        OT_REQUIRE(mr->alignment > 0 && mr->size <= UINT64_MAX / 2);
+        while (mr->alignment <= mr->size)
+            mr->alignment *= 2;
+    }
+}
 
 VKAPI_ATTR VkResult VKAPI_CALL vkAllocateMemory(VkDevice device,
                                                 const VkMemoryAllocateInfo *pAllocateInfo,
@@ -42,6 +62,13 @@ VKAPI_ATTR VkResult VKAPI_CALL vkAllocateMemory(VkDevice device,
     if (remaining > 0) {
         atomic_fetch_add_explicit(&g_injected_calls, 1, memory_order_relaxed);
         return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    }
+    if (probe_dedicated) {
+        const VkMemoryDedicatedAllocateInfo *ded = pAllocateInfo->pNext;
+        OT_REQUIRE(ded && ded->sType == VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO);
+        OT_REQUIRE(ded->buffer != VK_NULL_HANDLE);
+        allocated_size = pAllocateInfo->allocationSize;
+        OT_REQUIRE(allocated_size == required_size);
     }
     return real_fn(device, pAllocateInfo, pAllocator, pMemory);
 }
@@ -155,8 +182,16 @@ int main(void) {
         OT_EXPECT(after.live_allocations == before.live_allocations);
         OT_EXPECT(after.bytes_in_use == before.bytes_in_use);
 
-        /* Healthy again afterwards. */
-        OT_EXPECT(optics_gfx_buffer_create(d, &bd, &big) == OPTICS_GFX_OK);
+        /* Healthy again afterwards. The dedicated allocation and both
+         * counters must use the exact size, without pool padding. */
+        before = after;
+        probe_dedicated = true;
+        OT_REQUIRE(optics_gfx_buffer_create(d, &bd, &big) == OPTICS_GFX_OK);
+        probe_dedicated = false;
+        OT_EXPECT(required_size >= bd.size && allocated_size == required_size);
+        optics_gfx_device_memory_stats(d, &after);
+        OT_EXPECT(after.bytes_in_use == before.bytes_in_use + required_size);
+        OT_EXPECT(after.bytes_reserved == before.bytes_reserved + required_size);
         optics_gfx_buffer_release(big);
     }
 

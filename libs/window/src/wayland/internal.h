@@ -142,6 +142,7 @@ typedef struct wp_ime_state {
  * replaced, while a requested size belongs to one configure. */
 typedef struct wp_pending_configure {
     optics_window_state state;
+    optics_window_frame_hints hints;
     int width, height;
     int bounds_w, bounds_h;
 } wp_pending_configure;
@@ -170,6 +171,8 @@ typedef struct wp_platform {
     size_t copy_len;
     uint32_t press_serial; /* valid only during the primary pointer grab */
     bool primary_held;
+    uint32_t menu_serial;
+    bool menu_press;          /* scoped to synchronous secondary button dispatch */
     uint32_t last_serial;     /* most recent input serial (set_selection) */
     bool dnd_inside;          /* drag currently over our surface           */
     optics_gfx_point dnd_pos; /* last reported drag position (surface px)  */
@@ -269,9 +272,16 @@ typedef struct wp_platform {
 
     int width, height; /* surface size in *logical* pixels      */
     optics_window_state state;
+    optics_window_frame_hints hints;
     wp_pending_configure pending;
+    optics_window_frame_configure configure; /* event thread only */
+    _Atomic(uint64_t) resize_generation;     /* obsolete packets before GPU acquisition */
+    /* Present thread (or inline equivalent), under surface_mutex if threaded. */
+    uint64_t acked_generation;
+    bool ack_pending_commit;
     int normal_w, normal_h; /* floating size for a compositor-delegated restore */
     bool running;
+    bool configure_needs_paint;      /* includes a full repaint after suspension */
     bool resized;                    /* size or scale changed -> resize swap  */
     bool animation_frame_requested;  /* host asked for active-rate follow-up */
     int64_t wake_deadline_ns;        /* earliest host-scheduled wake deadline; 0 = none */
@@ -344,6 +354,12 @@ extern thread_local wp_platform *g_active_pl;
 
 [[nodiscard]] bool wp_toplevel_init(wp_platform *pl, bool client_side_decorations);
 void wp_toplevel_destroy(wp_platform *pl);
+void wp_ack_frame(wp_platform *pl, optics_window_frame_configure configure);
+[[nodiscard]] static inline bool wp_frame_obsolete(const wp_platform *pl,
+                                                   optics_window_frame_configure configure) {
+    return configure.generation <
+           atomic_load_explicit(&pl->resize_generation, memory_order_acquire);
+}
 
 /* Display, seat and text input */
 void wp_wakeup_kick(void *user);
@@ -380,6 +396,7 @@ void wp_presenter_start(wp_present_context *ctx);
 [[nodiscard]] bool wp_presenter_stop(wp_platform *pl);
 optics_gfx_result wp_present_frame(wp_platform *pl, optics_gfx_surface *surface,
                                    optics_gfx_frame *frame, optics_window_surface_geometry want,
+                                   optics_window_frame_configure configure,
                                    wp_present_times *times);
 void wp_commit_without_buffer(wp_platform *pl);
 void wp_request_pulse(wp_platform *pl);

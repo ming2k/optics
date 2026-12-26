@@ -25,13 +25,25 @@ impl KeyPress {
 /// Logical position of a primary button press before input folding.
 #[must_use]
 pub fn primary_press(ev: &sys::optics_window_event) -> Option<(f32, f32)> {
+    button_press(ev, sys::optics_window_button::OPTICS_WINDOW_BUTTON_LEFT)
+}
+
+/// Logical position of a secondary button press before input folding.
+#[must_use]
+pub fn secondary_press(ev: &sys::optics_window_event) -> Option<(f32, f32)> {
+    button_press(ev, sys::optics_window_button::OPTICS_WINDOW_BUTTON_RIGHT)
+}
+
+fn button_press(
+    ev: &sys::optics_window_event,
+    button: sys::optics_window_button,
+) -> Option<(f32, f32)> {
     if ev.type_ != sys::optics_window_event_type::OPTICS_WINDOW_EVENT_POINTER_BUTTON {
         return None;
     }
     // SAFETY: the discriminant above selects the button arm.
     let b = unsafe { ev.__bindgen_anon_1.button };
-    (b.pressed && b.button == sys::optics_window_button::OPTICS_WINDOW_BUTTON_LEFT as i32)
-        .then_some((b.x, b.y))
+    (b.pressed && b.button == button as i32).then_some((b.x, b.y))
 }
 
 /// Decode a key-down edge, or `None` when the event is not a pressed key.
@@ -95,6 +107,9 @@ mod event_accessor_tests {
         };
         assert_eq!(event::primary_press(&press(0, true)), Some((7.5, 42.0)));
         assert_eq!(event::primary_press(&press(1, true)), None);
+        assert_eq!(event::secondary_press(&press(1, true)), Some((7.5, 42.0)));
+        assert_eq!(event::secondary_press(&press(1, false)), None);
+        assert_eq!(event::secondary_press(&press(0, true)), None);
         assert_eq!(event::primary_press(&press(0, false)), None);
     }
 

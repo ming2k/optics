@@ -3,7 +3,7 @@
 
 1. Shared-library translation units under `libs/` may not write to stdout.
    Diagnostics go to stderr; stdout belongs to the application or IPC wire.
-2. `libs/gfx` and `libs/ui` may not reference retired branded OS materials or
+2. Libraries may not reference retired branded OS materials or
    `optics_material_*` symbols, and no library may reference the retired
    top-level `motion` library or keep retired library directories.
 3. Every public header / shader snippet under `include/` and `libs/*/include/`
@@ -196,8 +196,7 @@ def check_source(path: Path, raw: str) -> list[str]:
             errors.append(f"{rel}:{line_of(code, match.start())}: {message}")
 
     reject(RETIRED_MOTION_RE, "use <optics/ui/motion.h> instead of the retired motion library")
-    if mod in {"gfx", "ui"}:
-        reject(MATERIAL_RE, f"{mod} references a branded OS material")
+    reject(MATERIAL_RE, f"{mod} references a branded OS material")
     if path.suffix in SOURCE_SUFFIXES:
         reject(STDOUT_RE, "shared library writes to stdout")
     if mod == "window" and path.suffix in SOURCE_SUFFIXES:
@@ -452,6 +451,9 @@ def self_test() -> list[str]:
         ("gfx", "#include <optics/material.h>"),
         ("ui", '#include "optics/material/surface.h"'),
         ("window", 'puts("debug");'),
+        ("window", "int optics_material_frame;"),
+        ("text", "void apply_liquid_glass(void);"),
+        ("app", "int optics_app_mica;"),
     ):
         path = ROOT / "libs" / mod / "src" / "test.m"
         if path.suffix not in BOUNDARY_SUFFIXES or not check_source(path, directive):

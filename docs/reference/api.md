@@ -204,6 +204,7 @@ encoding with immutable publication (ADR-0089 through ADR-0094):
 | `optics_gfx_canvas_submit_display_list` | Unpacks and executes an immutable `optics_gfx_display_list`. |
 | `optics_gfx_canvas_*`    | Evaluates analytic SDFs or tiled analytic coverage, writes draw data into the frame's transient ring, and records Vulkan commands against the active pipeline. |
 | `optics_gfx_compute_dispatch` | Records `vkCmdBindPipeline` + bindless set + push constants + `vkCmdDispatch`. |
+| `optics_gfx_compute_submit` | Queues one or more compute dispatches with dependencies between them on the same device. |
 | `optics_gfx_graphics_pipeline_bind` | Records `vkCmdBindPipeline` + bindless set + push constants. |
 
 Pipeline-bound state is cached per-canvas / per-pass so an identical
@@ -327,7 +328,10 @@ The Rust binding mirrors it as `Frame::target_info()`.
 - **Text-edit viewport** (ADR-0185): `optics_ui_textedit` scrolls its content
   so the caret stays inside the solved box inset by the text padding, and its
   default skin clips the scrolled content to that viewport. An unfocused field
-  rests at its origin. Skin payload geometry (`edit_text_x`, `lines`,
+  rests at its origin by default. Set `rest_at_end` to show the tail of an
+  overflowing single-line value. A positive finite `trailing_inset` reserves
+  extra logical pixels on the right of a single-line field for a host-drawn
+  accessory. Skin payload geometry (`edit_text_x`, `lines`,
   `sel_rects`, `caret`, preedit marks) is already scroll-offset and may lie
   outside the box; `optics_ui_widget_content.edit_inset` is the viewport as a
   four-sided inset (ADR-0196 — it is asymmetric once the field carries a leading
@@ -335,6 +339,14 @@ The Rust binding mirrors it as `Frame::target_info()`.
   `CLIP_PUSH rel = {left, top, box.w - left - right, box.h - top - bottom}`.
   Viewport and clip are the same rectangle, so the caret can never scroll into
   a strip the clip removes.
+- **Editing history** follows the contents of the caller's UTF-8 buffer.
+  Replacing the value between frames invalidates undo and redo, even when
+  the byte length stays the same.
+- **Password fields** use single-line editing and draw one bullet per code
+  point. Set `reveal_password` only on frames that should draw the actual
+  text. Revealed text can appear in rendered output and captures. In both
+  modes the widget omits the value from accessibility and IME surrounding
+  text, disables copy, cut and history, and accepts paste.
 - **A field is one widget** (ADR-0196): `optics_ui_textedit`'s well, radius,
   hover wash, focus ring, text viewport and leading adornment are the widget's
   own. Set `box.style.bg` to paint a specific surface (alpha 0 = none), set
@@ -439,6 +451,10 @@ fullscreen, activated and resizing flags, and available minimize and
 maximize controls. A request can be declined. Outside a native run the
 snapshot is empty.
 
+Rust includes the applied frame hints in the same snapshot. C callers
+can read `optics_window_get_frame_hints()` alongside the original state
+without changing its ABI. Both update at the same surface configure.
+
 On Wayland, a host may receive a new owner or control set at the same
 size. Read the snapshot on each build before deciding to skip rendering.
 See [window decorations](../how-to/window-decorations.md) for control
@@ -527,13 +543,12 @@ differently:
 | Minor post-1.0 (`1.N → 1.N+1`)| Yes                        | Yes — new fields only via `next`-chained extension structs; base layouts are frozen at 1.0 |
 | Major (`N.0 → N+1.0`)        | May break                  | May break                  |
 
-Pre-1.0, fields can be appended directly to a base desc when it makes
-sense. The pre-1.0 SONAME is the **full version string**
-(`liboptics_gfx.so.0.0.125`), not `major.minor`: releases in this line have
-appended descriptor fields and changed pass behavior on patch bumps, so
-`0.0.107` and `0.0.125` do not share a binary contract. A binary built against
-one release fails to load the other instead of silently reading a smaller
-struct. Recompile against the matching headers when you upgrade.
+Before 1.0 the SONAME carries the **full version string**, such as
+`liboptics_ui.so.0.0.126`. A patch update can change descriptor layouts.
+For example, `0.0.126` adds `reveal_password` and `trailing_inset` to
+`optics_ui_textedit_opts`. A binary built against `0.0.125` supplies a
+smaller descriptor. Rebuild consumers against matching headers and
+libraries whenever you upgrade.
 
 Post-1.0, base desc layouts are frozen. Library-side additions ride a chained
 extension struct accessed through `next`. The library walks that chain looking
@@ -809,6 +824,11 @@ The storage-image binding carries one shader-visible format per pipeline
 
 `optics_gfx_bindless_release` refuses a handle that was already released or that
 names no binding, and logs it (ADR-0131).
+Use immediate release only after all GPU access has completed. For a slot you
+registered yourself, `optics_gfx_bindless_retire(device, handle)` transfers it
+to the device after the last gfx submission that uses it. You may then release
+the gfx buffer or image. The slot remains unavailable until that submission
+completes. Handles obtained from gfx object accessors are borrowed.
 
 Every `VkPipeline` gfx owns is accounted for from creation to destruction:
 releasing a pipeline parks its object on the retire queue and the
@@ -822,6 +842,29 @@ report only speaks if the device was given an observe logger
 (`optics_gfx_observe_opts.log`); `device_desc.log` is the message logger and does
 not receive it. See
 [Write a Custom Image Effect](../how-to/write-a-custom-effect.md).
+
+## Queued Vulkan compute
+
+`optics_gfx_compute_submit(dispatches, count)` submits a nonempty array of
+`optics_gfx_compute_dispatch_opts` to the graphics queue. Set each `cmd` to
+`nullptr`, use pipelines from one device and specify positive workgroup
+counts within device limits. Push constants are copied during the call,
+in multiples of four bytes within the pipeline's declared range. Complete
+the outermost `optics_gfx_uploads_flush` first. An open upload batch returns
+`OPTICS_GFX_ERROR_BUSY`.
+
+The batch orders dispatches with memory dependencies between them and
+against earlier and later work on the queue. Images must already be in their
+descriptor layouts. Hold all referenced resources through their last
+submission. After submission you can release gfx objects and retire owned
+slots. For raw Vulkan resources or host access to GPU output, establish
+completion first, for example with `optics_gfx_device_wait_idle`.
+
+Success confirms submission. At eight outstanding batches the next submit
+waits for the oldest fence for up to `OPTICS_GFX_DEFAULT_FRAME_TIMEOUT_NS`.
+On timeout the earlier batches remain queued and the new batch is rejected.
+The `optics-gfx` crate advertises both queued compute and deferred slot
+retirement to dependent build scripts through `DEP_OPTICS_GFX_RS_COMPUTE_SUBMIT=1`.
 
 ## One-shot submission
 

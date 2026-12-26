@@ -33,7 +33,7 @@ static void drag_unit(const optics_ui_textedit_frame *frame, uint32_t cursor, ui
                       uint32_t *hi) {
     const optics_ui_edit_buffer *edit = &frame->edit;
     size_t start, end;
-    if (frame->state->drag == OPTICS_UI_EDIT_WORD) {
+    if (frame->state->drag == OPTICS_UI_EDIT_WORD && !edit->password) {
         optics_ui__edit_word_boundaries_at(edit->bytes, edit->len, cursor, &start, &end);
     } else {
         const optics_ui_edit_layout *layout = &frame->layout;
@@ -152,7 +152,7 @@ static bool ime_input(const optics_ui_input *input, optics_ui_edit_buffer *edit)
     /* IME delete_surrounding_text: applied BEFORE the commit string per
      * the text-input-v3 protocol, so freshly committed text lands in
      * the right place relative to the IME's expected context window. */
-    if (input->ime_delete_before || input->ime_delete_after) {
+    if (!edit->password && (input->ime_delete_before || input->ime_delete_after)) {
         const size_t cursor = edit->model->cursor;
         size_t lo = cursor >= input->ime_delete_before ? cursor - input->ime_delete_before : 0;
         size_t hi = input->ime_delete_after > edit->len - cursor ? edit->len
@@ -193,7 +193,7 @@ static size_t horizontal_target(const optics_ui_textedit_frame *frame, bool forw
     const optics_ui_edit_buffer *edit = &frame->edit;
     const size_t cursor = edit->model->cursor;
     const optics_ui_edit_layout *layout = &frame->layout;
-    if (step == STEP_LINE)
+    if (step == STEP_LINE || (edit->password && step != STEP_CHARACTER))
         return forward ? te_line_end(layout->lines, layout->count, cursor, edit->len)
                        : te_line_start(layout->lines, layout->count, cursor);
     if (step == STEP_CHARACTER)
@@ -286,12 +286,12 @@ static void keyboard_input(optics_ui *ui, optics_ui_textedit_frame *frame) {
         } else if (cmd && (k.key == 'a' || k.key == 'A')) {
             ts->sel_anchor = 0;
             ts->cursor = (uint32_t)len;
-        } else if (cmd && (k.key == 'c' || k.key == 'C')) {
+        } else if (!edit->password && cmd && (k.key == 'c' || k.key == 'C')) {
             if (sel_active(ts)) {
                 uint32_t lo = sel_lo(ts), hi = sel_hi(ts);
                 optics_ui_copy(ui, &(optics_ui_copy_opts){.utf8 = buf + lo, .len = hi - lo});
             }
-        } else if (cmd && (k.key == 'x' || k.key == 'X')) {
+        } else if (!edit->password && cmd && (k.key == 'x' || k.key == 'X')) {
             if (sel_active(ts)) {
                 uint32_t lo = sel_lo(ts), hi = sel_hi(ts);
                 optics_ui_copy(ui, &(optics_ui_copy_opts){.utf8 = buf + lo, .len = hi - lo});
@@ -325,6 +325,9 @@ void optics_ui__textedit_input(optics_ui *ui, optics_ui_textedit_frame *frame) {
     keyboard_input(ui, frame);
     uint32_t paste_len = 0;
     const char *paste = optics_ui__take_paste(ui, &paste_len);
-    if (paste && paste_len)
+    if (paste && paste_len) {
         record_change(frame, optics_ui__edit_insert(edit, paste, paste_len, false));
+        if (edit->password)
+            memset(ui->paste_buf, 0, paste_len);
+    }
 }

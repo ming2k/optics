@@ -24,6 +24,8 @@ typedef struct optics_ui_textedit_state {
     /* Focus last frame: losing focus drops the selection (blur transition
      * only, so a selection set programmatically before focusing survives). */
     bool was_focused;
+    bool was_password;
+    uint64_t history_hash;
 
     uint64_t last_click_ms;
     float last_click_x;
@@ -37,7 +39,7 @@ typedef struct optics_ui_edit_layout {
     optics_ui_text_metrics metrics;
     float font_size, padding;
     float line_h, line_height;
-    float glyph, pad_x, text_x0;
+    float glyph, pad_x, text_x0, right_inset;
     float basis_w, basis_h, view_w;
     optics_text_line *lines;
     uint32_t count, capacity;

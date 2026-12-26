@@ -316,7 +316,8 @@ static void draw_security_page(optics_ui *ui, settings_state *s) {
                                .buf = s->passphrase,
                                .cap = sizeof s->passphrase,
                                .placeholder = "Enter passphrase...",
-                               .password = !s->reveal_passphrase,
+                               .password = true,
+                               .reveal_password = s->reveal_passphrase,
                            });
     optics_ui_close(ui);
 

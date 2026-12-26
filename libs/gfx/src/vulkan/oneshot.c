@@ -88,6 +88,8 @@ optics_gfx_result optics_gfx_vk_submit_result(VkResult vr) {
         return OPTICS_GFX_ERROR_TIMEOUT;
     if (vr == VK_ERROR_DEVICE_LOST)
         return OPTICS_GFX_ERROR_DEVICE_LOST;
+    if (vr == VK_ERROR_OUT_OF_HOST_MEMORY || vr == VK_ERROR_OUT_OF_DEVICE_MEMORY)
+        return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
     return OPTICS_GFX_ERROR_BACKEND_FAILURE;
 }
 
@@ -416,6 +418,15 @@ static void upload_pending_recycle(optics_gfx_device *d, VkFence fence, VkComman
     }
 }
 
+static void pending_finish(optics_gfx_device *d, optics_gfx_upload_pending *p) {
+    if (p->serial)
+        optics_gfx_vk_note_graphics_completed(d, p->serial);
+    upload_pending_recycle(d, p->fence, p->pool, p->pool_family, p->pool_cmd, p->pool2,
+                           p->pool2_family, p->pool2_cmd, p->sem, p->stagings);
+    optics_gfx_upload_timer_release(d, p->timer);
+    optics_gfx_internal_free(d, p);
+}
+
 /* Non-blocking sweep: recycle every parked upload whose fence already
  * signaled. A signaled graphics-queue fence also proves every earlier
  * graphics batch complete (the queue is FIFO), so the retire watermark
@@ -430,13 +441,7 @@ void optics_gfx_vk_upload_pending_sweep(optics_gfx_device *d) {
         optics_gfx_upload_pending *p = *pp;
         if (vkGetFenceStatus(d->device, p->fence) == VK_SUCCESS) {
             *pp = p->next;
-            p->next = nullptr;
-            if (p->serial)
-                optics_gfx_vk_note_graphics_completed(d, p->serial);
-            upload_pending_recycle(d, p->fence, p->pool, p->pool_family, p->pool_cmd, p->pool2,
-                                   p->pool2_family, p->pool2_cmd, p->sem, p->stagings);
-            optics_gfx_upload_timer_release(d, p->timer);
-            optics_gfx_internal_free(d, p);
+            pending_finish(d, p);
         } else {
             pp = &p->next;
         }
@@ -506,19 +511,23 @@ void optics_gfx_vk_upload_pending_drain(optics_gfx_device *d) {
     for (;;) {
         optics_gfx_platform_mutex_lock(&d->upload_pending_lock);
         optics_gfx_upload_pending *p = d->upload_pending_head;
+        /* Keep compute batches counted while diagnostics wait for them. */
+        if (p && p->compute) {
+            VkResult vr = vkWaitForFences(d->device, 1, &p->fence, VK_TRUE,
+                                          OPTICS_GFX_DEFAULT_FRAME_TIMEOUT_NS);
+            if (vr != VK_SUCCESS && vr != VK_ERROR_DEVICE_LOST) {
+                optics_gfx_platform_mutex_unlock(&d->upload_pending_lock);
+                return;
+            }
+        }
         if (p)
             d->upload_pending_head = p->next;
         optics_gfx_platform_mutex_unlock(&d->upload_pending_lock);
         if (!p)
             break;
-        p->next = nullptr;
-        vkWaitForFences(d->device, 1, &p->fence, VK_TRUE, UINT64_MAX);
-        if (p->serial)
-            optics_gfx_vk_note_graphics_completed(d, p->serial);
-        upload_pending_recycle(d, p->fence, p->pool, p->pool_family, p->pool_cmd, p->pool2,
-                               p->pool2_family, p->pool2_cmd, p->sem, p->stagings);
-        optics_gfx_upload_timer_release(d, p->timer);
-        optics_gfx_internal_free(d, p);
+        if (!p->compute)
+            vkWaitForFences(d->device, 1, &p->fence, VK_TRUE, UINT64_MAX);
+        pending_finish(d, p);
     }
 }
 
@@ -638,6 +647,52 @@ VkResult optics_gfx_vk_submit_upload(optics_gfx_device *d, VkQueue queue, VkComm
     return VK_SUCCESS;
 }
 
+#define OPTICS_GFX_COMPUTE_MAX_PENDING 8u
+
+VkResult optics_gfx_vk_submit_compute(optics_gfx_device *d, VkCommandPool pool,
+                                      VkCommandBuffer cmd) {
+    /* Allocate before submit so even host OOM leaves nothing new in flight.
+     * Hold the pending lock across admission, submit and publication. This
+     * keeps the bound exact across producers and prevents a concurrent
+     * sweep from destroying a fence while we wait on it. */
+    optics_gfx_upload_pending *p = optics_gfx_internal_alloc(d, sizeof(*p));
+    if (!p)
+        return VK_ERROR_OUT_OF_HOST_MEMORY;
+    *p = (optics_gfx_upload_pending){
+        .compute = true,
+        .pool = pool,
+        .pool_family = d->graphics_family,
+        .pool_cmd = cmd,
+    };
+    VkResult vr = VK_SUCCESS;
+    optics_gfx_platform_mutex_lock(&d->upload_pending_lock);
+    unsigned count = 0;
+    for (optics_gfx_upload_pending **it = &d->upload_pending_head; *it; it = &(*it)->next) {
+        if (!(*it)->compute || ++count < OPTICS_GFX_COMPUTE_MAX_PENDING)
+            continue;
+        /* Newest first. Wait only for the oldest compute batch. */
+        optics_gfx_upload_pending *oldest = *it;
+        vr = vkWaitForFences(d->device, 1, &oldest->fence, VK_TRUE,
+                             OPTICS_GFX_DEFAULT_FRAME_TIMEOUT_NS);
+        if (vr == VK_SUCCESS) {
+            *it = oldest->next;
+            pending_finish(d, oldest);
+        }
+        break;
+    }
+    if (vr == VK_SUCCESS)
+        vr = optics_gfx_vk_submit_upload(d, d->graphics_queue, cmd, VK_NULL_HANDLE, 0,
+                                         VK_NULL_HANDLE, 0, &p->fence, &p->serial);
+    if (vr == VK_SUCCESS) {
+        p->next = d->upload_pending_head;
+        d->upload_pending_head = p;
+    }
+    optics_gfx_platform_mutex_unlock(&d->upload_pending_lock);
+    if (vr != VK_SUCCESS)
+        optics_gfx_internal_free(d, p);
+    return vr;
+}
+
 /* ------------------------------------------------------------------ */
 /*  Upload batch (public optics_gfx_uploads_begin / optics_gfx_uploads_flush)     */
 /* ------------------------------------------------------------------ */
@@ -730,8 +785,8 @@ void optics_gfx_vk_flush_batch_images(optics_gfx_device *d) {
         bool from_shader = u->old_layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         barriers[i] = (VkImageMemoryBarrier2){
             .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-            .srcStageMask = from_shader ? VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
-                                        : VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
+            .srcStageMask =
+                from_shader ? OPTICS_GFX_IMAGE_SHADER_STAGES : VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
             .srcAccessMask = from_shader ? VK_ACCESS_2_SHADER_SAMPLED_READ_BIT : 0,
             .dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
             .dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
@@ -775,7 +830,7 @@ void optics_gfx_vk_flush_batch_images(optics_gfx_device *d) {
     for (uint32_t i = 0; i < count; ++i) {
         barriers[i].srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
         barriers[i].srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-        barriers[i].dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+        barriers[i].dstStageMask = OPTICS_GFX_IMAGE_SHADER_STAGES;
         barriers[i].dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
         barriers[i].oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
         barriers[i].newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;

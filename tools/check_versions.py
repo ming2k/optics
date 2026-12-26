@@ -131,6 +131,13 @@ def main() -> int:
             except (OSError, tomllib.TOMLDecodeError) as exc:
                 errors.append(f"{manifest_path.relative_to(ROOT)}: {exc}")
                 continue
+            package = manifest.get("package", {})
+            version = package.get("version")
+            if version != {"workspace": True} and version != cargo_version:
+                errors.append(
+                    f"{manifest_path.relative_to(ROOT)}: package version {version!r} "
+                    f"does not match workspace {cargo_version}"
+                )
             for section in ("dependencies", "dev-dependencies", "build-dependencies"):
                 for name, spec in manifest.get(section, {}).items():
                     if not isinstance(spec, dict) or "path" not in spec:
@@ -153,13 +160,10 @@ def main() -> int:
         if meson_version and actual != meson_version:
             errors.append(f"{prefix}_VERSION_* is {actual}, meson.build is {meson_version}")
 
-    optics = versions.get("OPTICS")
-    if optics is None:
-        errors.append("include/optics/optics.h: OPTICS_VERSION_* triple missing")
-    elif meson_version:
-        actual = f"{optics['MAJOR']}.{optics['MINOR']}.{optics['PATCH']}"
-        if actual != meson_version:
-            errors.append(f"OPTICS_VERSION_* is {actual}, meson.build is {meson_version}")
+    # app uses the umbrella version and has no separate runtime accessor.
+    for prefix in ("OPTICS", "OPTICS_GFX", "OPTICS_TEXT", "OPTICS_WINDOW", "OPTICS_UI"):
+        if prefix not in versions:
+            errors.append(f"{prefix}_VERSION_* triple missing")
 
     if (ROOT / "bindings" / "Cargo.toml").exists():
         errors.append("bindings/Cargo.toml exists: the workspace root must be the repository root")

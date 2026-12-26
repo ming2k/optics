@@ -86,7 +86,7 @@ typedef struct optics_gfx_vk_allocator {
 typedef struct optics_gfx_vk_alloc {
     VkDeviceMemory memory;      /* The VkDeviceMemory this sub-alloc lives in. */
     VkDeviceSize offset;        /* Offset within `memory`. */
-    VkDeviceSize size;          /* Padded size we reserved. */
+    VkDeviceSize size;          /* Exact dedicated size or padded pool range. */
     void *mapped;               /* CPU pointer at offset; NULL if not host-visible. */
     optics_gfx_vk_block *block; /* NULL when this is a dedicated allocation. */
     bool host_coherent;         /* True iff chosen memory type has HOST_COHERENT_BIT. */

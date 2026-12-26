@@ -398,7 +398,7 @@ void optics_gfx_device_retire_sampler(optics_gfx_device *d, VkSampler sampler, u
          * the queue is idle rather than leak the GPU objects. */
         (void)optics_gfx_vk_wait_idle(d, nullptr);
         if (bindless != OPTICS_GFX_BINDLESS_INVALID)
-            optics_gfx_bindless_release(d, bindless);
+            optics_gfx_vk_bindless_reclaim(d, bindless);
         if (sampler) {
             vkDestroySampler(d->device, sampler, nullptr);
             OPTICS_GFX_OBSERVE_RELEASE(d, OPTICS_GFX_SCOPE_DEVICE, "vk_sampler", "gfx/core", 0);
@@ -419,7 +419,7 @@ static void zombie_destroy(optics_gfx_device *d, optics_gfx_retire_zombie *z) {
      * while the GPU memory is provably still held. That is the difference
      * between a leak report and a lie (ADR-0129 decision 3). */
     if (z->bindless != OPTICS_GFX_BINDLESS_INVALID)
-        optics_gfx_bindless_release(d, z->bindless);
+        optics_gfx_vk_bindless_reclaim(d, z->bindless);
     if (z->bindless_chroma != OPTICS_GFX_BINDLESS_INVALID)
         optics_gfx_bindless_release(d, z->bindless_chroma);
     if (z->bindless_storage != OPTICS_GFX_BINDLESS_INVALID)

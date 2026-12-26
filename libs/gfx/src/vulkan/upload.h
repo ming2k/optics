@@ -29,6 +29,8 @@ typedef struct optics_gfx_transient_pool {
 /* A batch may outlive a cancelled frame, including its surface.
  * Slot and batch fences therefore own independent references. */
 #define OPTICS_GFX_UPLOAD_BATCH_MAX_IMAGES 64u
+#define OPTICS_GFX_IMAGE_SHADER_STAGES                                                             \
+    (VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT)
 
 typedef struct optics_gfx_upload_batch_image {
     VkBuffer staging;
@@ -77,6 +79,7 @@ typedef struct optics_gfx_upload_pending {
     VkSemaphore sem;                  /* QFOT handoff semaphore; usually NULL */
     optics_gfx_staging_buf *stagings; /* returned to the staging cache on recycle */
     uint64_t serial;                  /* graphics submission serial; 0 for non-graphics batches */
+    bool compute;                     /* bounded compute submissions share the same fence sweep */
     struct optics_gfx_upload_pending *next;
 } optics_gfx_upload_pending;
 
@@ -114,6 +117,9 @@ VkResult optics_gfx_vk_submit_upload(optics_gfx_device *d, VkQueue queue, VkComm
                                      VkSemaphore wait_sem, VkPipelineStageFlags2 wait_stage,
                                      VkSemaphore signal_sem, VkPipelineStageFlags2 signal_stage,
                                      VkFence *out_fence, uint64_t *out_serial);
+/* Takes ownership of pool and cmd on successful submission only. */
+[[nodiscard]] VkResult optics_gfx_vk_submit_compute(optics_gfx_device *d, VkCommandPool pool,
+                                                    VkCommandBuffer cmd);
 /* Park a pending upload batch and tag each pool with its queue family
  * so the recycle path returns it to the transient pool cache instead of
  * destroying it. Pass UINT32_MAX for an unknown/unused family.

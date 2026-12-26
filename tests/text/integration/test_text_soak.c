@@ -20,8 +20,9 @@
  *   - host memory stays flat: identical stats across two windows of the
  *     same workload (the high-water policy must not grow per frame).
  *
- * Headless CPU canvas; skips if no shaping backend is compiled in.
+ * Headless CPU canvas. The Latin workload runs even without CJK fonts.
  */
+#include "../../../libs/text/src/text_internal.h"
 #include "optics_test.h"
 #include <optics/gfx/canvas.h>
 #include <optics/gfx/canvas_cpu.h>
@@ -32,84 +33,95 @@
 
 #include <string.h>
 
-/* Enough distinct CJK codepoints to exceed the 8192 live ceiling of the
- * production glyph table (init 256 / max 16384). U+4E00.. is the CJK
- * Unified Ideographs block: contiguous, real glyph outlines in Noto CJK. */
-#define DISTINCT_GLYPHS 9000
-static uint32_t g_codepoints[DISTINCT_GLYPHS];
+/* Each workload exceeds the production table's 8192 live-entry ceiling. */
+enum { WORKING_SET = 9000, LABEL_SIZE = 16 };
+static uint32_t cjk_codepoints[WORKING_SET];
 
-static optics_text_metrics measure(optics_text_ctx *t, const char *s, size_t len,
-                                   const optics_text_style *style) {
-    return optics_text_measure(t,
-                               &(optics_text_measure_opts){.utf8 = s, .len = len, .style = style});
+static uint32_t collect_cjk(optics_text_ctx *t) {
+    /* Trigger lazy fallback discovery with the complete UTF-8 for U+4E00.
+     * Even .notdef can have a positive advance. Check the loaded faces'
+     * actual character maps over the entire working set. */
+    static const char probe[] = "\xE4\xB8\x80";
+    (void)optics_text_measure(t,
+                              &(optics_text_measure_opts){.utf8 = probe, .len = sizeof probe - 1});
+    const txt_face_slot *slot = &t->slots[txt_family_to_slot(t->default_family, 400, false)];
+    uint32_t count = 0;
+    for (uint32_t cp = 0x4E00; cp <= 0x9FFF && count < WORKING_SET; ++cp) {
+        for (int i = 0; i < slot->count; ++i) {
+            const txt_face *face = &slot->faces[i];
+            if (face->valid && FT_Get_Char_Index(face->face, cp) != 0) {
+                cjk_codepoints[count++] = cp;
+                break;
+            }
+        }
+    }
+    return count;
 }
 
-static void draw(optics_text_ctx *t, optics_gfx_canvas *canvas, optics_gfx_arena *arena, float x,
-                 float y, const char *s, size_t len, const optics_text_style *style) {
-    optics_text_draw(t, &(optics_text_draw_opts){.canvas = canvas,
-                                                 .arena = arena,
-                                                 .x = x,
-                                                 .y = y,
-                                                 .utf8 = s,
-                                                 .len = len,
-                                                 .style = style});
-}
-
-/* Draws N codepoints in windows of 16 (a label-sized chunk), like a
- * scrolling list would. Returns the number of draw calls made. */
-static uint64_t draw_window(optics_text_ctx *t, optics_gfx_canvas *c, uint32_t start,
-                            uint32_t count, float size_px) {
-    uint64_t draws = 0;
-    for (uint32_t i = 0; i < count; i += 16) {
-        char utf8[16 * 4 + 1];
+static void draw_window(optics_text_ctx *t, optics_gfx_canvas *c, bool latin, uint32_t start,
+                        uint32_t count) {
+    /* Keep label boundaries fixed across replay windows so every cache key
+     * keeps its original pen phase. The first 80 printable non-space ASCII
+     * characters span five labels, four phases and 29 raster sizes. */
+    enum { LATIN_CHARS = LABEL_SIZE * 5 };
+    for (uint32_t i = start; i < start + count;) {
+        char utf8[LABEL_SIZE * 3];
         size_t len = 0;
-        for (uint32_t j = 0; j < 16 && i + j < count; j++) {
-            uint32_t cp = g_codepoints[start + i + j];
-            /* encode UTF-8 (BMP: 3 bytes) */
-            if (cp < 0x80) {
-                utf8[len++] = (char)cp;
-            } else if (cp < 0x800) {
-                utf8[len++] = (char)(0xC0 | (cp >> 6));
-                utf8[len++] = (char)(0x80 | (cp & 0x3F));
+        float x = 8.0f;
+        float size_px = 16.0f;
+        if (latin) {
+            const uint32_t group = i / LATIN_CHARS;
+            x += (float)(group % TXT_SUBPIXEL_PHASES) / TXT_SUBPIXEL_PHASES;
+            size_px = 8.0f + (float)(group / TXT_SUBPIXEL_PHASES);
+        }
+        const uint32_t next = i + LABEL_SIZE - i % LABEL_SIZE;
+        for (; i < next && i < start + count; ++i) {
+            if (latin) {
+                utf8[len++] = (char)('!' + i % LATIN_CHARS);
             } else {
+                const uint32_t cp = cjk_codepoints[i];
                 utf8[len++] = (char)(0xE0 | (cp >> 12));
                 utf8[len++] = (char)(0x80 | ((cp >> 6) & 0x3F));
                 utf8[len++] = (char)(0x80 | (cp & 0x3F));
             }
         }
-        optics_text_style style = {};
-        style.size_px = size_px;
-        style.color = optics_gfx_color_rgba(255, 255, 255, 255);
-        draw(t, c, nullptr, 8.0f, 8.0f, utf8, len, &style);
-        draws++;
+        const optics_text_style style = {
+            .size_px = size_px,
+            .color = optics_gfx_color_rgba(255, 255, 255, 255),
+        };
+        optics_text_draw(t, &(optics_text_draw_opts){
+                                .canvas = c,
+                                .x = x,
+                                .y = 8.0f,
+                                .utf8 = utf8,
+                                .len = len,
+                                .style = &style,
+                            });
     }
-    return draws;
 }
 
-int main(void) {
-    /* Distinct codepoints: CJK block start + i, sized to burst past the
-     * live-entry ceiling (max_cap/2 = 8192). */
-    for (uint32_t i = 0; i < DISTINCT_GLYPHS; i++)
-        g_codepoints[i] = 0x4E00u + i;
-
+int main(int argc, char **argv) {
+    const bool latin = argc == 2 && strcmp(argv[1], "--latin") == 0;
+    OT_REQUIRE(argc == 1 || latin);
     optics_text_ctx *t = nullptr;
-    OT_EXPECT(optics_text_create(&(optics_text_desc){.device = nullptr, .scale = 1.0f}, &t) ==
-              OPTICS_GFX_OK);
-    OT_EXPECT(t != nullptr);
-
-    /* Skip when no shaping backend, or when no CJK face is installed: the
-     * oversize working set below is made of U+4E00.. glyphs, so a Latin-only
-     * font set cannot drive the cache past its ceiling. */
-    optics_text_metrics probe = measure(t, "A", 1, nullptr);
-    optics_text_metrics cjk = measure(t, "\xE4\xB8\x80", 1, nullptr);
-    if (probe.width <= 0.0f || cjk.width <= 0.0f) {
-        fprintf(stderr, "text_soak: no shaping backend or CJK face; skipping\n");
+    OT_REQUIRE(optics_text_create(&(optics_text_desc){.scale = 1.0f}, &t) == OPTICS_GFX_OK);
+    OT_REQUIRE(t != nullptr);
+    if (!t->has_backend) {
         optics_text_release(t);
-        OT_SKIP("no shaping backend or CJK face");
+        OT_SKIP("no shaping backend");
+    }
+    if (!latin) {
+        const uint32_t count = collect_cjk(t);
+        if (count < WORKING_SET) {
+            fprintf(stderr, "text_soak: only %u of %u required CJK characters covered\n", count,
+                    WORKING_SET);
+            optics_text_release(t);
+            OT_SKIP("insufficient CJK font coverage");
+        }
     }
 
     optics_gfx_canvas *c = nullptr;
-    OT_EXPECT(
+    OT_REQUIRE(
         optics_gfx_canvas_create(&(optics_gfx_canvas_desc){.type = OPTICS_GFX_TYPE_CANVAS_DESC,
                                                            .backend = OPTICS_GFX_CANVAS_BACKEND_CPU,
                                                            .scale = 1.0f,
@@ -123,7 +135,7 @@ int main(void) {
         OT_EXPECT(optics_gfx_canvas_begin(
                       c, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                         .clear_color = &bg}) == OPTICS_GFX_OK);
-        draw_window(t, c, 0, DISTINCT_GLYPHS, 16.0f);
+        draw_window(t, c, latin, 0, WORKING_SET);
         OT_EXPECT(optics_gfx_canvas_end(c) == OPTICS_GFX_OK);
     }
     optics_text_stats s1;
@@ -143,7 +155,7 @@ int main(void) {
         OT_EXPECT(optics_gfx_canvas_begin(
                       c, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                         .clear_color = &bg}) == OPTICS_GFX_OK);
-        draw_window(t, c, 100, 256, 16.0f);
+        draw_window(t, c, latin, 96, 256);
         OT_EXPECT(optics_gfx_canvas_end(c) == OPTICS_GFX_OK);
     }
     optics_text_stats s2;
@@ -160,7 +172,7 @@ int main(void) {
         OT_EXPECT(optics_gfx_canvas_begin(
                       c, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                         .clear_color = &bg}) == OPTICS_GFX_OK);
-        draw_window(t, c, 0, 1024, 16.0f);
+        draw_window(t, c, latin, 0, 1024);
         OT_EXPECT(optics_gfx_canvas_end(c) == OPTICS_GFX_OK);
     }
     optics_text_get_stats(t, &wa);
@@ -169,7 +181,7 @@ int main(void) {
         OT_EXPECT(optics_gfx_canvas_begin(
                       c, &(optics_gfx_canvas_pass_desc){.type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
                                                         .clear_color = &bg}) == OPTICS_GFX_OK);
-        draw_window(t, c, 0, 1024, 16.0f);
+        draw_window(t, c, latin, 0, 1024);
         OT_EXPECT(optics_gfx_canvas_end(c) == OPTICS_GFX_OK);
     }
     optics_text_get_stats(t, &wb);

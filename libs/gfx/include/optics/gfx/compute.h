@@ -72,6 +72,25 @@ typedef struct optics_gfx_compute_dispatch_opts {
 
 OPTICS_GFX_API void optics_gfx_compute_dispatch(const optics_gfx_compute_dispatch_opts *opts);
 
+/* Submit a nonempty batch on one device's graphics queue. Set cmd to
+ * nullptr in every entry and provide positive group counts within device
+ * limits. Push data is copied during the call and must be a multiple of
+ * four bytes within the pipeline's declared range. Dispatches
+ * execute in order, with memory barriers to earlier and later queue work.
+ * The caller supplies images already in their descriptor layouts.
+ *
+ * Finish any outer uploads_flush before submission (an open batch returns
+ * OPTICS_GFX_ERROR_BUSY). Keep all resources alive until submit returns.
+ * After the final submit, release gfx references normally and give owned
+ * descriptor slots to optics_gfx_bindless_retire. Keep raw Vulkan objects
+ * alive and avoid host access to GPU-written memory until completion.
+ *
+ * Success means queued. At eight batches in flight the next submit waits
+ * up to OPTICS_GFX_DEFAULT_FRAME_TIMEOUT_NS for the oldest fence. Failure
+ * leaves the entire new batch unsubmitted. */
+OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result
+optics_gfx_compute_submit(const optics_gfx_compute_dispatch_opts *dispatches, size_t count);
+
 #ifdef __cplusplus
 }
 #endif

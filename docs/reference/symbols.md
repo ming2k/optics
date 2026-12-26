@@ -102,6 +102,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_compute_pipeline_vk_pipeline` |  |
 | `optics_gfx_compute_pipeline_vk_layout` |  |
 | `optics_gfx_compute_dispatch` |  |
+| `optics_gfx_compute_submit` | Submit a nonempty batch on one device's graphics queue. |
 
 ### `<optics/gfx/core.h>`
 
@@ -419,6 +420,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_bindless_register_storage_image` | Register a storage-image view (writable from shaders). |
 | `optics_gfx_bindless_register_sampler` |  |
 | `optics_gfx_bindless_register_storage_buffer` | Register a storage (read-write) buffer window. |
+| `optics_gfx_bindless_retire` | Transfer one owned registration to the device after submitting its last gfx use. |
 | `optics_gfx_device_bindless_set` |  |
 | `optics_gfx_device_bindless_layout` |  |
 | `optics_gfx_oneshot_begin` | Begin a one-shot recording. |
@@ -572,6 +574,8 @@ For the shape of the API (object model, lifecycle, error model), see
 | Symbol | Description |
 |--------|-------------|
 | `optics_window_get_state` | Return the applied frame owner, state and available controls for the active window. |
+| `optics_window_get_frame_hints` | Return the active window's applied edge, suspension and control hints. |
+| `optics_window_show_window_menu` | Only during a secondary pointer press, in surface-local logical pixels. |
 | `optics_window_start_resize` | Start a client-frame resize on a primary pointer press. |
 | `optics_window_minimize` | Minimize (iconify) the active window. |
 | `optics_window_maximize` | Ask the compositor to maximise the active window. |

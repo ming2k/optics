@@ -421,14 +421,6 @@ optics_gfx_result optics_gfx_vk_allocate(optics_gfx_device *d, VkMemoryRequireme
     bool host_coherent =
         (d->mem_props.memoryTypes[mt].propertyFlags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) != 0;
 
-    /* Alignment is at least mr.alignment; non-coherent host-visible memory
-     * must also respect nonCoherentAtomSize so vkInvalidateMappedMemoryRanges /
-     * vkFlushMappedMemoryRanges on [offset, offset + size) are always valid. */
-    VkDeviceSize align = mr.alignment > 0 ? mr.alignment : 1;
-    if (host_visible && !host_coherent && d->props.limits.nonCoherentAtomSize > align)
-        align = d->props.limits.nonCoherentAtomSize;
-    VkDeviceSize size = align_up(mr.size, align);
-
     optics_gfx_vk_allocator *a = &d->mem_allocator;
     optics_gfx_platform_mutex_lock(&a->lock);
 
@@ -439,8 +431,11 @@ optics_gfx_result optics_gfx_vk_allocate(optics_gfx_device *d, VkMemoryRequireme
      * vkAllocateMemory count). */
     bool force_dedicated =
         dedication && (dedication->required ||
-                       (dedication->preferred && size >= OPTICS_GFX_VK_PREFER_DEDICATED_MIN));
-    if (force_dedicated || size >= OPTICS_GFX_VK_DEDICATED_THRESH) {
+                       (dedication->preferred && mr.size >= OPTICS_GFX_VK_PREFER_DEDICATED_MIN));
+    if (force_dedicated || mr.size >= OPTICS_GFX_VK_DEDICATED_THRESH) {
+        /* Dedicated bindings start at offset zero. VkMemoryDedicatedAllocateInfo
+         * requires the exact resource size, even when alignment exceeds it. */
+        const VkDeviceSize size = mr.size;
         optics_gfx_result r =
             do_dedicated(d, size, mt, wants_device_address, host_visible, dedication, out);
         if (r == OPTICS_GFX_ERROR_OUT_OF_MEMORY && reclaim_locked(d) > 0) {
@@ -460,6 +455,13 @@ optics_gfx_result optics_gfx_vk_allocate(optics_gfx_device *d, VkMemoryRequireme
         optics_gfx_platform_mutex_unlock(&a->lock);
         return r;
     }
+
+    /* Only pooled ranges need padding. Keep adjacent non-coherent mappings
+     * in separate atoms for flush and invalidate operations. */
+    VkDeviceSize align = mr.alignment > 0 ? mr.alignment : 1;
+    if (host_visible && !host_coherent && d->props.limits.nonCoherentAtomSize > align)
+        align = d->props.limits.nonCoherentAtomSize;
+    VkDeviceSize size = align_up(mr.size, align);
 
     /* Find or create a block matching (memory_type, is_image_pool, dev_addr). */
     optics_gfx_vk_block *target = nullptr;

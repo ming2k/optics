@@ -80,6 +80,12 @@ if window_backend == 'wayland'
     suite : 'tooling',
     timeout : 30,
   )
+  test('wayland_pace_analyzer',
+    py_win,
+    args : ['-B', files('../../tools/probes/test_analyze_wayland_pace.py')],
+    suite : 'tooling',
+    timeout : 30,
+  )
 endif
 
 # test_a11y_prefs: the public preference API against liboptics_window (query always

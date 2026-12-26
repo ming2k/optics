@@ -573,8 +573,10 @@ pub struct TextEditOpts<'a> {
     pub multiline: bool,
     /// Visible row count for multi-line editors (`0` = default).
     pub rows: u32,
-    /// Mask characters for secret input.
+    /// Single-line secret input with masked text and protected editing.
     pub password: bool,
+    /// Show the password for this frame while retaining its protections.
+    pub reveal_password: bool,
     /// Select the entire buffer when focused.
     pub select_all_on_focus: bool,
     /// Prevent edits while allowing selection and copy.
@@ -592,6 +594,8 @@ pub struct TextEditOpts<'a> {
     pub leading_icon: Option<sys::optics_ui_icon_id>,
     /// Adornment box size; `<= 0.0` uses the resolved icon-size token.
     pub leading_icon_size: f32,
+    /// Extra right inset for a single-line field accessory, in logical pixels.
+    pub trailing_inset: f32,
 }
 
 /// Fixed-capacity resources a frame can exhaust (`optics_ui_overflow`). When

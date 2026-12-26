@@ -366,6 +366,12 @@ static bool required_device_features_supported(VkPhysicalDevice pd,
            have12.shaderStorageBufferArrayNonUniformIndexing;
 }
 
+/* Compute, graphics, and the barriers between them share one queue. */
+static bool supports_graphics_queue(VkQueueFlags flags) {
+    const VkQueueFlags required = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT;
+    return (flags & required) == required;
+}
+
 static bool device_meets_requirements(VkPhysicalDevice pd, const optics_gfx_device_desc *desc,
                                       optics_gfx_device_feature_flags required_features) {
     uint32_t qcount = 0;
@@ -378,7 +384,7 @@ static bool device_meets_requirements(VkPhysicalDevice pd, const optics_gfx_devi
     vkGetPhysicalDeviceQueueFamilyProperties(pd, &qcount, queues);
     bool has_graphics = false;
     for (uint32_t i = 0; i < qcount; ++i)
-        has_graphics |= (queues[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0;
+        has_graphics |= supports_graphics_queue(queues[i].queueFlags);
     free(queues);
     if (!has_graphics)
         return false;
@@ -571,9 +577,9 @@ static optics_gfx_result pick_queue_families(optics_gfx_device *d) {
     d->transfer_family = INVALID_FAMILY;
     d->transfer_dedicated = false;
 
-    /* Graphics: first family with GRAPHICS bit. */
+    /* Use the same family requirements as device selection. */
     for (uint32_t i = 0; i < count; ++i) {
-        if (families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) {
+        if (supports_graphics_queue(families[i].queueFlags)) {
             d->graphics_family = i;
             /* Timestamp support is a per-queue-family property; capture it
              * for optics_gfx_device_get_limits (feature discovery by query, not
@@ -612,7 +618,7 @@ static optics_gfx_result pick_queue_families(optics_gfx_device *d) {
     free(families);
 
     if (d->graphics_family == INVALID_FAMILY) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED, "no graphics-capable queue family");
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED, "no graphics and compute queue family");
         return OPTICS_GFX_ERROR_UNSUPPORTED;
     }
     return OPTICS_GFX_OK;

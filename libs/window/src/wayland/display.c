@@ -190,8 +190,12 @@ static void reg_global(void *data, struct wl_registry *reg, uint32_t name, const
     } else if (strcmp(iface, wl_shm_interface.name) == 0) {
         pl->cursor_shm_name = name;
     } else if (strcmp(iface, xdg_wm_base_interface.name) == 0) {
-        pl->wm_base =
-            wl_registry_bind(reg, name, &xdg_wm_base_interface, version < 5 ? version : 5);
+        /* Never exceed the generated protocol or the last audited listener. */
+        uint32_t supported = (uint32_t)xdg_wm_base_interface.version;
+        if (supported > 7)
+            supported = 7;
+        pl->wm_base = wl_registry_bind(reg, name, &xdg_wm_base_interface,
+                                       version < supported ? version : supported);
         xdg_wm_base_add_listener(pl->wm_base, &wm_base_listener, pl);
     } else if (strcmp(iface, wl_seat_interface.name) == 0) {
         wp_bind_seat(pl, name, version);

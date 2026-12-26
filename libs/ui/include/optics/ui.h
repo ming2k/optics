@@ -47,7 +47,7 @@ extern "C" {
 
 #define OPTICS_UI_VERSION_MAJOR 0
 #define OPTICS_UI_VERSION_MINOR 0
-#define OPTICS_UI_VERSION_PATCH 125
+#define OPTICS_UI_VERSION_PATCH 126
 
 /* Expand macro arguments before stringification. */
 #define OPTICS_UI_STRINGIFY_(x) #x
@@ -1729,12 +1729,17 @@ typedef struct optics_ui_textedit_opts {
     const char *placeholder;
     bool multiline;
     uint32_t rows;
+    /* Single-line masked input. Keeps the caller's UTF-8 buffer editable
+     * without exporting its value to accessibility, IME, clipboard or undo. */
     bool password;
     bool select_all_on_focus;
     bool readonly;
     bool accept_tab;      /* intercept Tab: sets r.tabbed, consumes Tab key */
     bool submit_on_enter; /* single-line: Return sets r.submitted, consumes Return key */
     bool rest_at_end;     /* single-line, unfocused: an overflowing value shows its tail */
+    /* Display the password for this frame. Editing and export protections
+     * stay active. Ignored unless password is true. Defaults to hidden. */
+    bool reveal_password;
     /* Leading adornment: a glyph inside the field's own chrome, before the
      * text (a search field's magnifier, a name field's plus). The field
      * reserves the glyph box plus `gap` out of its text viewport, so the
@@ -1744,6 +1749,9 @@ typedef struct optics_ui_textedit_opts {
      * <= 0 falls back to the resolved icon-size token. */
     optics_ui_icon_id leading_icon;
     float leading_icon_size;
+    /* Extra space inside the right edge for a single-line field accessory.
+     * Logical pixels, added to the existing padding. Defaults to zero. */
+    float trailing_inset;
 } optics_ui_textedit_opts;
 
 typedef struct optics_ui_textedit_set_caret_opts {
@@ -1915,7 +1923,8 @@ OPTICS_UI_API bool optics_ui_caret_clock_live(const optics_ui *ui);
 /* Surrounding-text and content-hint context of the focused text widget,
  * for the host's IME integration (text-input-v3 set_surrounding_text /
  * set_content_type). Refreshed every frame by the focused text widget
- * alongside the caret rect; `utf8 == nullptr` when no text widget is focused.
+ * alongside the caret rect; `utf8 == nullptr` when no text widget is focused
+ * or the focused editor is a password field.
  * The buffer is BORROWED from the widget — valid until the next
  * optics_ui_begin. `cursor` is the caret byte offset in `utf8`. */
 typedef struct optics_ui_text_context {

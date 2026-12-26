@@ -10,6 +10,7 @@
 #include <optics/gfx/compute.h>
 #include <optics/gfx/vulkan.h>
 
+#include <pthread.h>
 #include <stdalign.h>
 #include <string.h>
 
@@ -27,6 +28,73 @@ typedef struct push_constants {
     uint32_t _pad;
 } push_constants;
 static_assert(sizeof(push_constants) == 16, "push_constants size must be 16");
+
+typedef struct submit_job {
+    optics_gfx_compute_dispatch_opts dispatch;
+    optics_gfx_result result;
+} submit_job;
+
+static void *submit_worker(void *user) {
+    submit_job *job = user;
+    job->result = optics_gfx_compute_submit(&job->dispatch, 1);
+    return nullptr;
+}
+
+/* Hold the graphics queue behind a timeline wait. Every producer must
+ * return before the host signal, and only eight batches may be queued. */
+static void test_deferred_compute(optics_gfx_device *d, optics_gfx_compute_pipeline *pipe,
+                                  uint64_t address, void *mapped) {
+    VkDevice vk = optics_gfx_device_vk_device(d);
+    VkSemaphoreTypeCreateInfo type = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
+                                      .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE};
+    VkSemaphoreCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, .pNext = &type};
+    VkSemaphore gate = VK_NULL_HANDLE;
+    OT_REQUIRE(vkCreateSemaphore(vk, &ci, nullptr, &gate) == VK_SUCCESS);
+    VkSemaphoreSubmitInfo wait = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+                                  .semaphore = gate,
+                                  .value = 1,
+                                  .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT};
+    VkSubmitInfo2 submit = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
+                            .waitSemaphoreInfoCount = 1,
+                            .pWaitSemaphoreInfos = &wait};
+    memset(mapped, 0xCD, BYTES);
+    OT_REQUIRE(vkQueueSubmit2(optics_gfx_device_vk_graphics_queue(d), 1, &submit, VK_NULL_HANDLE) ==
+               VK_SUCCESS);
+
+    constexpr uint32_t batches = 8;
+    constexpr uint32_t span = COUNT / batches;
+    push_constants pushes[batches];
+    submit_job jobs[batches];
+    pthread_t threads[batches];
+    for (uint32_t i = 0; i < batches; i++) {
+        pushes[i] = (push_constants){.out_buffer_address = address + i * span * sizeof(float),
+                                     .count = span};
+        jobs[i] = (submit_job){.dispatch = {.pipeline = pipe,
+                                            .push_constants = &pushes[i],
+                                            .push_bytes = sizeof(pushes[i]),
+                                            .group_x = span / WORKGROUP,
+                                            .group_y = 1,
+                                            .group_z = 1}};
+        OT_REQUIRE(pthread_create(&threads[i], nullptr, submit_worker, &jobs[i]) == 0);
+    }
+    for (uint32_t i = 0; i < batches; i++) {
+        OT_REQUIRE(pthread_join(threads[i], nullptr) == 0);
+        OT_EXPECT(jobs[i].result == OPTICS_GFX_OK);
+    }
+    /* A rejected ninth batch would overwrite the pattern across slices. */
+    pushes[0].count = COUNT;
+    jobs[0].dispatch.group_x = COUNT / WORKGROUP;
+    OT_EXPECT(optics_gfx_compute_submit(&jobs[0].dispatch, 1) == OPTICS_GFX_ERROR_TIMEOUT);
+    optics_gfx_compute_pipeline_release(pipe);
+    VkSemaphoreSignalInfo signal = {
+        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO, .semaphore = gate, .value = 1};
+    OT_REQUIRE(vkSignalSemaphore(vk, &signal) == VK_SUCCESS);
+    OT_REQUIRE(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
+    vkDestroySemaphore(vk, gate, nullptr);
+    const float *out = mapped;
+    for (uint32_t i = 0; i < COUNT; i++)
+        OT_EXPECT_NEAR(out[i], (float)(i % span) * 0.01f, 1e-3f);
+}
 
 int main(void) {
     optics_gfx_device *d = optics_gfx_test_make_headless_device();
@@ -167,7 +235,7 @@ int main(void) {
     }
 
     vkDestroyCommandPool(vk, pool, nullptr);
-    optics_gfx_compute_pipeline_release(pipe);
+    test_deferred_compute(d, pipe, buffer_addr, mapped);
     if (mapped)
         vkUnmapMemory(vk, memory);
     if (memory)

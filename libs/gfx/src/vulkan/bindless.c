@@ -48,17 +48,32 @@ static uint32_t slot_alloc(optics_gfx_bindless_pool *p) {
     return slot;
 }
 
+typedef enum slot_action : uint8_t {
+    SLOT_RELEASE,
+    SLOT_RETIRE,
+    SLOT_RECLAIM,
+} slot_action;
+
 /* Returns false when `slot` was not live, i.e. the caller released a handle
  * twice or released a handle it never owned. The free stack is left
  * untouched: pushing a live-but-already-free slot is what silently aliased
  * two resources (ADR-0131). */
-static bool slot_free(optics_gfx_bindless_pool *p, uint32_t slot) {
+static bool slot_free(optics_gfx_bindless_pool *p, uint32_t slot, slot_action action) {
     if (slot >= p->capacity)
         return false;
     if (!slot_is_live(p, slot))
         return false;
     if (p->free_top >= p->capacity)
         return false;
+    uint64_t mask = 1ull << (slot & 63u);
+    uint64_t *word = &p->retiring[slot >> 6];
+    if ((*word & mask) && action != SLOT_RECLAIM)
+        return false;
+    if (action == SLOT_RETIRE) {
+        *word |= mask;
+        return true;
+    }
+    *word &= ~mask;
     slot_mark(p, slot, false);
     p->free_stack[p->free_top++] = slot;
     return true;
@@ -69,14 +84,16 @@ static optics_gfx_result init_pool(optics_gfx_bindless_pool *p, uint32_t capacit
     p->free_stack = calloc(capacity, sizeof(uint32_t));
     if (!p->free_stack)
         return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
-    /* ceil(capacity / 64) words; calloc zeroes them, so every slot starts
-     * free. */
-    p->allocated = calloc((size_t)(capacity + 63u) / 64u, sizeof(uint64_t));
+    /* Both bitmaps share an allocation. Retiring slots stay live and
+     * counted until the queue returns them to the free stack. */
+    size_t words = (size_t)(capacity + 63u) / 64u;
+    p->allocated = calloc(2 * words, sizeof(uint64_t));
     if (!p->allocated) {
         free(p->free_stack);
         p->free_stack = nullptr;
         return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
     }
+    p->retiring = p->allocated + words;
     /* Push 0..capacity-1 so slot 0 is allocated first. */
     for (uint32_t i = 0; i < capacity; ++i)
         p->free_stack[capacity - 1 - i] = i;
@@ -348,7 +365,7 @@ optics_gfx_result optics_gfx_vk_bindless_register_raw_buffer(optics_gfx_device *
                           VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &dbi, out);
 }
 
-void optics_gfx_bindless_release(optics_gfx_device *d, optics_gfx_bindless_handle h) {
+static void bindless_drop(optics_gfx_device *d, optics_gfx_bindless_handle h, slot_action action) {
     if (!d || h == OPTICS_GFX_BINDLESS_INVALID)
         return;
     uint32_t binding = handle_binding(h);
@@ -359,7 +376,7 @@ void optics_gfx_bindless_release(optics_gfx_device *d, optics_gfx_bindless_handl
         return;
     }
     optics_gfx_platform_mutex_lock(&d->bindless.lock);
-    bool released = slot_free(&d->bindless.pools[binding], slot);
+    bool released = slot_free(&d->bindless.pools[binding], slot, action);
     optics_gfx_platform_mutex_unlock(&d->bindless.lock);
 
     /* ADR-0131: a duplicated release used to push the slot a second time,
@@ -376,11 +393,28 @@ void optics_gfx_bindless_release(optics_gfx_device *d, optics_gfx_bindless_handl
         }
         return;
     }
+    if (action == SLOT_RETIRE) {
+        /* The sampler retirement path also accepts a standalone slot. */
+        optics_gfx_device_retire_sampler(d, VK_NULL_HANDLE, h);
+        return;
+    }
     OPTICS_GFX_OBSERVE_RELEASE(d, OPTICS_GFX_SCOPE_DEVICE, "bindless", "gfx/core", 0);
     /* Note: the descriptor write is not cleared. PARTIALLY_BOUND +
      * UPDATE_UNUSED_WHILE_PENDING means the stale descriptor is
      * harmless as long as nothing indexes the freed slot. Callers
      * are responsible for not using a released handle in a shader. */
+}
+
+void optics_gfx_bindless_release(optics_gfx_device *d, optics_gfx_bindless_handle h) {
+    bindless_drop(d, h, SLOT_RELEASE);
+}
+
+void optics_gfx_bindless_retire(optics_gfx_device *d, optics_gfx_bindless_handle h) {
+    bindless_drop(d, h, SLOT_RETIRE);
+}
+
+void optics_gfx_vk_bindless_reclaim(optics_gfx_device *d, optics_gfx_bindless_handle h) {
+    bindless_drop(d, h, SLOT_RECLAIM);
 }
 
 VkDescriptorSet optics_gfx_device_bindless_set(optics_gfx_device *d) {

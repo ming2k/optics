@@ -23,7 +23,15 @@
 #include <optics/gfx/math.h>
 #include <optics/window/host.h>
 
+/* Opaque role configuration carried with the size it describes. Wire
+ * serials may wrap (including through zero). Only generation is ordered. */
+typedef struct optics_window_frame_configure {
+    uint64_t generation;
+    uint32_t serial;
+} optics_window_frame_configure;
+
 typedef struct optics_window_frame_packet {
+    optics_window_frame_configure configure;
     optics_window_ui_snapshot *snapshot; /* retained reference */
     optics_gfx_display_list *host_list;  /* optional retained host recorded content (ADR-0127) */
     uint64_t sequence;

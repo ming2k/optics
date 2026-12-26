@@ -51,6 +51,7 @@ static void wp_stage_surface_geometry(wp_platform *pl, const optics_window_surfa
  * never narrow it. */
 optics_gfx_result wp_present_frame(wp_platform *pl, optics_gfx_surface *surface,
                                    optics_gfx_frame *frame, optics_window_surface_geometry want,
+                                   optics_window_frame_configure configure,
                                    wp_present_times *times) {
     const int64_t cpu = times ? wp_thread_cpu_ns() : -1;
     optics_gfx_present_trace trace = {.now_ns = optics_window_now_ns};
@@ -66,10 +67,12 @@ optics_gfx_result wp_present_frame(wp_platform *pl, optics_gfx_surface *surface,
             times->surface_lock_ns = optics_window_now_ns() - start;
     }
     wp_stage_surface_geometry(pl, &g);
+    wp_ack_frame(pl, configure);
     if (times)
         optics_gfx_frame_set_present_trace(frame, &trace);
     const optics_gfx_result r = optics_gfx_frame_present(frame);
     if (r == OPTICS_GFX_OK) {
+        pl->ack_pending_commit = false;
         pl->geometry_committed = g;
         pl->has_geometry_committed = true;
     }
@@ -275,6 +278,13 @@ void wp_presenter_on_present_aborted(wp_platform *pl) {
     pthread_mutex_unlock(&pl->surface_mutex);
 }
 
+static void retry_packet(wp_platform *pl, const optics_window_frame_packet *pkt) {
+    if (pkt->pulse_token)
+        atomic_store_explicit(&pl->pulse_aborted_token, pkt->pulse_token, memory_order_release);
+    atomic_store_explicit(&pl->presenter_retry, true, memory_order_release);
+    wp_wakeup_kick(pl);
+}
+
 static void *wp_presenter_thread_main(void *arg) {
     wp_present_context *ctx = arg;
     wp_platform *pl = ctx->pl;
@@ -312,6 +322,12 @@ static void *wp_presenter_thread_main(void *arg) {
         if (!pkt)
             continue;
 
+        /* Drop superseded work only before acquiring a swapchain image.
+         * Already acquired frames must finish on their original configure. */
+        if (wp_frame_obsolete(pl, pkt->configure)) {
+            retry_packet(pl, pkt);
+            continue;
+        }
         if (pkt->snapshot || pkt->host_list) {
             optics_gfx_surface *target_surface = ctx->surface;
             optics_gfx_canvas *target_canvas = ctx->canvas;
@@ -396,7 +412,8 @@ static void *wp_presenter_thread_main(void *arg) {
                     /* Buffer, its surface geometry, damage and the frame
                      * callback the UI thread armed land in one commit. */
                     wp_present_times times = {};
-                    r = wp_present_frame(pl, target_surface, frame, want, trace ? &times : nullptr);
+                    r = wp_present_frame(pl, target_surface, frame, want, pkt->configure,
+                                         trace ? &times : nullptr);
                     if (trace)
                         wp_trace_present(trace, pkt->pulse_token, pt0, pt_begin, pt_draw, pt_submit,
                                          r, pkt->host_record_ns, times);
@@ -417,11 +434,7 @@ static void *wp_presenter_thread_main(void *arg) {
                     atomic_store_explicit(&pl->pulse_committed_token, pkt->pulse_token,
                                           memory_order_release);
             } else if (r == OPTICS_GFX_ERROR_TIMEOUT || r == OPTICS_GFX_ERROR_SURFACE_LOST) {
-                if (pkt->pulse_token)
-                    atomic_store_explicit(&pl->pulse_aborted_token, pkt->pulse_token,
-                                          memory_order_release);
-                atomic_store_explicit(&pl->presenter_retry, true, memory_order_release);
-                wp_wakeup_kick(pl);
+                retry_packet(pl, pkt);
             } else {
                 atomic_store_explicit(&pl->presenter_error, r, memory_order_release);
                 wp_wakeup_kick(pl);

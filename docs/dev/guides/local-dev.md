@@ -256,6 +256,41 @@ on every build. Each page change reports its update counter, and orderly exit
 reports the total. It stays active when the content pane scrolls or switches
 sections.
 
+Analyze a live file or shutdown ring, optionally gzip-compressed, with the
+nominal fixed refresh rate. Choose the actual output and workload.
+
+```bash
+python3 -B tools/probes/analyze_wayland_pace.py "$trace_dir/client.live" \
+  --hz 60 --output physical --workload continuous
+python3 -B tools/probes/test_analyze_wayland_pace.py
+```
+
+The JSON reports nearest-rank percentiles of positive intervals between
+successive `presented` timestamps in arrival order. `p999` means P99.9.
+Duplicate and backwards timestamps are counted separately. All positive
+gaps remain in the distribution, including idle time and occlusion.
+Only `continuous` applies the every-refresh thresholds. Use `interaction`
+for normal usage and `exercise` for resize, scaling and visibility changes.
+A gap over 50 ms needs independent attribution.
+
+Use `--metadata observations.json` for externally recorded
+`visible_intervals_s` and `hidden_intervals_s`. Each is a list of
+`[start, end]` pairs in absolute client monotonic seconds. The tool
+compares those ranges with feedback arrival and watchdog times.
+Time to the next feedback after returning measures client receipt.
+A trace alone cannot prove visibility. Hardware timing statistics use
+adjacent feedback events carrying both HW_CLOCK and HW_COMPLETION.
+Record independent display flips when timestamps are estimated.
+
+`--require-eligible` exits 1 for an incomplete or suspect diagnostic.
+A physical output, 30 minutes of feedback and a reported visible interval
+covering the run are necessary. Use `--output headless` for virtual displays,
+including those rendered on a GPU. Inspect per-writer ordinal gaps and
+shutdown counters for loss. Live ordinals cannot reveal a missing tail.
+A jump in the output refresh sequence can reflect idle display periods.
+Even an eligible run leaves the [hardware release checks](release.md#wayland-hardware-qualification)
+open, including the diagnostics-off baseline and separate validation run.
+
 Some compositors refuse screen-capture protocols. The Wayland backend can
 write what it presents instead:
 

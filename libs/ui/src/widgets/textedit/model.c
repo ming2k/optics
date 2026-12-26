@@ -170,10 +170,12 @@ static void undo_record_edit(const optics_ui_edit_buffer *edit, size_t pos, size
     const uint32_t cursor_after = (uint32_t)(pos + ins_len);
     const bool coalesce = typing && del_len == 0 && ins_len == 1 && ins_text[0] != ' ' &&
                           ins_text[0] != '\n' && ins_text[0] != '\t';
-    if (ts->undo.index < ts->undo.count)
+    /* A new edit after undo discards the redo bytes too. Keep the new
+     * edit separate even when it immediately follows earlier typing. */
+    if (ts->undo.index < ts->undo.count) {
+        ts->undo.pool_head = ts->undo.records[ts->undo.index].del_offset;
         ts->undo.count = ts->undo.index;
-
-    if (coalesce && ts->undo.index > 0) {
+    } else if (coalesce && ts->undo.index > 0) {
         optics_ui_undo_record *top = &ts->undo.records[ts->undo.index - 1];
         if (top->can_coalesce && (now_ms - top->timestamp_ms < 1000) &&
             pos == top->pos + top->ins_len &&
@@ -247,14 +249,18 @@ static void replace_bytes(optics_ui_edit_buffer *edit, size_t lo, size_t hi, con
     memmove(edit->bytes + lo + bytes, edit->bytes + hi, edit->len - hi + 1);
     if (bytes)
         memcpy(edit->bytes + lo, text, bytes);
-    edit->len = edit->len - (hi - lo) + bytes;
+    const size_t previous = edit->len;
+    edit->len = previous - (hi - lo) + bytes;
+    if (edit->password && edit->len < previous)
+        memset(edit->bytes + edit->len + 1, 0, previous - edit->len);
 }
 
 static bool replace_range(optics_ui_edit_buffer *edit, size_t lo, size_t hi, const char *text,
                           size_t bytes, bool typing) {
     if (!can_replace(edit, lo, hi, bytes))
         return false;
-    undo_record_edit(edit, lo, hi - lo, text, bytes, typing);
+    if (!edit->password)
+        undo_record_edit(edit, lo, hi - lo, text, bytes, typing);
     replace_bytes(edit, lo, hi, text, bytes);
     edit->model->cursor = (uint32_t)(lo + bytes);
     sel_clear(edit->model);
@@ -275,7 +281,7 @@ bool optics_ui__edit_delete(optics_ui_edit_buffer *edit, size_t lo, size_t hi) {
 
 bool optics_ui__edit_undo(optics_ui_edit_buffer *edit) {
     optics_ui_edit_model *ts = edit->model;
-    if (!ts->undo.index)
+    if (edit->password || !ts->undo.index)
         return false;
     const optics_ui_undo_record *r = &ts->undo.records[ts->undo.index - 1];
     const size_t end = (size_t)r->pos + r->ins_len;
@@ -290,7 +296,7 @@ bool optics_ui__edit_undo(optics_ui_edit_buffer *edit) {
 
 bool optics_ui__edit_redo(optics_ui_edit_buffer *edit) {
     optics_ui_edit_model *ts = edit->model;
-    if (ts->undo.index >= ts->undo.count)
+    if (edit->password || ts->undo.index >= ts->undo.count)
         return false;
     const optics_ui_undo_record *r = &ts->undo.records[ts->undo.index];
     const size_t end = (size_t)r->pos + r->del_len;

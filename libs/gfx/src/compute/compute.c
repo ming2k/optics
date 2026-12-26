@@ -221,3 +221,71 @@ void optics_gfx_compute_dispatch(const optics_gfx_compute_dispatch_opts *opts) {
 
     vkCmdDispatch(cmd, group_x, group_y, group_z);
 }
+
+/* Bindless indices and device addresses live inside arbitrary push data.
+ * A global dependency also covers resources invisible to the recorder. */
+static void compute_barrier(VkCommandBuffer cmd, VkPipelineStageFlags2 src,
+                            VkPipelineStageFlags2 dst) {
+    VkMemoryBarrier2 barrier = {
+        .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+        .srcStageMask = src,
+        .srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT,
+        .dstStageMask = dst,
+        .dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
+    };
+    VkDependencyInfo dependency = {
+        .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+        .memoryBarrierCount = 1,
+        .pMemoryBarriers = &barrier,
+    };
+    vkCmdPipelineBarrier2(cmd, &dependency);
+}
+
+optics_gfx_result optics_gfx_compute_submit(const optics_gfx_compute_dispatch_opts *dispatches,
+                                            size_t count) {
+    if (!count || !dispatches || !dispatches[0].pipeline)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    optics_gfx_device *d = dispatches[0].pipeline->device;
+    const uint32_t *limit = d->props.limits.maxComputeWorkGroupCount;
+    for (size_t i = 0; i < count; i++) {
+        const optics_gfx_compute_dispatch_opts *o = &dispatches[i];
+        if (o->cmd || !o->pipeline || o->pipeline->device != d ||
+            (o->push_bytes && !o->push_constants) || o->push_bytes % 4 ||
+            o->push_bytes > o->pipeline->push_bytes || !o->group_x || !o->group_y || !o->group_z ||
+            o->group_x > limit[0] || o->group_y > limit[1] || o->group_z > limit[2]) {
+            OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT, "invalid compute batch entry");
+            return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+        }
+    }
+    if (atomic_load_explicit(&d->upload_batch_open, memory_order_acquire)) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_BUSY, "flush uploads before compute submission");
+        return OPTICS_GFX_ERROR_BUSY;
+    }
+
+    optics_gfx_vk_upload_pending_sweep(d);
+    VkCommandPool pool = VK_NULL_HANDLE;
+    VkCommandBuffer cmd = VK_NULL_HANDLE;
+    VkResult vr = optics_gfx_vk_new_transient_cmd(d, d->graphics_family, &pool, &cmd);
+    if (vr == VK_SUCCESS) {
+        for (size_t i = 0; i < count; i++) {
+            compute_barrier(cmd,
+                            i ? VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
+                              : VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+            optics_gfx_compute_dispatch_opts dispatch = dispatches[i];
+            dispatch.cmd = cmd;
+            optics_gfx_compute_dispatch(&dispatch);
+        }
+        compute_barrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                        VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT | VK_PIPELINE_STAGE_2_HOST_BIT);
+        vr = vkEndCommandBuffer(cmd);
+        if (vr == VK_SUCCESS)
+            vr = optics_gfx_vk_submit_compute(d, pool, cmd);
+        if (vr == VK_SUCCESS)
+            return OPTICS_GFX_OK;
+        optics_gfx_vk_recycle_transient_cmd(d, pool, d->graphics_family, cmd);
+    }
+    optics_gfx_result r = optics_gfx_vk_submit_result(vr);
+    OPTICS_GFX_FAIL_VK(r, "compute batch submission failed", vr);
+    return r;
+}

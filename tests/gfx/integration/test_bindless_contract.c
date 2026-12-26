@@ -253,7 +253,7 @@ static void record_copy_and_join(VkCommandBuffer cmd, void *user) {
 
 /* ---- 3 + 4. Dispatch the published Slang contract -------------------- */
 
-static void test_dispatch_through_published_contract(optics_gfx_device *d) {
+static void test_dispatch_through_published_contract(optics_gfx_device *d, bool deferred) {
     /* Source: every texel zero except (0,0), whose red channel is SRC_R and
      * which is fully opaque so filtering cannot change it. */
     uint8_t *pixels = calloc(1, BYTES);
@@ -285,7 +285,7 @@ static void test_dispatch_through_published_contract(optics_gfx_device *d) {
     optics_gfx_bindless_handle storage = OPTICS_GFX_BINDLESS_INVALID;
     optics_gfx_bindless_handle table_handle = OPTICS_GFX_BINDLESS_INVALID;
     OT_REQUIRE(optics_gfx_bindless_register_image(d, optics_gfx_image_vk_image_view(source),
-                                                  VK_IMAGE_LAYOUT_GENERAL,
+                                                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                                                   &sampled) == OPTICS_GFX_OK);
     OT_REQUIRE(optics_gfx_bindless_register_storage_image(d, optics_gfx_image_vk_image_view(out),
                                                           VK_IMAGE_LAYOUT_GENERAL,
@@ -327,15 +327,55 @@ static void test_dispatch_through_published_contract(optics_gfx_device *d) {
         .width = W,
         .height = H,
     };
+    optics_gfx_compute_dispatch_opts dispatch = {.pipeline = pipeline,
+                                                 .push_constants = &pc,
+                                                 .push_bytes = sizeof(pc),
+                                                 .group_x = 1u,
+                                                 .group_y = 1u,
+                                                 .group_z = 1u};
+    if (deferred) {
+        optics_gfx_image *intermediate = make_compute_target(d, W, H);
+        OT_REQUIRE(intermediate != nullptr);
+        contract_push first = pc, second = pc;
+        first.storage_handle = optics_gfx_image_bindless_storage_handle(intermediate);
+        second.sampled_handle = optics_gfx_image_bindless_handle(intermediate);
+        optics_gfx_compute_dispatch_opts batch[] = {dispatch, dispatch};
+        batch[0].push_constants = &first;
+        batch[1].push_constants = &second;
+        OT_EXPECT(optics_gfx_compute_submit(nullptr, 1) == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+        OT_EXPECT(optics_gfx_compute_submit(batch, 0) == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+        batch[1].push_bytes--;
+        OT_EXPECT(optics_gfx_compute_submit(batch, 2) == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+        batch[1].push_bytes++;
+        OT_REQUIRE(optics_gfx_compute_submit(batch, 2) == OPTICS_GFX_OK);
+
+        /* Overwrite a sampled texture while the first batch can still be
+         * reading it. Only the outermost flush publishes the upload. */
+        const uint8_t pixel[] = {SRC_R + 1, 0, 0, 255};
+        optics_gfx_image_update_region_opts update = {
+            .width = 1, .height = 1, .data = pixel, .bytes = sizeof(pixel)};
+        OT_REQUIRE(optics_gfx_uploads_begin(d) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_uploads_begin(d) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_image_update_region(source, &update) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_uploads_flush(d) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_compute_submit(batch, 2) == OPTICS_GFX_ERROR_BUSY);
+        OT_REQUIRE(optics_gfx_uploads_flush(d) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_compute_submit(batch, 2) == OPTICS_GFX_OK);
+        optics_gfx_bindless_retire(d, table_handle);
+        optics_gfx_bindless_retire(d, storage);
+        optics_gfx_bindless_retire(d, sampled);
+        optics_gfx_buffer_release(table_buf);
+        optics_gfx_image_release(source);
+        optics_gfx_image_release(intermediate);
+        optics_gfx_compute_pipeline_release(pipeline);
+    }
     VkCommandBuffer cmd = VK_NULL_HANDLE;
     OT_REQUIRE(optics_gfx_oneshot_begin(d, &cmd) == OPTICS_GFX_OK);
-    optics_gfx_compute_dispatch(&(optics_gfx_compute_dispatch_opts){.cmd = cmd,
-                                                                    .pipeline = pipeline,
-                                                                    .push_constants = &pc,
-                                                                    .push_bytes = sizeof(pc),
-                                                                    .group_x = 1u,
-                                                                    .group_y = 1u,
-                                                                    .group_z = 1u});
+    if (!deferred) {
+        dispatch.cmd = cmd;
+        OT_EXPECT(optics_gfx_compute_submit(&dispatch, 1) == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+        optics_gfx_compute_dispatch(&dispatch);
+    }
     copy_ctx ctx = {.image = out, .dst = readback};
     record_copy_and_join(cmd, &ctx);
     OT_REQUIRE(optics_gfx_oneshot_submit_and_end(d, cmd) == OPTICS_GFX_OK);
@@ -345,21 +385,23 @@ static void test_dispatch_through_published_contract(optics_gfx_device *d) {
      * storage-buffer binding is reachable. */
     const uint8_t *px = optics_gfx_buffer_mapped(readback);
     OT_REQUIRE(px != nullptr);
-    OT_EXPECT(px[0] == EXPECT_R);
+    OT_EXPECT(px[0] == (deferred ? EXPECT_R + 1 + TABLE_0 : EXPECT_R));
     OT_EXPECT(px[1] == 0u);
     OT_EXPECT(px[2] == 0u);
     /* Texels the kernel did not write stay cleared, not 0xCD. */
     OT_EXPECT(px[4] == 0u);
     OT_EXPECT(px[BYTES - 1] == 0u);
 
-    optics_gfx_compute_pipeline_release(pipeline);
-    optics_gfx_bindless_release(d, table_handle);
-    optics_gfx_bindless_release(d, storage);
-    optics_gfx_bindless_release(d, sampled);
-    optics_gfx_buffer_release(table_buf);
+    if (!deferred) {
+        optics_gfx_compute_pipeline_release(pipeline);
+        optics_gfx_bindless_release(d, table_handle);
+        optics_gfx_bindless_release(d, storage);
+        optics_gfx_bindless_release(d, sampled);
+        optics_gfx_buffer_release(table_buf);
+        optics_gfx_image_release(source);
+    }
     optics_gfx_buffer_release(readback);
     optics_gfx_image_release(out);
-    optics_gfx_image_release(source);
 }
 
 /* ---- 5. Storage-buffer registration validates its window ------------- */
@@ -472,7 +514,22 @@ static void test_storage_buffer_window_validation(optics_gfx_device *d) {
                   &h) == OPTICS_GFX_OK);
     OT_EXPECT(h != OPTICS_GFX_BINDLESS_INVALID);
     OT_EXPECT(optics_gfx_bindless_handle_binding(h) == OPTICS_GFX_BINDLESS_BINDING_STORAGE_BUFFER);
+    /* Even duplicate drops cannot return the slot before its retirement.
+     * No device polling occurs between retirement and the next registration. */
+    optics_gfx_bindless_retire(d, h);
+    optics_gfx_bindless_retire(d, h);
     optics_gfx_bindless_release(d, h);
+    window.buffer = buf;
+    window.offset = alignment;
+    window.range = sizeof(uint32_t);
+    optics_gfx_bindless_handle fresh, recycled;
+    OT_REQUIRE(optics_gfx_bindless_register_storage_buffer(d, &window, &fresh) == OPTICS_GFX_OK);
+    OT_EXPECT(fresh != h);
+    OT_REQUIRE(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
+    OT_REQUIRE(optics_gfx_bindless_register_storage_buffer(d, &window, &recycled) == OPTICS_GFX_OK);
+    OT_EXPECT(recycled == h);
+    optics_gfx_bindless_release(d, recycled);
+    optics_gfx_bindless_release(d, fresh);
 
     /* A handle naming no binding is refused with a named error, not ignored. */
     optics_gfx_bindless_release(d, UINT32_C(0xf0000000));
@@ -492,7 +549,8 @@ int main(void) {
         OT_SKIP("no Vulkan device");
 
     test_push_budget(d);
-    test_dispatch_through_published_contract(d);
+    test_dispatch_through_published_contract(d, false);
+    test_dispatch_through_published_contract(d, true);
     test_storage_buffer_window_validation(d);
 
     optics_gfx_device_release(d);

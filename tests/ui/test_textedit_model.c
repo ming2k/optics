@@ -70,10 +70,33 @@ static void test_coalescing(void) {
     OT_EXPECT_STR_EQ(buf, "ab");
     OT_REQUIRE(optics_ui__edit_insert(&edit, "d", 1, true));
     OT_EXPECT_STR_EQ(buf, "abd");
+    OT_EXPECT(model.undo.pool_head == 3);
+    OT_EXPECT(!optics_ui__edit_redo(&edit));
+    OT_REQUIRE(optics_ui__edit_undo(&edit));
+    OT_EXPECT_STR_EQ(buf, "ab");
+}
+
+static void test_password_edits_do_not_retain_history(void) {
+    char buf[64] = {};
+    optics_ui_edit_model model = {.sel_anchor = UINT32_MAX};
+    optics_ui_edit_buffer edit = {
+        .model = &model, .bytes = buf, .cap = sizeof buf, .password = true};
+    OT_REQUIRE(optics_ui__edit_insert(&edit, "secret", 6, true));
+    model.sel_anchor = 0;
+    OT_REQUIRE(optics_ui__edit_insert(&edit, "x", 1, false));
+    OT_EXPECT_STR_EQ(buf, "x");
+    OT_REQUIRE(optics_ui__edit_delete(&edit, 0, 1));
+    OT_EXPECT(!memcmp(buf, (char[64]){}, sizeof buf));
+    OT_EXPECT(!memcmp(model.undo.pool, (char[OPTICS_UI_TEXTEDIT_UNDO_POOL_SIZE]){},
+                      sizeof model.undo.pool));
+    OT_EXPECT(!model.undo.count);
+    edit.password = false;
+    OT_EXPECT(!optics_ui__edit_undo(&edit));
     OT_EXPECT(!optics_ui__edit_redo(&edit));
 }
 
 int main(void) {
+    test_password_edits_do_not_retain_history();
     test_history_capacity();
     test_coalescing();
     return OT_REPORT();

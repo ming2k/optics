@@ -9,7 +9,9 @@ thread_local wp_platform *g_active_pl;
 static struct wl_display *server;
 static struct wl_resource *surface, *top, *decoration;
 static uint32_t ack, requested, move_serial, resize_serial, edge;
-static unsigned resizes;
+static unsigned resizes, acknowledgements;
+static uint32_t menu_serial;
+static int32_t menu_x, menu_y;
 static bool headless;
 
 bool optics_window_headless__active(void) {
@@ -35,11 +37,16 @@ static int dispatch(const void *impl, void *object, uint32_t opcode, const struc
         bind_object(client, (void *)&zxdg_toplevel_decoration_v1_interface, 1, args[0].n);
     else if (!strcmp(msg->name, "set_mode"))
         requested = args[0].u;
-    else if (!strcmp(msg->name, "ack_configure"))
+    else if (!strcmp(msg->name, "ack_configure")) {
+        ++acknowledgements;
         ack = args[0].u;
-    else if (!strcmp(msg->name, "move"))
+    } else if (!strcmp(msg->name, "move"))
         move_serial = args[1].u;
-    else if (!strcmp(msg->name, "resize")) {
+    else if (!strcmp(msg->name, "show_window_menu")) {
+        menu_serial = args[1].u;
+        menu_x = args[2].i;
+        menu_y = args[3].i;
+    } else if (!strcmp(msg->name, "resize")) {
         resize_serial = args[1].u;
         edge = args[2].u;
     } else if (!strcmp(msg->name, "destroy"))
@@ -90,10 +97,32 @@ static void events(void) {
 }
 
 static void configure(uint32_t serial) {
+    unsigned before = acknowledgements;
     wl_resource_post_event(surface, 0, serial);
     events();
     requests();
-    OT_EXPECT(ack == serial);
+    OT_EXPECT(acknowledgements == before);
+    if (g_active_pl->state.decoration == OPTICS_WINDOW_DECORATION_NONE)
+        return;
+    OT_EXPECT(g_active_pl->configure_needs_paint);
+    g_active_pl->configure_needs_paint = false;
+    OT_EXPECT(g_active_pl->configure.serial == serial);
+    wp_ack_frame(g_active_pl, g_active_pl->configure);
+    wp_ack_frame(g_active_pl, g_active_pl->configure); /* retry of the same frame */
+    requests();
+    OT_EXPECT(ack == serial && acknowledgements == before + 1);
+    g_active_pl->ack_pending_commit = false;
+    g_active_pl->has_geometry_committed = true;
+}
+
+/* No simulated presentation. A parked surface must respond on its own. */
+static void configure_idle(uint32_t serial) {
+    unsigned before = acknowledgements;
+    wl_resource_post_event(surface, 0, serial);
+    events();
+    requests();
+    OT_EXPECT(ack == serial && acknowledgements == before + 1);
+    OT_EXPECT(!g_active_pl->configure_needs_paint && !g_active_pl->ack_pending_commit);
 }
 
 static void exercise(bool manager, bool client_side_decorations) {
@@ -104,8 +133,10 @@ static void exercise(bool manager, bool client_side_decorations) {
     OT_REQUIRE(socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) == 0);
     server = wl_display_create();
     OT_REQUIRE(server);
-    OT_REQUIRE(wl_global_create(server, &xdg_surface_interface, manager ? 5 : 1,
-                                (void *)&xdg_surface_interface, bind_object));
+    OT_REQUIRE(wl_global_create(
+        server, &xdg_surface_interface,
+        manager ? (client_side_decorations ? xdg_surface_interface.version : 5) : 1,
+        (void *)&xdg_surface_interface, bind_object));
     OT_REQUIRE(
         wl_global_create(server, &wl_seat_interface, 1, (void *)&wl_seat_interface, bind_object));
     if (manager)
@@ -154,6 +185,7 @@ static void exercise(bool manager, bool client_side_decorations) {
     optics_window_state s = optics_window_get_state();
     OT_EXPECT(s.decoration == OPTICS_WINDOW_DECORATION_CLIENT);
     OT_EXPECT(s.can_maximize && s.can_minimize == !manager);
+    OT_EXPECT(pl.hints.can_fullscreen == !manager && pl.hints.can_show_window_menu == !manager);
     headless = true;
     OT_EXPECT(optics_window_get_state().decoration == OPTICS_WINDOW_DECORATION_NONE);
     headless = false;
@@ -217,7 +249,7 @@ static void exercise(bool manager, bool client_side_decorations) {
         OT_EXPECT(pl.animation_frame_requested && resizes == 3);
         pl.animation_frame_requested = false;
         wl_resource_post_event(top, 3, &empty);
-        configure(17);
+        configure_idle(17);
         OT_EXPECT(!pl.animation_frame_requested && resizes == 3);
     }
     /* Only the last size in the batch applies. Each axis is independent. */
@@ -233,6 +265,89 @@ static void exercise(bool manager, bool client_side_decorations) {
     wl_resource_post_event(top, 0, 0, 620, &empty);
     configure(21);
     OT_EXPECT(pl.width == 810 && pl.height == 620 && resizes == 7);
+    if (manager && client_side_decorations) {
+        pl.menu_press = true;
+        pl.menu_serial = 89;
+        OT_EXPECT(!optics_window_show_window_menu(4, 5));
+        uint32_t advertised[] = {XDG_TOPLEVEL_WM_CAPABILITIES_FULLSCREEN,
+                                 XDG_TOPLEVEL_WM_CAPABILITIES_WINDOW_MENU};
+        struct wl_array caps = {.size = sizeof advertised, .data = advertised};
+        wl_resource_post_event(top, 3, &caps);
+        events();
+        OT_EXPECT(!optics_window_get_frame_hints().can_fullscreen);
+        configure(22);
+        OT_EXPECT(optics_window_get_frame_hints().can_fullscreen);
+        OT_EXPECT(optics_window_show_window_menu(102, 17));
+        OT_EXPECT(!optics_window_show_window_menu(2, 3));
+        requests();
+        OT_EXPECT(menu_serial == 89 && menu_x == 102 && menu_y == 17);
+#ifdef XDG_TOPLEVEL_STATE_CONSTRAINED_LEFT_SINCE_VERSION
+        uint32_t flags[] = {XDG_TOPLEVEL_STATE_TILED_RIGHT, XDG_TOPLEVEL_STATE_CONSTRAINED_LEFT,
+                            XDG_TOPLEVEL_STATE_SUSPENDED};
+        struct wl_array tiled = {.size = sizeof flags, .data = flags};
+        pl.animation_frame_requested = false;
+        wl_resource_post_event(top, 0, 1024, 768, &tiled);
+        events();
+        OT_EXPECT(!pl.hints.suspended);
+        configure(23);
+        OT_EXPECT(pl.hints.suspended && pl.animation_frame_requested);
+        OT_EXPECT(pl.hints.tiled == OPTICS_WINDOW_RESIZE_RIGHT);
+        OT_EXPECT(pl.hints.constrained == OPTICS_WINDOW_RESIZE_LEFT);
+        optics_window_start_resize(OPTICS_WINDOW_RESIZE_RIGHT);
+        optics_window_start_resize(OPTICS_WINDOW_RESIZE_TOP_LEFT);
+        requests();
+        OT_EXPECT(edge == XDG_TOPLEVEL_RESIZE_EDGE_RIGHT);
+        pl.animation_frame_requested = false;
+        tiled.size -= sizeof(uint32_t);
+        wl_resource_post_event(top, 0, 1024, 768, &tiled);
+        configure(24);
+        OT_EXPECT(!pl.hints.suspended && pl.animation_frame_requested);
+        wl_resource_post_event(top, 0, 0, 0, &empty);
+        configure(25);
+        OT_EXPECT(!pl.hints.tiled && !pl.hints.constrained && pl.hints.can_show_window_menu);
+        OT_EXPECT(pl.width == 810 && pl.height == 620);
+#endif
+#ifdef XDG_TOPLEVEL_STATE_SUSPENDED_SINCE_VERSION
+        uint32_t hidden = XDG_TOPLEVEL_STATE_SUSPENDED;
+        struct wl_array suspended = {.size = sizeof hidden, .data = &hidden};
+        wl_resource_post_event(top, 0, 0, 0, &suspended);
+        configure_idle(26);
+        OT_EXPECT(pl.hints.suspended);
+        wl_resource_post_event(top, 0, 0, 0, &empty);
+        configure(27); /* full paint on resume, even with no resize */
+        OT_EXPECT(!pl.hints.suspended);
+#endif
+    }
+    /* Skip obsolete queued sizes. An already acquired frame can still
+     * finish before we acknowledge its successor. A serial may wrap to 0. */
+    unsigned before = acknowledgements;
+    wl_resource_post_event(top, 0, 700, 500, &empty);
+    wl_resource_post_event(surface, 0, UINT32_MAX);
+    events();
+    const optics_window_frame_configure in_flight = pl.configure;
+    OT_EXPECT(!wp_frame_obsolete(&pl, in_flight));
+    wl_resource_post_event(top, 0, 800, 600, &empty);
+    wl_resource_post_event(surface, 0, 0u);
+    events();
+    requests();
+    OT_EXPECT(acknowledgements == before);
+    OT_EXPECT(wp_frame_obsolete(&pl, in_flight));
+    OT_EXPECT(!wp_frame_obsolete(&pl, pl.configure));
+    wp_ack_frame(&pl, in_flight);
+    requests();
+    OT_EXPECT(ack == UINT32_MAX && acknowledgements == before + 1);
+    wp_ack_frame(&pl, pl.configure);
+    wp_ack_frame(&pl, in_flight);
+    requests();
+    OT_EXPECT(ack == 0 && acknowledgements == before + 2);
+    /* If WSI failed after sending the ack, even an identical configure
+     * cannot reuse the previous buffer until a real present succeeds. */
+    OT_EXPECT(pl.ack_pending_commit);
+    pl.configure_needs_paint = false;
+    wl_resource_post_event(top, 0, 800, 600, &empty);
+    configure(1);
+    wl_resource_post_event(top, 0, 800, 600, &empty);
+    configure_idle(2);
     wp_toplevel_destroy(&pl);
     if (pl.deco_mgr)
         zxdg_decoration_manager_v1_destroy(pl.deco_mgr);

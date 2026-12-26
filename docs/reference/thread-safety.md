@@ -32,6 +32,8 @@
 | `optics_gfx_sampler_*`         | Refcount is atomic. Creation and release are safe to call concurrently. |
 | `optics_gfx_graphics_pipeline_*`| Refcount is atomic. Creation is safe to call concurrently (relies on the device's `VkPipelineCache` and bindless layout, both immutable post-init). Binding is single-threaded per frame. |
 | `optics_gfx_compute_pipeline_*`| Refcount is atomic. Creation is thread-safe; dispatches are single-threaded per command buffer. |
+| `optics_gfx_compute_submit` | Concurrent calls use independent command buffers and serialize queue submission. Establish producer order explicitly between threads, including completion of any outer upload flush. Keep resources alive through every submission that uses them. |
+| `optics_gfx_bindless_retire` | Free-threaded. Transfer each owned slot once, after submitting all uses. The device defers slot reuse until GPU completion. |
 | `optics_gfx_arena_*`           | Single-threaded only. No internal locking. |
 | `optics_gfx_log_fn`            | May be invoked from any thread that calls into gfx. Callback must be reentrant-safe. |
 | `optics_gfx_get_last_error`    | Per-thread storage; each thread sees its own last error. |

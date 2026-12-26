@@ -18,6 +18,18 @@
 #include "platform_wakeup.h"
 
 #if !defined(OPTICS_WINDOW_BACKEND_WAYLAND)
+OPTICS_WINDOW_API optics_window_frame_hints optics_window_get_frame_hints(void) {
+    return (optics_window_frame_hints){
+        .can_fullscreen = optics_window_get_state().decoration == OPTICS_WINDOW_DECORATION_NATIVE,
+    };
+}
+
+OPTICS_WINDOW_API bool optics_window_show_window_menu(int32_t x, int32_t y) {
+    (void)x;
+    (void)y;
+    return false;
+}
+
 OPTICS_WINDOW_API void optics_window_start_resize(optics_window_resize_edge edge) {
     (void)edge;
 }

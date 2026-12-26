@@ -29,7 +29,13 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 chmod 700 "$runtime_dir"
-printf 'xwayland disable\noutput HEADLESS-1 resolution 640x480\n' > "$runtime_dir/sway.conf"
+# Start the configure-order probe smaller than the full output so its
+# fullscreen request causes a real resize on tiling compositors.
+cat > "$runtime_dir/sway.conf" <<'EOF'
+xwayland disable
+output HEADLESS-1 resolution 640x480
+for_window [app_id="^org[.]optics[.]configure-order$"] floating enable
+EOF
 
 export XDG_RUNTIME_DIR="$runtime_dir"
 unset WAYLAND_SOCKET
@@ -61,8 +67,10 @@ if [ -z "$wl_sock" ]; then
     exit 1
 fi
 
-export WAYLAND_DISPLAY="$(basename "$wl_sock")"
+WAYLAND_DISPLAY="$(basename "$wl_sock")"
+export WAYLAND_DISPLAY
 export OPTICS_TEST_REQUIRE_CONFORMS=1
 export OPTICS_TEST_VIRTUAL_POINTER=1
+export OPTICS_TEST_REQUIRE_FULLSCREEN_RESIZE=1
 
 meson test -C "$build_dir" --suite conformance --print-errorlogs "$@"
