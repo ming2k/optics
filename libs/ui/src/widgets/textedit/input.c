@@ -215,7 +215,8 @@ static size_t vertical_target(const optics_ui_textedit_frame *frame, bool down, 
     const size_t col = cursor - layout->lines[index].byte_start;
     const optics_text_line *next = &layout->lines[down ? index + 1 : index - 1];
     const size_t length = next->byte_end - next->byte_start;
-    return next->byte_start + (col < length ? col : length);
+    const size_t target = next->byte_start + (col < length ? col : length);
+    return te_clamp_boundary(frame->edit.bytes, frame->edit.len, target);
 }
 
 static void keyboard_input(optics_ui *ui, optics_ui_textedit_frame *frame) {

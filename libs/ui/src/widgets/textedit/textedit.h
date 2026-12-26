@@ -60,6 +60,16 @@ typedef struct optics_ui_textedit_frame {
     optics_ui_edit_layout layout;
 } optics_ui_textedit_frame;
 
+/* Both host offsets and byte columns copied from another line can land
+ * inside a UTF-8 sequence. Snap to its start before the next edit. */
+static inline uint32_t te_clamp_boundary(const char *buf, size_t len, size_t pos) {
+    if (pos >= len)
+        return (uint32_t)len;
+    while (pos && ((unsigned char)buf[pos] & 0xc0) == 0x80)
+        --pos;
+    return (uint32_t)pos;
+}
+
 /* Index of the line that owns byte `pos` (the line before a hard break owns
  * the break byte, matching a caret placed just before Return). */
 static inline uint32_t te_line_of_byte(const optics_text_line *lines, uint32_t count, size_t pos) {

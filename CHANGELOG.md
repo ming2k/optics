@@ -47,6 +47,8 @@ Candidate version `0.0.126` is undergoing release qualification.
 
 - Text fields discard stale undo and redo records when the host replaces
   the buffer contents. Replaying an old edit could split a UTF-8 character.
+- Moving between lines before deleting text in the same frame keeps the
+  caret on a UTF-8 character boundary.
 - Vulkan dedicated allocations use the exact resource size, including
   when a window resize produces an image whose size is not a multiple
   of its binding alignment.

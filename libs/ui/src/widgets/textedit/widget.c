@@ -8,16 +8,6 @@
 
 #define OPTICS_UI_TEXTEDIT_LINE_HEIGHT 1.4f
 
-/* The host can replace a buffer between frames or set a caret in the
- * middle of a UTF-8 sequence. Only edit at boundaries of the current text. */
-static uint32_t clamp_boundary(const char *buf, size_t len, uint32_t pos) {
-    if (pos >= len)
-        return (uint32_t)len;
-    while (pos && ((unsigned char)buf[pos] & 0xc0) == 0x80)
-        --pos;
-    return pos;
-}
-
 optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_opts *opts) {
     optics_ui_textedit_opts default_opts = {};
     if (!opts)
@@ -60,11 +50,11 @@ optics_ui_response optics_ui_textedit(optics_ui *ui, const optics_ui_textedit_op
     if (buf && buf_cap > 0)
         buf[buf_cap - 1] = '\0';
     size_t len = buf ? strlen(buf) : 0;
-    ts->model.cursor = clamp_boundary(buf, len, ts->model.cursor);
+    ts->model.cursor = te_clamp_boundary(buf, len, ts->model.cursor);
     if (ts->model.sel_anchor != UINT32_MAX)
-        ts->model.sel_anchor = clamp_boundary(buf, len, ts->model.sel_anchor);
-    ts->sel_pivot_lo = clamp_boundary(buf, len, ts->sel_pivot_lo);
-    ts->sel_pivot_hi = clamp_boundary(buf, len, ts->sel_pivot_hi);
+        ts->model.sel_anchor = te_clamp_boundary(buf, len, ts->model.sel_anchor);
+    ts->sel_pivot_lo = te_clamp_boundary(buf, len, ts->sel_pivot_lo);
+    ts->sel_pivot_hi = te_clamp_boundary(buf, len, ts->sel_pivot_hi);
     /* History offsets belong to the last edited value. A host can replace
      * the bytes in place, including with different UTF-8 boundaries. */
     if (opts->password) {
