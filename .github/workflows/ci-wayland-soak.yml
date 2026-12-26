@@ -1,0 +1,101 @@
+name: Wayland soak
+
+# Run separately from push and PR checks. Both workloads use a private display.
+on:
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Duration of each workload in seconds
+        type: choice
+        options: ['1800', '60']
+        default: '1800'
+
+permissions:
+  contents: read
+
+jobs:
+  soak:
+    name: Headless Wayland (${{ matrix.workload }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        workload: [continuous, interaction]
+    env:
+      CC: clang-19
+      CXX: clang++-19
+      WORKLOAD: ${{ matrix.workload }}
+      DURATION: ${{ inputs.seconds }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: optics
+          persist-credentials: false
+
+      - name: Check workload parameters
+        run: |
+          [[ "$DURATION" == 1800 || "$DURATION" == 60 ]]
+
+      - name: Install Linux build and headless Wayland dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang-19 lld ninja-build pkg-config libclang-rt-19-dev \
+            libvulkan-dev vulkan-validationlayers mesa-vulkan-drivers spirv-tools \
+            libfreetype-dev libharfbuzz-dev libfontconfig1-dev libfribidi-dev \
+            libwayland-dev wayland-protocols libxkbcommon-dev libsystemd-dev \
+            fonts-noto-cjk sway
+          sudo python3 -m pip install --break-system-packages --ignore-installed 'meson>=1.8.0'
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o slang.tar.gz \
+            https://github.com/shader-slang/slang/releases/download/v2026.21/slang-2026.21-linux-x86_64.tar.gz
+          echo '691f9341e5bec099eec97ee30a83bcbef541cee7fe3b4de68a821d42f9506c2f  slang.tar.gz' | sha256sum -c -
+          sudo tar -xzf slang.tar.gz -C /usr/local
+
+      - name: Build Optics
+        working-directory: optics
+        run: |
+          meson setup build --buildtype=release -Dexamples=true
+          meson compile -C build
+
+      - name: Run bounded workload with synchronization validation
+        working-directory: optics
+        env:
+          VK_INSTANCE_LAYERS: VK_LAYER_KHRONOS_validation
+        run: |
+          set -euo pipefail
+          export VK_LAYER_SETTINGS_PATH="$PWD/tools/config/vk_layer_settings.txt"
+          python3 -B tools/ci/run-wayland-soak.py "$RUNNER_TEMP/soak" \
+            "$DURATION" "$WORKLOAD" -- build/examples/showcase/default_theme --pace-label
+
+      - name: Record results and build identity
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/soak"
+          cd "$RUNNER_TEMP/soak"
+          {
+            echo "## Headless Wayland / $WORKLOAD"
+            echo "Optics \`$GITHUB_SHA\` on Sway and Lavapipe"
+            echo "This job measures headless stability. Physical display timing remains unverified."
+            if [[ -s soak.json ]]; then
+              echo '```json'
+              cat soak.json
+              echo
+              echo '```'
+            fi
+          } | tee summary.md >> "$GITHUB_STEP_SUMMARY"
+          if [[ -f pace.log ]]; then gzip -1 pace.log; fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wayland-${{ matrix.workload }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/soak/*.json
+            ${{ runner.temp }}/soak/*.jsonl
+            ${{ runner.temp }}/soak/*.log
+            ${{ runner.temp }}/soak/pace.log.gz
+            ${{ runner.temp }}/soak/summary.md
+          retention-days: 14

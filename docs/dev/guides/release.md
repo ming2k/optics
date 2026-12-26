@@ -200,6 +200,20 @@ the publication gate in [Rust Bindings](../../explanation/rust-bindings.md#publi
 is met; do not publish a `-sys` crate that still requires `libclang` on the
 consumer's build host.
 
+## Wayland stability in CI
+
+The [Wayland soak workflow](../../../.github/workflows/ci-wayland-soak.yml)
+runs two 30-minute workloads in parallel on isolated Ubuntu runners.
+Both use the Optics settings example with Sway, Lavapipe and synchronization
+validation. One continuously updates a small label. The other also resizes
+the window and moves the pointer. The 60-second option checks the harness.
+
+The workflow runs independently of push and pull request checks. Keep the
+run URL and downloaded reports with the release evidence. Each artifact
+includes the workload, revision, client logs and pacing data. A failed
+build may produce only a summary. Headless timings describe software
+rendering. They cannot qualify a physical display.
+
 ## Wayland Hardware Qualification
 
 Use the candidate build and one real downstream application on each

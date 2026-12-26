@@ -80,7 +80,8 @@ tools/
 │   ├── check-metal-release.sh     # Historical Metal run verifier (inactive)
 │   ├── check-metal-tests.py       # Check Metal test results
 │   ├── find-lavapipe-icd.sh       # Locates Lavapipe ICD JSON for headless CI
-│   └── run-conformance-sway.sh    # Runs windowed conformance suite under headless Sway
+│   ├── run-conformance-sway.sh    # Runs windowed conformance suite under headless Sway
+│   └── run-wayland-soak.py        # Records bounded headless Wayland workloads for CI
 ├── probes/                        # Frame-pacing probes & Wayland pace capture (built with -Dexamples=true)
 │   ├── capture_wayland_pace.py    # Captures live Wayland pacing traces
 │   ├── analyze_wayland_pace.py    # Reports frame intervals and stalls
