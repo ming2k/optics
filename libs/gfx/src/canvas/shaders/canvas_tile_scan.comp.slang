@@ -19,11 +19,11 @@ TilePush pc;
 
 #ifndef FOR_BACKDROP
 
-groupshared uint32_t s_vals[256];
+groupshared uint32_t s_vals[OPTICS_GFX_TILE_SCAN_WIDTH];
 groupshared uint32_t s_carry;
 
 [shader("compute")]
-[numthreads(256, 1, 1)]
+[numthreads(OPTICS_GFX_TILE_SCAN_WIDTH, 1, 1)]
 void main(uint32_t tid : SV_GroupThreadID) {
     GpuTileDispatch d = optics_gfx_buf_load<GpuTileDispatch>(pc.d, 0u);
     uint32_t num_tiles = d.tiles_x * d.tiles_y;
@@ -31,13 +31,13 @@ void main(uint32_t tid : SV_GroupThreadID) {
         s_carry = 0u;
     GroupMemoryBarrierWithGroupSync();
 
-    for (uint32_t base = 0u; base < num_tiles; base += 256u) {
+    for (uint32_t base = 0u; base < num_tiles; base += OPTICS_GFX_TILE_SCAN_WIDTH) {
         uint32_t idx = base + tid;
         s_vals[tid] =
             idx < num_tiles ? optics_gfx_buf_load_u32(d.tile_headers, idx * 16u + 4u) : 0u;
         GroupMemoryBarrierWithGroupSync();
 
-        for (uint32_t stride = 1u; stride < 256u; stride <<= 1u) {
+        for (uint32_t stride = 1u; stride < OPTICS_GFX_TILE_SCAN_WIDTH; stride <<= 1u) {
             uint32_t add = tid >= stride ? s_vals[tid - stride] : 0u;
             GroupMemoryBarrierWithGroupSync();
             s_vals[tid] += add;
@@ -51,7 +51,7 @@ void main(uint32_t tid : SV_GroupThreadID) {
         }
         GroupMemoryBarrierWithGroupSync();
         if (tid == 0u)
-            s_carry += s_vals[255];
+            s_carry += s_vals[OPTICS_GFX_TILE_SCAN_WIDTH - 1u];
         GroupMemoryBarrierWithGroupSync();
     }
 }

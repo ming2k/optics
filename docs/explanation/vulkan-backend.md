@@ -26,6 +26,44 @@ Vulkan 1.3 also brings:
 
 Devices reporting only Vulkan 1.2 are rejected at `optics_gfx_device_create`.
 
+## Device selection
+
+Linux uses the same selection rules on ARM64 and x86_64. A Vulkan 1.3
+version string alone cannot tell you whether a device can run the shaders.
+Before scoring a device, gfx checks the following requirements.
+
+| Requirement | Reason |
+| --- | --- |
+| At least 160 bytes of push constants | Canvas image draws and the [custom effect ABI](../how-to/write-a-custom-effect.md) |
+| Workgroups of 256 × 1 and 16 × 16, each with 256 invocations | Tile offset scan, tile rasterization and image effects |
+| One queue family supporting graphics and compute | The frame records both kinds of work together |
+| Dynamic rendering, synchronization2, timeline semaphores, buffer device address and host query reset | Rendering, submission, transient buffers and timestamp collection |
+| Shader draw parameters and demote to helper invocation | Vertex indexing and fragment discard in compiled shaders |
+| Descriptor indexing, runtime arrays, partially bound descriptors and updates after binding and while unused by pending submissions | The four bindless bindings |
+| Dynamic and non-uniform indexing of sampled images, storage images and storage buffers | Built-in shaders and custom effects |
+
+The arrays have a fixed capacity at descriptor set allocation. Their
+shader-visible lengths are dynamic. These properties are independent, so
+the heap can work without `descriptorBindingVariableDescriptorCount`.
+
+Gfx also checks [requested capabilities and DRM affinity](../reference/api.md#semantic-device-capabilities).
+Among eligible devices it prefers discrete GPUs by default. Set
+`OPTICS_GFX_GPU_PREFERENCE=integrated` or `low-power` to prefer integrated
+GPUs. An explicit DRM node always takes precedence. Optional capabilities
+do not affect the order. Native presentation requires the swapchain
+extension. Surface creation checks presentation support for the actual surface.
+
+For diagnostics set `optics_gfx_device_desc.log` to `optics_gfx_console_logger`
+or supply a callback. Debug messages in the `vulkan-selection` category
+name the rejected adapter and each failed check. For example, a device
+reporting a 128-byte limit produces `maxPushConstantsSize=128, need >= 160`.
+If no device qualifies, read `optics_gfx_get_last_error` on the calling
+thread for a representative failure even with logging disabled.
+
+Lavapipe can qualify as a software Vulkan device. The separate CPU Canvas
+renders into host memory. A Wayland window does not switch to CPU Canvas
+when Vulkan device creation fails.
+
 ## The object graph
 
 ```text

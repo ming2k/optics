@@ -287,20 +287,24 @@ tests additionally require `OPTICS_TEST_REQUIRE_CONFORMS=1` on every platform
 so they never pop up windows on an interactive desktop by accident. Full logs
 are written to `build/meson-logs/testlog.txt`.
 
-On a software Vulkan ICD:
+The Linux [build and test matrix](../../../.github/workflows/ci.yml) pairs
+native x86_64 and ARM64 runners with both release and ASan + UBSan builds.
+Both use the same Vulkan backend. To reproduce the software rendering
+checks on either architecture, install Mesa's Lavapipe driver and run
 
 ```bash
-VK_ICD_FILENAMES="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)" \
-OPTICS_GFX_ALLOW_SOFTWARE_DEVICE=1 OPTICS_TEST_REQUIRE_GPU=1 \
-  meson test -C build --suite integration
+icd="$(sh tools/ci/find-lavapipe-icd.sh)" &&
+  VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd" \
+  OPTICS_GFX_ALLOW_SOFTWARE_DEVICE=1 OPTICS_TEST_REQUIRE_GPU=1 \
+  OPTICS_TEST_REQUIRE_LAVAPIPE=1 \
+  meson test -C build --suite integration -j 1 --print-errorlogs
 ```
 
-The ICD file name varies by distribution (`lvp_icd.json`, `lvp_icd.x86_64.json`).
-`OPTICS_TEST_REQUIRE_GPU=1` makes a missing device fail the run instead of
-skipping every GPU test: without it, a wrong ICD path reports green.
-The Linux Lavapipe CI jobs also set
-`OPTICS_TEST_REQUIRE_LAVAPIPE=1` so `device_hardware` verifies the selected
-driver's Vulkan ID. The Linux jobs require a readable native ICD manifest.
+The helper checks for a native or architecture-independent manifest.
+`OPTICS_TEST_REQUIRE_GPU=1` makes a missing device fail the run.
+`OPTICS_TEST_REQUIRE_LAVAPIPE=1` makes `device_hardware` verify the CPU
+device type and Lavapipe driver ID. For a physical GPU, follow the
+[Linux hardware checks](release.md#linux-vulkan-hardware).
 
 The Sway runner starts a private headless compositor, selects Lavapipe
 unless a driver is specified, and enables `OPTICS_TEST_VIRTUAL_POINTER=1`.

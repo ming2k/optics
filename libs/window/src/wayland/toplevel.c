@@ -75,18 +75,27 @@ void wp_ack_frame(wp_platform *pl, optics_window_frame_configure configure) {
     pl->ack_pending_commit = true;
 }
 
-/* An unchanged or newly hidden surface can keep its current buffer.
- * Only fast-forward from a predecessor that actually committed. Otherwise
- * a resize in flight could consume this ack with an older buffer. */
+/* An unchanged, newly hidden, or no-damage state/hint configure can keep its
+ * current buffer once every prior configure requiring a painted buffer has
+ * actually committed. Otherwise an in-flight resize or failed present could
+ * consume this ack with an older buffer. Caller holds surface_mutex when one
+ * exists. */
+bool wp_ack_compatible_locked(wp_platform *pl, optics_window_frame_configure configure) {
+    if (configure.generation <= pl->acked_generation)
+        return false;
+    const bool compatible = pl->has_geometry_committed && !pl->ack_pending_commit &&
+                            pl->acked_generation >= pl->required_paint_generation;
+    if (compatible) {
+        xdg_surface_ack_configure(pl->xdg_surface, configure.serial);
+        pl->acked_generation = configure.generation;
+    }
+    return compatible;
+}
+
 static bool ack_current_buffer(wp_platform *pl) {
     if (pl->has_surface_mutex)
         pthread_mutex_lock(&pl->surface_mutex);
-    bool compatible = pl->has_geometry_committed && !pl->ack_pending_commit &&
-                      pl->acked_generation + 1 == pl->configure.generation;
-    if (compatible) {
-        xdg_surface_ack_configure(pl->xdg_surface, pl->configure.serial);
-        pl->acked_generation = pl->configure.generation;
-    }
+    const bool compatible = wp_ack_compatible_locked(pl, pl->configure);
     if (pl->has_surface_mutex)
         pthread_mutex_unlock(&pl->surface_mutex);
     return compatible;
@@ -110,6 +119,7 @@ static void surface_configure(void *data, struct xdg_surface *surface, uint32_t 
     const bool mode_changed = old.decoration != next.decoration ||
                               old.maximized != next.maximized ||
                               old.fullscreen != next.fullscreen || before.tiled != hints.tiled;
+    const bool resumed = before.suspended && !hints.suspended;
     const bool changed =
         mode_changed || old.activated != next.activated || old.resizing != next.resizing ||
         old.can_minimize != next.can_minimize || old.can_maximize != next.can_maximize ||
@@ -135,11 +145,28 @@ static void surface_configure(void *data, struct xdg_surface *surface, uint32_t 
     int h = pl->pending.height > 0 ? pl->pending.height : (restore ? pl->normal_h : pl->height);
     pl->pending.width = pl->pending.height = 0;
     const bool resized = w != pl->width || h != pl->height;
-    const bool keep_buffer = !resized && !mode_changed && (!changed || hints.suspended);
-    if (!keep_buffer || !ack_current_buffer(pl))
+    const bool must_paint = initial || resized || mode_changed || resumed;
+    const bool keep_without_build =
+        !must_paint && (hints.suspended || (!changed && !pl->configure_needs_build));
+    if (must_paint) {
+        pl->required_paint_generation = pl->configure.generation;
         pl->configure_needs_paint = true;
-    if (changed || pl->configure_needs_paint)
-        pl->animation_frame_requested = true;
+        pl->configure_needs_build = true;
+    } else if (keep_without_build) {
+        if (!ack_current_buffer(pl)) {
+            pl->required_paint_generation = pl->configure.generation;
+            pl->configure_needs_paint = true;
+            pl->configure_needs_build = true;
+        } else if (changed) {
+            /* Newly suspended: run one build so the host observes the hint. */
+            pl->configure_needs_build = true;
+        }
+    } else {
+        /* Same-size, same-mode state or hint change (e.g. activated,
+         * wm_capabilities, resizing, constrained). Defer ack_configure until
+         * the next build decides whether pixels actually changed. */
+        pl->configure_needs_build = true;
+    }
     if (resized) {
         pl->width = w;
         pl->height = h;

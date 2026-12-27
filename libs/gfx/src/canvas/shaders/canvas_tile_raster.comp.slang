@@ -25,7 +25,7 @@ struct PushConstants {
 PushConstants pc;
 
 [shader("compute")]
-[numthreads(16, 16, 1)]
+[numthreads(OPTICS_GFX_TILE_SIZE, OPTICS_GFX_TILE_SIZE, 1)]
 void main(uint3 groupID : SV_GroupID, uint3 localID : SV_GroupThreadID) {
     uint32_t tx = groupID.x;
     uint32_t ty = groupID.y;

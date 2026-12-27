@@ -299,8 +299,10 @@ static void configure(uint32_t serial) {
     OT_EXPECT(acknowledgements == before);
     if (g_active_pl->state.decoration == OPTICS_WINDOW_DECORATION_NONE)
         return;
-    OT_EXPECT(g_active_pl->configure_needs_paint);
+    OT_EXPECT(g_active_pl->configure_needs_paint && g_active_pl->configure_needs_build);
+    OT_EXPECT(!g_active_pl->animation_frame_requested);
     g_active_pl->configure_needs_paint = false;
+    g_active_pl->configure_needs_build = false;
     OT_EXPECT(g_active_pl->configure.serial == serial);
     wp_ack_frame(g_active_pl, g_active_pl->configure);
     wp_ack_frame(g_active_pl, g_active_pl->configure); /* retry of the same frame */
@@ -310,14 +312,45 @@ static void configure(uint32_t serial) {
     g_active_pl->has_geometry_committed = true;
 }
 
+/* Same-size, same-mode state or hint change: wake build without forcing a
+ * paint or polluting host_animating, and defer ack until build decides
+ * whether to paint (`paint_frame == true`) or keep the current buffer. */
+static void configure_state_change(uint32_t serial, bool paint_frame) {
+    unsigned before = acknowledgements;
+    wl_resource_post_event(surface, 0, serial);
+    events();
+    requests();
+    OT_EXPECT(acknowledgements == before);
+    OT_EXPECT(!g_active_pl->configure_needs_paint && g_active_pl->configure_needs_build);
+    OT_EXPECT(!g_active_pl->animation_frame_requested);
+    g_active_pl->configure_needs_build = false;
+    OT_EXPECT(g_active_pl->configure.serial == serial);
+    if (paint_frame) {
+        wp_ack_frame(g_active_pl, g_active_pl->configure);
+        requests();
+        OT_EXPECT(ack == serial && acknowledgements == before + 1);
+        g_active_pl->ack_pending_commit = false;
+        g_active_pl->has_geometry_committed = true;
+    } else {
+        OT_EXPECT(wp_ack_compatible_locked(g_active_pl, g_active_pl->configure));
+        OT_EXPECT(!wp_ack_compatible_locked(g_active_pl, g_active_pl->configure));
+        requests();
+        OT_EXPECT(ack == serial && acknowledgements == before + 1);
+        OT_EXPECT(!g_active_pl->ack_pending_commit);
+    }
+}
+
 /* No simulated presentation. A parked surface must respond on its own. */
-static void configure_idle(uint32_t serial) {
+static void configure_idle(uint32_t serial, bool expect_build) {
     unsigned before = acknowledgements;
     wl_resource_post_event(surface, 0, serial);
     events();
     requests();
     OT_EXPECT(ack == serial && acknowledgements == before + 1);
     OT_EXPECT(!g_active_pl->configure_needs_paint && !g_active_pl->ack_pending_commit);
+    OT_EXPECT(g_active_pl->configure_needs_build == expect_build);
+    OT_EXPECT(!g_active_pl->animation_frame_requested);
+    g_active_pl->configure_needs_build = false;
 }
 
 static void exercise(bool manager, bool client_side_decorations) {
@@ -439,22 +472,47 @@ static void exercise(bool manager, bool client_side_decorations) {
         OT_EXPECT(pl.state.decoration == OPTICS_WINDOW_DECORATION_CLIENT);
         configure(15);
         OT_EXPECT(pl.state.decoration == OPTICS_WINDOW_DECORATION_NATIVE);
-        OT_EXPECT(pl.animation_frame_requested && resizes == 3);
+        OT_EXPECT(!pl.animation_frame_requested && resizes == 3);
         optics_window_start_resize(OPTICS_WINDOW_RESIZE_LEFT);
         requests();
         OT_EXPECT(edge == XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM_LEFT);
+    }
+    /* Same-size activation changes (e.g. initial map focus or Alt+Tab) must
+     * wake build without forcing a GPU paint or polluting host_animating, and
+     * allow a bufferless ack when build reports no visual change. */
+    {
+        uint32_t active_flag = XDG_TOPLEVEL_STATE_ACTIVATED;
+        struct wl_array active_only = {.size = sizeof active_flag, .data = &active_flag};
+        wl_resource_post_event(top, 0, 640, 480, &active_only);
+        configure_state_change(100, /*paint_frame=*/false);
+        OT_EXPECT(pl.state.activated && resizes == 3);
+
+        /* A follow-up identical configure arriving before build runs must not
+         * bypass the pending build and ack early. */
+        unsigned before_batch = acknowledgements;
+        wl_resource_post_event(top, 0, 640, 480, &empty);
+        wl_resource_post_event(surface, 0, 101);
+        wl_resource_post_event(top, 0, 640, 480, &empty);
+        wl_resource_post_event(surface, 0, 102);
+        events();
+        requests();
+        OT_EXPECT(acknowledgements == before_batch);
+        OT_EXPECT(!pl.configure_needs_paint && pl.configure_needs_build && !pl.state.activated);
+        pl.configure_needs_build = false;
+        OT_EXPECT(wp_ack_compatible_locked(&pl, pl.configure));
+        requests();
+        OT_EXPECT(ack == 102 && acknowledgements == before_batch + 1);
     }
     if (manager) {
         pl.animation_frame_requested = false;
         wl_resource_post_event(top, 3, &empty);
         events();
-        OT_EXPECT(optics_window_get_state().can_maximize && !pl.animation_frame_requested);
-        configure(16);
+        OT_EXPECT(optics_window_get_state().can_maximize && !pl.configure_needs_build);
+        configure_state_change(16, /*paint_frame=*/true);
         OT_EXPECT(!pl.state.can_maximize && !pl.state.can_minimize);
-        OT_EXPECT(pl.animation_frame_requested && resizes == 3);
-        pl.animation_frame_requested = false;
+        OT_EXPECT(!pl.animation_frame_requested && resizes == 3);
         wl_resource_post_event(top, 3, &empty);
-        configure_idle(17);
+        configure_idle(17, /*expect_build=*/false);
         OT_EXPECT(!pl.animation_frame_requested && resizes == 3);
     }
     /* Only the last size in the batch applies. Each axis is independent. */
@@ -480,7 +538,7 @@ static void exercise(bool manager, bool client_side_decorations) {
         wl_resource_post_event(top, 3, &caps);
         events();
         OT_EXPECT(!optics_window_get_frame_hints().can_fullscreen);
-        configure(22);
+        configure_state_change(22, /*paint_frame=*/false);
         OT_EXPECT(optics_window_get_frame_hints().can_fullscreen);
         OT_EXPECT(optics_window_show_window_menu(102, 17));
         OT_EXPECT(!optics_window_show_window_menu(2, 3));
@@ -495,7 +553,7 @@ static void exercise(bool manager, bool client_side_decorations) {
         events();
         OT_EXPECT(!pl.hints.suspended);
         configure(23);
-        OT_EXPECT(pl.hints.suspended && pl.animation_frame_requested);
+        OT_EXPECT(pl.hints.suspended && !pl.animation_frame_requested);
         OT_EXPECT(pl.hints.tiled == OPTICS_WINDOW_RESIZE_RIGHT);
         OT_EXPECT(pl.hints.constrained == OPTICS_WINDOW_RESIZE_LEFT);
         optics_window_start_resize(OPTICS_WINDOW_RESIZE_RIGHT);
@@ -506,7 +564,7 @@ static void exercise(bool manager, bool client_side_decorations) {
         tiled.size -= sizeof(uint32_t);
         wl_resource_post_event(top, 0, 1024, 768, &tiled);
         configure(24);
-        OT_EXPECT(!pl.hints.suspended && pl.animation_frame_requested);
+        OT_EXPECT(!pl.hints.suspended && !pl.animation_frame_requested);
         wl_resource_post_event(top, 0, 0, 0, &empty);
         configure(25);
         OT_EXPECT(!pl.hints.tiled && !pl.hints.constrained && pl.hints.can_show_window_menu);
@@ -516,7 +574,7 @@ static void exercise(bool manager, bool client_side_decorations) {
         uint32_t hidden = XDG_TOPLEVEL_STATE_SUSPENDED;
         struct wl_array suspended = {.size = sizeof hidden, .data = &hidden};
         wl_resource_post_event(top, 0, 0, 0, &suspended);
-        configure_idle(26);
+        configure_idle(26, /*expect_build=*/true);
         OT_EXPECT(pl.hints.suspended);
         wl_resource_post_event(top, 0, 0, 0, &empty);
         configure(27); /* full paint on resume, even with no resize */
@@ -538,6 +596,8 @@ static void exercise(bool manager, bool client_side_decorations) {
     OT_EXPECT(acknowledgements == before);
     OT_EXPECT(wp_frame_obsolete(&pl, in_flight));
     OT_EXPECT(!wp_frame_obsolete(&pl, pl.configure));
+    /* A bufferless ack cannot overtake an uncommitted resize configure. */
+    OT_EXPECT(!wp_ack_compatible_locked(&pl, pl.configure));
     wp_ack_frame(&pl, in_flight);
     requests();
     OT_EXPECT(ack == UINT32_MAX && acknowledgements == before + 1);
@@ -549,10 +609,11 @@ static void exercise(bool manager, bool client_side_decorations) {
      * cannot reuse the previous buffer until a real present succeeds. */
     OT_EXPECT(pl.ack_pending_commit);
     pl.configure_needs_paint = false;
+    pl.configure_needs_build = false;
     wl_resource_post_event(top, 0, 800, 600, &empty);
     configure(1);
     wl_resource_post_event(top, 0, 800, 600, &empty);
-    configure_idle(2);
+    configure_idle(2, /*expect_build=*/false);
     wp_toplevel_destroy(&pl);
     if (pl.deco_mgr)
         zxdg_decoration_manager_v1_destroy(pl.deco_mgr);

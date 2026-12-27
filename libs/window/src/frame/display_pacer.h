@@ -176,6 +176,10 @@ typedef struct optics_window_pace_decision {
      * `wl_surface.frame` before the next commit when this is set. */
     bool request_pulse;
 
+    /* Content wanted to paint (not skipped or static), but the pacer
+     * deferred drawing until the next display pulse or timer tick. */
+    bool paint_deferred;
+
     /* Animation clock for this iteration, in the monotonic clock domain. */
     int64_t sim_time_ns;
     /* Which clock `sim_time_ns` came from: COMPOSITOR/PRESENT when a pulse

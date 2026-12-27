@@ -86,7 +86,8 @@ HIToolbox). A wrong number fails the build of the backend it would break.
   requests Microsoft's D3D12 software adapter for testing.
 - macOS requires macOS 26+, the corresponding SDK, Objective-C with ARC
   and a device reporting `MTLGPUFamilyMetal4`.
-- Every source build needs a C23 compiler with `#embed` and Slang. See
+- Native builds require C23 `#embed`. A checkout also requires Slang,
+  while a release archive can supply the built-ins. See
   [setup](guides/setup.md). Windows embeds DXIL. macOS embeds MSL and compiles it
   through `MTL4Compiler` at device creation.
 

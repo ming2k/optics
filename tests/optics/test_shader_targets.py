@@ -15,7 +15,7 @@ class ShaderSelection(unittest.TestCase):
         with (
             patch.object(sys, "argv", ["check_shader_targets.py", *args]),
             patch.object(gate.shutil, "which", side_effect=lambda tool: tool) as lookup,
-            patch.object(gate, "parse_shaders", return_value=[("canvas", "solid", "vert", "solid", [])]),
+            patch.object(gate, "SHADERS", [("canvas", "solid", "vert", "solid", [])]),
             patch.object(gate, "compile_one", return_value=("solid", None)) as compile_one,
         ):
             self.assertEqual(gate.main(), 0)

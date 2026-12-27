@@ -64,6 +64,33 @@ rejects mismatched dependencies and runs C23, C++23 and standalone motion
 header consumers. Select compilers with `CC` and `CXX`. Then run the
 manual smoke sequence below.
 
+### Linux Vulkan hardware
+
+Record [Linux CI results](testing.md#running-tests) separately for x86_64
+and ARM64. A green ARM64 job covers native CPU execution with software
+Vulkan. To qualify a specific board, run the release build on that board
+with its hardware driver and the Khronos validation layer installed.
+Use a clean shell or set `VK_DRIVER_FILES` to the target driver's manifest
+if several drivers are installed.
+
+```sh
+uname -m
+env -u OPTICS_GFX_ALLOW_SOFTWARE_DEVICE -u OPTICS_TEST_REQUIRE_LAVAPIPE \
+  OPTICS_TEST_REQUIRE_GPU=1 OPTICS_TEST_REQUIRE_VALIDATION=1 \
+  VK_LAYER_SETTINGS_PATH="$PWD/tools/config/vk_layer_settings.txt" \
+  meson test -C build-release -v device_hardware canvas_consistency compute_golden
+```
+
+Check that all three tests passed and that `device_hardware` reports the
+intended integrated or discrete GPU. If the target GPU was rejected, run
+the headless `custom_effect` example from the [smoke run](#manual-pre-release-smoke-run)
+with the same driver. Its `vulkan-selection` messages identify missing
+features or limits for each rejected device.
+
+Save the board model, CPU architecture, GPU, driver version, commit and
+test log with the result. For windowed deployments, also run
+[Wayland hardware qualification](#wayland-hardware-qualification).
+
 ### Metal 4 status
 
 **No resources available (无资源可用).** CI has no scheduled macOS build or Metal GPU test. Only static review is available for this backend. Record that
@@ -175,15 +202,35 @@ Acceptance checklist:
 
 ## Create the Source Artifact
 
-Meson can produce the source archive after the release build passes:
+Prepare the universal archive on Linux x86-64 with Slang 2026.21,
+SPIRV-Tools and DXC v1.10.2611. Use the pinned downloads and checksums
+in the [archive CI step](../../../.github/workflows/ci.yml). Put `slangc`
+and `dxv` on PATH and the DXC libraries on LD_LIBRARY_PATH for assembly.
+Use a fresh build directory to avoid inheriting test or example flags.
 
 ```bash
-meson dist -C build-release
+meson setup build-archive --buildtype=release -Dbundle_shaders=true
+meson dist -C build-archive --no-tests
 ```
 
-Inspect the archive under `build-release/meson-dist/`, unpack it into a
-temporary directory, and repeat the release build from that archive before
-publishing it.
+The dist hook compiles the staged sources for all four GPU targets.
+It checks SPIR-V and DXIL before writing the manifest. A plain Meson
+archive omits these outputs. Keep the original sources in both forms.
+
+Run the consumer gate on a Linux builder without Slang on PATH. Fetch
+the locked Cargo dependencies first. The gate unpacks a private copy,
+links the Rust example offline, builds the C libraries and checks stale,
+corrupt and missing inputs.
+
+```bash
+cargo fetch --locked
+bash tools/ci/check-shader-archive.sh build-archive/meson-dist/*.tar.xz
+```
+
+Repeat the release build and tests on a separate unpacked copy with the
+development toolchain. Check `-Dshader_mode=source` as well. Keep the
+platform gates above for runtime behavior. Publish the verified Meson
+archive and its checksum together.
 
 ## Tag and Publish
 

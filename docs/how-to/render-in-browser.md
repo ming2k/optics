@@ -7,8 +7,9 @@ Serve WebGPU assets over HTTPS or loopback.
 
 ## Build the SDK
 
-Use Meson 1.8+, Ninja, pkg-config, Node.js and WASI SDK 35. WebGPU also
-needs `slangc` on PATH. Use separate installation directories.
+Use Meson 1.8+, Ninja, pkg-config, Node.js and WASI SDK 35. WebGPU needs
+`slangc` on PATH when building from a Git checkout. A source release
+with bundled WGSL can build the WebGPU SDK without Slang. Use separate installation directories.
 
 ```sh
 export WASI_SDK_PATH=/opt/wasi-sdk

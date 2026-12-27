@@ -56,6 +56,10 @@ int main(void) {
     fprintf(stderr, "  driverInfo:   %s\n", driver_props.driverInfo);
     fprintf(stderr, "  subgroupSize: %u\n", subgroup_props.subgroupSize);
     fprintf(stderr, "  maxComputeInvocations: %u\n", props->limits.maxComputeWorkGroupInvocations);
+    fprintf(stderr, "  maxComputeWorkGroupSize: %u x %u x %u\n",
+            props->limits.maxComputeWorkGroupSize[0], props->limits.maxComputeWorkGroupSize[1],
+            props->limits.maxComputeWorkGroupSize[2]);
+    fprintf(stderr, "  maxPushConstantsSize: %u\n", props->limits.maxPushConstantsSize);
 
     /* Phase B0 Gate: device must be hardware (discrete or integrated GPU).
      * If running in an environment where OPTICS_GFX_ALLOW_SOFTWARE_DEVICE is explicitly set,
@@ -77,10 +81,11 @@ int main(void) {
                   props->deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU);
     }
 
-    /* Compute prerequisites for Phase B (16x16 tile = 256 invocations): */
+    /* The offset scan uses 256 x 1 threads and tile rasterization uses 16 x 16. */
     OT_EXPECT(props->limits.maxComputeWorkGroupInvocations >= 256);
-    OT_EXPECT(props->limits.maxComputeWorkGroupSize[0] >= 16);
+    OT_EXPECT(props->limits.maxComputeWorkGroupSize[0] >= 256);
     OT_EXPECT(props->limits.maxComputeWorkGroupSize[1] >= 16);
+    OT_EXPECT(props->limits.maxPushConstantsSize >= OPTICS_GFX_PUSH_CONSTANT_BYTES);
     OT_EXPECT(subgroup_props.subgroupSize >= 4);
 
     optics_gfx_device_release(d);

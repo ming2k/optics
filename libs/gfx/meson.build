@@ -76,6 +76,7 @@ if gfx_vulkan
     'src/vulkan/oneshot.c',
     'src/vulkan/plan.c',
     'src/vulkan/sampler.c',
+    'src/vulkan/selection.c',
     'src/vulkan/target.c',
     'src/vulkan/upload.c',
     'src/vulkan/vk_allocator.c',
@@ -148,97 +149,11 @@ endif
 # Native drivers embed their shaders via C23 #embed. WebGPU ships WGSL
 # next to the JS host so the browser can prepare its pipeline asynchronously.
 # ---------------------------------------------------------------------------
-if not gfx_headless
-  slangc = find_program('slangc', native : true)
-endif
-
-gfx_shader_inc = [
-  meson.current_source_dir() / 'src/canvas/shaders',
-  meson.current_source_dir() / 'src/shaders',
-  meson.current_source_dir() / 'include',
-]
-# Shared internal snippets: editing any of them rebuilds every shader.
-optics_gfx_shader_deps = files(
-  'src/canvas/shaders/canvas_color.slang',
-  'src/canvas/shaders/canvas_image_common.slang',
-  'src/canvas/shaders/canvas_image_flags.h',
-  'src/canvas/shaders/canvas_tile_common.slang',
-  'src/shaders/optics_gfx_bindless.slang',
-  'src/shaders/optics_gfx_sdf.slang',
-  'src/shaders/optics_gfx_vector_eval.slang',
-  'include/optics/gfx/shader_abi.h',
-)
-optics_gfx_stage = {'vert' : 'vertex', 'frag' : 'fragment', 'comp' : 'compute'}
-
-# [directory, source stem, stage, output stem, compile-time defines]
-optics_gfx_shaders = [
-  ['canvas', 'canvas_solid',       'vert', 'canvas_solid',            []],
-  ['canvas', 'canvas_solid',       'frag', 'canvas_solid',            []],
-  ['canvas', 'canvas_gradient',    'frag', 'canvas_gradient',         []],
-  ['canvas', 'canvas_image',       'frag', 'canvas_image',            []],
-  ['canvas', 'canvas_glyph',       'frag', 'canvas_glyph',            []],
-  ['canvas', 'canvas_sdf',         'vert', 'canvas_sdf',              []],
-  ['canvas', 'canvas_sdf',         'frag', 'canvas_sdf',              []],
-  ['canvas', 'canvas_output',      'vert', 'canvas_output',           []],
-  ['canvas', 'canvas_output',      'frag', 'canvas_output',           []],
-  ['canvas', 'canvas_tile_raster', 'comp', 'canvas_tile_raster',      []],
-  ['canvas', 'canvas_tile_clear',  'comp', 'canvas_tile_clear',       []],
-  ['canvas', 'canvas_tile_bin',    'comp', 'canvas_tile_bin_count',   []],
-  ['canvas', 'canvas_tile_bin',    'comp', 'canvas_tile_bin_scatter', ['FOR_SCATTER=1']],
-  ['canvas', 'canvas_tile_scan',   'comp', 'canvas_tile_scan_offsets', []],
-  ['canvas', 'canvas_tile_scan',   'comp', 'canvas_tile_scan_backdrop', ['FOR_BACKDROP=1']],
-  ['canvas', 'canvas_vector',      'frag', 'canvas_vector',           []],
-  ['effect', 'effect_blur',        'comp', 'effect_blur',             []],
-  ['effect', 'effect_backdrop',    'comp', 'effect_backdrop',         []],
-  ['effect', 'effect_shadow',      'comp', 'effect_shadow',           []],
-  # ADR-0069: rgba16f storage variants for working-space (16F) content.
-  ['effect', 'effect_blur',        'comp', 'effect_blur_16f',         ['EFFECT_STORAGE_RGBA16F']],
-  ['effect', 'effect_backdrop',    'comp', 'effect_backdrop_16f',     ['EFFECT_STORAGE_RGBA16F']],
-  ['effect', 'effect_shadow',      'comp', 'effect_shadow_16f',       ['EFFECT_STORAGE_RGBA16F']],
-]
-
-optics_gfx_spv = {}
 optics_gfx_extra_inputs = []
-if gfx_vulkan
-  foreach s : optics_gfx_shaders
-    out_stem = '@0@.@1@'.format(s[3], s[2])
-    args = [slangc,
-      '@INPUT@',
-      '-target', 'spirv',
-      '-profile', 'spirv_1_6',
-      '-Wno-41012',
-      '-entry', 'main',
-      '-stage', optics_gfx_stage[s[2]],
-      '-o', '@OUTPUT@',
-    ]
-    foreach dir : gfx_shader_inc
-      args += ['-I', dir]
-    endforeach
-    foreach define : s[4]
-      args += ['-D' + define]
-    endforeach
-    if get_option('buildtype') == 'debug'
-      args += ['-g', '-O0']
-    endif
-
-    ct = custom_target(out_stem.underscorify() + '_spv',
-      input        : 'src/@0@/shaders/@1@.@2@.slang'.format(s[0], s[1], s[2]),
-      depend_files : optics_gfx_shader_deps,
-      output       : out_stem + '.spv',
-      command      : args,
-    )
-    optics_gfx_spv += {out_stem + '.spv' : ct}
-    optics_gfx_extra_inputs += ct
-  endforeach
-  # Consumed by the tile-raster integration tests.
-  canvas_tile_raster_comp_spv = optics_gfx_spv['canvas_tile_raster.comp.spv']
-
-elif not gfx_headless
-  native_target = {'windows' : 'dxil', 'darwin' : 'metal', 'wasi' : 'wgsl'}[gfx_system]
-  native_args = native_target == 'dxil' ? ['-profile', 'sm_6_6'] : []
-  shader_name = 'composite.' + native_target
+optics_gfx_spv = {}
+if not gfx_headless
+  shader_target = {'linux' : 'spirv', 'windows' : 'dxil', 'darwin' : 'metal', 'wasi' : 'wgsl'}[gfx_system]
   if gfx_webgpu
-    # Reject a stale JS bridge at instantiation, before interpreting any commands.
     bridge_module = 'optics_webgpu_' + meson.project_version()
     shader_name = 'composite-' + meson.project_version() + '.wgsl'
     gfx_c_args += '-DOPTICS_WEBGPU_MODULE="' + bridge_module + '"'
@@ -249,18 +164,64 @@ elif not gfx_headless
       install_dir : get_option('datadir') / 'optics',
     )
   endif
-  gfx_extra_shader = custom_target('native_composite',
-    input : 'src/native/composite.slang',
-    output : shader_name,
-    install : gfx_webgpu,
-    install_dir : get_option('datadir') / 'optics',
-    depend_files : files('src/native/stream.h', 'src/canvas/shaders/canvas_color.slang',
-                         'src/shaders/optics_gfx_sdf.slang'),
-    command : [slangc, '@INPUT@', '-entry', 'opticsComposite', '-stage', 'compute',
-               '-target', native_target] + native_args + ['-o', '@OUTPUT@'],
-  )
-  if not gfx_webgpu
-    optics_gfx_extra_inputs += gfx_extra_shader
+
+  py = import('python').find_installation()
+  fs = import('fs')
+  recipes = files('shaders.py')
+  mode = get_option('shader_mode')
+  bundled = mode == 'precompiled' or (mode == 'auto' and fs.exists('generated'))
+  # Each row names the output and relative input followed by Slang arguments.
+  plan = run_command(py, recipes, 'plan', shader_target, meson.project_version(),
+                     check : true).stdout().strip().split('\n')
+  if bundled
+    deps = files(run_command(py, recipes, 'inputs', check : true).stdout().strip().split('\n'))
+    # File arguments make Meson recheck the bundle after an input changes.
+    payload = files('generated/manifest.json')
+    foreach line : plan
+      payload += files('generated/' + line.split()[0])
+    endforeach
+    check = run_command(py, recipes, 'verify', shader_target, meson.project_version(), deps, payload, check : false)
+    if check.returncode() != 0
+      error(check.stderr().strip())
+    endif
+    message('Using verified ' + shader_target + ' shaders from the source archive')
+  else
+    slangc = find_program('slangc', native : true)
+  endif
+
+  foreach line : plan
+    fields = line.split()
+    name = fields[0]
+    if bundled
+      shader = fs.copyfile('generated/' + name, name,
+        install : gfx_webgpu, install_dir : get_option('datadir') / 'optics')
+    else
+      args = [slangc, '@INPUT@']
+      foreach i : range(2, fields.length())
+        field = fields[i]
+        if field.startswith('-I')
+          args += ['-I', meson.current_source_dir() / field.substring(2)]
+        else
+          args += field
+        endif
+      endforeach
+      if gfx_vulkan and get_option('buildtype') == 'debug'
+        args += ['-g', '-O0']
+      endif
+      shader = custom_target(name.underscorify(),
+        input : fields[1], output : name, depfile : name + '.d',
+        command : args + ['-depfile', '@DEPFILE@', '-o', '@OUTPUT@'],
+        install : gfx_webgpu, install_dir : get_option('datadir') / 'optics')
+    endif
+    if not gfx_webgpu
+      optics_gfx_extra_inputs += shader
+    endif
+    if gfx_vulkan
+      optics_gfx_spv += {name : shader}
+    endif
+  endforeach
+  if gfx_vulkan
+    canvas_tile_raster_comp_spv = optics_gfx_spv['canvas_tile_raster.comp.spv']
   endif
 endif
 

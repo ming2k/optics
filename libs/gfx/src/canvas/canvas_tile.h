@@ -6,10 +6,10 @@
 #define OPTICS_GFX_CANVAS_TILE_H
 
 #include "geometry.h"
+#include "shaders/canvas_tile_size.h"
 #include <stddef.h>
 #include <stdint.h>
 
-#define OPTICS_GFX_TILE_SIZE 16u
 #define OPTICS_GFX_TILE_BD_SCALE 65536
 
 /* Flattened line segment in physical canvas pixels (16 bytes). */

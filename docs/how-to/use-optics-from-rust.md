@@ -5,7 +5,21 @@ repository: it builds the C libraries, adds the matching `optics-*` crate,
 points the build at those libraries, and runs the result. The Optics crates are
 not on crates.io yet (see the
 [publication gate](../explanation/rust-bindings.md#publication-gate)), so the
-supported form is a Git dependency.
+supported forms are Git and path dependencies.
+
+For a build without Slang, unpack a verified Optics source release
+containing `libs/gfx/generated/manifest.json` alongside your project.
+Use the same unpacked tree for all Optics crates. For example,
+
+```toml
+[dependencies]
+optics-app = { path = "../optics/crates/optics-app", features = ["static"] }
+```
+
+Cargo can build the bundled C sources automatically with Meson.
+Alternatively, set `OPTICS_SOURCE_DIR` to the absolute root of a matching
+unpacked release when vendoring the Rust crates separately. A Git tag
+alone does not fetch release assets. The bindgen prerequisites still apply.
 
 ---
 

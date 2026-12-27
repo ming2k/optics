@@ -11,6 +11,7 @@ The [root README](../../../README.md) contains the shorter build-only path.
 | Ninja | Any Meson-supported version | Default build backend. |
 | C compiler | GCC `>= 15` or Clang `>= 19` | Shaders are baked into the libraries with C23 `#embed`; configure fails with a clear message on a compiler without it. MSVC `cl` cannot build the tree. |
 | `pkg-config` | Any current version | Finds system libraries. |
+| Python | 3.9+ for the shader recipes, 3.11+ for the test suite | Runs on the build machine. |
 | `slangc` | Slang 2026.17+ (CI pins 2026.21; recent Vulkan SDKs bundle it) | Compiles bundled shaders to SPIR-V, DXIL, and Metal MSL ([ADR-0156](../../adr/0156-slang-first-shader-architecture.md), [ADR-0212](../../adr/0212-native-platform-gpu-backends-and-cross-native-shader-abi.md)). |
 | DXIL support in Slang | Required for Windows shader checks or explicit DXIL checks | The Linux shader check uses SPIR-V and `spirv-val`. Installing `dxc` does not change test selection. |
 
@@ -78,6 +79,8 @@ Useful feature options are defined in `meson_options.txt`:
 
 | Option | Default | Effect |
 |--------|---------|--------|
+| `shader_mode` | `auto` | Use verified archive shaders if present, otherwise compile. Force `source` for development or `precompiled` to require the bundle. |
+| `bundle_shaders` | `false` | Generate all backends during [release assembly](release.md#create-the-source-artifact). |
 | `text` | `true` | Build the `text` (`liboptics_text`) shaping library. |
 | `examples` | `false` | Build all available C examples. |
 | `tests` | `false` | Build C tests and benchmarks. |
@@ -86,9 +89,15 @@ Useful feature options are defined in `meson_options.txt`:
 | `observe_attribution` | `false` | Compile object-name and creation-site attribution into the observation ledger. |
 | `tracy` | `false` | Compile Tracy profiler instrumentation into the libraries. |
 
+Shader origin affects only library built-ins. Archive shaders use release
+flags even in debug builds. Select `-Dshader_mode=source` for Vulkan
+shader debug information or after editing shader inputs. A corrupt or
+incomplete bundle stops configuration in auto and precompiled modes.
+The WASI CPU profile skips shader selection entirely.
+
 `gfx` itself has no module switches: every `liboptics_gfx` carries the canvas,
 compute and effect modules, so its ABI is identified by its version alone. The
-options above only select which sibling libraries are built. The `ui`/`app`
+shader options preserve this ABI. The `ui`/`app`
 stack is built only when `text` is enabled, so a `gfx`+`window`-only build is
 `-Dtext=false`.
 

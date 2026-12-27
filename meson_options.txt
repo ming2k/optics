@@ -22,3 +22,8 @@ option('text', type : 'boolean', value : true, description : 'Build text shaping
 option('examples', type : 'boolean', value : false, description : 'Build all C examples across all modules')
 option('tests',    type : 'boolean', value : false, description : 'Build all C tests across all modules')
 option('fuzz',     type : 'boolean', value : false, description : 'Build fuzz harnesses (links libFuzzer automatically under clang; standalone driver otherwise)')
+
+option('shader_mode', type : 'combo', choices : ['auto', 'source', 'precompiled'],
+       value : 'auto', description : 'Select the origin of built-in GPU shaders')
+option('bundle_shaders', type : 'boolean', value : false,
+       description : 'Generate all GPU backends in the meson dist source archive')

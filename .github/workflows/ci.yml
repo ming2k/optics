@@ -46,25 +46,18 @@ jobs:
           args: -color -shellcheck= -pyflakes=
 
   build-and-test:
-    name: build & test (ubuntu-24.04, ${{ matrix.config }})
-    runs-on: ubuntu-24.04
+    name: build & test (${{ matrix.runner }}, ${{ matrix.config }})
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # The tree bakes shaders in with C23 #embed (GCC >= 15, Clang >= 19).
-          # ubuntu-24.04 packages clang-19 but no GCC with #embed, so the GCC
-          # leg is the gcc-15 job below (Fedora container).
-          - config: release
-            cc: clang-19
-            cxx: clang++-19
-          - config: asan-ubsan
-            cc: clang-19
-            cxx: clang++-19
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        config: [release, asan-ubsan]
     env:
       DEBIAN_FRONTEND: noninteractive
-      CC: ${{ matrix.cc }}
-      CXX: ${{ matrix.cxx }}
+      # C23 #embed requires Clang >= 19 or GCC >= 15 (tested separately on Fedora).
+      CC: clang-19
+      CXX: clang++-19
     steps:
       - uses: actions/checkout@v4
 
@@ -83,10 +76,44 @@ jobs:
             libwayland-dev wayland-protocols libxkbcommon-dev \
             libsystemd-dev fonts-noto-cjk sway
 
-      - name: Install Slang compiler
+      - name: Stage Slang compiler
         run: |
+          cd "$RUNNER_TEMP" || exit 1
           SLANG_VER="2026.21"
-          curl -sSL "https://github.com/shader-slang/slang/releases/download/v${SLANG_VER}/slang-${SLANG_VER}-linux-x86_64.tar.gz" | sudo tar -xz -C /usr/local
+          case "$(uname -m)" in
+            x86_64) sha=691f9341e5bec099eec97ee30a83bcbef541cee7fe3b4de68a821d42f9506c2f ;;
+            aarch64) sha=8d5974d27b3d8ce517091482ac154ccc9442b24abb9568e8de739c62f9a638aa ;;
+            *) exit 1 ;;
+          esac
+          curl -fsSL --retry 3 --max-time 120 -o slang.tar.gz \
+            "https://github.com/shader-slang/slang/releases/download/v${SLANG_VER}/slang-${SLANG_VER}-linux-$(uname -m).tar.gz"
+          echo "$sha  slang.tar.gz" | sha256sum -c -
+          mkdir slang
+          tar xf slang.tar.gz -C slang
+          "$RUNNER_TEMP/slang/bin/slangc" -version
+
+      - name: Verify the release source archive without Slang on the consumer PATH
+        if: matrix.config == 'release' && matrix.runner == 'ubuntu-24.04'
+        run: |
+          sudo apt-get install -y --no-install-recommends libclang-19-dev
+          cargo fetch --locked
+          (
+            cd "$RUNNER_TEMP" || exit 1
+            curl -fsSL --retry 3 --max-time 120 -o dxc.tar.gz \
+              https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.10.2611/linux_dxc_2026_11_25.x86_x64.tar.gz
+            echo "71ee050836a94a9086dd8dfae37c7aa82e7bec55743f4601c3c38d6fb648f005  dxc.tar.gz" | sha256sum -c -
+            mkdir dxc
+            tar xf dxc.tar.gz -C dxc
+            export PATH="$RUNNER_TEMP/slang/bin:$RUNNER_TEMP/dxc/bin:$PATH"
+            export LD_LIBRARY_PATH="$RUNNER_TEMP/dxc/lib"
+            cd "$GITHUB_WORKSPACE" || exit 1
+            meson setup build-archive -Dbundle_shaders=true --buildtype=release
+            meson dist -C build-archive --no-tests
+          )
+          bash tools/ci/check-shader-archive.sh build-archive/meson-dist/*.tar.xz
+
+      - name: Enable Slang for development checks
+        run: echo "$RUNNER_TEMP/slang/bin" >> "$GITHUB_PATH"
 
       - name: Wayland listener contract
         run: python3 tools/check_listeners.py
@@ -106,6 +133,14 @@ jobs:
 
       - name: Compile
         run: meson compile -C build
+
+      - name: Compare archive SPIR-V with source compilation
+        if: matrix.config == 'release' && matrix.runner == 'ubuntu-24.04'
+        run: |
+          tar xf build-archive/meson-dist/*.tar.xz -C "$RUNNER_TEMP" --wildcards '*/libs/gfx/generated/*.spv'
+          for file in "$RUNNER_TEMP"/optics-*/libs/gfx/generated/*.spv; do
+            cmp "$file" "build/libs/gfx/${file##*/}"
+          done
 
       # The pyramid runs as named gates. A failure names the layer instead of
       # disappearing inside one aggregate run.

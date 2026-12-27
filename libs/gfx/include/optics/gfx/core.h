@@ -1575,9 +1575,8 @@ OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_surface_begin_f
  * rejects any host that reports `maxPushConstantsSize` below this, so a
  * shader sized to it is portable across every device gfx accepts (ADR-0182).
  *
- * Vulkan's guaranteed minimum is 128 bytes; gfx requires 160 because the
- * canvas image draw carries two rectangles plus handles. Every driver in
- * practice reports >= 256.
+ * Vulkan 1.3 guarantees only 128 bytes. The Canvas image draw carries two
+ * rectangles plus handles, so device selection checks the actual limit.
  *
  * The shader-visible spelling of this budget is
  * `OPTICS_GFX_SHADER_PUSH_CONSTANT_BYTES` in <optics/gfx/shader_abi.h>. */

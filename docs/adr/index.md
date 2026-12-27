@@ -248,3 +248,5 @@ module names. Earlier decisions keep their original vocabulary.
 | 0216 | [Separate project governance from engineering standards](0216-project-governance-and-engineering-standards.md) | Accepted |  |
 | 0217 | [Allow Wayland pointer images to damage their own shared-memory surface](0217-wayland-cursor-surface-damage.md) | Accepted |  |
 | 0218 | [Expose configured window frame ownership to hosts](0218-configured-window-frame-ownership.md) | Accepted |  |
+| 0219 | [Qualify Vulkan devices independently of CPU architecture](0219-vulkan-device-qualification.md) | Draft |  |
+| 0220 | [Distribute built-in shaders with Optics source releases](0220-built-in-shader-distribution.md) | Draft |  |

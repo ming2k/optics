@@ -437,8 +437,9 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
          * compositor pulse is already in flight: keep the latest coordinates in
          * pl.acc and wait for the vsync pulse instead of burning 500-1000 Hz
          * mid-frame UI rebuilds that the pacer would immediately skip. */
-        const bool geometry_changed =
-            pl.resized || (pl.pending_scale > 0.0f && pl.pending_scale != pl.scale);
+        const bool geometry_changed = pl.resized ||
+                                      (pl.pending_scale > 0.0f && pl.pending_scale != pl.scale) ||
+                                      pl.configure_needs_build;
         if (optics_window_pace_coalesce_motion(pl.frame_cb_pending, pulse_fired, woke_on_event,
                                                optics_window_input_discrete(&pl.acc),
                                                geometry_changed, host_wake_due,
@@ -455,7 +456,7 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
          * to poll(). A non-input event (theme change, a11y, configure/scale)
          * or a due host deadline runs one build so ui/host see the new state. */
         if (quiesced && !input_active && !pulse_fired && !woke_on_event && !host_wake_due &&
-            !pl.animation_frame_requested) {
+            !pl.animation_frame_requested && !pl.configure_needs_build) {
             if (pl.hints.suspended)
                 continue;
             optics_window_pace_inputs idle_in = {
@@ -523,6 +524,7 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
         if (resized_this_frame || pl.configure_needs_paint)
             surface_needs_paint = true;
         pl.configure_needs_paint = false;
+        pl.configure_needs_build = false;
         const bool surface_forced = surface_needs_paint;
         const optics_window_surface_geometry frame_geometry = wp_current_geometry(&pl);
         /* --- 5. Simulation clock (INV-PACE-04) -------------------------
@@ -690,6 +692,8 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
                          * optics_gfx_frame_present commits buffer + damage +
                          * frame callback atomically in one compositor commit. */
                         pthread_mutex_lock(&pl.surface_mutex);
+                        if (configure.generation > pl.required_paint_generation)
+                            pl.required_paint_generation = configure.generation;
                         if (d.request_pulse)
                             wp_arm_paint_pulse(&pl, &pulse_from_paint);
                         /* The commit of this packet delivers whichever grant is
@@ -883,28 +887,44 @@ int optics_window_run_wayland(const optics_window_opts *cfg) {
                 fprintf(stderr, "first frame presented: %dx%d logical, %ux%u device (scale=%.2f)\n",
                         pl.width, pl.height, info.width, info.height, pl.scale);
             }
-        } else if (d.request_pulse && !pl.frame_cb_pending) {
-            /* Render-less cycle that must nevertheless keep the display
-             * cadence alive (zero-render skip / static host): arm the next
-             * grant and commit so the compositor answers it. The commit
-             * carries no new buffer — the previously presented frame stays on
-             * screen — but it is what keeps the pulse train running, which is
-             * precisely what "keep the cadence, skip the GPU" means. No
-             * swapchain image is acquired and no pixels are touched. */
-            if (pl.has_surface_mutex)
-                pthread_mutex_lock(&pl.surface_mutex);
-            /* After a failed present a pending ack can only be committed
-             * with a real buffer. Do not strand a new pulse in that case. */
-            if (!pl.ack_pending_commit) {
-                wp_request_pulse(&pl);
-                pulse_from_paint = false;
-                wp_commit_without_buffer(&pl);
-                wl_display_flush(pl.display);
-            } else {
-                surface_needs_paint = true;
+        } else {
+            /* Render-less cycle (zero-render skip, static host, or quiescent
+             * UI). Acknowledge a deferred same-size state/hint configure once
+             * build confirmed nothing needed painting; combine with the
+             * keepalive frame grant into one bufferless commit so no swapchain
+             * image is acquired and no pixels are touched. */
+            const bool want_pulse = d.request_pulse && !pl.frame_cb_pending;
+            const bool can_ack = !d.paint_deferred && configure.generation > 0;
+            if (want_pulse || can_ack) {
+                if (pl.has_surface_mutex)
+                    pthread_mutex_lock(&pl.surface_mutex);
+                bool acked = false;
+                if (can_ack && configure.generation > pl.acked_generation) {
+                    if (wp_ack_compatible_locked(&pl, configure)) {
+                        acked = true;
+                    } else {
+                        surface_needs_paint = true;
+                        quiesced = false;
+                        if (wait_ns <= 0)
+                            wait_ns = OPTICS_WINDOW_WAKE_MIN_NS;
+                    }
+                }
+                /* After a failed present a pending ack can only be committed
+                 * with a real buffer. Do not strand a new pulse in that case. */
+                if (pl.ack_pending_commit) {
+                    if (want_pulse)
+                        surface_needs_paint = true;
+                } else if (acked || want_pulse) {
+                    if (want_pulse) {
+                        wp_request_pulse(&pl);
+                        pulse_from_paint = false;
+                    }
+                    wp_commit_without_buffer(&pl);
+                    wl_display_flush(pl.display);
+                }
+                if (pl.has_surface_mutex)
+                    pthread_mutex_unlock(&pl.surface_mutex);
             }
-            if (pl.has_surface_mutex)
-                pthread_mutex_unlock(&pl.surface_mutex);
         }
         if (d.action != OPTICS_WINDOW_PACE_PAINT)
             coalesced_motions = 0;

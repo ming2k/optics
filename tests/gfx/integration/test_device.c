@@ -22,6 +22,20 @@
 
 #include <string.h>
 
+typedef struct selection_log {
+    const char *device_name;
+    const char *extension;
+    bool matched;
+} selection_log;
+
+static void capture_selection(optics_gfx_log_level level, const char *category, int line,
+                              const char *fmt, const char *msg, void *user) {
+    selection_log *log = user;
+    if (category && strcmp(category, "vulkan-selection") == 0 && msg &&
+        strstr(msg, log->device_name) && strstr(msg, log->extension))
+        log->matched = true;
+}
+
 static uint32_t selected_drm_nodes(optics_gfx_device *device,
                                    optics_gfx_device_drm_node_desc out[2]) {
     optics_gfx_drm_device_identity identity;
@@ -109,6 +123,28 @@ int main(void) {
         OT_SKIP("no Vulkan device");
     }
 
+    {
+        VkPhysicalDeviceProperties props;
+        vkGetPhysicalDeviceProperties(optics_gfx_device_vk_physical_device(d), &props);
+        const char *missing = "VK_OPTICS_test_missing_extension";
+        selection_log log = {.device_name = props.deviceName, .extension = missing};
+        optics_gfx_device_desc desc = OPTICS_GFX_DEVICE_DESC_INIT;
+        desc.headless = true;
+        desc.validation = OPTICS_GFX_VALIDATION_OFF;
+        desc.required_device_extensions = &missing;
+        desc.required_device_extension_count = 1;
+        desc.log = capture_selection;
+        desc.log_user = &log;
+        optics_gfx_device *invalid = d;
+        OT_EXPECT(optics_gfx_device_create(&desc, &invalid) == OPTICS_GFX_ERROR_UNSUPPORTED);
+        OT_EXPECT(invalid == nullptr);
+        optics_gfx_error_info error = {};
+        optics_gfx_get_last_error(&error);
+        OT_EXPECT(error.code == OPTICS_GFX_ERROR_UNSUPPORTED);
+        OT_EXPECT(error.message && strstr(error.message, missing));
+        OT_EXPECT(log.matched);
+    }
+
     /* --- descriptor-driven selection agrees with the live device ------ */
     {
         optics_gfx_device_drm_node_desc selected[2];
@@ -135,6 +171,13 @@ int main(void) {
         OT_EXPECT(optics_gfx_device_create(&constrained, &wrong_gpu) ==
                   OPTICS_GFX_ERROR_UNSUPPORTED);
         OT_EXPECT(wrong_gpu == nullptr);
+        optics_gfx_error_info error = {};
+        optics_gfx_get_last_error(&error);
+        OT_EXPECT(error.code == OPTICS_GFX_ERROR_UNSUPPORTED);
+        OT_EXPECT(error.message && strstr(error.message, "DRM"));
+        char node[32];
+        snprintf(node, sizeof node, "%u:%u", impossible.drm_major, impossible.drm_minor);
+        OT_EXPECT(error.message && strstr(error.message, node));
     }
 
     /* --- ref count: retain + double-release does not crash --- */

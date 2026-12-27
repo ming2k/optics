@@ -127,7 +127,7 @@ optics_window_pace_decision optics_window_pacer_tick(optics_window_pacer *p,
         p->idle_armed = false;
         /* A real paint already in flight keeps its grant. A bufferless
          * keepalive can yield to the first frame of newly requested content. */
-        bool restart = in->pulse_without_buffer && (animating || in->chrome_damaged);
+        bool restart = in->pulse_without_buffer && paint;
         bool may_draw = in->pulse_fired || !in->pulse_pending || restart;
         bool draw = may_draw && paint;
         if (draw)
@@ -135,6 +135,7 @@ optics_window_pace_decision optics_window_pacer_tick(optics_window_pacer *p,
         return (optics_window_pace_decision){
             .action = draw ? OPTICS_WINDOW_PACE_PAINT : OPTICS_WINDOW_PACE_SKIP,
             .request_pulse = true,
+            .paint_deferred = paint && !draw,
             .sim_time_ns = sim,
             .time_source = source,
             .wait_timeout_ns = p->poll_cap_ns,
@@ -163,6 +164,7 @@ optics_window_pace_decision optics_window_pacer_tick(optics_window_pacer *p,
     return (optics_window_pace_decision){
         .action = draw ? OPTICS_WINDOW_PACE_PAINT : OPTICS_WINDOW_PACE_SKIP,
         .request_pulse = false,
+        .paint_deferred = paint && !draw,
         .sim_time_ns = sim,
         .time_source = source,
         .wait_timeout_ns = wait,

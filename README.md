@@ -42,6 +42,21 @@ app ──┬──► window ───────────────► g
 
 ## Quick Start
 
+### Building the libraries without Slang
+
+Use the maintainer's source archive containing `libs/gfx/generated/manifest.json`.
+Verify the archive checksum, unpack it and run these commands from its root.
+
+```bash
+meson setup build --buildtype=release -Dshader_mode=precompiled
+meson compile -C build
+```
+
+The archive includes the Rust workspace for [path dependencies](docs/how-to/use-optics-from-rust.md).
+Git checkouts and GitHub's automatic snapshots omit the generated shaders.
+They require Slang for native builds. Tests and examples can also compile
+their own shaders.
+
 ### Building from Source
 
 Optics uses [Meson](https://mesonbuild.com/) and Ninja for fast, cross-platform builds:

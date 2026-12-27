@@ -288,10 +288,12 @@ typedef struct wp_platform {
     _Atomic(uint64_t) resize_generation;     /* obsolete packets before GPU acquisition */
     /* Present thread (or inline equivalent), under surface_mutex if threaded. */
     uint64_t acked_generation;
+    uint64_t required_paint_generation; /* highest configure needing a new buffer */
     bool ack_pending_commit;
     int normal_w, normal_h; /* floating size for a compositor-delegated restore */
     bool running;
     bool configure_needs_paint;      /* includes a full repaint after suspension */
+    bool configure_needs_build;      /* state/hint configure awaiting a build pass */
     bool resized;                    /* size or scale changed -> resize swap  */
     bool animation_frame_requested;  /* host asked for active-rate follow-up */
     int64_t wake_deadline_ns;        /* earliest host-scheduled wake deadline; 0 = none */
@@ -365,6 +367,8 @@ extern thread_local wp_platform *g_active_pl;
 [[nodiscard]] bool wp_toplevel_init(wp_platform *pl, bool client_side_decorations);
 void wp_toplevel_destroy(wp_platform *pl);
 void wp_ack_frame(wp_platform *pl, optics_window_frame_configure configure);
+[[nodiscard]] bool wp_ack_compatible_locked(wp_platform *pl,
+                                            optics_window_frame_configure configure);
 [[nodiscard]] static inline bool wp_frame_obsolete(const wp_platform *pl,
                                                    optics_window_frame_configure configure) {
     return configure.generation <

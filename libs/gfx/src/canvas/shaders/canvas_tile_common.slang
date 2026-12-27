@@ -6,10 +6,10 @@
 #ifndef CANVAS_TILE_COMMON_SLANG
 #define CANVAS_TILE_COMMON_SLANG
 
+#include "canvas_tile_size.h"
 #include "optics_gfx_bindless.slang"
 #include "optics_gfx_vector_eval.slang"
 
-#define OPTICS_GFX_TILE_SIZE     16u
 #define OPTICS_GFX_TILE_BD_SCALE 65536.0f
 
 struct GpuSegment {

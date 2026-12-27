@@ -575,6 +575,12 @@ The semantic interface owns the Vulkan extension bundle. Use
 `required_device_extensions` only for platform or application extensions that
 do not have a gfx capability.
 
+On Linux, [Vulkan device selection](../explanation/vulkan-backend.md#device-selection)
+checks renderer limits and required features before ranking GPUs.
+If none qualify, `optics_gfx_device_create` returns
+`OPTICS_GFX_ERROR_UNSUPPORTED`. Read `optics_gfx_get_last_error` for a
+reason or provide a log callback to see each candidate's failed checks.
+
 ### DRM physical-device constraint
 
 Chain `optics_gfx_device_drm_node_desc` to `optics_gfx_device_desc.next` to require the

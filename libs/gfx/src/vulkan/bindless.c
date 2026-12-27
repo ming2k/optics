@@ -12,9 +12,9 @@
 /*    1  STORAGE_IMAGE   (default  4 096)                             */
 /*    2  SAMPLER         (default    256)                             */
 /*    3  STORAGE_BUFFER  (default  4 096)                             */
-/*  All bindings carry UPDATE_AFTER_BIND + PARTIALLY_BOUND +          */
-/*  VARIABLE_DESCRIPTOR_COUNT, so registration after draw recording   */
-/*  is legal and unused slots cost nothing.                           */
+/*  Each binding has fixed capacity. PARTIALLY_BOUND permits holes.   */
+/*  UPDATE_AFTER_BIND and UPDATE_UNUSED_WHILE_PENDING allow updates   */
+/*  to unused slots after recording and while work is pending.        */
 /*                                                                    */
 /*  Slot allocator: per-binding free-list stack populated with        */
 /*  0..capacity-1 at init. Registration pops; release pushes.         */

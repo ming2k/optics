@@ -8,11 +8,9 @@ platform. Use --target all to check portability across all three shader ABIs.
 from __future__ import annotations
 
 import argparse
-import ast
 import json
 import concurrent.futures
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -20,25 +18,10 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-MESON_FILE = ROOT / "libs" / "gfx" / "meson.build"
-STAGE_MAP = {"vert": "vertex", "frag": "fragment", "comp": "compute"}
-SHADER_INC = [
-    str(ROOT / "libs" / "gfx" / "src" / "canvas" / "shaders"),
-    str(ROOT / "libs" / "gfx" / "src" / "shaders"),
-    str(ROOT / "libs" / "gfx" / "include"),
-]
+sys.path.insert(0, str(ROOT / "libs/gfx"))
+from shaders import INCLUDES, SHADERS, STAGES
 
-
-def parse_shaders() -> list[tuple[str, str, str, str, list[str]]]:
-    text = MESON_FILE.read_text(encoding="utf-8")
-    m = re.search(r"optics_gfx_shaders\s*=\s*(\[[\s\S]*?\n\])", text)
-    if not m:
-        raise RuntimeError(f"could not locate optics_gfx_shaders in {MESON_FILE}")
-    raw = m.group(1)
-    # Strip Meson '#' line comments before ast.literal_eval.
-    cleaned = "\n".join(line.split("#", 1)[0] for line in raw.splitlines())
-    entries = ast.literal_eval(cleaned)
-    return [(d, stem, ext, out_stem, list(defs)) for d, stem, ext, out_stem, defs in entries]
+SHADER_INC = [str(ROOT / "libs/gfx" / path) for path in INCLUDES]
 
 
 def compile_one(
@@ -63,7 +46,7 @@ def compile_one(
         "-entry",
         "opticsComposite" if native else "main",
         "-stage",
-        STAGE_MAP[ext],
+        STAGES[ext],
         "-o",
         out,
     ]
@@ -137,7 +120,7 @@ def main() -> int:
 
     # Slang invokes its DXIL backend directly. A standalone dxc executable
     # on PATH neither selects the target nor proves the backend is usable.
-    shaders = parse_shaders()
+    shaders = SHADERS
     errors: list[str] = []
     with tempfile.TemporaryDirectory(prefix="optics_shader_gate_") as td:
         jobs = [(tgt, TARGET_ARGS[tgt], entry) for tgt in targets for entry in shaders]

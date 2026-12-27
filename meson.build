@@ -264,3 +264,8 @@ if get_option('tests')
   # One orchestrator owns the test topology and the shared support layer.
   subdir('tests')
 endif
+
+if get_option('bundle_shaders')
+  meson.add_dist_script(import('python').find_installation(), files('libs/gfx/shaders.py'),
+                        'dist', meson.project_version())
+endif

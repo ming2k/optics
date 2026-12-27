@@ -649,29 +649,46 @@ static void test_canvas_redraw_replaces_only_a_bufferless_grant(void) {
     in.pulse_pending = true;
     in.pulse_without_buffer = true;
     optics_window_pace_decision d = optics_window_pacer_tick(&pacer, &in);
-    OT_EXPECT(d.action == OPTICS_WINDOW_PACE_SKIP);
+    OT_EXPECT(d.action == OPTICS_WINDOW_PACE_SKIP && !d.paint_deferred);
 
     in.now_ns++;
     in.host_animating = true;
     in.host_skip_render = true;
     d = optics_window_pacer_tick(&pacer, &in);
-    OT_EXPECT(d.action == OPTICS_WINDOW_PACE_SKIP);
+    OT_EXPECT(d.action == OPTICS_WINDOW_PACE_SKIP && !d.paint_deferred);
     in.host_skip_render = false;
     in.now_ns++;
     d = optics_window_pacer_tick(&pacer, &in);
-    OT_EXPECT(d.action == OPTICS_WINDOW_PACE_PAINT && d.request_pulse);
+    OT_EXPECT(d.action == OPTICS_WINDOW_PACE_PAINT && !d.paint_deferred && d.request_pulse);
+
+    /* A canvas host that stops skipping replaces an idle bufferless grant even
+     * without raising host_animating (e.g. one-shot redraw on focus change). */
+    optics_window_pacer one_shot;
+    optics_window_pacer_init(&one_shot);
+    optics_window_pace_inputs os_in = base_inputs(HZ120_NS);
+    os_in.has_host_content = true;
+    os_in.host_skip_render = true;
+    os_in.pulse_pending = true;
+    os_in.pulse_without_buffer = true;
+    d = optics_window_pacer_tick(&one_shot, &os_in);
+    OT_EXPECT(d.action == OPTICS_WINDOW_PACE_SKIP && !d.paint_deferred);
+    os_in.now_ns++;
+    os_in.host_skip_render = false;
+    os_in.input_active = true;
+    d = optics_window_pacer_tick(&one_shot, &os_in);
+    OT_EXPECT(d.action == OPTICS_WINDOW_PACE_PAINT && !d.paint_deferred && d.request_pulse);
 
     /* Input keeps arriving after this paint was published. Its real buffer
      * owns the grant until the compositor acknowledges it. */
     in.pulse_without_buffer = false;
     in.now_ns++;
     d = optics_window_pacer_tick(&pacer, &in);
-    OT_EXPECT(d.action == OPTICS_WINDOW_PACE_SKIP && d.wait_timeout_ns > 0);
+    OT_EXPECT(d.action == OPTICS_WINDOW_PACE_SKIP && d.paint_deferred && d.wait_timeout_ns > 0);
     in.pulse_fired = true;
     in.pulse_pending = false;
     in.now_ns += HZ120_NS;
     d = optics_window_pacer_tick(&pacer, &in);
-    OT_EXPECT(d.action == OPTICS_WINDOW_PACE_PAINT);
+    OT_EXPECT(d.action == OPTICS_WINDOW_PACE_PAINT && !d.paint_deferred);
 }
 
 int main(void) {

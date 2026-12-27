@@ -15,6 +15,28 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+### Added
+
+- [Source archives](README.md#building-the-libraries-without-slang) can
+  include verified built-in shaders for Vulkan, D3D12, Metal and WebGPU.
+  Meson and Cargo path consumers can build the libraries without Slang.
+  Use `-Dshader_mode=source` to regenerate the selected backend locally.
+
+### Fixed
+
+- On Wayland, same-size state and capability configures (such as initial
+  activation or focus changes) now run one build pass without forcing a GPU
+  repaint or latching host animation: when the UI has no damage and the host
+  skips rendering, Optics acknowledges the configure with a bufferless commit
+  instead of presenting a redundant frame, while still pairing the serial
+  with the new buffer whenever pixels do change.
+- Linux [Vulkan device selection](docs/explanation/vulkan-backend.md#device-selection)
+  now checks push constants, compute workgroups and shader indexing features
+  before ranking GPUs. A preferred but incompatible GPU no longer hides
+  an eligible alternative. Device logs identify rejected adapters and the
+  checks they failed. Fixed-capacity descriptor sets no longer require
+  variable descriptor counts.
+
 ## [0.0.128] - 2026-12-26
 
 ### Fixed

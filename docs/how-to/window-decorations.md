@@ -31,10 +31,13 @@ owner keeps the current geometry unless the compositor also requests a
 new size.
 
 Optics tracks the configure serial with each frame. Both presentation
-paths acknowledge a resize with its corresponding buffer. An unchanged
-or newly hidden surface can acknowledge without redrawing when the prior
-configuration has already committed. Hosts never need to acknowledge
-configure events themselves.
+paths acknowledge a resize or frame-mode change with its corresponding
+buffer. An unchanged, newly hidden, or no-damage same-size state/hint
+configure can acknowledge without redrawing once the prior configuration
+has committed; if the build does redraw (for example updating focus
+styling or client-side titlebar controls), the acknowledgement travels
+with the new buffer. Hosts never need to acknowledge configure events
+themselves.
 
 ## Wire controls and gestures
 

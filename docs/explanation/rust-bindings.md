@@ -106,7 +106,7 @@ to have a C toolchain, the matching Optics libraries, and `libclang` installed.
 Publication to crates.io therefore requires pre-generated bindings (or an
 equivalent no-`libclang` path) plus a release matrix that validates
 installed-prefix linking. Until that work lands, every crate sets
-`publish = false` and Git dependencies are the supported distribution form.
+`publish = false`. Use Git or a path into the complete source release.
 
 ## Change Workflow
 
