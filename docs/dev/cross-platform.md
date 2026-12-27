@@ -33,13 +33,13 @@ release notes use these names; a platform moves up only when its gate is green.
 
 | Tier | Gate (CI) | Linux | Windows | macOS |
 |---|---|---|---|---|
-| **Builds** | native compile and `unit`, `e2e`, `lint` suites | `ci.yml` | `ci-cross.yml` on CLANG64 and UCRT64 | [Manual ARM64 build](../../.github/workflows/ci-macos.yml) |
+| **Builds** | native compile and `unit`, `e2e`, `lint` suites | `ci.yml` | `ci-cross.yml` on CLANG64 and UCRT64 | [CI disabled](guides/testing.md#macos-verification-status) |
 | **Renders** | Required GPU integration including CPU pixel comparison | Lavapipe | D3D12 WARP | No resources available |
 | **Conforms** | + backend conformance in a real window on that OS | `ci.yml` uses Sway and native pointer input | `ci-cross.yml` uses a Win32 window and injects native window messages | No resources available |
 
 The [macOS 26 run for c90ff63b](https://github.com/ming2k/optics/actions/runs/52071524110)
-verified native compilation, Metal linkage and headless tests. The workflow
-runs on dispatch. [Metal 4 hardware coverage](guides/release.md#metal-4-status)
+verified ARM64 compilation, Metal linkage and headless tests for that
+revision only. [Metal 4 hardware coverage](guides/release.md#metal-4-status)
 remains unavailable.
 
 The Conforms jobs verify window lifecycle, input delivery, and presented

@@ -68,4 +68,4 @@ Windows runtime and Metal hardware claims require native test results.
 - [Developer setup](../dev/guides/setup.md#configure)
 - [Linux CI](../../.github/workflows/ci.yml)
 - [Windows CI](../../.github/workflows/ci-cross.yml)
-- [Manual macOS build](../../.github/workflows/ci-macos.yml)
+- [macOS verification status](../dev/guides/testing.md#macos-verification-status)

@@ -4,6 +4,7 @@
 - **Prohibited Git Commands**: NEVER execute `git stash`, `git branch`, or `git reset`.
 - **Command Termination**: All commands MUST be finite and self-terminating. Never start background servers or unbounded loops without a strict timeout.
 - **Clean Git State**: Do not leave scratch files, temporary binaries, or untracked test logs in the working tree.
+- **macOS CI** stays disabled by default. Obtain explicit permission from the repository owner before restoring, enabling, dispatching or retrying any macOS CI job. A general request to push or run CI does not grant this permission.
 
 ## 2. Core Mental Model & Subsystem Boundaries
 - **Topology**: Optics is a pure C23 2D graphics and UI stack of five orthogonal libraries under `libs/` with unified `<optics/...>` headers and `optics_<mod>_` symbols (ADR-0170, ADR-0174, ADR-0177). Dependencies point one way; the build graph is the authority (`meson.build` per library):

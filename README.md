@@ -97,7 +97,7 @@ meson compile -C build
 ## Platforms
 
 Optics targets three desktop platforms from one codebase. CI runs real-window
-conformance on Wayland and Win32. A manual workflow checks the macOS build.
+conformance on Wayland and Win32. macOS CI is disabled.
 Metal 4 rendering and presentation still require verification on hardware.
 See the [cross-platform verification matrix](docs/dev/cross-platform.md#support-tiers).
 

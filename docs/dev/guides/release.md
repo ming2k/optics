@@ -98,10 +98,9 @@ test log with the result. For windowed deployments, also run
 ### Metal 4 status
 
 **No resources available (无资源可用)** for Metal GPU qualification.
-The [manual macOS workflow](../../../.github/workflows/ci-macos.yml) can
-provide build and headless test evidence when a runner is available. Record
-the actual run ID if available and disclose missing coverage in the release
-notes. Rendering and presentation require separate hardware verification.
+[macOS CI is disabled](testing.md#macos-verification-status). Report only
+checks performed on the release revision and disclose missing coverage in
+the release notes. Rendering and presentation require hardware verification.
 There is no Metal hardware gate for tagging.
 
 ### Linux DMA-BUF Zero-Copy Gate

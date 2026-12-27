@@ -377,8 +377,8 @@ Unset `OPTICS_GFX_D3D12_WARP` for hardware qualification. The WARP job does
 not require the D3D12 debug layer. To require it on a machine with Graphics
 Tools installed, set `OPTICS_TEST_REQUIRE_VALIDATION=1` as well.
 
-See [macOS verification](#macos-verification-status) for the manual LLVM
-build and separate Metal hardware checks.
+See [macOS verification](#macos-verification-status) for CI status and
+local Metal hardware checks.
 
 ### Documentation checks
 
@@ -411,9 +411,11 @@ directly on Linux via `meson test -C build`:
 
 #### macOS verification status
 
-The manual [macOS workflow](../../../.github/workflows/ci-macos.yml) builds
-for arm64, checks Metal linkage and runs `unit`, `e2e`, `lint` and `tooling`.
-The lint suite includes MSL translation. The workflow runs only on dispatch.
+macOS CI is disabled. The [archived workflow](../../../.github/disabled/ci-macos.yml.disabled)
+records the ARM64 build, Metal linkage check and headless suites.
+Restoring or running macOS CI requires the repository owner's explicit
+permission as specified in `AGENTS.md`.
+
 Native GPU testing requires a macOS 26+ host with a Metal 4 device and
 the matching SDK. After configuring and compiling the full test build,
 run the integration suite locally with validation enabled.

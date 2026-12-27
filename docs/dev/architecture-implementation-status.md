@@ -81,8 +81,8 @@ requirements, CI coverage and limits on each backend.
   the remaining gate, and both are marked so in their file headers:
   - Windows CI builds with MSYS2 CLANG64 and UCRT64. It still needs
     Narrator/NVDA tests on hardware.
-  - The [native macOS build](cross-platform.md#support-tiers) compiles the
-    Cocoa transport. VoiceOver tests on hardware remain open.
+  - A [previous macOS build](cross-platform.md#support-tiers) compiled the
+    Cocoa transport. macOS CI is disabled. VoiceOver tests on hardware remain open.
 
   The shared mapping in `a11y_util.c` has unit tests for affordances, UIA
   control types and AX roles. The platform transports need separate checks.
