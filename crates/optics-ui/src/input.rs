@@ -26,22 +26,11 @@ impl MouseButton {
 
 /// A per-frame input snapshot. Wraps the C `optics_ui_input`.
 ///
-/// `Default` is an all-zero snapshot with the `size` forward-compat guard set —
-/// valid for an idle frame. Build it up with the setters; the host is expected
-/// to compute edge events (`*_pressed` / `*_released`) from its own state.
-#[derive(Clone)]
+/// `Default` is an all-zero snapshot for an idle frame. The host computes
+/// edge events (`*_pressed` / `*_released`) from its own state.
+#[derive(Clone, Default)]
 #[repr(transparent)]
 pub struct Input(sys::optics_ui_input);
-
-impl Default for Input {
-    fn default() -> Self {
-        Input(sys::optics_ui_input {
-            // ADR-0013 forward-compat guard.
-            size: std::mem::size_of::<sys::optics_ui_input>() as u32,
-            ..sys::optics_ui_input::default()
-        })
-    }
-}
 
 impl Input {
     /// A fresh snapshot for a frame of the given logical size and delta time.

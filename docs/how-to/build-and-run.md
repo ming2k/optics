@@ -185,16 +185,22 @@ the absence of a display.
 
 | Variable | Consumer | Effect |
 | :--- | :--- | :--- |
-| `VK_ICD_FILENAMES` | Vulkan loader | Pins the driver, e.g. Lavapipe. Applies to every binary. |
+| `VK_LOADER_DRIVERS_SELECT` | Vulkan loader | Selects matching driver manifest names, such as `lvp_icd.*` for Lavapipe. |
+| `VK_DRIVER_FILES` | Vulkan loader | Uses the specified driver manifest paths. |
 | `OPTICS_GFX_GPU_PREFERENCE` | `gfx` device selection | `integrated` / `low-power` biases generic selection toward the iGPU. Ignored when a DRM node is pinned (ADR-0049). |
 | `OPTICS_TEXT_FONT` | `text` | Overrides the default (sans-serif) family name before platform discovery. |
-| `GTK_THEME` | `window` theme query | Legacy dark/light hint used when `gsettings` reports nothing. |
-| `NO_AT_BRIDGE`, `OPTICS_WINDOW_A11Y_FORCE` | `window` accessibility bridge | Opt out of, or force, the AT-SPI bridge (ADR-0075). |
+| `NO_AT_BRIDGE` | Linux accessibility | Set to `1` to disable the bridge, including explicit bus addresses. |
+| `AT_SPI_BUS_ADDRESS` | Linux accessibility | Connect directly to this accessibility bus and bypass session discovery. |
+| `OPTICS_WINDOW_A11Y_FORCE`, `GTK_A11Y` | Linux accessibility | Set the first to `1` for immediate activation. When unset, the bridge checks `GTK_A11Y`. Empty, `0` and `none` leave activation to desktop settings (ADR-0103). |
+
+On Linux the startup theme query reads the GNOME color scheme through
+`gsettings`. A failed query falls back to dark. Live changes use the
+desktop portal when available.
 
 To exercise the software Vulkan ICD end to end:
 
 ```bash
-VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json \
+VK_LOADER_DRIVERS_SELECT='lvp_icd.*' OPTICS_GFX_ALLOW_SOFTWARE_DEVICE=1 \
   ./build/examples/getting_started/custom_effect /tmp/lvp.ppm
 ```
 

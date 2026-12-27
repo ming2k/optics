@@ -1,4 +1,5 @@
 /* Context lifetime, persistent settings and public inspection (ADR-0024). */
+#include "../../../context_alloc.h"
 #include "../../../version.h"
 #include "../internal.h"
 #include "../render/ghost.h"
@@ -9,106 +10,6 @@
 #include <stdatomic.h>
 
 OPTICS_DEFINE_VERSION(optics_ui, OPTICS_UI)
-
-/* The one ui allocation funnel (ADR-0129, ADR-0135).
- *
- * The ledger row is now written by optics_gfx_device_alloc itself, with ui's own
- * (owner, kind) pair — previously this function counted by hand *and* called
- * the device allocator, so attribution lived in two places. The device-less
- * fallback keeps plain malloc: a ui context created without a device (CPU-only
- * layout, unit tests) has no ledger to write to, and that is a legitimate state,
- * not a violation. */
-void *optics_ui__alloc(optics_ui *ui, size_t bytes) {
-    if (!ui->device)
-        return malloc(bytes); // RAW_ALLOC_OK(no-device)
-    void *p = nullptr;
-    if (optics_gfx_device_alloc(ui->device,
-                                &(optics_gfx_device_alloc_opts){
-                                    .type = OPTICS_GFX_TYPE_DEVICE_ALLOC_OPTS,
-                                    .bytes = bytes,
-                                    .owner = "ui/core",
-                                    .kind = "host",
-                                    .scope = OPTICS_GFX_SCOPE_CONTEXT,
-                                },
-                                &p) != OPTICS_GFX_OK)
-        return nullptr;
-    return p;
-}
-
-/* Device-scoped allocation pair for owners that outlive their ui context
- * (currently: scene snapshots, whose last release can come from a host after
- * optics_ui_release). Same attribution as optics_ui__alloc, but keyed on the device the
- * memory belongs to rather than on a context that may be gone. */
-void *optics_ui__alloc_by_device(optics_gfx_device *d, size_t bytes) {
-    /* Zeroed on both paths: optics_gfx_device_alloc guarantees it, and the device-less
-     * fallback must match, because callers rely on the zeroing (a snapshot
-     * struct's display_list/node_count start life as zero). Returning unzeroed
-     * malloc here was a real bug — it turned a zeroed struct into garbage. */
-    if (!d)
-        return calloc(1, bytes); // RAW_ALLOC_OK(no-device)
-    void *p = nullptr;
-    if (optics_gfx_device_alloc(d,
-                                &(optics_gfx_device_alloc_opts){
-                                    .type = OPTICS_GFX_TYPE_DEVICE_ALLOC_OPTS,
-                                    .bytes = bytes,
-                                    .owner = "ui/core",
-                                    .kind = "snapshot",
-                                    .scope = OPTICS_GFX_SCOPE_CONTEXT,
-                                },
-                                &p) != OPTICS_GFX_OK)
-        return nullptr;
-    return p;
-}
-
-void optics_ui__free_by_device(optics_gfx_device *d, void *ptr) {
-    if (!ptr)
-        return;
-    if (!d) {
-        free(ptr); // RAW_ALLOC_OK(no-device)
-        return;
-    }
-    optics_gfx_device_free(d, &(optics_gfx_device_free_opts){
-                                  .type = OPTICS_GFX_TYPE_DEVICE_FREE_OPTS,
-                                  .ptr = ptr,
-                                  .owner = "ui/core",
-                                  .kind = "snapshot",
-                                  .scope = OPTICS_GFX_SCOPE_CONTEXT,
-                              });
-}
-
-void optics_ui__free(optics_ui *ui, void *ptr) {
-    if (!ptr)
-        return;
-    if (!ui->device) {
-        free(ptr); // RAW_ALLOC_OK(no-device)
-        return;
-    }
-    optics_gfx_device_free(ui->device, &(optics_gfx_device_free_opts){
-                                           .type = OPTICS_GFX_TYPE_DEVICE_FREE_OPTS,
-                                           .ptr = ptr,
-                                           .owner = "ui/core",
-                                           .kind = "host",
-                                           .scope = OPTICS_GFX_SCOPE_CONTEXT,
-                                       });
-}
-
-/* Size-aware optics_ui_desc read (mirrors the optics_ui_input guard in optics_ui_begin):
- * read only min(caller, library) bytes so a caller compiled against a
- * different optics_ui_desc layout — older or newer — cannot make the library
- * read past its own struct. Returns a fully library-local copy. */
-static optics_ui_desc optics_ui__desc_copy_in(const optics_ui_desc *desc) {
-    optics_ui_desc d;
-    memset(&d, 0, sizeof d);
-    if (!desc)
-        return d;
-    size_t n = desc->size ? desc->size : sizeof(optics_ui_desc);
-    if (n > sizeof(optics_ui_desc))
-        n = sizeof(optics_ui_desc);
-    memcpy(&d, desc, n);
-    /* Sanitize: the guard itself is the library's, never the caller's. */
-    d.size = sizeof(optics_ui_desc);
-    return d;
-}
 
 /* The platform's own text-editing convention (ADR-0202). The one place ui
  * looks at the platform: a preprocessor fact, not a windowing header. */
@@ -125,28 +26,16 @@ optics_gfx_result optics_ui_create(const optics_ui_desc *desc, optics_ui **out) 
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     *out = nullptr;
 
-    optics_ui *ui = calloc(1, sizeof *ui); // RAW_ALLOC_OK(no-device)
+    const optics_ui_desc d = desc ? *desc : (optics_ui_desc){};
+    optics_ui *ui = optics_context_alloc(d.device, sizeof *ui, "ui/core", "context");
     if (!ui)
         return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
 
-    /* Read the caller's descriptor through the size guard: a caller built
-     * against a different optics_ui_desc layout never makes the library read
-     * past its own struct. All field reads below come from this local
-     * copy, never from `desc` directly. (The parameter re-point is what
-     * the dead-store check flags; the parameter itself is never read
-     * again after this line — drop the re-point and read the copy `d`
-     * directly.) */
-    const optics_ui_desc d = optics_ui__desc_copy_in(desc);
-
     static atomic_uint_fast64_t next_identity = 1;
     ui->identity = atomic_fetch_add_explicit(&next_identity, 1, memory_order_relaxed);
-    ui->device = d.device;
-    if (ui->device) {
-        optics_gfx_device *dev = optics_gfx_device_retain(ui->device);
-        (void)dev;
-    }
+    ui->device = optics_gfx_device_retain(d.device);
 
-    optics_ui_set_theme(ui, d.theme);
+    optics_ui_set_theme(ui, d.theme ? *d.theme : optics_ui_theme_default());
     ui->scale = (d.scale > 0.0f) ? d.scale : 1.0f;
     ui->text_scale = (d.text_scale > 0.0f && isfinite(d.text_scale)) ? d.text_scale : 1.0f;
     ui->opacity = 1.0f;
@@ -173,7 +62,7 @@ optics_gfx_result optics_ui_create(const optics_ui_desc *desc, optics_ui **out) 
     ui->caret_presented_visible = true;
 
     size_t arena_bytes = d.arena_bytes ? d.arena_bytes : OPTICS_UI_DEFAULT_ARENA_BYTES;
-    optics_gfx_result r = optics_gfx_arena_init(&ui->arena, arena_bytes, nullptr);
+    optics_gfx_result r = optics_ui__arena_init(ui, &ui->arena, arena_bytes);
     if (r != OPTICS_GFX_OK)
         goto fail_arena;
 
@@ -200,9 +89,8 @@ optics_gfx_result optics_ui_create(const optics_ui_desc *desc, optics_ui **out) 
 fail_store:
     optics_gfx_arena_deinit(&ui->arena);
 fail_arena:
-    if (ui->device)
-        optics_gfx_device_release(ui->device);
-    free(ui); // RAW_ALLOC_OK(no-device)
+    optics_context_free(d.device, ui, "ui/core", "context");
+    optics_gfx_device_release(d.device);
     return r;
 }
 
@@ -220,15 +108,12 @@ void optics_ui_release(optics_ui *ui) {
     optics_ui__ghost_destroy(ui);
     optics_text_release(ui->text); /* null-safe */
     optics_gfx_arena_deinit(&ui->arena);
-    /* Context scope drain point (ADR-0129). Emitted while the device is
-     * still alive so the report can name rows; the device is released
-     * afterwards. A non-zero row here is a ui-owned leak, which is
-     * exactly what had no attribution at all before this point. */
-    if (ui->device) {
-        optics_gfx_observe_report_emit(ui->device, OPTICS_GFX_SCOPE_CONTEXT);
-        optics_gfx_device_release(ui->device);
+    optics_gfx_device *device = ui->device;
+    optics_context_free(device, ui, "ui/core", "context");
+    if (device) {
+        optics_gfx_observe_report_emit(device, OPTICS_GFX_SCOPE_CONTEXT);
+        optics_gfx_device_release(device);
     }
-    free(ui); // RAW_ALLOC_OK(no-device)
 }
 
 void optics_ui_set_text_family(optics_ui *ui, optics_ui_text_family family) {
@@ -381,7 +266,6 @@ bool optics_ui_get_stats(const optics_ui *ui, optics_ui_stats *out) {
     if (ui->text)
         optics_text_get_stats(ui->text, &tstats);
     *out = (optics_ui_stats){
-        .struct_size = (uint32_t)sizeof(optics_ui_stats),
         .live_nodes = ui->store.count,
         .node_capacity = ui->store.cap,
         .damage_rects = ui->last_damage_rects,

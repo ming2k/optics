@@ -288,20 +288,9 @@ OPTICS_GFX_API uint64_t optics_gfx_device_labels_emitted(const optics_gfx_device
  *     "vk_swapchain" gfx/core  VkSwapchainKHR (recreated on every reconfigure)
  *     "bindless"    gfx/core   one bindless heap slot
  *
- *   Where a row is *not* warranted: an object created once at bring-up and
- *   destroyed once at teardown, in the same file, a few lines apart — the
- *   pipeline cache and the debug messenger. A drain row would only restate that
- *   pair, and `tools/check_gpu_object_ledger.py` already requires the destroy to
- *   exist in that file. A row is for objects whose lifetime spans a drain point
- *   the caller can get wrong: per frame slot, per surface reconfigure, per
- *   pipeline swap.
- *
- *   Deliberately *not* a kind: `VkShaderModule`. It exists only inside the
- *   function that uploads it into a pipeline, so it has no drain point and a row
- *   would be noise. Its create/destroy pairing is enforced statically instead —
- *   `tools/check_gpu_object_ledger.py` classifies it `temporary` and fails the
- *   tree when the two ends stop being in one function, which is a stronger
- *   guarantee than a row could give.
+ *   The device owns the pipeline cache and debug messenger until teardown.
+ *   Shader modules live only during pipeline creation. These objects have
+ *   no separate drain point or counter row.
  *
  *   OPTICS_GFX_SCOPE_CONTEXT
  *     "frame"       ui/core   one UI frame (OPTICS_GFX_LIFETIME_FRAME)
@@ -315,9 +304,7 @@ OPTICS_GFX_API uint64_t optics_gfx_device_labels_emitted(const optics_gfx_device
  *     "wl_buffer"   window        Wayland buffers (shm and dmabuf-backed)
  *     "vk_surface"  gfx/core   VkSurfaceKHR
  *
- * Adding a kind means editing this list; tools/check_gpu_object_ledger.py parses
- * it and fails on any gfx kind literal that is not here, so a second name for an
- * existing row is a build break rather than a split ledger. */
+ * Keep gfx kind names unique. The ledger check reads this vocabulary. */
 
 #ifdef __cplusplus
 }

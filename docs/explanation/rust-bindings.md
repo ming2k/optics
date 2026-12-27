@@ -70,9 +70,9 @@ and mirrors the one-way dependency graph of `libs/`:
 
 All crates share the workspace version declared in the root
 `Cargo.toml` and inherit internal versions through `[workspace.dependencies]`.
-`tools/check_versions.py` compares that version with `meson.build`, the umbrella
-header, and every library header; version drift or nested workspace layouts are
-lint failures, not conventions.
+Run `meson test -C build version_lockstep_tree` to check the workspace and
+crate versions, local dependency pins and workspace layout. The C compiler
+checks the public header versions against the same Meson project version.
 
 ## Development Linking & Testing
 

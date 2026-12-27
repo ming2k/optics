@@ -10,28 +10,28 @@ requirements, CI coverage and limits on each backend.
 
 | Capability | What exists now | Test |
 |---|---|---|
-| Navigation | `optics_ui_nav_begin/end/push/replace/back/forward` with focus save/restore, bounded history, edge-triggered change (ADR-0188); `out_reachable` reports the routes the history can still reach, and the widget gallery disposes its controls-page icon once that page is not listed (ADR-0198) | `tests/ui/test_nav.c` |
-| Paragraph layout (stages 1–3) | `uax14.c` + `optics_text_paragraph_layout` + line-aware caret queries; label and textedit are consumers (ASCII wrapper and textedit line helpers deleted); soft-wrapped editing, ellipsis truncation, justification with per-gap runs and `optics_ui_text_line.height/baseline` come from the engine (ADR-0186) | `tests/text/unit/test_uax14.c`, `test_text_paragraph.c`; `tests/ui/test_textedit.c`, `test_text_containment`, `test_zero_alloc` |
-| Introspection | `optics_ui_get_stats` (mid-build damage count is the last end's; includes `focused_id`, `active_id`, text atlas stats), `optics_ui_node_at`, `_child_count`, `_band`, `_paint_rect`, `_semantics`, `_style` (opt-in probe) (ADR-0189/0195) | `tests/ui/test_devtools.c` |
-| DevTools | `<optics/ui/devtools.h>`, `optics_ui_devtools`, `optics_ui_devtools_paint_overlay`, four panels (Elements, Rendering, Frame, Input & A11y), zero-damage visual overlays, Meson `-Ddevtools` compile-time gate, `optics_app_opts.devtools` (`OFF`/`ENV`/`ON`) + `Ctrl+Shift+I` / `Cmd+Option+I` (ADR-0195) | `tests/ui/test_devtools.c`, `tests/app/test_host_binding.c`; static Elements panel joins `tests/ui/test_zero_alloc.c` |
-| Layer bounds | `save_layer` bounds are authoritative in both backends; CPU layer storage pooled, area-bounded blend (ADR-0190) | `tests/gfx/unit/test_canvas_layer_bounds.c`, `test_display_list.c` |
-| Announcement channel | `optics_ui_announce` / `take`, app sink, nav route titles (ADR-0191) | `tests/ui/test_announce.c`, `test_nav.c` |
-| Present timing (stage 1) | `surface_info.present_mode`; pacer names its clock; one monotonic clock `optics_window_now_ns` for every backend and the app shell (ADR-0187) | `tests/gfx/integration/test_offscreen.c`, `tests/window/test_display_pacer.c`, `tests/window/test_clock.c` |
-| Capability truth | `OPTICS_WINDOW_CAP_A11Y` is the linked bridge's answer, not a table literal (ADR-0191) | `tests/window/test_capability.c` |
-| Frame target | `optics_gfx_frame_get_target_info` (device-pixel extent + negotiated format, one snapshot); caller: `examples/getting_started/shader_window.c` builds its pipeline from it (ADR-0200) | `tests/gfx/integration/test_frame_target_info.c`, `test_shader_window_pixels.c` |
-| Platform conformance | Wayland (headless `sway` + Lavapipe) and Win32 (real window + D3D12 WARP) Conforms-tier lanes with native input injection and `OPTICS_WINDOW_CAPTURE` pixel verification (ADR-0202) | `tests/window/integration/test_window_conformance.c` |
-| Identity & frame diagnostics | Explicit widget identity rules, typed frame diagnostics, and C/Rust binding parity (ADR-0203) | `tests/ui/test_devtools.c`, `crates/optics-ui` |
-| Styled text spans | `optics_ui_label_opts.spans` for multi-span styled paragraphs in C and Rust (ADR-0204) | `tests/ui/test_rich_label.c`, `crates/optics-ui` |
-| Swapchain damage | Presenters use one gfx ledger and the WSI owns swapchain damage ([ADR-0205](../adr/0205-window-presenters-record-damage-in-the-gfx-ledger.md)) | `tests/window/integration/test_present_damage.c`, `library_purity` |
-| Pointer images | The window selector resolves host pins and UI hints. Dedicated Wayland cursor surfaces own their image updates ([ADR-0217](../adr/0217-wayland-cursor-surface-damage.md)) | `tests/window/test_cursor.c`, `tests/window/integration/test_wayland_cursor.c`, `library_purity` |
-| Window controls | C and Rust hosts read the applied frame owner and available controls. Wayland batches role changes until surface configure and pairs each acknowledgement with the frame being presented ([ADR-0218](../adr/0218-configured-window-frame-ownership.md)) | `tests/window/integration/test_wayland_toplevel.c`, `window_conformance`, `wayland_client_frame`, `wayland_configure_order` |
-| Retained & host-cached upload buffers | `optics_gfx_upload_buffer` + `optics_gfx_frame_timestamp_uploads` for zero-staging-churn streaming uploads, explicit flush on host-cached memory, and GPU batch timestamps (ADR-0206, ADR-0207, ADR-0209) | `tests/gfx/integration/test_upload_batch.c` |
-| Custom font registration | `optics_ui_register_font_family` / `optics_text_register_font_family` runtime font-family registration across C and Rust (ADR-0208) | `tests/text/unit/test_text_lifecycle.c`, `crates/optics-ui/tests/custom_fonts.rs` |
-| Linux custom shader boundary | Retired `optics-sc` and runtime/SDK shader compilation; `<optics/gfx/shader_abi.h>` + offline SPIR-V via `optics_gfx_compute_pipeline_create` / `optics_gfx_graphics_pipeline_create` (ADR-0210) | `tests/gfx/integration/test_compute.c`, `test_shader_window_pixels.c`, `spirv-val` (`--suite tooling`) |
-| Straight sRGB color contract | `optics_gfx_color` (`0xAARRGGBB`) stores straight sRGB and premultiplies in linear light on entry; `optics_gfx_color_rgba_premul` retired; low-alpha monotonicity and CPU/GPU parity locked across all 5 pipelines (ADR-0211) | `tests/gfx/unit/test_math.c`, `test_canvas_cpu.c`, `tests/gfx/integration/test_canvas_render.c`, `test_canvas_consistency.c` |
-| Native GPU boundary and shader targets | Zero graphics-API headers above `libs/gfx`; `optics_gfx_surface_native_desc` + backend-agnostic bindless/sampler in `<optics/gfx/core.h>`; internal `.slang` shaders migrated from BDA pointers to bindless storage buffers and verified against SPIR-V 1.6, DXIL SM 6.6, and Metal MSL (ADR-0212) | `tests/optics/meson.build` (`library_purity`, `shader_native`), `tests/gfx/unit/test_public_contracts.c` |
+| Navigation | `optics_ui_nav_begin/end/push/replace/back/forward` with focus save/restore, bounded history, edge-triggered change (ADR-0188); `out_reachable` reports the routes the history can still reach, and the widget gallery disposes its controls-page icon once that page is not listed (ADR-0198) | `libs/ui/tests/patterns/test_nav.c` |
+| Paragraph layout (stages 1–3) | `uax14.c` + `optics_text_paragraph_layout` + line-aware caret queries; label and textedit are consumers (ASCII wrapper and textedit line helpers deleted); soft-wrapped editing, ellipsis truncation, justification with per-gap runs and `optics_ui_text_line.height/baseline` come from the engine (ADR-0186) | `libs/text/tests/test_uax14.c`, `test_text_paragraph.c`; `libs/ui/tests/widgets/test_textedit.c`, `test_text_containment`, `test_zero_alloc` |
+| Introspection | `optics_ui_get_stats` (mid-build damage count is the last end's; includes `focused_id`, `active_id`, text atlas stats), `optics_ui_node_at`, `_child_count`, `_band`, `_paint_rect`, `_semantics`, `_style` (opt-in probe) (ADR-0189/0195) | `libs/ui/tests/test_devtools.c` |
+| DevTools | `<optics/ui/devtools.h>`, `optics_ui_devtools`, `optics_ui_devtools_paint_overlay`, four panels (Elements, Rendering, Frame, Input & A11y), zero-damage visual overlays, Meson `-Ddevtools` compile-time gate, `optics_app_opts.devtools` (`OFF`/`ENV`/`ON`) + `Ctrl+Shift+I` / `Cmd+Option+I` (ADR-0195) | `libs/ui/tests/test_devtools.c`, `libs/app/tests/test_host_binding.c`; static Elements panel joins `libs/ui/tests/test_zero_alloc.c` |
+| Layer bounds | `save_layer` bounds are authoritative in both backends; CPU layer storage pooled, area-bounded blend (ADR-0190) | `libs/gfx/tests/canvas/test_canvas_layer_bounds.c`, `test_display_list.c` |
+| Announcement channel | `optics_ui_announce` / `take`, app sink, nav route titles (ADR-0191) | `libs/ui/tests/a11y/test_announce.c`, `test_nav.c` |
+| Present timing (stage 1) | `surface_info.present_mode`; pacer names its clock; one monotonic clock `optics_window_now_ns` for every backend and the app shell (ADR-0187) | `libs/gfx/tests/canvas/test_offscreen.c`, `libs/window/tests/frame/test_display_pacer.c`, `libs/window/tests/test_clock.c` |
+| Capability truth | `OPTICS_WINDOW_CAP_A11Y` is the linked bridge's answer, not a table literal (ADR-0191) | `libs/window/tests/test_capability.c` |
+| Frame target | `optics_gfx_frame_get_target_info` (device-pixel extent + negotiated format, one snapshot); caller: `examples/getting_started/shader_window.c` builds its pipeline from it (ADR-0200) | `libs/gfx/tests/core/test_frame_target_info.c`, `test_shader_window_pixels.c` |
+| Platform conformance | Wayland (headless `sway` + Lavapipe) and Win32 (real window + D3D12 WARP) Conforms-tier lanes with native input injection and `OPTICS_WINDOW_CAPTURE` pixel verification (ADR-0202) | `libs/window/tests/test_window_conformance.c` |
+| Identity & frame diagnostics | Explicit widget identity rules, typed frame diagnostics, and C/Rust binding parity (ADR-0203) | `libs/ui/tests/test_devtools.c`, `crates/optics-ui` |
+| Styled text spans | `optics_ui_label_opts.spans` for multi-span styled paragraphs in C and Rust (ADR-0204) | `libs/ui/tests/style/test_rich_label.c`, `crates/optics-ui` |
+| Swapchain damage | Presenters use one gfx ledger and the WSI owns swapchain damage ([ADR-0205](../adr/0205-window-presenters-record-damage-in-the-gfx-ledger.md)) | `libs/window/tests/frame/test_present_damage.c`, `library_purity` |
+| Pointer images | The window selector resolves host pins and UI hints. Dedicated Wayland cursor surfaces own their image updates ([ADR-0217](../adr/0217-wayland-cursor-surface-damage.md)) | `libs/window/tests/input/test_cursor.c`, `libs/window/tests/wayland/test_wayland_cursor.c`, `library_purity` |
+| Window controls | C and Rust hosts read the applied frame owner and available controls. Wayland batches role changes until surface configure and pairs each acknowledgement with the frame being presented ([ADR-0218](../adr/0218-configured-window-frame-ownership.md)) | `libs/window/tests/wayland/test_wayland_toplevel.c`, `window_conformance`, `wayland_client_frame`, `wayland_configure_order` |
+| Retained & host-cached upload buffers | `optics_gfx_upload_buffer` + `optics_gfx_frame_timestamp_uploads` for zero-staging-churn streaming uploads, explicit flush on host-cached memory, and GPU batch timestamps (ADR-0206, ADR-0207, ADR-0209) | `libs/gfx/tests/vulkan/test_upload_batch.c` |
+| Custom font registration | `optics_ui_register_font_family` / `optics_text_register_font_family` runtime font-family registration across C and Rust (ADR-0208) | `libs/text/tests/test_text_lifecycle.c`, `crates/optics-ui/tests/custom_fonts.rs` |
+| Linux custom shader boundary | Retired `optics-sc` and runtime/SDK shader compilation; `<optics/gfx/shader_abi.h>` + offline SPIR-V via `optics_gfx_compute_pipeline_create` / `optics_gfx_graphics_pipeline_create` (ADR-0210) | `libs/gfx/tests/vulkan/test_compute.c`, `test_shader_window_pixels.c`, `spirv-val` (`--suite tooling`) |
+| Straight sRGB color contract | `optics_gfx_color` (`0xAARRGGBB`) stores straight sRGB and premultiplies in linear light on entry; `optics_gfx_color_rgba_premul` retired; tests cover low-alpha monotonicity, straight sRGB on five drawing pipelines (ADR-0211), premultiplied images and output encoding | `libs/gfx/tests/core/test_math.c`, `test_canvas_cpu.c`, `libs/gfx/tests/canvas/test_canvas_render.c`, `test_canvas_consistency.c` |
+| Native GPU boundary and shader targets | Zero graphics-API headers above `libs/gfx`; `optics_gfx_surface_native_desc` + backend-agnostic bindless/sampler in `<optics/gfx/core.h>`; internal `.slang` shaders migrated from BDA pointers to bindless storage buffers and verified against SPIR-V 1.6, DXIL SM 6.6, and Metal MSL (ADR-0212) | `library_purity`, [native shader checks](guides/testing.md#cross-platform-verification), `libs/gfx/tests/core/test_public_contracts.c` |
 | Browser rendering | Static WASI CPU and WebGPU SDKs, versioned browser bridge and WGSL ([ADR-0215](../adr/0215-wasi-canvas-and-webgpu.md)) | [Installed SDK checks](guides/profile-wasi-canvas.md#verify-the-installed-sdks) |
-| Wayland presentation diagnostics | The pacer uses compositor refresh feedback. The optional trace records the presentation clock, timestamp, sequence and flags. | `tests/window/test_wayland_pace_trace.c`, `wayland_pace_collector_selftest` |
+| Wayland presentation diagnostics | The pacer uses compositor refresh feedback. The optional trace records the presentation clock, timestamp, sequence and flags. | `libs/window/tests/wayland/test_wayland_pace_trace.c`, `wayland_pace_collector_selftest` |
 
 **Public extension points and integration limits**
 
@@ -41,15 +41,15 @@ requirements, CI coverage and limits on each backend.
   `on_feedback` publish a bounded, zero-alloc interaction feedback ring for
   host-owned audio or haptic engines without pulling audio/haptic drivers into
   the core stack. Built-in widgets emit semantic events; host sinks are
-  application-owned. Tests: `tests/ui/test_feedback.c`,
-  `tests/app/test_host_binding.c` (`test_feedback_sink`), and
+  application-owned. Tests: `libs/ui/tests/input/test_feedback.c`,
+  `libs/app/tests/test_host_binding.c` (`test_feedback_sink`), and
   `crates/optics-app/tests/headless_e2e.rs`
   (`headless_app_delivers_semantic_feedback_events`).
 
 - **Planar YCbCr / multi-plane dma-buf import** (ADR-0201,
   [ADR-0214](../adr/0214-video-sample-representation.md)). The canvas decodes
   NV12 and P010 using the producer's matrix and range when supplied.
-  `tests/gfx/integration/test_dmabuf_ycbcr.c` compares three matrices and two
+  `libs/gfx/tests/vulkan/test_dmabuf_ycbcr.c` compares three matrices and two
   ranges per supported format. Separate plane allocations require driver
   support and [producer verification](guides/release.md#linux-dma-buf-zero-copy-gate).
 
@@ -57,8 +57,8 @@ requirements, CI coverage and limits on each backend.
   release)` runs `release` exactly once before the bytes are freed, at reap or
   `optics_ui_release`. Every built-in widget's state is plain data and passes
   `nullptr`, so only custom widgets that own resources call it with a
-  destructor. Tests: `tests/ui/test_store.c` (`test_state_release`) and the
-  store model, `tests/ui/store_model.h`, which also drives the fuzz harness.
+  destructor. Tests: `libs/ui/tests/store/test_store.c` (`test_state_release`) and the
+  store model, `libs/ui/tests/store/store_model.h`, which also drives the fuzz harness.
 
 ## Open implementation and verification work
 

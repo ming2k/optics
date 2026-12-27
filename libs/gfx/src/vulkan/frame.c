@@ -520,9 +520,7 @@ optics_gfx_result optics_gfx_surface_begin_frame(optics_gfx_surface *s,
             .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
             .pNext = &export_info,
         };
-        vr = vkCreateSemaphore(vkd, &semaphore_info, nullptr, &s->render_finished[slot]);
-        if (vr == VK_SUCCESS)
-            optics_gfx_vk_semaphore_object_created(s->device, s->render_finished[slot]);
+        vr = optics_gfx_vk_create_semaphore(s->device, &semaphore_info, &s->render_finished[slot]);
         if (vr != VK_SUCCESS) {
             OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE,
                                "offscreen export semaphore reset failed", vr);
@@ -746,10 +744,7 @@ static bool restore_signalled_fence(optics_gfx_surface *s, optics_gfx_per_frame 
         .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
         .flags = VK_FENCE_CREATE_SIGNALED_BIT,
     };
-    if (vkCreateFence(s->device->device, &fci, nullptr, &pf->in_flight) != VK_SUCCESS)
-        return false;
-    optics_gfx_vk_fence_object_created(s->device, pf->in_flight);
-    return true;
+    return optics_gfx_vk_create_fence(s->device, &fci, &pf->in_flight) == VK_SUCCESS;
 }
 
 static optics_gfx_result frame_submit_failure(optics_gfx_frame *f, VkResult vr,
@@ -787,14 +782,12 @@ optics_gfx_result optics_gfx_frame_request_completion_fd(optics_gfx_frame *f) {
             .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
             .pNext = &export_info,
         };
-        VkResult vr =
-            vkCreateSemaphore(d->device, &semaphore_info, nullptr, &pf->completion_export);
+        VkResult vr = optics_gfx_vk_create_semaphore(d, &semaphore_info, &pf->completion_export);
         if (vr != VK_SUCCESS) {
             OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE,
                                "window completion semaphore creation failed", vr);
             return OPTICS_GFX_ERROR_BACKEND_FAILURE;
         }
-        optics_gfx_vk_semaphore_object_created(d, pf->completion_export);
     }
     f->completion_requested = true;
     return OPTICS_GFX_OK;

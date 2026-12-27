@@ -668,7 +668,6 @@ impl Stats {
     /// the build here until it is mirrored.
     pub(crate) fn from_raw(raw: sys::optics_ui_stats) -> Self {
         let sys::optics_ui_stats {
-            struct_size: _,
             live_nodes,
             node_capacity,
             damage_rects,

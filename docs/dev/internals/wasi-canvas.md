@@ -29,8 +29,8 @@ from that snapshot.
 
 Each row segment starts with a fresh conversion. Adjacent pixels share
 output bytes only when all four linear float channels compare equal.
-The [installed SDK test](../../../tests/gfx/wasm/test_cpu.c) compares rows
-against a one-pixel-wide reference. [CPU tests](../../../tests/gfx/unit/test_canvas_cpu.c)
+The [installed SDK test](../../../libs/gfx/tests/wasm/test_cpu.c) compares rows
+against a one-pixel-wide reference. [CPU tests](../../../libs/gfx/tests/canvas/test_canvas_cpu.c)
 cover gaps, overflow and multiple passes.
 
 ## Recording and dispatch
@@ -49,7 +49,7 @@ restores the last links so callers can append another pass and retry.
 Header word 4 contains the active count. Zero selects the dense path.
 Initialization, full clears, all-active grids and lists exceeding 65,535
 tiles use dense dispatch. Each sparse tile receives four 8 × 8 workgroups.
-The [browser fixture](../../../tests/gfx/webgpu/scene.c) exercises two corner
+The [browser fixture](../../../libs/gfx/tests/webgpu/scene.c) exercises two corner
 tiles, an injected failure, an appended draw and a successful retry.
 Presentation still copies the full persistent buffer to the browser texture.
 
@@ -67,8 +67,8 @@ The maximum absolute difference fell from 29 to one.
 Additive blending can produce alpha above one. Use accumulated alpha to
 unpremultiply and re-premultiply around sRGB encoding, then clamp the
 output bytes. Treating alpha two as opaque halved the red channel from
-89 to 44 in the [additive fixture](../../../tests/gfx/webgpu/scene.c).
-The [browser tests](../../../tests/gfx/webgpu/test.mjs) check both format
+89 to 44 in the [additive fixture](../../../libs/gfx/tests/webgpu/scene.c).
+The [browser tests](../../../libs/gfx/tests/webgpu/test.mjs) check both format
 orders and a clipped translucent disc.
 
 ## Frame-time evidence

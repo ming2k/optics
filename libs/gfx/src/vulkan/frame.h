@@ -215,7 +215,6 @@ struct optics_gfx_surface {
     VkSurfaceKHR vk_surface; /* VK_NULL_HANDLE for offscreen surfaces */
     bool owns_vk_surface;    /* true when created from OPTICS_GFX_TYPE_SURFACE_NATIVE_DESC */
     bool vsync;
-    bool hdr_preferred;
     bool offscreen; /* ADR-0013: no swapchain, surface-owned images */
     bool readback_supported;
     /* The present mode the swapchain actually uses (ADR-0187). Never a guess:
@@ -291,10 +290,8 @@ struct optics_gfx_surface {
     uint32_t offscreen_format_count;
     bool hdr_actual;
 
-    /* ADR-0069: the color space the surface presents in, and the
-     * caller's preference list (copied from optics_gfx_surface_color_space_desc;
-     * NULL/0 = legacy hdr_preferred mapping). Retained so resize
-     * re-negotiates the same contract. */
+    /* ADR-0069: negotiated presentation space and the caller's preference
+     * list, copied for renegotiation on resize. */
     optics_gfx_color_space output_color_space;
     optics_gfx_color_space *requested_spaces;
     uint32_t requested_space_count;

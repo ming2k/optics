@@ -56,11 +56,7 @@ const char *optics_gfx_site_label(optics_gfx_site site) {
     case OPTICS_GFX_SITE_VK_SAMPLER:
         return "vulkan/sampler.c:optics_gfx_sampler_create";
     case OPTICS_GFX_SITE_VK_PIPELINE:
-        /* One chokepoint serves all three factories — graphics, compute and the
-         * canvas cache — so the label names the chokepoint, not one caller
-         * (ADR-0197). A per-factory label would be a fourth place to keep in
-         * sync and would still be wrong for canvas. */
-        return "vulkan/objects.c:optics_gfx_vk_*_object_created";
+        return "vulkan/objects.c:optics_gfx_vk_create_*";
     case OPTICS_GFX_SITE_VK_TARGET:
         return "vulkan/target.c:optics_gfx_target_create";
     case OPTICS_GFX_SITE_BINDLESS:

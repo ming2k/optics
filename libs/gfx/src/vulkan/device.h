@@ -114,11 +114,6 @@ struct optics_gfx_device {
 
     VkDevice device;
 
-    bool has_external_memory_fd;
-    bool has_external_memory_dma_buf;
-    bool has_image_drm_format_modifier;
-    bool has_external_semaphore_fd;
-    bool has_queue_family_foreign;
     optics_gfx_device_feature_flags enabled_features;
     optics_gfx_queue_global_priority queue_global_priority;
     optics_gfx_drm_device_identity drm_identity;
@@ -322,7 +317,6 @@ optics_gfx_result optics_gfx_vk_bindless_register_raw_buffer(optics_gfx_device *
                                                              optics_gfx_bindless_handle *out);
 
 /* External SYNC_FD semaphore pool used by reusable dma-buf per-frame waits. */
-VkSemaphore optics_gfx_dmabuf_acquire_semaphore_take(optics_gfx_device *device);
 void optics_gfx_dmabuf_acquire_semaphore_recycle(optics_gfx_device *device, VkSemaphore semaphore);
 void optics_gfx_dmabuf_acquire_semaphore_pool_destroy(optics_gfx_device *device);
 

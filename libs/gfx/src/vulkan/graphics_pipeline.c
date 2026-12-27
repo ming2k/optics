@@ -155,17 +155,11 @@ optics_gfx_result optics_gfx_graphics_pipeline_create(optics_gfx_device *d,
         .pushConstantRangeCount = p->push_bytes > 0 ? 1u : 0u,
         .pPushConstantRanges = p->push_bytes > 0 ? &push_range : nullptr,
     };
-    /* Create into a local and assign only on success. Vulkan leaves the output
-     * handle undefined when creation fails, so a handle written into the struct by
-     * a driver that did not finish must never reach the epilogue's destroy. */
-    VkPipelineLayout created_layout = VK_NULL_HANDLE;
-    VkResult vr = vkCreatePipelineLayout(d->device, &plci, nullptr, &created_layout);
+    VkResult vr = optics_gfx_vk_create_pipeline_layout(d, &plci, &p->layout);
     if (vr != VK_SUCCESS) {
         OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkCreatePipelineLayout failed", vr);
         goto fail;
     }
-    p->layout = created_layout;
-    optics_gfx_vk_layout_object_created(d, p->layout);
 
     /* Shader modules — temporaries, destroyed after pipeline creation. */
     {
@@ -176,6 +170,7 @@ optics_gfx_result optics_gfx_graphics_pipeline_create(optics_gfx_device *d,
         };
         vr = vkCreateShaderModule(d->device, &smv, nullptr, &vs);
         if (vr != VK_SUCCESS) {
+            vs = VK_NULL_HANDLE;
             OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE,
                                "vertex vkCreateShaderModule failed", vr);
             goto fail;
@@ -187,6 +182,7 @@ optics_gfx_result optics_gfx_graphics_pipeline_create(optics_gfx_device *d,
         };
         vr = vkCreateShaderModule(d->device, &smf, nullptr, &fs);
         if (vr != VK_SUCCESS) {
+            fs = VK_NULL_HANDLE;
             OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE,
                                "fragment vkCreateShaderModule failed", vr);
             goto fail;
@@ -293,11 +289,7 @@ optics_gfx_result optics_gfx_graphics_pipeline_create(optics_gfx_device *d,
         .pDynamicState = &dyn,
         .layout = p->layout,
     };
-    VkPipeline created_pipeline = VK_NULL_HANDLE;
-    optics_gfx_device_vk_pipeline_cache_lock(d);
-    vr = vkCreateGraphicsPipelines(d->device, d->pipeline_cache, 1, &gpci, nullptr,
-                                   &created_pipeline);
-    optics_gfx_device_vk_pipeline_cache_unlock(d);
+    vr = optics_gfx_vk_create_graphics_pipeline(d, &gpci, &p->pipeline);
     vkDestroyShaderModule(d->device, vs, nullptr);
     vkDestroyShaderModule(d->device, fs, nullptr);
     vs = VK_NULL_HANDLE;
@@ -308,23 +300,11 @@ optics_gfx_result optics_gfx_graphics_pipeline_create(optics_gfx_device *d,
         goto fail;
     }
 
-    p->pipeline = created_pipeline;
     *out = p;
-    /* The row tracks the VkPipeline object, which is created here and destroyed
-     * whenever the retire queue reaches it — not the wrapper, which "host"
-     * already counts (ADR-0129, ADR-0197). */
-    optics_gfx_vk_pipeline_object_created(d, p->pipeline);
     return OPTICS_GFX_OK;
 
 fail:
-    /* One epilogue, so an error path added later cannot forget a resource. Every
-     * call tolerates the null handle of a step that never ran, and because both
-     * handles are assigned only after their create succeeded, a failed create
-     * cannot leave an undefined handle here to be destroyed. */
-    optics_gfx_vk_pipeline_object_destroyed(d, p->pipeline);
-    p->pipeline = VK_NULL_HANDLE;
     optics_gfx_vk_layout_object_destroyed(d, p->layout);
-    p->layout = VK_NULL_HANDLE;
     if (vs != VK_NULL_HANDLE)
         vkDestroyShaderModule(d->device, vs, nullptr);
     if (fs != VK_NULL_HANDLE)

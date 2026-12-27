@@ -15,6 +15,53 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.131] - 2026-12-28
+
+### Added
+
+- The source release now includes Cargo directory checksums. Applications
+  with a locked Optics Git tag can [use the release archive](docs/how-to/use-release-archive.md#keep-a-git-dependency-and-lockfile)
+  for both Rust and native sources without a second checkout.
+
+### Changed
+
+- **Breaking C ABI**. Rebuild the libraries, applications and Rust bindings
+  together against `0.0.131`. Remove `.size` from `optics_ui_desc`,
+  `optics_ui_theme` and `optics_ui_input`. Replace `OPTICS_UI_DESC_INIT` with
+  `{}`. Pass `.theme = &palette` to copy a palette during creation. Omit
+  the pointer for the default theme. An explicit transparent palette stays
+  transparent.
+- Remove `struct_size` from `optics_gfx_device_limits`, `optics_ui_stats`
+  and `optics_ui_devtools_metrics`. Use `{}` for both
+  `OPTICS_GFX_DEVICE_LIMITS_INIT` and `OPTICS_UI_DEVTOOLS_METRICS_INIT`.
+  Passing a null device to `optics_gfx_device_get_limits` clears a valid
+  output and returns `OPTICS_GFX_ERROR_INVALID_ARGUMENT` on every backend.
+- Replace `optics_gfx_surface_desc.hdr_preferred` with the
+  [ordered color spaces](docs/how-to/manage-color.md#hdr-output)
+  `BT2020_PQ`, `SCRGB`, `SRGB`. The default request is sRGB.
+- Request [dma-buf features](docs/reference/api.md#semantic-device-capabilities)
+  explicitly through `optics_gfx_device_features_desc` or Rust
+  `DeviceFeatures`. Passing Vulkan extension names alone leaves those
+  features disabled. Window completion FDs work independently.
+- Text diagnostics use the `text` log category. Update filters matching
+  `glyph`. Linux hosts using `A11Y_FORCE` should set
+  `OPTICS_WINDOW_A11Y_FORCE` instead.
+
+### Fixed
+
+- UI and text contexts and UI arenas honor the device allocator. A failed
+  font backend releases its partial state before switching to measurement
+  with monospace metrics. Custom allocators must supply both callbacks.
+- A new clipboard request keeps the queued text bound to the original
+  editor. Direct delivery works after an earlier request completes or
+  is cancelled.
+- Vulkan rejects duplicate color-space, offscreen-format and dma-buf
+  surface descriptors before overwriting owned storage.
+- Linux AT-SPI registers the application root and exposes accessible
+  properties, object references, action lists and Unicode text ranges
+  using the protocol's wire types. Private clients using methods such as
+  `GetCurrentValue` must read the corresponding property.
+
 ## [0.0.130] - 2026-12-27
 
 ### Fixed

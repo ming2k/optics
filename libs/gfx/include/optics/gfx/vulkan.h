@@ -105,7 +105,7 @@ OPTICS_GFX_API optics_gfx_format optics_gfx_format_from_vk(VkFormat vf);
  * so the array index a shader uses is `handle & OPTICS_GFX_BINDLESS_SLOT_MASK`.
  * The helpers below decode a handle on the host; they are the host half of
  * the same contract and are pinned against the Slang declarations by
- * `tests/gfx/integration/test_bindless_contract.c`.
+ * `libs/gfx/tests/shaders/test_bindless_contract.c`.
  *
  * The storage-image binding is declared with ONE shader-visible format per
  * pipeline: `rgba8` for SDR content, `rgba16f` when the pipeline was built

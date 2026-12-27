@@ -3,7 +3,7 @@
  * 2D vector coverage evaluation (ADR-0116, ADR-0121).
  *
  * <optics/gfx/curve.h> provides host-side line segment representations;
- * tests/gfx/unit/test_canvas_coverage.c pins the 2D evaluation.
+ * libs/gfx/tests/canvas/test_canvas_coverage.c pins the 2D evaluation.
  */
 
 #ifndef OPTICS_GFX_VECTOR_EVAL_SLANG

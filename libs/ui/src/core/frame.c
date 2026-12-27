@@ -172,25 +172,9 @@ void optics_ui_begin(optics_ui *ui, const optics_ui_input *input) {
     optics_gfx_arena_reset(&ui->arena);
     optics_ui__ghost_begin_frame(ui); /* ghosts survive the reset; clear refresh marks */
 
-    /* Size-aware copy (ADR-0036): zero = legacy/trust full struct; >0
-     * clamps to min(caller, lib) so apps compiled against older or newer
-     * headers degrade cleanly without ABI break. */
-    ui->input = (optics_ui_input){};
-    if (input) {
-        size_t want = input->size ? input->size : sizeof(optics_ui_input);
-        if (want > sizeof(optics_ui_input))
-            want = sizeof(optics_ui_input);
-        /* A partial snapshot cannot describe which keys are held. */
-        if (want > offsetof(optics_ui_input, key_state) &&
-            want < offsetof(optics_ui_input, key_state) + sizeof input->key_state)
-            want = offsetof(optics_ui_input, key_state);
-        memcpy(&ui->input, input, want);
-        ui->input.size = sizeof(optics_ui_input);
-        /* A hostile or buggy host key_count must never drive reads past the
-         * fixed keys[] array. */
-        if (ui->input.key_count > OPTICS_UI_INPUT_MAX_KEYS)
-            ui->input.key_count = OPTICS_UI_INPUT_MAX_KEYS;
-    }
+    ui->input = input ? *input : (optics_ui_input){};
+    if (ui->input.key_count > OPTICS_UI_INPUT_MAX_KEYS)
+        ui->input.key_count = OPTICS_UI_INPUT_MAX_KEYS;
 #if OPTICS_DEVTOOLS_ENABLED
     {
         const bool armed = ui->devtools_pick_armed;

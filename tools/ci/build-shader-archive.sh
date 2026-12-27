@@ -3,7 +3,6 @@
 set -euo pipefail
 out=${1:?Pass a new output directory}
 tag=${2:-}
-python3 tools/check_versions.py
 version=$(meson introspect --projectinfo meson.build | jq -er .version)
 if [[ -n $tag && ( $tag != "v$version" || ! $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ) ]]; then
     echo "Expected tag v$version, got $tag" >&2
@@ -35,16 +34,19 @@ assemble() {
 
 assemble "$work/first"
 assemble "$work/repeat"
-diff -qr "$work/first/$name/libs/gfx/generated" "$work/repeat/$name/libs/gfx/generated"
-cmp "$work/first/$archive" "$work/repeat/$archive"
+if ! cmp "$work/first/$archive" "$work/repeat/$archive"; then
+    diff -qr "$work/first/$name" "$work/repeat/$name" >&2
+    exit 1
+fi
 
 # Exercise source selection even with a complete bundle present.
 meson setup "$work/source" "$work/first/$name" --buildtype=release -Dshader_mode=source -Dtests=true
 meson compile -C "$work/source"
+meson test -C "$work/source" --no-rebuild version_lockstep_tree --print-errorlogs
 for file in "$work/first/$name"/libs/gfx/generated/*.spv; do
     cmp "$file" "$work/source/libs/gfx/${file##*/}"
 done
-meson test -C "$work/source" --suite unit --suite e2e --print-errorlogs
+meson test -C "$work/source" --no-rebuild --suite unit --suite e2e --print-errorlogs
 mkdir "$out"
 mv "$work/first/$archive" "$out/"
 (cd "$out" && sha256sum "$archive" | tee "$archive.sha256sum")

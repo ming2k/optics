@@ -96,7 +96,7 @@ typedef struct optics_gfx_dmabuf_image_desc {
  * Error classification:
  *   - OPTICS_GFX_ERROR_INVALID_ARGUMENT: invalid descriptor, extent, stride,
  *     fd (including EBADF or plane/sync fd collision), or colour tag.
- *   - OPTICS_GFX_ERROR_UNSUPPORTED: missing dma-buf/sync extensions,
+ *   - OPTICS_GFX_ERROR_UNSUPPORTED: required dma-buf or sync feature disabled,
  *     unsupported format/modifier/disjoint combination (including driver
  *     safety guards such as Lavapipe disjoint plane binding), or incompatible
  *     external memory handle.
@@ -127,8 +127,8 @@ OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_canvas_wait_dma
  * specific format/modifier pair. */
 OPTICS_GFX_API bool optics_gfx_dmabuf_supported(const optics_gfx_device *d);
 
-/* Whether acquire_sync_fd can be imported through VK_KHR_external_semaphore_fd.
- * This is only required when optics_gfx_dmabuf_image_desc.has_acquire_sync_fd is true. */
+/* Whether OPTICS_GFX_DEVICE_FEATURE_DMABUF_SYNC_FILE is enabled for
+ * acquire-fence import and explicit-sync dma-buf export. */
 OPTICS_GFX_API bool optics_gfx_dmabuf_sync_supported(const optics_gfx_device *d);
 
 /* Enumerate the DRM format modifiers (1..=4 planes) a buffer of `format` may

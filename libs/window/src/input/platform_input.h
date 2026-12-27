@@ -18,7 +18,7 @@
  *
  * It is also the shared home for the scroll-channel classification
  * (below): pure, dependency-free, unit-testable headlessly
- * (tests/window/test_platform_input.c).
+ * (libs/window/tests/input/test_platform_input.c).
  */
 #ifndef OPTICS_WINDOW_PLATFORM_INPUT_H
 #define OPTICS_WINDOW_PLATFORM_INPUT_H

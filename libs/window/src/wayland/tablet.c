@@ -2,8 +2,8 @@
  *
  * Bridges Wayland tablet events into the pointer accumulator: pen motion
  * drives the same cursor coordinates, tip contact drives OPTICS_WINDOW_BUTTON_LEFT,
- * and pressure/eraser ride along in the new size-guarded optics_window_input pen
- * fields. The tablet-tool protocol state machine (manager → seat →
+ * and optics_window_input carries pen pressure and eraser state.
+ * The tablet-tool protocol state machine (manager → seat →
  * per-tool objects) lives entirely here; display.c discovers the global
  * and seat.c provides the host callbacks.
  *

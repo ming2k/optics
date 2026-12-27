@@ -111,6 +111,11 @@ int optics_test_report(const char *file) {
     const int checks = atomic_load_explicit(&g_checks, memory_order_relaxed);
     const int failures = atomic_load_explicit(&g_failures, memory_order_relaxed);
     if (failures == 0 && g_skipped) {
+        const char *required = getenv("OPTICS_TEST_REQUIRE_ALL");
+        if (required && strcmp(required, "1") == 0) {
+            fprintf(stderr, "FAIL %s: required test skipped: %s\n", file, g_skip_reason);
+            return EXIT_FAILURE;
+        }
         fprintf(stderr, "SKIP %s: %s\n", file, g_skip_reason);
         return 77;
     }

@@ -61,13 +61,13 @@ with headless tests that run on every platform (ADR-0202):
 
 | Policy | Shared home | Test |
 |---|---|---|
-| Native key → key id | `src/input/platform_keymap.c` | `tests/window/test_platform_keymap.c` |
-| Input accumulation, pointer buttons and scrolling | `src/input/platform_input.c` and `src/input/platform_input.h` | `tests/window/test_platform_input.c` |
-| UTF-8 clipping, text predicate | `src/input/platform_text.c` | `tests/window/test_platform_text.c` |
-| Cursor policy and image validation | `src/input/cursor.c` and `src/input/cursor_image.h` | `tests/window/test_cursor.c`, `tests/window/test_app_api.c` |
-| File selection size and termination | `src/picker.h` | `tests/window/test_uri.c`, `tests/window/integration/test_file_dialog_portal.c` |
-| Frame cadence | `src/frame/display_pacer.c` | `tests/window/test_display_pacer.c` |
-| Frame packet preparation and damage | `src/frame/frame_mailbox.c` | `tests/window/test_frame_mailbox.c` |
+| Native key → key id | `src/input/platform_keymap.c` | `libs/window/tests/input/test_platform_keymap.c` |
+| Input accumulation, pointer buttons and scrolling | `src/input/platform_input.c` and `src/input/platform_input.h` | `libs/window/tests/input/test_platform_input.c` |
+| UTF-8 clipping, text predicate | `src/input/platform_text.c` | `libs/window/tests/input/test_platform_text.c` |
+| Cursor policy and image validation | `src/input/cursor.c` and `src/input/cursor_image.h` | `libs/window/tests/input/test_cursor.c`, `libs/window/tests/test_app_api.c` |
+| File selection size and termination | `src/picker.h` | `libs/window/tests/test_uri.c`, `libs/window/tests/test_file_dialog_portal.c` |
+| Frame cadence | `src/frame/display_pacer.c` | `libs/window/tests/frame/test_display_pacer.c` |
+| Frame packet preparation and damage | `src/frame/frame_mailbox.c` | `libs/window/tests/frame/test_frame_mailbox.c` |
 
 Text editing binds the identical events the platform's way: ui's
 `optics_ui_key_convention` (`optics_ui_desc.key_convention`, zero = the

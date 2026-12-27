@@ -33,7 +33,7 @@ project-wide documents.
 Link the [charter](../../governance.md) from the repository README.
 Keep the charter's routes to the public, engineering
 and decision entry points intact. Each entry point directs readers to
-its own material. The [link check](../../../tools/check_doc_links.py)
+its own material. The [link check](../../../tests/project/test_doc_links.py)
 verifies these paths independently of link labels and order.
 
 Use an `index.md` or `README.md` where it provides a stable entry point,
@@ -81,7 +81,7 @@ repository root.
 ```sh
 python3 tools/check_adrs.py --write
 python3 tools/check_adrs.py
-python3 tools/check_doc_links.py
+python3 -B tests/project/test_doc_links.py
 ```
 
 Both checks run in the Meson `lint` suite. Reviewers verify the decision

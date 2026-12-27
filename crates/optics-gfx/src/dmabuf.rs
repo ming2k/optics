@@ -2,15 +2,14 @@
 
 use super::*;
 
-/// Whether `device` supports dma-buf import (was created with the required
-/// Vulkan extensions). A compositor checks this before advertising
+/// Whether [`DeviceFeatures::DMABUF`] is enabled. A compositor checks this before advertising
 /// `zwp_linux_dmabuf_v1` to clients.
 pub fn dmabuf_supported(device: &Device) -> bool {
     unsafe { sys::optics_gfx_dmabuf_supported(device.raw) }
 }
 
-/// Whether this device can import/export Linux sync_file fences alongside
-/// dma-bufs through `VK_KHR_external_semaphore_fd`.
+/// Whether [`DeviceFeatures::DMABUF_SYNC_FILE`] is enabled for importing
+/// and exporting Linux sync files alongside dma-bufs.
 pub fn dmabuf_sync_supported(device: &Device) -> bool {
     unsafe { sys::optics_gfx_dmabuf_sync_supported(device.raw) }
 }

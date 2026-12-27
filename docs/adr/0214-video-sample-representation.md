@@ -58,4 +58,4 @@ Chroma siting and tone mapping remain independent concerns.
 
 - [0069](0069-color-management.md)
 - [0070](0070-icc-in-tree-parser.md)
-- [Integration test](../../tests/gfx/integration/test_dmabuf_ycbcr.c)
+- [Integration test](../../libs/gfx/tests/vulkan/test_dmabuf_ycbcr.c)

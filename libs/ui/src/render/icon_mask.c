@@ -338,7 +338,7 @@ optics_ui__icon_mask *optics_ui__icon_mask_acquire(optics_ui *ui, optics_ui_icon
         return nullptr;
 
     optics_gfx_arena arena;
-    if (optics_gfx_arena_init(&arena, 64u * 1024u, nullptr) != OPTICS_GFX_OK) {
+    if (optics_ui__arena_init(ui, &arena, 64u * 1024u) != OPTICS_GFX_OK) {
         optics_gfx_canvas_release(canvas);
         return nullptr;
     }

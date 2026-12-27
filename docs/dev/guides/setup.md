@@ -26,7 +26,8 @@ conformance suite also needs Sway and Lavapipe.
 
 Install `libsystemd` for portal file dialogs, live theme and accessibility
 preferences, and AT-SPI. With `dbus-run-session`, the integration suite
-checks file selection on a private bus without opening a desktop dialog.
+checks portal file selection and the AT-SPI bridge on private buses.
+Neither test requires a desktop session.
 
 **Windows** requires Direct3D 12 with enhanced barriers, Shader Model 6.6,
 DXGI, standalone Slang with DXIL support and modern MinGW-w64 headers.
@@ -92,9 +93,9 @@ meson compile -C build-gcc
 meson test -C build-gcc
 ```
 
-The default root build links `gfx`, `window`, `ui`, and `app` directly; a reduced
-feature build may omit the UI stack. Do not install one library before building
-the next, and do not configure nested Meson subprojects.
+The default desktop build includes `gfx`, `window`, `text`, `ui` and `app` in
+one Meson project. Configure them together without installing intermediate
+libraries or configuring nested Meson subprojects.
 
 Useful feature options are defined in `meson_options.txt`:
 
@@ -133,12 +134,11 @@ meson setup --reconfigure build -Dexamples=true -Dtests=true
 
 ## Build
 
-```bash
-meson compile -C build
-meson test -C build
-```
+For daily checks, `meson test -C build` builds the selected tests and their
+dependencies. See [Testing](testing.md#running-tests) for focused selections.
 
-Run representative binaries from their module directories:
+To build the examples and all other default targets, run
+`meson compile -C build`. Try the examples from their module directories.
 
 ```bash
 ./build/examples/showcase/widget_gallery

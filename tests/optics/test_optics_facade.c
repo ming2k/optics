@@ -9,11 +9,17 @@
  * Version macros and runtime accessors are checked by test_version_lockstep.c.
  */
 
-#include "optics_test.h"
-
 #include <optics/optics.h>
 
+#include "optics_test.h"
+
+#if !defined(OPTICS_HAVE_TEXT) || !defined(OPTICS_HAVE_UI) || !defined(OPTICS_HAVE_APP)
+#error "The full desktop facade must advertise text, ui and app"
+#endif
+
 int main(void) {
+    (void)optics_gfx_site_label(OPTICS_GFX_SITE_NONE);
+
     /* Public gfx geometry. */
     optics_gfx_vec2 v = {.x = 10.0f, .y = 20.0f};
     OT_EXPECT(v.x == 10.0f && v.y == 20.0f);

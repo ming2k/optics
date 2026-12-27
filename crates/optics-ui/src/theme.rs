@@ -1,6 +1,7 @@
 use crate::{Color, Shadow, sys};
 
-/// Visual theme token dictionary (ADR-0032).
+/// A complete palette. Transparent colors are literal. To customize a few
+/// tokens, start with [`Theme::light`] or [`Theme::dark`].
 #[derive(Debug, Clone, Copy)]
 pub struct Theme(pub(crate) sys::optics_ui_theme);
 

@@ -181,13 +181,12 @@ optics_gfx_result optics_gfx_vk_upload_to_buffer(optics_gfx_device *d, VkBuffer 
 
     if (use_xfer) {
         VkSemaphoreCreateInfo sci = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
-        vr = vkCreateSemaphore(d->device, &sci, nullptr, &handoff);
+        vr = optics_gfx_vk_create_semaphore(d, &sci, &handoff);
         if (vr != VK_SUCCESS) {
             OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE,
                                "vkCreateSemaphore (upload handoff) failed", vr);
             goto fail;
         }
-        optics_gfx_vk_semaphore_object_created(d, handoff);
         /* Acquire on graphics. */
         vr = optics_gfx_vk_new_transient_cmd(d, d->graphics_family, &gfx_pool, &gfx_cmd);
         if (vr != VK_SUCCESS) {
@@ -584,13 +583,12 @@ optics_gfx_result optics_gfx_vk_upload_to_image(optics_gfx_device *d,
 
     if (use_xfer) {
         VkSemaphoreCreateInfo sci = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
-        vr = vkCreateSemaphore(d->device, &sci, nullptr, &handoff);
+        vr = optics_gfx_vk_create_semaphore(d, &sci, &handoff);
         if (vr != VK_SUCCESS) {
             OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE,
                                "vkCreateSemaphore (image handoff) failed", vr);
             goto fail;
         }
-        optics_gfx_vk_semaphore_object_created(d, handoff);
         /* Graphics-queue: acquire + final layout transition. */
         vr = optics_gfx_vk_new_transient_cmd(d, d->graphics_family, &gfx_pool, &gfx_cmd);
         if (vr != VK_SUCCESS) {

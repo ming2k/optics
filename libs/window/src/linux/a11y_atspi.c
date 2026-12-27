@@ -22,15 +22,10 @@
  * accessible-name; int 0 otherwise), and an (empty) properties dict.
  * This is what orca / pyatspi actually subscribe to through the registry.
  *
- * What AT-SPI clients get today (e.g. orca):
- *   - A read-only widget tree with Name, Role, RoleName, State, Parent,
- *     ChildCount, ChildAtIndex, plus Action (DoAction activates through
- *     optics_window_ui_host.a11y_activate — ADR-0062), Text, and Value. Enough for orca to
- *     read the UI aloud, announce focus/tree/name/value changes, echo
- *     typed text (TextChanged deltas), and operate controls.
- *
- * What they can't do yet: set values/selections programmatically, or hear
- * live-region announcements. Those land in subsequent revisions.
+ * Clients can traverse the widget tree, read text and values, and invoke
+ * DoAction through optics_window_ui_host.a11y_activate (ADR-0062).
+ * The host interface does not support writing values or selections.
+ * Live-region announcements are not wired to the bus.
  *
  * Build gate: OPTICS_WINDOW_HAVE_ATSPI (defined when libsystemd is available).
  */
@@ -44,6 +39,7 @@ const bool optics_window_a11y_bridge_present = true;
 
 /* _GNU_SOURCE is provided by the build system (add_project_arguments). */
 #include "a11y/a11y_util.h"
+#include <errno.h>
 #include <optics/window/a11y.h>
 #include <optics/window/host.h>
 #include <stdio.h>
@@ -84,10 +80,6 @@ typedef struct {
 
 static a11y_state g_state;
 
-static const char *node_string(const optics_window_a11y__node *n) {
-    return n ? n->name : "";
-}
-
 /* find_node: returns ptr into g_state.nodes or NULL */
 static optics_window_a11y__node *find_node(optics_window_node_id id) {
     if (id == 0)
@@ -113,7 +105,7 @@ static const optics_window_a11y__node *find_prev(optics_window_node_id id) {
 /* ------------------------------------------------------------------ */
 
 static sd_bus *g_a11y_bus = nullptr;
-static char g_unique[128] = {}; /* our unique bus name on a11y bus  */
+static const char *g_unique; /* borrowed from g_a11y_bus */
 
 /* Path helpers. Root is /org/a11y/atspi/accessible/root; widgets use
  * /org/a11y/atspi/accessible/<node id>. */
@@ -156,20 +148,38 @@ static const optics_window_ui_host *g_ui_host = nullptr;
 /*  org.a11y.atspi.Accessible method handlers                          */
 /* ------------------------------------------------------------------ */
 
-/* GetName / GetDescription / GetRole / GetRoleName / GetParent /
- * GetChildCount / GetChildAtIndex / GetState / GetIndexInParent /
- * GetApplication / GetAttributes */
-static int m_get_name(sd_bus_message *m, void *u, sd_bus_error *e) {
-    (void)u;
-    (void)e;
-    const char *path = sd_bus_message_get_path(m);
+static int accessible_property(sd_bus *bus, const char *path, const char *iface,
+                               const char *property, sd_bus_message *reply, void *user,
+                               sd_bus_error *error) {
+    (void)bus;
+    (void)iface;
+    (void)user;
+    (void)error;
     optics_window_node_id id = 0;
     if (parse_path(path, &id) != 0)
-        return sd_bus_reply_method_return(m, "s", "");
-    if (id == 0)
-        return sd_bus_reply_method_return(m, "s", "window application");
-    optics_window_a11y__node *n = find_node(id);
-    return sd_bus_reply_method_return(m, "s", n ? node_string(n) : "");
+        return -ENOENT;
+    const optics_window_a11y__node *node = find_node(id);
+    if (strcmp(property, "Name") == 0)
+        return sd_bus_message_append(reply, "s",
+                                     !id    ? "window application"
+                                     : node ? node->name
+                                            : "");
+    if (strcmp(property, "Description") == 0)
+        return sd_bus_message_append(reply, "s", node ? node->description : "");
+    if (strcmp(property, "Parent") == 0) {
+        if (!node)
+            return sd_bus_message_append(reply, "(so)", "", "/org/a11y/atspi/null");
+        char parent[64];
+        format_path(parent, sizeof parent, node->parent);
+        return sd_bus_message_append(reply, "(so)", g_unique, parent);
+    }
+
+    /* ChildCount counts immediate children in the current semantic snapshot. */
+    int32_t count = 0;
+    for (size_t i = 0; i < g_state.n; i++)
+        if (g_state.nodes[i].parent == id)
+            count++;
+    return sd_bus_message_append(reply, "i", count);
 }
 
 static int m_get_role(sd_bus_message *m, void *u, sd_bus_error *e) {
@@ -207,51 +217,6 @@ static int m_get_role_name(sd_bus_message *m, void *u, sd_bus_error *e) {
     return sd_bus_reply_method_return(m, "s", optics_window_a11y__role_name(r));
 }
 
-static int m_get_description(sd_bus_message *m, void *u, sd_bus_error *e) {
-    (void)u;
-    (void)e;
-    /* Semantics carry a description for what a control *is* rather than what it
-     * is called (a column's sort direction, for instance). It is read by
-     * clients that announce it after the name; without one there is nothing to
-     * say, which is not an error. */
-    const char *path = sd_bus_message_get_path(m);
-    optics_window_node_id id = 0;
-    optics_window_a11y__node *n = (parse_path(path, &id) == 0 && id != 0) ? find_node(id) : nullptr;
-    return sd_bus_reply_method_return(m, "s", n ? n->description : "");
-}
-
-static int m_get_parent(sd_bus_message *m, void *u, sd_bus_error *e) {
-    (void)u;
-    (void)e;
-    const char *path = sd_bus_message_get_path(m);
-    optics_window_node_id id = 0;
-    if (parse_path(path, &id) != 0 || id == 0) {
-        /* Root's parent is the registry (we return a null reference). */
-        return sd_bus_reply_method_return(m, "so", "", "/org/a11y/atspi/null");
-    }
-    optics_window_a11y__node *n = find_node(id);
-    optics_window_node_id pid = n ? n->parent : 0;
-    char ppath[64];
-    format_path(ppath, sizeof ppath, pid);
-    return sd_bus_reply_method_return(m, "so", g_unique, ppath);
-}
-
-static int m_get_child_count(sd_bus_message *m, void *u, sd_bus_error *e) {
-    (void)u;
-    (void)e;
-    const char *path = sd_bus_message_get_path(m);
-    optics_window_node_id id = 0;
-    if (parse_path(path, &id) != 0)
-        return sd_bus_reply_method_return(m, "i", (int32_t)0);
-    /* Count nodes whose parent == this id (or root for parent==0). */
-    int32_t count = 0;
-    for (size_t i = 0; i < g_state.n; i++) {
-        if (g_state.nodes[i].parent == id)
-            count++;
-    }
-    return sd_bus_reply_method_return(m, "i", count);
-}
-
 static int m_get_child_at_index(sd_bus_message *m, void *u, sd_bus_error *e) {
     (void)u;
     (void)e;
@@ -263,7 +228,7 @@ static int m_get_child_at_index(sd_bus_message *m, void *u, sd_bus_error *e) {
     const char *path = sd_bus_message_get_path(m);
     optics_window_node_id id = 0;
     if (parse_path(path, &id) != 0)
-        return sd_bus_reply_method_return(m, "so", "", "/org/a11y/atspi/null");
+        return sd_bus_reply_method_return(m, "(so)", "", "/org/a11y/atspi/null");
 
     int32_t idx = 0;
     for (size_t i = 0; i < g_state.n; i++) {
@@ -272,11 +237,11 @@ static int m_get_child_at_index(sd_bus_message *m, void *u, sd_bus_error *e) {
         if (idx == want) {
             char cpath[64];
             format_path(cpath, sizeof cpath, g_state.nodes[i].id);
-            return sd_bus_reply_method_return(m, "so", g_unique, cpath);
+            return sd_bus_reply_method_return(m, "(so)", g_unique, cpath);
         }
         idx++;
     }
-    return sd_bus_reply_method_return(m, "so", "", "/org/a11y/atspi/null");
+    return sd_bus_reply_method_return(m, "(so)", "", "/org/a11y/atspi/null");
 }
 
 static int m_get_state(sd_bus_message *m, void *u, sd_bus_error *e) {
@@ -299,26 +264,13 @@ static int m_get_state(sd_bus_message *m, void *u, sd_bus_error *e) {
         optics_window_a11y__state_bits(0, &lo, &hi);
     }
 
-    sd_bus_message *reply = nullptr;
-    int rc = sd_bus_message_new_method_return(m, &reply);
-    if (rc < 0)
-        return rc;
-    rc = sd_bus_message_open_container(reply, 'a', "u");
-    if (rc >= 0)
-        rc = sd_bus_message_append(reply, "uu", lo, hi);
-    if (rc >= 0)
-        rc = sd_bus_message_close_container(reply);
-    if (rc < 0) {
-        sd_bus_message_unref(reply);
-        return rc;
-    }
-    return sd_bus_send(nullptr, reply, nullptr);
+    return sd_bus_reply_method_return(m, "au", 2, lo, hi);
 }
 
 static int m_get_application(sd_bus_message *m, void *u, sd_bus_error *e) {
     (void)u;
     (void)e;
-    return sd_bus_reply_method_return(m, "so", g_unique, "/org/a11y/atspi/accessible/root");
+    return sd_bus_reply_method_return(m, "(so)", g_unique, "/org/a11y/atspi/accessible/root");
 }
 
 static int m_get_index_in_parent(sd_bus_message *m, void *u, sd_bus_error *e) {
@@ -345,102 +297,63 @@ static int m_get_index_in_parent(sd_bus_message *m, void *u, sd_bus_error *e) {
 static int m_get_attributes(sd_bus_message *m, void *u, sd_bus_error *e) {
     (void)u;
     (void)e;
-    /* Return an empty a{ss} dict. */
-    sd_bus_message *reply = nullptr;
-    int rc = sd_bus_message_new_method_return(m, &reply);
-    if (rc < 0)
-        return rc;
-    rc = sd_bus_message_open_container(reply, 'a', "{ss}");
-    if (rc < 0) {
-        sd_bus_message_unref(reply);
-        return rc;
-    }
-    rc = sd_bus_message_close_container(reply);
-    if (rc < 0) {
-        sd_bus_message_unref(reply);
-        return rc;
-    }
-    return sd_bus_send(nullptr, reply, nullptr);
+    return sd_bus_reply_method_return(m, "a{ss}", 0);
 }
 
 static int m_get_interfaces(sd_bus_message *m, void *u, sd_bus_error *e) {
     (void)u;
     (void)e;
-    /* The interface set depends on the widget's role: every object exposes
-     * Accessible; actionable controls add Action; text inputs add Text;
-     * sliders add Value. The root is always Accessible-only. */
-    optics_window_role role = OPTICS_WINDOW_ROLE_NONE;
     optics_window_node_id id = 0;
-    const char *path = sd_bus_message_get_path(m);
-    if (parse_path(path, &id) == 0 && id != 0) {
-        optics_window_a11y__node *n = find_node(id);
-        if (n)
-            role = n->role;
-    }
-
+    (void)parse_path(sd_bus_message_get_path(m), &id);
+    const optics_window_a11y__node *node = find_node(id);
+    optics_window_role role = node ? node->role : OPTICS_WINDOW_ROLE_NONE;
     sd_bus_message *reply = nullptr;
     int rc = sd_bus_message_new_method_return(m, &reply);
-    if (rc < 0)
-        return rc;
-    rc = sd_bus_message_open_container(reply, 'a', "s");
-    if (rc < 0) {
-        sd_bus_message_unref(reply);
-        return rc;
-    }
-
-    rc = sd_bus_message_append(reply, "s", "org.a11y.atspi.Accessible");
-    if (rc < 0) {
-        sd_bus_message_unref(reply);
-        return rc;
-    }
-    if (optics_window_a11y__supports_action(role)) {
+    if (rc >= 0)
+        rc = sd_bus_message_open_container(reply, 'a', "s");
+    if (rc >= 0)
+        rc = sd_bus_message_append(reply, "s", "org.a11y.atspi.Accessible");
+    if (rc >= 0 && !id)
+        rc = sd_bus_message_append(reply, "s", "org.a11y.atspi.Application");
+    if (rc >= 0 && optics_window_a11y__supports_action(role))
         rc = sd_bus_message_append(reply, "s", "org.a11y.atspi.Action");
-        if (rc < 0) {
-            sd_bus_message_unref(reply);
-            return rc;
-        }
-    }
-    if (optics_window_a11y__supports_text(role)) {
+    if (rc >= 0 && optics_window_a11y__supports_text(role))
         rc = sd_bus_message_append(reply, "s", "org.a11y.atspi.Text");
-        if (rc < 0) {
-            sd_bus_message_unref(reply);
-            return rc;
-        }
-    }
-    if (optics_window_a11y__supports_value(role)) {
+    if (rc >= 0 && optics_window_a11y__supports_value(role))
         rc = sd_bus_message_append(reply, "s", "org.a11y.atspi.Value");
-        if (rc < 0) {
-            sd_bus_message_unref(reply);
-            return rc;
-        }
-    }
-
-    rc = sd_bus_message_close_container(reply);
-    if (rc < 0) {
-        sd_bus_message_unref(reply);
-        return rc;
-    }
-    return sd_bus_send(nullptr, reply, nullptr);
+    if (rc >= 0)
+        rc = sd_bus_message_close_container(reply);
+    if (rc >= 0)
+        rc = sd_bus_send(nullptr, reply, nullptr);
+    sd_bus_message_unref(reply);
+    return rc;
 }
 
-/* org.a11y.atspi.Application: GetLocale, GetToolkitName, GetVersion */
-static int m_get_toolkit_name(sd_bus_message *m, void *u, sd_bus_error *e) {
-    (void)u;
-    (void)e;
-    return sd_bus_reply_method_return(m, "s", "window");
+/* org.a11y.atspi.Application */
+static int32_t g_app_id;
+
+static int app_property(sd_bus *bus, const char *path, const char *iface, const char *property,
+                        sd_bus_message *reply, void *user, sd_bus_error *error) {
+    (void)bus;
+    (void)path;
+    (void)iface;
+    (void)user;
+    (void)error;
+    /* Both spellings identify the toolkit. AtspiVersion is the protocol. */
+    if (strcmp(property, "ToolkitVersion") == 0 || strcmp(property, "Version") == 0)
+        return sd_bus_message_append(reply, "s", optics_window_version_string());
+    if (strcmp(property, "AtspiVersion") == 0)
+        return sd_bus_message_append(reply, "s", "2.1");
+    return sd_bus_message_append(reply, "s", "window");
 }
-static int m_get_version(sd_bus_message *m, void *u, sd_bus_error *e) {
-    (void)u;
-    (void)e;
-    return sd_bus_reply_method_return(m, "s", "0.0.29");
-}
+
 static int m_get_locale(sd_bus_message *m, void *u, sd_bus_error *e) {
     (void)u;
     (void)e;
     /* lctype = 0 (messages), return the session locale using standard POSIX
      * precedence. */
-    int32_t lctype = 0;
-    (void)sd_bus_message_read(m, "i", &lctype);
+    uint32_t lctype = 0;
+    (void)sd_bus_message_read(m, "u", &lctype);
     (void)lctype;
     static const char *const k_vars[] = {"LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"};
     const char *loc = nullptr;
@@ -456,48 +369,25 @@ static int m_get_locale(sd_bus_message *m, void *u, sd_bus_error *e) {
     return sd_bus_reply_method_return(m, "s", loc);
 }
 
-/* org.a11y.atspi.Application: Id property — AT clients use this to identify
- * the application. We return the toolkit name; the bus unique name is also
- * commonly used. The data pointer is unused (the value is constant). */
-static int p_get_app_id(sd_bus *bus, const char *path, const char *interface, const char *property,
-                        sd_bus_message *reply, void *u, sd_bus_error *e) {
-    (void)bus;
-    (void)path;
-    (void)interface;
-    (void)property;
-    (void)u;
-    (void)e;
-    return sd_bus_message_append(reply, "s", "window");
-}
-
 /* ------------------------------------------------------------------ */
 /*  Vtables                                                            */
 /* ------------------------------------------------------------------ */
 
-#define HANDLER(name) ((sd_bus_message_handler_t)(name))
-
 static const sd_bus_vtable g_accessible_vtable[] = {
     SD_BUS_VTABLE_START(0),
-    SD_BUS_METHOD("GetName", nullptr, "s", HANDLER(m_get_name), SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("GetDescription", nullptr, "s", HANDLER(m_get_description),
+    SD_BUS_PROPERTY("Name", "s", accessible_property, 0, 0),
+    SD_BUS_PROPERTY("Description", "s", accessible_property, 0, 0),
+    SD_BUS_PROPERTY("Parent", "(so)", accessible_property, 0, 0),
+    SD_BUS_PROPERTY("ChildCount", "i", accessible_property, 0, 0),
+    SD_BUS_METHOD("GetRole", nullptr, "u", m_get_role, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetRoleName", nullptr, "s", m_get_role_name, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetChildAtIndex", "i", "(so)", m_get_child_at_index, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetState", nullptr, "au", m_get_state, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetApplication", nullptr, "(so)", m_get_application, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetIndexInParent", nullptr, "i", m_get_index_in_parent,
                   SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("GetRole", nullptr, "u", HANDLER(m_get_role), SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("GetRoleName", nullptr, "s", HANDLER(m_get_role_name),
-                  SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("GetParent", nullptr, "so", HANDLER(m_get_parent), SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("GetChildCount", nullptr, "i", HANDLER(m_get_child_count),
-                  SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("GetChildAtIndex", "i", "so", HANDLER(m_get_child_at_index),
-                  SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("GetState", nullptr, "au", HANDLER(m_get_state), SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("GetApplication", nullptr, "so", HANDLER(m_get_application),
-                  SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("GetIndexInParent", nullptr, "i", HANDLER(m_get_index_in_parent),
-                  SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("GetAttributes", nullptr, "a{ss}", HANDLER(m_get_attributes),
-                  SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("GetInterfaces", nullptr, "as", HANDLER(m_get_interfaces),
-                  SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetAttributes", nullptr, "a{ss}", m_get_attributes, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetInterfaces", nullptr, "as", m_get_interfaces, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_VTABLE_END,
 };
 
@@ -520,84 +410,48 @@ static const sd_bus_vtable g_event_object_vtable[] = {
 /*  org.a11y.atspi.Action                                              */
 /* ------------------------------------------------------------------ */
 
-static int action_get_n(sd_bus_message *m, void *u, sd_bus_error *e) {
-    (void)u;
-    (void)e;
+static const optics_window_a11y__node *node_at_path(const char *path) {
     optics_window_node_id id = 0;
-    optics_window_a11y__node *n =
-        (parse_path(sd_bus_message_get_path(m), &id) == 0 && id != 0) ? find_node(id) : nullptr;
-    int32_t count = (n && optics_window_a11y__supports_action(n->role)) ? 1 : 0;
-    return sd_bus_reply_method_return(m, "i", count);
+    return parse_path(path, &id) == 0 ? find_node(id) : nullptr;
 }
 
-static int action_named(sd_bus_message *m, void *u, sd_bus_error *e) {
-    (void)u;
-    (void)e;
-    int32_t idx = 0;
-    (void)sd_bus_message_read(m, "i", &idx);
-    optics_window_node_id id = 0;
-    optics_window_a11y__node *n =
-        (parse_path(sd_bus_message_get_path(m), &id) == 0 && id != 0) ? find_node(id) : nullptr;
-    const char *nm = (n && idx == 0) ? optics_window_a11y__action_name(n->role) : nullptr;
-    return sd_bus_reply_method_return(m, "s", nm ? nm : "");
+static const char *action_name(const char *path) {
+    const optics_window_a11y__node *node = node_at_path(path);
+    return node ? optics_window_a11y__action_name(node->role) : nullptr;
 }
 
-static int action_description(sd_bus_message *m, void *u, sd_bus_error *e) {
-    (void)u;
-    (void)e;
-    int32_t idx = 0;
-    (void)sd_bus_message_read(m, "i", &idx);
-    optics_window_node_id id = 0;
-    optics_window_a11y__node *n =
-        (parse_path(sd_bus_message_get_path(m), &id) == 0 && id != 0) ? find_node(id) : nullptr;
-    const char *desc = (n && idx == 0 && optics_window_a11y__supports_action(n->role))
-                           ? "activate the control"
-                           : "";
-    return sd_bus_reply_method_return(m, "s", desc);
+static int action_count(sd_bus *bus, const char *path, const char *iface, const char *property,
+                        sd_bus_message *reply, void *user, sd_bus_error *error) {
+    (void)bus;
+    (void)iface;
+    (void)property;
+    (void)user;
+    (void)error;
+    return sd_bus_message_append(reply, "i", action_name(path) ? 1 : 0);
 }
 
-static int action_keybinding(sd_bus_message *m, void *u, sd_bus_error *e) {
+static const char action_description[] = "activate the control";
+
+static int action_detail(sd_bus_message *m, void *u, sd_bus_error *e) {
     (void)u;
     (void)e;
-    int32_t idx = 0;
-    (void)sd_bus_message_read(m, "i", &idx);
-    /* ui does not surface keybindings per widget; report none. */
-    return sd_bus_reply_method_return(m, "s", "");
+    int32_t index = 0;
+    (void)sd_bus_message_read(m, "i", &index);
+    const char *name = action_name(sd_bus_message_get_path(m));
+    const char *method = sd_bus_message_get_member(m);
+    if (index != 0 || !name || strcmp(method, "GetKeyBinding") == 0)
+        return sd_bus_reply_method_return(m, "s", "");
+    return sd_bus_reply_method_return(
+        m, "s", strcmp(method, "GetDescription") == 0 ? action_description : name);
 }
 
 static int action_get_actions(sd_bus_message *m, void *u, sd_bus_error *e) {
     (void)u;
     (void)e;
-    optics_window_node_id id = 0;
-    optics_window_a11y__node *n =
-        (parse_path(sd_bus_message_get_path(m), &id) == 0 && id != 0) ? find_node(id) : nullptr;
-    sd_bus_message *reply = nullptr;
-    int rc = sd_bus_message_new_method_return(m, &reply);
-    if (rc < 0)
-        return rc;
-    rc = sd_bus_message_open_container(reply, 'a', "(is)");
-    if (rc < 0) {
-        sd_bus_message_unref(reply);
-        return rc;
-    }
-    if (n && optics_window_a11y__supports_action(n->role)) {
-        const char *nm = optics_window_a11y__action_name(n->role);
-        rc = sd_bus_message_open_container(reply, 'r', "is");
-        if (rc >= 0)
-            rc = sd_bus_message_append(reply, "is", 0, nm ? nm : "click");
-        if (rc >= 0)
-            rc = sd_bus_message_close_container(reply);
-        if (rc < 0) {
-            sd_bus_message_unref(reply);
-            return rc;
-        }
-    }
-    rc = sd_bus_message_close_container(reply);
-    if (rc < 0) {
-        sd_bus_message_unref(reply);
-        return rc;
-    }
-    return sd_bus_send(nullptr, reply, nullptr);
+    const char *name = action_name(sd_bus_message_get_path(m));
+    if (!name)
+        return sd_bus_reply_method_return(m, "a(sss)", 0);
+    return sd_bus_reply_method_return(m, "a(sss)", 1, name, action_description, "");
 }
 
 static int action_do(sd_bus_message *m, void *u, sd_bus_error *e) {
@@ -624,15 +478,13 @@ static int action_do(sd_bus_message *m, void *u, sd_bus_error *e) {
 
 static const sd_bus_vtable g_action_vtable[] = {
     SD_BUS_VTABLE_START(0),
-    SD_BUS_METHOD("GetNActions", nullptr, "i", HANDLER(action_get_n), SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("GetName", "i", "s", HANDLER(action_named), SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("GetDescription", "i", "s", HANDLER(action_description),
-                  SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("GetKeyBinding", "i", "s", HANDLER(action_keybinding),
-                  SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("GetActions", nullptr, "a(is)", HANDLER(action_get_actions),
-                  SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("DoAction", "i", "b", HANDLER(action_do), SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_PROPERTY("NActions", "i", action_count, 0, 0),
+    SD_BUS_METHOD("GetName", "i", "s", action_detail, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetLocalizedName", "i", "s", action_detail, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetDescription", "i", "s", action_detail, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetKeyBinding", "i", "s", action_detail, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetActions", nullptr, "a(sss)", action_get_actions, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("DoAction", "i", "b", action_do, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_VTABLE_END,
 };
 
@@ -669,23 +521,21 @@ static const char *text_slice(const char *value, int32_t start, int32_t end) {
     return buf;
 }
 
-static optics_window_a11y__node *node_on_path(sd_bus_message *m) {
-    optics_window_node_id id = 0;
-    if (parse_path(sd_bus_message_get_path(m), &id) != 0 || id == 0)
-        return nullptr;
-    return find_node(id);
+static const char *text_value(const char *path) {
+    const optics_window_a11y__node *node = node_at_path(path);
+    return node && optics_window_a11y__supports_text(node->role) ? node->value : "";
 }
 
-static const char *text_value_of(optics_window_a11y__node *n) {
-    /* `value` is an array (never NULL); the emptiness test is on [0]. */
-    return (n && optics_window_a11y__supports_text(n->role) && n->value[0] != '\0') ? n->value : "";
-}
-
-static int text_char_count(sd_bus_message *m, void *u, sd_bus_error *e) {
-    (void)u;
-    (void)e;
-    return sd_bus_reply_method_return(
-        m, "i", (int32_t)optics_window_a11y__char_count_utf8(text_value_of(node_on_path(m))));
+static int text_length(sd_bus *bus, const char *path, const char *iface, const char *property,
+                       sd_bus_message *reply, void *user, sd_bus_error *error) {
+    (void)bus;
+    (void)iface;
+    (void)property;
+    (void)user;
+    (void)error;
+    /* The host gives us text but no caret offset. Report the end of the text. */
+    return sd_bus_message_append(reply, "i",
+                                 (int32_t)optics_window_a11y__char_count_utf8(text_value(path)));
 }
 
 static int text_get(sd_bus_message *m, void *u, sd_bus_error *e) {
@@ -695,32 +545,8 @@ static int text_get(sd_bus_message *m, void *u, sd_bus_error *e) {
     int rc = sd_bus_message_read(m, "ii", &start, &end);
     if (rc < 0)
         return rc;
-    return sd_bus_reply_method_return(m, "s",
-                                      text_slice(text_value_of(node_on_path(m)), start, end));
-}
-
-static int text_get_all(sd_bus_message *m, void *u, sd_bus_error *e) {
-    (void)u;
-    (void)e;
-    return sd_bus_reply_method_return(m, "s", text_value_of(node_on_path(m)));
-}
-
-static int text_caret(sd_bus_message *m, void *u, sd_bus_error *e) {
-    (void)u;
-    (void)e;
-    /* ui exposes a caret rect (for IME) but not a byte/char offset; report
-     * the caret at the end so orca reads the full contents. */
     return sd_bus_reply_method_return(
-        m, "i", (int32_t)optics_window_a11y__char_count_utf8(text_value_of(node_on_path(m))));
-}
-
-static int text_set_caret(sd_bus_message *m, void *u, sd_bus_error *e) {
-    (void)u;
-    (void)e;
-    int32_t off = 0;
-    (void)sd_bus_message_read(m, "i", &off);
-    /* Read-only from the AT side: ui has no set-caret-by-offset API. */
-    return sd_bus_reply_method_return(m, "b", 0);
+        m, "s", text_slice(text_value(sd_bus_message_get_path(m)), start, end));
 }
 
 static int text_n_selections(sd_bus_message *m, void *u, sd_bus_error *e) {
@@ -740,26 +566,21 @@ static int text_get_selection(sd_bus_message *m, void *u, sd_bus_error *e) {
 static int text_no_op_b(sd_bus_message *m, void *u, sd_bus_error *e) {
     (void)u;
     (void)e;
-    /* AddSelection / RemoveSelection / SetSelection — ui exposes no
-     * selection API; report unsupported. */
+    /* No host API to change the caret or selection. */
     return sd_bus_reply_method_return(m, "b", 0);
 }
 
 static const sd_bus_vtable g_text_vtable[] = {
     SD_BUS_VTABLE_START(0),
-    SD_BUS_METHOD("GetCharacterCount", nullptr, "i", HANDLER(text_char_count),
-                  SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("GetText", "ii", "s", HANDLER(text_get), SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("GetTextAll", nullptr, "s", HANDLER(text_get_all), SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("GetCaretOffset", nullptr, "i", HANDLER(text_caret), SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("SetCaretOffset", "i", "b", HANDLER(text_set_caret), SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("GetNSelections", nullptr, "i", HANDLER(text_n_selections),
-                  SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("GetSelection", "i", "ii", HANDLER(text_get_selection),
-                  SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("AddSelection", "ii", "b", HANDLER(text_no_op_b), SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("RemoveSelection", "i", "b", HANDLER(text_no_op_b), SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("SetSelection", "iii", "b", HANDLER(text_no_op_b), SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_PROPERTY("CharacterCount", "i", text_length, 0, 0),
+    SD_BUS_PROPERTY("CaretOffset", "i", text_length, 0, 0),
+    SD_BUS_METHOD("GetText", "ii", "s", text_get, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("SetCaretOffset", "i", "b", text_no_op_b, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetNSelections", nullptr, "i", text_n_selections, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("GetSelection", "i", "ii", text_get_selection, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("AddSelection", "ii", "b", text_no_op_b, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("RemoveSelection", "i", "b", text_no_op_b, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("SetSelection", "iii", "b", text_no_op_b, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_VTABLE_END,
 };
 
@@ -767,38 +588,8 @@ static const sd_bus_vtable g_text_vtable[] = {
 /*  org.a11y.atspi.Value                                               */
 /* ------------------------------------------------------------------ */
 
-static double value_of(optics_window_node_id id) {
-    optics_window_a11y__node *n = find_node(id);
-    if (!n || !optics_window_a11y__supports_value(n->role))
-        return 0.0;
-    return optics_window_a11y__parse_value(n->value);
-}
-
-static int value_get_current(sd_bus_message *m, void *u, sd_bus_error *e) {
-    (void)u;
-    (void)e;
-    optics_window_node_id id = 0;
-    (void)parse_path(sd_bus_message_get_path(m), &id);
-    return sd_bus_reply_method_return(m, "d", value_of(id));
-}
-
-static int value_get_zero(sd_bus_message *m, void *u, sd_bus_error *e) {
-    (void)u;
-    (void)e;
-    /* ui does not expose slider min / max / step in semantics. */
-    return sd_bus_reply_method_return(m, "d", 0.0);
-}
-
-static int value_set_current(sd_bus_message *m, void *u, sd_bus_error *e) {
-    (void)u;
-    (void)e;
-    double v = 0.0;
-    (void)sd_bus_message_read(m, "d", &v);
-    /* ui sliders are input-driven; no set-value seam yet. */
-    return sd_bus_reply_method_return(m, "");
-}
-
-/* Property getters (modern pyatspi reads org.freedesktop.DBus.Properties). */
+/* Value is a property interface. The host supplies a readout, with no
+ * setter or min/max/step metadata in optics_window_semantics. */
 static int value_prop_current(sd_bus *bus, const char *path, const char *iface,
                               const char *property, sd_bus_message *reply, void *userdata,
                               sd_bus_error *ret_error) {
@@ -807,9 +598,11 @@ static int value_prop_current(sd_bus *bus, const char *path, const char *iface,
     (void)property;
     (void)userdata;
     (void)ret_error;
-    optics_window_node_id id = 0;
-    (void)parse_path(path, &id);
-    return sd_bus_message_append(reply, "d", value_of(id));
+    const optics_window_a11y__node *node = node_at_path(path);
+    double value = node && optics_window_a11y__supports_value(node->role)
+                       ? optics_window_a11y__parse_value(node->value)
+                       : 0.0;
+    return sd_bus_message_append(reply, "d", value);
 }
 
 static int value_prop_zero(sd_bus *bus, const char *path, const char *iface, const char *property,
@@ -830,27 +623,17 @@ static const sd_bus_vtable g_value_vtable[] = {
     SD_BUS_PROPERTY("MinimumValue", "d", value_prop_zero, 0, 0),
     SD_BUS_PROPERTY("MaximumValue", "d", value_prop_zero, 0, 0),
     SD_BUS_PROPERTY("MinimumIncrement", "d", value_prop_zero, 0, 0),
-    /* Deprecated method forms older AT clients (pyatspi < 2.40) still call. */
-    SD_BUS_METHOD("GetCurrentValue", nullptr, "d", HANDLER(value_get_current),
-                  SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("SetCurrentValue", "d", "", HANDLER(value_set_current),
-                  SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("GetMinimumValue", nullptr, "d", HANDLER(value_get_zero),
-                  SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("GetMaximumValue", nullptr, "d", HANDLER(value_get_zero),
-                  SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("GetMinimumIncrement", nullptr, "d", HANDLER(value_get_zero),
-                  SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_VTABLE_END,
 };
 
 static const sd_bus_vtable g_application_vtable[] = {
     SD_BUS_VTABLE_START(0),
-    SD_BUS_METHOD("GetToolkitName", nullptr, "s", HANDLER(m_get_toolkit_name),
-                  SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("GetVersion", nullptr, "s", HANDLER(m_get_version), SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_METHOD("GetLocale", "i", "s", HANDLER(m_get_locale), SD_BUS_VTABLE_UNPRIVILEGED),
-    SD_BUS_PROPERTY("Id", "s", p_get_app_id, 0, SD_BUS_VTABLE_PROPERTY_EMITS_CHANGE),
+    SD_BUS_PROPERTY("ToolkitName", "s", app_property, 0, SD_BUS_VTABLE_PROPERTY_CONST),
+    SD_BUS_PROPERTY("ToolkitVersion", "s", app_property, 0, SD_BUS_VTABLE_PROPERTY_CONST),
+    SD_BUS_PROPERTY("Version", "s", app_property, 0, SD_BUS_VTABLE_PROPERTY_CONST),
+    SD_BUS_PROPERTY("AtspiVersion", "s", app_property, 0, SD_BUS_VTABLE_PROPERTY_CONST),
+    SD_BUS_METHOD("GetLocale", "u", "s", m_get_locale, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_WRITABLE_PROPERTY("Id", "i", nullptr, nullptr, 0, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_VTABLE_END,
 };
 
@@ -869,6 +652,10 @@ OPTICS_WINDOW_API bool optics_window_a11y_is_active(void) {
 static int on_bus_message_filter(sd_bus_message *m, void *userdata, sd_bus_error *ret_error) {
     (void)userdata;
     (void)ret_error;
+    /* The registry sets Application.Id during Embed, before a client
+     * requests the semantic tree. Registration must not trigger a walk. */
+    if (sd_bus_message_is_method_call(m, "org.freedesktop.DBus.Properties", "Set") > 0)
+        return 0;
     uint8_t type = 0;
     if (sd_bus_message_get_type(m, &type) >= 0 && type == SD_BUS_MESSAGE_METHOD_CALL) {
         if (!g_a11y_active) {
@@ -880,164 +667,91 @@ static int on_bus_message_filter(sd_bus_message *m, void *userdata, sd_bus_error
     return 0; /* Pass through to vtables */
 }
 
+static bool status_enabled(sd_bus *session, const char *property) {
+    int enabled = 0;
+    return sd_bus_get_property_trivial(session, "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Status",
+                                       property, nullptr, 'b', &enabled) >= 0 &&
+           enabled;
+}
+
 OPTICS_WINDOW_API int optics_window_a11y_init(void) {
     if (g_a11y_bus)
         return 0;
-
-    /* 0. Explicit opt-out via standard NO_AT_BRIDGE environment variable. */
     const char *no_at_bridge = getenv("NO_AT_BRIDGE");
     if (no_at_bridge && strcmp(no_at_bridge, "1") == 0)
         return -1;
 
-    char addr_buf[1024] = {};
-
-    /* Explicit opt-in overrides (standard GTK_A11Y, AT_SPI_BUS_ADDRESS, OPTICS_WINDOW_A11Y_FORCE).
-     */
-    bool explicitly_requested = false;
-    const char *env_force = getenv("OPTICS_WINDOW_A11Y_FORCE");
-    if (!env_force)
-        env_force = getenv("A11Y_FORCE");
-    if (!env_force)
-        env_force = getenv("GTK_A11Y");
-    if (env_force && strcmp(env_force, "0") != 0 && strcmp(env_force, "none") != 0)
-        explicitly_requested = true;
-
-    /* 1. Fast path: standard AT_SPI_BUS_ADDRESS environment variable
-     * (used by Flatpak, containers, and modern freedesktop sessions).
-     * Bypasses the session-bus IPC roundtrip entirely. */
-    const char *env_addr = getenv("AT_SPI_BUS_ADDRESS");
-    if (env_addr && env_addr[0] != '\0' && strlen(env_addr) < sizeof addr_buf) {
-        memcpy(addr_buf, env_addr, strlen(env_addr) + 1);
-        explicitly_requested = true;
-    } else {
-        /* Discover the bus address via the user session bus org.a11y.Bus.
-         * Enforce a tight fail-fast timeout (50ms): if the session bus or
-         * a11y broker is absent/unresponsive, fail soft immediately without
-         * degrading application startup or blocking the main thread. */
+    /* An explicit bus address bypasses session discovery (ADR-0103). */
+    const char *address = getenv("AT_SPI_BUS_ADDRESS");
+    bool active = address && *address;
+    sd_bus_message *reply = nullptr;
+    if (!active) {
         sd_bus *session = nullptr;
-        int rc = sd_bus_open_user(&session);
-        if (rc < 0)
+        if (sd_bus_open_user(&session) < 0)
             return -1;
-        (void)sd_bus_set_method_call_timeout(session, 50000); /* 50ms fail-fast */
+        (void)sd_bus_set_method_call_timeout(session, 50000);
 
-        /* Check desktop accessibility state (ScreenReaderEnabled / IsEnabled).
-         * If accessibility is NOT enabled in the desktop session and no
-         * explicit opt-in was given, keep the bridge completely inert:
-         * 0 sockets, 0 D-Bus traffic, 0 poll fds. (ADR-0103) */
-        sd_bus_error err = SD_BUS_ERROR_NULL;
-        int val = 0;
-        bool system_enabled = false;
-        if (sd_bus_get_property_trivial(session, "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Status",
-                                        "ScreenReaderEnabled", &err, 'b', &val) >= 0 &&
-            val) {
-            system_enabled = true;
-            g_a11y_active = true;
-        } else if (sd_bus_get_property_trivial(session, "org.a11y.Bus", "/org/a11y/bus",
-                                               "org.a11y.Status", "IsEnabled", &err, 'b',
-                                               &val) >= 0 &&
-                   val) {
-            system_enabled = true;
-        }
-
-        if (!explicitly_requested && !system_enabled) {
-            /* Accessibility is not enabled in this desktop session.
-             * Clean inert degradation with zero runtime footprint. */
-            sd_bus_error_free(&err);
+        /* Some brokers expose only IsEnabled. A screen reader or explicit
+         * opt-in starts reconciliation immediately. Otherwise wait for the
+         * first incoming call before walking the tree. */
+        const char *force = getenv("OPTICS_WINDOW_A11Y_FORCE");
+        if (!force)
+            force = getenv("GTK_A11Y");
+        active = (force && *force && strcmp(force, "0") != 0 && strcmp(force, "none") != 0) ||
+                 status_enabled(session, "ScreenReaderEnabled");
+        if (!active && !status_enabled(session, "IsEnabled")) {
             sd_bus_unref(session);
             return 0;
         }
 
-        char *addr_owned = nullptr;
-        rc = sd_bus_get_property_string(session, "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus",
-                                        "BusAddress", &err, &addr_owned);
-        if (rc >= 0 && addr_owned && addr_owned[0] != '\0' &&
-            strlen(addr_owned) < sizeof addr_buf) {
-            memcpy(addr_buf, addr_owned, strlen(addr_owned) + 1);
-        } else {
-            /* Fallback: GetAddress method call (used by legacy broker setups). */
-            free(addr_owned);
-            addr_owned = nullptr;
-            sd_bus_error_free(&err);
-            sd_bus_message *reply = nullptr;
-            rc = sd_bus_call_method(session, "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus",
-                                    "GetAddress", &err, &reply, "");
-            if (rc < 0) {
-                sd_bus_error_free(&err);
-                sd_bus_unref(session);
-                return -1;
-            }
-            const char *reply_addr = nullptr;
-            rc = sd_bus_message_read(reply, "s", &reply_addr);
-            bool valid = rc >= 0 && reply_addr && reply_addr[0] != '\0' &&
-                         strlen(reply_addr) < sizeof addr_buf;
-            if (valid)
-                memcpy(addr_buf, reply_addr, strlen(reply_addr) + 1);
-            sd_bus_message_unref(reply);
-            if (!valid) {
-                sd_bus_error_free(&err);
-                sd_bus_unref(session);
-                return -1;
-            }
-        }
-
-        free(addr_owned);
-        sd_bus_error_free(&err);
+        int rc = sd_bus_call_method(session, "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus",
+                                    "GetAddress", nullptr, &reply, "");
         sd_bus_unref(session);
+        if (rc < 0 || sd_bus_message_read(reply, "s", &address) <= 0 || !*address) {
+            sd_bus_message_unref(reply);
+            return -1;
+        }
     }
 
-    if (explicitly_requested)
-        g_a11y_active = true;
-
-    if (addr_buf[0] == '\0')
-        return -1;
-
-    /* 2. Open a fresh connection directly to the AT-SPI bus: set the
-     *    discovered address on a private connection and start it. This
-     *    never touches DBUS_SESSION_BUS_ADDRESS (the old setenv dance
-     *    raced every other thread reading the environment).
-     *    sd_bus_set_bus_client(true) is required: without it the
-     *    connection is a raw (non-bus) one and sd_bus_start never sends
-     *    the Hello that assigns our unique name. */
+    /* sd_bus_set_address copies the address borrowed from the reply. Open a
+     * private bus client without mutating DBUS_SESSION_BUS_ADDRESS. */
     int rc = sd_bus_new(&g_a11y_bus);
     if (rc >= 0)
-        rc = sd_bus_set_address(g_a11y_bus, addr_buf);
+        rc = sd_bus_set_address(g_a11y_bus, address);
+    sd_bus_message_unref(reply);
     if (rc >= 0)
         rc = sd_bus_set_bus_client(g_a11y_bus, true);
     if (rc >= 0)
-        (void)sd_bus_set_method_call_timeout(g_a11y_bus, 500000); /* 500ms fail-fast on a11y bus */
+        rc = sd_bus_set_method_call_timeout(g_a11y_bus, 50000);
     if (rc >= 0)
         rc = sd_bus_start(g_a11y_bus);
+    if (rc >= 0)
+        rc = sd_bus_get_unique_name(g_a11y_bus, &g_unique);
     if (rc < 0) {
         g_a11y_bus = sd_bus_unref(g_a11y_bus);
         return -1;
     }
+    g_a11y_active = active;
 
-    /* 3. Capture our unique name; AT-SPI references use it. */
-    const char *unique = nullptr;
-    if (sd_bus_get_unique_name(g_a11y_bus, &unique) >= 0 && unique) {
-        strncpy(g_unique, unique, sizeof g_unique - 1);
-        g_unique[sizeof g_unique - 1] = '\0';
-    }
-
-    /* 4. Register the root accessible + Application interface. */
+    /* Register the root accessible + Application interface. */
     rc = sd_bus_add_object_vtable(g_a11y_bus, nullptr, "/org/a11y/atspi/accessible/root",
-                                  "org.a11y.atspi.Application", g_application_vtable, nullptr);
+                                  "org.a11y.atspi.Application", g_application_vtable, &g_app_id);
     (void)rc;
     rc = sd_bus_add_object_vtable(g_a11y_bus, nullptr, "/org/a11y/atspi/accessible/root",
                                   "org.a11y.atspi.Accessible", g_accessible_vtable, nullptr);
     (void)rc;
 
-    /* 5. Fallback vtable for /org/a11y/atspi/accessible/<node id> paths.
-     *    This catches every widget without us registering each one. */
+    /* Fallback vtable for /org/a11y/atspi/accessible/<node id> paths.
+     * This catches every widget without us registering each one. */
     rc = sd_bus_add_fallback_vtable(g_a11y_bus, nullptr, "/org/a11y/atspi/accessible",
                                     "org.a11y.atspi.Accessible", g_accessible_vtable, nullptr,
                                     nullptr);
     (void)rc;
 
-    /* 6. Action / Text / Value interfaces — same fallback path prefix, one
-     *    vtable each. Each method handler no-ops for roles that do not
-     *    support the interface, so orca querying e.g. Text on a button gets
-     *    a benign empty answer rather than an unknown-method error. */
+    /* Action / Text / Value interfaces — same fallback path prefix, one
+     * vtable each. Each method handler no-ops for roles that do not
+     * support the interface, so orca querying e.g. Text on a button gets
+     * a benign empty answer rather than an unknown-method error. */
     (void)sd_bus_add_fallback_vtable(g_a11y_bus, nullptr, "/org/a11y/atspi/accessible",
                                      "org.a11y.atspi.Action", g_action_vtable, nullptr, nullptr);
     (void)sd_bus_add_fallback_vtable(g_a11y_bus, nullptr, "/org/a11y/atspi/accessible",
@@ -1045,35 +759,30 @@ OPTICS_WINDOW_API int optics_window_a11y_init(void) {
     (void)sd_bus_add_fallback_vtable(g_a11y_bus, nullptr, "/org/a11y/atspi/accessible",
                                      "org.a11y.atspi.Value", g_value_vtable, nullptr, nullptr);
 
-    /* 7. Event.Object on the root and the fallback prefix: declares the
-     *    signals optics_window_a11y_update emits (ChildrenChanged / PropertyChange /
-     *    StateChanged, "siiva{sv}") so introspection advertises them. */
+    /* Event.Object on the root and the fallback prefix: declares the
+     * signals optics_window_a11y_update emits (ChildrenChanged / PropertyChange /
+     * StateChanged, "siiva{sv}") so introspection advertises them. */
     (void)sd_bus_add_object_vtable(g_a11y_bus, nullptr, "/org/a11y/atspi/accessible/root",
                                    "org.a11y.atspi.Event.Object", g_event_object_vtable, nullptr);
     (void)sd_bus_add_fallback_vtable(g_a11y_bus, nullptr, "/org/a11y/atspi/accessible",
                                      "org.a11y.atspi.Event.Object", g_event_object_vtable, nullptr,
                                      nullptr);
 
-    /* 8. Register with the AT-SPI registry (links our root into the
-     *    desktop-wide accessibility tree). Ignore failures — at-spi2-core
-     *    may not be running and we still want object exposure.
-     *    Must be asynchronous so we never stall application startup if the
-     *    registry service is absent or unresponsive (a synchronous call
-     *    with default timeout blocks the main thread for 25s waiting for
-     *    bus activation). */
-    (void)sd_bus_call_method_async(
-        g_a11y_bus, nullptr, "org.a11y.atspi.Registry", "/org/a11y/atspi/accessible/root",
-        "org.a11y.atspi.Socket", "Embed", nullptr, nullptr, "o", "/org/a11y/atspi/accessible/root");
+    /* Register with the AT-SPI registry (links our root into the
+     * desktop-wide accessibility tree). Ignore failures — at-spi2-core
+     * may not be running and we still want object exposure.
+     * Must be asynchronous so we never stall application startup if the
+     * registry service is absent or unresponsive (a synchronous call
+     * with default timeout blocks the main thread for 25s waiting for
+     * bus activation). */
+    (void)sd_bus_call_method_async(g_a11y_bus, nullptr, "org.a11y.atspi.Registry",
+                                   "/org/a11y/atspi/accessible/root", "org.a11y.atspi.Socket",
+                                   "Embed", nullptr, nullptr, "(so)", g_unique,
+                                   "/org/a11y/atspi/accessible/root");
 
-    /* 9. Install message filter to detect incoming AT-SPI client activity
+    /* Install message filter to detect incoming AT-SPI client activity
      *    and lazy-activate detailed signal emissions (ADR-0103). */
     (void)sd_bus_add_filter(g_a11y_bus, nullptr, on_bus_message_filter, nullptr);
-
-    /* 10. Some sd_bus builds filter incoming method_calls unless we add an
-     *     explicit match. Match every message to us; the vtable dispatch
-     *     is the actual filter. */
-    (void)sd_bus_match_signal_async(g_a11y_bus, nullptr, nullptr, nullptr, nullptr, nullptr,
-                                    nullptr, nullptr, nullptr);
 
     return 0;
 }
@@ -1111,7 +820,8 @@ OPTICS_WINDOW_API void optics_window_a11y_shutdown(void) {
     sd_bus_unref(g_a11y_bus);
     g_a11y_bus = nullptr;
     g_a11y_active = false;
-    g_unique[0] = '\0';
+    g_unique = nullptr;
+    g_app_id = 0;
     g_state.n = 0;
     g_state.n_prev = 0;
     g_state.focused = 0;

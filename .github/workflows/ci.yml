@@ -1,5 +1,8 @@
 name: ci
 
+permissions:
+  contents: read
+
 on:
   push:
     branches: [main, master]
@@ -34,25 +37,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # GitHub rejects a workflow file whose YAML is invalid *as a whole*:
-      # every job in it is silently disabled. That is exactly how
-      # ci-cross.yml went dark
-      # for weeks. actionlint runs from this healthy workflow and fails the
-      # PR on any workflow syntax or expression error. shellcheck/pyflakes
-      # are disabled here — this gate's job is workflow validity, not shell
-      # style.
       - name: Lint GitHub Actions workflows
         uses: docker://rhysd/actionlint:1.7.12
         with:
           args: -color -shellcheck= -pyflakes=
 
-      - name: Check CI shell scripts
-        run: shellcheck tools/ci/*.sh
+      - name: Check tracked shell scripts
+        shell: bash
+        run: git ls-files -z -- '*.sh' | xargs -0 -r shellcheck --
 
       - name: Test release authorization and publication without credentials
         run: |
           sudo apt-get install -y --no-install-recommends python3-yaml
-          /usr/bin/python3 tools/ci/test-release.py
+          /usr/bin/python3 -B tests/project/test_release.py
 
   build-and-test:
     name: build & test (${{ matrix.runner }}, ${{ matrix.compiler }}, ${{ matrix.config }})
@@ -99,7 +96,8 @@ jobs:
       - name: Configure (release)
         if: matrix.config == 'release'
         run: |
-          meson setup build -Dexamples=true -Dtests=true -Dshader_mode=source --buildtype=release
+          meson setup build -Dexamples=true -Dtests=true -Dshader_mode=source --buildtype=release \
+            -Dfuzz=${{ startsWith(matrix.compiler, 'gcc-') }}
 
       - name: Configure (asan+ubsan)
         if: matrix.config == 'asan-ubsan'
@@ -123,16 +121,19 @@ jobs:
       - name: Compile
         run: meson compile -C build
 
-      # The pyramid runs as named gates. A failure names the layer instead of
-      # disappearing inside one aggregate run.
       - name: "Test (headless: unit + e2e + lint + tooling)"
         run: |
-          meson test -C build --print-errorlogs \
+          meson test -C build --no-rebuild --print-errorlogs \
             --suite unit --suite e2e --suite lint --suite tooling
 
-      # Require the native manifest, a working device, and Lavapipe's Vulkan driver ID.
+      - name: Replay all committed seeds with the standalone driver
+        if: startsWith(matrix.compiler, 'gcc-')
+        run: meson test -C build --suite fuzz --no-rebuild --print-errorlogs
+
+      # Let the loader select the native manifest. Check the actual driver ID in device_hardware.
       - name: "Test (integration: Lavapipe)"
         env:
+          VK_LOADER_DRIVERS_SELECT: 'lvp_icd.*'
           OPTICS_TEST_REQUIRE_CJK: 1
           OPTICS_TEST_REQUIRE_GPU: 1
           OPTICS_TEST_REQUIRE_LAVAPIPE: 1
@@ -145,12 +146,10 @@ jobs:
           # registers the default 'sanitizer' test setup (active under any b_sanitize)
           # that binds LSAN_OPTIONS (tools/config/lsan.supp), abort behaviors, and timeouts.
         run: |
-          icd="$(sh tools/ci/find-lavapipe-icd.sh)"
-          export VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd"
           export VK_LAYER_SETTINGS_PATH="$PWD/tools/config/vk_layer_settings.txt"
           # Each Lavapipe process uses all runner cores. Avoid competing
           # software GPUs while retaining the normal frame fence deadline.
-          meson test -C build --suite integration -j 1 --print-errorlogs --max-lines 500
+          meson test -C build --suite integration --no-rebuild -j 1 --print-errorlogs --max-lines 500
 
       # Conforms tier (ADR-0202): real Wayland window on headless sway +
       # lavapipe, injecting real wl_pointer motion/click via a virtual pointer and
@@ -161,11 +160,11 @@ jobs:
           if [ "${{ matrix.config }}" = release ]; then
             export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
           fi
-          sh tools/ci/run-conformance-sway.sh build
+          python3 -B tools/ci/wayland.py conformance build --no-rebuild --logbase conformance
           if [ "${{ matrix.config }}" = asan-ubsan ]; then
-            grep -q 'validation=on, headless=no' build/meson-logs/testlog.txt
+            grep -q 'validation=on, headless=no' build/meson-logs/conformance.txt
           fi
-          if grep -E 'vulkan-validation:0:|VUID-|Validation Error|SYNC-HAZARD' build/meson-logs/testlog.txt; then
+          if grep -E 'vulkan-validation:0:|VUID-|Validation Error|SYNC-HAZARD' build/meson-logs/conformance.txt; then
             exit 1
           fi
 
@@ -190,12 +189,11 @@ jobs:
         shell: bash
         env:
           OPTICS_GFX_ALLOW_SOFTWARE_DEVICE: 1
+          VK_LOADER_DRIVERS_SELECT: 'lvp_icd.*'
           OPTICS_PERF_SAMPLES: 20
-          OPTICS_PERF_REPORT_JSON: build/optics-perf-report.json
+          OPTICS_PERF_REPORT_JSON: ${{ github.workspace }}/build/optics-perf-report.json
         run: |
-          icd="$(sh tools/ci/find-lavapipe-icd.sh)"
-          export VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd"
-          ./build/tests/gfx/bench/bench_suite | tee build/optics-perf-summary.txt
+          meson test -C build --suite bench --no-rebuild -v bench_suite | tee build/optics-perf-summary.txt
           jq -e '.hardware.gpu_available and (.gpu_scenarios | length > 0)' "$OPTICS_PERF_REPORT_JSON"
           {
             echo "## Optics performance ($CC, $(uname -m))"
@@ -216,35 +214,34 @@ jobs:
           if-no-files-found: error
 
   feature-matrix:
-    name: feature matrix (${{ matrix.name }})
+    name: feature matrix (no-ui)
     runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Full builds check attribution is absent. Exercise its optimized
-          # implementation and the reduced install plan in the same job.
-          - name: no-ui
-            flags: -Dtext=false -Dobserve_attribution=true
+    timeout-minutes: 20
     env:
       DEBIAN_FRONTEND: noninteractive
     steps:
       - uses: actions/checkout@v4
       - name: Prepare the native toolchain
-        run: bash tools/ci/setup-linux.sh clang-19
-
-      - name: Configure reduced feature build
         run: |
-          meson setup build ${{ matrix.flags }} -Dtests=true -Dexamples=false \
-            --buildtype=release
+          bash tools/ci/setup-linux.sh clang-19
+          sudo apt-get install -y --no-install-recommends sway
 
-      - name: Compile
-        run: meson compile -C build
-
-      - name: Test (headless)
+      - name: Build the reduced static stack with attribution
         run: |
-          meson test -C build --print-errorlogs \
-            --suite unit --suite e2e --suite lint --suite tooling
+          meson setup build --buildtype=release -Dtests=true -Ddefault_library=static \
+            -Dtext=false -Dobserve_attribution=true
+          meson compile -C build
+
+      - name: Test the reduced stack on Lavapipe
+        env:
+          VK_LOADER_DRIVERS_SELECT: 'lvp_icd.*'
+          OPTICS_GFX_ALLOW_SOFTWARE_DEVICE: 1
+          OPTICS_TEST_REQUIRE_GPU: 1
+          OPTICS_TEST_REQUIRE_LAVAPIPE: 1
+        run: meson test -C build --no-rebuild -j 1 --print-errorlogs
+
+      - name: Exercise Wayland failure injection with static linking
+        run: python3 -B tools/ci/wayland.py conformance build --no-rebuild 'wayland_frame_failure_*'
 
   wasi:
     name: wasm32-wasip1 (CPU, WebGPU, Rust)
@@ -261,34 +258,23 @@ jobs:
         with:
           targets: wasm32-wasip1
 
-      - name: Install build tools
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends ninja-build pkg-config
-          pipx install 'meson>=1.8.0'
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Prepare WASI build tools and Slang
+        run: bash tools/ci/setup-linux.sh wasi
 
-      - name: Install verified WASI SDK and Slang archives
+      - name: Install the verified WASI SDK
         working-directory: ${{ runner.temp }}
         run: |
-          curl -fsSL --retry 3 -o wasi.tar.gz \
+          curl -fsSL --retry 3 --max-time 180 -o wasi.tar.gz \
             https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-35/wasi-sdk-35.0-x86_64-linux.tar.gz
-          curl -fsSL --retry 3 -o slang.tar.gz \
-            https://github.com/shader-slang/slang/releases/download/v2026.21/slang-2026.21-linux-x86_64.tar.gz
-          sha256sum --check <<'EOF'
-          92848e3c1e3ba924d88489232ab916af7e7ff143ae9dd5f0e437ee0ba4e88d72  wasi.tar.gz
-          691f9341e5bec099eec97ee30a83bcbef541cee7fe3b4de68a821d42f9506c2f  slang.tar.gz
-          EOF
-          mkdir wasi-sdk slang
+          echo '92848e3c1e3ba924d88489232ab916af7e7ff143ae9dd5f0e437ee0ba4e88d72  wasi.tar.gz' | sha256sum -c -
+          mkdir wasi-sdk
           tar -xzf wasi.tar.gz --strip-components=1 -C wasi-sdk
-          tar -xzf slang.tar.gz -C slang
           echo "WASI_SDK_PATH=$PWD/wasi-sdk" >> "$GITHUB_ENV"
-          echo "$PWD/slang/bin" >> "$GITHUB_PATH"
 
       - name: Test installed CPU SDK in Node
         run: |
           tools/wasm/build.sh "$RUNNER_TEMP/cpu" cpu
-          tools/wasm/test.sh "$RUNNER_TEMP/cpu"
+          libs/gfx/tests/wasm/run.sh "$RUNNER_TEMP/cpu" cpu
 
       - name: Install Playwright and matching Chromium
         run: |
@@ -302,11 +288,11 @@ jobs:
           tools/wasm/build.sh "$RUNNER_TEMP/webgpu" webgpu
           export LIBCLANG_PATH="$WASI_SDK_PATH/lib" CLANG_PATH="$WASI_SDK_PATH/bin/clang"
           export LD_LIBRARY_PATH="$LIBCLANG_PATH${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-          export CARGO_TARGET_WASM32_WASIP1_RUNNER="node $PWD/tests/gfx/wasm/run-rust.mjs"
+          export CARGO_TARGET_WASM32_WASIP1_RUNNER="node $PWD/libs/gfx/tests/wasm/run-rust.mjs"
           cargo test --locked --release --target wasm32-wasip1 -p optics-gfx --tests -- --test-threads=1
           export OPTICS_WEBGPU=1 OPTICS_PREBUILT_DIR="$RUNNER_TEMP/webgpu"
           cargo build --locked --release --target wasm32-wasip1 -p optics-gfx --example wasi_browser
-          tests/gfx/webgpu/run.sh "$RUNNER_TEMP/webgpu" target/wasm32-wasip1/release/examples/wasi_browser.wasm
+          libs/gfx/tests/wasm/run.sh "$RUNNER_TEMP/webgpu" webgpu target/wasm32-wasip1/release/examples/wasi_browser.wasm
 
   rust-crates:
     name: rust crates (workspace)
@@ -322,19 +308,18 @@ jobs:
         with:
           components: clippy, rustfmt
 
-      - name: Build and install C libraries
+      - name: Build the C libraries for Cargo
         run: |
-          meson setup build -Dexamples=false -Dtests=false --buildtype=release
+          meson setup build --buildtype=release
           meson compile -C build
-          sudo meson install -C build --no-rebuild
 
       - name: cargo fmt + clippy + test (dynamic & static)
+        env:
+          VK_LOADER_DRIVERS_SELECT: 'lvp_icd.*'
+          OPTICS_GFX_ALLOW_SOFTWARE_DEVICE: 1
+          OPTICS_TEST_REQUIRE_GPU: 1
+          OPTICS_BUILD_DIR: ${{ github.workspace }}/build
         run: |
-          icd="$(sh tools/ci/find-lavapipe-icd.sh)"
-          export VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd"
-          export OPTICS_GFX_ALLOW_SOFTWARE_DEVICE=1
-          export OPTICS_TEST_REQUIRE_GPU=1
-          export OPTICS_BUILD_DIR="$PWD/build"
           cargo fmt --all -- --check
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo test --workspace --locked
@@ -353,13 +338,13 @@ jobs:
       - name: Install Rust 1.85.0
         run: rustup toolchain install 1.85.0 --profile minimal
 
-      - name: Build and install C libraries
+      - name: Install C libraries into a private prefix
         run: |
-          meson setup build -Dexamples=false -Dtests=false --buildtype=release
-          meson compile -C build
-          sudo meson install -C build --no-rebuild
+          meson setup build --buildtype=release --prefix "$RUNNER_TEMP/optics" --libdir lib
+          meson install -C build
 
       - name: Check workspace on MSRV
         env:
           OPTICS_USE_INSTALLED: 1
+          PKG_CONFIG_PATH: ${{ runner.temp }}/optics/lib/pkgconfig
         run: cargo +1.85.0 check --workspace --all-targets --locked

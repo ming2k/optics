@@ -252,3 +252,5 @@ module names. Earlier decisions keep their original vocabulary.
 | 0220 | [Distribute built-in shaders with Optics source releases](0220-built-in-shader-distribution.md) | Accepted |  |
 | 0221 | [Prefer Clang for development and verify GCC compatibility](0221-native-compiler-support.md) | Accepted |  |
 | 0222 | [Verify and promote one source release archive](0222-source-release-verification.md) | Draft |  |
+| 0223 | [Module-owned tests and resource lifetimes](0223-module-owned-tests-and-resource-lifetimes.md) | Draft |  |
+| 0224 | [Exact-version interfaces and platform interoperability](0224-versioned-interfaces-and-platform-interop.md) | Draft |  |

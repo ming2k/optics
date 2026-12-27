@@ -4,12 +4,6 @@ permissions:
   contents: read
 on:
   workflow_dispatch:
-    inputs:
-      platform:
-        description: Native backend to validate
-        type: choice
-        options: [windows]
-        default: windows
   push:
     branches: [main, master]
   pull_request:
@@ -88,7 +82,7 @@ jobs:
         shell: msys2 {0}
         run: |
           export PATH="/c/slang/bin:$PATH"
-          meson test -C build --print-errorlogs \
+          meson test -C build --no-rebuild --print-errorlogs \
             --suite unit --suite e2e --suite lint --suite tooling
 
       - name: Verify installed prefix with C23 and C++23 consumers
@@ -109,4 +103,4 @@ jobs:
           grep -qi 'dxgi.dll' <<< "$imports"
           if grep -qi vulkan <<< "$imports"; then exit 1; fi
           # WARP uses the entire CPU pool for each software device.
-          meson test -C build -j 1 --print-errorlogs --suite integration --suite conformance
+          meson test -C build --no-rebuild -j 1 --print-errorlogs --suite integration --suite conformance

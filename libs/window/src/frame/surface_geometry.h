@@ -12,7 +12,7 @@
  * The invariant this header supports: surface geometry is derived from the
  * buffer actually being committed, and staged immediately before that buffer's
  * present, never ahead of it. Pure value logic, so it is unit-testable without
- * a compositor (tests/window/test_surface_geometry.c).
+ * a compositor (libs/window/tests/frame/test_surface_geometry.c).
  */
 #ifndef OPTICS_WINDOW_SURFACE_GEOMETRY_H
 #define OPTICS_WINDOW_SURFACE_GEOMETRY_H

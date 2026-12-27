@@ -17,7 +17,7 @@
 │   ├── ui/             Headless UI engine (incl. header-only <optics/ui/motion.h>, ADR-0177)
 │   └── app/            Application shell joining ui to window
 ├── tools/              Tree-level gates, CI helpers, developer probes
-├── tests/              Three-layer C test pyramid (unit/integration/e2e)
+├── tests/              Public stack tests, project checks and shared fixtures
 ├── meson.build         Root build orchestration
 └── meson_options.txt   Repository-wide feature switches
 ```
@@ -26,11 +26,11 @@
 
 | Area | Public surface | Implementation | Tests | Examples |
 |------|----------------|----------------|-------|----------|
-| `gfx` | `libs/gfx/include/optics/gfx/` | `libs/gfx/src/` | `tests/gfx/` | `examples/getting_started/` |
-| `text` | `libs/text/include/optics/text.h` | `libs/text/src/` | `tests/text/` | `examples/showcase/` |
-| `ui` | `libs/ui/include/optics/ui/` | `libs/ui/src/` | `tests/ui/` | `examples/showcase/` |
-| `window` | `libs/window/include/optics/window/` | `libs/window/src/` | `tests/window/` | `examples/getting_started/` |
-| `app` | `libs/app/include/optics/app.h` | `libs/app/src/` | `tests/app/` | `examples/getting_started/` |
+| `gfx` | `libs/gfx/include/optics/gfx/` | `libs/gfx/src/` | `libs/gfx/tests/` | `examples/getting_started/` |
+| `text` | `libs/text/include/optics/text.h` | `libs/text/src/` | `libs/text/tests/` | `examples/showcase/` |
+| `ui` | `libs/ui/include/optics/ui/` | `libs/ui/src/` | `libs/ui/tests/` | `examples/showcase/` |
+| `window` | `libs/window/include/optics/window/` | `libs/window/src/` | `libs/window/tests/` | `examples/getting_started/` |
+| `app` | `libs/app/include/optics/app.h` | `libs/app/src/` | `libs/app/tests/` | `examples/getting_started/` |
 | `optics` | `include/optics/optics.h` | Umbrella facade (`optics_dep`, ADR-0160/0164) | `tests/optics/` | — |
 
 Each library exposes a Meson dependency object to the next layer. Code in one
@@ -73,9 +73,11 @@ and [linkage selection](../../crates/optics-build/src/link.rs) have separate ent
 
 - Add public declarations under the owning library's `include/` tree and
   implementation under its `src/` tree.
-- Place regression coverage under the owning library in `tests/` or in
-  `tests/e2e/` for public scenarios. Choose the [test layer or
-  lane](guides/testing.md#layer-contract) by the boundary under test.
+- Put library tests and local fixtures in `libs/<module>/tests/`. Group
+  them by the feature under test, such as `canvas/` or `input/`. Choose
+  the [Meson suite](guides/testing.md#layer-contract) independently.
+- Keep umbrella and cross-library contracts in `tests/optics/`, repository
+  checks in `tests/project/` and reusable fixtures in `tests/support/`.
 - Add runnable demonstrations under `examples/getting_started/` for a
   single-concept starter, or `examples/showcase/` for a multi-layer flagship
   application ([ADR-0171](../adr/0171-curated-examples-taxonomy-and-showcase-design-system.md)).

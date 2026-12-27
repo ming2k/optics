@@ -1,44 +1,8 @@
 #!/usr/bin/env python3
-"""Mechanical checks for library purity and public packaging red-lines.
+"""Check library boundaries, public headers and window surface ownership.
 
-1. Shared-library translation units under `libs/` may not write to stdout.
-   Diagnostics go to stderr; stdout belongs to the application or IPC wire.
-2. Libraries may not reference retired branded OS materials or
-   `optics_material_*` symbols, and no library may reference the retired
-   top-level `motion` library or keep retired library directories.
-3. The configured header installation plan is verified separately by Meson tests.
-4. Every public header declaring `OPTICS_<MOD>_API` or `OPTICS_<MOD>_INLINE`
-   symbols must carry an `extern "C"` guard for C++ consumers.
-
-5. No `.slang` or other shader source files may be placed under `include/` or
-   `libs/*/include/`: Slang is strictly an internal build-time implementation
-   detail of `libs/gfx`, never part of the installed public ABI.
-
-6. Window presenters describe their damage to gfx (ADR-0205). Under
-   `libs/window`, a frame begins only through `optics_window_frame_begin`
-   (`frame_mailbox.c`), which records the presenter's damage in the surface's
-   ledger; a direct `optics_gfx_surface_begin_frame` records every frame as
-   full and the compositor receives whole-surface damage. Vulkan WSI owns
-   all swapchain buffer attachment and damage. Only the dedicated cursor
-   surface may attach and damage its own wl_shm images (ADR-0217).
-
-7. Graphics API headers stay in gfx. Optics includes follow the library graph.
-
-Comments and string/character literals are stripped before matching so a
-comment that *describes* the rule cannot fail the rule.
-
-Matching rules (ADR-0183). The boundary regexes match the branded-material
-*family* rather than whole words, because the retired names reappear as
-identifier fragments: `optics_gfx_effect_liquid_glass`,
-`OPTICS_UI_MATERIAL_MICA`, `liquid_glass_apply`. A `\\b`-anchored pattern of
-the bare name catches none of them, which is how the boundary was nominally
-enforced while being trivially bypassable. `--self-test` pins every one of
-those spellings against the matchers, so the gate fails when it stops
-detecting what it claims to detect.
-
-Shader sources under `libs/` are scanned too: a branded material's algorithm
-lives in its `.comp.slang`, so a gate that only reads `.c`/`.h` cannot see the
-thing it forbids.
+Run --self-test to exercise the same checks on synthetic source snippets.
+Meson separately verifies the configured header installation plan.
 """
 
 from __future__ import annotations
@@ -47,7 +11,7 @@ import re
 import sys
 from pathlib import Path
 
-from c_source import strip_comments
+from c_source import is_library_test, strip_comments
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -58,9 +22,7 @@ STDOUT_RE = re.compile(
     r"|fwrite\s*\([^;]+,\s*stdout\b"
 )
 
-# Branded OS surface materials and the retired material library. Matched as
-# identifier fragments, in any case, so a renamed or prefixed spelling cannot
-# slip through. See the module docstring for why the anchoring matters.
+# Match identifier fragments such as optics_gfx_effect_liquid_glass (ADR-0183).
 MATERIAL_RE = re.compile(
     r"optics_material"
     r"|prism_"
@@ -76,7 +38,13 @@ MATERIAL_RE = re.compile(
     re.IGNORECASE,
 )
 RETIRED_MOTION_RE = re.compile(r"optics_motion_|OPTICS_MOTION_")
-
+FONT_ADAPTERS = {
+    Path(f"libs/text/src/txt_platform_font_{name}.c")
+    for name in ("coretext", "directwrite", "fontconfig")
+}
+LIBC_ALLOC_RE = re.compile(
+    r"(?<![\w.>])(?:malloc|calloc|realloc|aligned_alloc|strdup|strndup|free)\s*\)*\s*\("
+)
 
 # Match whole identifiers, including address-taking and parenthesized calls.
 # Comments and literals have already been stripped when these run.
@@ -92,18 +60,9 @@ SOURCE_SUFFIXES = {".c", ".h", ".m", ".mm"}
 PUBLIC_SYMBOL_DECL_RE = re.compile(
     r"\bOPTICS_[A-Z]+_(?:API|INLINE)\b[^;{]*?\boptics_[a-z]+_[a-z0-9_]+\s*\("
 )
-# Retired top-level library directories. Their absence is structural: a
-# resurrected `libs/material` reintroduces the whole retired surface at once.
 FORBIDDEN_LIB_DIRS = ("svg", "scene", "material", "motion")
-
-# Source suffixes the boundary rules apply to. `.slang` is not optional: it is
-# where a surface material's algorithm actually lives.
-BOUNDARY_SUFFIXES = SOURCE_SUFFIXES | {".slang", ".glsl", ".comp", ".frag", ".vert"}
-
-
-def line_of(text: str, offset: int) -> int:
-    return text.count("\n", 0, offset) + 1
-
+SHADER_SUFFIXES = {".slang", ".glsl", ".comp", ".frag", ".vert"}
+BOUNDARY_SUFFIXES = SOURCE_SUFFIXES | SHADER_SUFFIXES
 
 INCLUDE_RE = re.compile(r'^[ \t]*(#)\s*(?:include|import)\s*[<"]([^>"]+)[>"]', re.MULTILINE)
 GPU_HEADER_RE = re.compile(r"vulkan/.*|optics/gfx/vulkan\.h|d3d12\.h|Metal/.*")
@@ -118,11 +77,26 @@ HEADER_DEPENDENCIES = {
 MODULE_HEADER_RE = re.compile(r"optics/([a-z]+)(?:\.h$|/)")
 
 
-def check_source(path: Path, raw: str) -> list[str]:
-    rel = path.relative_to(ROOT)
-    mod = rel.parts[1]
-    code = strip_comments(raw)
+def line_of(text: str, offset: int) -> int:
+    return text.count("\n", 0, offset) + 1
+
+
+def check_source(rel: Path, raw: str) -> list[str]:
+    """Check a repository-relative path under libs/ or the umbrella include/."""
     errors: list[str] = []
+    umbrella = rel.parts[0] == "include"
+    public = umbrella or (len(rel.parts) > 3 and rel.parts[2] == "include")
+    if public and rel.suffix in SHADER_SUFFIXES:
+        errors.append(f"{rel}: shader source must not live in public include/ (ADR-0210)")
+
+    code = strip_comments(raw)
+    if public and rel.suffix == ".h" and PUBLIC_SYMBOL_DECL_RE.search(code):
+        if 'extern "C"' not in strip_comments(raw, keep_strings=True):
+            errors.append(f'{rel}: declares public symbols without an extern "C" guard')
+    if umbrella:
+        return errors
+
+    mod = rel.parts[1]
 
     def reject(pattern: re.Pattern[str], message: str) -> None:
         for match in pattern.finditer(code):
@@ -130,9 +104,15 @@ def check_source(path: Path, raw: str) -> list[str]:
 
     reject(RETIRED_MOTION_RE, "use <optics/ui/motion.h> instead of the retired motion library")
     reject(MATERIAL_RE, f"{mod} references a branded OS material")
-    if path.suffix in SOURCE_SUFFIXES:
+    # Tests follow their library's include boundaries. Only production
+    # sources implement the shared library's I/O and presenter contracts.
+    production = rel.suffix in SOURCE_SUFFIXES and not is_library_test(rel)
+    if production:
         reject(STDOUT_RE, "shared library writes to stdout")
-    if mod == "window" and path.suffix in SOURCE_SUFFIXES:
+        # Platform font matches are created and destroyed by the same adapter.
+        if (mod in {"text", "ui"} or rel == Path("libs/context_alloc.h")) and rel not in FONT_ADAPTERS:
+            reject(LIBC_ALLOC_RE, "route context storage through the device allocator (ADR-0135)")
+    if mod == "window" and production:
         if rel != WINDOW_BEGIN_FRAME_OWNER:
             reject(WINDOW_BEGIN_FRAME_RE, "use optics_window_frame_begin to record damage (ADR-0205)")
         if rel == CURSOR_SURFACE_OWNER:
@@ -147,6 +127,8 @@ def check_source(path: Path, raw: str) -> list[str]:
                 "WSI owns swapchain buffers and damage (ADR-0205, ADR-0217)"
             )
 
+    # Shared private headers may use only the base library.
+    allowed = {"gfx"} if rel.parent == Path("libs") else HEADER_DEPENDENCIES.get(mod, ())
     # Read quoted paths from raw text, but ignore directives inside comments.
     for match in INCLUDE_RE.finditer(raw):
         if code[match.start(1)] != "#":
@@ -160,7 +142,7 @@ def check_source(path: Path, raw: str) -> list[str]:
             reason = "retired library header"
         elif header == "optics/optics.h":
             reason = "the umbrella header is for consumers (ADR-0166)"
-        elif owner in HEADER_DEPENDENCIES and owner != mod and owner not in HEADER_DEPENDENCIES.get(mod, ()):
+        elif owner in HEADER_DEPENDENCIES and owner != mod and owner not in allowed:
             reason = f"{mod} cannot depend on {owner} (ADR-0166)"
         else:
             continue
@@ -168,67 +150,36 @@ def check_source(path: Path, raw: str) -> list[str]:
     return errors
 
 
-def check_extern_c_guards() -> list[str]:
-    errors: list[str] = []
-    headers = list((ROOT / "include").rglob("*.h")) + list((ROOT / "libs").glob("*/include/**/*.h"))
-    for path in sorted(headers):
-        raw = path.read_text(encoding="utf-8", errors="replace")
-        code = strip_comments(raw)
-        if PUBLIC_SYMBOL_DECL_RE.search(code) and 'extern "C"' not in raw:
-            errors.append(
-                f"{path.relative_to(ROOT)}: declares public symbols without an extern \"C\" guard"
-            )
-    return errors
-
-
 def check_tree() -> list[str]:
-    """Every rule that reads the working tree. `--self-test` uses the same
-    matchers, so the pair cannot drift."""
     errors: list[str] = []
+    for root in (ROOT / "libs", ROOT / "include"):
+        for path in sorted(root.rglob("*")):
+            if path.suffix in BOUNDARY_SUFFIXES and path.is_file():
+                raw = path.read_text(encoding="utf-8", errors="replace")
+                errors += check_source(path.relative_to(ROOT), raw)
 
-    for path in sorted((ROOT / "libs").rglob("*")):
-        if path.suffix in BOUNDARY_SUFFIXES and path.is_file():
-            errors += check_source(path, path.read_text(encoding="utf-8", errors="replace"))
-
-    for forbidden_mod in FORBIDDEN_LIB_DIRS:
-        if (ROOT / "libs" / forbidden_mod).exists():
-            errors.append(
-                f"libs/{forbidden_mod}: retired top-level library must not exist in the core stack"
-            )
-
-    # Public include trees must not ship shader sources (.slang/.glsl):
-    # Slang is an internal build-time implementation detail of libs/gfx.
-    for inc_root in [ROOT / "include", *sorted((ROOT / "libs").glob("*/include"))]:
-        if not inc_root.is_dir():
-            continue
-        for path in sorted(inc_root.rglob("*")):
-            if path.is_file() and path.suffix in {".slang", ".glsl", ".comp", ".frag", ".vert"}:
-                errors.append(
-                    f"{path.relative_to(ROOT)}: shader source must not live in public include/"
-                )
-
-    errors += check_extern_c_guards()
-
+    for mod in FORBIDDEN_LIB_DIRS:
+        if (ROOT / "libs" / mod).exists():
+            errors.append(f"libs/{mod}: retired top-level library must not exist in the core stack")
+    for owner in (CURSOR_SURFACE_OWNER, WINDOW_BEGIN_FRAME_OWNER):
+        if not (ROOT / owner).is_file():
+            errors.append(f"{owner}: expected window backend source does not exist")
     return errors
 
 
-# Spellings the branded-material boundary must reject. Each one is a shape the
-# retired surface actually took, or a rename a future reintroduction would
-# plausibly choose. A pattern that misses any of them is a toothless
-# declaration (docs/governance.md#evidence-and-invariants).
+# ADR-0183 requires positive and negative examples for the material boundary.
 MUST_MATCH = (
-    # The retired library prefix and its symbols.
+    "#include <optics/material.h>",
     "optics_material_liquid_glass_filter_create",
     "optics_material_version",
+    "prism_apply",
     "prism_liquid_glass_apply",
     "prism_acrylic_apply",
-    # The old shader and file names.
     "liquid_glass",
     "liquid_glass.comp.slang",
     "frosted_glass",
     "frosted_vibrancy",
     "mica.comp.slang",
-    # Identifier fragments: the shapes a `\\b`-anchored name-only pattern misses.
     "optics_gfx_effect_liquid_glass",
     "optics_gfx_effect_frosted_glass",
     "optics_ui_style_liquid_glass_apply",
@@ -236,15 +187,12 @@ MUST_MATCH = (
     "acrylic_warmth",
     "mica_surface",
     "mica_blur",
-    # Enum / macro spellings, which the C ABI leaked before ADR-0174.
     "OPTICS_UI_MATERIAL_MICA",
     "OPTICS_UI_MATERIAL_LIQUID_GLASS",
     "OPTICS_GFX_EFFECT_LIQUID_GLASS",
     "OPTICS_GFX_MICA_STRENGTH",
 )
 
-# Text the boundary must NOT reject, so the rule stays a boundary and not a
-# keyword ban on prose or on unrelated identifiers.
 MUST_NOT_MATCH = (
     "optics_gfx_effect_blur",
     "optics_gfx_effect_shadow",
@@ -252,52 +200,59 @@ MUST_NOT_MATCH = (
     "critical_section",
     "medical_imaging",
     "metrics",
-    "acropolis",  # contains no boundary token; guards against `acrylic`-like over-match
+    "acropolis",
+    "formica",
     "optics_gfx_bindless_register_storage_buffer",
 )
 
 
 def self_test() -> list[str]:
-    """Pin both matchers against the spellings above."""
     errors: list[str] = []
+
+    def expect_rejected(path: Path, source: str) -> None:
+        if path.suffix not in BOUNDARY_SUFFIXES or not check_source(path, source):
+            errors.append(f"{path}: accepted {source!r}")
+
+    gfx = Path("libs/gfx/src/test.c")
+    errors += check_source(Path("libs/context_alloc.h"), "#include <optics/gfx/core.h>")
+    expect_rejected(Path("libs/context_alloc.h"), "#include <optics/ui.h>")
+    expect_rejected(Path("libs/context_alloc.h"), "malloc(size);")
+    expect_rejected(Path("libs/text/src/txt_platform_font_other.c"), "free(ptr);")
+    expect_rejected(Path("libs/ui/src/store.c"), "return calloc(1, n);")
+    expect_rejected(Path("libs/text/src/cache.h"), "(free)(p);")
+    errors += check_source(Path("libs/ui/src/layout.c"), "float free = width - used;")
+    errors += check_source(Path("libs/text/src/txt_platform_font_fontconfig.c"), "free(path);")
+    errors += check_source(Path("libs/ui/tests/allocator.c"), "free(buffer);")
+    errors += check_source(Path("libs/gfx/tests/bench/bench.c"), 'puts("report");')
+    expect_rejected(Path("libs/gfx/src/tests/helper.c"), 'puts("report");')
+    expect_rejected(Path("libs/gfx/tests/test.c"), "#include <optics/text.h>")
+    expect_rejected(Path("libs/ui/tests/test.c"), "#include <optics/optics.h>")
+    expect_rejected(Path("libs/text/tests/test.c"), "#include <optics/gfx/vulkan.h>")
     for text in MUST_MATCH:
-        if not MATERIAL_RE.search(text):
-            errors.append(f"MATERIAL_RE misses a branded-material spelling: {text!r}")
+        expect_rejected(gfx, text)
     for text in MUST_NOT_MATCH:
-        match = MATERIAL_RE.search(text)
-        if match:
-            errors.append(
-                f"MATERIAL_RE over-matches {text!r} at {match.group(0)!r}; "
-                "the rule is a boundary, not a keyword ban"
-            )
+        errors += check_source(gfx, text)
+    errors += check_source(gfx, '/* liquid_glass */ const char *s = "liquid_glass";')
 
-    # Comments describe the rule; a comment that names a retired material must
-    # not fail the rule. This is the property that keeps the error messages and
-    # the ADR references writable.
-    prose = "/* do not reintroduce liquid_glass here (ADR-0174) */\nint x;\n"
-    if MATERIAL_RE.search(strip_comments(prose)):
-        errors.append("a comment naming a retired material must not fail the rule")
-    literal = 'const char *s = "liquid_glass";\n'
-    if MATERIAL_RE.search(strip_comments(literal)):
-        errors.append("a string literal naming a retired material must not fail the rule")
+    # Shader code is scanned in libs/ and forbidden in both public trees.
+    shader = Path("libs/gfx/src/test.slang")
+    errors += check_source(shader, "void main() {}")
+    expect_rejected(shader, "void liquid_glass_apply() {}")
+    for root in (Path("include"), Path("libs/gfx/include")):
+        expect_rejected(root / "optics/test.slang", "")
+        header = root / "optics/test.h"
+        declaration = "OPTICS_GFX_API void optics_gfx_test(void);"
+        expect_rejected(header, '/* extern "C" */ ' + declaration)
+        errors += check_source(header, 'extern "C" { ' + declaration + ' }')
 
-    # Rule 6 matchers (ADR-0205): the call shapes a presenter would write, and
-    # the neighbouring identifiers that must stay legal.
-    for text in (
-        "optics_gfx_surface_begin_frame(surface, nullptr, &frame);",
-        "r = optics_gfx_surface_begin_frame (s, &desc, &f);",
-    ):
-        if not WINDOW_BEGIN_FRAME_RE.search(text):
-            errors.append(f"WINDOW_BEGIN_FRAME_RE misses {text!r}")
-    for text in (
-        "optics_window_frame_begin(surface, &dmg, &frame);",
-        "optics_gfx_frame_begin_desc desc = OPTICS_GFX_FRAME_BEGIN_DESC_INIT;",
-        "my_optics_gfx_surface_begin_frame(s);",
-    ):
-        if WINDOW_BEGIN_FRAME_RE.search(text):
-            errors.append(f"WINDOW_BEGIN_FRAME_RE over-matches {text!r}")
-    cursor = ROOT / CURSOR_SURFACE_OWNER
-    presenter = ROOT / "libs/window/src/wayland/presenter.c"
+    cursor = CURSOR_SURFACE_OWNER
+    presenter = Path("libs/window/src/wayland/presenter.c")
+    begin = "optics_gfx_surface_begin_frame(surface, nullptr, &frame);"
+    errors += check_source(WINDOW_BEGIN_FRAME_OWNER, begin)
+    expect_rejected(presenter, begin)
+    expect_rejected(presenter, "r = optics_gfx_surface_begin_frame (s, &desc, &f);")
+    errors += check_source(presenter, "optics_window_frame_begin(surface, &dmg, &frame);")
+    errors += check_source(presenter, "my_optics_gfx_surface_begin_frame(s);")
     errors += check_source(presenter, "wl_surface_commit(pl->surface); wl_surface_damage_count = 0;")
     errors += check_source(presenter, '/* wl_surface_damage */ const char *s = "wl_surface_attach";')
     for name in ("wl_surface_attach", "wl_surface_damage", "wl_surface_damage_buffer"):
@@ -312,16 +267,9 @@ def self_test() -> list[str]:
             (cursor, f"auto indirect = &{name};"),
             (cursor, f"({name})(pl->surface, 0, 0, w, h);"),
         ):
-            if not check_source(file, code):
-                errors.append(f"{file} permits an unowned surface write: {code!r}")
-    if not check_source(presenter, "pl->mouse.cursor_surface = pl->surface;"):
-        errors.append("cursor surface assignment escaped its owner")
-    if not check_source(cursor, "target->cursor_surface = pl->surface;"):
-        errors.append("cursor backend can alias the window surface")
-    if not cursor.is_file():
-        errors.append(f"{CURSOR_SURFACE_OWNER} (the cursor surface owner) does not exist")
-    if not (ROOT / WINDOW_BEGIN_FRAME_OWNER).is_file():
-        errors.append(f"{WINDOW_BEGIN_FRAME_OWNER} (the begin-frame owner) does not exist")
+            expect_rejected(file, code)
+    expect_rejected(presenter, "pl->mouse.cursor_surface = pl->surface;")
+    expect_rejected(cursor, "target->cursor_surface = pl->surface;")
 
     for mod, directive in (
         ("gfx", "#include <optics/text.h>"),
@@ -337,16 +285,13 @@ def self_test() -> list[str]:
         ("window", '#include "optics/ui.h"'),
         ("ui", "#include <optics/window/host.h>"),
         ("gfx", '#include "optics/motion.h"'),
-        ("gfx", "#include <optics/material.h>"),
         ("ui", '#include "optics/material/surface.h"'),
         ("window", 'puts("debug");'),
-        ("window", "int optics_material_frame;"),
-        ("text", "void apply_liquid_glass(void);"),
+        ("window", "int optics_motion_frame;"),
         ("app", "int optics_app_mica;"),
     ):
-        path = ROOT / "libs" / mod / "src" / "test.m"
-        if path.suffix not in BOUNDARY_SUFFIXES or not check_source(path, directive):
-            errors.append(f"{mod} accepts {directive!r}")
+        path = Path("libs") / mod / "src" / "test.m"
+        expect_rejected(path, directive)
         errors += check_source(path, f"/*\n{directive}\n*/")
     for mod, directive in (
         ("gfx", "#include <vulkan/vulkan.h>"),
@@ -356,51 +301,21 @@ def self_test() -> list[str]:
         ("ui", "#include <optics/ui/motion.h>"),
         ("app", '#include "optics/window.h"\n#include <optics/ui.h>'),
     ):
-        errors += check_source(ROOT / "libs" / mod / "test.h", directive)
+        errors += check_source(Path("libs") / mod / "test.h", directive)
 
-    # The gate must actually read shader sources, since that is where a
-    # branded material's algorithm lives, and public include/ must stay free of
-    # shader source files (ADR-0210).
-    if ".slang" not in BOUNDARY_SUFFIXES:
-        errors.append("BOUNDARY_SUFFIXES must include .slang")
-    for inc_root in [ROOT / "include", *sorted((ROOT / "libs").glob("*/include"))]:
-        if not inc_root.is_dir():
-            continue
-        for path in sorted(inc_root.rglob("*")):
-            if path.is_file() and path.suffix in {".slang", ".glsl", ".comp", ".frag", ".vert"}:
-                errors.append(
-                    f"public include/ unexpectedly contains shader source: {path.relative_to(ROOT)}"
-                )
     return errors
 
 
 def main() -> int:
-    if "--self-test" in sys.argv[1:]:
-        errors = self_test()
-        if errors:
-            sys.stderr.write("library purity self-test failed:\n")
-            for error in errors:
-                sys.stderr.write(f"  - {error}\n")
-            return 1
-        print(
-            "library purity self-test ok: branded materials, window frame entry and "
-            "cursor surface ownership verified"
-        )
-        return 0
-
-    errors = check_tree()
-
+    testing = "--self-test" in sys.argv[1:]
+    label = "library purity self-test" if testing else "library purity"
+    errors = self_test() if testing else check_tree()
     if errors:
-        sys.stderr.write("library purity failed:\n")
+        print(f"{label} failed:", file=sys.stderr)
         for error in errors:
-            sys.stderr.write(f"  - {error}\n")
+            print(f"  - {error}", file=sys.stderr)
         return 1
-
-    print(
-        "library purity ok: no stdout in libs, no branded materials or retired top-level "
-        "libraries, public headers checked for extern \"C\" guards, no shader sources "
-        "in public include/, window frames record their damage"
-    )
+    print(f"{label} ok")
     return 0
 
 

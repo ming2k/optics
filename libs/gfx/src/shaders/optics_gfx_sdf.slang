@@ -3,7 +3,7 @@
  * fields (ADR-0118, ADR-0175) and of their derivatives (ADR-0148).
  *
  * <optics/gfx/sdf.h> is the host counterpart and evaluates the same expression;
- * tests/gfx/unit/test_sdf.c and test_sdf_parity pin the two differentially.
+ * libs/gfx/tests/core/test_sdf.c and test_sdf_parity pin the two differentially.
  */
 
 #ifndef OPTICS_GFX_SDF_SLANG

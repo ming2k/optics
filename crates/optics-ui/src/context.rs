@@ -116,15 +116,14 @@ impl Ui {
     }
 
     fn create(device: *mut sys::optics_gfx_device) -> Result<Ui, Error> {
-        // SAFETY: a zeroed desc with the given device is valid; theme is set to
-        // the dark token set, all other fields fall back to library defaults.
+        let theme = Theme::dark();
         let desc = sys::optics_ui_desc {
             device,
-            theme: unsafe { sys::optics_ui_theme_dark() },
-            ..unsafe { std::mem::zeroed() }
+            theme: &theme.0,
+            ..Default::default()
         };
         let mut out: *mut sys::optics_ui = ptr::null_mut();
-        // SAFETY: desc is fully initialized; out is a valid slot.
+        // SAFETY: create copies the theme while it is live. out is a valid slot.
         let rc = unsafe { sys::optics_ui_create(&desc, &mut out) };
         if rc != sys::optics_gfx_result::OPTICS_GFX_OK || out.is_null() {
             return Err(Error::from_result(Error::Create, rc));
@@ -532,14 +531,16 @@ impl Ui {
         unsafe { sys::optics_ui_copy(self.raw, &opts) };
     }
 
-    /// Ask the host for clipboard text; it is later delivered via [`Ui::paste`].
+    /// Bind the next [`Ui::paste`] to the focused widget and ask the host
+    /// for clipboard text. Replaces any outstanding request.
     pub fn request_paste(&mut self) {
         // SAFETY: raw is live.
         unsafe { sys::optics_ui_request_paste(self.raw) };
     }
 
-    /// Deliver clipboard text into ui; the focused text widget consumes it
-    /// on the next frame's build.
+    /// Queue clipboard text for this frame or the next. A requested paste
+    /// is discarded if focus has moved. Direct delivery goes to the current
+    /// editor. Empty text cancels delivery.
     pub fn paste(&mut self, text: &str) {
         let opts = sys::optics_ui_paste_opts {
             utf8: text.as_ptr() as *const c_char,

@@ -10,7 +10,7 @@
 #ifndef OPTICS_GFX_TEXT_INTERNAL_H
 #define OPTICS_GFX_TEXT_INTERNAL_H
 
-#include <optics/gfx/observe.h>
+#include "../../context_alloc.h"
 #include <optics/gfx/profile.h>
 #include <optics/text.h>
 
@@ -39,16 +39,9 @@
 
 /* ------------------------------------------------------------------ */
 /*  Diagnostics                                                        */
-/*                                                                    */
-/*  Route text-module messages through the device logger when the     */
-/*  context has one (so a consumer's optics_gfx_log_fn receives them via    */
-/*  optics_gfx_device_log), else fall back to stderr. The logger path       */
-/*  carries "glyph" as the category; the stderr fallback tags     */
-/*  the line the same way so measure-only contexts (no device)        */
-/*  still produce identifiable output. Callers pass a format with     */
-/*  no trailing newline — the helper adds one for stderr and lets     */
-/*  the device logger terminate the line.                             */
 /* ------------------------------------------------------------------ */
+/* Both the device logger and the stderr fallback identify the text module.
+ * Pass a format without a trailing newline. */
 void txt_logf(optics_text_ctx *t, optics_gfx_log_level level, const char *fmt, ...)
 #if defined(__GNUC__) || defined(__clang__)
     __attribute__((format(printf, 3, 4)))
@@ -104,7 +97,7 @@ void txt_logf(optics_text_ctx *t, optics_gfx_log_level level, const char *fmt, .
                                                 */
 #define MAX_FACES_PER_SLOT 8                   /* primary chain from the platform family query */
 #define MAX_TOTAL_FACES 24                     /* hard cap: primary + lazy charset patches */
-/* Initial run scratch capacity (stack-free heap buffer in glyph_ctx). The
+/* Initial run scratch capacity (stack-free heap buffer in optics_text_ctx). The
  * run list grows on demand, so this only sets the high-water line before
  * the first realloc. Picked to cover typical mixed-script paragraphs
  * without any allocation; pathological 1000-run input just grows. */
@@ -141,17 +134,9 @@ typedef struct txt_hinted_outline {
 typedef struct txt_face {
     FT_Face face;
     hb_font_t *hb_font;
-    char *path;
-    const uint8_t *mem_bytes; /* non-owning view into txt_custom_face.bytes when memory-backed */
+    txtp_font_match match;    /* Owns the platform path and coverage set. */
+    const uint8_t *mem_bytes; /* borrowed from txt_custom_face for a memory font */
     size_t mem_size;
-    txtp_charset *charset; /* platform coverage set; NULL = query FT_Get_Char_Index */
-    /* Platform face index, passed straight to FT_New_Face. Selects the TTC
-     * member; under fontconfig it additionally encodes the chosen variable-
-     * font named instance in the high bits (e.g. Regular = 0x40000, Medium
-     * = 0x50000). Passing 0 here would load the default instance regardless
-     * of the weight we asked for, so weight changes never reached variable
-     * CJK faces. */
-    FT_Long index;
     uint32_t face_px;
     /* Retained sizes (LRU, most recent first): mixed-size UI text switches
      * sizes per glyph span; activating a retained FT_Size is far cheaper
@@ -280,7 +265,7 @@ typedef struct txt_custom_family {
 
 struct optics_text_ctx {
     atomic_uint ref_count;
-    float scale;      /* device-pixel raster scale (glyph_set_scale) */
+    float scale;      /* device-pixel raster scale (optics_text_set_scale) */
     bool has_backend; /* false => degraded to monospace metrics only     */
 
     optics_gfx_device *dev;
@@ -328,7 +313,7 @@ struct optics_text_ctx {
     /* Count of atlas_clear() calls (full-texture reclaims). Climbs when
      * the working set exceeds every page; each clear forces the next
      * frame to re-rasterise every visible glyph. Exposed via
-     * glyph_get_stats for long-session diagnostics. */
+     * optics_text_get_stats for long-session diagnostics. */
     uint64_t atlas_clears;
     uint64_t atlas_uploads;     /* GPU region uploads issued (ADR-0193) */
     uint32_t atlas_batch_depth; /* >0: defer per-run encoder flushes until end_batch */
@@ -352,7 +337,7 @@ struct optics_text_ctx {
 
     /* Reused per-call scratch for the itemised run list + BiDi levels.
      * Grows on demand to fit the largest input ever seen; freed on
-     * shutdown or via glyph_compact. Holds up to INT_MAX runs in
+     * shutdown or via optics_text_compact. Holds up to INT_MAX runs in
      * principle — TXT_RUNS_INIT is just the first allocation.
      *
      * run_levels_buf is int8_t to avoid pulling <fribidi.h> into this
@@ -368,7 +353,7 @@ struct optics_text_ctx {
      * with an 8-branch manual cleanup at every early exit. They now
      * share the same high-water policy as runs_buf: grow to the
      * largest text ever itemised, reuse thereafter, release on
-     * shutdown or glyph_compact. Not reentrant, same contract. */
+     * shutdown or optics_text_compact. Not reentrant, same contract. */
     FriBidiChar *cp_buf;     /* codepoints + sentinel slot           */
     uint32_t *bo_buf;        /* per-codepoint source byte offsets    */
     FriBidiCharType *bt_buf; /* bidi type per codepoint              */
@@ -389,7 +374,7 @@ struct optics_text_ctx {
 
     /* Paragraph layout scratch & cache (ADR-0186, paragraph.c). High-water
      * scratch avoids per-call allocation; the cache keeps steady-state UI
-     * frames allocation-free (tests/ui/test_zero_alloc.c). */
+     * frames allocation-free (libs/ui/tests/test_zero_alloc.c). */
     uint32_t *para_cp_buf;
     uint32_t *para_bo_buf;
     uint8_t *para_lb_buf;
@@ -408,66 +393,18 @@ struct optics_text_ctx {
 };
 
 /* ------------------------------------------------------------------ */
-/*  Scope accounting (ADR-0129)                                       */
-/*                                                                    */
-/*  glyph has no allocation funnel: seventeen call sites across six   */
-/*  TUs reach libc directly, and FreeType/HarfBuzz/fontconfig allocate*/
-/*  behind their own APIs where no chokepoint exists at all. Rather   */
-/*  than wrap every site (which cannot cover the third-party ones),   */
-/*  the ledger counts the *resources* the context owns: its own       */
-/*  lifetime (one row) plus the atlas pages it mints, which are the   */
-/*  only glyph-held GPU objects. A glyph-sector leak is therefore     */
-/*  attributable to the context or to a specific atlas page even      */
-/*  though the individual mallocs are invisible.                      */
-/*                                                                    */
-/*  Uses the device ledger when the context has one (a measure-only   */
-/*  glyph_ctx has none, and counting is device-scoped by definition). */
-/*                                                                    */
-/*  The counted unit is the context itself, not its atlas pages: the  */
-/*  pages ARE gfx images and are already rows in OPTICS_GFX_SCOPE_DEVICE.  */
-/*  Counting them twice would make a single leak look like two and    */
-/*  teach readers to distrust the totals. */
+/*  Scope accounting (ADR-0129, ADR-0135)                              */
 /* ------------------------------------------------------------------ */
 
-/* Allocation funnels for glyph internals (ADR-0135).
- *
- * Every glyph-owned buffer goes through these so the consumer's allocator is
- * honoured and the memory is attributed to text/core. `t->dev` may be NULL for
- * a measure-only context, where libc is the only answer.
- *
- * `kind` names the buffer class so a leak report says which one: "atlas",
- * "run_buf", "bidi_buf", "layout_cache", "scratch". */
+/* The device ledger tracks the context and its buffers under text/core.
+ * Gfx already counts the atlas images in the device scope. A context
+ * without a device uses libc and has no device ledger. */
 static inline void *txt_alloc(optics_text_ctx *t, size_t bytes, const char *kind) {
-    if (!t || !t->dev)
-        return calloc(1, bytes);
-    void *p = nullptr;
-    if (optics_gfx_device_alloc(t->dev,
-                                &(optics_gfx_device_alloc_opts){
-                                    .type = OPTICS_GFX_TYPE_DEVICE_ALLOC_OPTS,
-                                    .bytes = bytes,
-                                    .owner = "text/core",
-                                    .kind = kind,
-                                    .scope = OPTICS_GFX_SCOPE_CONTEXT,
-                                },
-                                &p) != OPTICS_GFX_OK)
-        return nullptr;
-    return p;
+    return optics_context_alloc(t ? t->dev : nullptr, bytes, "text/core", kind);
 }
 
 static inline void txt_free(optics_text_ctx *t, void *p, const char *kind) {
-    if (!p)
-        return;
-    if (!t || !t->dev) {
-        free(p);
-        return;
-    }
-    optics_gfx_device_free(t->dev, &(optics_gfx_device_free_opts){
-                                       .type = OPTICS_GFX_TYPE_DEVICE_FREE_OPTS,
-                                       .ptr = p,
-                                       .owner = "text/core",
-                                       .kind = kind,
-                                       .scope = OPTICS_GFX_SCOPE_CONTEXT,
-                                   });
+    optics_context_free(t ? t->dev : nullptr, p, "text/core", kind);
 }
 
 /* Growth without realloc: allocate, copy the common prefix, free the old. The
@@ -483,17 +420,6 @@ static inline void *txt_realloc(optics_text_ctx *t, void *old, size_t old_bytes,
         txt_free(t, old, kind);
     }
     return fresh;
-}
-
-static inline void txt_observe_acquire(optics_text_ctx *t, const char *kind, uint64_t bytes) {
-    if (t && t->dev)
-        OPTICS_GFX_OBSERVE_ACQUIRE(t->dev, OPTICS_GFX_SCOPE_CONTEXT, OPTICS_GFX_LIFETIME_CONTEXT,
-                                   kind, "text/core", bytes, OPTICS_GFX_SITE_NONE);
-}
-
-static inline void txt_observe_release(optics_text_ctx *t, const char *kind, uint64_t bytes) {
-    if (t && t->dev)
-        OPTICS_GFX_OBSERVE_RELEASE(t->dev, OPTICS_GFX_SCOPE_CONTEXT, kind, "text/core", bytes);
 }
 
 /* ------------------------------------------------------------------ */
@@ -716,7 +642,7 @@ glyph_entry *txt_glyph_get(optics_text_ctx *t, int face_id, uint32_t gid, uint32
 void txt_atlas_mark_dirty(optics_text_ctx *t, uint16_t x, uint16_t y, uint16_t w, uint16_t h);
 /* Upload the dirty bounding box to the GPU atlas image in a single
  * optics_gfx_image_update_region call, then clear the dirty box. No-op if
- * nothing is dirty. Called by glyph_draw before each
+ * nothing is dirty. Called by optics_text_draw before each
  * optics_gfx_canvas_draw_glyph_run so quads never sample un-uploaded texels. */
 void txt_atlas_flush(optics_text_ctx *t);
 
@@ -727,9 +653,9 @@ void txt_atlas_flush(optics_text_ctx *t);
  * the buffers grow with the input. */
 int txt_itemize(optics_text_ctx *t, int slot_idx, const char *utf8, size_t len);
 
-/* Release the itemizer codepoint scratch (shutdown + glyph_compact).
+/* Release the itemizer codepoint scratch (shutdown + optics_text_compact).
  * Idempotent; part of the one high-water reclamation surface shared by
- * runs_buf/layout_buf (see glyph_compact). */
+ * runs_buf/layout_buf (see optics_text_compact). */
 void txt_itemize_release_scratch(optics_text_ctx *t);
 
 /* layout.c — builds the placed-glyph list into t->layout_buf. `len` bounds
@@ -753,13 +679,6 @@ void txt_paragraph_release_all(optics_text_ctx *t);
  * bumps `paragraph_misses` re-shaped (and re-allocated) text it already laid
  * out, which is a regression of the zero-allocation frame contract. */
 void txt_paragraph_stats(const optics_text_ctx *t, optics_text_stats *out);
-
-/* face.c — engine lifecycle. txt_engine_init returns NULL if FreeType/
- * Fontconfig init or font discovery fails; the public glyph_create then
- * degrades to a measure-only monospace context. txt_engine_shutdown is
- * null-safe and frees `t` itself (works on a zeroed degraded context too). */
-optics_text_ctx *txt_engine_init(optics_gfx_device *dev);
-void txt_engine_shutdown(optics_text_ctx *t);
 
 /* mono_stub.c — monospace fallback metrics (always available). */
 optics_text_metrics txt_text_measure_mono(const char *utf8, size_t len, float size_px,

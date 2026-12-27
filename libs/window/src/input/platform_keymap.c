@@ -1,5 +1,5 @@
 /* platform_keymap.c — the one native-key → key-id policy (ADR-0202).
- * See platform_keymap.h for the rule; tests/window/test_platform_keymap.c
+ * See platform_keymap.h for the rule; libs/window/tests/input/test_platform_keymap.c
  * pins it per platform and across platforms. */
 
 #include "input/platform_keymap.h"

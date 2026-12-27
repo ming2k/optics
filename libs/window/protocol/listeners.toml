@@ -1,0 +1,32 @@
+# All events, including those above the bound version (ADR-0145).
+# Run meson compile -C build update-wayland-listeners and review the diff.
+
+corpus = "wayland-protocols 1.49"
+
+[events]
+wl_callback = ["done"]
+wl_data_device = ["data_offer", "enter", "leave", "motion", "drop", "selection"]
+wl_data_offer = ["offer", "source_actions", "action"]
+wl_data_source = ["target", "send", "cancelled", "dnd_drop_performed", "dnd_finished", "action"]
+wl_keyboard = ["keymap", "enter", "leave", "key", "modifiers", "repeat_info"]
+wl_output = ["geometry", "mode", "done", "scale", "name", "description"]
+wl_pointer = ["enter", "leave", "motion", "button", "axis", "frame", "axis_source", "axis_stop", "axis_discrete", "axis_value120", "axis_relative_direction"]
+wl_registry = ["global", "global_remove"]
+wl_seat = ["capabilities", "name"]
+wl_surface = ["enter", "leave", "preferred_buffer_scale", "preferred_buffer_transform"]
+wl_touch = ["down", "up", "motion", "frame", "cancel", "shape", "orientation"]
+wp_fractional_scale_v1 = ["preferred_scale"]
+wp_presentation = ["clock_id"]
+wp_presentation_feedback = ["sync_output", "presented", "discarded"]
+xdg_activation_token_v1 = ["done"]
+xdg_surface = ["configure"]
+xdg_toplevel = ["configure", "close", "configure_bounds", "wm_capabilities"]
+xdg_wm_base = ["ping"]
+zwp_primary_selection_device_v1 = ["data_offer", "selection"]
+zwp_primary_selection_offer_v1 = ["offer"]
+zwp_primary_selection_source_v1 = ["send", "cancelled"]
+zwp_tablet_seat_v2 = ["tablet_added", "tool_added", "pad_added"]
+zwp_tablet_tool_v2 = ["type", "hardware_serial", "hardware_id_wacom", "capability", "done", "removed", "proximity_in", "proximity_out", "down", "up", "motion", "pressure", "distance", "tilt", "rotation", "slider", "wheel", "button", "frame"]
+zwp_text_input_v3 = ["enter", "leave", "preedit_string", "commit_string", "delete_surrounding_text", "done", "action", "language", "preedit_hint"]
+zxdg_exported_v2 = ["handle"]
+zxdg_toplevel_decoration_v1 = ["configure"]

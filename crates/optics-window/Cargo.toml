@@ -1,4 +1,5 @@
 [package]
+workspace = "../.."
 name = "optics-window"
 description = "Safe Rust bindings to window: the platform shell (window, events, frame cadence) over gfx"
 publish = false

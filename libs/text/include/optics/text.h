@@ -39,7 +39,7 @@ extern "C" {
 
 #define OPTICS_TEXT_VERSION_MAJOR 0
 #define OPTICS_TEXT_VERSION_MINOR 0
-#define OPTICS_TEXT_VERSION_PATCH 130
+#define OPTICS_TEXT_VERSION_PATCH 131
 
 /* Packed integer version, monotonic — identical layout to OPTICS_GFX_VERSION_NUMBER. */
 #define OPTICS_TEXT_VERSION_NUMBER                                                                 \
@@ -190,7 +190,7 @@ typedef struct optics_text_stats {
     /* Paragraph and string layout caches. A steady-state UI frame must show
      * `*_misses` unchanged across it: a miss means the frame re-shaped and
      * re-allocated a string it laid out on the previous frame, which breaks
-     * the zero-allocation frame contract (ADR-0109, tests/ui/test_zero_alloc.c)
+     * the zero-allocation frame contract (ADR-0109, libs/ui/tests/test_zero_alloc.c)
      * and is the most expensive text path there is. Capture the counters
      * before and after a repeated frame and compare. */
     uint32_t paragraph_cap;  /* table capacity (power of two), 0 = never used */

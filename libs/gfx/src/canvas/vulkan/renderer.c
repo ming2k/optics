@@ -181,19 +181,10 @@ static optics_gfx_result build_canvas_layout(optics_gfx_device *device,
         .pushConstantRangeCount = 1,
         .pPushConstantRanges = &push,
     };
-    /* The caller stores into a cache entry, so a failed create must not leave an
-     * undefined handle there: assign only on success (Vulkan leaves the output
-     * handle undefined on failure). */
-    VkPipelineLayout created = VK_NULL_HANDLE;
-    if (vkCreatePipelineLayout(device->device, &plci, nullptr, &created) != VK_SUCCESS) {
+    if (optics_gfx_vk_create_pipeline_layout(device, &plci, out_layout) != VK_SUCCESS) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_BACKEND_FAILURE, "canvas pipeline layout failed");
         return OPTICS_GFX_ERROR_BACKEND_FAILURE;
     }
-    *out_layout = created;
-    /* One layout serves every canvas pipeline and blend variant of a cache entry,
-     * so it is counted here — once per created object. Counting it in the
-     * per-pipeline builder would acquire one layout many times over. */
-    optics_gfx_vk_layout_object_created(device, *out_layout);
     return OPTICS_GFX_OK;
 }
 
@@ -488,24 +479,12 @@ static optics_gfx_result build_canvas_pipeline(optics_gfx_device *device, VkForm
         .layout = layout,
     };
 
-    /* Created into a local: the caller stores into a cache entry, and a failed
-     * create must not leave an undefined handle there (nor a phantom in the
-     * object row). */
-    VkPipeline created_pipeline = VK_NULL_HANDLE;
-    optics_gfx_device_vk_pipeline_cache_lock(device);
-    VkResult vr =
-        vkCreateGraphicsPipelines(d, device->pipeline_cache, 1, &gpci, nullptr, &created_pipeline);
-    optics_gfx_device_vk_pipeline_cache_unlock(device);
+    VkResult vr = optics_gfx_vk_create_graphics_pipeline(device, &gpci, out_pipeline);
     vkDestroyShaderModule(d, vs, nullptr);
     vkDestroyShaderModule(d, fs, nullptr);
     if (vr != VK_SUCCESS) {
         OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "canvas pipeline failed", vr);
         return OPTICS_GFX_ERROR_BACKEND_FAILURE;
     }
-    /* Canvas pipelines are created directly rather than through the public
-     * factory, so they cross the same accounting chokepoint here: the row is only
-     * total if every VkPipeline gfx owns is in it. */
-    *out_pipeline = created_pipeline;
-    optics_gfx_vk_pipeline_object_created(device, *out_pipeline);
     return OPTICS_GFX_OK;
 }

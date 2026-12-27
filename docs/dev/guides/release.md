@@ -17,9 +17,10 @@ The release version is recorded in several places.
 | C API compile-time/runtime version helpers | `*_VERSION_MAJOR`, `*_MINOR`, and `*_PATCH` in public headers |
 | Rust crates | `[workspace.package].version` in the repository-root `Cargo.toml` |
 
-Keep these versions in lockstep. Run `python3 tools/check_versions.py` to
-check the source tree using Meson introspection. The C compiler checks the
-shader ABI version and push-constant budget. The default desktop build runs `version_lockstep` and
+Run `meson test -C build version_lockstep_tree` to check Cargo versions
+and compile the public header assertions against Meson's project version.
+The C compiler also checks the shader ABI version and push-constant budget.
+The default desktop build runs `version_lockstep` and
 `version_lockstep_static` against shared libraries and static archives.
 The installed-prefix CI job checks that component packages reject mismatched
 Optics dependencies.
@@ -53,7 +54,7 @@ meson test -C build-release-asan
 ```
 
 On Linux, run the separate Wayland conformance suite in an isolated
-compositor with `sh tools/ci/run-conformance-sway.sh build-release`. Keep
+compositor with `python3 -B tools/ci/wayland.py conformance build-release`. Keep
 the native desktop smoke checks below for compositor and hardware coverage.
 
 Set `export OPTICS_BUILD_DIR="$PWD/build-release"` before running the
@@ -133,7 +134,7 @@ Use a known test frame with visibly different luma and chroma regions. Keep
 the exported frame alive and prevent buffer reuse until the child is done.
 
 ```bash
-build-release/tests/gfx/integration/test_dmabuf_ycbcr --producer \
+build-release/libs/gfx/tests/vulkan/test_dmabuf_ycbcr --producer \
   "$target_drm_node" "$width" "$height" "$modifier" \
   "$y_fd" "$y_offset" "$y_stride" "$uv_fd" "$uv_offset" "$uv_stride" \
   "$expected_rgba" ${sync_fd:+"$sync_fd"}
@@ -238,7 +239,11 @@ checks above for runtime behavior.
 CI disconnects the [consumer check](../../../tools/ci/check-shader-archive.sh)
 from the network with a Linux network namespace. The check verifies every
 target, builds the workspace example, runs an independent Rust application
-and tests installed C and C++ consumers. It also rejects stale, corrupt
+with both path and Git dependencies and tests installed C and C++ consumers.
+The [Cargo dist script](../../../tools/ci/cargo-directory.py) records hashes
+of the staged crate files for directory source replacement. The gate checks
+every crate and resolves a frozen Git lockfile from this directory without
+access to a Git server. It also rejects stale, corrupt
 and incomplete inputs. See the [downstream guide](../../how-to/use-release-archive.md)
 for the supported archive layout.
 

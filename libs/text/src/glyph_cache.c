@@ -3,6 +3,7 @@
  * this module and atlas.c. */
 
 #include "glyph_cache.h"
+#include "../../context_alloc.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -122,41 +123,12 @@ static uint32_t round_pow2(uint32_t v, uint32_t lo, uint32_t hi) {
     return p;
 }
 
-/* Every allocation in this file goes through the caller's allocator when there
- * is a device, so a host's custom optics_gfx_allocator sees glyph's memory and the
- * ledger attributes it to text/core rather than to gfx (ADR-0135). A
- * device-less cache (measure-only context) has neither, and libc is correct. */
 static void *gc_alloc(optics_gfx_device *d, size_t bytes) {
-    if (!d)
-        return calloc(1, bytes); // RAW_ALLOC_OK(no-device)
-    void *p = nullptr;
-    if (optics_gfx_device_alloc(d,
-                                &(optics_gfx_device_alloc_opts){
-                                    .type = OPTICS_GFX_TYPE_DEVICE_ALLOC_OPTS,
-                                    .bytes = bytes,
-                                    .owner = "text/core",
-                                    .kind = "cache",
-                                    .scope = OPTICS_GFX_SCOPE_CONTEXT,
-                                },
-                                &p) != OPTICS_GFX_OK)
-        return nullptr;
-    return p;
+    return optics_context_alloc(d, bytes, "text/core", "cache");
 }
 
 static void gc_free(optics_gfx_device *d, void *p) {
-    if (!p)
-        return;
-    if (!d) {
-        free(p); // RAW_ALLOC_OK(no-device)
-        return;
-    }
-    optics_gfx_device_free(d, &(optics_gfx_device_free_opts){
-                                  .type = OPTICS_GFX_TYPE_DEVICE_FREE_OPTS,
-                                  .ptr = p,
-                                  .owner = "text/core",
-                                  .kind = "cache",
-                                  .scope = OPTICS_GFX_SCOPE_CONTEXT,
-                              });
+    optics_context_free(d, p, "text/core", "cache");
 }
 
 glyph_cache *glyph_cache_new(optics_gfx_device *device, uint32_t init_cap, uint32_t max_cap) {

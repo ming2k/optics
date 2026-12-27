@@ -26,8 +26,10 @@ if (optics_gfx_surface_create(d, &sd, &surface) != OPTICS_GFX_OK) return;
 
 Both dimensions are required; zero is rejected with
 `OPTICS_GFX_ERROR_INVALID_ARGUMENT` (there is no "minimised" state to defer
-to). The color target is `OPTICS_GFX_FORMAT_RGBA8_UNORM`, and `hdr_preferred`
-/ `vsync` are ignored.
+to). Offscreen surfaces ignore `vsync` and default to sRGB. Query
+`optics_gfx_surface_info.format` for the negotiated pixel format.
+On Vulkan, [request a color space](manage-color.md#pick-the-surfaces-color-space)
+to render in a different space.
 
 ## Render — the frame loop is unchanged
 

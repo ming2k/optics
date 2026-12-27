@@ -489,17 +489,21 @@ optics_gfx_result optics_gfx_device_get_limits(const optics_gfx_device *d,
                                                optics_gfx_device_limits *out) {
     if (!out)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    const uint32_t limit = d ? native_framebuffer_limit(d->gpu) : 0;
-    *out = d ? (optics_gfx_device_limits){.struct_size = sizeof *out,
-                                          .max_image_dimension1d = 16384,
-                                          .max_image_dimension2d = 16384,
-                                          .max_color_attachments = 1,
-                                          .max_framebuffer_width = limit,
-                                          .max_framebuffer_height = limit,
-                                          .max_frames_in_flight = 1,
-                                          .min_uniform_buffer_offset_alignment = 256,
-                                          .min_storage_buffer_offset_alignment = 256}
-             : (optics_gfx_device_limits){};
+    if (!d) {
+        *out = (optics_gfx_device_limits){};
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    }
+    const uint32_t limit = native_framebuffer_limit(d->gpu);
+    *out = (optics_gfx_device_limits){
+        .max_image_dimension1d = 16384,
+        .max_image_dimension2d = 16384,
+        .max_color_attachments = 1,
+        .max_framebuffer_width = limit,
+        .max_framebuffer_height = limit,
+        .max_frames_in_flight = 1,
+        .min_uniform_buffer_offset_alignment = 256,
+        .min_storage_buffer_offset_alignment = 256,
+    };
     return OPTICS_GFX_OK;
 }
 optics_gfx_queue_global_priority

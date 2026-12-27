@@ -36,6 +36,13 @@ assembles the candidate and compares it with a second clean assembly.
 Normalize archive metadata using the commit time. Compare all shader files
 and the complete compressed bytes. Only the first candidate proceeds.
 
+Include Cargo directory checksums for each staged workspace crate. A
+consumer with a Git lockfile can point Cargo at the extracted `crates/`
+directory and retain the original URL, tag and revision. Keep the workspace
+manifest and native sources alongside the crates. Verify both path and Git
+consumers with a frozen lockfile. The archive digest covers workspace files
+outside the individual crates.
+
 Exercise source mode with the bundle present. Test installed C and C++
 consumers and a separate Cargo application without network access or Slang.
 Pass the candidate, checksum and tagged changelog entry to a separate job
@@ -53,10 +60,14 @@ investigation because the release is already visible.
 - The initial [0.0.130 workflow](https://github.com/ming2k/optics/actions/runs/52118865916)
   stopped at a draft. Reviewing the [release evidence](../dev/guides/release.md)
   before tagging keeps the human decision and eliminates a second approval.
-  Check publication failures with the [workflow tests](../../tools/ci/test-release.py).
+  Check publication failures with the [workflow tests](../../tests/project/test_release.py).
 - Committing shaders adds a second update obligation to source changes.
   The [consumer checks](../../tools/ci/check-shader-archive.sh) exercise
   the same unpacked tree for native libraries and Cargo.
+- Copying crates into a separate vendor tree requires consumers to resolve
+  inherited workspace fields and locate the matching native tree. The
+  [directory source](../how-to/use-release-archive.md#keep-a-git-dependency-and-lockfile)
+  preserves the original layout.
 - A separate Rust distribution would still need to meet the
   [publication gate](../explanation/rust-bindings.md#publication-gate).
 

@@ -29,6 +29,9 @@ typedef struct optics_gfx_vk_device_plan {
     VkPhysicalDeviceVulkan13Features v13;
     const char *extensions[OPTICS_GFX_VK_CALLER_EXTENSIONS + OPTICS_GFX_VK_INTERNAL_EXTENSIONS];
     uint32_t extension_count;
+    optics_gfx_device_feature_flags enabled_features;
+    /* A window completion fd needs only the semaphore extension. */
+    bool external_semaphore_fd;
     optics_gfx_vk_priority_request priority;
 } optics_gfx_vk_device_plan;
 

@@ -34,7 +34,7 @@ void optics_window_wayland__tablet_bind_manager(struct wl_registry *reg, uint32_
  * tools and their cursor roles before releasing the wl_seat. */
 void optics_window_wayland__tablet_set_seat(struct wl_seat *seat);
 
-/* Fill the pen fields of `in` for this frame (size-guarded upstream). */
+/* Fill the pen fields of `in` for this frame. */
 void optics_window_wayland__tablet_fill_input(optics_window_input *in);
 
 /* Drop all tablet state (backend teardown). */

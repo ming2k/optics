@@ -40,6 +40,7 @@ pub struct DeviceFeatures(u64);
 impl DeviceFeatures {
     pub const NONE: Self = Self(0);
     pub const DMABUF: Self = Self(sys::OPTICS_GFX_DEVICE_FEATURE_DMABUF as u64);
+    /// Linux sync-file interoperability. Enabling this also enables [`Self::DMABUF`].
     pub const DMABUF_SYNC_FILE: Self = Self(sys::OPTICS_GFX_DEVICE_FEATURE_DMABUF_SYNC_FILE as u64);
     pub const HIGH_PRIORITY_QUEUE: Self =
         Self(sys::OPTICS_GFX_DEVICE_FEATURE_HIGH_PRIORITY_QUEUE as u64);
@@ -92,6 +93,7 @@ impl std::fmt::Display for QueueGlobalPriority {
 /// Options for semantic device creation. Required features reject a device
 /// that cannot provide them; optional features are enabled on the normally
 /// selected device when their complete implementation is available.
+/// Raw Vulkan extension requirements do not enable gfx features.
 pub struct DeviceOptions<'a> {
     pub headless: bool,
     pub instance_extensions: &'a [&'a std::ffi::CStr],
@@ -152,8 +154,9 @@ impl Device {
     }
 
     /// Create a device. `instance_extensions` / `device_extensions` are extra
-    /// Vulkan extensions to require at bootstrap (e.g. surface + platform
-    /// surface extensions for a nested backend, or dmabuf import extensions).
+    /// Vulkan extensions to require at bootstrap, such as platform surface
+    /// extensions for a nested backend. For dma-buf, use [`Self::new_with_options`]
+    /// and request [`DeviceFeatures::DMABUF`].
     ///
     /// `frames_in_flight` sets how many frame slots (and, for offscreen
     /// surfaces, how many ring images) the device runs concurrently; pass 0

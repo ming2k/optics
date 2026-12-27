@@ -1,4 +1,5 @@
 [package]
+workspace = "../.."
 name = "optics-app-sys"
 description = "Raw FFI bindings to app (liboptics_app), generated from <optics/app.h>"
 publish = false

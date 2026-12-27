@@ -123,15 +123,17 @@ pub struct SurfaceOutputColor<'a> {
     pub icc: Option<&'a IccProfile>,
 }
 
-/// Color-management extensions for surface creation (ADR-0069). All
-/// fields are optional and combine freely; the default keeps the legacy
-/// `hdr_preferred` negotiation behavior.
+/// Color-management extensions for surface creation (ADR-0069).
+/// The default requests sRGB. On Vulkan, specify `color_spaces` to
+/// request a different presentation space.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SurfaceColorOptions<'a> {
-    /// Presentation color spaces the application can present, most
-    /// preferred first. gfx walks the list and picks the first space the
-    /// swapchain can do; the winner is reported through
-    /// [`SurfaceInfo::color_space`]. On an offscreen surface the first
+    /// Preferred presentation spaces in order. An empty slice requests
+    /// [`ColorSpace::SRGB`]. For HDR10 with scRGB and sRGB fallbacks, pass
+    /// `&[ColorSpace::BT2020_PQ, ColorSpace::SCRGB, ColorSpace::SRGB]`.
+    /// The swapchain uses the first supported space or the compositor's
+    /// first format if none match. Check [`SurfaceInfo::color_space`] for
+    /// the result. On an offscreen surface the first
     /// listed space with a workable container is adopted, the container
     /// following the space's transfer function (see `offscreen_formats`).
     pub color_spaces: &'a [ColorSpace],
@@ -301,21 +303,17 @@ impl Surface {
         height: u32,
         vsync: bool,
     ) -> Result<Surface, Error> {
-        let desc = sys::optics_gfx_surface_desc {
-            type_: sys::optics_gfx_struct_type::OPTICS_GFX_TYPE_SURFACE_DESC,
-            vk_surface_khr,
-            width,
-            height,
-            vsync,
-            // SAFETY: the bindgen descriptor is a C POD type; zero is the
-            // documented default for fields not initialized above.
-            ..unsafe { std::mem::zeroed() }
-        };
-        let mut out: *mut sys::optics_gfx_surface = std::ptr::null_mut();
-        // SAFETY: `device` is live and the caller upholds the VkSurfaceKHR
-        // lifetime and instance requirements documented by this function.
-        Error::check(unsafe { sys::optics_gfx_surface_create(device.raw, &desc, &mut out) })?;
-        Ok(Surface { raw: out })
+        // SAFETY: both constructors require the same live surface and instance.
+        unsafe {
+            Self::from_vk_with_color_options(
+                device,
+                vk_surface_khr,
+                width,
+                height,
+                vsync,
+                SurfaceColorOptions::default(),
+            )
+        }
     }
 
     /// Like [`Surface::from_vk`], plus color-management extensions
@@ -340,8 +338,8 @@ impl Surface {
     /// offscreen surface adopts the first listed space whose container is
     /// workable (deep-color/HDR spaces pick RGB10A2 or RGBA16F; see
     /// [`SurfaceColorOptions::offscreen_formats`]);
-    /// [`SurfaceColorOptions::output_color`] is equivalent to requesting
-    /// the space through `color_spaces`.
+    /// [`SurfaceColorOptions::output_color`] overrides the written space
+    /// independently of the negotiated presentation space.
     pub fn offscreen_with_color_options(
         device: &Device,
         width: u32,
@@ -390,10 +388,7 @@ impl Surface {
         Ok(surface)
     }
 
-    /// Shared constructor for the color-managed surface entry points:
-    /// builds the three optional stack-owned pNext extensions and links
-    /// them into the base descriptor while every referenced value is
-    /// alive (same pattern as [`Device::new_with_options`]).
+    /// Keep the extension chain and its backing arrays alive through creation.
     fn create_with_color_options(
         device: &Device,
         vk_surface_khr: *mut std::os::raw::c_void,
@@ -487,9 +482,6 @@ impl Surface {
             width,
             height,
             vsync,
-            // SAFETY: the bindgen descriptor is a C POD type; zero is the
-            // documented default for fields not initialized above.
-            ..unsafe { std::mem::zeroed() }
         };
         let mut out: *mut sys::optics_gfx_surface = std::ptr::null_mut();
         // SAFETY: desc is fully initialized; the extension structs, the
@@ -500,23 +492,14 @@ impl Surface {
         Ok(Surface { raw: out })
     }
 
-    /// Create an OFFSCREEN surface (no window, no swapchain): gfx owns RGBA8
-    /// colour images at `width` x `height`. The frame loop is unchanged
+    /// Create an offscreen surface with gfx-owned sRGB images
+    /// at `width` x `height`. The frame loop is unchanged
     /// ([`Surface::begin_frame`] → record → [`Frame::submit`] →
     /// [`SubmittedFrame::present`]); `present` completes the frame without presenting,
     /// and [`Surface::read_pixels`] reads the result back. Both dimensions must
     /// be non-zero. Requires a headless or windowed device equally.
     pub fn offscreen(device: &Device, width: u32, height: u32) -> Result<Surface, Error> {
-        let desc = sys::optics_gfx_surface_desc {
-            type_: sys::optics_gfx_struct_type::OPTICS_GFX_TYPE_SURFACE_DESC,
-            vk_surface_khr: std::ptr::null_mut(),
-            width,
-            height,
-            ..unsafe { std::mem::zeroed() }
-        };
-        let mut out: *mut sys::optics_gfx_surface = std::ptr::null_mut();
-        Error::check(unsafe { sys::optics_gfx_surface_create(device.raw, &desc, &mut out) })?;
-        Ok(Surface { raw: out })
+        Self::offscreen_with_color_options(device, width, height, SurfaceColorOptions::default())
     }
 
     /// Like [`Surface::offscreen`], but pinned to CPU readback: the images
@@ -532,19 +515,19 @@ impl Surface {
         };
         let desc = sys::optics_gfx_surface_desc {
             type_: sys::optics_gfx_struct_type::OPTICS_GFX_TYPE_SURFACE_DESC,
-            next: &readback as *const _ as *const std::os::raw::c_void,
+            next: std::ptr::from_ref(&readback).cast(),
             vk_surface_khr: std::ptr::null_mut(),
             width,
             height,
-            ..unsafe { std::mem::zeroed() }
+            vsync: false,
         };
         let mut out: *mut sys::optics_gfx_surface = std::ptr::null_mut();
         Error::check(unsafe { sys::optics_gfx_surface_create(device.raw, &desc, &mut out) })?;
         Ok(Surface { raw: out })
     }
 
-    /// Create an exportable offscreen surface constrained to modifiers the
-    /// external consumer accepts. gfx intersects `modifiers` with the Vulkan
+    /// Create an exportable offscreen surface on a device with
+    /// [`DeviceFeatures::DMABUF`] enabled. gfx intersects `modifiers` with the Vulkan
     /// device's renderable, single-plane, dma-buf-exportable modifier set.
     ///
     /// This is the direct-display/zero-copy constructor: unlike [`Surface::offscreen`],
@@ -556,35 +539,13 @@ impl Surface {
         height: u32,
         modifiers: &[u64],
     ) -> Result<Surface, Error> {
-        if modifiers.is_empty() {
-            return Err(Error(
-                sys::optics_gfx_result::OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-            ));
-        }
-        let extension = sys::optics_gfx_surface_dmabuf_desc {
-            type_: sys::optics_gfx_struct_type::OPTICS_GFX_TYPE_SURFACE_DMABUF_DESC,
-            next: std::ptr::null(),
-            modifiers: modifiers.as_ptr(),
-            modifier_count: modifiers
-                .len()
-                .try_into()
-                .map_err(|_| Error(sys::optics_gfx_result::OPTICS_GFX_ERROR_OUT_OF_RANGE))?,
-        };
-        let desc = sys::optics_gfx_surface_desc {
-            type_: sys::optics_gfx_struct_type::OPTICS_GFX_TYPE_SURFACE_DESC,
-            next: &extension as *const _ as *const std::os::raw::c_void,
-            vk_surface_khr: std::ptr::null_mut(),
+        Self::offscreen_dmabuf_with_color_options(
+            device,
             width,
             height,
-            ..unsafe { std::mem::zeroed() }
-        };
-        let mut out: *mut sys::optics_gfx_surface = std::ptr::null_mut();
-        Error::check(unsafe { sys::optics_gfx_surface_create(device.raw, &desc, &mut out) })?;
-        let surface = Surface { raw: out };
-        if !surface.is_exportable() {
-            return Err(Error(sys::optics_gfx_result::OPTICS_GFX_ERROR_UNSUPPORTED));
-        }
-        Ok(surface)
+            modifiers,
+            SurfaceColorOptions::default(),
+        )
     }
 
     /// Read back an immutable frame snapshot as tightly packed RGBA8,

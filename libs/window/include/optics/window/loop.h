@@ -56,7 +56,7 @@ extern "C" {
 
 #define OPTICS_WINDOW_VERSION_MAJOR 0
 #define OPTICS_WINDOW_VERSION_MINOR 0
-#define OPTICS_WINDOW_VERSION_PATCH 130
+#define OPTICS_WINDOW_VERSION_PATCH 131
 
 /* Packed integer version, monotonic — identical layout to
  * OPTICS_GFX_VERSION_NUMBER (major in bits 16..23, minor 8..15, patch 0..7).
@@ -88,7 +88,7 @@ typedef struct optics_window_ui_host optics_window_ui_host;
  * ratio (Wayland `wl_surface.preferred_buffer_scale`); record in logical
  * coordinates and wrap the drawing in `optics_gfx_encoder_scale(enc, scale, scale)`
  * when the content must be crisp at device resolution. Glyph runs are recorded
- * with `glyph_record` at the same scale.
+ * with `optics_text_record` at the same scale.
  *
  * The recorded commands are compiled into an immutable optics_gfx_display_list and
  * submitted under the UI layer's visuals. This is the only host canvas path:

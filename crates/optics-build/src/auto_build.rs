@@ -144,6 +144,37 @@ impl Drop for LockGuard {
     }
 }
 
+/// Cargo watches directories recursively. Include new sources without watching
+/// each library's tests or treating absent shader bundles as missing inputs.
+pub(super) fn watch_meson_inputs(root: &Path, libraries: &[&str], extra: &str) {
+    let watch = |path: PathBuf| println!("cargo:rerun-if-changed={}", path.display());
+    for input in [
+        "meson.build",
+        "meson_options.txt",
+        "libs/version.h",
+        "libs/context_alloc.h",
+        extra,
+    ] {
+        watch(root.join(input));
+    }
+    for library in libraries {
+        let dir = root.join("libs").join(library);
+        for input in [
+            "meson.build",
+            "include",
+            "src",
+            "protocol",
+            "shaders.py",
+            "generated",
+        ] {
+            let path = dir.join(input);
+            if path.exists() {
+                watch(path);
+            }
+        }
+    }
+}
+
 /// Builds the Optics C libraries from the Cargo-fetched checkout into a
 /// version-isolated cache directory, serialized with a cross-process lock file
 /// so parallel `optics-*-sys` build scripts share one build cleanly.
@@ -169,14 +200,11 @@ pub(super) fn ensure_auto_build(
 
     let _lock = LockGuard::acquire(parent.join(format!("{target}.lock")));
 
-    // A version and checkout path can stay unchanged across source edits.
-    // Cargo watches the inputs and Ninja decides what needs rebuilding.
-    for entry in ["meson.build", "meson_options.txt", "include", "libs"] {
-        println!(
-            "cargo:rerun-if-changed={}",
-            checkout_root.join(entry).display()
-        );
-    }
+    watch_meson_inputs(
+        checkout_root,
+        &["gfx", "window", "text", "ui", "app"],
+        "include",
+    );
 
     if !build_dir.join("build.ninja").exists() {
         let output = Command::new("meson")

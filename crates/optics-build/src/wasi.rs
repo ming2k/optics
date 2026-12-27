@@ -1,8 +1,8 @@
 //! A WASI build must never discover the host's native Meson tree or GPU SDK.
 
 use super::{
-    bindings_builder, discover_optics_checkout, env_flag_set, link::requires_dynamic_link,
-    non_empty_env_path,
+    auto_build::watch_meson_inputs, bindings_builder, discover_optics_checkout, env_flag_set,
+    link::requires_dynamic_link, non_empty_env_path,
 };
 use std::path::PathBuf;
 use std::{env, fs, process::Command};
@@ -96,15 +96,7 @@ fn build(backend: &str) -> PathBuf {
     let root = discover_optics_checkout("gfx").expect(
         "Provide an Optics checkout via OPTICS_SOURCE_DIR or a WASI prefix via OPTICS_PREBUILT_DIR",
     );
-    for entry in [
-        "tools/wasm",
-        "meson.build",
-        "meson_options.txt",
-        "libs/version.h",
-        "libs/gfx",
-    ] {
-        println!("cargo:rerun-if-changed={}", root.join(entry).display());
-    }
+    watch_meson_inputs(&root, &["gfx"], "tools/wasm");
     let prefix = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR")).join(backend);
     let status = Command::new(root.join("tools/wasm/build.sh"))
         .arg(&prefix)

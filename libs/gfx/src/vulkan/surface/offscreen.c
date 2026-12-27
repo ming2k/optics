@@ -230,13 +230,8 @@ optics_gfx_result optics_gfx_surface_create_offscreen(optics_gfx_surface *s, uin
 
     s->extent = (VkExtent2D){w, h};
 
-    /* Decide whether offscreen images should be exportable as dma-buf. This
-     * requires the device's external-memory / DRM-modifier extensions and an
-     * exportable modifier that supports colour-attachment + transfer. When
-     * the host wants zero-copy presentation via linux-dmabuf, it enables the
-     * extensions at optics_gfx_device_create and we pick the exportable path here.
-     * Otherwise we fall back to the original OPTIMAL-tiling slab-allocated
-     * image (read back via optics_gfx_surface_read_pixels). */
+    /* Only devices with dma-buf enabled may negotiate exportable images.
+     * Explicit readback always uses an ordinary optimal-tiling image. */
     optics_gfx_device *d = s->device;
     bool want_export = optics_gfx_dmabuf_supported(d) && !s->offscreen_require_readback;
     s->offscreen_exportable = false;
@@ -249,10 +244,8 @@ optics_gfx_result optics_gfx_surface_create_offscreen(optics_gfx_surface *s, uin
      * pins it. A candidate format must suit the transfer, be renderable,
      * and — when dma-buf export is wanted — offer an exportable modifier.
      * The first workable pair wins. */
-    static const optics_gfx_color_space default_spaces[] = {OPTICS_GFX_COLOR_SPACE_SRGB};
-    const optics_gfx_color_space *spaces =
-        s->requested_space_count > 0 ? s->requested_spaces : default_spaces;
-    uint32_t space_count = s->requested_space_count > 0 ? s->requested_space_count : 1u;
+    uint32_t space_count;
+    const optics_gfx_color_space *spaces = surface_color_spaces(s, &space_count);
 
     VkFormat picked_format = VK_FORMAT_UNDEFINED;
     optics_gfx_color_space picked_space = OPTICS_GFX_COLOR_SPACE_SRGB;
@@ -481,7 +474,7 @@ optics_gfx_result optics_gfx_surface_create_offscreen(optics_gfx_surface *s, uin
             optics_gfx_surface_destroy_offscreen(s);
             return OPTICS_GFX_ERROR_BACKEND_FAILURE;
         }
-        if (use_modifier && d->has_external_semaphore_fd) {
+        if (use_modifier && optics_gfx_dmabuf_sync_supported(d)) {
             VkExportSemaphoreCreateInfo export_info = {
                 .sType = VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO,
                 .handleTypes = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT,
@@ -490,9 +483,7 @@ optics_gfx_result optics_gfx_surface_create_offscreen(optics_gfx_surface *s, uin
                 .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
                 .pNext = &export_info,
             };
-            vr = vkCreateSemaphore(d->device, &semaphore_info, nullptr, &s->render_finished[i]);
-            if (vr == VK_SUCCESS)
-                optics_gfx_vk_semaphore_object_created(d, s->render_finished[i]);
+            vr = optics_gfx_vk_create_semaphore(d, &semaphore_info, &s->render_finished[i]);
             if (vr != VK_SUCCESS) {
                 OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE,
                                    "offscreen export semaphore creation failed", vr);

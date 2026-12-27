@@ -78,8 +78,8 @@ Some devices now fail at selection instead of failing during a later draw.
 Fixed-capacity heaps can run without variable descriptor counts. The five
 library boundaries, installed ABI and shader bindings stay unchanged.
 
-The [selector tests](../../tests/gfx/unit/test_vulkan_selection.c) exercise
-synthetic multi-GPU systems without a driver. The [integration tests](../../tests/gfx/integration/test_device.c)
+The [selector tests](../../libs/gfx/tests/vulkan/test_vulkan_selection.c) exercise
+synthetic multi-GPU systems without a driver. The [integration tests](../../libs/gfx/tests/vulkan/test_device.c)
 check public diagnostics against a Vulkan driver. Run release and sanitized
 Linux jobs on each CPU architecture. Software Vulkan results cover that
 driver only. Record [physical GPU qualification](../dev/guides/release.md#linux-vulkan-hardware)

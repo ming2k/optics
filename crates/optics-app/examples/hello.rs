@@ -1,7 +1,8 @@
 //! A real window driven entirely from Rust via app.
 //!
-//! Requires a Wayland compositor, a Vulkan-capable GPU, and a built or
-//! installed optics tree (liboptics_gfx, liboptics_ui, liboptics_window, liboptics_app). State lives in the closure's captured variables across frames.
+//! Requires the full Optics desktop stack and a graphical session.
+//! On Linux, use a Wayland compositor and a Vulkan-capable GPU.
+//! The closure keeps the application state across frames.
 
 use optics_app::{Application, Config, window};
 

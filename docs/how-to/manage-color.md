@@ -19,8 +19,10 @@ decoded into linear light and premultiplied automatically at the entry edge.
 
 ## Pick the surface's color space
 
-Pass an ordered preference list; gfx picks the first entry the
-swapchain supports and reports the winner:
+By default, gfx requests sRGB. On Vulkan, pass one nonempty list of
+color spaces in preference order. The swapchain uses the first supported
+space. If none match, it uses the compositor's first format. Check the
+result after creation and after each resize.
 
 ```c
 optics_gfx_color_space want[] = {
@@ -44,12 +46,10 @@ optics_gfx_surface_get_info(s, &info);
 /* info.hdr — true for PQ / HLG / extended-linear */
 ```
 
-Without the extension, behaviour is unchanged: `hdr_preferred = true`
-maps to `[BT2020_PQ, SCRGB, SRGB]`, plain surfaces to `[SRGB]`.
-Offscreen surfaces adopt the first listed space whose container the
-device supports, the container following the transfer function: BGRA8
-for sRGB/gamma (the historic default), RGB10A2 then RGBA16F for PQ/HLG,
-RGBA16F for linear. Constrain the container explicitly with
+Vulkan offscreen surfaces use the first listed space with a suitable
+pixel container. The transfer function determines the candidate formats.
+gfx tries BGRA8 then RGBA8 for sRGB or gamma, RGB10A2 then RGBA16F for
+PQ or HLG, and RGBA16F for linear. Constrain the container explicitly with
 `optics_gfx_surface_offscreen_format_desc` — a compositor exporting the
 images through DRM/KMS uses it to match its plane formats, and reads
 the winner back as `optics_gfx_surface_info.format` alongside the spaces.
@@ -59,7 +59,8 @@ transform targets `content_space`.
 
 ## HDR output
 
-Request an HDR space and tune presentation with the HDR desc:
+Request HDR10 first, then scRGB and finally sRGB. The optional HDR
+descriptor tunes presentation when an HDR space wins.
 
 ```c
 optics_gfx_color_space want[] = {
@@ -67,7 +68,9 @@ optics_gfx_color_space want[] = {
     OPTICS_GFX_COLOR_SPACE_SCRGB,        /* extended-linear fallback */
     OPTICS_GFX_COLOR_SPACE_SRGB,
 };
-/* ... csd as above ... */
+optics_gfx_surface_color_space_desc csd = OPTICS_GFX_SURFACE_COLOR_SPACE_DESC_INIT;
+csd.spaces = want;
+csd.space_count = 3;
 
 optics_gfx_surface_hdr_desc hdr = OPTICS_GFX_SURFACE_HDR_DESC_INIT;
 hdr.sdr_white_nits = 250.0f;       /* 0 = 203 (BT.2408 graphics white) */
@@ -79,7 +82,8 @@ hdr.max_luminance = 1000.0f;
 hdr.min_luminance = 0.0001f;
 hdr.max_cll = 1000.0f;
 hdr.max_fall = 400.0f;
-csd.next = &hdr;                   /* chain onto the surface desc */
+csd.next = &hdr;
+sd.next = &csd;                    /* before optics_gfx_surface_create */
 ```
 
 Rules of the road:

@@ -215,8 +215,12 @@ static optics_gfx_result plan_extensions(optics_gfx_vk_device_plan *plan,
             for (size_t i = 0; i < sizeof bundle / sizeof bundle[0]; ++i)
                 if (!append(plan, bundle[i]))
                     goto overflow;
-            if (enable_sync && !append(plan, VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME))
-                goto overflow;
+            plan->enabled_features |= dma;
+            if (enable_sync) {
+                if (!append(plan, VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME))
+                    goto overflow;
+                plan->enabled_features |= sync;
+            }
         }
     }
     if (wanted & OPTICS_GFX_DEVICE_FEATURE_HIGH_PRIORITY_QUEUE) {
@@ -383,18 +387,8 @@ static void publish(optics_gfx_device *d, const candidate *best, optics_gfx_vk_d
     d->sampler_anisotropy_enabled = plan->core.features.samplerAnisotropy;
     d->has_incremental_present = enabled(plan, VK_KHR_INCREMENTAL_PRESENT_EXTENSION_NAME);
     d->has_hdr_metadata = enabled(plan, VK_EXT_HDR_METADATA_EXTENSION_NAME);
-    d->has_external_memory_fd = enabled(plan, VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME);
-    d->has_external_memory_dma_buf = enabled(plan, VK_EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION_NAME);
-    d->has_image_drm_format_modifier =
-        enabled(plan, VK_EXT_IMAGE_DRM_FORMAT_MODIFIER_EXTENSION_NAME);
-    d->has_external_semaphore_fd = enabled(plan, VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME);
-    d->has_queue_family_foreign = enabled(plan, VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME);
-    if (d->has_external_memory_fd && d->has_external_memory_dma_buf &&
-        d->has_image_drm_format_modifier && d->has_queue_family_foreign) {
-        d->enabled_features |= OPTICS_GFX_DEVICE_FEATURE_DMABUF;
-        if (d->has_external_semaphore_fd)
-            d->enabled_features |= OPTICS_GFX_DEVICE_FEATURE_DMABUF_SYNC_FILE;
-    }
+    plan->external_semaphore_fd = enabled(plan, VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME);
+    d->enabled_features = plan->enabled_features;
 }
 
 optics_gfx_result optics_gfx_vk_select_device(optics_gfx_device *d,

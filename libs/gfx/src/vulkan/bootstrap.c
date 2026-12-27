@@ -333,7 +333,7 @@ static optics_gfx_result create_logical_device(optics_gfx_device *d,
         d->pfn_set_hdr_metadata =
             (PFN_vkSetHdrMetadataEXT)vkGetDeviceProcAddr(d->device, "vkSetHdrMetadataEXT");
     }
-    if (d->has_external_semaphore_fd)
+    if (plan->external_semaphore_fd)
         d->pfn_get_semaphore_fd =
             (PFN_vkGetSemaphoreFdKHR)vkGetDeviceProcAddr(d->device, "vkGetSemaphoreFdKHR");
 

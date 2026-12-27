@@ -61,7 +61,7 @@ static optics_gfx_result export_surface_memory_fd(optics_gfx_surface *s, uint32_
 static optics_gfx_result export_surface_sync_fd(optics_gfx_surface *s, uint32_t slot, int *out_fd) {
     optics_gfx_device *d = s->device;
     *out_fd = -1;
-    if (!d->has_external_semaphore_fd || s->render_finished[slot] == VK_NULL_HANDLE) {
+    if (!optics_gfx_dmabuf_sync_supported(d) || s->render_finished[slot] == VK_NULL_HANDLE) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED, "explicit dma-buf sync is unavailable");
         return OPTICS_GFX_ERROR_UNSUPPORTED;
     }
@@ -69,9 +69,7 @@ static optics_gfx_result export_surface_sync_fd(optics_gfx_surface *s, uint32_t 
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_STATE, "frame sync fd was already exported");
         return OPTICS_GFX_ERROR_INVALID_STATE;
     }
-    PFN_vkGetSemaphoreFdKHR pGetSemaphoreFd =
-        (PFN_vkGetSemaphoreFdKHR)vkGetDeviceProcAddr(d->device, "vkGetSemaphoreFdKHR");
-    if (!pGetSemaphoreFd) {
+    if (!d->pfn_get_semaphore_fd) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED, "vkGetSemaphoreFdKHR entry point missing");
         return OPTICS_GFX_ERROR_UNSUPPORTED;
     }
@@ -80,7 +78,7 @@ static optics_gfx_result export_surface_sync_fd(optics_gfx_surface *s, uint32_t 
         .semaphore = s->render_finished[slot],
         .handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT,
     };
-    VkResult vr = pGetSemaphoreFd(d->device, &info, out_fd);
+    VkResult vr = d->pfn_get_semaphore_fd(d->device, &info, out_fd);
     if (vr != VK_SUCCESS) {
         OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkGetSemaphoreFdKHR failed", vr);
         return OPTICS_GFX_ERROR_BACKEND_FAILURE;
@@ -210,10 +208,10 @@ optics_gfx_result optics_gfx_surface_export_dmabuf(optics_gfx_surface *s, int *o
     if (result != OPTICS_GFX_OK)
         return result;
 
-    /* A SYNC_FD export transfers the temporary semaphore payload. Legacy
+    /* A SYNC_FD export transfers the temporary semaphore payload. Synchronous
      * callers already waited the fence, so consume and close that payload to
      * leave the binary semaphore reusable on this frame slot. */
-    if (d->has_external_semaphore_fd && s->render_finished[slot] != VK_NULL_HANDLE &&
+    if (optics_gfx_dmabuf_sync_supported(d) && s->render_finished[slot] != VK_NULL_HANDLE &&
         !s->image_sync_exported[slot]) {
         int sync_fd = -1;
         result = export_surface_sync_fd(s, slot, &sync_fd);

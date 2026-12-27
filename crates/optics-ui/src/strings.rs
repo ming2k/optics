@@ -12,7 +12,7 @@ pub(crate) const CSTR_INLINE: usize = 128;
 /// `CString::new` allocates, and every widget call passes at least one id — a
 /// page with forty widgets paid ~120 mallocs per frame from this binding alone.
 /// That defeats the zero-allocation steady-state frame the C side guarantees
-/// (ADR-0109): `tests/ui/test_zero_alloc.c` interposes the C allocator and
+/// (ADR-0109): `libs/ui/tests/test_zero_alloc.c` interposes the C allocator and
 /// cannot see allocations the Rust wrapper makes on its way in, so the
 /// invariant held in C and leaked out here.
 ///

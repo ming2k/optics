@@ -134,7 +134,7 @@ handed on truncated.
 
 The references live in an arena-backed ledger, so a steady-state frame
 retains and releases them without touching the heap
-(`tests/ui/test_zero_alloc.c`).
+(`libs/ui/tests/test_zero_alloc.c`).
 
 ### Arena boundary
 
@@ -356,12 +356,12 @@ The Rust binding mirrors it as `Frame::target_info()`.
   after it. `content.icon_origin` is where the skin draws it. The concentric
   inset that keeps text off a corner arc is computed from the arc
   (`r - sqrt(r² - (r - pad)²)`), never estimated from the radius.
-- **Themes are literal palettes** (ADR-0196): `optics_ui_set_theme` takes every
-  byte the caller provides as written, alpha 0 included — a transparent surface
-  token means a transparent surface. Tokens a caller's struct is too old to
-  reach keep the library default through the struct's size tag. Start from a
-  preset (`_default`, `_dark`, `_classic`) and change what you mean; only
-  geometry tokens keep the "0 = engine default" idiom.
+- **Themes are literal palettes** (ADR-0196). `optics_ui_create` copies
+  `*desc.theme` during the call. A null pointer selects the default theme.
+  A supplied palette and later calls to `optics_ui_set_theme` preserve every
+  color, including alpha zero. Start from `optics_ui_theme_default()` or
+  `optics_ui_theme_dark()` to override selected colors. Geometry tokens
+  retain their documented defaults.
 - **Well surfaces** (ADR-0196): a field, checkbox or radio rests on
   `color_surface_sunken` unless it carries an explicit `bg` atom, in which case
   that atom decides, verbatim. Hover is a wash composited *over* the resting
@@ -543,11 +543,20 @@ differently:
 | Major (`N.0 → N+1.0`)        | May break                  | May break                  |
 
 Before 1.0 the SONAME carries the **full version string**, such as
-`liboptics_ui.so.0.0.130`. A patch update can change descriptor layouts.
-For example, `0.0.127` adds `reveal_password` and `trailing_inset` to
-`optics_ui_textedit_opts`. A binary built against `0.0.125` supplies a
-smaller descriptor. Rebuild consumers against matching headers and
-libraries whenever you upgrade.
+`liboptics_ui.so.0.0.131`. A patch update can change descriptor layouts.
+Rebuild consumers and generated bindings against matching headers and
+libraries whenever you upgrade. Use complete, current `optics_ui_desc`,
+`optics_ui_input` and `optics_ui_theme` values. Initialize the descriptor
+and input with `{}` or designated fields. The following palette can go
+out of scope as soon as `optics_ui_create` returns.
+
+```c
+optics_ui_theme palette = optics_ui_theme_dark();
+palette.color_surface_sunken = 0;
+optics_ui_desc desc = {.theme = &palette};
+optics_ui *ui = nullptr;
+optics_gfx_result result = optics_ui_create(&desc, &ui);
+```
 
 Post-1.0, base desc layouts are frozen. Library-side additions ride a chained
 extension struct accessed through `next`. The library walks that chain looking
@@ -571,9 +580,12 @@ optics_gfx_device_desc device = OPTICS_GFX_DEVICE_DESC_INIT;
 device.next = &features;
 ```
 
-The semantic interface owns the Vulkan extension bundle. Use
-`required_device_extensions` only for platform or application extensions that
-do not have a gfx capability.
+Enabling `OPTICS_GFX_DEVICE_FEATURE_DMABUF_SYNC_FILE` also enables
+`OPTICS_GFX_DEVICE_FEATURE_DMABUF`. The selector requests the Vulkan
+extensions for each enabled feature. `required_device_extensions` passes
+native requirements through without enabling gfx capabilities. For example,
+a window can request `VK_KHR_external_semaphore_fd` for frame completion
+without requesting dma-buf import or export.
 
 On Linux, [Vulkan device selection](../explanation/vulkan-backend.md#device-selection)
 checks renderer limits and required features before ranking GPUs.
@@ -786,17 +798,13 @@ to the device after the last gfx submission that uses it. You may then release
 the gfx buffer or image. The slot remains unavailable until that submission
 completes. Handles obtained from gfx object accessors are borrowed.
 
-Every `VkPipeline` gfx owns is accounted for from creation to destruction:
-releasing a pipeline parks its object on the retire queue and the
-`vk_pipeline` row is cleared only when the object is actually destroyed, so a
-leaked or inline-destroyed pipeline appears in the device drain report. The row
-counts objects, not bytes — a pipeline's memory belongs to the driver.
-`VkPipelineLayout` is accounted for the same way (`vk_pipeline_layout`), because
-it has the same lifetime shape. `tools/check_gpu_object_ledger.py` keeps both
-totals honest at build time. The drain
-report only speaks if the device was given an observe logger
-(`optics_gfx_observe_opts.log`); `device_desc.log` is the message logger and does
-not receive it. See
+The `vk_pipeline` and `vk_layout` rows count live Vulkan pipelines and
+pipeline layouts. Releasing a pipeline places it on the retire queue.
+Its count drops when the driver object is destroyed. After the last
+submission, call `optics_gfx_device_wait_idle` to drain retired objects
+before comparing counts. Device-owned caches may live until teardown.
+To receive the drain report, set `optics_gfx_observe_opts.log`.
+The separate `device_desc.log` handles ordinary messages. See
 [Write a Custom Image Effect](../how-to/write-a-custom-effect.md).
 
 ## Queued Vulkan compute
@@ -864,8 +872,8 @@ own prefixes. For `app`, use the package version or the umbrella header's
 `version_lockstep` compares compile-time macros and runtime accessors with
 Meson's project version. With `-Ddefault_library=both`, it exercises the
 shared libraries and `version_lockstep_static` exercises the archives.
-`tools/check_versions.py` checks the version declarations in Meson, Cargo
-and the public headers.
+`version_lockstep_tree` builds the header assertions and checks Cargo
+workspace versions against Meson's project version.
 
 ## Related
 

@@ -167,7 +167,6 @@ bool optics_gfx_surface_map_color_space(optics_gfx_color_space cs, surface_space
  * reused. Caller must have already waited the device idle. Present-wait
  * semaphores are owned by swapchain image and recreated by swapchain setup. */
 static bool reset_frame_semaphores(optics_gfx_surface *s) {
-    VkDevice vkd = s->device->device;
     VkSemaphoreCreateInfo sem = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
     for (uint32_t i = 0; i < s->frames_in_flight; ++i) {
         optics_gfx_per_frame *f = &s->frames[i];
@@ -175,9 +174,7 @@ static bool reset_frame_semaphores(optics_gfx_surface *s) {
             optics_gfx_vk_semaphore_object_destroyed(s->device, f->image_acquired);
         f->image_acquired = VK_NULL_HANDLE;
 
-        VkResult vr = vkCreateSemaphore(vkd, &sem, nullptr, &f->image_acquired);
-        if (vr == VK_SUCCESS)
-            optics_gfx_vk_semaphore_object_created(s->device, f->image_acquired);
+        VkResult vr = optics_gfx_vk_create_semaphore(s->device, &sem, &f->image_acquired);
         if (vr != VK_SUCCESS) {
             OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE,
                                "vkCreateSemaphore (image_acquired) failed", vr);
@@ -235,12 +232,11 @@ static optics_gfx_result init_per_frame(optics_gfx_surface *s, uint32_t slot) {
         .queueFamilyIndex = s->device->graphics_family,
         .flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT,
     };
-    VkResult vr = vkCreateCommandPool(s->device->device, &pci, nullptr, &f->pool);
+    VkResult vr = optics_gfx_vk_create_command_pool(s->device, &pci, &f->pool);
     if (vr != VK_SUCCESS) {
         OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkCreateCommandPool failed", vr);
         return OPTICS_GFX_ERROR_BACKEND_FAILURE;
     }
-    optics_gfx_vk_cmd_object_created(s->device, f->pool);
 
     VkCommandBufferAllocateInfo cbai = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
@@ -258,22 +254,20 @@ static optics_gfx_result init_per_frame(optics_gfx_surface *s, uint32_t slot) {
     f->foreign_acquire_cmd = command_buffers[1];
 
     VkSemaphoreCreateInfo sem = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
-    vr = vkCreateSemaphore(s->device->device, &sem, nullptr, &f->image_acquired);
+    vr = optics_gfx_vk_create_semaphore(s->device, &sem, &f->image_acquired);
     if (vr != VK_SUCCESS) {
         OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkCreateSemaphore failed", vr);
         goto fail;
     }
-    optics_gfx_vk_semaphore_object_created(s->device, f->image_acquired);
     VkFenceCreateInfo fci = {
         .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
         .flags = VK_FENCE_CREATE_SIGNALED_BIT,
     };
-    vr = vkCreateFence(s->device->device, &fci, nullptr, &f->in_flight);
+    vr = optics_gfx_vk_create_fence(s->device, &fci, &f->in_flight);
     if (vr != VK_SUCCESS) {
         OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkCreateFence failed", vr);
         goto fail;
     }
-    optics_gfx_vk_fence_object_created(s->device, f->in_flight);
 
     /* Per-frame timestamp query pool (only if the device reports a
      * non-zero timestamp period). */
@@ -284,8 +278,8 @@ static optics_gfx_result init_per_frame(optics_gfx_surface *s, uint32_t slot) {
             .queryType = VK_QUERY_TYPE_TIMESTAMP,
             .queryCount = OPTICS_GFX_MAX_TIMESTAMPS_PER_FRAME * 2, /* begin+end */
         };
-        if (vkCreateQueryPool(s->device->device, &qpci, nullptr, &f->query_pool) == VK_SUCCESS)
-            optics_gfx_vk_query_object_created(s->device, f->query_pool);
+        /* Timestamps are optional. Failure leaves the query pool null. */
+        (void)optics_gfx_vk_create_query_pool(s->device, &qpci, &f->query_pool);
     }
 
     return OPTICS_GFX_OK;
@@ -402,7 +396,6 @@ optics_gfx_result optics_gfx_surface_create(optics_gfx_device *device,
     s->readback_supported = s->offscreen;
     s->offscreen_require_readback = false;
     s->vsync = desc->vsync;
-    s->hdr_preferred = desc->hdr_preferred;
     s->last_submitted_slot = UINT32_MAX;
     s->last_readback_slot = UINT32_MAX;
     s->last_readback_completed = false;
@@ -423,9 +416,9 @@ optics_gfx_result optics_gfx_surface_create(optics_gfx_device *device,
         while (extension) {
             if (extension->type == OPTICS_GFX_TYPE_SURFACE_COLOR_SPACE_DESC) {
                 const optics_gfx_surface_color_space_desc *color = (const void *)extension;
-                if (!color->spaces || color->space_count == 0) {
+                if (s->requested_spaces || !color->spaces || color->space_count == 0) {
                     OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                                    "surface color-space extension needs spaces");
+                                    "expected one nonempty surface color-space list");
                     r = OPTICS_GFX_ERROR_INVALID_ARGUMENT;
                     goto fail;
                 }
@@ -519,9 +512,10 @@ optics_gfx_result optics_gfx_surface_create(optics_gfx_device *device,
         while (extension) {
             if (extension->type == OPTICS_GFX_TYPE_SURFACE_DMABUF_DESC) {
                 const optics_gfx_surface_dmabuf_desc *dmabuf = (const void *)extension;
-                if (!dmabuf->modifiers || dmabuf->modifier_count == 0) {
+                if (s->offscreen_allowed_modifiers || !dmabuf->modifiers ||
+                    dmabuf->modifier_count == 0) {
                     OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                                    "surface dma-buf extension needs modifiers");
+                                    "expected one nonempty surface dma-buf modifier list");
                     r = OPTICS_GFX_ERROR_INVALID_ARGUMENT;
                     goto fail;
                 }
@@ -542,9 +536,9 @@ optics_gfx_result optics_gfx_surface_create(optics_gfx_device *device,
                 s->offscreen_require_readback = readback->require_readback;
             } else if (extension->type == OPTICS_GFX_TYPE_SURFACE_OFFSCREEN_FORMAT_DESC) {
                 const optics_gfx_surface_offscreen_format_desc *fmt = (const void *)extension;
-                if (!fmt->formats || fmt->format_count == 0) {
+                if (s->offscreen_formats || !fmt->formats || fmt->format_count == 0) {
                     OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                                    "surface offscreen-format extension needs formats");
+                                    "expected one nonempty offscreen format list");
                     r = OPTICS_GFX_ERROR_INVALID_ARGUMENT;
                     goto fail;
                 }

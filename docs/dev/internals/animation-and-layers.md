@@ -43,5 +43,5 @@ so the encoder captures pending host coverage before the next lookup.
 | Symptom | Check |
 | :--- | :--- |
 | More passes during a fade | Compare `optics_gfx_canvas_get_plan_stats` pass counts and inspect explicit layer bounds. |
-| Low-alpha flicker | Compare the [CPU](../../../tests/gfx/unit/test_canvas_cpu.c) and [GPU](../../../tests/gfx/integration/test_canvas_render.c) ramps. Check straight RGB before decoding. |
+| Low-alpha flicker | Compare the [CPU](../../../libs/gfx/tests/canvas/test_canvas_cpu.c) and [GPU](../../../libs/gfx/tests/canvas/test_canvas_render.c) ramps. Check straight RGB before decoding. |
 | A GPU command for each glyph | Trace batch flushes against page changes, atlas clears and batch capacity. |

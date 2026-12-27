@@ -480,6 +480,20 @@ typedef struct optics_ui_combobox_result {
 OPTICS_UI_API optics_ui_combobox_result optics_ui_combobox(optics_ui *ui,
                                                            const optics_ui_combobox_opts *opts);
 
+/* A searchable exclusive choice. The query is local to each opening.
+ * Selection indices always refer to the unfiltered items. The optional
+ * item icon is shown as a trailing sample beside the selection check. */
+typedef struct optics_ui_search_select_opts {
+    optics_ui_combobox_opts combo;
+    const char *label; /* accessible trigger name */
+    const char *search_hint;
+    const char *empty_text;
+    optics_ui_icon_id search_icon;
+} optics_ui_search_select_opts;
+
+OPTICS_UI_API optics_ui_combobox_result
+optics_ui_search_select(optics_ui *ui, const optics_ui_search_select_opts *opts);
+
 /* ================================================================== */
 /*  Navigation Stack (ADR-0188)                                       */
 /* ================================================================== */

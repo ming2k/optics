@@ -29,7 +29,7 @@ bool txtp_charset_has_char(const txtp_charset *cs, uint32_t cp) {
     return FcCharSetHasChar(cs->fc, (FcChar32)cp) == FcTrue;
 }
 
-void txtp_charset_free(txtp_charset *cs) {
+static void txtp_charset_free(txtp_charset *cs) {
     if (!cs)
         return;
     if (cs->fc)

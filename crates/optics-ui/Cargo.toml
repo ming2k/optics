@@ -1,4 +1,5 @@
 [package]
+workspace = "../.."
 name = "optics-ui"
 description = "Safe idiomatic Rust bindings to ui, the Optics immediate-mode UI toolkit"
 publish = false

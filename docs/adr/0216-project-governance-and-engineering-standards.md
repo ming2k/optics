@@ -69,6 +69,6 @@ Split policies when ownership, review or retrieval needs diverge.
 
 Contributors record amendments and direct successors at the source.
 The [ADR check](../../tools/check_adrs.py) verifies lifecycle consistency
-and index freshness. The [link check](../../tools/check_doc_links.py)
+and index freshness. The [link check](../../tests/project/test_doc_links.py)
 verifies local Markdown destinations and public audience boundaries.
 Reviewers verify authority, evidence and the meaning of affected clauses.

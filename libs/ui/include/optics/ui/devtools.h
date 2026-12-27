@@ -120,7 +120,6 @@ typedef struct optics_ui_devtools_state {
 /* Host-supplied measurements. Every field is optional: 0 means "unknown" and
  * DevTools renders it as "n/a". It never invents a number. */
 typedef struct optics_ui_devtools_metrics {
-    uint32_t struct_size;    /* set to sizeof(optics_ui_devtools_metrics) */
     float cpu_frame_ms;      /* previous build + layout, host-measured; 0 = unknown */
     float gpu_frame_ms;      /* last completed frame, 0 = unknown */
     uint32_t draw_commands;  /* last presented frame, 0 = unknown */
@@ -133,11 +132,6 @@ typedef struct optics_ui_devtools_metrics {
     const optics_gfx_rect *damage;
     uint32_t damage_count;
 } optics_ui_devtools_metrics;
-
-#define OPTICS_UI_DEVTOOLS_METRICS_INIT                                                            \
-    (optics_ui_devtools_metrics) {                                                                 \
-        .struct_size = (uint32_t)sizeof(optics_ui_devtools_metrics)                                \
-    }
 
 typedef struct optics_ui_devtools_opts {
     const char *id;                            /* identity seed; nullptr = "devtools" */

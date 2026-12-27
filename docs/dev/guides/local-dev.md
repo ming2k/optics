@@ -186,21 +186,25 @@ libraries, then connect the Tracy GUI to the running program. Without the
 option, the telemetry facade compiles to no-ops and adds no link dependency
 (ADR-0138).
 
-The two developer probes make pacing regressions visible under a profiler:
+The [frame pacing probe](../../../tools/probes/frame_pacing.c) runs for
+eight seconds in a desktop session and prints one row per second on exit.
+Build with `-Dexamples=true` and select the behavior to profile.
 
 ```bash
-./build/tools/probes/frame_skip_demo     # one paint in four, display-locked cadence
-./build/tools/probes/paint_static_demo   # animate 1s / static 1s duty cycle
+./build/tools/probes/frame_pacing skip
+./build/tools/probes/frame_pacing static
 ```
 
-Both need a live session and print counters to `stderr` every couple of seconds.
-`frame_skip_demo` is the runtime check for ADR-0187 (superseding ADR-0122): ticks must track the display
-refresh rate (roughly 120/s on a 120 Hz panel), paints/skips must hold the
-requested 1-in-4 duty cycle, and the loop must not busy-spin a core while the
-window sits still. `paint_static_demo` proves `optics_window_record_mark_static`
-works through the live composer: a static phase must present far fewer frames
-than an animating one (ADR-0127). Measure CPU alongside either probe with
-`/usr/bin/time -v` or `top -p $(pgrep frame_skip_demo)`.
+In `skip` mode the app requests a render skip on three of every four
+builds while maintaining display cadence (ADR-0187). Look for build
+rates near the display refresh rate. Measure CPU usage with
+`/usr/bin/time -v` to detect busy loops.
+
+In `static` mode the probe alternates one second of animation and one
+second of static content (ADR-0127). Each static phase schedules a wake
+for the next transition. Expect few or no record callbacks during a quiet
+static phase. The counters track builds, explicit skip requests and
+record callbacks. Use the pacing trace below for presentation evidence.
 
 ---
 
@@ -269,7 +273,7 @@ nominal fixed refresh rate. Choose the actual output and workload.
 ```bash
 python3 -B tools/probes/analyze_wayland_pace.py "$trace_dir/client.live" \
   --hz 60 --output physical --workload continuous
-python3 -B tools/probes/test_analyze_wayland_pace.py
+meson test -C build wayland_pace_collector_selftest wayland_pace_analyzer
 ```
 
 The JSON reports nearest-rank percentiles of positive intervals between
@@ -335,7 +339,7 @@ When `-Dbuildtype=debug` is set, Meson passes `-g -O0` to `slangc` so captured
 frames retain shader source lines. Applications that want hot-reload can load
 fresh SPIR-V words from disk, create a new pipeline, publish it, and release
 the old one — pipeline release is frame-in-flight safe
-(`tests/gfx/integration/test_pipeline_swap.c`).
+(`libs/gfx/tests/vulkan/test_pipeline_swap.c`).
 
 Optional file-watcher automation, if the tool is installed:
 
@@ -365,7 +369,7 @@ meson test -C build -v test_zero_alloc     # one test, full output
 ```
 
 A failing unit test prints `file:line` through `OT_EXPECT`; the matching source
-is under `tests/<library>/unit/`. Full logs land in
+is under `libs/<library>/tests/`. Full logs land in
 `build/meson-logs/testlog.txt`.
 
 Rust tests are a separate layer:

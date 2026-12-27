@@ -59,7 +59,7 @@ Click **`pick`** in the DevTools title bar to arm the picker, then click any app
 | :--- | :--- | :--- |
 | **Elements** | Collapsible node tree (expanded by default, indent guides, presented size per row, keyboard navigation) above a details pane (`id`, `band`, `phase`, `parent`, `children`, box model with `box`, `paint` and padding, on-demand resolved style, accessibility role/name). Drag the divider between them to resize. | Tree + details live in one view (no tab ping-ponging). Geometry is from the last presented frame. Resolved style is captured on demand for the selected node only (one-frame warmup). |
 | **Rendering** | Zero-damage visual overlay toggles (**Selection box / paint**, **Layout bounds**, **Damage rects**), draw/pass counters, `liboptics_text` glyph atlas stats (`glyphs`, `pages`, `uploads`), and host damage rect regions. | Overlays are emitted outside the UI node tree after damage resolution. |
-| **Frame** | Host `cpu_frame_ms` (with rolling peak), `gpu_frame_ms`, steady-state heap allocation watchdog (`frame_allocs`), GPU resident bytes, and live `optics_ui_stats` (`live_nodes`, `arena_used`, `generation`, `overflowed`, `duplicate_ids`). | Any unknown (`0`) host metric displays as `n/a`. |
+| **Frame** | Host `cpu_frame_ms` (with rolling peak), `gpu_frame_ms`, steady-state heap allocation watchdog (`frame_allocs`), GPU resident bytes, and live `optics_ui_stats` (`live_nodes`, `arena_used`, `generation`, `overflow`, `duplicate_count`). | Any unknown (`0`) host metric displays as `n/a`. |
 | **Input & A11y** | Live `focused_id`, `active_id`, `open_overlays`, cursor/modifier state, pending announcement count, recent key-press trace ring, and `optics_ui_accessibility_walk` semantic tree. | Shows recent key presses with generation and modifiers. |
 
 ---
@@ -87,7 +87,6 @@ static void build_frame(optics_ui *ui, const optics_ui_input *in, host_state *ho
     build_application_ui(ui, in, host);
 
     const optics_ui_devtools_metrics metrics = {
-        .struct_size = (uint32_t)sizeof(optics_ui_devtools_metrics),
         .cpu_frame_ms = host->last_cpu_ms,
         .gpu_frame_ms = host->last_gpu_ms,
         .damage = host->have_damage ? host->last_damage : nullptr,
@@ -158,4 +157,4 @@ if (hit != nullptr) {
 - **Compile-time stripping**: Release builds (`-Ddevtools=auto` with `debug=false`, or `-Ddevtools=disabled`) omit the DevTools implementation and resolve `optics_ui_devtools()` to a zero-cost inline no-op.
 - **One-frame snapshot latency**: `optics_ui_node_at` queries the last activated snapshot (matching interaction hit-testing). Before the first present it returns `nullptr`.
 - **On-demand style probe**: Resolved style is not stored per node. `optics_ui_node_style` only succeeds for the single node probed on the previous build while DevTools is open; all other nodes return `false` and pay zero overhead.
-- **Steady-state allocation**: Static panels (**Elements**, **Rendering**, **Input & A11y** with a fixed selection) allocate no heap memory in steady state (`tests/ui/test_zero_alloc.c`). The **Frame** panel is outside that claim because its changing numeric labels populate the text layout cache.
+- **Steady-state allocation**: Static panels (**Elements**, **Rendering**, **Input & A11y** with a fixed selection) allocate no heap memory in steady state (`libs/ui/tests/test_zero_alloc.c`). The **Frame** panel is outside that claim because its changing numeric labels populate the text layout cache.

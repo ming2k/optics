@@ -13,9 +13,8 @@
  *     meaningless (a failed create, a missing buffer). It reports and ends the
  *     current test binary; there is exactly one test case per process, so this
  *     is the case boundary.
- *   - OT_SKIP reports an honest Meson skip instead of a silent pass. A missing
- *     Vulkan ICD, validation layer, or platform facility is a skip, not a test
- *     that vacuously succeeded.
+ *   - OT_SKIP reports a Meson skip for a missing platform facility.
+ *     OPTICS_TEST_REQUIRE_ALL=1 turns each such skip into a failure.
  *   - Diagnostics go to stderr. The harness never writes stdout; stdout belongs
  *     to the program under test (and to benchmarks).
  */

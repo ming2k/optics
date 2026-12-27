@@ -146,11 +146,19 @@ static void destroy_device(optics_gfx_device *d) {
 
 optics_gfx_result optics_gfx_device_create(const optics_gfx_device_desc *desc,
                                            optics_gfx_device **out) {
-    if (!desc || !out)
+    if (!out)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    *out = nullptr;
+    if (!desc)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     if (desc->type != OPTICS_GFX_TYPE_DEVICE_DESC) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
                         "desc->type != OPTICS_GFX_TYPE_DEVICE_DESC");
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    }
+    if (!!desc->allocator.alloc != !!desc->allocator.free) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                        "allocator requires both alloc and free");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
     if (desc->headless && desc->presentation != OPTICS_GFX_NATIVE_SURFACE_NONE) {
@@ -182,8 +190,6 @@ optics_gfx_result optics_gfx_device_create(const optics_gfx_device_desc *desc,
             return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
         }
     }
-    *out = nullptr;
-
     optics_gfx_device_config config = {};
     optics_gfx_result r = parse_device_extensions(desc, &config);
     if (r != OPTICS_GFX_OK)
@@ -366,7 +372,6 @@ optics_gfx_result optics_gfx_device_get_limits(const optics_gfx_device *d,
     if (!out)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     *out = (optics_gfx_device_limits){};
-    out->struct_size = sizeof(optics_gfx_device_limits);
     if (!d)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
 

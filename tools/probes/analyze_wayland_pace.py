@@ -87,7 +87,8 @@ def read_events(lines, report):
         yield event, now, fields
 
 
-def analyze(lines, hz, output="unknown", workload="unknown", metadata=None):
+def analyze(lines, hz, output="unknown", workload="unknown", metadata=None, *, submitted_ns=None):
+    """Optionally collect successful WSI submission times on the client's monotonic clock."""
     metadata = {} if metadata is None else metadata
     if not math.isfinite(hz) or hz <= 0 or not math.isfinite(2.5 * SECOND / hz):
         raise ValueError("fixed refresh rate must be finite and positive")
@@ -107,8 +108,11 @@ def analyze(lines, hz, output="unknown", workload="unknown", metadata=None):
         elif event == "paint":
             builds.append(int(fields["build_ns"]))
         elif event == "present":
-            results[int(fields["result"])] += 1
+            result = int(fields["result"])
+            results[result] += 1
             wsi.append(int(fields["wsi_ns"]))
+            if result == 0 and submitted_ns is not None:
+                submitted_ns.append(now)
         elif event == "presented":
             sec, ns = int(fields["seconds"]), int(fields["nanoseconds"])
             mask, sequence = int(fields["flags"]), int(fields["sequence"])

@@ -295,20 +295,16 @@ static VkSemaphore create_sync_fd_semaphore(optics_gfx_device *d) {
         .pNext = &export_info,
     };
     VkSemaphore semaphore = VK_NULL_HANDLE;
-    VkResult vr = vkCreateSemaphore(d->device, &sci, nullptr, &semaphore);
+    VkResult vr = optics_gfx_vk_create_semaphore(d, &sci, &semaphore);
     if (vr != VK_SUCCESS) {
         OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE,
                            "dma-buf acquire semaphore create failed", vr);
         return VK_NULL_HANDLE;
     }
-    optics_gfx_vk_semaphore_object_created(d, semaphore);
     return semaphore;
 }
 
-VkSemaphore optics_gfx_dmabuf_acquire_semaphore_take(optics_gfx_device *d) {
-    if (!d || !d->device || !d->has_external_semaphore_fd)
-        return VK_NULL_HANDLE;
-
+static VkSemaphore take_acquire_semaphore(optics_gfx_device *d) {
     VkSemaphore semaphore = VK_NULL_HANDLE;
     if (d->dmabuf_acquire_pool_lock_initialized) {
         optics_gfx_platform_mutex_lock(&d->dmabuf_acquire_pool_lock);
@@ -414,11 +410,6 @@ static optics_gfx_result import_sync_fd_payload(optics_gfx_device *d, int acquir
 static optics_gfx_result import_sync_fd_semaphore(optics_gfx_device *d, int acquire_sync_fd,
                                                   VkSemaphore *out) {
     *out = VK_NULL_HANDLE;
-    if (!d->has_external_semaphore_fd) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
-                        "acquire_sync_fd requires VK_KHR_external_semaphore_fd");
-        return OPTICS_GFX_ERROR_UNSUPPORTED;
-    }
     VkSemaphore semaphore = create_sync_fd_semaphore(d);
     if (!semaphore)
         return OPTICS_GFX_ERROR_BACKEND_FAILURE;
@@ -438,7 +429,7 @@ static optics_gfx_result import_sync_fd_semaphore(optics_gfx_device *d, int acqu
 optics_gfx_result optics_gfx_dmabuf_import_acquire_semaphore(optics_gfx_device *d,
                                                              int acquire_sync_fd,
                                                              VkSemaphore *out) {
-    *out = optics_gfx_dmabuf_acquire_semaphore_take(d);
+    *out = take_acquire_semaphore(d);
     if (!*out)
         return OPTICS_GFX_ERROR_BACKEND_FAILURE;
     optics_gfx_result r = import_sync_fd_payload(d, acquire_sync_fd, *out);
@@ -548,7 +539,7 @@ optics_gfx_dmabuf_format_modifiers(optics_gfx_device *d,
     uint32_t *inout_count = opts->inout_count;
     if (!out_modifiers && *inout_count != 0)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    /* A device missing the dma-buf extensions has no importable modifiers to
+    /* A device without dma-buf enabled has no importable modifiers to
      * report; surface the empty set rather than a capability error so a caller
      * advertising formats still degrades to "no dmabuf" cleanly. */
     if (!optics_gfx_dmabuf_supported(d)) {
@@ -686,9 +677,12 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
      * of optional external-memory support, before any import operation. */
     if (!optics_gfx_dmabuf_supported(d)) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
-                        "device missing dma-buf import extensions (create with "
-                        "VK_KHR_external_memory_fd + VK_EXT_external_memory_dma_buf + "
-                        "VK_EXT_image_drm_format_modifier + VK_EXT_queue_family_foreign)");
+                        "dma-buf import requires OPTICS_GFX_DEVICE_FEATURE_DMABUF");
+        return OPTICS_GFX_ERROR_UNSUPPORTED;
+    }
+    if (desc->has_acquire_sync_fd && !optics_gfx_dmabuf_sync_supported(d)) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
+                        "acquire_sync_fd requires OPTICS_GFX_DEVICE_FEATURE_DMABUF_SYNC_FILE");
         return OPTICS_GFX_ERROR_UNSUPPORTED;
     }
     const VkImageCreateFlags create_flags = dmabuf_create_flags(desc->format, disjoint);

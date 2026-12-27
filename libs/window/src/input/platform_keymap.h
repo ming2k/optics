@@ -7,7 +7,7 @@
  * virtual-key codes — Numpad 1 arrived as 'a', Page Up as '!'; Cocoa kept
  * Shift in the character, so Shift+A arrived as 'A'; Wayland dropped keypad
  * Enter). This TU is the one place that decision lives, tested headlessly on
- * every platform (tests/window/test_platform_keymap.c).
+ * every platform (libs/window/tests/input/test_platform_keymap.c).
  *
  * The rule, the same on every platform:
  *

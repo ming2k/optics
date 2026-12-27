@@ -14,14 +14,16 @@ with bundled WGSL can build the WebGPU SDK without Slang. Use separate installat
 ```sh
 export WASI_SDK_PATH=/opt/wasi-sdk
 tools/wasm/build.sh "$PWD/build-wasi/cpu" cpu
-tools/wasm/test.sh "$PWD/build-wasi/cpu"
+libs/gfx/tests/wasm/run.sh "$PWD/build-wasi/cpu" cpu
 tools/wasm/build.sh "$PWD/build-wasi/webgpu" webgpu
-tests/gfx/webgpu/run.sh "$PWD/build-wasi/webgpu"
+libs/gfx/tests/wasm/run.sh "$PWD/build-wasi/webgpu" webgpu
 ```
 
-The browser test requires Playwright Core and its Chromium binary. Set
+The [consumer test](../../libs/gfx/tests/wasm/run.sh) checks the installed
+backend before compiling the test reactor. The WebGPU test also requires
+`timeout`, Playwright Core and its Chromium binary. Set
 `PLAYWRIGHT_CORE_PATH` to the absolute package directory when installed
-outside the project. The [C test](../../tests/gfx/webgpu/scene.c) shows
+outside the project. The [C test](../../libs/gfx/tests/webgpu/scene.c) shows
 the exact surface descriptors, submission and teardown.
 
 ## Use Rust
@@ -36,12 +38,12 @@ rustup target add wasm32-wasip1
 cargo build --locked -p optics-gfx --target wasm32-wasip1
 OPTICS_WEBGPU=1 OPTICS_PREBUILT_DIR="$PWD/build-wasi/webgpu" \
     cargo build --locked --release -p optics-gfx --target wasm32-wasip1 --example wasi_browser
-tests/gfx/webgpu/run.sh "$PWD/build-wasi/webgpu" \
+libs/gfx/tests/wasm/run.sh "$PWD/build-wasi/webgpu" webgpu \
     target/wasm32-wasip1/release/examples/wasi_browser.wasm
 ```
 
-The last command runs both the C fixture and the [Rust consumer](../../tests/gfx/wasm/rust.rs)
-with its [JavaScript host](../../tests/gfx/wasm/rust.mjs) in Chromium.
+The last command runs both the C fixture and the [Rust consumer](../../libs/gfx/tests/wasm/rust.rs)
+with its [JavaScript host](../../libs/gfx/tests/wasm/rust.mjs) in Chromium.
 
 Export your application as a Rust `cdylib`. For CPU rendering use
 `Canvas::new_cpu` and borrow `Canvas::pixels()` after the session ends.

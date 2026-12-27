@@ -669,7 +669,7 @@ optics_text_metrics optics_text_measure(optics_text_ctx *t, const optics_text_me
         return txt_text_measure_mono(utf8, len, size_px, weight);
 
     /* Measure at the context scale — the same key draw (via the canvas
-     * scale, which ui keeps in sync with glyph_set_scale) and the
+     * scale, which ui keeps in sync with optics_text_set_scale) and the
      * caret/selection paths use — so a visible string is shaped once per
      * frame, not twice. Hinting makes advances non-linear in scale, so
      * sharing the entry is also the geometrically correct choice: the
@@ -1189,7 +1189,7 @@ void optics_text_compact(optics_text_ctx *t) {
     /* layout_buf and runs_buf follow a high-water policy: they grow to fit
      * the largest input ever seen and stay that size until destroy. For a
      * one-off megabyte paste followed by ordinary typing, that wastes the
-     * peak allocation indefinitely. glyph_compact releases the scratch
+     * peak allocation indefinitely. optics_text_compact releases the scratch
      * buffers and the layout cache (entries + hash table) back to empty;
      * the next measure/draw/caret call reallocates to whatever size it
      * actually needs. Cheap to call every frame, intended for the host's

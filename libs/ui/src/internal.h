@@ -353,10 +353,10 @@ struct optics_ui {
     float caret_phase_s;
     bool caret_presented_visible;
     char paste_buf[OPTICS_UI_PASTE_MAX];
-    uint32_t paste_len;        /* 0 = nothing pending */
-    optics_ui_id paste_target; /* focused widget at optics_ui_request_paste time;
-                             0 = unbound (host pushed optics_ui_paste directly) */
-    uint64_t paste_frame;      /* ui->frame when the paste payload arrived */
+    uint32_t paste_len;                /* 0 = nothing pending */
+    optics_ui_id paste_request_target; /* widget awaiting a reply from the host */
+    optics_ui_id paste_target;         /* queued payload only, 0 for direct delivery */
+    uint64_t paste_frame;              /* ui->frame when the paste payload arrived */
 
     /* Drag-and-drop state (ADR-0086) */
     struct {
@@ -452,6 +452,8 @@ struct optics_ui {
 
 /* allocator (persistent store) — honours the device's optics_gfx_allocator,
  * or libc malloc when headless. */
+[[nodiscard]] optics_gfx_result optics_ui__arena_init(optics_ui *ui, optics_gfx_arena *arena,
+                                                      size_t bytes);
 void *optics_ui__alloc(optics_ui *ui, size_t bytes);
 void *optics_ui__alloc_by_device(optics_gfx_device *d, size_t bytes);
 void optics_ui__free_by_device(optics_gfx_device *d, void *ptr);
@@ -586,5 +588,7 @@ void optics_ui__devtools_encode_overlay(const optics_ui *ui,
                                         const struct optics_ui_devtools_state *state,
                                         optics_gfx_encoder *enc);
 #endif
+
+bool optics_ui__filter_matches(const char *label, const char *query);
 
 #endif /* OPTICS_UI_INTERNAL_H */

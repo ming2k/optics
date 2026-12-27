@@ -77,12 +77,8 @@ void optics_ui_copy(optics_ui *ui, const optics_ui_copy_opts *opts) {
 void optics_ui_request_paste(optics_ui *ui) {
     if (!ui)
         return;
-    /* Bind the request to the currently focused widget: when the payload
-     * arrives (asynchronously, from the host), only that widget may drain
-     * it — focus drift between request and fulfilment must not deliver the
-     * text elsewhere. 0 = unbound (a host pushing optics_ui_paste without a
-     * request keeps the legacy "whoever is focused drains it" path). */
-    ui->paste_target = ui->focused_id;
+    /* The host may reply synchronously. Preserve any queued payload's target. */
+    ui->paste_request_target = ui->focused_id;
     if (ui->clipboard.request_text)
         ui->clipboard.request_text(ui->clipboard.user);
 }
@@ -90,6 +86,8 @@ void optics_ui_request_paste(optics_ui *ui) {
 void optics_ui_paste(optics_ui *ui, const optics_ui_paste_opts *opts) {
     if (!ui)
         return;
+    ui->paste_target = ui->paste_request_target;
+    ui->paste_request_target = 0;
     const char *utf8 = opts ? opts->utf8 : nullptr;
     size_t len = opts ? opts->len : 0;
     if (!utf8 || !len) {

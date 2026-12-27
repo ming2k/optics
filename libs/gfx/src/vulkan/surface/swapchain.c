@@ -90,29 +90,6 @@ static VkSurfaceFormatKHR negotiate_format(VkPhysicalDevice pd, VkSurfaceKHR srf
     return r;
 }
 
-/* The effective preference list: the caller's extension when present,
- * else the legacy hdr_preferred mapping whose observable pick order
- * (HDR10 A2B10, then scRGB, then BGRA8 sRGB) is preserved exactly. */
-static void surface_color_preference(const optics_gfx_surface *s,
-                                     const optics_gfx_color_space **out_spaces,
-                                     uint32_t *out_count) {
-    static const optics_gfx_color_space legacy_hdr[] = {
-        OPTICS_GFX_COLOR_SPACE_BT2020_PQ,
-        OPTICS_GFX_COLOR_SPACE_SCRGB,
-        OPTICS_GFX_COLOR_SPACE_SRGB,
-    };
-    static const optics_gfx_color_space legacy_sdr[] = {
-        OPTICS_GFX_COLOR_SPACE_SRGB,
-    };
-    if (s->requested_space_count > 0) {
-        *out_spaces = s->requested_spaces;
-        *out_count = s->requested_space_count;
-        return;
-    }
-    *out_spaces = s->hdr_preferred ? legacy_hdr : legacy_sdr;
-    *out_count = s->hdr_preferred ? 3u : 1u;
-}
-
 /* Pick the composite-alpha mode the swapchain will be presented with.
  *
  * For surfaces that want true per-pixel transparency (e.g. an IME popup
@@ -205,22 +182,18 @@ optics_gfx_result optics_gfx_surface_create_swapchain(optics_gfx_surface *s, uin
         if (extent.height > caps.maxImageExtent.height)
             extent.height = caps.maxImageExtent.height;
     }
+    uint32_t space_count;
+    const optics_gfx_color_space *spaces = surface_color_spaces(s, &space_count);
     if (extent.width == 0 || extent.height == 0) {
         /* Minimised; defer swapchain creation until next resize. The
          * reported color space is the top preference — negotiation
          * resumes with the real swapchain. */
-        const optics_gfx_color_space *spaces;
-        uint32_t space_count;
-        surface_color_preference(s, &spaces, &space_count);
         s->output_color_space = spaces[0];
         s->content_space = s->has_output_override ? s->output_override : spaces[0];
         s->extent = (VkExtent2D){0, 0};
         return OPTICS_GFX_OK;
     }
 
-    const optics_gfx_color_space *spaces;
-    uint32_t space_count;
-    surface_color_preference(s, &spaces, &space_count);
     optics_gfx_color_space actual_space;
     VkSurfaceFormatKHR fmt = negotiate_format(s->device->physical_device, s->vk_surface, spaces,
                                               space_count, &actual_space);
@@ -263,14 +236,13 @@ optics_gfx_result optics_gfx_surface_create_swapchain(optics_gfx_surface *s, uin
     };
 
     VkSwapchainKHR new_swapchain = VK_NULL_HANDLE;
-    vr = vkCreateSwapchainKHR(s->device->device, &sci, nullptr, &new_swapchain);
+    vr = optics_gfx_vk_create_swapchain(s->device, &sci, &new_swapchain);
     if (vr != VK_SUCCESS) {
         OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkCreateSwapchainKHR failed", vr);
         return OPTICS_GFX_ERROR_BACKEND_FAILURE;
     }
     /* A swapchain is recreated on every reconfigure, which is exactly where a
      * leaked old one hides (ADR-0130). */
-    optics_gfx_vk_swapchain_object_created(s->device, new_swapchain);
     /* ADR-0187: report what the swapchain actually uses, not what was asked. */
     s->present_mode = present_mode_public(pmode);
 
@@ -334,9 +306,7 @@ optics_gfx_result optics_gfx_surface_create_swapchain(optics_gfx_surface *s, uin
             OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkCreateImageView failed", vr);
             goto new_swapchain_fail;
         }
-        vr = vkCreateSemaphore(s->device->device, &sem_ci, nullptr, &storage.render_finished[i]);
-        if (vr == VK_SUCCESS)
-            optics_gfx_vk_semaphore_object_created(s->device, storage.render_finished[i]);
+        vr = optics_gfx_vk_create_semaphore(s->device, &sem_ci, &storage.render_finished[i]);
         if (vr != VK_SUCCESS) {
             OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE,
                                "vkCreateSemaphore (render_finished) failed", vr);

@@ -71,7 +71,7 @@ typedef struct optics_gfx_rect {
 
 #define OPTICS_GFX_VERSION_MAJOR 0
 #define OPTICS_GFX_VERSION_MINOR 0
-#define OPTICS_GFX_VERSION_PATCH 130
+#define OPTICS_GFX_VERSION_PATCH 131
 
 /* Packed integer version, monotonic: bits 16..23 major, 8..15 minor,
  * 0..7 patch. 0.0.1 == 0x00000001; 1.2.3 == 0x00010203. */
@@ -433,13 +433,8 @@ typedef enum optics_gfx_scope : uint32_t {
 /*  Allocator & logger (caller-supplied)                              */
 /* ================================================================== */
 
-/* Caller-supplied host allocator.
- *
- * `realloc` was removed: no library ever called it, so its semantics were
- * undefined by construction and it was a trap in a public struct. Growth paths
- * allocate-copy-free explicitly, which the ledger can observe (ADR-0135).
- *
- * zero-init = libc malloc/free. */
+/* Supply both callbacks or leave both null for libc. The returned storage
+ * must be suitably aligned for any type with fundamental alignment. */
 typedef struct optics_gfx_allocator {
     void *(*alloc)(size_t bytes, void *user);
     void (*free)(void *ptr, void *user);
@@ -670,7 +665,7 @@ optics_gfx_image_upload(optics_gfx_image *image, optics_gfx_upload_buffer *buffe
  * `optics_gfx_device` as opaque (and consumers) use this instead of
  * dereferencing `optics_gfx_device_desc.log` directly; it forwards to the
  * same `optics_gfx_log_fn` the desc supplied. `category` is a short tag the
- * logger can filter on (e.g. "glyph", "vulkan-validation"). */
+ * logger can filter on (e.g. "text", "vulkan-validation"). */
 OPTICS_GFX_API void optics_gfx_device_log(optics_gfx_device *d, optics_gfx_log_level level,
                                           const char *category, const char *fmt, ...)
 #if defined(__GNUC__) || defined(__clang__)
@@ -738,7 +733,8 @@ typedef struct optics_gfx_device_drm_node_desc {
 /* Semantic device capabilities. These keep callers independent of the Vulkan
  * extension bundle used by the current backend. A required capability rejects
  * physical devices that cannot provide it. An optional capability is enabled
- * when the normally selected physical device supports its complete bundle. */
+ * when the normally selected physical device supports its complete bundle.
+ * Enabling DMABUF_SYNC_FILE also enables DMABUF. */
 typedef uint64_t optics_gfx_device_feature_flags;
 
 #define OPTICS_GFX_DEVICE_FEATURE_DMABUF 0x0000000000000001ULL
@@ -802,7 +798,8 @@ typedef struct optics_gfx_device_desc {
     optics_gfx_pipeline_cache_save_fn pipeline_cache_save;
     void *pipeline_cache_userdata;
 
-    /* Vulkan bootstrap */
+    /* Raw Vulkan requirements for caller-side interop. Request gfx capabilities
+     * separately through optics_gfx_device_features_desc. */
     const char *const *required_instance_extensions;
     uint32_t required_instance_extension_count;
     const char *const *required_device_extensions;
@@ -829,9 +826,8 @@ typedef struct optics_gfx_device_desc {
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result
 optics_gfx_device_create(const optics_gfx_device_desc *desc, optics_gfx_device **out_device);
 
-/* Semantic capabilities enabled on the logical device. This includes
- * capabilities requested through optics_gfx_device_features_desc and capabilities
- * implied by a complete legacy required-device-extension bundle. */
+/* Capabilities negotiated through optics_gfx_device_features_desc, including
+ * their dependencies. Raw Vulkan extension names do not enable gfx features. */
 OPTICS_GFX_API optics_gfx_device_feature_flags
 optics_gfx_device_enabled_features(const optics_gfx_device *d);
 
@@ -841,16 +837,8 @@ optics_gfx_device_enabled_features(const optics_gfx_device *d);
 OPTICS_GFX_API optics_gfx_queue_global_priority
 optics_gfx_device_queue_global_priority(const optics_gfx_device *d);
 
-/* Device limits relevant to gfx callers — the query the API previously
- * lacked (feature discovery was "try it and watch it fail"). Values come
- * from the Vulkan physical device; every field is zeroed when `d` is
- * nullptr. Out-param form so the struct can grow: zero-init, fill what you
- * know, pass a pointer; unknown-to-the-caller trailing fields are simply
- * not written by older headers' expectations (the library writes the
- * whole struct as it knows it, so link against matching headers or rely
- * on the documented pre-1.0 rebuild rule). */
+/* Limits of the selected device and its active configuration. */
 typedef struct optics_gfx_device_limits {
-    uint32_t struct_size;           /* sizeof(optics_gfx_device_limits)             */
     uint32_t max_image_dimension1d; /* max optics_gfx_image_create width            */
     uint32_t max_image_dimension2d; /* max width/height of 2D images/surfaces */
     uint32_t max_image_dimension3d; /* max extent of 3D images (0 = none)     */
@@ -866,10 +854,8 @@ typedef struct optics_gfx_device_limits {
     uint32_t timestamp_valid_bits; /* 0 = timestamps unavailable             */
 } optics_gfx_device_limits;
 
-#define OPTICS_GFX_DEVICE_LIMITS_INIT {.struct_size = sizeof(optics_gfx_device_limits)}
-
-/* Fill `out` with the device's limits. Returns OPTICS_GFX_ERROR_INVALID_ARGUMENT
- * if `out` is nullptr; never fails otherwise. */
+/* Write the complete current limits. A null argument returns
+ * OPTICS_GFX_ERROR_INVALID_ARGUMENT. A null device also clears a valid out. */
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result
 optics_gfx_device_get_limits(const optics_gfx_device *d, optics_gfx_device_limits *out);
 
@@ -895,18 +881,11 @@ optics_gfx_device_wait_idle(const optics_gfx_device *d);
 /*  Device-owned host allocation (ADR-0135)                           */
 /* ================================================================== */
 
-/* Peer libraries must allocate through here rather than libc, so the
- * consumer's optics_gfx_allocator is honoured and the memory is attributed in the
- * observation ledger.
- *
- * The ownership pair is required, not optional: before it existed, routing a
- * library through this funnel re-attributed its leaks to "gfx/core", which is
- * the misattribution ADR-0134 removed. `owner` and `kind` must be literals
- * (they are interned by content, not copied).
- *
- * Break-clean note: this replaced the positional
- * `optics_gfx_device_alloc(d, bytes)` intentionally. The old form could not express
- * ownership, and a `_ex` tier is forbidden by docs/dev/standards/api-design.md. */
+/* Peer libraries use the device allocator and report the allocation under
+ * their own owner and kind. Both strings must have static storage duration.
+ * Passing nullptr for the device uses libc. Context allocations without a
+ * device have no device ledger. Free with the same device, owner, kind and
+ * scope used to allocate the block. */
 typedef struct optics_gfx_device_alloc_opts {
     optics_gfx_struct_type type; /* OPTICS_GFX_TYPE_DEVICE_ALLOC_OPTS */
     const void *next;
@@ -1139,7 +1118,7 @@ typedef struct optics_gfx_surface_desc {
     const void *next;
     void *vk_surface_khr; /* VkSurfaceKHR; caller-created via GLFW/SDL/raw.
                            * nullptr selects an OFFSCREEN surface (ADR-0013):
-                           * no swapchain or window; gfx owns RGBA8 color
+                           * no swapchain or window; gfx owns color
                            * images at width x height (both required
                            * non-zero). The frame loop is unchanged —
                            * optics_gfx_frame_present completes the frame without
@@ -1147,8 +1126,7 @@ typedef struct optics_gfx_surface_desc {
                            * reads the result back. */
     uint32_t width;
     uint32_t height;
-    bool hdr_preferred; /* request scRGB/HDR10 if available; ignored offscreen */
-    bool vsync;         /* true = FIFO, false = MAILBOX/IMMEDIATE; ignored offscreen */
+    bool vsync; /* true = FIFO, false = MAILBOX/IMMEDIATE; ignored offscreen */
 } optics_gfx_surface_desc;
 
 #define OPTICS_GFX_SURFACE_DESC_INIT {.type = OPTICS_GFX_TYPE_SURFACE_DESC}
@@ -1171,7 +1149,7 @@ typedef struct optics_gfx_surface_native_desc {
 #define OPTICS_GFX_SURFACE_NATIVE_DESC_INIT {.type = OPTICS_GFX_TYPE_SURFACE_NATIVE_DESC}
 
 /* Optional optics_gfx_surface_desc extension for an exportable offscreen surface.
- * `modifiers` is the consumer-supported DRM_FORMAT_MOD_* set. gfx intersects
+ * Supply one nonempty list of consumer-supported DRM_FORMAT_MOD_* values. gfx intersects
  * it with the Vulkan device's renderable/exportable single-plane modifiers;
  * surface creation fails with OPTICS_GFX_ERROR_UNSUPPORTED when the intersection is
  * empty. The array is read only during optics_gfx_surface_create. */
@@ -1202,8 +1180,8 @@ typedef struct optics_gfx_surface_readback_desc {
 #define OPTICS_GFX_SURFACE_READBACK_DESC_INIT {.type = OPTICS_GFX_TYPE_SURFACE_READBACK_DESC}
 
 /* Optional optics_gfx_surface_desc extension constraining the pixel format of
- * an OFFSCREEN surface, most preferred first (the format field ADR-0013
- * anticipated). The container must suit the transfer function of the
+ * an offscreen surface (ADR-0013). Supply one nonempty list in preference
+ * order. The container must suit the transfer function of the
  * space being written: sRGB/gamma encodings accept any colour format,
  * PQ/HLG require OPTICS_GFX_FORMAT_RGB10A2_UNORM or OPTICS_GFX_FORMAT_RGBA16_SFLOAT,
  * linear requires OPTICS_GFX_FORMAT_RGBA16_SFLOAT. gfx picks the first listed
@@ -1226,21 +1204,15 @@ typedef struct optics_gfx_surface_offscreen_format_desc {
 #define OPTICS_GFX_SURFACE_OFFSCREEN_FORMAT_DESC_INIT                                              \
     {.type = OPTICS_GFX_TYPE_SURFACE_OFFSCREEN_FORMAT_DESC}
 
-/* Optional optics_gfx_surface_desc extension listing the color spaces the
- * application can present, most preferred first (ADR-0069). gfx walks
- * the list in order and picks the first space the swapchain can do;
- * the winner is reported through optics_gfx_surface_info.color_space.
+/* Optional optics_gfx_surface_desc extension for color negotiation (ADR-0069).
+ * Omit it to request sRGB. Supply at most one nonempty list in preference
+ * order. gfx copies the array during optics_gfx_surface_create and reuses
+ * the preferences on resize.
  *
- * Without this extension the legacy behavior is kept: `hdr_preferred`
- * maps to the preference list [BT2020_PQ, SCRGB, SRGB], otherwise
- * [SRGB] — the exact pick order pick_format always had.
- *
- * Spaces without a Vulkan swapchain representation (e.g. SDR BT.2020,
- * Adobe RGB, custom primaries) never match on a windowed surface;
- * on an offscreen surface the first listed space is adopted verbatim,
- * with the pixel container chosen by transfer function (see
- * optics_gfx_surface_offscreen_format_desc). The array is read only during
- * optics_gfx_surface_create. */
+ * A Vulkan swapchain uses the first supported space, falling back to the
+ * compositor's first format if none match. Offscreen surfaces use the first
+ * space with a suitable pixel container (optics_gfx_surface_offscreen_format_desc).
+ * Read the result from optics_gfx_surface_info.color_space. */
 typedef struct optics_gfx_surface_color_space_desc {
     optics_gfx_struct_type type; /* OPTICS_GFX_TYPE_SURFACE_COLOR_SPACE_DESC */
     const void *next;
@@ -1426,17 +1398,15 @@ OPTICS_GFX_API void optics_gfx_readback_get_region(const optics_gfx_readback *re
                                                    optics_gfx_readback_region *out_region);
 OPTICS_GFX_API void optics_gfx_readback_release(optics_gfx_readback *readback);
 
-/* Offscreen surfaces only (and only when the device had the dma-buf
- * extensions enabled at creation): export the most recently submitted
- * frame's image memory as a Linux dma-buf file descriptor. The caller
- * owns and must close() the returned fd. Zero-copy: no GPU->CPU pixel
- * transfer; the fd is a handle to the same GPU memory the compositor
- * composites directly. Waits for the frame's GPU work to complete first.
+/* On offscreen surfaces with OPTICS_GFX_DEVICE_FEATURE_DMABUF enabled,
+ * export the most recently submitted frame as a Linux dma-buf. The call
+ * waits for GPU completion and returns a handle to the same GPU memory
+ * without a pixel copy. The caller owns and must close the returned fd.
  *
  * optics_gfx_surface_exportable() reports whether the surface was created
- * exportable (device had the needed extensions + a suitable modifier was
- * found). optics_gfx_surface_dmabuf_modifier() / _stride() return the DRM
- * modifier and row stride the host pairs with the fd when building a
+ * exportable with a suitable modifier. optics_gfx_surface_dmabuf_modifier()
+ * and optics_gfx_surface_dmabuf_stride() return the DRM modifier and row
+ * stride the host pairs with the fd when building a
  * zwp_linux_buffer_params_v1.
  *
  * Export releases the selected image from the graphics queue family to
@@ -1473,8 +1443,8 @@ OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_surface_export_
  * that released image ownership to VK_QUEUE_FAMILY_FOREIGN_EXT. Unlike
  * optics_gfx_surface_export_dmabuf, this does not wait for the GPU on the CPU.
  * Both descriptors and the image lease belong to the caller on success.
- * Requires VK_KHR_external_semaphore_fd and may be called once per submitted
- * slot. */
+ * Requires OPTICS_GFX_DEVICE_FEATURE_DMABUF_SYNC_FILE and may be called
+ * once per submitted slot. */
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result
 optics_gfx_surface_export_dmabuf_explicit(optics_gfx_surface *s, int *out_fd, int *out_sync_fd,
                                           optics_gfx_surface_dmabuf_lease **out_lease);
@@ -1649,6 +1619,7 @@ OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_frame_request_r
  * present. The fd belongs to the caller. A successful export of -1 means
  * completion is already signalled. This orders GPU resource accesses; WSI
  * presentation continues to use a separate signal and owns scanout timing.
+ * Vulkan window completion requires VK_KHR_external_semaphore_fd alone.
  * Offscreen frames carry completion through their dma-buf export. */
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result
 optics_gfx_frame_request_completion_fd(optics_gfx_frame *f);

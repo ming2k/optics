@@ -55,6 +55,35 @@ run `cargo fetch --locked` while online, then `cargo build --frozen` with
 the same Cargo cache or a configured vendor directory. The archive supplies
 Optics sources. Cargo registry dependencies still need to be staged.
 
+### Keep a Git dependency and lockfile
+
+In archives containing `crates/*/.cargo-checksum.json`, Cargo can resolve
+the Git source directly from the extracted workspace. Check for
+`crates/optics-app/.cargo-checksum.json` first. The published 0.0.130
+archive and earlier versions lack these files.
+
+Use the same Git URL and tag as the application manifest and an existing
+lockfile for that tag. In the application's `.cargo/config.toml`, add the
+following, substituting the pinned version and extraction directory.
+
+```toml
+[source.optics]
+git = "https://github.com/ming2k/optics"
+tag = "vVERSION"
+replace-with = "optics-archive"
+
+[source.optics-archive]
+directory = "optics/crates"
+```
+
+Here the archive sits in `optics/` inside the application root. Optics
+crates explicitly name their own workspace to preserve dependency inheritance. Keep its
+workspace manifest and native sources together. Leave `OPTICS_SOURCE_DIR`
+and `OPTICS_BUILD_DIR` unset. The Rust packages retain their Git identities
+in the lockfile. Use `cargo metadata --frozen --format-version=1` to check
+that their manifest paths lead into the archive. Verify the archive digest
+separately because Cargo's file checksums only cover the crate directories.
+
 ## Package with Flatpak
 
 For a Rust application with a path dependency on `../optics/crates/optics-app`,
@@ -70,7 +99,10 @@ placeholder before building.
   strip-components: 1
 ```
 
-Include the Cargo vendor sources and toolchain in the sandbox. Remove any
-second Optics Git source and update the application lockfile for the path
-dependency. Run the build without network access. On upgrades, change the
+For a Git-pinned application, instead extract into `optics/` under the
+application root and configure the directory source above. Keep registry
+vendoring separate. Omit all Optics copies, manifest rewrites and Git
+downloads from the vendor sources. Keep the original Git lockfile.
+
+Include the remaining Cargo vendor sources and toolchain in the sandbox. Run the build without network access. On upgrades, change the
 archive URL, digest and application lockfile together.

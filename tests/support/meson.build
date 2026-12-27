@@ -28,20 +28,22 @@ gfx_test_lib = static_library(
 gfx_test_dep = declare_dependency(
   link_with           : gfx_test_lib,
   include_directories : include_directories('.'),
-  dependencies        : [gfx_dep, m_dep],
+  dependencies        : [gfx_dep, m_dep, optics_test_dep],
 )
 
-if opt_ui
-  ui_driver_lib = static_library(
-    'optics_ui_driver',
-    'ui_driver.c',
-    dependencies : [optics_dep, m_dep],
-    install      : false,
-  )
-
-  ui_driver_dep = declare_dependency(
-    link_with           : ui_driver_lib,
-    include_directories : include_directories('.'),
-    dependencies        : [optics_dep, m_dep],
-  )
+if get_option('fuzz')
+  # Check the link, including the runtime that provides main().
+  libfuzzer_enabled = cc.get_id() == 'clang' and cc.links('''
+#include <stddef.h>
+#include <stdint.h>
+int LLVMFuzzerTestOneInput(const uint8_t *d, size_t s) { (void)d; (void)s; return 0; }
+''', args : '-fsanitize=fuzzer', name : 'libFuzzer runtime')
+  if libfuzzer_enabled
+    fuzz_dep = declare_dependency(
+      compile_args : '-fsanitize=fuzzer-no-link',
+      link_args : '-fsanitize=fuzzer',
+    )
+  else
+    fuzz_dep = declare_dependency(sources : files('fuzz_main.c'))
+  endif
 endif

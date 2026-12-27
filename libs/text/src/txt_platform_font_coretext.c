@@ -55,7 +55,7 @@ bool txtp_charset_has_char(const txtp_charset *cs, uint32_t cp) {
     return CFCharacterSetIsLongCharacterMember(cs->chars, (UTF32Char)cp) != false;
 }
 
-void txtp_charset_free(txtp_charset *cs) {
+static void txtp_charset_free(txtp_charset *cs) {
     if (!cs)
         return;
     if (cs->chars)

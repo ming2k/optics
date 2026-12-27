@@ -1,10 +1,9 @@
-/* theme.c — Default tokens, size-aware theme updates and equality. */
+/* theme.c — Presets, theme updates and equality. */
 
 #include "../internal.h"
 
 optics_ui_theme optics_ui_theme_dark(void) {
     optics_ui_theme t = {};
-    t.size = sizeof(optics_ui_theme);
     /* Zen dark mode — borderless Luminance-as-Elevation tonal ladder (ADR-0105):
      * sRGB has negligible headroom below a dark canvas, so instead of sinking
      * inputs and tracks toward black (where borderless edges dissolve into the
@@ -73,7 +72,6 @@ optics_ui_theme optics_ui_theme_dark(void) {
 
 optics_ui_theme optics_ui_theme_default(void) {
     optics_ui_theme t = {};
-    t.size = sizeof(optics_ui_theme);
     /* Zen light mode: clean alabaster canvas with crisp tonal steps for
      * borderless controls and pure white elevated overlays. */
     t.color_bg = optics_gfx_color_rgba(0xf8, 0xf9, 0xfb, 0xff);
@@ -140,16 +138,14 @@ static bool optics_ui__shadow_equal(optics_ui_shadow a, optics_ui_shadow b) {
            a.color == b.color;
 }
 
-/* Field-wise theme equality. optics_ui_theme carries alignment padding (8-byte
- * aligned for `font`, fields end on a 4-byte boundary); struct assignment and
- * by-value calls do not preserve padding bytes (C23 6.2.6.1p6), so memcmp
- * produces spurious mismatches. */
+/* Padding bytes are unspecified after assignment or a by-value call
+ * (C23 6.2.6.1p6). Compare theme fields individually. */
 bool optics_ui__theme_equal(const optics_ui_theme *a, const optics_ui_theme *b) {
     static_assert(sizeof(optics_ui_theme) -
                           (offsetof(optics_ui_theme, focus_ring_width) + sizeof(float)) <
                       alignof(optics_ui_theme),
                   "optics_ui__theme_equal must be updated when optics_ui_theme grows");
-    return a->size == b->size && a->color_bg == b->color_bg && a->color_fg == b->color_fg &&
+    return a->color_bg == b->color_bg && a->color_fg == b->color_fg &&
            a->color_accent == b->color_accent && a->color_border == b->color_border &&
            a->color_hover == b->color_hover && a->color_active == b->color_active &&
            a->color_disabled == b->color_disabled && a->color_error == b->color_error &&
@@ -188,22 +184,6 @@ bool optics_ui__theme_equal(const optics_ui_theme *a, const optics_ui_theme *b) 
            optics_ui__float_equal(a->focus_ring_width, b->focus_ring_width);
 }
 
-/* Keep the default values of tokens outside the caller's declared prefix.
- * Inside the prefix zero is meaningful, including transparent colours
- * (ADR-0032, ADR-0196). */
-static optics_ui_theme optics_ui__theme_copy_in(const optics_ui_theme *src) {
-    optics_ui_theme t = optics_ui_theme_default();
-    if (!src->size)
-        return t;
-    size_t n = src->size;
-    if (n > sizeof(optics_ui_theme))
-        n = sizeof(optics_ui_theme);
-    memcpy(&t, src, n);
-    /* The library's notion of the layout wins from here on. */
-    t.size = sizeof(optics_ui_theme);
-    return t;
-}
-
 static void optics_ui__theme_normalize(optics_ui_theme *t) {
     if (t->font_size_title <= 0.0f)
         t->font_size_title = t->font_size * (24.0f / 14.0f);
@@ -236,20 +216,12 @@ static void optics_ui__theme_normalize(optics_ui_theme *t) {
 void optics_ui_set_theme(optics_ui *ui, optics_ui_theme theme) {
     if (!ui)
         return;
-    optics_ui_theme next = optics_ui__theme_copy_in(&theme);
-    optics_ui__theme_normalize(&next);
-    if (ui->building && !optics_ui__theme_equal(&ui->theme, &next))
+    optics_ui__theme_normalize(&theme);
+    if (ui->building && !optics_ui__theme_equal(&ui->theme, &theme))
         ui->theme_changed_this_frame = true;
-    ui->theme = next;
+    ui->theme = theme;
 }
 
 optics_ui_theme optics_ui_get_theme(const optics_ui *ui) {
-    /* By-value return cannot clamp against the caller's layout (the
-     * library cannot know it), so the guard works the other way: the
-     * caller copies the prefix it knows and must consult .size. The
-     * returned struct always carries the library's current
-     * sizeof(optics_ui_theme) so a mismatch is detectable rather than silent. */
-    optics_ui_theme t = ui ? ui->theme : optics_ui_theme_default();
-    t.size = sizeof(optics_ui_theme);
-    return t;
+    return ui ? ui->theme : optics_ui_theme_default();
 }

@@ -76,7 +76,7 @@ static inline optics_gfx_rect optics_ui__cmd_rel_rect(optics_gfx_rect box,
  *
  * `advance` is the run's shaped width, recorded at emit time. Both replay and the
  * damage walk read it, so the two cannot disagree and neither re-shapes:
- * `glyph_measure` outside a frame mutates cache state the next submit depends on.
+ * `optics_text_measure` outside a frame mutates cache state the next submit depends on.
  * Falls back to the command rectangle when no advance was recorded. */
 static inline optics_gfx_rect optics_ui__text_bounds(optics_gfx_rect rel_rect, float advance,
                                                      float text_height, bool centre_w,
@@ -130,7 +130,7 @@ static inline optics_gfx_rect optics_ui__node_child_clip(const optics_ui_node *n
  * those pixels). The two cannot disagree about an edited label, an outlined
  * image, or a tab that reaches outside its box — and they cannot drift apart when
  * a new command kind is added, because replay's own `switch` and this function
- * are checked against each other by `tests/ui/test_repaint.c`.
+ * are checked against each other by `libs/ui/tests/render/test_repaint.c`.
  *
  * Three kinds paint outside the `rel` rectangle and would leave stale pixels if
  * damage reported `rel`:

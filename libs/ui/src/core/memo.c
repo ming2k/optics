@@ -114,7 +114,6 @@ static void fnv1a_mix(uint64_t *h, const void *data, size_t n) {
 
 static uint64_t hash_theme(const optics_ui_theme *t) {
     uint64_t h = 14695981039346656037ull;
-    MEMO_HASH_FIELD(h, t->size);
     MEMO_HASH_FIELD(h, t->color_bg);
     MEMO_HASH_FIELD(h, t->color_fg);
     MEMO_HASH_FIELD(h, t->color_accent);

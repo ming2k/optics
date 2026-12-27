@@ -17,10 +17,9 @@ VkResult optics_gfx_vk_submit_and_wait(optics_gfx_device *d, VkQueue queue, VkCo
                                        VkSemaphore signal_sem, VkPipelineStageFlags2 signal_stage) {
     VkFence fence = VK_NULL_HANDLE;
     VkFenceCreateInfo fci = {.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
-    VkResult fr = vkCreateFence(d->device, &fci, nullptr, &fence);
+    VkResult fr = optics_gfx_vk_create_fence(d, &fci, &fence);
     if (fr != VK_SUCCESS)
         return fr;
-    optics_gfx_vk_fence_object_created(d, fence);
 
     VkSemaphoreSubmitInfo wait_info = {
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
@@ -200,10 +199,9 @@ VkResult optics_gfx_vk_new_transient_cmd(optics_gfx_device *d, uint32_t family,
             .queueFamilyIndex = family,
             .flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT,
         };
-        VkResult vr = vkCreateCommandPool(d->device, &pci, nullptr, out_pool);
+        VkResult vr = optics_gfx_vk_create_command_pool(d, &pci, out_pool);
         if (vr != VK_SUCCESS)
             return vr;
-        optics_gfx_vk_cmd_object_created(d, *out_pool);
     }
     VkCommandBufferAllocateInfo cbai = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
@@ -601,10 +599,9 @@ VkResult optics_gfx_vk_submit_upload(optics_gfx_device *d, VkQueue queue, VkComm
     VkFence fence = VK_NULL_HANDLE;
     if (out_fence) {
         VkFenceCreateInfo fci = {.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
-        VkResult fr = vkCreateFence(d->device, &fci, nullptr, &fence);
+        VkResult fr = optics_gfx_vk_create_fence(d, &fci, &fence);
         if (fr != VK_SUCCESS)
             return fr;
-        optics_gfx_vk_fence_object_created(d, fence);
     }
     VkSemaphoreSubmitInfo wait_info = {
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
@@ -718,11 +715,10 @@ void optics_gfx_frame_timestamp_uploads(optics_gfx_frame *frame, const char *lab
         VkQueryPoolCreateInfo info = {.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
                                       .queryType = VK_QUERY_TYPE_TIMESTAMP,
                                       .queryCount = 2 * OPTICS_GFX_MAX_TIMESTAMPS_PER_FRAME};
-        if (vkCreateQueryPool(d->device, &info, nullptr, &timer->pool) != VK_SUCCESS) {
+        if (optics_gfx_vk_create_query_pool(d, &info, &timer->pool) != VK_SUCCESS) {
             optics_gfx_internal_free(d, timer);
             return;
         }
-        optics_gfx_vk_query_object_created(d, timer->pool);
         atomic_init(&timer->refs, 1);
         pf->upload_timer = timer;
     }

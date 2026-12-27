@@ -47,7 +47,7 @@ extern "C" {
 
 #define OPTICS_UI_VERSION_MAJOR 0
 #define OPTICS_UI_VERSION_MINOR 0
-#define OPTICS_UI_VERSION_PATCH 130
+#define OPTICS_UI_VERSION_PATCH 131
 
 /* Expand macro arguments before stringification. */
 #define OPTICS_UI_STRINGIFY_(x) #x
@@ -218,10 +218,6 @@ typedef struct optics_ui_key_state {
 } optics_ui_key_state;
 
 typedef struct optics_ui_input {
-    uint32_t size; /* sizeof(optics_ui_input); 0 = trust
-                      full struct (forward-compat
-                      guard, ADR-0036) */
-
     optics_gfx_point cursor; /* UI-space pixels */
     bool mouse_down[OPTICS_UI_MOUSE_COUNT];
     bool mouse_pressed[OPTICS_UI_MOUSE_COUNT];
@@ -234,7 +230,7 @@ typedef struct optics_ui_input {
                             key-at-a-time input */
 
     optics_ui_key_event keys[OPTICS_UI_INPUT_MAX_KEYS];
-    uint32_t key_count;
+    uint32_t key_count; /* clamped to OPTICS_UI_INPUT_MAX_KEYS on begin */
 
     optics_gfx_point display_size; /* layout root extent */
     float dt_seconds;              /* frame delta, drives animation */
@@ -248,8 +244,7 @@ typedef struct optics_ui_input {
 
     /* Precise surface-local pixel deltas from touchpads or other continuous
      * sources. Kept separate from wheel steps so widgets do not multiply
-     * finger motion by their line-scroll factor. Appended for size-guarded
-     * ABI compatibility with callers built against older headers. */
+     * finger motion by their line-scroll factor. */
     float scroll_pixels_x, scroll_pixels_y;
 
     /* IME `delete_surrounding_text` request (ADR: text-input-v3 full).
@@ -261,15 +256,9 @@ typedef struct optics_ui_input {
     uint32_t ime_delete_before;
     uint32_t ime_delete_after;
 
-    /* Tablet / pen state this frame (size-guarded append; hosts built
-     * against older headers keep working — ui reads these only when
-     * `size` covers them). `pen_active` is true while a tool is in
-     * proximity AND down; `pen_pressure` is normalised 0..1 (hosts should
-     * pass 1.0 for tools without pressure so opacity math degrades to
-     * full). `pen_tool` distinguishes eraser-end from tip. Mouse input
-     * arrives exactly as before; a frame can carry both (a user mixing
-     * devices), and widgets that only read the mouse fields are
-     * unaffected. */
+    /* A frame can carry both mouse and tablet input. pen_active means the
+     * tool is in proximity and down. Report pressure in [0, 1], or 1 for a
+     * tool without pressure support. pen_eraser distinguishes the eraser end. */
     bool pen_active;
     float pen_pressure;
     bool pen_eraser;
@@ -278,7 +267,6 @@ typedef struct optics_ui_input {
 
 [[nodiscard]] static inline bool optics_ui_input_key_down(const optics_ui_input *in, int key) {
     return in && key > 0 && key <= OPTICS_UI_KEY_F12 &&
-           (!in->size || in->size >= offsetof(optics_ui_input, key_state) + sizeof in->key_state) &&
            (in->key_state.down[key / 32] & (UINT32_C(1) << (key % 32))) != 0;
 }
 
@@ -460,12 +448,13 @@ OPTICS_UI_API void optics_ui_accessibility_walk(const optics_ui *ui, optics_ui_a
 OPTICS_UI_API void optics_ui_a11y_activate(optics_ui *ui, optics_ui_id id);
 
 /* ================================================================== */
-/*  Theme tokens (ADR / reference)                                    */
+/*  Theme tokens                                                      */
 /* ================================================================== */
 
+/* Each colour is literal, including transparent (zero). Geometry tokens
+ * use their documented fallbacks. To change a few tokens, copy a preset
+ * and edit those fields. */
 typedef struct optics_ui_theme {
-    uint32_t size; /* sizeof(optics_ui_theme); forward-compat guard */
-
     optics_gfx_color color_bg;
     optics_gfx_color color_fg;
     optics_gfx_color color_accent;
@@ -501,13 +490,13 @@ typedef struct optics_ui_theme {
     float font_size;
     float icon_size; /* Default glyph/icon box size. 0 = fall back to font_size. */
 
-    /* Semantic text sizes (ADR-0034 extension). 0 = fall back to font_size. */
+    /* Non-positive sizes use 24, 20, 16 and 14 scaled by font_size / 14. */
     float font_size_title;
     float font_size_h1;
     float font_size_h2;
     float font_size_h3;
 
-    /* Font weight tokens. 0 = fall back to 400/700. */
+    /* Non-positive weights fall back to 400/700. */
     float font_weight;
     float font_weight_bold;
 
@@ -520,12 +509,12 @@ typedef struct optics_ui_theme {
      * fully rounded pill). `scrollbar_min_thumb_h` keeps very long lists
      * grabbable. The three thumb colours are the rest / hover / drag states;
      * `color_scrollbar_track` fills the track height — set its alpha to 0 to
-     * hide the track entirely. Defaults are applied via theme normalisation. */
-    float scrollbar_width;
-    float scrollbar_radius;
-    float scrollbar_min_thumb_h;
-    float scrollbar_edge_inset;
-    float scrollbar_content_gap;
+     * hide the track entirely. */
+    float scrollbar_width;       /* <= 0 uses 8 */
+    float scrollbar_radius;      /* < 0 uses half the width */
+    float scrollbar_min_thumb_h; /* <= 0 uses 28 */
+    float scrollbar_edge_inset;  /* negative or non-finite uses 0 */
+    float scrollbar_content_gap; /* negative or non-finite uses 0 */
     optics_gfx_color color_scrollbar_track;
     optics_gfx_color color_scrollbar_thumb;
     optics_gfx_color color_scrollbar_thumb_hover;
@@ -558,37 +547,14 @@ typedef struct optics_ui_theme {
     float focus_ring_width;
 } optics_ui_theme;
 
-/*  A theme is a RESOLVED PALETTE, not a sparse patch: every byte the caller
- *  provides is taken literally, including a colour whose alpha is 0. There is
- *  no "unset colour" to infer — `color_surface_sunken = transparent` means a
- *  transparent well, and a field asked for one paints nothing.
- *
- *  Two consequences follow, and both are the point:
- *
- *  1. Start from a preset. `optics_ui_theme_default()` and `_dark()` fill
- *     every token; copy one and change what you mean.
- *     Merging an incomplete theme is not a feature, so nothing guesses.
- *  2. Tokens the caller's struct is too old to have (a release that grew
- *     `optics_ui_theme` after the app was built) keep the library default
- *     instead of becoming zeroes: the size guard covers the struct's tail, so
- *     forward compatibility lives in the ABI, where it belongs, and not in a
- *     colour heuristic that cannot tell 0 from "transparent".
- *
- *  Geometry tokens keep their documented "0 = engine default" meaning: a
- *  zero width and a transparent colour are different statements, and only the
- *  former is what 0 means for a size. */
-
 OPTICS_UI_API optics_ui_theme optics_ui_theme_default(void);
 OPTICS_UI_API optics_ui_theme optics_ui_theme_dark(void);
 
 /* ================================================================== */
 /*  Style cascade (ADR-0058, amended by ADR-0061)                     */
 /*                                                                    */
-/*  A optics_ui_style is a sparse set of style ATOMS. Every field is       */
-/*  optional: the `fields` mask names the fields that carry values.   */
-/*  The mask doubles as the forward-compat guard: a caller compiled   */
-/*  against an older header never sets bits it does not know, and the */
-/*  library never reads fields whose bit is clear.                    */
+/*  Every field of optics_ui_style is optional. The library reads    */
+/*  only fields whose bits are set in the `fields` mask.             */
 /*                                                                    */
 /*  Resolution is one fixed per-field cascade (ADR-0061):             */
 /*      per-call style (optics_ui_box.style)                               */
@@ -693,7 +659,7 @@ OPTICS_UI_API void optics_ui_pop_style(optics_ui *ui);
 /* ================================================================== */
 
 /* Typeface family for subsequently built widgets. Values mirror
- * glyph_family so the seam can cast between them. OPTICS_UI_TEXT_FAMILY_DEFAULT
+ * optics_text_family so the seam can cast between them. OPTICS_UI_TEXT_FAMILY_DEFAULT
  * keeps the engine's default (sans-serif). Like optics_ui_set_theme, this is a
  * context switch read at widget-build time: set it, build the widgets that
  * need another voice (e.g. a serif display title), then set it back. */
@@ -748,17 +714,14 @@ typedef struct optics_ui_text_measure_opts {
 } optics_ui_text_measure_opts;
 
 /* The only text entry point layout (ADR-0028 pass 1) may call. Backed
- * by glyph_measure via the text seam (ADR-0033). */
+ * by optics_text_measure via the text seam (ADR-0033). */
 OPTICS_UI_API optics_ui_text_metrics
 optics_ui_text_measure(optics_ui *ui, const optics_ui_text_measure_opts *opts);
 
-/* Release the text engine's high-water scratch and shaping cache (the
- * shared engine's `glyph_compact`). The engine grows layout/run/
- * codepoint scratch to the largest text ever shaped and keeps it; for a
- * one-off megabyte paste that peak lingers for the session. Call this
- * from the host's idle path (window does, on the low-power frame cadence)
- * — cheap enough to call every frame, and the next measure/draw
- * reallocates to whatever it actually needs. Null-safe. */
+/* Release the text engine's scratch buffers and shaping cache with
+ * `optics_text_compact`. Call this from the host's idle path to reclaim
+ * memory after a large paste. The next layout grows the buffers as needed.
+ * Passing nullptr has no effect. */
 OPTICS_UI_API void optics_ui_text_compact(optics_ui *ui);
 
 /* ================================================================== */
@@ -897,8 +860,7 @@ typedef struct optics_ui_widget_content {
      * and size are `icon` / `glyph_size` (OPTICS_UI_ICON_NONE = none). The
      * widget owns this point because only it knows the concentric inset the
      * corner arc demands; a skin that re-derived it would drift from the text
-     * it is supposed to sit beside. Appended after `overflow` so a skin built
-     * against an older header still reads a valid prefix. */
+     * it is supposed to sit beside. */
     optics_gfx_point icon_origin;
 } optics_ui_widget_content;
 
@@ -1074,27 +1036,17 @@ typedef enum optics_ui_key_convention : uint32_t {
 } optics_ui_key_convention;
 
 typedef struct optics_ui_desc {
-    /* Size guard, same pattern as optics_ui_input/optics_ui_theme (ADR-0032): set
-     * to sizeof(optics_ui_desc). 0 = legacy caller (pre-guard layout trusted
-     * whole). The library copies only min(caller, library) bytes, so a
-     * caller built against an older or newer header degrades cleanly
-     * instead of over-reading. Future fields append after `clipboard`. */
-    uint32_t size;
-
-    optics_gfx_device *device;     /* retained; persistent allocator source.
-                                nullptr = use libc malloc (headless/tests,
-                                render unavailable). */
-    optics_ui_theme theme;         /* initial token set; zeroed = default */
+    /* Retained for persistent allocations. With nullptr, the context
+     * uses libc and cannot render. */
+    optics_gfx_device *device;
+    const optics_ui_theme *theme;  /* copied during create, nullptr selects the default theme */
     size_t arena_bytes;            /* per-frame arena capacity; 0 = default */
     uint32_t store_capacity;       /* initial node-store slots; 0 = default */
     float scale;                   /* device-pixel scale; 0 = 1.0          */
     float text_scale;              /* accessibility text scale; 0/1 = 1.0  */
     optics_ui_clipboard clipboard; /* optional host clipboard (ADR-0036)   */
     optics_ui_dnd_host dnd;        /* optional host DnD interface (ADR-0086) */
-    /* Caret blink period in seconds; 0 = the library default (ADR-0151).
-     * Appended under the size guard, so a caller built against an older
-     * header keeps the default and never makes the library read past its
-     * own struct. */
+    /* Caret blink period in seconds, 0 selects the library default (ADR-0151). */
     float caret_blink_period_s;
     /* Text-editing key bindings; zero = the platform's own. */
     optics_ui_key_convention key_convention;
@@ -1102,12 +1054,6 @@ typedef struct optics_ui_desc {
 
 OPTICS_GFX_NODISCARD OPTICS_UI_API optics_gfx_result optics_ui_create(const optics_ui_desc *desc,
                                                                       optics_ui **out);
-
-/* Zero-init + append-safe descriptor preset (matches the OPTICS_GFX_*_DESC_INIT
- * convention). New code should prefer this over a bare {}: it pins the
- * size guard so a future field append can't silently leave it stale. */
-#define OPTICS_UI_DESC_INIT /* clang-format off */ \
-    { .size = sizeof(optics_ui_desc) } /* clang-format on */
 
 OPTICS_UI_API void optics_ui_release(optics_ui *ui);
 OPTICS_UI_API void optics_ui_set_theme(optics_ui *ui, optics_ui_theme theme);
@@ -1202,6 +1148,7 @@ OPTICS_UI_API const char *optics_ui_language(const optics_ui *ui);
 /*  Frame lifecycle (ADR-0024, frame-lifecycle.md)                    */
 /* ================================================================== */
 
+/* Copies the input snapshot. Pass nullptr for an empty frame of input. */
 OPTICS_UI_API void optics_ui_begin(optics_ui *ui, const optics_ui_input *input);
 OPTICS_UI_API void optics_ui_end(optics_ui *ui);
 typedef struct optics_ui_scene_snapshot optics_ui_scene_snapshot;
@@ -1956,12 +1903,14 @@ typedef struct optics_ui_take_paste_opts {
  * if any). No-op when no clipboard interface was supplied. */
 OPTICS_UI_API void optics_ui_copy(optics_ui *ui, const optics_ui_copy_opts *opts);
 
-/* Ask the host for clipboard text (calls optics_ui_clipboard.request_text). The
- * host later delivers it via optics_ui_paste. */
+/* Ask the host for clipboard text (calls optics_ui_clipboard.request_text).
+ * The next delivery belongs to the widget focused at request time. There
+ * is one outstanding request slot. A new request replaces the pending one. */
 OPTICS_UI_API void optics_ui_request_paste(optics_ui *ui);
 
-/* Host-driven delivery of clipboard text into ui. Queues the payload
- * for the focused text widget to consume on the next frame's build. */
+/* Queue text for this frame or the next. Discard a requested payload if
+ * focus has moved when it is consumed. Without a pending request, a host
+ * may deliver directly to the current editor. Empty delivery cancels. */
 OPTICS_UI_API void optics_ui_paste(optics_ui *ui, const optics_ui_paste_opts *opts);
 
 /* Drain a pending paste payload for an app-owned editing surface (one that
@@ -2206,7 +2155,6 @@ typedef enum optics_ui_overflow : uint32_t {
 #define OPTICS_UI_CLIP_DEPTH_MAX 8u
 
 typedef struct optics_ui_stats {
-    uint32_t struct_size;   /* set by the callee to sizeof(optics_ui_stats) */
     uint32_t live_nodes;    /* occupied store entries */
     uint32_t node_capacity; /* store table capacity (power of two) */
     uint32_t damage_rects;  /* regions the last completed build reported */
@@ -2236,10 +2184,7 @@ typedef struct optics_ui_stats {
     uint32_t pending_feedback;      /* interaction feedback ring depth (ADR-0213) */
 } optics_ui_stats;
 
-/* Fill `out`. Returns false on null `ui`/`out`. The library writes the whole
- * struct as it knows it and reports that size in `struct_size` (the
- * optics_gfx_device_limits convention): link against matching headers, per
- * the pre-1.0 rebuild rule the full-version SONAME enforces. */
+/* Write the complete current stats. Return false if either argument is null. */
 OPTICS_UI_NODISCARD OPTICS_UI_API bool optics_ui_get_stats(const optics_ui *ui,
                                                            optics_ui_stats *out);
 

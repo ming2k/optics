@@ -57,7 +57,7 @@ window_backend = 'none'
 if host_system == 'linux'
   # ---- Linux: Wayland backend + portal/sd-bus system integration --------
   #
-  # Theme query (gsettings/GTK_THEME), the portal file dialog, the
+  # Theme query (gsettings), the portal file dialog, the
   # cross-thread wakeup queue, and (with libsystemd) the live theme watcher
   # + AT-SPI bridge are the Linux implementations of the platform-neutral
   # public APIs. The watcher and bridge pump sd-bus: the watcher on its
@@ -120,11 +120,11 @@ if host_system == 'linux'
     # `action`, and `language`. Pinning the XML keeps the generated listener
     # and wayland/ime.c's slot contract in lockstep.
     wl = import('wayland')
-    optics_window_proto_src = wl.scan_xml(
+    window_protocols = [
       wl.find_protocol('xdg-shell'),
       wl.find_protocol('xdg-decoration', state : 'unstable', version : 1),
       wl.find_protocol('xdg-foreign', state : 'unstable', version : 2),
-      'protocol/text-input-unstable-v3.xml',
+      files('protocol/text-input-unstable-v3.xml'),
       wl.find_protocol('fractional-scale', state : 'staging', version : 1),
       wl.find_protocol('viewporter'),
       wl.find_protocol('primary-selection', state : 'unstable', version : 1),
@@ -140,7 +140,8 @@ if host_system == 'linux'
       # global; the bridge stays inert.
       wl.find_protocol('tablet', state : 'unstable', version : 2),
       wl.find_protocol('cursor-shape', state : 'staging', version : 1),
-    )
+    ]
+    optics_window_proto_src = wl.scan_xml(window_protocols)
     window_sources += optics_window_proto_src
   else
     warning('Wayland backend skipped: wayland-client / wayland-cursor / xkbcommon not found')

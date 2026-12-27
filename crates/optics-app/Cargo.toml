@@ -1,4 +1,5 @@
 [package]
+workspace = "../.."
 name = "optics-app"
 description = "Safe Rust bindings to app: the application shell that runs a UI in a native window"
 publish = false

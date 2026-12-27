@@ -3,8 +3,13 @@
 ## Evidence
 
 1. **Deterministic work.** Enforce work counts in CI without wall-clock
-   thresholds. Cover [damage, idle frames and cache behavior](../../../tests/e2e/test_e2e_perf_invariants.c)
-   and [steady-state allocation](../../../tests/ui/test_zero_alloc.c).
+   thresholds. Check [canvas replay](../../../libs/gfx/tests/canvas/test_canvas_damage_replay.c),
+   [paragraph caching](../../../libs/text/tests/test_text_paragraph_cache.c),
+   [headless window lifetime](../../../libs/window/tests/test_window_headless_lifecycle.c),
+   [UI damage](../../../libs/ui/tests/render/test_steady_damage.c) and
+   [idle frame skipping](../../../libs/app/tests/test_static_frame.c) with
+   `meson test -C build --suite e2e`. The [allocator test](../../../libs/ui/tests/test_zero_alloc.c)
+   separately checks the steady-state frame.
 2. **Cross-machine reporting.** Report ratios and frame-budget utilization
    alongside raw timings. Compare like workloads and identify hardware,
    build settings and unavailable measurements.
@@ -15,7 +20,7 @@
 
 ## Metrics
 
-The [benchmark suite](../../../tests/gfx/bench/bench_suite.c) reports
+The [benchmark suite](../../../tests/optics/bench_suite.c) reports
 these ratios for their respective workloads.
 
 | Metric | Definition |

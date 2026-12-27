@@ -390,8 +390,8 @@ struct optics_gfx_record_op {
     uint32_t blend;              /* c->pending_blend at emit time                     */
     uint32_t vert_offset;        /* into the segment's vertex buffer                  */
     uint32_t vert_count;
-    /* Host R8 glyph atlas borrowed by the CPU backend (ADR-0019); NULL for
-     * non-glyph ops. Points into glyph's persistent atlas buffer.
+    /* The CPU backend borrows the producer's persistent R8 atlas (ADR-0019).
+     * Non-glyph operations leave host_atlas null.
      * host_atlas_gen is the producer generation at capture time
      * (OPTICS_GFX_HOST_ATLAS_UNVERSIONED when the run carried no extension):
      * replay refuses the segment when the canvas has since seen a newer

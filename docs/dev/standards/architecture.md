@@ -61,6 +61,20 @@ in `window`. The application chooses control layout and hit testing from
 the applied snapshot. A static platform capability cannot tell a host
 who owns the current window frame.
 
+## Context allocation
+
+Route UI and text context storage, including root objects and UI arenas,
+through the [shared allocation helpers](../../../libs/context_alloc.h).
+The device selects the allocator and records ownership. A null device
+uses libc. Release context storage before dropping the device reference.
+Font discovery adapters own the paths and coverage sets they return.
+Release each complete match through the producing adapter.
+
+The [purity check](../../../tools/check_library_purity.py) rejects direct
+libc allocation calls in this code outside the three font adapters.
+The [allocator test](../../../tests/optics/test_hostile_allocator.c)
+checks failure recovery, live context counts and complete device teardown.
+
 ## Steady-state UI allocation
 
 A frame building the same widgets as the previous frame must make no
@@ -84,6 +98,6 @@ with the behavior they protect.
 
 | Contract | Enforcement |
 | :--- | :--- |
-| `[INV-ARCH-WLSLOT]` Wayland listeners cover every declared event | [Listener checker](../../../tools/check_listeners.py) |
-| `[INV-ARCH-ARENA]` Steady-state UI frames avoid heap calls | [Allocator interception test](../../../tests/ui/test_zero_alloc.c) |
-| `[INV-ARCH-SCOPEDRAIN]` Live counts return to zero at the declared drain point | [Frame checks](../../../libs/gfx/src/vulkan/frame.c) and [resource tests](../../../tests/gfx/integration/test_resource_leak.c) |
+| `[INV-ARCH-WLSLOT]` Wayland listeners cover every declared event | [Listener test](../../../libs/window/tests/wayland/test_wayland_listeners.py) |
+| `[INV-ARCH-ARENA]` Steady-state UI frames avoid heap calls | [Allocator interception test](../../../libs/ui/tests/test_zero_alloc.c) |
+| `[INV-ARCH-SCOPEDRAIN]` Live counts return to zero at the declared drain point | [Frame checks](../../../libs/gfx/src/vulkan/frame.c) and [resource tests](../../../libs/gfx/tests/core/test_resource_leak.c) |

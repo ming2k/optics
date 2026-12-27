@@ -69,5 +69,5 @@ and damage preservation in a browser.
 
 - [0006](0006-no-runtime-rhi.md) and [0212](0212-native-platform-gpu-backends-and-cross-native-shader-abi.md)
 - [WASI build and embedding guide](../how-to/render-in-browser.md)
-- [Rust consumer](../../tests/gfx/wasm/rust.rs) and [browser host](../../tests/gfx/wasm/rust.mjs)
-- [CPU consumer](../../tests/gfx/wasm/test_cpu.c) and [browser consumer](../../tests/gfx/webgpu/test.mjs)
+- [Rust consumer](../../libs/gfx/tests/wasm/rust.rs) and [browser host](../../libs/gfx/tests/wasm/rust.mjs)
+- [CPU consumer](../../libs/gfx/tests/wasm/test_cpu.c) and [browser consumer](../../libs/gfx/tests/webgpu/test.mjs)

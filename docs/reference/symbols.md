@@ -141,9 +141,9 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_image_upload` |  |
 | `optics_gfx_device_log` | Emit a printf-style diagnostic through a device's logger (if any). |
 | `optics_gfx_device_create` |  |
-| `optics_gfx_device_enabled_features` | Semantic capabilities enabled on the logical device. |
+| `optics_gfx_device_enabled_features` | Capabilities negotiated through optics_gfx_device_features_desc, including their dependencies. |
 | `optics_gfx_device_queue_global_priority` | Effective global priority granted to the logical device's graphics queue (VK_KHR_global_priority / VK_EXT_global_priority). |
-| `optics_gfx_device_get_limits` | Fill `out` with the device's limits. |
+| `optics_gfx_device_get_limits` | Write the complete current limits. |
 | `optics_gfx_device_get_drm_identity` | Returns the DRM primary/render identities of the selected Vulkan physical device. |
 | `optics_gfx_device_retain` |  |
 | `optics_gfx_device_release` |  |
@@ -256,7 +256,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_image_import_dmabuf` | Import a dma-buf as a sampled optics_gfx_image. |
 | `optics_gfx_canvas_wait_dmabuf_acquire` |  |
 | `optics_gfx_dmabuf_supported` | Whether the logical device has the complete dma-buf import capability. |
-| `optics_gfx_dmabuf_sync_supported` | Whether acquire_sync_fd can be imported through VK_KHR_external_semaphore_fd. |
+| `optics_gfx_dmabuf_sync_supported` | Whether OPTICS_GFX_DEVICE_FEATURE_DMABUF_SYNC_FILE is enabled for acquire-fence import and explicit-sync dma-buf export. |
 | `optics_gfx_dmabuf_format_modifiers` |  |
 
 ### `<optics/gfx/effect.h>`
@@ -619,7 +619,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_a11y` |  |
 | `optics_ui_accessibility_walk` |  |
 | `optics_ui_a11y_activate` | Request activation of a widget by id (ADR-0062) — the write direction of the a11y seam. |
-| `optics_ui_theme_default` | A theme is a RESOLVED PALETTE, not a sparse patch: every byte the caller provides is taken literally, including a colour whose alpha is 0. |
+| `optics_ui_theme_default` |  |
 | `optics_ui_theme_dark` |  |
 | `optics_ui_push_style` | Scoped style stack (ADR-0061 item 4): every widget declared between optics_ui_push_style and optics_ui_pop_style resolves its unset style atoms against the merged scope — the primitive from which callers build their own design-system scopes ("danger", "sidebar"). |
 | `optics_ui_pop_style` |  |
@@ -627,7 +627,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_get_text_family` |  |
 | `optics_ui_register_font_family` | Register a custom typeface family from in-memory TTF/OTF/TTC bytes (ADR-0208). |
 | `optics_ui_text_measure` | The only text entry point layout (ADR-0028 pass 1) may call. |
-| `optics_ui_text_compact` | Release the text engine's high-water scratch and shaping cache (the shared engine's `glyph_compact`). |
+| `optics_ui_text_compact` | Release the text engine's scratch buffers and shaping cache with `optics_text_compact`. |
 | `optics_ui_set_skin` | Replace the skin for a widget kind context-wide; nullptr restores the built-in default. |
 | `optics_ui_set_skin_userdata` | Same, with a closure pointer delivered to the skin on every emission. |
 | `optics_ui_default_skin` | The built-in default skin for a kind — for wrapping: call it from a custom skin to keep the stock chrome, then add your own. |
@@ -656,7 +656,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_text_scale` |  |
 | `optics_ui_set_language` | BCP-47 language tag forwarded to the underlying text context for OpenType `locl` shaping (e.g. "zh-Hans", "ja", "en"). |
 | `optics_ui_language` |  |
-| `optics_ui_begin` |  |
+| `optics_ui_begin` | Copies the input snapshot. |
 | `optics_ui_end` |  |
 | `optics_ui_snapshot_create` | Create an immutable snapshot of the resolved layout tree and compiled visuals. |
 | `optics_ui_snapshot_retain` |  |
@@ -745,7 +745,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_text_context_get` |  |
 | `optics_ui_copy` | Place text on the system clipboard (calls the host optics_ui_clipboard.set_text if any). |
 | `optics_ui_request_paste` | Ask the host for clipboard text (calls optics_ui_clipboard.request_text). |
-| `optics_ui_paste` | Host-driven delivery of clipboard text into ui. |
+| `optics_ui_paste` | Queue text for this frame or the next. |
 | `optics_ui_take_paste` | Drain a pending paste payload for an app-owned editing surface (one that renders text outside ui widgets and therefore has no focused widget to consume the queue). |
 | `optics_ui_set_caret_rect` | Report the caret rect of an app-owned editing surface, same consumer as the widget-reported rect: the platform layer forwards it to the IME so the candidate window follows the caret. |
 | `optics_ui_set_text_context` |  |
@@ -766,7 +766,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_take_announcement` | Drain exactly one announcement, oldest first. |
 | `optics_ui_emit_feedback` | Queue one interaction feedback event. |
 | `optics_ui_take_feedback` | Drain exactly one feedback event, oldest first. |
-| `optics_ui_get_stats` | Fill `out`. |
+| `optics_ui_get_stats` | Write the complete current stats. |
 | `optics_ui_node_at` | Topmost node under a point, in presented paint order: band, then band order, then tree order, with the same clipping the engine hit-tests. |
 | `optics_ui_node_child_count` | Number of direct children this frame. |
 | `optics_ui_node_band` | The band the node is composited into (ADR-0060). |
@@ -833,6 +833,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_progress` |  |
 | `optics_ui_badge` |  |
 | `optics_ui_combobox` |  |
+| `optics_ui_search_select` |  |
 | `optics_ui_nav_begin` | Open the navigation scope for this frame (a column container holding the current route's page). |
 | `optics_ui_nav_end` |  |
 | `optics_ui_nav_push` | Navigation commands. |

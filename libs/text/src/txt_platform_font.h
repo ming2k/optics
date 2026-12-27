@@ -1,4 +1,4 @@
-/* txt_platform_font.h — platform font-discovery layer for glyph.
+/* txt_platform_font.h — platform font-discovery layer for text.
  *
  * This is the ONLY platform-specific seam in the text stack. Rasterisation
  * (FreeType), shaping (HarfBuzz) and BiDi (FriBidi) are shared across all
@@ -36,10 +36,8 @@
  *    weight scale internally.
  *  - All returned strings are UTF-8 absolute file paths suitable for
  *    FT_New_Face.
- *  - Ownership: every output is heap-owned by the caller and released via
- *    txtp_font_match_clear / txtp_font_list_free / txtp_charset_free
- *    (all NULL-safe). Callers may steal individual fields out of a
- *    txtp_font_match by NULLing them before clearing.
+ *  - Release a match with txtp_font_match_clear and a candidate list with
+ *    txtp_font_list_free. Zero a match after moving it out of a list.
  */
 
 #ifndef TXT_PLATFORM_FONT_H
@@ -81,7 +79,7 @@ typedef struct txtp_font_list {
 
 /* Query the ranked candidate list for (family_name, weight, italic),
  * best match first, at most max_results entries. Returns NULL on
- * backend failure (face.c then fails the slot init and glyph_create
+ * backend failure (face.c then fails the slot init and optics_text_create
  * degrades to the measure-only monospace context). A non-NULL list with
  * count == 0 means "backend works, nothing installed matches". */
 txtp_font_list *txt_platform_font_query_family(const char *family_name, float weight, bool italic,
@@ -105,9 +103,6 @@ void txtp_font_list_free(txtp_font_list *list);
 
 /* Coverage test. NULL cs => false (unknown coverage covers nothing). */
 bool txtp_charset_has_char(const txtp_charset *cs, uint32_t cp);
-
-/* Release a coverage set. NULL-safe. */
-void txtp_charset_free(txtp_charset *cs);
 
 #ifdef __cplusplus
 }

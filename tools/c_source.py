@@ -2,6 +2,14 @@
 
 import re
 from collections.abc import Iterator
+from pathlib import Path
+
+
+def is_library_test(path: Path) -> bool:
+    """Recognize only a library's own test tree in a repository-relative path."""
+    parts = path.parts
+    return len(parts) >= 4 and parts[0] == "libs" and parts[2] == "tests"
+
 
 # Consume a whole literal even when retaining it: "//" is not a comment.
 # A digit separator in a C23 number is not the start of a character literal.
@@ -22,6 +30,9 @@ def strip_comments(text: str, *, keep_strings: bool = False) -> str:
 
     return _TOKENS.sub(mask, text)
 
+
+# Shared lexical form of a call or function declaration in masked source.
+CALL_RE = re.compile(r"\b([A-Za-z_]\w*)\s*\(")
 
 # Only ordinary function definitions. Match braces on masked code so a
 # diagnostic containing '}' cannot truncate a function.

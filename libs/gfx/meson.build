@@ -167,20 +167,20 @@ if not gfx_headless
 
   py = import('python').find_installation()
   fs = import('fs')
-  recipes = files('shaders.py')
+  shader_recipes = files('shaders.py')
   mode = get_option('shader_mode')
   bundled = mode == 'precompiled' or (mode == 'auto' and fs.exists('generated'))
   # Each row names the output and relative input followed by Slang arguments.
-  plan = run_command(py, recipes, 'plan', shader_target, meson.project_version(),
+  plan = run_command(py, shader_recipes, 'plan', shader_target, meson.project_version(),
                      check : true).stdout().strip().split('\n')
   if bundled
-    deps = files(run_command(py, recipes, 'inputs', check : true).stdout().strip().split('\n'))
+    deps = files(run_command(py, shader_recipes, 'inputs', check : true).stdout().strip().split('\n'))
     # File arguments make Meson recheck the bundle after an input changes.
     payload = files('generated/manifest.json')
     foreach line : plan
       payload += files('generated/' + line.split()[0])
     endforeach
-    check = run_command(py, recipes, 'verify', shader_target, meson.project_version(), deps, payload, check : false)
+    check = run_command(py, shader_recipes, 'verify', shader_target, meson.project_version(), deps, payload, check : false)
     if check.returncode() != 0
       error(check.stderr().strip())
     endif

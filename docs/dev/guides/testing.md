@@ -2,7 +2,8 @@
 
 ## Scope
 
-The root Meson build owns all C tests for the libraries under `libs/`.
+Each C library registers its tests in `libs/<module>/tests/meson.build`.
+The root build enables those registrations with `-Dtests=true`.
 The Rust crates live at repository-root `crates/` under the root Cargo
 workspace (ADR-0159, ADR-0163, ADR-0169). Windowed examples remain
 manual checks because they need a compositor and GPU surface; the run
@@ -10,8 +11,16 @@ procedure for them lives in [Build and Run from Source](../../how-to/build-and-r
 
 The test system is a three-layer pyramid with orthogonal quality lanes
 ([ADR-0162](../../adr/0162-layered-test-architecture-one-harness-three-layers-public-api-e2e.md)).
-Every registered test declares one layer (`unit`, `integration`, `e2e`) or one
-orthogonal lane (`tooling`, `conformance`, `bench`, `fuzz`, `lint`).
+Each runtime test belongs to one layer. Built-in SPIR-V validation belongs
+to both `tooling` and `lint`. Meson runs it once when both suites are selected.
+
+For a development checkout, configure once and let Meson build the tests
+and their dependencies on each run.
+
+```sh
+meson setup build -Dtests=true
+meson test -C build
+```
 
 ```text
                      ┌─────────────────────┐
@@ -32,15 +41,20 @@ orthogonal lane (`tooling`, `conformance`, `bench`, `fuzz`, `lint`).
 
 ## Layer Contract
 
-| Layer | Location | May use | Must not use | Command |
-|-------|----------|---------|--------------|---------|
-| `unit` | `tests/<library>/unit/` and CPU-only files in `tests/<library>/` | One library, hidden implementation TU when a symbol is intentionally private, CPU canvas | Vulkan device, compositor, network, subprocess | `meson test -C build --suite unit` |
-| `integration` | `tests/<library>/integration/` and cross-boundary files | Vulkan 1.3 device or Lavapipe, font stack, multi-library seam, filesystem/process boundary | Private production APIs that are not part of the seam under test | `meson test -C build --suite integration` |
-| `e2e` | `tests/e2e/` | Public headers, `optics_dep`, CPU canvas | Any `libs/*/src` include, `internal.h`, compiled-in library source, compositor, GPU | `meson test -C build --suite e2e` |
+Choose the directory by the contract under test. Use the Meson `suite`
+argument to describe how a case exercises that contract. Moving a test
+from CPU replay to GPU readback changes the suite and its dependencies.
+The feature still owns the test.
 
-`bench`, `fuzz`, `lint`, and `tooling` are not layers. A benchmark is not a unit
-test with a timer; a fuzz harness is not an integration test with random input.
-They are registered under their own suites and run in dedicated jobs.
+| Layer | Scope | Boundary | Command |
+|-------|-------|----------|---------|
+| `unit` | One focused contract, including private helpers | Deterministic CPU, no device, compositor, network or subprocess | `meson test -C build --suite unit` |
+| `integration` | A real subsystem or environment boundary | GPU, font backend, library seam, filesystem or process | `meson test -C build --suite integration` |
+| `e2e` | Application scenario from public input to observable output | Public headers and dependencies only, headless CPU, no private sources | `meson test -C build --suite e2e` |
+
+Benchmarks, fuzz inputs, platform conformance, source checks and build-time
+validators have separate suites (`bench`, `fuzz`, `conformance`, `lint` and
+`tooling`).
 
 `tooling` covers build-time validation and helper checks: the `spirv_val_*`
 entries run `spirv-val --target-env vulkan1.3` over every compiled internal and
@@ -52,9 +66,8 @@ nor `integration` (a runtime boundary).
 
 A unit test proves one library's contract without an external boundary. It is
 deterministic, CPU-only, and must stay green on a host with no Vulkan ICD and no
-display server. A test may compile a hidden implementation translation unit into
-its own binary when the alternative is exporting an internal symbol solely for
-testing; that is still a unit test because no external system is involved.
+display server. A test may link a private implementation object directly.
+The library's public ABI stays unchanged.
 
 ### Integration
 
@@ -62,15 +75,27 @@ An integration test crosses a real boundary: a Vulkan device, the font stack,
 two libraries meeting at a public seam, or a filesystem/process boundary. It may
 skip when the environment cannot supply that boundary. A skip is Meson exit code
 77, reported by `OT_SKIP` / `OT_SKIP_IF`, never a silent `return 0`.
+Set `OPTICS_TEST_REQUIRE_ALL=1` for a run where every selected C test
+must execute. The harness reports a failure with the original skip reason.
 
-`canvas_consistency` remains the portability gate for the GPU canvas: it
-compares the GPU backend against the CPU oracle pixel-by-pixel across both
-opaque geometry and low-alpha straight sRGB draws on every parity-covered
-pipeline (`solid`, `gradient`, `sdf`, `vector`, `glyph`, per [ADR-0211](../../adr/0211-straight-srgb-color-contract-and-linear-premultiplication.md))
-and is expected to pass on every platform's native GPU backend (Vulkan 1.3+ on
-Linux, D3D12 on Windows and Metal 4 on macOS). Low-alpha transition monotonicity (preventing quantization flicker at
-$A \in [1, 12]$) is additionally gated end-to-end on both CPU (`test_canvas_cpu`)
-and GPU (`test_canvas_render`). See [Cross-platform](../cross-platform.md).
+On Linux with libsystemd and `dbus-run-session`, run
+`meson test -C build file_dialog_portal a11y_atspi` to exercise both
+desktop services on isolated buses. The [AT-SPI test](../../../libs/window/tests/test_a11y_atspi.c)
+acts as a broker, registry and client. It checks lazy activation,
+registration, tree traversal, actions, values and Unicode text ranges.
+Screen reader behavior still needs a desktop session.
+
+[`canvas_consistency`](../../../libs/gfx/tests/canvas/test_canvas_consistency.c)
+compares native GPU pixels with CPU references. An exhaustive C switch
+requires a probe for each canvas pipeline. Solid, gradient, SDF, vector and
+glyph probes cover low-alpha straight sRGB draws under
+[ADR-0211](../../adr/0211-straight-srgb-color-contract-and-linear-premultiplication.md).
+The image probe compares a known premultiplied texture with its equivalent
+solid color. The output probe checks the sRGB encoding of half-intensity
+linear white. The CPU probes run before the test checks GPU availability.
+Low-alpha transition monotonicity (preventing quantization flicker at
+$A \in [1, 12]$) is additionally gated end-to-end on both CPU (`canvas_cpu`)
+and GPU (`canvas_render`). See [Cross-platform](../cross-platform.md).
 
 When the integration suite runs on a software Vulkan ICD (Lavapipe), set
 `OPTICS_GFX_ALLOW_SOFTWARE_DEVICE=1`. The `device_hardware` Phase B0 gate otherwise
@@ -84,9 +109,8 @@ private compositor connections. Verify the two surface roles and the
 configured frame state together. The presenter test needs a Vulkan device.
 
 ```sh
-python3 tools/check_library_purity.py --self-test
-meson test -C build test_cursor wayland_cursor wayland_toplevel present_damage
-sh tools/ci/run-conformance-sway.sh build
+meson test -C build library_purity library_purity_selftest test_cursor wayland_cursor wayland_toplevel present_damage
+python3 -B tools/ci/wayland.py conformance build
 ```
 
 With no driver overrides the script uses Lavapipe and the Pixman
@@ -96,7 +120,7 @@ on an Intel host with this manifest and GLES2 support, run
 
 ```sh
 WLR_RENDERER=gles2 VK_DRIVER_FILES=/usr/share/vulkan/icd.d/intel_icd.x86_64.json \
-  sh tools/ci/run-conformance-sway.sh build
+  python3 -B tools/ci/wayland.py conformance build
 ```
 
 Check the device name in `build/meson-logs/testlog.txt`. If the device
@@ -128,35 +152,40 @@ the smallest layer: it catches composition failures that unit and integration
 tests cannot see, and it is too coarse to diagnose a widget or a shader on its
 own.
 
-Current E2E scenarios:
+Run `meson test -C build --suite e2e --list` for the configured scenarios.
 
-| Test | Chain under assertion |
-|------|-----------------------|
-| `e2e_gfx_version` | Umbrella version → `gfx` runtime version, with no UI/canvas requirement |
-| `e2e_public_api` | Umbrella version lockstep → UI frame → snapshot → CPU pixels |
-| `e2e_interaction_session` | Pointer press/release → checkbox toggle → focused text input → accessibility walk → per-widget pixel diff |
-| `e2e_motion_session` | Analytic spring + hysteresis → multi-frame UI snapshots → monotonic visual motion & reduced-motion byte-identical snap |
-| `e2e_app_driver` | Full `optics_app_headless` lifecycle (`start`/`build`/`record`/`on_event`/`stop`) driven via semantic Playwright-style `ui_driver` (no OS window/compositor): role+name click, checkbox toggle, text commit, `a11y_activate`, shortcut interception, resize + HiDPI 2.0x, per-widget pixel diffs, `optics_app_quit()` |
-| `e2e_perf_invariants` | Layer 1 CI hardware-independent performance invariants across `gfx` (deterministic replay + partial damage isolation), `ui` (steady-state zero-damage, single-leaf localized damage `< 10%`, 500-widget scaling), `window` (static host frame-skip), and `text` (paragraph cache hit rate) |
-| `test_app_headless_gpu` (`integration`) | `optics_app_headless` with `.gpu = true` Vulkan offscreen surface + damage tracking + semantic clicks + GPU RGBA8 readback pixel diff |
-| `e2e_gpu_stack` (`integration`) | Public-API-only full GPU stack: backdrop → Dual-Kawase blur → animated spring + HUD UI + registered vector icon → Vulkan readback |
-| `shader_window_pixels` (`integration`) | The `shader_window` starter's own shader pair → headless frames → readback asserted for per-pixel variation and for `time`/`pointer` reaching the shader (ADR-0200) |
+| Owner | Scenario | Observable result |
+|-------|----------|-------------------|
+| gfx | `canvas_damage_replay` | Deterministic CPU replay and unchanged pixels outside the damage region |
+| window | `window_headless_lifecycle` | A headless step preserves the requested pixel size |
+| text | `text_paragraph_cache` | Repeated paragraph layout reuses cached work |
+| ui | `interaction_session` | Pointer and keyboard input change the expected widget pixels and accessibility tree |
+| ui | `motion_session` | Motion converges and reduced motion reaches the same final pixels |
+| ui | `ui_steady_damage` | Repeated frames, local mutations and growth preserve damage bounds |
+| app | `app_driver` | Semantic actions, resize, scale and quit drive the headless lifecycle |
+| app | `app_static_frame` | An idle host skips unnecessary recording |
+| optics | `public_frame` | A frame built through the umbrella header reaches CPU pixels |
+
+The integrated GPU scenarios `test_app_headless_gpu`, `gpu_stack` and
+`shader_window_pixels` run in `integration`. The `version_lockstep` tests
+check the umbrella and enabled libraries in each configured link mode.
 
 ### Headless Semantic Automation (C23 & Rust)
 
 Normal application automation does not require `sway`, a desktop display server, or `.ppm` screenshot files:
 
-- **C23 (`<optics/window/headless.h>`, `<optics/app.h>`, `tests/support/ui_driver.h`)**: `optics_window_headless` and `optics_app_headless` run the production `optics_window_ui_host`, ADR-0107 pre-fold event seam, ADR-0127 host display-list recording, and ADR-0205 damage ledger over either a deterministic CPU canvas (`gpu = false`) or a real Vulkan offscreen surface (`gpu = true`) with direct RGBA8 pixel readback and live semantic accessibility queries (`optics_window_headless_a11y_*`). Tests use `ui_driver` to locate and drive widgets by `(role, name)` rather than brittle hardcoded pixel coordinates.
+- **C23 (`<optics/window/headless.h>`, `<optics/app.h>`, `libs/app/tests/ui_driver.h`)**: `optics_window_headless` and `optics_app_headless` run the production `optics_window_ui_host`, ADR-0107 pre-fold event seam, ADR-0127 host display-list recording, and ADR-0205 damage ledger over either a deterministic CPU canvas (`gpu = false`) or a real Vulkan offscreen surface (`gpu = true`) with direct RGBA8 pixel readback and live semantic accessibility queries (`optics_window_headless_a11y_*`). Tests use `ui_driver` to locate and drive widgets by `(role, name)` rather than brittle hardcoded pixel coordinates.
 - **Rust (`optics_ui::Snapshot::accessibility_nodes`, `optics_app::HeadlessApp`)**: Rust applications and tests drive the exact same headless session via `HeadlessApp::builder(cfg, HeadlessConfig::cpu() | HeadlessConfig::gpu())` with `.find()`, `.click()`, `.type_into()`, `.activate()`, `.resize()`, `.set_scale()`, `.read_pixels()`, and `HeadlessApp::diff_rect()` (covered by `crates/optics-ui/tests/semantic_a11y.rs` and `crates/optics-app/tests/headless_e2e.rs`).
 - **Compositor Conformance (`--suite conformance`)**: Reserved exclusively for real OS window / compositor protocol tests (`sway` + `wl_pointer` / Win32 `PostMessageW` + `OPTICS_WINDOW_CAPTURE`). Excluded from the default `meson test` setup and gated behind `OPTICS_TEST_REQUIRE_CONFORMS=1` on all platforms so local test runs remain silent and headless.
 
-For the three-layer performance suite (`e2e_perf_invariants`, `bench_suite`, `bench_suite_selftest`, Schema v1 JSON export, and `OPTICS_PERF_BASELINE` regression gating), see [Performance Engineering & Cross-Machine Benchmarking Standard](../standards/performance.md).
+See [Performance verification](../standards/performance.md) for deterministic
+checks, benchmark reports and regression thresholds.
 
 ## One Harness, One Fixture Layer
 
-Every test includes `tests/support/optics_test.h`. There is no per-suite
-assertion header, no `CHECK`/`EXPECT` alias, and no second counter
-implementation.
+C tests share the assertions and reporting in `tests/support/optics_test.h`.
+The standalone C++ consumer checks the public headers and links only
+against Optics. Python checks use their own test facilities.
 
 ```c
 #include "optics_test.h"
@@ -197,8 +226,10 @@ The split is intentional: a CPU-only unit test links `optics_test` alone, while
 The Vulkan backend checks layer availability. Set
 `OPTICS_TEST_REQUIRE_VALIDATION=1` to request explicit validation across
 shared GPU fixtures and fail on validation errors. Dedicated diagnostic
-tests also check warnings. To reproduce Linux CI's synchronization checks
-from the repository root, run
+tests also check warnings. If the Khronos layer is installed in a local
+Vulkan SDK, set `VK_LAYER_PATH` to its `share/vulkan/explicit_layer.d`
+directory. To reproduce Linux CI's synchronization checks from the repository
+root, run
 
 ```bash
 OPTICS_TEST_REQUIRE_GPU=1 OPTICS_TEST_REQUIRE_VALIDATION=1 \
@@ -208,76 +239,92 @@ OPTICS_TEST_REQUIRE_GPU=1 OPTICS_TEST_REQUIRE_VALIDATION=1 \
 
 ## Topology and Registration
 
-`tests/meson.build` is the single test orchestrator:
+The [root build](../../../meson.build) finishes the enabled libraries,
+loads the shared fixtures, then enters each library's tests. The
+[repository tests](../../../tests/meson.build) consume the complete graph.
 
-```text
-tests/
-├── meson.build          topology: support first, then each layer
-├── support/             optics_test + gfx_test + ui_test
-├── gfx/                 unit/, integration/, bench/, fuzz/
-├── text/                unit/, integration/
-├── ui/                  unit, integration, fuzz/ (including header-only motion)
-├── window/
-├── app/
-├── optics/              façade, version lockstep, lint
-└── e2e/                 public-API scenarios
-```
+| Location | Responsibility |
+|----------|----------------|
+| `libs/<module>/tests/` | Contracts owned by one library, its private helpers, local fixtures and test assets |
+| `tests/optics/` | Umbrella consumers and contracts that need several libraries, including the cross-library benchmark |
+| `tests/project/` | Repository, installation, packaging and release checks |
+| `tests/support/` | Shared assertions, fixtures and standalone fuzz driver |
 
-Register a test in the Meson file for its layer and pass `suite : 'unit'`,
-`suite : 'integration'`, or `suite : 'e2e'`. Bench and fuzz use their own suite
-and are never given a layer. Test names are globally unique; a duplicate is a
-guardrail failure, not a silent Meson alias.
+Keep a small suite flat. Group related cases by feature when it grows.
+For example, [canvas](../../../libs/gfx/tests/canvas/meson.build) registers
+CPU unit cases, public replay and GPU readback together. Add a CPU case
+as `libs/gfx/tests/canvas/test_example.c` and put `'example'` in the first
+list. Run `meson test -C build example`. Use a distinct name and an explicit
+target for extra dependencies, timeouts or serial execution. Use Meson's
+`extract_objects()` to reuse hidden code, as in `canvas_flatten`. Compile
+the source separately when it needs test-specific instrumentation.
 
-The `lint` lane runs essential tree-level gates that no single test binary can own:
+The workflow lint job runs [release fixtures](../../../tests/project/test_release.py)
+independently. Run `python3 -B tests/project/test_release.py` on Linux
+with Bash, jq and PyYAML installed.
 
-| Gate | What it proves |
+The `lint` suite checks the source tree and configured build.
+
+| Check | Scope |
 |------|----------------|
-| `wayland_listeners` | With the Wayland backend enabled, every listener event has a non-NULL slot (prevents `libwayland` aborts). |
+| `wayland_listeners` | Checks named callbacks against the [pinned event list](../../../libs/window/protocol/listeners.toml) on every host. |
 | `version_lockstep_tree` | Meson, the umbrella header, every library header, and the Cargo workspace name one version. |
-| `library_purity` | Checks stdout calls in C, Objective-C and headers, retired libraries, branded materials including shaders, graphics API includes above gfx, window/UI separation, and presenter damage. |
-| `header_install_plan` | Compares the configured Meson header plan with public source paths and installation destinations, including backend and text options. |
+| `library_purity` | Checks include boundaries in each library and its tests, retired libraries and branded materials. Checks stdout, direct libc allocation in UI and text, and presenter damage contracts in production sources. |
+| `header_install_plan` | Compares the configured Meson header plan with public source paths and installation destinations, including backend and text options. Checks installed library sources for test files. |
 | `library_purity_selftest` | The branded-material matchers still reject every spelling the rule claims to forbid, and still accept prose and unrelated identifiers (ADR-0183). |
-| `shader_native` | Compiles internal Slang shaders for the Meson host system (Linux SPIR-V, Windows DXIL, macOS MSL). Run `python3 tools/check_shader_targets.py --target all` for cross-platform coverage (ADR-0212). |
-| `canvas_pipeline_parity` | Every GPU canvas pipeline is witnessed by the CPU oracle or carries a live documented exemption. |
-| `gpu_object_ledger` | Checks Vulkan ownership classifications, paired helper calls, designated destroy sites and ledger row names. |
-| `gpu_object_ledger_selftest` | The GPU object ledger scanner still catches unrecorded Vulkan creations and accepts clean TUs. |
-| `leak_coverage` | Checks public constructors, release calls, exemptions, enabled test registration and compiled attribution. |
-| `leak_coverage_selftest` | Rejects malformed TOML, missing coverage, stale replacements, unreachable functions and unrelated test executables. |
+| `spirv_val_*`, `shader_native` | [Validate the built-in shaders](#cross-platform-verification) for the Meson host (ADR-0212). |
+| `gpu_object_ledger` | Restricts tracked Vulkan APIs to their factories and destructors, checks ledger names and checks temporary shader module pairs. |
+| `leak_coverage` | Checks public constructors against registered lifecycle tests and verifies compiled observer attribution. |
 | [`adrs`](#documentation-checks) | ADR identifiers, statuses, amendments and direct successors agree with the generated index. |
 | [`doc_links`](#documentation-checks) | Local Markdown destinations resolve, project entry points remain linked and public sections respect the contributor boundary. |
 | `symbol_reference` | `docs/reference/symbols.md` matches the exported public headers. |
 
+The listener, GPU ledger and leak checks include their own failure cases.
+On a Wayland build, use `meson compile -C build update-wayland-listeners`
+when upgrading protocols. Review the changed slots and add callbacks before
+committing. Only this explicit update reads the system protocol XML.
+
 ### Leak coverage
 
-Map each public constructor to a `tests/...c::function` in
-[leak-lanes.toml](../../../tools/config/leak-lanes.toml) or document its reason
-and replacement file in [leak-exempt.toml](../../../tools/config/leak-exempt.toml).
-For a borrowed resource without a release function, explain `no_release_twin`
-as well. The checker follows direct calls from `main` through same-file helpers.
-It scans source before preprocessing. Runtime tests must still exercise the
-relevant branches and assert that the ledger drains.
+The configured header installation plan defines the public API under test.
+Exercise each public `optics_*_create` and its matching release, destroy
+or free function in the same test source. Require successful creation and
+check the drain point. For example, the
+[resource test](../../../libs/gfx/tests/core/test_resource_leak.c)
+checks live Vulkan handles before release and after the GPU finishes.
+[Paths](../../../libs/gfx/tests/canvas/test_canvas_path.c) borrow arena storage,
+so their drain point is `optics_gfx_arena_reset`.
 
-For conditional tests, `requires = "vulkan"` or `requires = "text"` limits the
-registration check to builds with that feature. Source checks always run.
-Meson must launch the executable built from the named file directly.
-An executable listed only as a dependency or command argument does not count.
+Extend an existing lifecycle test when it owns the resource. For a new
+executable, add `lifecycle_tests += exe` next to its Meson `test()` call.
+If a backend omits the executable for an installed API, add its source to
+`lifecycle_unbuilt` in the disabled arm, as in
+[the gfx build](../../../libs/gfx/tests/meson.build).
 
-Run `meson compile -C build` before `python3 tools/check_leaks.py --build-dir build`.
-The checker uses the Ninja compilation database to locate the configured
-`observe.c` objects and compares their `nm` symbols with `observe_attribution`.
-The [Linux workflow](../../../.github/workflows/ci.yml) checks both settings.
-Full builds use the default (off). The `no-ui` Release job sets
-`-Dtext=false -Dobserve_attribution=true` to exercise optimized attribution,
-conditional test registration and the reduced header install plan.
+Meson builds these dependencies even for a focused lint run. The checker
+requires direct execution in `unit`, `integration` or `e2e` and reads the
+Ninja compilation database. It uses
+`nm` to look for both symbols in a single test object and to compare each
+`observe.c` object with `observe_attribution`. Omitted tests receive only a
+source inventory check. Neither source text nor object references establish
+that the calls ran. Run the actual test alongside the inventory check.
+
+```sh
+meson test -C build leak_coverage window_headless_lifecycle
+```
+
+On Vulkan builds, run `meson test -C build resource_leak` to check GPU
+handle lifetimes as well.
+
+The [Linux workflow](../../../.github/workflows/ci.yml) checks both attribution
+settings. The reduced Release build uses `-Dtext=false -Ddefault_library=static`
+with attribution enabled. It runs all available headless suites including
+`canvas_damage_replay`, `window_headless_lifecycle` and GPU integration on
+Lavapipe. It also runs both Wayland frame-failure cases under Sway.
+Static builds redirect the acquire call with the linker's `--wrap`
+option. Shared builds resolve it through the test executable.
 
 ## Running Tests
-
-Enable tests when configuring:
-
-```bash
-meson setup build -Dtests=true -Dexamples=true
-meson compile -C build
-```
 
 Run the layers explicitly:
 
@@ -290,15 +337,15 @@ meson test -C build --suite tooling        # SPIR-V validation and tooling selft
 meson test -C build --suite bench -v       # benchmarks only
 OPTICS_TEST_REQUIRE_CONFORMS=1 \
   meson test -C build --suite conformance  # real OS window / compositor conformance (opt-in)
-sh tools/ci/run-conformance-sway.sh build  # Linux: silent conformance inside headless sway
+python3 -B tools/ci/wayland.py conformance build  # Linux: silent conformance inside headless sway
 ```
 
 Common selections:
 
 ```bash
 meson test -C build                         # headless correctness gate (excludes bench, fuzz, conformance)
-meson test -C build test_theme              # one named test
-meson test -C build -v test_theme           # verbose single test
+meson test -C build test_clock              # one named test
+meson test -C build -v test_clock           # verbose single test
 ```
 
 The root `meson.build` registers a default Meson test setup (`default`, or
@@ -323,14 +370,14 @@ Both architectures use the same Vulkan backend. To reproduce the software render
 checks on either architecture, install Mesa's Lavapipe driver and run
 
 ```bash
-icd="$(sh tools/ci/find-lavapipe-icd.sh)" &&
-  VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd" \
+VK_LOADER_DRIVERS_SELECT='lvp_icd.*' \
   OPTICS_GFX_ALLOW_SOFTWARE_DEVICE=1 OPTICS_TEST_REQUIRE_GPU=1 \
   OPTICS_TEST_REQUIRE_LAVAPIPE=1 \
   meson test -C build --suite integration -j 1 --print-errorlogs
 ```
 
-The helper checks for a native or architecture-independent manifest.
+The Vulkan loader selects Lavapipe by manifest name, including
+`lvp_icd.json` and architecture-specific names such as `lvp_icd.aarch64.json`.
 `OPTICS_TEST_REQUIRE_GPU=1` makes a missing device fail the run.
 `OPTICS_TEST_REQUIRE_LAVAPIPE=1` makes `device_hardware` verify the CPU
 device type and Lavapipe driver ID. For a physical GPU, follow the
@@ -340,7 +387,7 @@ The Sway runner starts a private headless compositor, selects Lavapipe
 unless a driver is specified, and enables `OPTICS_TEST_VIRTUAL_POINTER=1`.
 The test sends motion, one wheel notch and a click through a client generated from
 [wlroots virtual pointer v1](https://github.com/swaywm/wlr-protocols/blob/master/unstable/wlr-virtual-pointer-unstable-v1.xml).
-The protocol XML and its license live in `tests/window/integration/`.
+The protocol XML and its license live in `libs/window/tests/wayland/`.
 The wheel travels 15 surface units. The host must receive one scroll event
 with a vertical delta of −1 notch. Running directly on a desktop without
 this flag leaves pointer injection off.
@@ -395,16 +442,17 @@ For a checkout without a build, use the [standalone checks](../standards/documen
 Platform-neutral policy, shader portability, and API boundaries are verified
 directly on Linux via `meson test -C build`:
 
-- **Native shaders (`lint - optics:shader_native`)** follow Meson's host system,
-  including in cross builds. Linux validates SPIR-V 1.6, Windows compiles DXIL
-  SM 6.6, and macOS checks Metal MSL argument buffer signatures.
-  Run `python3 tools/check_shader_targets.py --target all` for all three or
-  select a single target with `--target spirv`, `--target dxil`, or `--target metal`.
-  The separate `spirv_val_*` tests validate the SPIR-V artifacts that the
-  current Vulkan build embeds.
+- **Native shaders** follow Meson's host system, including in cross builds.
+  Vulkan builds validate the embedded SPIR-V artifacts with `spirv_val_*`.
+  Both `lint` and `tooling` select the built-in shader tests. Running both
+  suites together validates each artifact once. When using a precompiled
+  bundle, `shader_native` also compiles and validates the original sources.
+  On Windows and macOS, `shader_native` checks DXIL SM 6.6 and Metal MSL
+  respectively. Run `python3 libs/gfx/shaders.py check --target all`
+  for all three or select `--target spirv`, `--target dxil` or `--target metal`.
 - **Window tests** follow the backend compiled into `liboptics_window`.
   A build without a window backend omits real-window conformance tests.
-  Only Wayland builds register listener, pacing and frame failure checks.
+  Only Wayland builds register pacing and frame failure checks.
 - **Library boundary (`lint - optics:library_purity`)**: rejects any
   graphics-API header (`<vulkan/vulkan*.h>`, `<optics/gfx/vulkan.h>`,
   `<d3d12.h>`, `<Metal/Metal.h>`) in `libs/{text,ui,window,app}`.
@@ -417,17 +465,20 @@ Restoring or running macOS CI requires the repository owner's explicit
 permission as specified in `AGENTS.md`.
 
 Native GPU testing requires a macOS 26+ host with a Metal 4 device and
-the matching SDK. After configuring and compiling the full test build,
-run the integration suite locally with validation enabled.
+the matching SDK. Use a dedicated build with the full test suite enabled.
 
 ```sh
-OPTICS_TEST_REQUIRE_GPU=1 OPTICS_TEST_REQUIRE_VALIDATION=1 MTL_DEBUG_LAYER=1 \
-  meson test -C build --print-errorlogs --suite integration --logbase metal4
-python3 tools/ci/check-metal-tests.py build/meson-logs/metal4.json
+meson setup build-metal --reconfigure -Dtests=true -Dtext=true &&
+  OPTICS_TEST_REQUIRE_ALL=1 OPTICS_TEST_REQUIRE_GPU=1 \
+  OPTICS_TEST_REQUIRE_VALIDATION=1 MTL_DEBUG_LAYER=1 \
+  meson test -C build-metal --print-errorlogs --suite integration --logbase metal4 \
+    canvas_render canvas_consistency native_pixels text_render_pipeline \
+    frame_capture present_damage ui_gpu_render test_app_headless_gpu '*'
 ```
 
-The checker rejects skipped tests and missing rendering coverage. Record
-the host, GPU, SDK and test log with any native results. The
+Meson rejects a missing named test. The final quoted wildcard selects
+the rest of the integration suite in the same run. Record the host,
+GPU, SDK and test log with any native results. The
 [platform matrix](../cross-platform.md#support-tiers) tracks CI coverage.
 
 ### Browser rendering
@@ -437,14 +488,16 @@ before comparing frame times on hardware.
 
 ### Regional canvas and image repair
 
-Run `meson test -C build damage_history frame_damage partial_paint` for
+Run `meson test -C build damage_history` on any desktop backend. On Vulkan
+builds, add `frame_damage` and `partial_paint` to the same command to cover
 history expiry, the exact region limit, per-image pixel unions and preserved
 contents. The three-image replay covers repeated border strips, alternating
 patches, overlapping motion and full invalidation. It compares the union of
 missed deltas including the current one against the acquired image's scope.
 
-Use `build/tests/gfx/bench/bench_damage` and its `--reverse` order for
-alternating trials without a concurrent build. The 1920 × 1080 offscreen
+Run the Vulkan benchmark `build/libs/gfx/tests/bench/bench_damage` with
+and without `--reverse` in alternating trials. Keep other builds idle.
+The 1920 × 1080 offscreen
 canvas always covers 262,144 pixels. Compare near and far for spacing at
 four patches, then far and many for fragmentation at fixed bounds. Zero
 image draws retains clear and output encoding. One adds a cached image.
@@ -461,15 +514,16 @@ These jobs run on separate machines. To isolate compiler effects, follow
 the [controlled profiling procedure](../standards/performance.md#evidence)
 on one machine with the same ISA, linker and optimization settings.
 
-Use the same build options, device and sample count for both runs.
+The `bench_suite` target requires Vulkan and `-Dtext=true`. Use the
+same build options, device and sample count for both runs.
 Capture the control before changing the implementation.
 
 ```bash
 results=$(mktemp -d)
-meson test -C build --suite e2e e2e_perf_invariants
+meson test -C build --suite e2e
 
 OPTICS_PERF_REPORT_JSON="$results/before.json" \
-  ./build/tests/gfx/bench/bench_suite
+  meson test -C build --suite bench -v bench_suite
 ```
 
 After rebuilding the candidate, compare it in the same shell. Review
@@ -479,17 +533,17 @@ and inspect timing changes separately.
 ```bash
 OPTICS_PERF_BASELINE="$results/before.json" \
 OPTICS_PERF_REPORT_JSON="$results/after.json" \
-  ./build/tests/gfx/bench/bench_suite
+  meson test -C build --suite bench -v bench_suite
 ```
 
 ## Interpret Failures
 
 | Symptom | Inspect first |
 |---------|---------------|
-| `gfx` unit failure | The matching file in `tests/gfx/unit/` and its source module. |
+| `gfx` unit failure | The matching file in `libs/gfx/tests/` and its source module. |
 | Vulkan test skips | Vulkan 1.3 device discovery, ICD selection, and required extensions. |
 | Vulkan validation error | The integration test's frame/resource lifetime and `libs/gfx/src/`. |
-| `ui` widget or layout failure | The same-named test in `tests/ui/` and `libs/ui/src/`. |
+| `ui` widget or layout failure | The same-named test in `libs/ui/tests/` and `libs/ui/src/`. |
 | `window` theme or API failure | `libs/window/src/linux/theme.c` or `libs/window/src/app.c`. |
 | E2E pixel mismatch | Start at the first failing layer in the chain: vector/icon raster, ui snapshot, display-list serialization, or replay. |
 | Window is blank or examples fail to start | Wayland/Vulkan setup and the relevant example; this path is not covered by headless tests. |
@@ -557,30 +611,38 @@ C Meson taxonomy.
 
 ## Add a Test
 
-Use this decision tree:
+1. Identify the contract owner using the [registration table](#topology-and-registration).
+   A session testing the UI stays with UI even when a CPU canvas supplies
+   its pixels. A consumer checking the umbrella belongs in `tests/optics/`.
+2. Select the [suite](#layer-contract) independently. Link the smallest
+   public dependency that exercises the scenario. Reserve private source
+   files for focused implementation checks.
+3. Keep a fixture with its only consumer. Move it into `tests/support/`
+   when multiple owners share it. For a repository check, exercise failure
+   cases with isolated fixtures as in [the leak tests](../../../tests/project/test_leaks.py).
 
-1. **Does the test prove one library's behaviour without a device, compositor, or
-   subprocess?** Put it in the library's `unit` file/suite and link
-   `optics_test_dep`.
-2. **Does it need a Vulkan device, the font stack, or two libraries meeting at a
-   real boundary?** Put it in `integration`, link the boundary's public
-   dependencies, and call `OT_SKIP` when the boundary is unavailable.
-3. **Does it need to prove the public umbrella path from input to an observable
-   result?** Add one scenario to `tests/e2e/`, link `optics_dep`, and keep it
-   public-header-only.
-4. **Is it a benchmark or fuzz harness?** Register it under `bench` or `fuzz`;
-   do not give it a pyramid layer.
-5. **Is it a repository contract check?** Use `lint` for source and configured
-   build contracts. Use `tooling` for build-time validators and helper tests.
-   Cover failure cases with isolated fixtures that exercise the production
-   checker, as in [the leak tests](../../../tests/optics/test_leaks.py).
+Register the case in the [owning Meson file](#topology-and-registration)
+and run its suite. Run `meson test -C build` before submitting the change.
 
-Then add a stable, globally unique name in the owning `meson.build`, run the
-layer guardrail, and run the exact layer you touched.
+## Replay fuzz inputs
+
+Configure a separate tree once and replay the committed inputs with Meson.
+
+```sh
+meson setup build-fuzz -Dtests=true -Dfuzz=true
+meson test -C build-fuzz --suite fuzz --print-errorlogs
+```
+
+When the compiler can link libFuzzer, each `*_corpus` test passes its
+directory to the engine with `-runs=0`. Otherwise the shared standalone
+driver runs each seed separately. Reconfigure after adding or removing
+seeds in standalone mode. The Linux GCC release job runs this standalone
+replay. The [fuzz workflow](../../../.github/workflows/ci-fuzz.yml)
+requires the engine and runs time-limited exploration after replay.
 
 ## Golden References
 
-`tests/gfx/integration/test_compute_golden.c` renders a known pattern through
+`libs/gfx/tests/vulkan/test_compute_golden.c` renders a known pattern through
 the compute pipeline and asserts the read-back pixels exactly. Golden checks
 must be paired with driver-independent invariants so that a legitimate
 driver difference is distinguishable from a regression. A change to a golden

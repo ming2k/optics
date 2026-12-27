@@ -31,6 +31,18 @@ void optics_gfx_surface_take_image_storage(optics_gfx_surface *s,
                                            uint32_t count);
 void optics_gfx_surface_free_image_storage(optics_gfx_surface *s);
 
+/* Windowed and offscreen negotiation use the same nonempty preference list. */
+static inline const optics_gfx_color_space *surface_color_spaces(const optics_gfx_surface *s,
+                                                                 uint32_t *count) {
+    static const optics_gfx_color_space srgb = OPTICS_GFX_COLOR_SPACE_SRGB;
+    if (s->requested_spaces) {
+        *count = s->requested_space_count;
+        return s->requested_spaces;
+    }
+    *count = 1;
+    return &srgb;
+}
+
 /* ADR-0069: a requested optics_gfx_color_space is mapped to its Vulkan
  * (colorSpace, format) candidates; negotiation walks the caller's
  * preference list in order. Spaces with no VkColorSpaceKHR

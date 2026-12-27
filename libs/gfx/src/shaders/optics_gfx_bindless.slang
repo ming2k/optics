@@ -32,7 +32,7 @@
  *
  * The host counterpart is <optics/gfx/vulkan.h>: `optics_gfx_bindless_handle_pack`,
  * `optics_gfx_bindless_handle_binding`, `optics_gfx_bindless_handle_slot`.
- * `tests/gfx/integration/test_bindless_contract.c` dispatches this header and
+ * `libs/gfx/tests/shaders/test_bindless_contract.c` dispatches this header and
  * the host accessors against each other, so neither side can drift.
  *
  * Storage-image pixel format

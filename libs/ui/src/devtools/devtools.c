@@ -231,10 +231,6 @@ OPTICS_UI_API bool optics_ui_devtools(optics_ui *ui, const optics_ui_devtools_op
     optics_ui_devtools_state *st = opts->state;
 
     const optics_ui_devtools_metrics *metrics = opts->metrics;
-    if (metrics && metrics->struct_size != 0 &&
-        metrics->struct_size < (uint32_t)sizeof(optics_ui_devtools_metrics)) {
-        metrics = nullptr;
-    }
 
     if (!st->open) {
         ui->inspect_style = false;

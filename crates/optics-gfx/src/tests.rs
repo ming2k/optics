@@ -369,7 +369,7 @@ fn surface_hdr_maps_to_raw_extension() {
 
 /* --------------------------------------------------------------
  * Synthetic ICC profiles, ported from the C test kit
- * (tests/gfx/icc_testkit.h) — same big-endian binary layout.
+ * (tests/support/icc_testkit.h) — same big-endian binary layout.
  * -------------------------------------------------------------- */
 
 fn w_u16(buf: &mut Vec<u8>, v: u16) {

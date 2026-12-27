@@ -14,14 +14,14 @@ bridge and versioned WGSL together after any stream change.
 meson test -C build --print-errorlogs
 out=$(mktemp -d)
 tools/wasm/build.sh "$out/cpu" cpu
-tools/wasm/test.sh "$out/cpu"
+libs/gfx/tests/wasm/run.sh "$out/cpu" cpu
 tools/wasm/build.sh "$out/webgpu" webgpu
 OPTICS_WEBGPU=1 OPTICS_PREBUILT_DIR="$out/webgpu" CARGO_TARGET_DIR="$out/target" \
     cargo build --locked --release --target wasm32-wasip1 -p optics-gfx --example wasi_browser
-tests/gfx/webgpu/run.sh "$out/webgpu" "$out/target/wasm32-wasip1/release/examples/wasi_browser.wasm"
+libs/gfx/tests/wasm/run.sh "$out/webgpu" webgpu "$out/target/wasm32-wasip1/release/examples/wasi_browser.wasm"
 ```
 
-The [browser tests](../../../tests/gfx/webgpu/test.mjs) exercise both
+The [browser tests](../../../libs/gfx/tests/webgpu/test.mjs) exercise both
 channel orders using SwiftShader. Check presentation and asynchronous
 readback against CPU output within one byte per channel. Compare partial
 and full CPU redraws byte for byte, including transitions and removed objects.
@@ -30,7 +30,7 @@ and full CPU redraws byte for byte, including transitions and removed objects.
 
 1. Choose a reproducible scene and input sequence. Include steady motion,
    distant changes, disappearing objects and resets. The installed
-   [browser scene](../../../tests/gfx/webgpu/scene.c) covers correctness.
+   [browser scene](../../../libs/gfx/tests/webgpu/scene.c) covers correctness.
    Measure the application workload separately.
 2. Record revisions, artifact hashes, adapter, driver, browser, CPU affinity,
    resolution and queue depth. Confirm the browser selected hardware.

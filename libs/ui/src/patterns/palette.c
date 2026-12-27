@@ -34,7 +34,7 @@ static char palette_lower(char c) {
 /* Case-insensitive substring match over bytes. Non-ASCII compares byte-wise,
  * which is exact for unchanged bytes and never splits a cluster: a match is a
  * whole-byte run, and the filter only decides visibility. */
-static bool palette_matches(const char *label, const char *query) {
+bool optics_ui__filter_matches(const char *label, const char *query) {
     if (!query || !query[0])
         return true;
     if (!label)
@@ -79,7 +79,7 @@ OPTICS_UI_API optics_ui_palette_result optics_ui_palette(optics_ui *ui,
     int32_t visible[PALETTE_MAX_VISIBLE];
     uint32_t visible_count = 0;
     for (uint32_t i = 0; i < opts->command_count && visible_count < PALETTE_MAX_VISIBLE; i++) {
-        if (palette_matches(opts->commands[i].label, opts->query))
+        if (optics_ui__filter_matches(opts->commands[i].label, opts->query))
             visible[visible_count++] = (int32_t)i;
     }
 

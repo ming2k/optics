@@ -79,58 +79,44 @@ void optics_gfx_device_retire_image(optics_gfx_device *d, const optics_gfx_vk_im
 /* ------------------------------------------------------------------ */
 /*  Vulkan object ledger (ADR-0129, ADR-0197 §6c)                      */
 /* ------------------------------------------------------------------ */
-/*
- * Every Vulkan object gfx owns crosses one of these pairs: *created* once the
- * driver returned a non-null handle, *destroyed* instead of a bare
- * `vkDestroy*`. The destroy call lives in the pair, so "released the ledger but
- * forgot the object" and "destroyed the object but left the row live" are both
- * unexpressible rather than merely discouraged.
- *
- * One row per *concept*, matching the closed vocabulary in
- * <optics/gfx/observe.h>:
- *
- *   pipeline / layout -> "vk_pipeline" / "vk_layout"
- *   cmd               -> "vk_cmd"      (VkCommandPool; its buffers die with it)
- *   fence             -> "vk_fence"    (VkFence and VkSemaphore, one row)
- *   query             -> "vk_query"    (per-frame timestamp/occlusion pool)
- *   swapchain         -> "vk_swapchain" (recreated on reconfigure: a classic leak)
- *   image / buffer / sampler / memory keep their existing rows
- *
- * The pair is typed on purpose. VkFence and VkSemaphore are both 64-bit
- * non-dispatchable handles, so an untyped pair would accept a fence where a
- * semaphore belongs without a diagnostic.
- *
- * Rows span the *object's* lifetime, not the wrapper's: a retired pipeline is
- * parked and its row stays live until the retire queue destroys it. That is what
- * makes a leaked object visible at the drain point.
- *
- * `optics_gfx_vk_pipeline_object_destroyed` and its siblings tolerate a null
- * handle (a factory's `fail:` epilogue calls them for steps that never ran) and
- * do nothing for it, including nothing to the ledger: a release with no
- * acquisition would be a false defect report.
- */
-
-void optics_gfx_vk_pipeline_object_created(optics_gfx_device *d, VkPipeline pipeline);
+/* A factory returns one accounted handle on success, VK_NULL_HANDLE on
+ * failure. Destruction accepts a null handle for partial initialization.
+ * A parked pipeline remains accounted until the retire queue destroys it. */
+[[nodiscard]] VkResult
+optics_gfx_vk_create_graphics_pipeline(optics_gfx_device *d,
+                                       const VkGraphicsPipelineCreateInfo *info, VkPipeline *out);
+[[nodiscard]] VkResult
+optics_gfx_vk_create_compute_pipeline(optics_gfx_device *d, const VkComputePipelineCreateInfo *info,
+                                      VkPipeline *out);
 void optics_gfx_vk_pipeline_object_destroyed(optics_gfx_device *d, VkPipeline pipeline);
 
-void optics_gfx_vk_layout_object_created(optics_gfx_device *d, VkPipelineLayout layout);
+[[nodiscard]] VkResult optics_gfx_vk_create_pipeline_layout(optics_gfx_device *d,
+                                                            const VkPipelineLayoutCreateInfo *info,
+                                                            VkPipelineLayout *out);
 void optics_gfx_vk_layout_object_destroyed(optics_gfx_device *d, VkPipelineLayout layout);
 
-void optics_gfx_vk_cmd_object_created(optics_gfx_device *d, VkCommandPool pool);
+[[nodiscard]] VkResult optics_gfx_vk_create_command_pool(optics_gfx_device *d,
+                                                         const VkCommandPoolCreateInfo *info,
+                                                         VkCommandPool *out);
 void optics_gfx_vk_cmd_object_destroyed(optics_gfx_device *d, VkCommandPool pool);
 
-void optics_gfx_vk_fence_object_created(optics_gfx_device *d, VkFence fence);
+[[nodiscard]] VkResult optics_gfx_vk_create_fence(optics_gfx_device *d,
+                                                  const VkFenceCreateInfo *info, VkFence *out);
 void optics_gfx_vk_fence_object_destroyed(optics_gfx_device *d, VkFence fence);
 
-void optics_gfx_vk_semaphore_object_created(optics_gfx_device *d, VkSemaphore semaphore);
+[[nodiscard]] VkResult optics_gfx_vk_create_semaphore(optics_gfx_device *d,
+                                                      const VkSemaphoreCreateInfo *info,
+                                                      VkSemaphore *out);
 void optics_gfx_vk_semaphore_object_destroyed(optics_gfx_device *d, VkSemaphore semaphore);
 
-/* Per-frame-slot and per-surface objects: same lifetime shape as a command pool,
- * same failure if a teardown misses one, so the same treatment. */
-void optics_gfx_vk_query_object_created(optics_gfx_device *d, VkQueryPool pool);
+[[nodiscard]] VkResult optics_gfx_vk_create_query_pool(optics_gfx_device *d,
+                                                       const VkQueryPoolCreateInfo *info,
+                                                       VkQueryPool *out);
 void optics_gfx_vk_query_object_destroyed(optics_gfx_device *d, VkQueryPool pool);
 
-void optics_gfx_vk_swapchain_object_created(optics_gfx_device *d, VkSwapchainKHR swapchain);
+[[nodiscard]] VkResult optics_gfx_vk_create_swapchain(optics_gfx_device *d,
+                                                      const VkSwapchainCreateInfoKHR *info,
+                                                      VkSwapchainKHR *out);
 void optics_gfx_vk_swapchain_object_destroyed(optics_gfx_device *d, VkSwapchainKHR swapchain);
 
 /* Park a VkPipeline for deferred destruction (the compute and graphics

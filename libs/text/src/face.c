@@ -29,7 +29,7 @@ void txt_logf(optics_text_ctx *t, optics_gfx_log_level level, const char *fmt, .
     va_end(ap);
 
     if (t && t->dev) {
-        optics_gfx_device_log(t->dev, level, "glyph", "%s", buf);
+        optics_gfx_device_log(t->dev, level, "text", "%s", buf);
     } else {
         fprintf(stderr, "[text] %s\n", buf);
     }
@@ -53,8 +53,8 @@ static bool face_load(optics_text_ctx *t, int slot_idx, int face_idx, uint32_t r
         return true;
     }
     if (f->mem_bytes && f->mem_size > 0) {
-        if (FT_New_Memory_Face(t->ft, f->mem_bytes, (FT_Long)f->mem_size, f->index, &f->face) !=
-            0) {
+        if (FT_New_Memory_Face(t->ft, f->mem_bytes, (FT_Long)f->mem_size, f->match.index,
+                               &f->face) != 0) {
             txt_logf(t, OPTICS_GFX_LOG_ERROR, "FT_New_Memory_Face failed for custom face");
             return false;
         }
@@ -87,9 +87,9 @@ static bool face_load(optics_text_ctx *t, int slot_idx, int face_idx, uint32_t r
                 FT_Done_MM_Var(t->ft, mm);
             }
         }
-    } else if (f->path) {
-        if (FT_New_Face(t->ft, f->path, f->index, &f->face) != 0) {
-            txt_logf(t, OPTICS_GFX_LOG_ERROR, "FT_New_Face failed for %s", f->path);
+    } else if (f->match.path) {
+        if (FT_New_Face(t->ft, f->match.path, f->match.index, &f->face) != 0) {
+            txt_logf(t, OPTICS_GFX_LOG_ERROR, "FT_New_Face failed for %s", f->match.path);
             return false;
         }
     } else {
@@ -141,14 +141,9 @@ bool txt_ensure_face_loaded(optics_text_ctx *t, int slot_idx, int face_idx, uint
         return true;
     }
     if (!face_load(t, slot_idx, face_idx, req_px)) {
-        free(f->path); // RAW_ALLOC_OK(paired-platform)
-        f->path = nullptr;
+        txtp_font_match_clear(&f->match);
         f->mem_bytes = nullptr;
         f->mem_size = 0;
-        if (f->charset) {
-            txtp_charset_free(f->charset);
-            f->charset = nullptr;
-        }
         return false;
     }
     return true;
@@ -158,8 +153,8 @@ int txt_find_face_for_char(optics_text_ctx *t, int slot_idx, uint32_t cp) {
     txt_face_slot *slot = &t->slots[slot_idx];
     for (int i = 0; i < slot->count; i++) {
         const txt_face *f = &slot->faces[i];
-        if (f->charset) {
-            if (txtp_charset_has_char(f->charset, cp))
+        if (f->match.charset) {
+            if (txtp_charset_has_char(f->match.charset, cp))
                 return i;
         } else if (f->valid && f->face && FT_Get_Char_Index(f->face, cp) != 0) {
             return i;
@@ -221,14 +216,8 @@ static int txt_load_patch_face(optics_text_ctx *t, int slot_idx, uint32_t cp) {
     }
 
     txt_face *f = &slot->faces[slot->count];
-    memset(f, 0, sizeof *f);
-    f->path = m.path; /* steal both owned fields; the match is cleared below */
-    m.path = nullptr;
-    f->index = m.index;
-    f->charset = m.charset;
-    m.charset = nullptr;
+    *f = (txt_face){.match = m};
     int new_idx = slot->count;
-    txtp_font_match_clear(&m);
 
     /* Eagerly load the patch at the same baseline pixel size as the
      * primary chain; per-use size changes are applied by
@@ -237,13 +226,8 @@ static int txt_load_patch_face(optics_text_ctx *t, int slot_idx, uint32_t cp) {
         txt_logf(t, OPTICS_GFX_LOG_WARN,
                  "charset patch face (%s) for U+%04X failed to load; "
                  "glyph will render as .notdef",
-                 f->path ? f->path : "<unknown>", (unsigned)cp);
-        free(f->path); // RAW_ALLOC_OK(paired-platform)
-        f->path = nullptr;
-        if (f->charset) {
-            txtp_charset_free(f->charset);
-            f->charset = nullptr;
-        }
+                 f->match.path ? f->match.path : "<unknown>", (unsigned)cp);
+        txtp_font_match_clear(&f->match);
         memset(f, 0, sizeof *f);
         return -1;
     }
@@ -251,8 +235,8 @@ static int txt_load_patch_face(optics_text_ctx *t, int slot_idx, uint32_t cp) {
     slot->count++;
 
     txt_logf(t, OPTICS_GFX_LOG_INFO,
-             "loaded charset patch face #%d (%s) for U+%04X; slot has %d face(s)", new_idx, f->path,
-             (unsigned)cp, slot->count);
+             "loaded charset patch face #%d (%s) for U+%04X; slot has %d face(s)", new_idx,
+             f->match.path, (unsigned)cp, slot->count);
     return new_idx;
 }
 
@@ -355,8 +339,8 @@ bool txt_init_slot_faces(optics_text_ctx *t, int slot_idx, float weight, bool it
             txt_face *f = &slot->faces[slot->count++];
             f->mem_bytes = best->bytes;
             f->mem_size = best->size;
-            f->index = best->index;
-            f->charset = nullptr;
+            f->match.index = best->index;
+            f->match.charset = nullptr;
         }
     }
 
@@ -366,21 +350,8 @@ bool txt_init_slot_faces(optics_text_ctx *t, int slot_idx, float weight, bool it
             if (!m->path)
                 continue;
 
-            txt_face *f = &slot->faces[slot->count];
-            f->path = m->path; /* steal; txtp_font_list_free skips NULLed fields */
-            m->path = nullptr;
-
-            /* The platform face index carries the chosen TTC member and, for
-             * variable fonts under fontconfig, the requested named instance in
-             * the high bits (Regular = 0x40000, Bold = 0x70000). Passing 0 to
-             * FT_New_Face would load the default instance, so a bold run would
-             * render at regular — forward the index instead. */
-            f->index = m->index;
-
-            f->charset = m->charset;
-            m->charset = nullptr;
-
-            slot->count++;
+            slot->faces[slot->count++].match = *m;
+            *m = (txtp_font_match){};
         }
         txtp_font_list_free(list);
     }
@@ -393,7 +364,7 @@ bool txt_init_slot_faces(optics_text_ctx *t, int slot_idx, float weight, bool it
      * FT_New_Face on a large CJK font (Noto Sans CJK ~20 MB) takes
      * 50-200 ms; with up to MAX_FACES_PER_SLOT fallbacks in the slot,
      * the lazy-load path made the first render of any CJK glyph stall
-     * for ~1 s inside glyph_draw — a visible multi-frame freeze on
+     * for ~1 s inside optics_text_draw — a visible multi-frame freeze on
      * the first frame containing CJK text (observed in a real consumer
      * whose frame deadline was 3 s).
      *
@@ -408,7 +379,7 @@ bool txt_init_slot_faces(optics_text_ctx *t, int slot_idx, float weight, bool it
             txt_logf(t, OPTICS_GFX_LOG_WARN,
                      "fallback face #%d (%s) failed to load; "
                      "glyphs missing from this face will fall through to the next",
-                     i, slot->faces[i].path ? slot->faces[i].path : "<unknown>");
+                     i, slot->faces[i].match.path ? slot->faces[i].match.path : "<unknown>");
             if (i == 0)
                 return false; /* primary face is mandatory */
         }
@@ -421,23 +392,10 @@ bool txt_init_slot_faces(optics_text_ctx *t, int slot_idx, float weight, bool it
 /*  Init / shutdown                                                    */
 /* ------------------------------------------------------------------ */
 
-optics_text_ctx *txt_engine_init(optics_gfx_device *dev) {
-    /* The context itself precedes any device association, so it takes a plain
-     * zeroed allocation; everything it owns afterwards goes through txt_alloc. */
-    optics_text_ctx *t = calloc(1, sizeof *t); // RAW_ALLOC_OK(paired-platform)
-    if (!t) {
-        txt_logf(t, OPTICS_GFX_LOG_ERROR, "out of memory");
-        return nullptr;
-    }
-    /* Retained, matching the canvas discipline: the atlas image and the
-     * nearest sampler are released at shutdown and must never see a dead
-     * device. optics_gfx_device_retain is NULL-safe. */
-    t->dev = optics_gfx_device_retain(dev);
-    txt_observe_acquire(t, "context", 0);
-
+static bool txt_engine_init(optics_text_ctx *t) {
     if (FT_Init_FreeType(&t->ft) != 0) {
         txt_logf(t, OPTICS_GFX_LOG_ERROR, "FT_Init_FreeType failed");
-        goto fail;
+        return false;
     }
 
     /* Slot 0 is the "regular" sans-serif face. The weight argument is on
@@ -449,13 +407,13 @@ optics_text_ctx *txt_engine_init(optics_gfx_device *dev) {
     t->default_family = OPTICS_TEXT_FAMILY_SANS;
     if (!txt_init_slot_faces(t, 0, 400.0f, false, OPTICS_TEXT_FAMILY_SANS)) {
         txt_logf(t, OPTICS_GFX_LOG_ERROR, "no regular font available");
-        goto fail;
+        return false;
     }
 
     t->hb_buf = hb_buffer_create();
     if (!t->hb_buf) {
         txt_logf(t, OPTICS_GFX_LOG_ERROR, "hb_buffer_create failed");
-        goto fail;
+        return false;
     }
 
     /* Glyph cache: bounded open-addressing table with LRU eviction at
@@ -465,7 +423,7 @@ optics_text_ctx *txt_engine_init(optics_gfx_device *dev) {
     t->cache = glyph_cache_new(t->dev, OPTICS_TEXT_HASH_INIT, OPTICS_TEXT_HASH_CAP);
     if (!t->cache) {
         txt_logf(t, OPTICS_GFX_LOG_ERROR, "glyph cache alloc failed");
-        goto fail;
+        return false;
     }
 
     {
@@ -482,7 +440,7 @@ optics_text_ctx *txt_engine_init(optics_gfx_device *dev) {
 
     if (!txt_atlas_init(t)) {
         txt_logf(t, OPTICS_GFX_LOG_ERROR, "atlas init failed");
-        goto fail;
+        return false;
     }
 
     {
@@ -493,29 +451,19 @@ optics_text_ctx *txt_engine_init(optics_gfx_device *dev) {
             FT_Bitmap *b = &f->face->glyph->bitmap;
             txt_logf(t, OPTICS_GFX_LOG_INFO,
                      "%s (upem=%d, packed R8 atlas %dx%d, glyph 'A' = %dx%d, %d fallback face(s))",
-                     f->path, (int)f->units_per_em, ATLAS_W, ATLAS_H, (int)b->width, (int)b->rows,
-                     t->slots[0].count - 1);
+                     f->match.path, (int)f->units_per_em, ATLAS_W, ATLAS_H, (int)b->width,
+                     (int)b->rows, t->slots[0].count - 1);
         } else {
             txt_logf(t, OPTICS_GFX_LOG_WARN,
                      "%s (upem=%d, packed R8 atlas %dx%d, WARNING: glyph 'A' render failed, %d "
                      "fallback face(s))",
-                     f->path, (int)f->units_per_em, ATLAS_W, ATLAS_H, t->slots[0].count - 1);
+                     f->match.path, (int)f->units_per_em, ATLAS_W, ATLAS_H, t->slots[0].count - 1);
         }
     }
-    return t;
-
-fail:
-    txt_engine_shutdown(t);
-    return nullptr;
+    return true;
 }
 
-void txt_engine_shutdown(optics_text_ctx *t) {
-    if (!t)
-        return;
-    /* Context-scope drain point (ADR-0129). Emitted before the device
-     * reference is dropped, so the row is still nameable and the device
-     * ledger still exists to receive it. */
-    txt_observe_release(t, "context", 0);
+static void txt_engine_shutdown(optics_text_ctx *t) {
     txt_atlas_destroy(t);
     glyph_cache_destroy(t->cache);
     t->cache = nullptr;
@@ -557,9 +505,7 @@ void txt_engine_shutdown(optics_text_ctx *t) {
             f->hb_font = nullptr; /* alias only; ownership was in the slots */
             if (f->face)
                 FT_Done_Face(f->face);
-            if (f->charset)
-                txtp_charset_free(f->charset);
-            free(f->path); // RAW_ALLOC_OK(paired-platform)
+            txtp_font_match_clear(&f->match);
         }
         txt_free(t, slot->faces, "faces");
         slot->faces = nullptr;
@@ -578,10 +524,6 @@ void txt_engine_shutdown(optics_text_ctx *t) {
     t->custom_family_count = 0;
     if (t->ft)
         FT_Done_FreeType(t->ft);
-    /* Released last: the atlas image and sampler releases above dereference
-     * the device (retire queue / bindless heap), so it must outlive them. */
-    optics_gfx_device_release(t->dev);
-    free(t); // RAW_ALLOC_OK(paired-platform)
 }
 
 /* ------------------------------------------------------------------ */
@@ -596,17 +538,18 @@ optics_gfx_result optics_text_create(const optics_text_desc *desc, optics_text_c
     optics_gfx_device *dev = desc ? desc->device : nullptr;
     float scale = (desc && desc->scale > 0.0f) ? desc->scale : 1.0f;
 
-    /* Try the real backend; on any failure fall back to a measure-only
-     * monospace context so callers never branch on backend availability. */
-    optics_text_ctx *t = txt_engine_init(dev);
-    if (t) {
+    optics_text_ctx *t = optics_context_alloc(dev, sizeof *t, "text/core", "context");
+    if (!t)
+        return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
+    t->dev = optics_gfx_device_retain(dev);
+    if (txt_engine_init(t)) {
         t->has_backend = true;
     } else {
-        t = calloc(1, sizeof *t); // RAW_ALLOC_OK(paired-platform)
-        if (!t)
-            return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
-        t->dev = optics_gfx_device_retain(dev);
-        t->has_backend = false;
+        /* Keep the same allocation and device reference for monospace
+         * measurement after unwinding the partially initialized backend. */
+        txt_engine_shutdown(t);
+        memset(t, 0, sizeof *t);
+        t->dev = dev;
     }
     atomic_init(&t->ref_count, 1u);
     t->scale = scale;
@@ -626,7 +569,10 @@ void optics_text_release(optics_text_ctx *t) {
         return;
     if (atomic_fetch_sub_explicit(&t->ref_count, 1u, memory_order_acq_rel) != 1u)
         return;
+    optics_gfx_device *dev = t->dev;
     txt_engine_shutdown(t);
+    optics_context_free(dev, t, "text/core", "context");
+    optics_gfx_device_release(dev);
 }
 
 optics_gfx_result optics_text_register_font_family(optics_text_ctx *t,

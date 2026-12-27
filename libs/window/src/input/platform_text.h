@@ -9,7 +9,7 @@
  * local utf8_floor_boundary was the reference behaviour).
  *
  * Pure and dependency-free; compiles on every platform so the logic is
- * unit-testable headlessly (tests/window/test_platform_text.c).
+ * unit-testable headlessly (libs/window/tests/input/test_platform_text.c).
  */
 #ifndef OPTICS_WINDOW_PLATFORM_TEXT_H
 #define OPTICS_WINDOW_PLATFORM_TEXT_H

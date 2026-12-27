@@ -106,9 +106,7 @@ static inline uint32_t glyph_hash(int face_id, uint32_t gid, uint32_t rpx, uint8
  * at which put() starts evicting; it must be a power of two.
  *
  * Returns NULL on allocation failure or invalid arguments. */
-/* `device` may be NULL (measure-only glyph_ctx), in which case the cache falls
- * back to libc — a device-less context has no ledger and no caller allocator to
- * honour (ADR-0135). */
+/* Pass nullptr for a device-less cache backed by libc (ADR-0135). */
 glyph_cache *glyph_cache_new(optics_gfx_device *device, uint32_t init_cap, uint32_t max_cap);
 void glyph_cache_destroy(glyph_cache *c);
 

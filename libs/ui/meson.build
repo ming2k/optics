@@ -6,6 +6,7 @@
 ui_inc = include_directories('include')
 
 ui_sources = files(
+  'src/core/alloc.c',
   'src/core/context.c',
   'src/core/frame.c',
   'src/core/id.c',

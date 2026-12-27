@@ -172,14 +172,17 @@ static bool ap_start(void *user, const optics_window_ui_start_info *info) {
     app->services = info->services;
     app->dark = info->dark;
 
-    optics_ui_desc desc = OPTICS_UI_DESC_INIT;
-    desc.device = info->device;
-    desc.theme = info->dark ? optics_ui_theme_dark() : optics_ui_theme_default();
-    desc.scale = info->scale;
-    desc.key_convention = app->opts->key_convention;
-    desc.clipboard = (optics_ui_clipboard){
-        .request_text = ap_clip_request_text, .set_text = ap_clip_set_text, .user = app};
-    desc.dnd = (optics_ui_dnd_host){.start_drag = ap_start_drag, .user = app};
+    const optics_ui_theme theme = info->dark ? optics_ui_theme_dark() : optics_ui_theme_default();
+    const optics_ui_desc desc = {
+        .device = info->device,
+        .theme = &theme,
+        .scale = info->scale,
+        .clipboard = {.request_text = ap_clip_request_text,
+                      .set_text = ap_clip_set_text,
+                      .user = app},
+        .dnd = {.start_drag = ap_start_drag, .user = app},
+        .key_convention = app->opts->key_convention,
+    };
     if (optics_ui_create(&desc, &app->ui) != OPTICS_GFX_OK)
         return false;
 
@@ -244,7 +247,7 @@ static optics_window_cursor ap_cursor(optics_ui_cursor_hint hint) {
 }
 
 static void ap_fold_input(const optics_window_input *in, optics_ui_input *out) {
-    *out = (optics_ui_input){.size = sizeof *out};
+    *out = (optics_ui_input){};
     out->cursor = in->cursor;
     for (int i = 0; i < OPTICS_UI_MOUSE_COUNT; i++) {
         out->mouse_down[i] = in->mouse_down[i];
@@ -305,7 +308,6 @@ static void ap_frame(void *user, const optics_window_input *in, optics_window_ui
             bytes_resident = (size_t)ms.bytes_in_use;
         }
         const optics_ui_devtools_metrics metrics = {
-            .struct_size = (uint32_t)sizeof(optics_ui_devtools_metrics),
             .cpu_frame_ms = app->devtools_cpu_frame_ms,
             .bytes_resident = bytes_resident,
             .damage = app->devtools_damage_known ? app->devtools_damage : nullptr,

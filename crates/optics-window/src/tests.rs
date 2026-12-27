@@ -2,10 +2,7 @@ use super::*;
 
 #[test]
 fn version_string_matches_buildtime_macros() {
-    // The Cargo workspace and C libraries are versioned in lockstep
-    // (`tools/check_versions.py`). A drifted build (bindings compiled
-    // against a different liboptics_window) must fail here, not in
-    // production.
+    // Detect bindings built against a different liboptics_window version.
     let runtime = version();
     assert!(
         runtime.split('.').count() == 3,
@@ -157,7 +154,7 @@ fn pick_save_path_interactive_smoke() {
 #[test]
 fn pick_save_path_null_buffer_rejects_without_portal() {
     // Pickers reject NULL buffers / zero capacity before contacting the
-    // portal (matching the C contract in tests/window/test_app_api.c).
+    // portal (matching the C contract in libs/window/tests/test_app_api.c).
     // A valid buffer in an active desktop session would pop up a live picker.
     let opts = sys::optics_window_file_dialog_opts {
         title: std::ptr::null(),
@@ -217,10 +214,7 @@ fn version_is_nonempty_numeric() {
 
 #[test]
 fn query_color_scheme_returns_valid_discriminant() {
-    // No assertions on the specific value: in a headless / CI box the
-    // gsettings + GTK_THEME probes miss and we get the safe PREFER_DARK
-    // default; on a desktop with a light theme we'd get PreferLight.
-    // Either way it must be one of the three known variants.
+    // Headless Linux uses PreferDark when gsettings is unavailable.
     let s = query_system_color_scheme();
     assert!(matches!(
         s,

@@ -11,19 +11,21 @@
  *   - version_check() accepts the current version and rejects any newer
  *     major/minor/patch combination.
  *
- * The Cargo workspace is checked by tools/check_versions.py (lint), which sees
- * surfaces this C binary cannot.
+ * Check every public version macro even in reduced builds. Only call the
+ * runtime accessors of libraries enabled in this configuration.
  */
 
 #ifndef OPTICS_PROJECT_VERSION_MAJOR
 #error "Meson must inject OPTICS_PROJECT_VERSION_MAJOR"
 #endif
 
-#include "optics_test.h"
-
 #include <optics/optics.h>
+#if !defined(OPTICS_HAVE_TEXT)
+#include <optics/text.h>
+#include <optics/ui.h>
+#endif
 
-#include <string.h>
+#include "optics_test.h"
 
 #define CHECK_PROJECT_VERSION(PREFIX)                                                              \
     static_assert(PREFIX##_VERSION_MAJOR == OPTICS_PROJECT_VERSION_MAJOR,                          \
@@ -37,14 +39,10 @@ static_assert(OPTICS_GFX_SHADER_ABI > 0, "shader ABI must have a positive versio
 CHECK_PROJECT_VERSION(OPTICS_GFX);
 CHECK_PROJECT_VERSION(OPTICS);
 CHECK_PROJECT_VERSION(OPTICS_WINDOW);
-
-#if defined(OPTICS_HAVE_UI)
 CHECK_PROJECT_VERSION(OPTICS_UI);
-#endif
-
-#if defined(OPTICS_HAVE_TEXT)
 CHECK_PROJECT_VERSION(OPTICS_TEXT);
-#endif
+static_assert(OPTICS_VERSION_NUMBER == OPTICS_GFX_VERSION_NUMBER,
+              "umbrella and gfx packed versions diverge");
 
 #define CHECK_VERSION_SUITE(prefix, PREFIX)                                                        \
     do {                                                                                           \
@@ -74,7 +72,7 @@ CHECK_PROJECT_VERSION(OPTICS_TEXT);
         char expect[32];                                                                           \
         snprintf(expect, sizeof expect, "%d.%d.%d", PREFIX##_VERSION_MAJOR,                        \
                  PREFIX##_VERSION_MINOR, PREFIX##_VERSION_PATCH);                                  \
-        OT_EXPECT(strcmp(s, expect) == 0);                                                         \
+        OT_EXPECT_STR_EQ(s, expect);                                                               \
     } while (0)
 
 int main(void) {

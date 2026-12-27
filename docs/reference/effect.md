@@ -218,7 +218,7 @@ meaningful:
 | After `optics_gfx_frame_materialize_image` | `OPTICS_GFX_OK`, the same image `apply` returned, no second pass registered |
 
 Asking twice in one frame is idempotent. Pinned by
-`tests/gfx/integration/test_blur_filter_current.c`.
+`libs/gfx/tests/effect/test_blur_filter_current.c`.
 
 Branded OS surface shaders (Liquid Glass, Frosted Glass, Acrylic, Mica) do not
 live in Optics ([ADR-0174](../adr/0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md)).

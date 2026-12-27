@@ -1,5 +1,5 @@
 project('optics', ['c'],
-  version : '0.0.130',
+  version : '0.0.131',
   license : 'MIT',
   meson_version : '>=1.8.0',
   default_options : [
@@ -113,24 +113,25 @@ if host_machine.system() == 'windows'
   endforeach
 endif
 
-subdir('libs/gfx')
-
 # The embedding application owns the browser event loop and scheduling.
 # Do not advertise the desktop umbrella or probe its platform dependencies.
 if optics_wasi
+  subdir('libs/gfx')
   subdir_done()
 endif
 
-subdir('libs/window')
-
-# Text, UI and app ship together. Disabled libraries have no dependency object.
-opt_text = get_option('text')
-opt_ui = opt_text
-if opt_text
-  subdir('libs/text')
-  subdir('libs/ui')
-  subdir('libs/app')
+# Use the same dependency order for desktop libraries, packages and tests.
+enabled_libraries = ['gfx', 'window']
+opt_ui = get_option('text')
+if opt_ui
+  enabled_libraries += ['text', 'ui', 'app']
 endif
+
+optics_requires = []
+foreach mod : enabled_libraries
+  subdir('libs' / mod)
+  optics_requires += 'optics-' + mod + optics_pkg_version
+endforeach
 
 # ====================================================================
 # Optics Umbrella Facade & Dependencies (ADR-0160)
@@ -138,16 +139,10 @@ endif
 optics_inc = include_directories('include')
 
 optics_deps = [gfx_dep, window_dep]
-optics_requires = ['optics-gfx' + optics_pkg_version, 'optics-window' + optics_pkg_version]
 optics_compile_args = []
 
-if opt_text
+if opt_ui
   optics_deps += [text_dep, ui_dep, app_dep]
-  optics_requires += [
-    'optics-text' + optics_pkg_version,
-    'optics-ui' + optics_pkg_version,
-    'optics-app' + optics_pkg_version,
-  ]
   optics_compile_args = ['-DOPTICS_HAVE_TEXT=1', '-DOPTICS_HAVE_UI=1', '-DOPTICS_HAVE_APP=1']
 endif
 
@@ -173,40 +168,6 @@ if get_option('examples')
   subdir('examples/getting_started')
   subdir('examples/showcase')
   subdir('tools/probes')
-endif
-
-if get_option('fuzz')
-  # Single point of truth for libFuzzer availability. The engine needs
-  # its runtime linked; the -fsanitize=fuzzer compile flag alone is not
-  # enough (a binary that links without -fsanitize=fuzzer aborts at
-  # startup). Both mainline clang and Apple clang provide the runtime;
-  # GCC does not (its -fsanitize=fuzzer is not implemented).
-  #
-  # The probe is what the fuzz executables actually are: a complete program
-  # with main() (libFuzzer's driver ships one) that references
-  # LLVMFuzzerTestOneInput, linked with -fsanitize=fuzzer. cc.links() builds
-  # it inside meson's private scratch directory.
-  libfuzzer_c_args = []
-  libfuzzer_link_args = []
-  libfuzzer_enabled = false
-  if cc.get_id() == 'clang'
-    probe_ok = cc.links('''
-#include <stddef.h>
-#include <stdint.h>
-int LLVMFuzzerTestOneInput(const uint8_t *d, size_t s);
-int LLVMFuzzerTestOneInput(const uint8_t *d, size_t s) { (void)d; (void)s; return 0; }
-''', args : '-fsanitize=fuzzer', name : 'libFuzzer runtime')
-    if probe_ok
-      libfuzzer_enabled = true
-      libfuzzer_c_args = ['-fsanitize=fuzzer-no-link']
-      libfuzzer_link_args = ['-fsanitize=fuzzer']
-    endif
-  endif
-  if libfuzzer_enabled
-    message('libFuzzer runtime: OK — fuzz executables link the engine')
-  else
-    message('libFuzzer unavailable (needs clang with its fuzzer runtime) — standalone harnesses')
-  endif
 endif
 
 # Default test setup contract (FIRST + Silent):
@@ -261,11 +222,21 @@ else
 endif
 
 if get_option('tests')
-  # One orchestrator owns the test topology and the shared support layer.
+  # Test consumers see the complete public dependency graph. Libraries
+  # never depend on the harness or on one another's test targets.
+  py = import('python').find_installation('python3')
+  lifecycle_tests = []
+  lifecycle_unbuilt = []
+  fuzz_corpora = {}
+  subdir('tests/support')
+  foreach mod : enabled_libraries
+    subdir('libs' / mod / 'tests')
+  endforeach
   subdir('tests')
 endif
 
 if get_option('bundle_shaders')
   meson.add_dist_script(import('python').find_installation(), files('libs/gfx/shaders.py'),
                         'dist', meson.project_version())
+  meson.add_dist_script(import('python').find_installation(), files('tools/ci/cargo-directory.py'))
 endif

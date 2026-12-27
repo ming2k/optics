@@ -78,7 +78,7 @@ patterns it defines are:
 | Data grid | `optics_ui_datagrid` | sortable columns, virtualization; ROLE_TABLE of content-named ROLE_ROWs |
 | Tree view | `optics_ui_tree_view` | expand/collapse, keyboard traversal, stable per-item ids; ROLE_TREE of ROLE_TREEITEMs |
 | Menu / menubar | `optics_ui_popup_menu`, `optics_ui_menubar` | overlay band placement; ROLE_MENU of ROLE_MENUITEMs, items outside the tab sequence |
-| Combobox | `optics_ui_combobox` | trigger + transient popup list; Up/Down skips disabled rows, Enter commits, engine dismissal closes; ROLE_DISCLOSURE trigger with EXPANDED |
+| Combobox | `optics_ui_combobox`, `optics_ui_search_select` | A ROLE_DISCLOSURE trigger opens an anchored transient. Up/Down skips disabled rows, Enter commits, Escape dismisses. |
 | Toast queue | `optics_ui_toast_push`, `optics_ui_toast` | bounded host-owned queue, dt-aged, bottom-right BAND_NOTIFY stack with per-card dismissal |
 | Command palette | `optics_ui_palette` | modal substring-filtered list, query field, Up/Down/Enter/Escape, scroll-follow; ROLE_DIALOG with a caller-set accessible name |
 | Progress | `optics_ui_progress` | determinate and indeterminate bar; ROLE_PROGRESS with the percentage (or "in progress") as its value, never a slider |
@@ -87,6 +87,12 @@ patterns it defines are:
 All twelve obey the same shape (identity seed first, caller-owned in-out state
 pointers, `0` = theme default), which is what lets the Rust `patterns` module
 mirror them one-to-one.
+
+Searchable choices keep the query local to one opening. The field receives
+focus, and only visible result rows plus overscan enter layout. Filtering
+retains original indices and disables no additional items. A trailing icon
+can show a host-provided sample. The Rust builder exposes this behavior
+through `ComboBox::searchable`.
 
 ### 2. Navigation is a stack of opaque route indices
 

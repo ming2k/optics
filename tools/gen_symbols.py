@@ -18,6 +18,8 @@ import re
 import sys
 from pathlib import Path
 
+from c_source import strip_comments
+
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "reference" / "symbols.md"
 
@@ -42,13 +44,7 @@ For the shape of the API (object model, lifecycle, error model), see
 [Thread Safety](thread-safety.md).
 """
 
-COMMENT_RE = re.compile(r"/\*.*?\*/|//[^\n]*", re.DOTALL)
 ATTR_RE = re.compile(r"(?:\[\[[a-z_]+(?:\([^)]*\))?\]\]|OPTICS_[A-Z]+_NODISCARD|static|inline)\s*$")
-
-
-def blank_comments(text: str) -> str:
-    """Comments replaced by spaces of equal length, so offsets still line up."""
-    return COMMENT_RE.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
 
 
 def doc_before(text: str, pos: int) -> str:
@@ -88,7 +84,7 @@ def doc_before(text: str, pos: int) -> str:
 
 def symbols(mod: str, header: Path) -> list[tuple[str, str]]:
     text = header.read_text(encoding="utf-8")
-    code = blank_comments(text)
+    code = strip_comments(text)
     decl = re.compile(
         rf"\bOPTICS_{mod.upper()}_(?:API|INLINE)\b[^;{{]*?\b(optics_{mod}_(?!_)[a-z0-9_]+)\s*\("
     )

@@ -99,7 +99,7 @@ bool txtp_charset_has_char(const txtp_charset *cs, uint32_t cp) {
     return exists != FALSE;
 }
 
-void txtp_charset_free(txtp_charset *cs) {
+static void txtp_charset_free(txtp_charset *cs) {
     if (!cs)
         return;
     if (cs->font)

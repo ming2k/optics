@@ -272,7 +272,7 @@ static void blit_glyph(optics_text_ctx *t, glyph_entry *e, const FT_Bitmap *bitm
  * own retain), so old UVs stay self-consistent with old contents until
  * every referencing batch has retired. New allocations are rasterised +
  * blitted + flushed to the NEW image before the quads referencing them
- * are drawn; glyph_draw detects the mid-run swap and switches images
+ * are drawn; optics_text_draw detects the mid-run swap and switches images
  * at a batch boundary. atlas_pixels is not zeroed; new allocations
  * overwrite the regions they use. The CPU backend has no GPU image at
  * all — its stale-segment hazard is covered by the host-atlas generation

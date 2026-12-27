@@ -9,9 +9,9 @@
  *
  * Working-set policy: every scratch array (codepoints, byte offsets,
  * bidi types, embedding levels, and the run list + per-run levels)
- * lives on the glyph_ctx context and follows one high-water rule —
+ * lives on the optics_text_ctx context and follows one high-water rule —
  * grow to the largest input ever seen, reuse thereafter, release on
- * shutdown or glyph_compact. An earlier version malloc/free'd the
+ * shutdown or optics_text_compact. An earlier version malloc/free'd the
  * four codepoint arrays per call past a 256-entry stack fallback,
  * which meant an 8-branch manual cleanup at every early exit (the
  * classic leak-on-error shape) and a transient ~13 B/byte peak that
@@ -74,7 +74,7 @@ static void reorder_runs_visual(text_run *runs, const FriBidiLevel *levels, int 
 
 /* Grow t->runs_buf / t->run_levels_buf to at least `need` entries. Returns
  * false on allocation failure (buffers left untouched). The growth is
- * permanent for the context lifetime (or until glyph_compact) — same
+ * permanent for the context lifetime (or until optics_text_compact) — same
  * high-water policy as layout_buf. */
 static bool runs_reserve(optics_text_ctx *t, int need) {
     if (need <= t->runs_cap)
@@ -149,7 +149,7 @@ static bool cp_scratch_reserve(optics_text_ctx *t, int need) {
     return true;
 }
 
-/* Release the itemizer scratch (shutdown + glyph_compact). */
+/* Release the itemizer scratch (shutdown + optics_text_compact). */
 void txt_itemize_release_scratch(optics_text_ctx *t) {
     if (!t)
         return;

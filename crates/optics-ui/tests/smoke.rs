@@ -317,6 +317,19 @@ fn headless_frame_drives_grid_and_nested_flex() {
 }
 
 #[test]
+fn headless_theme_round_trip() {
+    let mut ui = Ui::headless().unwrap();
+    let input = Input::default();
+    let dark = optics_ui::Theme::dark();
+    assert_eq!(ui.frame(&input, |f| f.theme().bg()), dark.bg());
+    ui.set_theme(optics_ui::Theme::from_raw(Default::default()));
+    assert_eq!(
+        ui.frame(&input, |f| f.theme().bg()),
+        optics_ui::Color::TRANSPARENT
+    );
+}
+
+#[test]
 fn theme_minimalist_defaults() {
     let def = optics_ui::Theme::default();
     let dark = optics_ui::Theme::dark();

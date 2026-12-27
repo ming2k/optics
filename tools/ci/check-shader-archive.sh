@@ -8,12 +8,14 @@ if command -v slangc >/dev/null; then
 fi
 work=$(mktemp -d)
 trap 'rm -r -- "$work"' EXIT
-mkdir "$work/src"
-tar xf "$archive" -C "$work/src" --strip-components=1
-cd "$work/src"
+mkdir -p "$work/app/optics"
+tar xf "$archive" -C "$work/app/optics" --strip-components=1
+cd "$work/app/optics"
 
 # Verify every backend, including those this builder cannot execute.
 python3 -B - <<'PY'
+import json
+import runpy
 import sys
 import tomllib
 from pathlib import Path
@@ -22,6 +24,12 @@ sys.path.insert(0, "libs/gfx")
 import shaders
 
 version = tomllib.loads(Path("Cargo.toml").read_text())["workspace"]["package"]["version"]
+checksums = runpy.run_path("tools/ci/cargo-directory.py")["checksums"]
+for manifest in Path("crates").glob("*/Cargo.toml"):
+    root = manifest.parent
+    if json.loads((root / ".cargo-checksum.json").read_text()) != checksums(root):
+        sys.exit(f"Invalid Cargo directory source: {root}")
+
 for target in shaders.TARGETS:
     shaders.verify(target, version)
 PY
@@ -41,7 +49,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-optics-app = { path = "../src/crates/optics-app", features = ["static"] }
+optics-app = { path = "optics/crates/optics-app", features = ["static"] }
 TOML
 cat > "$work/app/src/main.rs" <<'RS'
 fn main() {
@@ -53,12 +61,32 @@ version=$(meson introspect --projectinfo meson.build | jq -er .version)
     cd "$work/app"
     export OPTICS_CACHE_DIR="$work/external-cache" CARGO_TARGET_DIR="$work/external-target"
     cargo metadata --offline --format-version=1 >/dev/null
-    OPTICS_EXPECTED_VERSION="$version" cargo run --locked --offline
-    find "$OPTICS_CACHE_DIR" -name meson-log.txt -exec grep -h 'Using verified spirv shaders' {} + | grep 'verified'
+    OPTICS_EXPECTED_VERSION="$version" cargo run --frozen
+    # Model a consumer with a Git lockfile before the release tag exists.
+    # The reserved domain and synthetic revision cannot be fetched.
+    url=https://optics.invalid/optics
+    sed -i "s|path = \"optics/crates/optics-app\"|git = \"$url\", tag = \"v$version\"|" Cargo.toml
+    sed -i "/^name = \"optics-/a source = \"git+$url?tag=v$version#0000000000000000000000000000000000000000\"" Cargo.lock
+    # The enclosing workspace must not capture Optics workspace inheritance.
+    echo '[workspace]' >> Cargo.toml
+    mkdir .cargo
+    cat > .cargo/config.toml <<TOML
+[source.optics]
+git = "$url"
+tag = "v$version"
+replace-with = "archive"
+
+[source.archive]
+directory = "$work/app/optics/crates"
+TOML
+    cargo metadata --format-version=1 --frozen | jq -e --arg dir "$work/app/optics/crates/" '
+      [.packages[] | select(.name | startswith("optics-"))] |
+      length > 0 and all(.[]; .manifest_path | startswith($dir))'
+    OPTICS_EXPECTED_VERSION="$version" cargo run --frozen
+    grep -rF --include=meson-log.txt 'Using verified spirv shaders' "$OPTICS_CACHE_DIR"
 )
 
 meson setup "$work/build" -Dshader_mode=precompiled --buildtype=release
-meson compile -C "$work/build"
 bash tools/ci/check-installed-prefix.sh "$work/build"
 expect_failure() {
     local reason=$1
