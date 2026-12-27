@@ -15,6 +15,30 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.130] - 2026-12-27
+
+### Fixed
+
+- Clicking an open combobox trigger again closes the list without changing
+  the selection. The list can open above the trigger when space below is limited.
+- An empty text field with `select_all_on_focus` now keeps the first character
+  when the user types a second one.
+
+### Changed
+
+- Source releases now compare two independent builds of the shader bundle
+  and compressed archive. Offline checks exercise installed C and C++ libraries
+  and a Rust application outside the Optics workspace.
+- When Slang is missing, Meson identifies the matching release archive.
+  See the [Meson, Cargo and Flatpak guide](docs/how-to/use-release-archive.md).
+
+### Verification
+
+- Linux CI uses Lavapipe and Windows CI uses Direct3D 12 WARP. Physical GPU
+  and display behavior require separate hardware testing.
+- macOS CI remains disabled. Native macOS builds, Metal 4 rendering and
+  presentation remain unverified for this release.
+
 ## [0.0.129] - 2026-12-27
 
 ### Added
