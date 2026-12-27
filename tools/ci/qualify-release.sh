@@ -5,7 +5,7 @@ cargo fetch --locked
 (
     cd "$RUNNER_TEMP"
     curl -fsSL --retry 3 --max-time 120 -o dxc.tar.gz \
-        https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.10.2611/linux_dxc_2026_11_25.x86_64.tar.gz
+        https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.10.2611/linux_dxc_2026_11_25.x86_x64.tar.gz
     echo "71ee050836a94a9086dd8dfae37c7aa82e7bec55743f4601c3c38d6fb648f005  dxc.tar.gz" | sha256sum -c -
     mkdir dxc
     tar xf dxc.tar.gz -C dxc
