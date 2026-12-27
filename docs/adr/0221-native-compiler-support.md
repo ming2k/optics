@@ -1,7 +1,7 @@
 ---
 id: ADR-0221
 title: "Prefer Clang for development and verify GCC compatibility"
-status: draft
+status: accepted
 date: 2026-12-27
 scope: [build-system, ci, gfx, text, window, ui, app]
 amends: []
@@ -11,10 +11,12 @@ negative_knowledge: false
 
 # 0221. Prefer Clang for development and verify GCC compatibility
 
-- Status: Draft
+- Status: Accepted
 - Date: 2026-12-27
-- Decider: Pending
-- Decision record: Pending
+- Decider: Project maintainer
+- Decision record: On 2026-12-27, during the 0.0.129 release review, the
+  maintainer approved preferring Clang for development while retaining GCC
+  compatibility checks.
 
 ## Context and problem statement
 

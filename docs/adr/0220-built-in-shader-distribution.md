@@ -1,7 +1,7 @@
 ---
 id: ADR-0220
 title: "Distribute built-in shaders with Optics source releases"
-status: draft
+status: accepted
 date: 2026-12-27
 scope: [gfx, build-system, crates, ci]
 amends: [ADR-0210]
@@ -11,10 +11,12 @@ negative_knowledge: false
 
 # 0220. Distribute built-in shaders with Optics source releases
 
-- Status: Draft
+- Status: Accepted
 - Date: 2026-12-27
-- Decider: Pending
-- Decision record: Pending
+- Decider: Project maintainer
+- Decision record: On 2026-12-27, during the 0.0.129 release review, the
+  maintainer approved the amendment to ADR-0210 allowing built-in shaders
+  in source releases.
 
 ## Context and problem statement
 

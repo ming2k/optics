@@ -15,27 +15,37 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.129] - 2026-12-27
+
 ### Added
 
-- [Source archives](README.md#building-the-libraries-without-slang) can
-  include verified built-in shaders for Vulkan, D3D12, Metal and WebGPU.
-  Meson and Cargo path consumers can build the libraries without Slang.
-  Use `-Dshader_mode=source` to regenerate the selected backend locally.
+- The [Meson release archive](README.md#building-the-libraries-without-slang)
+  includes verified built-in shaders for Vulkan, D3D12, Metal and WebGPU.
+  Download `optics-0.0.129.tar.xz` from the release assets to build the
+  libraries without Slang using Meson or Cargo path dependencies. Git
+  checkouts and GitHub's automatic source archives still require Slang.
+  Use `-Dshader_mode=source` to regenerate shaders locally.
 
 ### Fixed
 
-- On Wayland, same-size state and capability configures (such as initial
-  activation or focus changes) now run one build pass without forcing a GPU
-  repaint or latching host animation: when the UI has no damage and the host
-  skips rendering, Optics acknowledges the configure with a bufferless commit
-  instead of presenting a redundant frame, while still pairing the serial
-  with the new buffer whenever pixels do change.
+- On Wayland, changes to window state or capabilities at the same size
+  no longer force a GPU repaint or keep host animation running. Optics
+  acknowledges the configure without a new buffer when pixels are unchanged.
 - Linux [Vulkan device selection](docs/explanation/vulkan-backend.md#device-selection)
   now checks push constants, compute workgroups and shader indexing features
   before ranking GPUs. A preferred but incompatible GPU no longer hides
   an eligible alternative. Device logs identify rejected adapters and the
   checks they failed. Fixed-capacity descriptor sets no longer require
   variable descriptor counts.
+
+### Verification
+
+- Linux CI covers x86-64 and ARM64 with Clang and LLD, including ASan and
+  UBSan. ARM64 exercises Vulkan through Lavapipe. Physical GPUs require
+  separate testing on each target board. GCC remains supported.
+- Windows CI covers CLANG64 and UCRT64 with Direct3D 12 WARP.
+- macOS CI is disabled. Native macOS builds, Metal 4 rendering and
+  presentation remain unverified for this release.
 
 ## [0.0.128] - 2026-12-26
 

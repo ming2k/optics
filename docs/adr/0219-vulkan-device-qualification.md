@@ -1,7 +1,7 @@
 ---
 id: ADR-0219
 title: "Qualify Vulkan devices independently of CPU architecture"
-status: draft
+status: accepted
 date: 2026-12-27
 scope: [gfx, window, ci, tests]
 amends: []
@@ -11,10 +11,12 @@ negative_knowledge: true
 
 # 0219. Qualify Vulkan devices independently of CPU architecture
 
-- Status: Draft
+- Status: Accepted
 - Date: 2026-12-27
-- Decider: Pending
-- Decision record: Pending
+- Decider: Project maintainer
+- Decision record: On 2026-12-27, during the 0.0.129 release review, the
+  maintainer approved qualifying Vulkan devices independently of the CPU
+  architecture.
 
 ## Context and problem statement
 

@@ -239,7 +239,7 @@ module names. Earlier decisions keep their original vocabulary.
 | 0207 | [Measure graphics upload batches separately from frame commands](0207-upload-batch-timestamps.md) | Accepted |  |
 | 0208 | [Runtime Custom Font Family Registration and Extensible `FontFamily` Handles](0208-custom-font-family-registration.md) | Accepted |  |
 | 0209 | [Prefer HOST_CACHED memory for retained upload buffers with explicit flush](0209-host-cached-upload-buffers-with-explicit-flush.md) | Accepted |  |
-| 0210 | [Retire optics-sc and enforce a pure SPIR-V shader boundary](0210-retire-optics-sc-and-pure-spirv-shader-boundary.md) | Accepted |  |
+| 0210 | [Retire optics-sc and enforce a pure SPIR-V shader boundary](0210-retire-optics-sc-and-pure-spirv-shader-boundary.md) | Accepted | [0220](0220-built-in-shader-distribution.md) |
 | 0211 | [Straight sRGB `optics_gfx_color` Contract and Linear-Light Premultiplication](0211-straight-srgb-color-contract-and-linear-premultiplication.md) | Accepted |  |
 | 0212 | [Native platform GPU backends (Vulkan / D3D12 / Metal) and cross-native shader ABI](0212-native-platform-gpu-backends-and-cross-native-shader-abi.md) | Accepted | [0215](0215-wasi-canvas-and-webgpu.md) |
 | 0213 | [Semantic Interaction Feedback Seam: Bounded UI Feedback Ring and App-Level Sink](0213-semantic-interaction-feedback-seam.md) | Accepted |  |
@@ -248,6 +248,6 @@ module names. Earlier decisions keep their original vocabulary.
 | 0216 | [Separate project governance from engineering standards](0216-project-governance-and-engineering-standards.md) | Accepted |  |
 | 0217 | [Allow Wayland pointer images to damage their own shared-memory surface](0217-wayland-cursor-surface-damage.md) | Accepted |  |
 | 0218 | [Expose configured window frame ownership to hosts](0218-configured-window-frame-ownership.md) | Accepted |  |
-| 0219 | [Qualify Vulkan devices independently of CPU architecture](0219-vulkan-device-qualification.md) | Draft |  |
-| 0220 | [Distribute built-in shaders with Optics source releases](0220-built-in-shader-distribution.md) | Draft |  |
-| 0221 | [Prefer Clang for development and verify GCC compatibility](0221-native-compiler-support.md) | Draft |  |
+| 0219 | [Qualify Vulkan devices independently of CPU architecture](0219-vulkan-device-qualification.md) | Accepted |  |
+| 0220 | [Distribute built-in shaders with Optics source releases](0220-built-in-shader-distribution.md) | Accepted |  |
+| 0221 | [Prefer Clang for development and verify GCC compatibility](0221-native-compiler-support.md) | Accepted |  |
