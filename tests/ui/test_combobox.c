@@ -76,6 +76,16 @@ int main(void) {
     r = click(ui, &selected, center);
     OT_EXPECT(r.open);
 
+    /* A press inside the owner must survive until release toggles the menu. */
+    r = click(ui, &selected, center);
+    OT_EXPECT(!r.open);
+    OT_EXPECT(!r.changed);
+    OT_EXPECT(selected == -1);
+    OT_EXPECT(click(ui, &selected, center).open);
+    (void)click(ui, &selected, (optics_gfx_point){380, 280});
+    OT_EXPECT(!frame(ui, &selected, &IN0).open);
+    OT_EXPECT(click(ui, &selected, center).open);
+
     /* Down skips the disabled row, Enter commits it and closes. */
     r = key_frame(ui, &selected, OPTICS_UI_KEY_DOWN);
     r = key_frame(ui, &selected, OPTICS_UI_KEY_RETURN);

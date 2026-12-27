@@ -148,8 +148,6 @@ OPTICS_UI_API optics_ui_combobox_result optics_ui_combobox(optics_ui *ui,
     }
 
     if (open) {
-        const optics_gfx_rect anchor = {trigger.rect.x, trigger.rect.y + trigger.rect.h, popup_w,
-                                        0.0f};
         const float popup_r =
             (ui->theme.corner_radius > 0.0f ? ui->theme.corner_radius : 6.0f) + 2.0f;
         const float row_r = fmaxf(popup_r - 4.0f, 2.0f);
@@ -157,11 +155,10 @@ OPTICS_UI_API optics_ui_combobox_result optics_ui_combobox(optics_ui *ui,
         if (optics_ui_place_begin(
                 ui, &(optics_ui_place_opts){
                         .band = OPTICS_UI_BAND_POPUP,
-                        /* EXACT, not ANCHORED: a zero-height anchor would let
-                         * the placement centered-mode put the list on top of
-                         * the trigger (and the pointer) instead of below it. */
-                        .mode = OPTICS_UI_PLACE_EXACT,
-                        .rect = anchor,
+                        /* The trigger owns the popup through mouse release. Its
+                         * bounds also let placement flip above when needed. */
+                        .mode = OPTICS_UI_PLACE_ANCHORED,
+                        .rect = trigger.rect,
                         .transient = true,
                         .interactive = true,
                         .layout = {.box = {.id = popup_id, .width = popup_w},

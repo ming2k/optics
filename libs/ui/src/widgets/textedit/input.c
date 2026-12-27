@@ -128,11 +128,13 @@ static void focus_selection(const optics_ui *ui, optics_ui_textedit_frame *frame
     optics_ui_textedit_state *ts = frame->state;
     const optics_ui_response *r = &frame->response;
     const size_t len = frame->edit.len;
-    /* Selection on programmatic/keyboard focus */
-    if (r->focused && frame->opts->select_all_on_focus && !ts->select_all_seeded && len > 0 &&
-        !ui->input.mouse_pressed[OPTICS_UI_MOUSE_LEFT]) {
-        ts->model.sel_anchor = 0;
-        ts->model.cursor = (uint32_t)len;
+    /* An empty field consumes the focus event too. Otherwise the next
+     * frame would select and replace the user's first typed character. */
+    if (r->focused && frame->opts->select_all_on_focus && !ts->select_all_seeded) {
+        if (len > 0 && !ui->input.mouse_pressed[OPTICS_UI_MOUSE_LEFT]) {
+            ts->model.sel_anchor = 0;
+            ts->model.cursor = (uint32_t)len;
+        }
         ts->select_all_seeded = true;
     }
     if (!r->focused) {

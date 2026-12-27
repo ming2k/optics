@@ -1182,6 +1182,26 @@ static bool blur_selection(optics_ui *ui, uint32_t *lo, uint32_t *hi) {
                 .label = "blur", .out_sel_start = lo, .out_sel_end = hi});
 }
 
+static void test_select_all_on_empty_focus(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){.key_convention = OPTICS_UI_KEYS_PC}, &ui) ==
+              OPTICS_GFX_OK);
+    char buf[32] = {};
+    focus_field(ui, "tf", buf, sizeof buf);
+    optics_ui_input in = IN0;
+    for (const char *p = "12"; *p; ++p) {
+        in.text_utf8[0] = *p;
+        optics_ui_begin(ui, &in);
+        optics_ui_textedit(ui, &(optics_ui_textedit_opts){.box = {.id = "tf"},
+                                                          .buf = buf,
+                                                          .cap = sizeof buf,
+                                                          .select_all_on_focus = true});
+        optics_ui_test_end(ui);
+    }
+    OT_EXPECT_STR_EQ(buf, "12");
+    optics_ui_release(ui);
+}
+
 static void test_blur_clears_selection(void) {
     optics_ui *ui = nullptr;
     OT_EXPECT(optics_ui_create(&(optics_ui_desc){.key_convention = OPTICS_UI_KEYS_PC}, &ui) ==
@@ -1628,6 +1648,7 @@ int main(void) {
     test_viewport_multiline_follows_caret_down();
     test_viewport_width_change_requests_convergence();
     test_viewport_rest_at_end();
+    test_select_all_on_empty_focus();
     test_blur_clears_selection();
     return OT_REPORT();
 }
