@@ -115,9 +115,9 @@ void optics_ui__skin_checkbox(optics_ui *ui, optics_ui_node *n,
         /* Knob — slides smoothly along the track via active_t and stays visibly
          * distinct even when disabled so the ON/OFF state reads at a glance. */
         float knob_inset_end = pad_x + 3.0f + (1.0f - on_t) * travel;
-        optics_gfx_color knob_white = optics_gfx_color_rgba(0xf8, 0xfa, 0xfc, 0xff);
+        optics_gfx_color knob_ink = optics_ui__contrast_ink(track_col);
         optics_gfx_color knob_col =
-            disabled ? optics_ui__lerp_color(knob_white, ui->theme.color_bg, 0.45f) : knob_white;
+            disabled ? optics_ui__lerp_color(knob_ink, ui->theme.color_bg, 0.45f) : knob_ink;
 
         optics_ui__drawlist_push(ui, n,
                                  (optics_ui_draw_cmd){
@@ -239,13 +239,8 @@ void optics_ui__skin_checkbox(optics_ui *ui, optics_ui_node *n,
     }
 
     if (on) {
-        /* A stroked check mark, not a filled square: a smaller white square
-         * inside an accent square is a placeholder shape — it reads as a
-         * glyph someone forgot to draw. The built-in check path is optimised
-         * for this size (it stays legible down to ~12 device pixels) and its
-         * stroke scales with the box, so the mark keeps the same weight at
-         * every text scale. */
-        optics_gfx_color on_color = optics_gfx_color_rgba(255, 255, 255, 255);
+        /* Light accents need dark ink, just like primary buttons. */
+        optics_gfx_color on_color = optics_ui__contrast_ink(box_bg);
         optics_gfx_color mark_col =
             disabled ? optics_ui__lerp_color(rs->disabled, on_color, 0.45f) : on_color;
         optics_ui__drawlist_push(ui, n,

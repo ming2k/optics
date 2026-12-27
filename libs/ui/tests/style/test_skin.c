@@ -538,7 +538,35 @@ static void test_default_button_surface_and_separator_span(void) {
     optics_ui_release(ui);
 }
 
+static void test_preset_control_contrast(void) {
+    optics_ui *ui = nullptr;
+    OT_REQUIRE(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    for (int dark = 0; dark < 2; dark++) {
+        optics_ui_theme theme = dark ? optics_ui_theme_dark() : optics_ui_theme_default();
+        OT_EXPECT(optics_ui__color_luminance(theme.color_surface_sunken) <
+                  optics_ui__color_luminance(theme.color_bg));
+        optics_ui_set_theme(ui, theme);
+        bool on = true;
+        optics_ui_begin(ui, &IN0);
+        optics_ui_checkbox(ui, &(optics_ui_checkbox_opts){.box.id = "check", .value = &on});
+        optics_ui_checkbox(ui, &(optics_ui_checkbox_opts){.box.id = "toggle",
+                                                          .value = &on,
+                                                          .appearance = OPTICS_UI_CHECKBOX_SWITCH});
+        optics_ui_test_end(ui);
+
+        const optics_ui_node *box = optics_ui_find(ui, optics_ui_current_id(ui, "check"));
+        OT_REQUIRE(box && box->cmd_count >= 2);
+        OT_EXPECT(box->cmds[1].kind == OPTICS_UI_DRAW_ICON);
+        OT_EXPECT(box->cmds[1].color == optics_ui__contrast_ink(theme.color_accent));
+        const optics_ui_node *toggle = optics_ui_find(ui, optics_ui_current_id(ui, "toggle"));
+        OT_REQUIRE(toggle && toggle->cmd_count >= 2);
+        OT_EXPECT(toggle->cmds[1].color == optics_ui__contrast_ink(toggle->cmds[0].color));
+    }
+    optics_ui_release(ui);
+}
+
 int main(void) {
+    test_preset_control_contrast();
     test_default_button_surface_and_separator_span();
     test_hash_hash_is_literal_in_content();
     test_well_controls_take_their_bg_atom_literally();
