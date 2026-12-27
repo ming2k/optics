@@ -49,6 +49,11 @@ jobs:
       - name: Check CI shell scripts
         run: shellcheck tools/ci/*.sh
 
+      - name: Test release authorization and publication without credentials
+        run: |
+          sudo apt-get install -y --no-install-recommends python3-yaml
+          /usr/bin/python3 tools/ci/test-release.py
+
   build-and-test:
     name: build & test (${{ matrix.runner }}, ${{ matrix.compiler }}, ${{ matrix.config }})
     runs-on: ${{ matrix.runner }}

@@ -1,8 +1,9 @@
 # Release
 
-The [source release workflow](../../../.github/workflows/release.yml) prepares
-a draft when a maintainer pushes a new version tag. Maintainers own release
-qualification, notes and publication. Record user-visible changes in the root
+The [source release workflow](../../../.github/workflows/release.yml) publishes
+automatically when a maintainer pushes a new stable version tag and the
+release checks pass. Complete the review before tagging.
+Record user-visible changes in the root
 [`CHANGELOG.md`](../../../CHANGELOG.md) under `## [Unreleased]`. Promote that
 section to a version heading in the release commit.
 
@@ -243,35 +244,42 @@ for the supported archive layout.
 
 ## Tag and Publish
 
-Restrict version tag creation to maintainers. Confirm the release commit
-passed the required checks on main and that its changelog entry is ready.
-Push one new annotated tag for that commit.
+**Pushing a stable tag authorizes public release.** Restrict version tag
+creation, updates and deletion to maintainers in repository settings.
+The workflow checks the actor's admin or maintain role. Repository rules
+also protect against a tag pointing to a modified workflow.
+
+Review the hardware results and coverage limits. Prepare exactly one
+nonempty `## [VERSION] - YYYY-MM-DD` changelog section. The workflow uses
+that section as the public notes. Push the release commit to main first.
+Wait for both `ci.yml` and `ci-cross.yml` push runs on that exact SHA to
+succeed. Push one new annotated tag from the clean release checkout.
 
 ```bash
-set -e
+set -euo pipefail
 version=$(meson introspect --projectinfo meson.build | jq -er .version)
+python3 tools/ci/release-notes.py "v$version" https://github.com/ming2k/optics < CHANGELOG.md
 git tag -a "v$version" -m "Optics $version"
-git push origin "v$version"
+git push origin "refs/tags/v$version"
 ```
 
-The read-only build job checks the version and uploads the verified pair.
-A separate writer checks the tag commit and digest, then creates a draft
-containing `optics-VERSION.tar.xz` and `optics-VERSION.tar.xz.sha256sum`.
-Review the workflow run and add the release notes. Download both draft
-assets into an empty directory and compare the archive to the SHA-256
-recorded in the qualification log. Check again after publication.
+The read-only job checks the tag, CI results, versions and release notes,
+then qualifies the archive. The writer verifies the transferred files
+against the job digests. It creates a temporary draft, uploads
+`optics-VERSION.tar.xz` and `optics-VERSION.tar.xz.sha256sum`, downloads
+both by ID and checks them again. It checks the tag and draft asset IDs
+before publishing and verifies the public downloads afterwards.
 
-```bash
-file="optics-$version.tar.xz"
-printf '%s  %s\n' "${EXPECTED_SHA256:?Copy the build job digest}" "$file" | sha256sum -c -
-sha256sum -c "$file.sha256sum"
-```
+### Recover a failed release
 
-If qualification fails, inspect the failing step before retrying. For
-an interrupted upload, inspect the draft and recover the verified pair
-from that run. Never mix files from different runs. Resolve a source
-defect in a new commit and version. Publish only after the tag, evidence
-and assets agree.
+- Before a draft exists, correct transient failures and retry the workflow
+  for the same tag. If CI was still running, wait for both results first.
+- An existing draft or public release blocks a new upload. Inspect the
+  run and draft before removing an incomplete draft. Only remove a draft
+  after confirming it belongs to that failed run. Retry with the same tag.
+- If the final public download fails, check the public files against the
+  qualification log. Investigate a mismatch immediately. Never overwrite
+  public files or move the tag. Ship source fixes in a new patch version.
 
 Publish Rust crates or system packages separately using the versions in
 their manifests and metadata. The Rust crates remain Git/path-distributed until

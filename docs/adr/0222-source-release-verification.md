@@ -26,8 +26,11 @@ resolves paths from outside it.
 
 ## Decision
 
-Keep the distribution model in ADR-0220. The maintainer qualifies a commit,
-creates its version tag and owns the decision to publish. A Linux build job
+Keep the distribution model in ADR-0220. A maintainer reviews hardware
+evidence and the dated changelog entry before pushing a new annotated
+`vMAJOR.MINOR.PATCH` tag. That push authorizes public release. Require the
+admin or maintain role and successful Linux and Windows push workflows
+on main for the exact tagged commit. A Linux build job
 with read access checks the tag against the Meson, C and Cargo versions,
 assembles the candidate and compares it with a second clean assembly.
 Normalize archive metadata using the commit time. Compare all shader files
@@ -35,17 +38,22 @@ and the complete compressed bytes. Only the first candidate proceeds.
 
 Exercise source mode with the bundle present. Test installed C and C++
 consumers and a separate Cargo application without network access or Slang.
-Pass the candidate and its SHA-256 file to a separate job with release write
-access. Check the digest against the build job output and resolve the tag
-again before creating a draft. The writer runs no project build scripts.
-The maintainer checks the draft assets and release evidence before publication.
+Pass the candidate, checksum and tagged changelog entry to a separate job
+with release write access. The writer checks the build job digests and
+tag identity. It runs no project scripts and refuses existing releases.
+Upload to a private draft, download both assets by ID and check the bytes.
+Recheck the tag and draft asset IDs before publishing that draft. Verify
+the public downloads afterwards. A failure at that last step requires
+investigation because the release is already visible.
 
 ## Alternatives and evidence
 
 - Manual rebuilding requires another comparison after the last verification.
   Reusing the checked file removes that handoff.
-- Automatic publication cannot assess the hardware and compositor results
-  required by the [release procedure](../dev/guides/release.md).
+- The initial [0.0.130 workflow](https://github.com/ming2k/optics/actions/runs/52118865916)
+  stopped at a draft. Reviewing the [release evidence](../dev/guides/release.md)
+  before tagging keeps the human decision and eliminates a second approval.
+  Check publication failures with the [workflow tests](../../tools/ci/test-release.py).
 - Committing shaders adds a second update obligation to source changes.
   The [consumer checks](../../tools/ci/check-shader-archive.sh) exercise
   the same unpacked tree for native libraries and Cargo.
