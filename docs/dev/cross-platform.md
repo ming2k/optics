@@ -33,12 +33,14 @@ release notes use these names; a platform moves up only when its gate is green.
 
 | Tier | Gate (CI) | Linux | Windows | macOS |
 |---|---|---|---|---|
-| **Builds** | native compile and `unit`, `e2e`, `lint` suites | `ci.yml` | `ci-cross.yml` on CLANG64 and UCRT64 | [Manual SDK check](../../.github/workflows/ci-macos.yml), pending verification |
+| **Builds** | native compile and `unit`, `e2e`, `lint` suites | `ci.yml` | `ci-cross.yml` on CLANG64 and UCRT64 | [Manual ARM64 build](../../.github/workflows/ci-macos.yml) |
 | **Renders** | Required GPU integration including CPU pixel comparison | Lavapipe | D3D12 WARP | No resources available |
 | **Conforms** | + backend conformance in a real window on that OS | `ci.yml` uses Sway and native pointer input | `ci-cross.yml` uses a Win32 window and injects native window messages | No resources available |
 
-The manual macOS build is outside the PR checks. [Metal 4 hardware
-coverage](guides/release.md#metal-4-status) remains unavailable.
+The [macOS 26 run for c90ff63b](https://github.com/ming2k/optics/actions/runs/52071524110)
+verified native compilation, Metal linkage and headless tests. The workflow
+runs on dispatch. [Metal 4 hardware coverage](guides/release.md#metal-4-status)
+remains unavailable.
 
 The Conforms jobs verify window lifecycle, input delivery, and presented
 pixels. Hardware and driver qualification is a separate release check.
@@ -204,8 +206,8 @@ elsewhere:
 - **Accessibility preference coverage** (ADR-0075): the macOS
   `text_scale` field reports 1.0 — macOS has no global text-size knob
   (Dynamic Type is per-app); "Large text" changes the display resolution,
-  which arrives as a scale change instead. The Windows job builds the Win32 watcher.
-  The Cocoa watcher has static review only. Both still need hardware tests.
+  which arrives as a scale change instead. Native builds cover the Win32
+  and Cocoa watchers. Both still need hardware tests.
 - **File dialogs** on Linux require libsystemd and an XDG portal. They keep the app responsive while the modal
   picker is open (the wait loop pumps the Wayland display fd and the
   AT-SPI bus fd alongside the portal bus) and pass the window's

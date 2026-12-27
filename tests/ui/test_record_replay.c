@@ -5,10 +5,12 @@
 #include <optics/gfx/canvas_cpu.h>
 #include <optics/ui.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define W 400
 #define H 300
+#define FRAME_BYTES ((size_t)W * H * 4)
 
 static const optics_ui_input IN0 = {.display_size = {W, H}, .dt_seconds = 0.016f};
 
@@ -42,11 +44,19 @@ static void render_frame(fixture *f) {
     OT_EXPECT(optics_gfx_canvas_end(f->canvas) == OPTICS_GFX_OK);
 }
 
-static void snapshot(fixture *f, uint8_t *out) {
+static const uint8_t *pixels(const fixture *f) {
     uint32_t pw = 0, ph = 0, stride = 0;
     const uint8_t *fb = optics_gfx_canvas_cpu_pixels(f->canvas, &pw, &ph, &stride);
-    OT_EXPECT(fb != nullptr && pw == W && ph == H && stride == W * 4);
-    memcpy(out, fb, (size_t)W * H * 4);
+    OT_REQUIRE(fb != nullptr && pw == W && ph == H && stride == W * 4);
+    return fb;
+}
+
+/* Only the reference frame needs to survive the next canvas pass. */
+static uint8_t *snapshot(const fixture *f) {
+    uint8_t *copy = malloc(FRAME_BYTES);
+    OT_REQUIRE(copy != nullptr);
+    memcpy(copy, pixels(f), FRAME_BYTES);
+    return copy;
 }
 
 /* Two sibling blocks so a change in one leaves the other replayable. */
@@ -66,25 +76,23 @@ static void build_two_blocks(optics_ui *ui, const optics_ui_input *in, float val
 static void test_steady_frame_replays(void) {
     fixture f;
     fixture_open(&f);
-    uint8_t base[W * H * 4], frame1[W * H * 4], frame2[W * H * 4];
 
     /* Warm-up frame: first render records commands */
     build_two_blocks(f.ui, &IN0, 0.5f);
     render_frame(&f);
-    snapshot(&f, base);
+    uint8_t *base = snapshot(&f);
 
     /* Frame 1: nothing changed -> replay path */
     build_two_blocks(f.ui, &IN0, 0.5f);
     render_frame(&f);
-    snapshot(&f, frame1);
-    OT_EXPECT(memcmp(base, frame1, sizeof base) == 0);
+    OT_EXPECT_MEM_EQ(pixels(&f), base, FRAME_BYTES);
 
     /* Frame 2: still unchanged -> still replaying identical pixels */
     build_two_blocks(f.ui, &IN0, 0.5f);
     render_frame(&f);
-    snapshot(&f, frame2);
-    OT_EXPECT(memcmp(base, frame2, sizeof base) == 0);
+    OT_EXPECT_MEM_EQ(pixels(&f), base, FRAME_BYTES);
 
+    free(base);
     fixture_close(&f);
 }
 
@@ -93,26 +101,26 @@ static void test_steady_frame_replays(void) {
 static void test_leaf_change_rerecords_sibling_replays(void) {
     fixture f;
     fixture_open(&f);
-    uint8_t base[W * H * 4], changed[W * H * 4], settled[W * H * 4];
 
     for (int i = 0; i < 3; i++) {
         build_two_blocks(f.ui, &IN0, 0.5f);
         render_frame(&f);
     }
-    snapshot(&f, base);
+    uint8_t *base = snapshot(&f);
 
     /* Mutate only the value label */
     build_two_blocks(f.ui, &IN0, 0.75f);
     render_frame(&f);
-    snapshot(&f, changed);
-    OT_EXPECT(memcmp(base, changed, sizeof base) != 0); /* pixels changed */
+    const uint8_t *changed = pixels(&f);
+    OT_EXPECT(memcmp(base, changed, FRAME_BYTES) != 0);
+    memcpy(base, changed, FRAME_BYTES);
 
     /* Settle on the new value: replays the newly-recorded state */
     build_two_blocks(f.ui, &IN0, 0.75f);
     render_frame(&f);
-    snapshot(&f, settled);
-    OT_EXPECT(memcmp(changed, settled, sizeof changed) == 0);
+    OT_EXPECT_MEM_EQ(pixels(&f), base, FRAME_BYTES);
 
+    free(base);
     fixture_close(&f);
 }
 
@@ -225,21 +233,20 @@ static void test_hidpi_scroll_clip_alignment(void) {
 static void test_child_removal_invalidates_record(void) {
     fixture f;
     fixture_open(&f);
-    uint8_t full[W * H * 4], shrunk[W * H * 4], reference[W * H * 4], stable[W * H * 4];
 
     for (int i = 0; i < 3; i++) {
         build_two_blocks(f.ui, &IN0, 0.5f);
         render_frame(&f);
     }
-    snapshot(&f, full);
+    uint8_t *full = snapshot(&f);
 
     optics_ui_begin(f.ui, &IN0);
     optics_ui_label(f.ui, &(optics_ui_label_opts){.text = "header##hdr"});
     optics_ui_label(f.ui, &(optics_ui_label_opts){.text = "val=0.50", .box = {.id = "val_node"}});
     optics_ui_test_end(f.ui);
     render_frame(&f);
-    snapshot(&f, shrunk);
-    OT_EXPECT(memcmp(full, shrunk, sizeof full) != 0);
+    const uint8_t *shrunk = pixels(&f);
+    OT_EXPECT(memcmp(full, shrunk, FRAME_BYTES) != 0);
 
     {
         fixture g;
@@ -252,18 +259,17 @@ static void test_child_removal_invalidates_record(void) {
             optics_ui_test_end(g.ui);
             render_frame(&g);
         }
-        snapshot(&g, reference);
+        OT_EXPECT_MEM_EQ(shrunk, pixels(&g), FRAME_BYTES);
         fixture_close(&g);
     }
-    OT_EXPECT(memcmp(shrunk, reference, sizeof shrunk) == 0);
 
     optics_ui_begin(f.ui, &IN0);
     optics_ui_test_end(f.ui);
     render_frame(&f);
-    snapshot(&f, stable);
+    const uint8_t *empty = pixels(&f);
     bool any_ink = false;
-    for (size_t i = 0; i + 2 < sizeof stable; i += 4) {
-        if (stable[i] || stable[i + 1] || stable[i + 2]) {
+    for (size_t i = 0; i < FRAME_BYTES; i += 4) {
+        if (empty[i] || empty[i + 1] || empty[i + 2]) {
             any_ink = true;
             break;
         }
@@ -274,9 +280,9 @@ static void test_child_removal_invalidates_record(void) {
         build_two_blocks(f.ui, &IN0, 0.5f);
         render_frame(&f);
     }
-    snapshot(&f, stable);
-    OT_EXPECT(memcmp(full, stable, sizeof full) == 0);
+    OT_EXPECT_MEM_EQ(pixels(&f), full, FRAME_BYTES);
 
+    free(full);
     fixture_close(&f);
 }
 
