@@ -7,7 +7,7 @@ not on crates.io yet (see the
 [publication gate](../explanation/rust-bindings.md#publication-gate)), so the
 supported forms are Git and path dependencies.
 
-For a build without Slang, unpack a verified Optics source release
+For a build without Slang, [verify and unpack a source release](use-release-archive.md)
 containing `libs/gfx/generated/manifest.json` alongside your project.
 Use the same unpacked tree for all Optics crates. For example,
 

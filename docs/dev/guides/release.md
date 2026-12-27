@@ -1,10 +1,10 @@
 # Release
 
-Optics uses a manual source-release process. There is no automated repository
-release workflow, so cutting release notes and publishing remain explicit
-maintainer steps. User-visible changes are recorded by hand in the root
-[`CHANGELOG.md`](../../../CHANGELOG.md) under `## [Unreleased]`; promoting that
-section to a version heading is part of the release commit.
+The [source release workflow](../../../.github/workflows/release.yml) prepares
+a draft when a maintainer pushes a new version tag. Maintainers own release
+qualification, notes and publication. Record user-visible changes in the root
+[`CHANGELOG.md`](../../../CHANGELOG.md) under `## [Unreleased]`. Promote that
+section to a version heading in the release commit.
 
 ## Version Domains
 
@@ -207,47 +207,73 @@ Acceptance checklist:
 
 ## Create the Source Artifact
 
-Prepare the universal archive on Linux x86-64 with Slang 2026.21,
-SPIRV-Tools and DXC v1.10.2611. Use the pinned downloads and checksums
-in the [archive CI step](../../../.github/workflows/ci.yml). Put `slangc`
-and `dxv` on PATH and the DXC libraries on LD_LIBRARY_PATH for assembly.
-Use a fresh build directory to avoid inheriting test or example flags.
+The Linux x86-64 [CI job](../../../.github/workflows/ci.yml) and the tag
+workflow call the [same qualification script](../../../tools/ci/qualify-release.sh).
+The runner [stages Slang](../../../tools/ci/setup-linux.sh) 2026.21 and
+the script stages DXC v1.10.2611. Both downloads have pinned SHA-256 values.
+The runner supplies SPIRV-Tools. Retain the logged tool versions and digest.
+
+To reproduce the checks locally, start at the root of a clean release
+checkout with the Linux test dependencies, libclang, Cargo, jq, GNU tar
+and xz. Set `SLANG_ROOT` and `DXC_ROOT` to the unpacked tool directories.
+Keep Slang off the parent shell's PATH. Use a new output directory.
 
 ```bash
-meson setup build-archive --buildtype=release -Dbundle_shaders=true
-meson dist -C build-archive --no-tests
-```
-
-The dist hook compiles the staged sources for all four GPU targets.
-It checks SPIR-V and DXIL before writing the manifest. A plain Meson
-archive omits these outputs. Keep the original sources in both forms.
-
-Run the consumer gate on a Linux builder without Slang on PATH. Fetch
-the locked Cargo dependencies first. The gate unpacks a private copy,
-links the Rust example offline, builds the C libraries and checks stale,
-corrupt and missing inputs.
-
-```bash
+set -eu
 cargo fetch --locked
-bash tools/ci/check-shader-archive.sh build-archive/meson-dist/*.tar.xz
+PATH="$SLANG_ROOT/bin:$DXC_ROOT/bin:$PATH" LD_LIBRARY_PATH="$DXC_ROOT/lib" \
+  bash tools/ci/build-shader-archive.sh build-archive
+bash tools/ci/check-shader-archive.sh build-archive/*.tar.xz
+(cd build-archive && sha256sum --check ./*.sha256sum)
 ```
 
-Repeat the release build and tests on a separate unpacked copy with the
-development toolchain. Check `-Dshader_mode=source` as well. Keep the
-platform gates above for runtime behavior. Publish the verified Meson
-archive and its checksum together.
+The [builder](../../../tools/ci/build-shader-archive.sh) runs the Meson
+dist hook twice. It compares all generated files, normalizes archive order,
+timestamps and ownership, and compares the complete compressed archives.
+It tests source mode with the bundle present and compares Vulkan outputs.
+This establishes repeatability on that host. Keep the platform and hardware
+checks above for runtime behavior.
+
+CI disconnects the [consumer check](../../../tools/ci/check-shader-archive.sh)
+from the network with a Linux network namespace. The check verifies every
+target, builds the workspace example, runs an independent Rust application
+and tests installed C and C++ consumers. It also rejects stale, corrupt
+and incomplete inputs. See the [downstream guide](../../how-to/use-release-archive.md)
+for the supported archive layout.
 
 ## Tag and Publish
 
+Restrict version tag creation to maintainers. Confirm the release commit
+passed the required checks on main and that its changelog entry is ready.
+Push one new annotated tag for that commit.
+
 ```bash
 set -e
-git tag -a v<VERSION> -m "Optics <VERSION>"
-git push origin main v<VERSION>
+version=$(meson introspect --projectinfo meson.build | jq -er .version)
+git tag -a "v$version" -m "Optics $version"
+git push origin "v$version"
 ```
 
-Create the repository release from that tag, attach the verified Meson archive
-and checksum, and publish the prepared release notes. Publishing Rust crates or
-system packages is a separate action and must use the versions recorded in
+The read-only build job checks the version and uploads the verified pair.
+A separate writer checks the tag commit and digest, then creates a draft
+containing `optics-VERSION.tar.xz` and `optics-VERSION.tar.xz.sha256sum`.
+Review the workflow run and add the release notes. Download both draft
+assets into an empty directory and compare the archive to the SHA-256
+recorded in the qualification log. Check again after publication.
+
+```bash
+file="optics-$version.tar.xz"
+printf '%s  %s\n' "${EXPECTED_SHA256:?Copy the build job digest}" "$file" | sha256sum -c -
+sha256sum -c "$file.sha256sum"
+```
+
+If qualification fails, inspect the failing step before retrying. For
+an interrupted upload, inspect the draft and recover the verified pair
+from that run. Never mix files from different runs. Resolve a source
+defect in a new commit and version. Publish only after the tag, evidence
+and assets agree.
+
+Publish Rust crates or system packages separately using the versions in
 their manifests and metadata. The Rust crates remain Git/path-distributed until
 the publication gate in [Rust Bindings](../../explanation/rust-bindings.md#publication-gate)
 is met; do not publish a `-sys` crate that still requires `libclang` on the

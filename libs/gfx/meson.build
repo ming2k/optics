@@ -186,7 +186,11 @@ if not gfx_headless
     endif
     message('Using verified ' + shader_target + ' shaders from the source archive')
   else
-    slangc = find_program('slangc', native : true)
+    slangc = find_program('slangc', native : true, required : false)
+    if not slangc.found()
+      error('Source shaders require slangc. Install Slang or unpack the Optics release asset ' +
+            'optics-' + meson.project_version() + '.tar.xz and use -Dshader_mode=precompiled.')
+    endif
   endif
 
   foreach line : plan

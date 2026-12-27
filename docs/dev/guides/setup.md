@@ -1,7 +1,7 @@
 # Setup
 
 Use this guide to prepare a checkout for changes across the Optics monorepo.
-The [root README](../../../README.md) contains the shorter build-only path.
+For library builds without Slang, use the [release archive](../../how-to/use-release-archive.md).
 
 ## Prerequisites
 

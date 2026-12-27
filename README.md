@@ -49,8 +49,9 @@ compiler and linker before creating the build directory.
 
 ### Building the libraries without Slang
 
-Use the maintainer's source archive containing `libs/gfx/generated/manifest.json`.
-Verify the archive checksum, unpack it and run these commands from its root.
+Download the maintainer's `optics-VERSION.tar.xz` release asset.
+[Verify and unpack the archive](docs/how-to/use-release-archive.md), then
+run these commands from its root.
 
 ```bash
 meson setup build --buildtype=release -Dshader_mode=precompiled
