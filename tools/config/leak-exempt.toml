@@ -32,7 +32,7 @@ replaces = "tests/text/unit/test_text_lifecycle.c"
 # an arena the caller forgot to reset — asserted in the arena tests.
 [kind.optics_gfx_path_create]
 reason = "borrows from the caller's arena; there is no device or host resource to release, and the arena reset is the assertion"
-replaces = "tests/gfx/unit/test_arena.c"
+replaces = "tests/gfx/unit/test_canvas_path.c"
 no_release_twin = "a path is arena-allocated by design, so it has no release function; the arena reset releases it"
 
 # Both of the following allocate through the same host funnel as everything else

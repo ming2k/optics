@@ -6,9 +6,7 @@
 2. Libraries may not reference retired branded OS materials or
    `optics_material_*` symbols, and no library may reference the retired
    top-level `motion` library or keep retired library directories.
-3. Every public header / shader snippet under `include/` and `libs/*/include/`
-   must be listed in `install_headers(...)` in its owning `meson.build`, so
-   `meson install` can never ship a broken include tree.
+3. The configured header installation plan is verified separately by Meson tests.
 4. Every public header declaring `OPTICS_<MOD>_API` or `OPTICS_<MOD>_INLINE`
    symbols must carry an `extern "C"` guard for C++ consumers.
 
@@ -48,6 +46,8 @@ from __future__ import annotations
 import re
 import sys
 from pathlib import Path
+
+from c_source import strip_comments
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -92,9 +92,6 @@ SOURCE_SUFFIXES = {".c", ".h", ".m", ".mm"}
 PUBLIC_SYMBOL_DECL_RE = re.compile(
     r"\bOPTICS_[A-Z]+_(?:API|INLINE)\b[^;{]*?\boptics_[a-z]+_[a-z0-9_]+\s*\("
 )
-INSTALL_HEADERS_BLOCK_RE = re.compile(r"install_headers\s*\((.*?)\)", re.DOTALL)
-STRING_LITERAL_RE = re.compile(r"'([^']+)'")
-
 # Retired top-level library directories. Their absence is structural: a
 # resurrected `libs/material` reintroduces the whole retired surface at once.
 FORBIDDEN_LIB_DIRS = ("svg", "scene", "material", "motion")
@@ -102,70 +99,6 @@ FORBIDDEN_LIB_DIRS = ("svg", "scene", "material", "motion")
 # Source suffixes the boundary rules apply to. `.slang` is not optional: it is
 # where a surface material's algorithm actually lives.
 BOUNDARY_SUFFIXES = SOURCE_SUFFIXES | {".slang", ".glsl", ".comp", ".frag", ".vert"}
-
-
-def strip_comments_and_literals(text: str) -> str:
-    """Replace comments and string/char literals with spaces, preserving lines."""
-    out: list[str] = []
-    i = 0
-    state = "code"
-    while i < len(text):
-        ch = text[i]
-        nxt = text[i + 1] if i + 1 < len(text) else ""
-        if state == "code":
-            if ch == "/" and nxt == "/":
-                state = "line"
-                out.extend("  ")
-                i += 2
-                continue
-            if ch == "/" and nxt == "*":
-                state = "block"
-                out.extend("  ")
-                i += 2
-                continue
-            if ch == '"':
-                state = "string"
-                out.append(" ")
-                i += 1
-                continue
-            if ch == "'":
-                state = "char"
-                out.append(" ")
-                i += 1
-                continue
-            out.append(ch)
-            i += 1
-            continue
-        if state == "line":
-            if ch == "\n":
-                state = "code"
-                out.append("\n")
-            else:
-                out.append(" ")
-            i += 1
-            continue
-        if state == "block":
-            if ch == "*" and nxt == "/":
-                state = "code"
-                out.extend("  ")
-                i += 2
-                continue
-            out.append("\n" if ch == "\n" else " ")
-            i += 1
-            continue
-        # string / char
-        if ch == "\\" and i + 1 < len(text):
-            out.extend("  ")
-            i += 2
-            continue
-        if (state == "string" and ch == '"') or (state == "char" and ch == "'"):
-            state = "code"
-            out.append(" ")
-            i += 1
-            continue
-        out.append("\n" if ch == "\n" else " ")
-        i += 1
-    return "".join(out)
 
 
 def line_of(text: str, offset: int) -> int:
@@ -188,7 +121,7 @@ MODULE_HEADER_RE = re.compile(r"optics/([a-z]+)(?:\.h$|/)")
 def check_source(path: Path, raw: str) -> list[str]:
     rel = path.relative_to(ROOT)
     mod = rel.parts[1]
-    code = strip_comments_and_literals(raw)
+    code = strip_comments(raw)
     errors: list[str] = []
 
     def reject(pattern: re.Pattern[str], message: str) -> None:
@@ -235,55 +168,12 @@ def check_source(path: Path, raw: str) -> list[str]:
     return errors
 
 
-def installed_header_paths(meson_file: Path) -> set[str]:
-    text = meson_file.read_text(encoding="utf-8")
-    installed: set[str] = set()
-    for block in INSTALL_HEADERS_BLOCK_RE.findall(text):
-        for literal in STRING_LITERAL_RE.findall(block):
-            if literal.startswith("include/"):
-                installed.add(literal)
-    return installed
-
-
-def check_installed_headers() -> list[str]:
-    errors: list[str] = []
-
-    root_installed = installed_header_paths(ROOT / "meson.build")
-    for path in sorted((ROOT / "include").rglob("*")):
-        if not path.is_file() or path.suffix not in {".h", ".slang"}:
-            continue
-        rel = path.relative_to(ROOT).as_posix()
-        if rel not in root_installed:
-            errors.append(f"{rel}: public header missing from meson.build install_headers()")
-
-    # Rebuild each library path from its name: MSYS2's Python joins iterdir()
-    # children with a backslash while rglob() yields forward slashes, and
-    # relative_to() then sees two unrelated paths.
-    for name in sorted(p.name for p in (ROOT / "libs").iterdir() if p.is_dir()):
-        lib_dir = ROOT / "libs" / name
-        meson_file = lib_dir / "meson.build"
-        inc_dir = lib_dir / "include"
-        if not meson_file.is_file() or not inc_dir.is_dir():
-            continue
-        lib_installed = installed_header_paths(meson_file)
-        for path in sorted(inc_dir.rglob("*")):
-            if not path.is_file() or path.suffix not in {".h", ".slang"}:
-                continue
-            rel = path.relative_to(lib_dir).as_posix()
-            if rel not in lib_installed:
-                errors.append(
-                    f"{path.relative_to(ROOT)}: public header missing from "
-                    f"{meson_file.relative_to(ROOT)} install_headers()"
-                )
-    return errors
-
-
 def check_extern_c_guards() -> list[str]:
     errors: list[str] = []
     headers = list((ROOT / "include").rglob("*.h")) + list((ROOT / "libs").glob("*/include/**/*.h"))
     for path in sorted(headers):
         raw = path.read_text(encoding="utf-8", errors="replace")
-        code = strip_comments_and_literals(raw)
+        code = strip_comments(raw)
         if PUBLIC_SYMBOL_DECL_RE.search(code) and 'extern "C"' not in raw:
             errors.append(
                 f"{path.relative_to(ROOT)}: declares public symbols without an extern \"C\" guard"
@@ -317,7 +207,6 @@ def check_tree() -> list[str]:
                     f"{path.relative_to(ROOT)}: shader source must not live in public include/"
                 )
 
-    errors += check_installed_headers()
     errors += check_extern_c_guards()
 
     return errors
@@ -386,10 +275,10 @@ def self_test() -> list[str]:
     # not fail the rule. This is the property that keeps the error messages and
     # the ADR references writable.
     prose = "/* do not reintroduce liquid_glass here (ADR-0174) */\nint x;\n"
-    if MATERIAL_RE.search(strip_comments_and_literals(prose)):
+    if MATERIAL_RE.search(strip_comments(prose)):
         errors.append("a comment naming a retired material must not fail the rule")
     literal = 'const char *s = "liquid_glass";\n'
-    if MATERIAL_RE.search(strip_comments_and_literals(literal)):
+    if MATERIAL_RE.search(strip_comments(literal)):
         errors.append("a string literal naming a retired material must not fail the rule")
 
     # Rule 6 matchers (ADR-0205): the call shapes a presenter would write, and
@@ -509,7 +398,7 @@ def main() -> int:
 
     print(
         "library purity ok: no stdout in libs, no branded materials or retired top-level "
-        "libraries, all public headers installed with extern \"C\" guards, no shader sources "
+        "libraries, public headers checked for extern \"C\" guards, no shader sources "
         "in public include/, window frames record their damage"
     )
     return 0

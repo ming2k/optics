@@ -599,7 +599,9 @@ bool optics_gfx_observe_frame_drain_check(const optics_gfx_device *d) {
 
 #if defined(OPTICS_GFX_OBSERVE_ATTRIBUTION)
 /* Render "<kind>#<instance>" into its own ring slot and return it. Each slot
- * owns its storage, so a later instance never invalidates an earlier name. */
+ * owns its storage, so a later instance never invalidates an earlier name.
+ * Keep the helper observable in optimized objects (ADR-0130). */
+[[gnu::noinline]]
 static const char *name_render(optics_gfx_observe_row *r, uint32_t slot, uint32_t instance) {
     snprintf(r->names[slot].name, sizeof(r->names[slot].name), "%s#%u", r->kind, instance);
     return r->names[slot].name;

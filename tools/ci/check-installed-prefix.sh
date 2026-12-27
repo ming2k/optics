@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smoke-test a full Linux desktop install without touching the system prefix.
+# Smoke-test a staged Linux or MSYS2 desktop install.
 set -euo pipefail
 build_dir=${1:-build}
 CC=${CC:-cc}
@@ -11,9 +11,18 @@ PCDIR="$(dirname "$(find "$STAGE/root" -name optics.pc | head -n 1)")"
 LIBDIR="$(dirname "$PCDIR")"
 INCDIR="$(dirname "$(find "$STAGE/root" -path '*/include/optics/optics.h' | head -n 1)")"
 INCDIR="$(dirname "$INCDIR")"
-export PKG_CONFIG_SYSROOT_DIR="$STAGE/root"
 export PKG_CONFIG_PATH="$PCDIR"
-export LD_LIBRARY_PATH="$LIBDIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+pc_args=()
+link_args=()
+if [[ -n ${MSYSTEM:-} ]]; then
+  # Relocate the .pc prefix from lib/pkgconfig and find DLLs in bin.
+  pc_args+=(--define-prefix)
+  export PATH="${INCDIR%/*}/bin:$PATH"
+else
+  export PKG_CONFIG_SYSROOT_DIR="$STAGE/root"
+  export LD_LIBRARY_PATH="$LIBDIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+  link_args+=("-Wl,-rpath,$LIBDIR")
+fi
 version=$(meson introspect --projectinfo "$build_dir" | python3 -c 'import json, sys; print(json.load(sys.stdin)["version"])')
 packages=(optics optics-gfx optics-text optics-window optics-ui optics-app)
 for package in "${packages[@]}"; do
@@ -34,8 +43,8 @@ for edge in text:gfx window:gfx ui:gfx ui:text app:window app:ui; do
   rm "$STAGE/$dependency.pc"
 done
 
-read -ra cflags <<< "$(pkg-config --cflags optics)"
-read -ra libs <<< "$(pkg-config --libs optics)"
+read -ra cflags <<< "$(pkg-config "${pc_args[@]}" --cflags optics)"
+read -ra libs <<< "$(pkg-config "${pc_args[@]}" --libs optics)"
 cat > "$STAGE/c23_consumer.c" <<'EOF'
 #include <assert.h>
 #include <optics/optics.h>
@@ -57,7 +66,7 @@ int main(void) {
 EOF
 "$CC" -std=c23 -Wall -Wextra -Werror \
   "${cflags[@]}" "$STAGE/c23_consumer.c" "${libs[@]}" \
-  -Wl,-rpath,"$LIBDIR" -o "$STAGE/c23_consumer"
+  "${link_args[@]}" -o "$STAGE/c23_consumer"
 "$STAGE/c23_consumer"
 
 cat > "$STAGE/cpp23_consumer.cpp" <<'EOF'
@@ -80,7 +89,7 @@ int main() {
 EOF
 "$CXX" -std=c++23 -Wall -Wextra -Wno-missing-field-initializers -Wpedantic -Werror \
   "${cflags[@]}" "$STAGE/cpp23_consumer.cpp" "${libs[@]}" \
-  -Wl,-rpath,"$LIBDIR" -o "$STAGE/cpp23_consumer"
+  "${link_args[@]}" -o "$STAGE/cpp23_consumer"
 "$STAGE/cpp23_consumer"
 
 cat > "$STAGE/motion_standalone.c" <<'EOF'

@@ -279,14 +279,29 @@ def _self_test():
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            start_new_session=True,
         )
-        deadline = time.monotonic() + 2.0
-        while time.monotonic() < deadline and not (
-            sig_out.exists() and sig_out.stat().st_size > 0
-        ):
-            time.sleep(0.02)
-        proc.send_signal(signal.SIGTERM)
-        _, err = proc.communicate(timeout=5)
+        try:
+            # Both signal handlers are installed before the first sample.
+            deadline = time.monotonic() + 8.0
+            while time.monotonic() < deadline:
+                if proc.poll() is not None:
+                    raise AssertionError(f"collector exited during startup: {proc.returncode}")
+                if sig_out.exists() and b"ordinal=1" in sig_out.read_bytes():
+                    break
+                time.sleep(0.02)
+            else:
+                raise AssertionError("collector did not capture the first sample within 8s")
+            proc.send_signal(signal.SIGTERM)
+            _, err = proc.communicate(timeout=5)
+        except BaseException:
+            # The fixture inherits the collector's pipes and can outlive it.
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.communicate(timeout=2)
+            raise
         assert proc.returncode == 0, f"expected 0 on SIGTERM graceful exit, got {proc.returncode}: {err}"
         text = sig_out.read_text()
         assert "# optics Wayland pacing v1" in text and "ordinal=2" in text

@@ -17,15 +17,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The exact version tools/format.sh pins (CF_VERSION): output differs
-      # between major versions, so the distro's clang-format is not used.
       - name: Install clang-format
         run: |
           pipx install 'clang-format==22.1.8'
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: Format check
-        run: ./tools/format.sh --check
+      - name: Check tracked sources
+        shell: bash
+        run: |
+          git ls-files -z -- '*.c' '*.h' '*.m' '*.cpp' |
+            xargs -0 -r clang-format --dry-run --Werror --
 
   workflow-lint:
     name: workflow lint (actionlint)
@@ -45,52 +46,41 @@ jobs:
         with:
           args: -color -shellcheck= -pyflakes=
 
+      - name: Check CI shell scripts
+        run: shellcheck tools/ci/*.sh
+
   build-and-test:
-    name: build & test (${{ matrix.runner }}, ${{ matrix.config }})
+    name: build & test (${{ matrix.runner }}, ${{ matrix.compiler }}, ${{ matrix.config }})
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
+        # Exercise the Clang floor on both native architectures. Compare the
+        # newer Clang and the GCC floor under the same Ubuntu release.
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
         config: [release, asan-ubsan]
+        compiler: [clang-19]
+        include:
+          - runner: ubuntu-26.04
+            compiler: clang-22
+            config: release
+            consumer_cc: gcc-15
+            consumer_cxx: g++-15
+          - runner: ubuntu-26.04
+            compiler: gcc-15
+            config: release
+            consumer_cc: clang-22
+            consumer_cxx: clang++-22
     env:
       DEBIAN_FRONTEND: noninteractive
-      # C23 #embed requires Clang >= 19 or GCC >= 15 (tested separately on Fedora).
-      CC: clang-19
-      CXX: clang++-19
     steps:
       - uses: actions/checkout@v4
 
-      # GitHub's ubuntu image ships Meson 1.3, below this project's 1.8 floor.
-      - name: Install Meson >= 1.8
+      - name: Prepare the native toolchain and stage Slang
         run: |
-          sudo python3 -m pip install --break-system-packages --ignore-installed 'meson>=1.8.0'
-
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
-            build-essential clang-19 lld ninja-build pkg-config libclang-rt-19-dev \
-            libvulkan-dev vulkan-validationlayers mesa-vulkan-drivers spirv-tools \
-            libfreetype-dev libharfbuzz-dev libfontconfig1-dev libfribidi-dev \
-            libwayland-dev wayland-protocols libxkbcommon-dev \
-            libsystemd-dev fonts-noto-cjk sway
-
-      - name: Stage Slang compiler
-        run: |
-          cd "$RUNNER_TEMP" || exit 1
-          SLANG_VER="2026.21"
-          case "$(uname -m)" in
-            x86_64) sha=691f9341e5bec099eec97ee30a83bcbef541cee7fe3b4de68a821d42f9506c2f ;;
-            aarch64) sha=8d5974d27b3d8ce517091482ac154ccc9442b24abb9568e8de739c62f9a638aa ;;
-            *) exit 1 ;;
-          esac
-          curl -fsSL --retry 3 --max-time 120 -o slang.tar.gz \
-            "https://github.com/shader-slang/slang/releases/download/v${SLANG_VER}/slang-${SLANG_VER}-linux-$(uname -m).tar.gz"
-          echo "$sha  slang.tar.gz" | sha256sum -c -
-          mkdir slang
-          tar xf slang.tar.gz -C slang
-          "$RUNNER_TEMP/slang/bin/slangc" -version
+          bash tools/ci/setup-linux.sh ${{ matrix.compiler }} --stage-slang
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk sway
 
       - name: Verify the release source archive without Slang on the consumer PATH
         if: matrix.config == 'release' && matrix.runner == 'ubuntu-24.04'
@@ -115,9 +105,6 @@ jobs:
       - name: Enable Slang for development checks
         run: echo "$RUNNER_TEMP/slang/bin" >> "$GITHUB_PATH"
 
-      - name: Wayland listener contract
-        run: python3 tools/check_listeners.py
-
       - name: Configure (release)
         if: matrix.config == 'release'
         run: |
@@ -130,6 +117,17 @@ jobs:
             --buildtype=debugoptimized \
             -Db_sanitize=address,undefined \
             -Db_lundef=false
+
+      - name: Verify Meson selected the requested C and C++ toolchains
+        run: |
+          jq -e --arg compiler "${{ matrix.compiler }}" '
+            [.host.c, .host.cpp] | all(
+              (.id + "-" + ((.version // "") | split(".")[0])) == $compiler and
+              (.id != "clang" or .linker_id == "ld.lld")
+            )' build/meson-info/intro-compilers.json || {
+              meson introspect --compilers build
+              exit 1
+            }
 
       - name: Compile
         run: meson compile -C build
@@ -192,6 +190,48 @@ jobs:
         if: matrix.config == 'release'
         run: bash tools/ci/check-installed-prefix.sh build
 
+      - name: Verify installed libraries with the other compiler
+        if: matrix.consumer_cc
+        env:
+          CC: ${{ matrix.consumer_cc }}
+          CXX: ${{ matrix.consumer_cxx }}
+        run: |
+          # Ubuntu packages the C++ driver in g++-N or clang-N.
+          package=$CC
+          if [[ $CC == gcc-* ]]; then package=$CXX; fi
+          sudo apt-get install -y --no-install-recommends "$package"
+          bash tools/ci/check-installed-prefix.sh build
+
+      - name: Record release performance on Lavapipe
+        if: matrix.config == 'release'
+        shell: bash
+        env:
+          OPTICS_GFX_ALLOW_SOFTWARE_DEVICE: 1
+          OPTICS_PERF_SAMPLES: 20
+          OPTICS_PERF_REPORT_JSON: build/optics-perf-report.json
+        run: |
+          icd="$(sh tools/ci/find-lavapipe-icd.sh)"
+          export VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd"
+          ./build/tests/gfx/bench/bench_suite | tee build/optics-perf-summary.txt
+          jq -e '.hardware.gpu_available and (.gpu_scenarios | length > 0)' "$OPTICS_PERF_REPORT_JSON"
+          {
+            echo "## Optics performance ($CC, $(uname -m))"
+            echo '```text'
+            cat build/optics-perf-summary.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload performance report artifact
+        if: matrix.config == 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: optics-perf-report-${{ matrix.compiler }}-${{ runner.arch }}
+          path: |
+            build/optics-perf-report.json
+            build/meson-info/intro-compilers.json
+            build/meson-info/intro-machines.json
+          if-no-files-found: error
+
   feature-matrix:
     name: feature matrix (${{ matrix.name }})
     runs-on: ubuntu-24.04
@@ -199,33 +239,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Full builds check attribution is absent. Exercise its optimized
+          # implementation and the reduced install plan in the same job.
           - name: no-ui
-            flags: -Dtext=false
+            flags: -Dtext=false -Dobserve_attribution=true
     env:
       DEBIAN_FRONTEND: noninteractive
-      CC: clang-19
-      CXX: clang++-19
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install Meson >= 1.8
-        run: |
-          sudo python3 -m pip install --break-system-packages --ignore-installed 'meson>=1.8.0'
-
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
-            build-essential clang-19 lld ninja-build pkg-config \
-            libvulkan-dev vulkan-validationlayers mesa-vulkan-drivers spirv-tools \
-            libfreetype-dev libharfbuzz-dev libfontconfig1-dev libfribidi-dev \
-            libwayland-dev wayland-protocols libxkbcommon-dev \
-            libsystemd-dev fonts-noto-cjk sway
-
-      - name: Install Slang compiler
-        run: |
-          SLANG_VER="2026.21"
-          curl -sSL "https://github.com/shader-slang/slang/releases/download/v${SLANG_VER}/slang-${SLANG_VER}-linux-x86_64.tar.gz" | sudo tar -xz -C /usr/local
+      - name: Prepare the native toolchain
+        run: bash tools/ci/setup-linux.sh clang-19
 
       - name: Configure reduced feature build
         run: |
@@ -239,105 +262,6 @@ jobs:
         run: |
           meson test -C build --print-errorlogs \
             --suite unit --suite e2e --suite lint --suite tooling
-
-  gcc-build:
-    # GCC 15 is the other #embed-capable compiler. ubuntu-24.04 has none, so
-    # this job runs in a Fedora 42 container (GCC 15, wayland-protocols >= 1.32).
-    # It builds optimised with examples: optimisation is what exposes undefined
-    # behaviour (an uninitialised pointer in test_svg_geometry once became a
-    # wild write only at -O2 while every -O0 leg stayed green), and a second
-    # compiler finds what one compiler's diagnostics and codegen hide.
-    name: build (gcc-15, fedora:42)
-    runs-on: ubuntu-24.04
-    container: fedora:42
-    env:
-      CC: gcc
-      CXX: g++
-    steps:
-      - name: Install build dependencies
-        run: |
-          dnf -y install --setopt=install_weak_deps=False \
-            gcc gcc-c++ git ninja-build pkgconf-pkg-config python3-pip curl tar gzip \
-            vulkan-headers vulkan-loader-devel vulkan-validation-layers mesa-vulkan-drivers spirv-tools \
-            freetype-devel harfbuzz-devel fontconfig-devel fribidi-devel \
-            wayland-devel wayland-protocols-devel libxkbcommon-devel systemd-devel \
-            google-noto-sans-cjk-fonts sway util-linux
-          python3 -m pip install 'meson>=1.8.0'
-
-      - uses: actions/checkout@v4
-
-      - name: Install Slang compiler
-        run: |
-          SLANG_VER="2026.21"
-          curl -sSL "https://github.com/shader-slang/slang/releases/download/v${SLANG_VER}/slang-${SLANG_VER}-linux-x86_64.tar.gz" | tar -xz -C /usr/local
-
-      - name: Configure
-        run: meson setup build -Dexamples=true -Dtests=true --buildtype=release
-
-      - name: Compile
-        run: meson compile -C build
-
-      - name: "Test (headless: unit + e2e + lint + tooling)"
-        run: |
-          meson test -C build --print-errorlogs \
-            --suite unit --suite e2e --suite lint --suite tooling
-
-      - name: "Test (integration: Lavapipe)"
-        env:
-          OPTICS_TEST_REQUIRE_CJK: 1
-          OPTICS_GFX_ALLOW_SOFTWARE_DEVICE: 1
-          OPTICS_TEST_REQUIRE_GPU: 1
-          OPTICS_TEST_REQUIRE_LAVAPIPE: 1
-          OPTICS_TEST_REQUIRE_VALIDATION: 1
-        run: |
-          icd="$(sh tools/ci/find-lavapipe-icd.sh)"
-          export VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd"
-          export VK_LAYER_SETTINGS_PATH="$PWD/tools/config/vk_layer_settings.txt"
-          # Each Lavapipe process uses all runner cores. Avoid competing
-          # software GPUs while retaining the normal frame fence deadline.
-          meson test -C build --suite integration -j 1 --print-errorlogs --max-lines 500
-
-      - name: "Perf Suite (Schema v1 cross-machine report)"
-        env:
-          OPTICS_GFX_ALLOW_SOFTWARE_DEVICE: 1
-          OPTICS_PERF_SAMPLES: 20
-          OPTICS_PERF_REPORT_JSON: build/optics-perf-report.json
-        run: |
-          set -euo pipefail
-          icd="$(sh tools/ci/find-lavapipe-icd.sh)"
-          export VK_DRIVER_FILES="$icd" VK_ICD_FILENAMES="$icd"
-          ./build/tests/gfx/bench/bench_suite | tee build/optics-perf-summary.txt
-          {
-            echo "## Optics Performance Suite (Schema v1)"
-            echo '```text'
-            cat build/optics-perf-summary.txt
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload performance report artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: optics-perf-report-gcc15
-          path: build/optics-perf-report.json
-          if-no-files-found: error
-
-      # Conforms tier (ADR-0202): real Wayland window on headless sway +
-      # lavapipe, injecting real wl_pointer motion/click via a virtual pointer and
-      # checking both optics_window_event delivery and OPTICS_WINDOW_CAPTURE pixels.
-      - name: "Test (conformance: headless sway + native input)"
-        run: |
-          export VK_LAYER_SETTINGS_PATH="$PWD/tools/config/vk_layer_settings.txt"
-          # Headless Sway needs neither root nor Fedora's file capabilities.
-          # Use an unprivileged copy inside the disposable container.
-          home="$(mktemp -d)"
-          install -m 0755 "$(command -v sway)" "$home/sway"
-          chown nobody "$home" build/meson-logs
-          runuser -u nobody -- env HOME="$home" PATH="$home:$PATH" \
-            VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation \
-            sh tools/ci/run-conformance-sway.sh build --no-rebuild --logbase conformance
-          if grep -E 'vulkan-validation:0:|VUID-|Validation Error|SYNC-HAZARD' build/meson-logs/conformance.txt; then
-            exit 1
-          fi
 
   wasi:
     name: wasm32-wasip1 (CPU, WebGPU, Rust)
@@ -406,29 +330,10 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       DEBIAN_FRONTEND: noninteractive
-      CC: clang-19
-      CXX: clang++-19
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install Meson >= 1.8
-        run: |
-          sudo python3 -m pip install --break-system-packages --ignore-installed 'meson>=1.8.0'
-
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
-            build-essential clang-19 lld ninja-build pkg-config \
-            libvulkan-dev vulkan-validationlayers mesa-vulkan-drivers spirv-tools \
-            libfreetype-dev libharfbuzz-dev libfontconfig1-dev libfribidi-dev \
-            libwayland-dev wayland-protocols libxkbcommon-dev \
-            libsystemd-dev
-
-      - name: Install Slang compiler
-        run: |
-          SLANG_VER="2026.21"
-          curl -sSL "https://github.com/shader-slang/slang/releases/download/v${SLANG_VER}/slang-${SLANG_VER}-linux-x86_64.tar.gz" | sudo tar -xz -C /usr/local
+      - name: Prepare the native toolchain
+        run: bash tools/ci/setup-linux.sh clang-19
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -437,7 +342,8 @@ jobs:
       - name: Build and install C libraries
         run: |
           meson setup build -Dexamples=false -Dtests=false --buildtype=release
-          sudo meson install -C build
+          meson compile -C build
+          sudo meson install -C build --no-rebuild
 
       - name: cargo fmt + clippy + test (dynamic & static)
         run: |
@@ -456,29 +362,10 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       DEBIAN_FRONTEND: noninteractive
-      CC: clang-19
-      CXX: clang++-19
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install Meson >= 1.8
-        run: |
-          sudo python3 -m pip install --break-system-packages --ignore-installed 'meson>=1.8.0'
-
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
-            build-essential clang-19 lld ninja-build pkg-config \
-            libvulkan-dev vulkan-validationlayers mesa-vulkan-drivers spirv-tools \
-            libfreetype-dev libharfbuzz-dev libfontconfig1-dev libfribidi-dev \
-            libwayland-dev wayland-protocols libxkbcommon-dev \
-            libsystemd-dev
-
-      - name: Install Slang compiler
-        run: |
-          SLANG_VER="2026.21"
-          curl -sSL "https://github.com/shader-slang/slang/releases/download/v${SLANG_VER}/slang-${SLANG_VER}-linux-x86_64.tar.gz" | sudo tar -xz -C /usr/local
+      - name: Prepare the native toolchain
+        run: bash tools/ci/setup-linux.sh clang-19
 
       - name: Install Rust 1.85.0
         run: rustup toolchain install 1.85.0 --profile minimal
@@ -486,7 +373,8 @@ jobs:
       - name: Build and install C libraries
         run: |
           meson setup build -Dexamples=false -Dtests=false --buildtype=release
-          sudo meson install -C build
+          meson compile -C build
+          sudo meson install -C build --no-rebuild
 
       - name: Check workspace on MSRV
         env:

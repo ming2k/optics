@@ -35,7 +35,8 @@ static optics_window_a11y_prefs g_last;
 static id g_observer = nil;
 
 OPTICS_WINDOW_API optics_window_a11y_prefs optics_window_a11y_prefs_query(void) {
-    optics_window_a11y_prefs p = {.reduced_motion = false, .high_contrast = false, .text_scale = 1.0f};
+    optics_window_a11y_prefs p = {
+        .reduced_motion = false, .high_contrast = false, .text_scale = 1.0f};
     NSWorkspace *ws = [NSWorkspace sharedWorkspace];
     p.reduced_motion = ws.accessibilityDisplayShouldReduceMotion;
     p.high_contrast = ws.accessibilityDisplayShouldIncreaseContrast;
@@ -79,7 +80,8 @@ static void drop_observer(void) {
     }
 }
 
-OPTICS_WINDOW_API int optics_window_a11y_prefs_watch(optics_window_a11y_prefs_changed_fn cb, void *user) {
+OPTICS_WINDOW_API int optics_window_a11y_prefs_watch(optics_window_a11y_prefs_changed_fn cb,
+                                                     void *user) {
     if (!cb)
         return -1;
     if (ensure_observer() != 0)

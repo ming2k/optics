@@ -1,43 +1,10 @@
 #!/usr/bin/env python3
-"""GPU-object accounting gate (ADR-0129, ADR-0197 §6c).
+"""Check Vulkan ownership classification and observation ledger calls (ADR-0129).
 
-`liboptics_gfx` accounts for every `VkPipeline` and `VkPipelineLayout` it owns: an
-acquire when the driver returns the handle, a release when it is really destroyed.
-That is what makes a leak or an inline destroy appear in the device drain report
-instead of vanishing with the `VkDevice`.
-
-The invariant is a pairing, and a comment cannot enforce a pairing. This project
-has already been burned by the exact shape it guards against: the `vk_pipeline`
-row once tracked the wrapper rather than the object, so both failure modes were
-invisible while the code read as correct.
-
-Rules, all mechanically checkable:
-
-  1. **A create is paired with its acquire at the call site.** `vkCreate*Pipelines`
-     and `vkCreatePipelineLayout` may appear in a function only if that same
-     function also calls the matching `optics_gfx_*_object_created`. A factory
-     that forgets to account is a build break, not a review comment.
-  2. **A destroy is entirely inside the chokepoint.** `vkDestroyPipeline` and
-     `vkDestroyPipelineLayout` may appear only in `src/vulkan/objects.c`, inside the
-     `..._object_destroyed` helpers, which must also perform the ledger release.
-     Destroying without releasing leaves clean books on a leaked object;
-     releasing without destroying is a leak with clean books. Neither is
-     expressible here.
-
-  3. **Every Vulkan ownership entry point is classified.** Not just pipelines:
-     every `vkCreate*` / `vkAllocate*` / `vkDestroy*` / `vkFree*` / `vkReset*`
-     symbol in `libs/` must appear in `CLASSIFICATION` below with a class, so
-     adding a Vulkan object type is a build break until someone says who owns it.
-     Guarding five symbols and calling the ledger "total" is the mistake this
-     ADR's own history records.
-  4. **Every kind string is from the published vocabulary.** The closed kind list
-     in `libs/gfx/include/optics/gfx/observe.h` (ADR-0129) is the single source of
-     truth; this gate parses it and rejects any kind literal used in `libs/` that
-     is not in it. That is the check that would have caught a second name for
-     `VkPipelineLayout` (`vk_layout` already existed).
-
-Only `libs/` is scanned; vendored and subproject code is out of scope. Run
-standalone or through `meson test --suite lint`.
+For each tracked object, require a matching creation helper in the caller,
+restrict destruction to its designated helper, and verify both ledger calls.
+Check temporary lifetimes within a function and kind names against observe.h.
+These source checks complement the runtime drain tests.
 """
 
 from __future__ import annotations
@@ -46,100 +13,29 @@ import re
 import sys
 from pathlib import Path
 
+from c_source import function_spans, strip_comments
+
 ROOT = Path(__file__).resolve().parent.parent
 CHOKEPOINT = ROOT / "libs" / "gfx" / "src" / "vulkan" / "objects.c"
 
-# create site -> accountant that must appear in the same function
-CREATES = {
-    "vkCreateGraphicsPipelines": "optics_gfx_vk_pipeline_object_created",
-    "vkCreateComputePipelines": "optics_gfx_vk_pipeline_object_created",
-    "vkCreatePipelineLayout": "optics_gfx_vk_layout_object_created",
-    "vkCreateCommandPool": "optics_gfx_vk_cmd_object_created",
-    "vkCreateFence": "optics_gfx_vk_fence_object_created",
-    "vkCreateSemaphore": "optics_gfx_vk_semaphore_object_created",
-    "vkCreateQueryPool": "optics_gfx_vk_query_object_created",
-    "vkCreateSwapchainKHR": "optics_gfx_vk_swapchain_object_created",
+# Helper stem -> ledger row, destroy call, creation calls. Fences and
+# semaphores share a drain assertion. A command pool owns its buffers.
+OBJECTS = {
+    "pipeline": ("vk_pipeline", "vkDestroyPipeline", ("vkCreateGraphicsPipelines", "vkCreateComputePipelines")),
+    "layout": ("vk_layout", "vkDestroyPipelineLayout", ("vkCreatePipelineLayout",)),
+    "cmd": ("vk_cmd", "vkDestroyCommandPool", ("vkCreateCommandPool",)),
+    "fence": ("vk_fence", "vkDestroyFence", ("vkCreateFence",)),
+    "semaphore": ("vk_fence", "vkDestroySemaphore", ("vkCreateSemaphore",)),
+    "query": ("vk_query", "vkDestroyQueryPool", ("vkCreateQueryPool",)),
+    "swapchain": ("vk_swapchain", "vkDestroySwapchainKHR", ("vkCreateSwapchainKHR",)),
 }
-# destroy site -> chokepoint helper that must contain it
-DESTROYS = {
-    "vkDestroyPipeline": "optics_gfx_vk_pipeline_object_destroyed",
-    "vkDestroyPipelineLayout": "optics_gfx_vk_layout_object_destroyed",
-    "vkDestroyCommandPool": "optics_gfx_vk_cmd_object_destroyed",
-    "vkDestroyFence": "optics_gfx_vk_fence_object_destroyed",
-    "vkDestroySemaphore": "optics_gfx_vk_semaphore_object_destroyed",
-    "vkDestroyQueryPool": "optics_gfx_vk_query_object_destroyed",
-    "vkDestroySwapchainKHR": "optics_gfx_vk_swapchain_object_destroyed",
-}
-# helper -> (raw Vulkan call it must make, ledger macro, row kind literal)
-#
-# The row kinds come from the closed vocabulary in <optics/gfx/observe.h>. One
-# row per *concept*: a fence and a semaphore share "vk_fence" because they are
-# the same drain assertion, and a command pool covers its buffers.
-CHOKEPOINT_CONTRACT = {
-    "optics_gfx_vk_pipeline_object_created": (None, "VK_OBJECT_ACQUIRE", '"vk_pipeline"'),
-    "optics_gfx_vk_pipeline_object_destroyed": (
-        "vkDestroyPipeline",
-        "VK_OBJECT_RELEASE",
-        '"vk_pipeline"',
-    ),
-    "optics_gfx_vk_layout_object_created": (None, "VK_OBJECT_ACQUIRE", '"vk_layout"'),
-    "optics_gfx_vk_layout_object_destroyed": (
-        "vkDestroyPipelineLayout",
-        "VK_OBJECT_RELEASE",
-        '"vk_layout"',
-    ),
-    "optics_gfx_vk_cmd_object_created": (None, "VK_OBJECT_ACQUIRE", '"vk_cmd"'),
-    "optics_gfx_vk_cmd_object_destroyed": (
-        "vkDestroyCommandPool",
-        "VK_OBJECT_RELEASE",
-        '"vk_cmd"',
-    ),
-    "optics_gfx_vk_fence_object_created": (None, "VK_OBJECT_ACQUIRE", '"vk_fence"'),
-    "optics_gfx_vk_fence_object_destroyed": (
-        "vkDestroyFence",
-        "VK_OBJECT_RELEASE",
-        '"vk_fence"',
-    ),
-    "optics_gfx_vk_semaphore_object_created": (None, "VK_OBJECT_ACQUIRE", '"vk_fence"'),
-    "optics_gfx_vk_semaphore_object_destroyed": (
-        "vkDestroySemaphore",
-        "VK_OBJECT_RELEASE",
-        '"vk_fence"',
-    ),
-    "optics_gfx_vk_query_object_created": (None, "VK_OBJECT_ACQUIRE", '"vk_query"'),
-    "optics_gfx_vk_query_object_destroyed": (
-        "vkDestroyQueryPool",
-        "VK_OBJECT_RELEASE",
-        '"vk_query"',
-    ),
-    "optics_gfx_vk_swapchain_object_created": (None, "VK_OBJECT_ACQUIRE", '"vk_swapchain"'),
-    "optics_gfx_vk_swapchain_object_destroyed": (
-        "vkDestroySwapchainKHR",
-        "VK_OBJECT_RELEASE",
-        '"vk_swapchain"',
-    ),
-}
+CREATES = {call: f"optics_gfx_vk_{stem}_object_created"
+           for stem, (_, _, calls) in OBJECTS.items() for call in calls}
+DESTROYS = {call: f"optics_gfx_vk_{stem}_object_destroyed"
+            for stem, (_, call, _) in OBJECTS.items()}
 
-
-# ---------------------------------------------------------------------------
-# Vulkan ownership classification (rule 3)
-# ---------------------------------------------------------------------------
-#
-# `accounted`   — reaches an optics_gfx_*_object_created / _destroyed chokepoint,
-#                 or has its create paired with an accountant in the same function.
-# `temporary`   — created and destroyed inside one function. Nothing to report at
-#                 a drain point, because such an object cannot outlive its scope.
-# `module_owned`— owned by a subsystem that destroys it at device teardown; the
-#                 destroy must appear in the same file as the create.
-# `device`      — the device or instance itself: accounting it inside its own
-#                 ledger would be circular, and teardown is what destroys it.
 CLASSIFICATION: dict[str, tuple[str, str]] = {
-    # --- accounted object rows (ADR-0129 vocabulary) ------------------------
-    "vkCreateGraphicsPipelines": ("accounted", "vk_pipeline row"),
-    "vkCreateComputePipelines": ("accounted", "vk_pipeline row"),
-    "vkCreatePipelineLayout": ("accounted", "vk_layout row"),
-    "vkDestroyPipeline": ("accounted", "chokepoint"),
-    "vkDestroyPipelineLayout": ("accounted", "chokepoint"),
+    **{call: ("accounted", helper) for call, helper in (CREATES | DESTROYS).items()},
     "vkCreateImage": ("accounted", "vk_image row"),
     "vkCreateImageView": ("accounted", "vk_image row"),
     "vkCreateBuffer": ("accounted", "vk_buffer row"),
@@ -161,25 +57,14 @@ CLASSIFICATION: dict[str, tuple[str, str]] = {
     # the gate verifies the pairing per site.
     "vkCreateShaderModule": ("temporary", "uploaded into a pipeline, then destroyed"),
     "vkDestroyShaderModule": ("temporary", "destroyed in the creating function"),
-    "vkCreateQueryPool": ("accounted", "vk_query row"),
-    "vkDestroyQueryPool": ("accounted", "chokepoint"),
-    "vkCreateSwapchainKHR": ("accounted", "vk_swapchain row"),
-    "vkDestroySwapchainKHR": ("accounted", "chokepoint"),
     "vkCreatePipelineCache": ("module_owned", "device-owned cache, destroyed at teardown"),
     "vkDestroyPipelineCache": ("module_owned", "device-owned cache"),
-    # --- declared-but-unaccounted: recorded debt, not a silent gap --------
-    "vkCreateCommandPool": ("module_owned", "surface-owned pool; see ADR-0197 open item"),
-    "vkDestroyCommandPool": ("module_owned", "surface teardown"),
+    # Pools own their buffers. Reset operations do not transfer ownership.
     "vkResetCommandPool": ("module_owned", "surface-owned pool"),
     "vkAllocateCommandBuffers": ("module_owned", "single buffer from the surface pool"),
     "vkFreeCommandBuffers": ("module_owned", "surface teardown"),
-    "vkCreateFence": ("module_owned", "surface/queue-owned sync object"),
-    "vkDestroyFence": ("module_owned", "surface/queue teardown"),
-    "vkCreateSemaphore": ("module_owned", "surface/queue-owned sync object"),
-    "vkDestroySemaphore": ("module_owned", "surface/queue teardown"),
     "vkResetQueryPool": ("module_owned", "host-side reset of a pool the ledger already owns"),
     "vkResetFences": ("module_owned", "host-side reset of surface/queue-owned fences"),
-    "vkDestroyQueryPool": ("module_owned", "device teardown"),
 
     "vkCreateWaylandSurfaceKHR": ("module_owned", "gfx/surface-owned native surface"),
     "vkCreateWin32SurfaceKHR": ("module_owned", "gfx/surface-owned native surface"),
@@ -195,17 +80,12 @@ CLASSIFICATION: dict[str, tuple[str, str]] = {
     "vkDestroyDevice": ("device", "device lifetime"),
 }
 
-OWNERSHIP_RE = re.compile(
-    r"\b(vkCreate[A-Za-z]+|vkAllocate[A-Za-z]+|vkDestroy[A-Za-z]+|vkFree[A-Za-z]+|vkReset[A-Za-z]+)\b"
-)
-# The declared-but-unaccounted rows above carry a reason that names this marker,
-# so the debt is greppable in one place instead of being implied.
-DEBT_MARKER = "see ADR-0197 open item"
+OWNERSHIP_RE = re.compile(r"\b(vk(?:Create|Allocate|Destroy|Free|Reset)[A-Za-z0-9_]+)\b")
 
 VOCABULARY = ROOT / "libs" / "gfx" / "include" / "optics" / "gfx" / "observe.h"
 # A declared kind, from the closed list's own comment block:
 #     *     "vk_memory"   gfx/core   VkDeviceMemory (slab or dedicated)
-# A trailing "[reserved]" marks a kind that is declared and deliberately not yet
+# A trailing "[unaccounted]" marks a kind that is declared and deliberately not yet
 # accounted; anything else must appear in code.
 KIND_DECL_RE = re.compile(r'^\s*\*\s+"([a-z][a-z0-9_]*)"\s+\S+', re.MULTILINE)
 KIND_UNACCOUNTED_RE = re.compile(
@@ -224,106 +104,10 @@ GATE_OWNED_KINDS = {"bindless", "host"}
 KIND_LITERAL_RE = re.compile(r'"(vk_[a-z0-9_]+|bindless|host)"')
 
 
-def strip_comments(text: str, *, keep_strings: bool = False) -> str:
-    """Blank comments (and optionally string/char literals) so only code matches.
-
-    Same approach as tools/check_library_purity.py: a comment that *describes* a
-    rule must not satisfy it."""
-    out: list[str] = []
-    i = 0
-    n = len(text)
-    state = "code"
-    while i < n:
-        ch = text[i]
-        nxt = text[i + 1] if i + 1 < n else ""
-        if state == "code":
-            if ch == "/" and nxt == "*":
-                state = "block"
-                out.append("  ")
-                i += 2
-                continue
-            if ch == "/" and nxt == "/":
-                state = "line"
-                out.append("  ")
-                i += 2
-                continue
-            if not keep_strings and ch == '"':
-                state = "string"
-            elif not keep_strings and ch == "'":
-                state = "char"
-            out.append(ch)
-            i += 1
-            continue
-        if state == "line":
-            out.append("\n" if ch == "\n" else " ")
-            if ch == "\n":
-                state = "code"
-            i += 1
-            continue
-        if state == "block":
-            if ch == "*" and nxt == "/":
-                state = "code"
-                out.append("  ")
-                i += 2
-                continue
-            out.append("\n" if ch == "\n" else " ")
-            i += 1
-            continue
-        if ch == "\\" and i + 1 < n:
-            out.append("  ")
-            i += 2
-            continue
-        if (state == "string" and ch == '"') or (state == "char" and ch == "'"):
-            state = "code"
-        out.append(" ")
-        i += 1
-    return "".join(out)
-
-
-def enclosing_function(source: str, offset: int) -> tuple[str, str] | None:
-    """Name and body of the innermost function containing `offset`."""
-    best: tuple[str, str] | None = None
-    for match in re.finditer(
-        r"^[ \t]*[A-Za-z_][\w \t\*]*?\b([A-Za-z_]\w*)\s*\([^;{]*\)\s*\{",
-        source,
-        re.MULTILINE,
-    ):
-        brace = source.index("{", match.end() - 1)
-        depth = 0
-        end = None
-        for i in range(brace, len(source)):
-            if source[i] == "{":
-                depth += 1
-            elif source[i] == "}":
-                depth -= 1
-                if depth == 0:
-                    end = i + 1
-                    break
-        if end is None:
-            continue
-        if brace <= offset < end:
-            best = (match.group(1), source[brace:end])
-    return best
-
-
-def named_body(source: str, name: str) -> str | None:
-    """Body of the definition of `name`, brace-matched."""
-    match = re.search(
-        rf"^[ \t]*[A-Za-z_][\w \t\*]*\b{re.escape(name)}\s*\(", source, re.MULTILINE
-    )
-    if not match:
-        return None
-    brace = source.find("{", match.end())
-    if brace < 0:
-        return None
-    depth = 0
-    for i in range(brace, len(source)):
-        if source[i] == "{":
-            depth += 1
-        elif source[i] == "}":
-            depth -= 1
-            if depth == 0:
-                return source[brace : i + 1]
+def enclosing_function(code: str, offset: int) -> tuple[str, str] | None:
+    for name, start, end in function_spans(code):
+        if start <= offset < end:
+            return name, code[start:end]
     return None
 
 
@@ -339,32 +123,47 @@ def check_create_pairing(label: str, code: str) -> list[str]:
                 )
                 continue
             name, body = where
-            if f"{accountant}(" not in body:
+            if not re.search(rf"\b{accountant}\s*\(", body):
                 errors.append(
                     f"{label}: {symbol}() in {name}() creates a GPU object without calling "
                     f"{accountant}(). An object that skips the ledger is invisible to the drain "
-                    f"report (ADR-0197 §6c)."
+                    f"report (ADR-0129)."
                 )
     return errors
 
 
-def check_destroy_placement(label: str, code: str) -> list[str]:
-    """Rule 2, as a pure function so `--self-test` can drive it."""
-    errors: list[str] = []
+def check_destroy_placement(label: str, code: str, *, in_objects: bool = False) -> list[str]:
+    errors = []
     for symbol, helper in DESTROYS.items():
         for match in re.finditer(rf"\b{symbol}\s*\(", code):
-            line = code.count("\n", 0, match.start()) + 1
-            errors.append(
-                f"{label}:{line}: {symbol}() outside the accounting chokepoint. Call {helper}() "
-                f"instead — it destroys and releases together, so neither can be forgotten "
-                f"(ADR-0197 §6c)."
-            )
+            where = enclosing_function(code, match.start()) if in_objects else None
+            if not where or where[0] != helper:
+                line = code.count("\n", 0, match.start()) + 1
+                errors.append(f"{label}:{line}: {symbol}() only allowed in objects.c::{helper}()")
+    return errors
+
+
+def check_helpers(code: str, literals: str) -> list[str]:
+    bodies = {name: (code[a:b], literals[a:b]) for name, a, b in function_spans(code)}
+    errors = []
+    for stem, (kind, destroy, _) in OBJECTS.items():
+        for action, macro in (("created", "ACQUIRE"), ("destroyed", "RELEASE")):
+            helper = f"optics_gfx_vk_{stem}_object_{action}"
+            if helper not in bodies:
+                errors.append(f"objects.c: missing {helper}()")
+                continue
+            body, strings = bodies[helper]
+            if action == "destroyed" and not re.search(rf"\b{destroy}\s*\(", body):
+                errors.append(f"objects.c: {helper} must call {destroy}()")
+            call = rf"\bOPTICS_GFX_VK_OBJECT_{macro}\s*\("
+            if not any(re.match(rf'[^,;]+,\s*"{kind}"\s*\)', strings[m.end():])
+                       for m in re.finditer(call, body)):
+                errors.append(f"objects.c: {helper} must {macro} the {kind} row")
     return errors
 
 
 def check_classification(label: str, code: str) -> list[str]:
-    """Rule 3: every Vulkan ownership symbol must be classified, and a
-    `module_owned`/`temporary` claim must be checkable in the same file."""
+    """Classify ownership calls and verify function-local temporaries."""
     errors: list[str] = []
     for match in OWNERSHIP_RE.finditer(code):
         symbol = match.group(1)
@@ -379,40 +178,24 @@ def check_classification(label: str, code: str) -> list[str]:
         cls, reason = CLASSIFICATION[symbol]
         if not reason.strip():
             errors.append(f"{label}: {symbol}() is classified {cls!r} without a reason")
-        # `temporary` is a claim that create and destroy live in one function, and
-        # `module_owned` that the destroy exists in this file. Both are cheap to
-        # check, and checking them is what keeps the label honest.
-        if cls in ("temporary", "file_scoped") and symbol.startswith(("vkCreate", "vkAllocate")):
+        if cls == "temporary" and symbol.startswith(("vkCreate", "vkAllocate")):
             destroy = symbol.replace("vkCreate", "vkDestroy").replace("vkAllocate", "vkFree")
-            if cls == "temporary":
-                where = enclosing_function(code, match.start())
-                if where is not None and f"{destroy}(" not in where[1]:
-                    errors.append(
-                        f"{label}: {symbol}() is classified 'temporary' but its function never "
-                        f"calls {destroy}(). Either destroy it in scope or classify it honestly."
-                    )
-            elif f"{destroy}(" not in code:
-                errors.append(
-                    f"{label}: {symbol}() is classified 'file_scoped' but {destroy}() appears "
-                    f"nowhere in this file. The object has no owner here."
-                )
+            where = enclosing_function(code, match.start())
+            if where is None or not re.search(rf"\b{destroy}\s*\(", where[1]):
+                errors.append(f"{label}: temporary {symbol}() requires {destroy}() in the same function")
     return errors
 
 
 def vocabulary() -> tuple[set[str], set[str]]:
-    """Kinds declared in observe.h, and the subset marked [reserved]."""
+    """Kinds declared in observe.h, and the subset marked [unaccounted]."""
     try:
-        header = strip_comments(VOCABULARY.read_text(encoding="utf-8"), keep_strings=True)
+        raw = VOCABULARY.read_text(encoding="utf-8")
     except OSError as exc:
         raise SystemExit(f"gpu object ledger gate: {exc}") from exc
-    # The vocabulary lives in a comment block; strip_comments blanks it, so read
-    # the raw text for the declaration list.
-    raw = VOCABULARY.read_text(encoding="utf-8")
     declared = set(KIND_DECL_RE.findall(raw))
     reserved = set(KIND_UNACCOUNTED_RE.findall(raw))
     if not declared:
         raise SystemExit(f"{VOCABULARY.relative_to(ROOT)}: no kind declarations found")
-    del header
     return declared, reserved
 
 
@@ -541,12 +324,16 @@ def self_test() -> int:
     if check_kind_vocabulary("t.c", 'row("vk_layout");', declared):
         failures.append("a declared kind was rejected")
 
+    misplaced = code("void wrong(void) { vkDestroyPipeline(d, p, nullptr); }")
+    if not check_destroy_placement("objects.c", misplaced, in_objects=True):
+        failures.append("a destroy in the wrong function of objects.c was accepted")
+
     if failures:
         sys.stderr.write("gpu object ledger self-test failed:\n")
         for failure in failures:
             sys.stderr.write(f"  - {failure}\n")
         return 1
-    print("gpu object ledger self-test ok: 11 cases")
+    print("gpu object ledger self-test ok")
     return 0
 
 
@@ -556,71 +343,32 @@ def main(argv: list[str]) -> int:
 
     errors: list[str] = []
 
-    # --- rule 1: every create is paired with its acquire, in the same function ---
-    for path in sorted((ROOT / "libs").glob("**/*.c")):
-        code = strip_comments(path.read_text(encoding="utf-8"))
-        errors += check_create_pairing(str(path.relative_to(ROOT)), code)
-
-    # --- rule 2: destroys live only inside the chokepoint -----------------------
-    for path in sorted((ROOT / "libs").glob("**/*.c")):
-        if path.resolve() == CHOKEPOINT.resolve():
-            continue
-        code = strip_comments(path.read_text(encoding="utf-8"))
-        errors += check_destroy_placement(str(path.relative_to(ROOT)), code)
-
-    # --- rule 3 + 4: classification and kind vocabulary ------------------------
     declared_kinds, unaccounted_kinds = vocabulary()
-    sources: list[tuple[str, str]] = []
-    for path in sorted((ROOT / "libs").glob("**/*.c")):
-        code = strip_comments(path.read_text(encoding="utf-8"), keep_strings=True)
+    used_kinds: set[str] = set()
+    helper_errors = ["missing Vulkan objects.c"]
+    for path in sorted((ROOT / "libs").rglob("*.c")):
         label = str(path.relative_to(ROOT))
-        sources.append((label, code))
+        raw = path.read_text(encoding="utf-8")
+        code = strip_comments(raw)
+        literals = strip_comments(raw, keep_strings=True)
+        errors += check_create_pairing(label, code)
         errors += check_classification(label, code)
-        errors += check_kind_vocabulary(label, code, declared_kinds)
+        errors += check_kind_vocabulary(label, literals, declared_kinds)
+        used_kinds.update(KIND_LITERAL_RE.findall(literals))
+        errors += check_destroy_placement(label, code, in_objects=path == CHOKEPOINT)
+        if path == CHOKEPOINT:
+            helper_errors = check_helpers(code, literals)
+    errors += helper_errors
 
     # A gfx-owned kind nobody records is rot: the vocabulary then describes a
     # ledger row that does not exist. Marking it `[unaccounted]` with a reason is
     # the honest way to carry that debt, and the marker is greppable.
-    corpus = "\n".join(code for _, code in sources)
     gfx_kinds = {k for k in declared_kinds if k.startswith("vk_") or k in GATE_OWNED_KINDS}
-    used_kinds = {kind for kind in gfx_kinds if f'"{kind}"' in corpus}
     for kind in sorted(gfx_kinds - used_kinds - unaccounted_kinds):
         errors.append(
             f"{VOCABULARY.relative_to(ROOT)}: kind {kind!r} is declared but no gfx code records "
             f"it. Account it, mark it [unaccounted] with a reason, or remove it."
         )
-
-    # --- rule 5: the chokepoint still does both halves --------------------------
-    try:
-        # Strings kept: the row kinds are string literals in this file.
-        chokepoint = strip_comments(CHOKEPOINT.read_text(encoding="utf-8"), keep_strings=True)
-    except OSError as exc:
-        sys.stderr.write(f"gpu object ledger gate: {exc}\n")
-        return 1
-
-    for helper, (raw_call, ledger, kind) in CHOKEPOINT_CONTRACT.items():
-        body = named_body(chokepoint, helper)
-        if body is None:
-            errors.append(
-                f"{CHOKEPOINT.relative_to(ROOT)}: {helper} is gone. It is the only place this "
-                f"object may be created or destroyed (ADR-0197 §6c)."
-            )
-            continue
-        if raw_call and raw_call not in body:
-            errors.append(
-                f"{CHOKEPOINT.relative_to(ROOT)}: {helper} no longer calls {raw_call}(). "
-                f"Releasing the ledger without destroying the handle leaks the object while the "
-                f"books look clean."
-            )
-        if ledger not in body:
-            errors.append(
-                f"{CHOKEPOINT.relative_to(ROOT)}: {helper} no longer calls {ledger}. "
-                f"Destroying without releasing hides the object from the drain report."
-            )
-        if kind not in body:
-            errors.append(
-                f"{CHOKEPOINT.relative_to(ROOT)}: {helper} no longer records the {kind!r} row."
-            )
 
     if errors:
         sys.stderr.write("gpu object ledger failed:\n")

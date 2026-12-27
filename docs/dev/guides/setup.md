@@ -9,7 +9,7 @@ The [root README](../../../README.md) contains the shorter build-only path.
 |------|-------------|-----|
 | Meson | `>= 1.8.0` | Required by the root `meson.build`. |
 | Ninja | Any Meson-supported version | Default build backend. |
-| C compiler | GCC `>= 15` or Clang `>= 19` | Shaders are baked into the libraries with C23 `#embed`; configure fails with a clear message on a compiler without it. MSVC `cl` cannot build the tree. |
+| C compiler | Clang `>= 19` (recommended) or GCC `>= 15` | Meson checks for C23 and `#embed` during setup. MSVC `cl` cannot build the tree. |
 | `pkg-config` | Any current version | Finds system libraries. |
 | Python | 3.9+ for the shader recipes, 3.11+ for the test suite | Runs on the build machine. |
 | `slangc` | Slang 2026.17+ (CI pins 2026.21; recent Vulkan SDKs bundle it) | Compiles bundled shaders to SPIR-V, DXIL, and Metal MSL ([ADR-0156](../../adr/0156-slang-first-shader-architecture.md), [ADR-0212](../../adr/0212-native-platform-gpu-backends-and-cross-native-shader-abi.md)). |
@@ -30,7 +30,10 @@ checks file selection on a private bus without opening a desktop dialog.
 
 **Windows** requires Direct3D 12 with enhanced barriers, Shader Model 6.6,
 DXGI, standalone Slang with DXIL support and modern MinGW-w64 headers.
-Use MinGW-w64 GCC 15+ (CI uses MSYS2 UCRT64) or Clang 19+. FreeType/HarfBuzz/FriBidi resolve automatically through the
+Use the MSYS2 CLANG64 shell for Clang or UCRT64 for MinGW-w64 GCC.
+Install the compiler and dependencies from the same environment as in
+[Windows CI](../../../.github/workflows/ci-cross.yml). Use a separate build
+directory for each environment. FreeType/HarfBuzz/FriBidi resolve through the
 bundled `subprojects/*.wrap` fallbacks; font discovery uses DirectWrite, so
 fontconfig is not needed. When forcing the fallbacks, disable two optional
 dependency cycles: `-Dfreetype2:harfbuzz=disabled -Dharfbuzz:cairo=disabled`.
@@ -55,20 +58,38 @@ sudo apt-get install -y --no-install-recommends \
   libsystemd-dev dbus-daemon spirv-tools sway
 ```
 
-If the distribution compiler is older than the requirement above, install a
-newer GCC or Clang separately and select it with `CC` on the first
-`meson setup` invocation.
+Check the Meson and compiler versions against the prerequisites above.
+For the Ubuntu 24.04 CI toolchain, install `clang-19`, `lld-19` and
+`libclang-rt-19-dev`, and put `/usr/lib/llvm-19/bin` first on `PATH`.
+Install a newer Meson separately if needed.
 
 Runtime file dialogs use an xdg-desktop-portal implementation. It is not a
 build dependency.
 
 ## Configure
 
-From the repository root, create one build tree for all C libraries, tests,
-and examples:
+Choose the toolchain on the first `meson setup`. The
+[compiler support proposal](../../adr/0221-native-compiler-support.md)
+explains the roles of Clang and GCC. For Linux development with Clang
+and LLD, run the following from the repository root.
 
 ```bash
-meson setup build -Dexamples=true -Dtests=true
+CC=clang CXX=clang++ CC_LD=lld CXX_LD=lld \
+  meson setup build -Dexamples=true -Dtests=true
+meson introspect --compilers build
+```
+
+Check the host C and C++ entries for `clang` and `ld.lld`. Omit the
+linker variables to use the compiler driver's default. For Windows and
+macOS, select the platform toolchain above and use the platform linker.
+Meson honors the environment and system defaults when no overrides are
+given. Changing compilers requires a fresh directory. To reproduce the
+optimized GCC check alongside the Clang build, use
+
+```bash
+CC=gcc CXX=g++ meson setup build-gcc --buildtype=release -Dexamples=true -Dtests=true
+meson compile -C build-gcc
+meson test -C build-gcc
 ```
 
 The default root build links `gfx`, `window`, `ui`, and `app` directly; a reduced
@@ -150,12 +171,34 @@ or link the database into the repository root if that path is unused:
 ln -s build/compile_commands.json compile_commands.json
 ```
 
-The root `.clang-format` defines the C formatting style, enforced by
-`./tools/format.sh --check` (CI runs it on every push) and
-`./tools/format.sh` reformats the tree in place. Formatting output differs
-between clang-format major versions, so the version is pinned: `format.sh`
-refuses anything but 22.x (CI runs exactly 22.1.8). Install it with
-`pipx install clang-format==22.1.8`, or set `CLANG_FORMAT` to a matching binary.
+## Formatting
+
+Configure your editor to use the repository’s [.editorconfig](../../../.editorconfig)
+and [.clang-format](../../../.clang-format). To match CI exactly, run the
+`pipx install` command from the [format job](../../../.github/workflows/ci.yml)
+and point your editor at that executable.
+
+Format a file in place with `clang-format -i path/to/file.c`. For a configured
+Ninja build, Meson provides two shortcuts for tracked C and C++ files:
+
+```bash
+ninja -C build clang-format-check   # check only
+ninja -C build clang-format         # rewrite in place
+```
+
+If the targets are missing, install clang-format and run
+`meson setup --reconfigure build`. Meson skips Objective-C files.
+To reproduce the full CI check from the repository root in Bash with GNU xargs,
+run:
+
+```bash
+set -o pipefail
+git ls-files -z -- '*.c' '*.h' '*.m' '*.cpp' |
+  xargs -0 -r clang-format --dry-run --Werror --
+```
+
+This checks the working copies of tracked files. Check new files before
+staging with `clang-format --dry-run --Werror -- path/to/new.c`.
 
 ## Troubleshooting
 

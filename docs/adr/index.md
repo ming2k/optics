@@ -250,3 +250,4 @@ module names. Earlier decisions keep their original vocabulary.
 | 0218 | [Expose configured window frame ownership to hosts](0218-configured-window-frame-ownership.md) | Accepted |  |
 | 0219 | [Qualify Vulkan devices independently of CPU architecture](0219-vulkan-device-qualification.md) | Draft |  |
 | 0220 | [Distribute built-in shaders with Optics source releases](0220-built-in-shader-distribution.md) | Draft |  |
+| 0221 | [Prefer Clang for development and verify GCC compatibility](0221-native-compiler-support.md) | Draft |  |

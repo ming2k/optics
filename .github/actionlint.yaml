@@ -1,0 +1,4 @@
+# GitHub hosts this image. Remove the entry when actionlint knows the label.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04

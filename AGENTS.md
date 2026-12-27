@@ -27,7 +27,7 @@
 ## 3. Engineering Discipline
 - **Mechanisms Over Exhortations**: Rely on C23 compiler attributes (`[[nodiscard]]`, `static_assert`), link-time library separation, and automated tests to guarantee invariants. Never rely on natural-language comments alone.
 - **Anti-Inflation**: Do not mint pseudo-invariant tags. Model states via typed enums, and layout metrics via design constants ([enforced invariants](docs/dev/standards/architecture.md#enforced-invariants)).
-- **Verification**: Verify changes through `meson test -C build` and `./tools/format.sh --check` before declaring tasks complete.
+- **Verification**: Run `meson test -C build` and the [CI formatting check](docs/dev/guides/setup.md#formatting) before declaring tasks complete. Check new untracked sources explicitly.
 - **Clean Epistemic Lineage**: References must resolve to canonical in-repo ADRs (`docs/adr/0001`+).
 
 ## 4. Project rules and procedures

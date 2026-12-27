@@ -16,6 +16,8 @@ and [public interface conventions](api-design.md).
 
 ## Formatting and lint
 
-[Clang-format configuration](../../../.clang-format) defines C layout.
-Run `./tools/format.sh --check` from the repository root. For Rust, use
+[.clang-format](../../../.clang-format) defines layout for C, Objective-C
+and C++ sources and headers. The [CI workflow](../../../.github/workflows/ci.yml)
+pins the formatter and checks tracked files. See [local formatting](../guides/setup.md#formatting)
+to reproduce the check. For Rust, use
 `cargo fmt --all --check` and the [workspace checks](../guides/testing.md#rust-workspace).

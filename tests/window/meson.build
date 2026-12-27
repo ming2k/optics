@@ -156,7 +156,7 @@ test('test_display_pacer', exe_pacer, suite : 'unit')
 exe_mailbox = executable('test_frame_mailbox',
   ['test_frame_mailbox.c', '../../libs/window/src/frame/frame_mailbox.c'],
   include_directories : [window_inc, src_inc],
-  dependencies        : [gfx_dep, m_dep, optics_test_dep],
+  dependencies        : [gfx_dep, m_dep, optics_test_dep, threads_dep],
 )
 test('test_frame_mailbox', exe_mailbox, suite : 'unit')
 
@@ -177,7 +177,7 @@ test('test_surface_geometry', exe_surface_geometry, suite : 'unit')
 exe_wakeup = executable('test_platform_wakeup',
   ['test_platform_wakeup.c', '../../libs/window/src/platform_wakeup.c'],
   include_directories : [window_inc, src_inc],
-  dependencies        : [gfx_dep, m_dep, optics_test_dep],
+  dependencies        : [gfx_dep, m_dep, optics_test_dep, threads_dep],
 )
 test('test_platform_wakeup', exe_wakeup, suite : 'unit')
 
@@ -190,7 +190,7 @@ exe_pipeline_seam = executable('test_frame_pipeline_seam',
    '../../libs/window/src/frame/frame_mailbox.c',
    '../../libs/window/src/platform_wakeup.c'],
   include_directories : [window_inc, src_inc],
-  dependencies        : [gfx_dep, m_dep, optics_test_dep],
+  dependencies        : [gfx_dep, m_dep, optics_test_dep, threads_dep],
 )
 test('test_frame_pipeline_seam', exe_pipeline_seam, suite : 'unit')
 

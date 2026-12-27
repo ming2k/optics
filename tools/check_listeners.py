@@ -62,25 +62,18 @@ contract exists to protect a backend, not to outlive it.
 
 from __future__ import annotations
 
+import os
 import re
+import tomllib
 import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-try:
-    import tomllib  # stdlib since 3.11; the tooling floor is documented in tools/README.md
-except ModuleNotFoundError:  # pragma: no cover - environment, not tree state
-    sys.stderr.write(
-        "error: the Wayland listener guardrail needs Python 3.11+ (stdlib tomllib).\n"
-        f"       running: {sys.version.split()[0]}\n"
-    )
-    raise SystemExit(2) from None
+from c_source import strip_comments
 
 CONTRACT_REL = Path("tools/config/wayland-listeners.toml")
 BACKEND_DIR = Path("libs/window/src")
-
-C_COMMENT_RE = re.compile(r"//[^\n]*|/\*.*?\*/", re.DOTALL)
 
 # `static const struct xdg_toplevel_listener toplevel_listener = { ... };`
 TABLE_RE = re.compile(
@@ -99,7 +92,6 @@ FIELD_RE = re.compile(
     r"\.(?P<field>\w+)\s*=\s*&?\s*(?!(?:nullptr|NULL)\b)[A-Za-z_]\w*\s*(?=,|$)"
 )
 
-TARGET_EXTS = {".c"}
 SKIP_DIR_NAMES = {".git", "subprojects", "vendor", "target", "node_modules"}
 
 
@@ -119,23 +111,12 @@ class ListenerTable:
         return f"{self.iface}_listener"
 
 
-def strip_c_comments(source: str) -> str:
-    """Blank C comments, preserving line count so reported lines stay true."""
-
-    def replacer(m: re.Match[str]) -> str:
-        return "\n" * m.group(0).count("\n")
-
-    return C_COMMENT_RE.sub(replacer, source)
-
-
 def iter_translation_units(repo_root: Path):
-    for path in sorted(repo_root.rglob("*.c")):
-        if path.suffix not in TARGET_EXTS:
-            continue
-        rel_parts = path.relative_to(repo_root).parts
-        if any(part in SKIP_DIR_NAMES or part.startswith("build") for part in rel_parts[:-1]):
-            continue
-        yield path
+    for directory, dirs, files in os.walk(repo_root):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIR_NAMES and not d.startswith("build"))
+        for name in sorted(files):
+            if name.endswith(".c"):
+                yield Path(directory) / name
 
 
 def scan_tables(repo_root: Path) -> tuple[list[ListenerTable], list[str]]:
@@ -146,7 +127,7 @@ def scan_tables(repo_root: Path) -> tuple[list[ListenerTable], list[str]]:
     for path in iter_translation_units(repo_root):
         rel = path.relative_to(repo_root).as_posix()
         try:
-            content = strip_c_comments(path.read_text(encoding="utf-8"))
+            content = strip_comments(path.read_text(encoding="utf-8"))
         except OSError as exc:
             unprovable.append(f"{rel}: cannot read file: {exc}")
             continue

@@ -17,7 +17,8 @@ The release version is recorded in several places.
 | Rust crates | `[workspace.package].version` in the repository-root `Cargo.toml` |
 
 Keep these versions in lockstep. Run `python3 tools/check_versions.py` to
-check the source tree. The default desktop build runs `version_lockstep` and
+check the source tree using Meson introspection. The C compiler checks the
+shader ABI version and push-constant budget. The default desktop build runs `version_lockstep` and
 `version_lockstep_static` against shared libraries and static archives.
 The installed-prefix CI job checks that component packages reject mismatched
 Optics dependencies.
@@ -33,7 +34,10 @@ Optics dependencies.
 
 ## Build and Test Gates
 
-Use clean release build directories:
+Use clean release build directories. [Select Clang](setup.md#configure)
+for development and sanitizer checks. On Linux, confirm the optimized
+GCC job passed on the same commit and record the compiler and linker
+versions from Meson's setup output.
 
 ```bash
 meson setup build-release --buildtype=release \
@@ -93,10 +97,12 @@ test log with the result. For windowed deployments, also run
 
 ### Metal 4 status
 
-**No resources available (无资源可用).** CI has no scheduled macOS build or Metal GPU test. Only static review is available for this backend. Record that
-limitation in the release notes. There is no Metal run ID or hardware gate
-for tagging. Native Apple compilation, rendering, and presentation remain
-unverified.
+**No resources available (无资源可用)** for Metal GPU qualification.
+The [manual macOS workflow](../../../.github/workflows/ci-macos.yml) can
+provide build and headless test evidence when a runner is available. Record
+the actual run ID if available and disclose missing coverage in the release
+notes. Rendering and presentation require separate hardware verification.
+There is no Metal hardware gate for tagging.
 
 ### Linux DMA-BUF Zero-Copy Gate
 

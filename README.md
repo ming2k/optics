@@ -42,6 +42,11 @@ app ──┬──► window ───────────────► g
 
 ## Quick Start
 
+We recommend Clang 19 or newer for development. GCC 15 or newer is also
+supported. Meson checks the selected compiler for C23 and `#embed`.
+See [toolchain setup](docs/dev/guides/setup.md#configure) to select a
+compiler and linker before creating the build directory.
+
 ### Building the libraries without Slang
 
 Use the maintainer's source archive containing `libs/gfx/generated/manifest.json`.
@@ -92,7 +97,8 @@ meson compile -C build
 ## Platforms
 
 Optics targets three desktop platforms from one codebase. CI runs real-window
-conformance on Wayland and Win32. macOS and Metal 4 currently have static review only.
+conformance on Wayland and Win32. A manual workflow checks the macOS build.
+Metal 4 rendering and presentation still require verification on hardware.
 See the [cross-platform verification matrix](docs/dev/cross-platform.md#support-tiers).
 
 | Platform | Windowing Backend | Graphics Backend | Font Discovery |

@@ -1,17 +1,14 @@
 # Optics Developer Tooling
 
-The `tools/` directory keeps only essential developer scripts, CI helpers, and toolchain configurations.
+Use Python 3.11 or later for the test suite. The checks use the standard library.
 
 ---
 
 ## 1. Developer Workflows
 
 ### Code Formatting
-Format all C sources in-place using `clang-format`:
-```bash
-./tools/format.sh          # format in place
-./tools/format.sh --check  # check without modifying
-```
+See [Formatting](../docs/dev/guides/setup.md#formatting) for editor setup,
+Meson targets and the full CI check.
 
 ### Running Tests & Lint Checks
 ```bash
@@ -23,7 +20,8 @@ meson test -C build --suite lint          # essential tree-level checks
 ```
 
 ### Tree-Level Checks
-Registered in the Meson `lint` suite and runnable directly:
+Run from the repository root. For checks that use `build/`, configure with
+`-Dtests=true` and run `meson compile -C build` first.
 
 ```bash
 python3 tools/check_versions.py           # Meson / C headers / Cargo version lockstep
@@ -35,7 +33,8 @@ python3 tools/check_shader_targets.py     # local platform shader checks (ADR-02
 python3 tools/check_shader_targets.py --target all  # explicit SPIR-V, DXIL and MSL checks
 python3 tools/check_canvas_parity.py      # GPU vs CPU canvas pipeline oracle parity
 python3 tools/check_gpu_object_ledger.py  # Vulkan object observation ledger coverage
-python3 tools/check_leaks.py              # leak-test lane coverage against leak-lanes.toml
+python3 tools/check_leaks.py --build-dir build  # registered leak tests and compiled attribution
+meson test -C build header_install_plan         # public header sources and destinations
 python3 tools/gen_symbols.py --check      # docs/reference/symbols.md matches public headers
 ```
 
@@ -56,42 +55,15 @@ Regenerate the pinned Wayland listener contract after upgrading `wayland-protoco
 python3 tools/check_listeners.py --fix
 ```
 
----
+## 2. Responsibilities
 
-## 2. Directory Structure
+- `c_source.py` masks comments and literals and locates ordinary function
+  bodies for source checks. Keep policy in the individual checkers.
+- `meson_info.py` reads Meson's configured build metadata. Use the active
+  test commands, executable sources and install plan for build checks.
+- `config/` holds reviewed contracts, exemptions and diagnostic settings.
+- `ci/` exercises installed packages, shader archives and native test environments.
+- `probes/` captures and analyzes [Wayland pacing](../docs/dev/guides/testing.md).
+- `wasm/` builds and tests the [WASI SDK](../docs/how-to/render-in-browser.md).
 
-```text
-tools/
-├── format.sh                      # clang-format over C sources
-├── check_versions.py              # Meson / C / Cargo version lockstep
-├── check_adrs.py                  # validates ADRs and derives the register
-├── check_doc_links.py             # offline Markdown reference checks
-├── check_listeners.py             # Wayland listener-slot safety check (ADR-0145)
-├── check_library_purity.py        # stdout purity + core purity boundary (ADR-0174/ADR-0212)
-├── check_shader_targets.py        # Cross-native Slang shader gate (SPIR-V/DXIL/MSL, ADR-0212)
-├── check_canvas_parity.py         # GPU vs CPU canvas pipeline parity check
-├── check_gpu_object_ledger.py     # Vulkan object ledger coverage check
-├── check_leaks.py                 # leak-test coverage gate
-├── gen_symbols.py                 # generates docs/reference/symbols.md
-├── README.md                      # Tooling documentation
-│
-├── ci/                            # CI helpers
-│   ├── check-installed-prefix.sh  # Linux staged install, version and consumer checks
-│   ├── check-metal-tests.py       # Check a local Metal integration log
-│   ├── find-lavapipe-icd.sh       # Locates Lavapipe ICD JSON for headless CI
-│   ├── run-conformance-sway.sh    # Runs windowed conformance suite under headless Sway
-│   └── run-wayland-soak.py        # Records bounded headless Wayland workloads for CI
-├── probes/                        # Frame-pacing probes & Wayland pace capture (built with -Dexamples=true)
-│   ├── capture_wayland_pace.py    # Captures live Wayland pacing traces
-│   ├── analyze_wayland_pace.py    # Reports frame intervals and stalls
-│   ├── test_analyze_wayland_pace.py # Offline pacing fixtures
-│   ├── frame_skip_demo.c          # Frame-skipping probe
-│   └── paint_static_demo.c        # Static-damage paint probe
-│
-└── config/                        # Toolchain configuration
-    ├── leak-exempt.toml           # Documented leak-gate exemptions
-    ├── leak-lanes.toml            # Leak-checked test lanes
-    ├── lsan.supp                  # LeakSanitizer suppression list (fontconfig cache)
-    ├── vk_layer_settings.txt      # Vulkan synchronization validation
-    └── wayland-listeners.toml     # Pinned Wayland event contract (ADR-0145)
-```
+See [Testing](../docs/dev/guides/testing.md) for the scope of each check.

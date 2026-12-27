@@ -13,10 +13,11 @@ architecture and layer contracts live in [Testing](testing.md).
 
 ## 1. One Build Tree, One Source of Truth
 
-The Meson tree is the authority for every C library, example, and test:
+The Meson tree is the authority for every C library, example, and test.
+For a fresh tree, [select a toolchain](setup.md#configure) first. We
+recommend Clang. Continue using your configured tree for incremental builds.
 
 ```bash
-meson setup build -Dexamples=true -Dtests=true
 meson compile -C build
 ```
 
@@ -376,11 +377,7 @@ cargo test -p optics-gfx --test cpu_canvas
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-Run the formatting gate before declaring the work done:
-
-```bash
-./tools/format.sh --check
-```
+Run the [full CI formatting check](setup.md#formatting) before submitting changes.
 
 The layer contract, skip semantics, sanitizer setup, and the decision tree for
 adding a test are in [Testing](testing.md). Before a release, run the manual

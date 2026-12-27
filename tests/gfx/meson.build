@@ -139,7 +139,7 @@ if opt_text
   # hole-bridging fill (ADR-0011), asserted by read-back pixel.
   test_canvas_render = executable('test_canvas_render',
     'integration/test_canvas_render.c',
-    dependencies : [optics_gfx_test_support_dep, text_dep],
+    dependencies : [optics_gfx_test_support_dep, text_dep, threads_dep],
   )
   test('canvas_render', test_canvas_render, suite : 'integration')
 endif

@@ -33,6 +33,7 @@
     static_assert(PREFIX##_VERSION_PATCH == OPTICS_PROJECT_VERSION_PATCH,                          \
                   #PREFIX " patch differs from meson.project_version()")
 
+static_assert(OPTICS_GFX_SHADER_ABI > 0, "shader ABI must have a positive version");
 CHECK_PROJECT_VERSION(OPTICS_GFX);
 CHECK_PROJECT_VERSION(OPTICS);
 CHECK_PROJECT_VERSION(OPTICS_WINDOW);

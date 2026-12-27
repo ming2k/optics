@@ -79,9 +79,10 @@ requirements, CI coverage and limits on each backend.
   `NSAccessibilityElement` graph rebuilt from the walk, `AXPress` →
   `host.a11y_activate`). **Neither is behaviourally validated yet**, which is
   the remaining gate, and both are marked so in their file headers:
-  - Windows: compiled by the native `windows` CI lane (MSYS2 UCRT64). Needs
-    Narrator/NVDA on hardware.
-  - macOS has static review only. It needs a native build and VoiceOver tests.
+  - Windows CI builds with MSYS2 CLANG64 and UCRT64. It still needs
+    Narrator/NVDA tests on hardware.
+  - macOS needs a verified [native build](guides/testing.md#macos-verification-status)
+    and VoiceOver tests.
 
   The shared mapping in `a11y_util.c` has unit tests for affordances, UIA
   control types and AX roles. The platform transports need separate checks.

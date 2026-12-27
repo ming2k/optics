@@ -4,6 +4,6 @@
  * (ui depends on gfx via pkg-config Requires: optics-gfx); the ui
  * icon header is listed for completeness.
  */
+#include <optics/ui.h>
 #include <optics/ui/icon.h>
 #include <optics/ui/patterns.h>
-#include <optics/ui.h>

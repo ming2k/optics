@@ -234,17 +234,41 @@ The `lint` lane runs essential tree-level gates that no single test binary can o
 |------|----------------|
 | `wayland_listeners` | With the Wayland backend enabled, every listener event has a non-NULL slot (prevents `libwayland` aborts). |
 | `version_lockstep_tree` | Meson, the umbrella header, every library header, and the Cargo workspace name one version. |
-| `library_purity` | Checks stdout calls in C, Objective-C and headers, retired libraries, branded materials including shaders, graphics API includes above gfx, window/UI separation, presenter damage and installed header coverage. |
+| `library_purity` | Checks stdout calls in C, Objective-C and headers, retired libraries, branded materials including shaders, graphics API includes above gfx, window/UI separation, and presenter damage. |
+| `header_install_plan` | Compares the configured Meson header plan with public source paths and installation destinations, including backend and text options. |
 | `library_purity_selftest` | The branded-material matchers still reject every spelling the rule claims to forbid, and still accept prose and unrelated identifiers (ADR-0183). |
 | `shader_native` | Compiles internal Slang shaders for the Meson host system (Linux SPIR-V, Windows DXIL, macOS MSL). Run `python3 tools/check_shader_targets.py --target all` for cross-platform coverage (ADR-0212). |
 | `canvas_pipeline_parity` | Every GPU canvas pipeline is witnessed by the CPU oracle or carries a live documented exemption. |
-| `gpu_object_ledger` | Every Vulkan object allocation in `liboptics_gfx` is accounted for in the observation ledger. |
+| `gpu_object_ledger` | Checks Vulkan ownership classifications, paired helper calls, designated destroy sites and ledger row names. |
 | `gpu_object_ledger_selftest` | The GPU object ledger scanner still catches unrecorded Vulkan creations and accepts clean TUs. |
-| `leak_coverage` | Every test lane listed in `tools/config/leak-lanes.toml` is covered by the leak suite. |
-| `leak_coverage_selftest` | The leak coverage checker still rejects unlaned constructors and invalid exemptions. |
+| `leak_coverage` | Checks public constructors, release calls, exemptions, enabled test registration and compiled attribution. |
+| `leak_coverage_selftest` | Rejects malformed TOML, missing coverage, stale replacements, unreachable functions and unrelated test executables. |
 | [`adrs`](#documentation-checks) | ADR identifiers, statuses, amendments and direct successors agree with the generated index. |
 | [`doc_links`](#documentation-checks) | Local Markdown destinations resolve, project entry points remain linked and public sections respect the contributor boundary. |
 | `symbol_reference` | `docs/reference/symbols.md` matches the exported public headers. |
+
+### Leak coverage
+
+Map each public constructor to a `tests/...c::function` in
+[leak-lanes.toml](../../../tools/config/leak-lanes.toml) or document its reason
+and replacement file in [leak-exempt.toml](../../../tools/config/leak-exempt.toml).
+For a borrowed resource without a release function, explain `no_release_twin`
+as well. The checker follows direct calls from `main` through same-file helpers.
+It scans source before preprocessing. Runtime tests must still exercise the
+relevant branches and assert that the ledger drains.
+
+For conditional tests, `requires = "vulkan"` or `requires = "text"` limits the
+registration check to builds with that feature. Source checks always run.
+Meson must launch the executable built from the named file directly.
+An executable listed only as a dependency or command argument does not count.
+
+Run `meson compile -C build` before `python3 tools/check_leaks.py --build-dir build`.
+The checker uses the Ninja compilation database to locate the configured
+`observe.c` objects and compares their `nm` symbols with `observe_attribution`.
+The [Linux workflow](../../../.github/workflows/ci.yml) checks both settings.
+Full builds use the default (off). The `no-ui` Release job sets
+`-Dtext=false -Dobserve_attribution=true` to exercise optimized attribution,
+conditional test registration and the reduced header install plan.
 
 ## Running Tests
 
@@ -287,9 +311,15 @@ tests additionally require `OPTICS_TEST_REQUIRE_CONFORMS=1` on every platform
 so they never pop up windows on an interactive desktop by accident. Full logs
 are written to `build/meson-logs/testlog.txt`.
 
-The Linux [build and test matrix](../../../.github/workflows/ci.yml) pairs
-native x86_64 and ARM64 runners with both release and ASan + UBSan builds.
-Both use the same Vulkan backend. To reproduce the software rendering
+The Linux [build and test matrix](../../../.github/workflows/ci.yml) runs
+Clang 19 with LLD on native x86_64 and ARM64 in release and ASan + UBSan
+configurations. Clang 22 with LLD and GCC 15 also run the full release
+checks on x86_64. Each job verifies Meson's C and C++ compiler selection.
+The two Ubuntu 26.04 jobs also compile and run C23 and C++23 programs
+against the installed libraries with the other compiler.
+See [setup](setup.md#configure) to create separate local build trees.
+
+Both architectures use the same Vulkan backend. To reproduce the software rendering
 checks on either architecture, install Mesa's Lavapipe driver and run
 
 ```bash
@@ -333,10 +363,12 @@ failure cannot mask a plane-binding regression on Lavapipe. The
 [production DMA-BUF gate](release.md#linux-dma-buf-zero-copy-gate) uses a real
 producer and requires successful import on the specified DRM device.
 
-On Windows (MSYS2 UCRT64), run the same WARP and Win32 checks as CI.
+On Windows, use MSYS2 CLANG64 for Clang or UCRT64 for GCC. Run the same
+installed-package, WARP and Win32 checks as [CI](../../../.github/workflows/ci-cross.yml).
 Each software device can use the full CPU pool, so run one process at a time.
 
 ```sh
+bash tools/ci/check-installed-prefix.sh build
 OPTICS_GFX_D3D12_WARP=1 OPTICS_TEST_REQUIRE_GPU=1 OPTICS_TEST_REQUIRE_CONFORMS=1 \
   meson test -C build -j 1 --print-errorlogs --suite integration --suite conformance
 ```
@@ -345,9 +377,8 @@ Unset `OPTICS_GFX_D3D12_WARP` for hardware qualification. The WARP job does
 not require the D3D12 debug layer. To require it on a machine with Graphics
 Tools installed, set `OPTICS_TEST_REQUIRE_VALIDATION=1` as well.
 
-The [Metal 4 status](release.md#metal-4-status) is **no resources available
-(无资源可用)**. Coverage is limited to static review. No macOS build or GPU
-test is scheduled.
+See [macOS verification](#macos-verification-status) for the manual LLVM
+build and separate Metal hardware checks.
 
 ### Documentation checks
 
@@ -380,8 +411,10 @@ directly on Linux via `meson test -C build`:
 
 #### macOS verification status
 
-CI runs no native macOS jobs. Shader translation checks the generated
-MSL. A native test requires a macOS 26+ host with a Metal 4 device and
+The manual [macOS workflow](../../../.github/workflows/ci-macos.yml) builds
+for arm64, checks Metal linkage and runs `unit`, `e2e`, `lint` and `tooling`.
+The lint suite includes MSL translation. The workflow runs only on dispatch.
+Native GPU testing requires a macOS 26+ host with a Metal 4 device and
 the matching SDK. After configuring and compiling the full test build,
 run the integration suite locally with validation enabled.
 
@@ -419,6 +452,12 @@ timestamps. Missing timestamps remain unavailable. Keep timing out of
 correctness assertions.
 
 ### Compare performance baselines
+
+Each Linux release job publishes an `optics-perf-report-<compiler>-<arch>`
+artifact with the suite report and Meson compiler and machine metadata.
+These jobs run on separate machines. To isolate compiler effects, follow
+the [controlled profiling procedure](../standards/performance.md#evidence)
+on one machine with the same ISA, linker and optimization settings.
 
 Use the same build options, device and sample count for both runs.
 Capture the control before changing the implementation.
@@ -529,17 +568,10 @@ Use this decision tree:
    public-header-only.
 4. **Is it a benchmark or fuzz harness?** Register it under `bench` or `fuzz`;
    do not give it a pyramid layer.
-5. **Is it a tree-level contract scan?** Register it under `lint`/`tooling`.
-   `lint` holds the ones that read the tree and need nothing built
-   (`tools/check_canvas_parity.py` compares the canvas pipeline enum against the
-   parity manifest; `tools/check_gpu_object_ledger.py` enforces that every
-   Vulkan object create is paired with its ledger acquire and that destroys exist
-   only inside the chokepoint; `tools/check_leaks.py` requires every public
-   resource kind to have a leak lane or a reasoned exemption, and reads the build
-   directory for its capability check); `tooling` holds the ones that run a
-   build-time validator or helper (`spirv-val`, Wayland pace collector). A gate whose own rules could silently rot
-   ships a `--self-test` that drives its matchers over synthetic sources —
-   `library_purity_selftest` and `gpu_object_ledger_selftest` do.
+5. **Is it a repository contract check?** Use `lint` for source and configured
+   build contracts. Use `tooling` for build-time validators and helper tests.
+   Cover failure cases with isolated fixtures that exercise the production
+   checker, as in [the leak tests](../../../tests/optics/test_leaks.py).
 
 Then add a stable, globally unique name in the owning `meson.build`, run the
 layer guardrail, and run the exact layer you touched.

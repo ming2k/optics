@@ -22,7 +22,9 @@ static const optics_window_ui_host *g_ui_host = nullptr;
 
 /* File-scope accessor for the ObjC methods below; static so the bridge does not
  * export a symbol nothing outside this file should call. */
-static const optics_window_ui_host *a11y_host(void) { return g_ui_host; }
+static const optics_window_ui_host *a11y_host(void) {
+    return g_ui_host;
+}
 
 /* One element per semantic node. Subclassing is what makes an element
  * actionable: AppKit sends AXPress to accessibilityPerformPress. */
@@ -161,8 +163,7 @@ static void build_elements(void) {
     if (!g_active || !g_ui_host || !g_ui_host->a11y_walk || !view)
         return;
     const NSRect in_window = [view convertRect:[view bounds] toView:nil];
-    const NSRect on_screen =
-        view.window ? [view.window convertRectToScreen:in_window] : in_window;
+    const NSRect on_screen = view.window ? [view.window convertRectToScreen:in_window] : in_window;
     cocoa_walk w = {};
     w.view = view;
     w.origin = on_screen.origin;

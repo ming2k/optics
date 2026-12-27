@@ -6,12 +6,11 @@ path and [browser setup](../../how-to/render-in-browser.md) for prerequisites.
 
 ## Verify the installed SDKs
 
-From the repository root, build the CPU and WebGPU SDKs into separate
+Run the [formatting check](setup.md#formatting). From the repository root, build the CPU and WebGPU SDKs into separate
 prefixes. Use a fresh Cargo target directory. Deploy the WASM, generated
 bridge and versioned WGSL together after any stream change.
 
 ```bash
-./tools/format.sh --check
 meson test -C build --print-errorlogs
 out=$(mktemp -d)
 tools/wasm/build.sh "$out/cpu" cpu

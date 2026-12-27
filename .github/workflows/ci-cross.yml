@@ -21,9 +21,22 @@ concurrency:
 
 jobs:
   windows:
-    name: build & test (windows-2025, D3D12)
+    name: build & test (windows-2025, D3D12, ${{ matrix.msystem }})
     runs-on: windows-2025
     timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - msystem: CLANG64
+            cc: clang
+            cxx: clang++
+          - msystem: UCRT64
+            cc: gcc
+            cxx: g++
+    env:
+      CC: ${{ matrix.cc }}
+      CXX: ${{ matrix.cxx }}
     steps:
       - uses: actions/checkout@v4
 
@@ -31,8 +44,12 @@ jobs:
         shell: pwsh
         run: |
           $ver = "2026.21"
-          Invoke-WebRequest -Uri "https://github.com/shader-slang/slang/releases/download/v$ver/slang-$ver-windows-x86_64.zip" -OutFile slang.zip
-          Expand-Archive -Path slang.zip -DestinationPath C:\slang -Force
+          $archive = Join-Path $env:RUNNER_TEMP "slang.zip"
+          Invoke-WebRequest -Uri "https://github.com/shader-slang/slang/releases/download/v$ver/slang-$ver-windows-x86_64.zip" -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne "4b6f509e73397175ed36a341beb7ad15f4fff5feaf5f6d95fecf896c0d86b8de") {
+            throw "Unexpected Slang archive digest"
+          }
+          Expand-Archive -Path $archive -DestinationPath C:\slang -Force
 
       - name: Install Microsoft DXIL compiler and validator for Slang
         shell: pwsh
@@ -49,15 +66,10 @@ jobs:
 
       - uses: msys2/setup-msys2@v2
         with:
-          msystem: UCRT64
-          install: >-
-            mingw-w64-ucrt-x86_64-meson
-            mingw-w64-ucrt-x86_64-ninja
-            mingw-w64-ucrt-x86_64-pkgconf
-            mingw-w64-ucrt-x86_64-gcc
-            mingw-w64-ucrt-x86_64-freetype
-            mingw-w64-ucrt-x86_64-harfbuzz
-            mingw-w64-ucrt-x86_64-fribidi
+          msystem: ${{ matrix.msystem }}
+          pacboy: >-
+            ${{ matrix.cc }}:p meson:p ninja:p pkgconf:p
+            freetype:p harfbuzz:p fribidi:p
 
       - name: Configure
         shell: msys2 {0}
@@ -78,6 +90,10 @@ jobs:
           export PATH="/c/slang/bin:$PATH"
           meson test -C build --print-errorlogs \
             --suite unit --suite e2e --suite lint --suite tooling
+
+      - name: Verify installed prefix with C23 and C++23 consumers
+        shell: msys2 {0}
+        run: bash tools/ci/check-installed-prefix.sh build
 
       - name: Verify Direct3D imports and render with D3D12 WARP
         shell: msys2 {0}

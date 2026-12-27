@@ -47,7 +47,7 @@ endif
 test(
   'version_lockstep_tree',
   py,
-  args : [files('../../tools/check_versions.py')],
+  args : [files('../../tools/check_versions.py'), '--build-dir', meson.project_build_root()],
   workdir : meson.project_source_root(),
   suite : 'lint',
   timeout : 30,
@@ -75,6 +75,15 @@ test(
   timeout : 30,
 )
 
+test('header_install_plan', py,
+  args : ['-B', files('test_install_plan.py'), meson.project_build_root()],
+  suite : 'lint',
+)
+test('c_source_selftest', py,
+  args : ['-B', files('test_c_source.py')],
+  suite : 'tooling',
+)
+
 # ADR-0130: no public resource kind ships without a drain assertion. The gate
 # derives its inventory from the headers, so a new `optics_*_create` fails the
 # build until someone declares where its release is exercised, and its
@@ -91,7 +100,7 @@ test(
 test(
   'leak_coverage_selftest',
   py,
-  args : [files('../../tools/check_leaks.py'), '--self-test'],
+  args : ['-B', files('test_leaks.py')],
   workdir : meson.project_source_root(),
   suite : 'lint',
   timeout : 30,

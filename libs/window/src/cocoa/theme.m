@@ -51,7 +51,8 @@ OPTICS_WINDOW_API optics_window_color_scheme optics_window_query_system_color_sc
 
 OPTICS_WINDOW_API bool optics_window_system_prefers_dark(void) {
     optics_window_color_scheme s = optics_window_query_system_color_scheme();
-    return s == OPTICS_WINDOW_COLOR_SCHEME_PREFER_DARK || s == OPTICS_WINDOW_COLOR_SCHEME_NO_PREFERENCE;
+    return s == OPTICS_WINDOW_COLOR_SCHEME_PREFER_DARK ||
+           s == OPTICS_WINDOW_COLOR_SCHEME_NO_PREFERENCE;
 }
 
 OPTICS_WINDOW_API size_t optics_window_query_system_locale(char *out_buf, size_t out_cap) {
@@ -156,7 +157,8 @@ static void theme_deliver_on_main(void *p) {
 
 @end
 
-OPTICS_WINDOW_API int optics_window_color_scheme_watch(optics_window_color_scheme_changed_fn cb_, void *user_) {
+OPTICS_WINDOW_API int optics_window_color_scheme_watch(optics_window_color_scheme_changed_fn cb_,
+                                                       void *user_) {
     NSApplication *app = [NSApplication sharedApplication];
     if (!g_theme_watcher)
         g_theme_watcher = [OpticsThemeWatcher new];
