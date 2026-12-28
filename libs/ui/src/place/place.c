@@ -298,6 +298,23 @@ void optics_ui__place_bucket(optics_ui *ui) {
 /* Persistent placed nodes are never dismissed; they are not in the
  * open_transients[] slot table, so this pass leaves them alone. */
 
+/* An interactive placed descendant can extend beyond its owner's bounds.
+ * Use the same previous-frame geometry as the input pass. */
+static bool hit_descendant(const optics_ui *ui, const optics_ui_node *owner, optics_gfx_point cur) {
+    for (uint32_t band = OPTICS_UI_BAND_BACKDROP; band < OPTICS_UI_BAND_COUNT; ++band) {
+        for (uint32_t i = 0; i < ui->band_counts[band]; ++i) {
+            const optics_ui_node *child = ui->bands[band][i];
+            if (!child->interactive || !child->has_prev ||
+                !optics_ui__point_in(cur, child->prev_rect))
+                continue;
+            for (const optics_ui_node *p = child->parent; p; p = p->parent)
+                if (p == owner)
+                    return true;
+        }
+    }
+    return false;
+}
+
 void optics_ui__place_dismiss(optics_ui *ui) {
     if (!ui || !ui->open_transient_count)
         return;
@@ -350,7 +367,7 @@ void optics_ui__place_dismiss(optics_ui *ui) {
          * popup on release. Non-anchored modes have no trigger anchor. */
         bool hit_anchor =
             n && n->mode == OPTICS_UI_PLACE_ANCHORED && optics_ui__point_in(cur, n->place_rect);
-        if (!hit_node && !hit_anchor) {
+        if (!hit_node && !hit_anchor && !hit_descendant(ui, n, cur)) {
             for (uint32_t j = (uint32_t)i; j + 1 < ui->open_transient_count; j++)
                 ui->open_transients[j] = ui->open_transients[j + 1];
             ui->open_transient_count--;

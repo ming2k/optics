@@ -116,17 +116,17 @@ into a DXGI flip buffer or a CAMetalLayer drawable. Submission currently waits
 for completion. There is one in-flight slot, and sampled image data is packed
 into the frame stream. Budget for this upload and synchronization cost.
 
-The native compositor supports SDR sRGB surfaces. HDR, GPU image attachments,
-depth passes, GPU timestamps, custom compute and image effects require the
-Linux backend. Only Linux installs `vulkan.h`, `compute.h` and `effect.h`.
+The Windows and macOS compositors support SDR sRGB surfaces. HDR, GPU image
+attachments, depth passes, GPU timestamps, custom compute and image effects
+require the Vulkan backend and device support. Linux and Android install
+`vulkan.h`, `compute.h` and `effect.h`. See the [header matrix](../reference/api.md#headers).
 A successful shader build alone does not establish platform support. Require
 the native integration suite and test window presentation on target hardware
 before release.
 
 The dma-buf subsystem (`gfx/dmabuf.h`, zero-copy import/export) is
-Linux-only. On Windows/macOS the same entry points exist but return
-`OPTICS_GFX_ERROR_UNSUPPORTED`; the code is compiled from a stub translation
-unit selected at configure time.
+Linux-only. Android, Windows and macOS link the stub implementation, which
+reports `OPTICS_GFX_ERROR_UNSUPPORTED` for import and export.
 
 See [cross-platform verification](guides/testing.md#cross-platform-verification)
 for checks available without target hardware.

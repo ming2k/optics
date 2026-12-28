@@ -68,6 +68,7 @@ struct optics_ui_node {
     optics_ui_band band;
     uint32_t band_order; /* Assigned by band_collect in replay order. */
     optics_ui_place_mode mode;
+    optics_ui_node *side_anchor;  /* frame-local row for a lateral popup */
     optics_ui_align place_align;  /* ANCHORED horizontal alignment against place_rect */
     optics_gfx_rect place_rect;   /* EXACT: position+min extent; ANCHORED: owner anchor */
     optics_gfx_rect place_bounds; /* placement/render boundary; default = display */

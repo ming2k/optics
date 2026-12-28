@@ -273,6 +273,12 @@ typedef struct optics_ui_menu_item {
     const char *shortcut; /* Trailing shortcut label, e.g. "Ctrl+S" (nullptr if none) */
     bool disabled;
     bool is_separator;
+    /* A branch references a forward slice in the same array, wholly after
+     * its containing level. Zero count denotes a leaf. */
+    uint32_t child_start;
+    uint32_t child_count;
+    bool checked;   /* accessibility state; supply the desired icon */
+    bool keep_open; /* leaf activation leaves the menu chain open */
 } optics_ui_menu_item;
 
 typedef struct optics_ui_menu_opts {
@@ -280,12 +286,13 @@ typedef struct optics_ui_menu_opts {
     optics_gfx_rect anchor;           /* rectangle the menu attaches to */
     const optics_ui_menu_item *items; /* required */
     uint32_t item_count;
-    float width;       /* Menu width (0.0 = default 180.0f) */
-    float item_height; /* Menu item height (0.0 = default 28.0f) */
+    float width;         /* Menu width (0.0 = default 180.0f) */
+    float item_height;   /* Menu item height (0.0 = default 28.0f) */
+    uint32_t root_count; /* leading root items; zero means all item_count */
 } optics_ui_menu_opts;
 
 /* Render an anchored popup menu in OPTICS_UI_BAND_POPUP with auto-flip and transient dismissal.
- * Returns activated item index, or -1 if no item was activated this frame. */
+ * Returns activated leaf index in the full array, or -1 if no item was activated this frame. */
 OPTICS_UI_API int32_t optics_ui_popup_menu(optics_ui *ui, const optics_ui_menu_opts *opts);
 
 typedef struct optics_ui_menubar_item {

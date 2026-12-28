@@ -17,7 +17,8 @@ uint64_t optics_ui__hash(const void *data, size_t len, uint64_t seed) {
 }
 
 optics_ui_id optics_ui__id_top(const optics_ui *ui) {
-    return ui->id_top ? ui->id_stack[ui->id_top - 1] : OPTICS_UI_FNV_OFFSET;
+    /* Hosts can address root widgets before the first begin. */
+    return ui->id_top ? ui->id_stack[ui->id_top - 1] : optics_ui__hash("##root", 6, 0);
 }
 
 /* The visible part of a key: everything before a "##" suffix. A key without

@@ -31,7 +31,9 @@ The Meson targets define the direct dependencies between Optics libraries.
   diagnostics to standard error.
 
 The [purity checker](../../../tools/check_library_purity.py) checks direct
-Optics includes against the graph, including transitive public dependencies.
+Optics includes against the graph, including relative paths and transitive
+public dependencies. It rejects relative paths into another library’s
+private sources.
 It also checks graphics API headers, retired library directories, branded
 identifiers and library output. Review Meson dependencies and embedded
 parsers separately.

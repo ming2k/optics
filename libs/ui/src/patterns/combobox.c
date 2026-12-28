@@ -1,6 +1,7 @@
 /* combobox.c — trigger + popup exclusive choice (ADR-0188). */
 
 #include "../internal.h"
+#include "../layout/scroll.h"
 #include "../store/node.h"
 #include "../style/style.h"
 #include <optics/ui/patterns.h>
@@ -128,35 +129,22 @@ static int32_t search_begin(optics_ui *ui, const optics_ui_search_select_opts *s
     const float capacity =
         fmaxf(1.0f, floorf((available - query_h - 2.0f * search_inset - search_gap) / row_h));
     const float height = row_h * fminf(capacity, fminf(5.0f, (float)opts->item_count));
-    float offset = 0;
-    (void)optics_ui_scroll_offset(
-        ui, &(optics_ui_scroll_offset_opts){.id = "results", .out_y = &offset});
-    float y = offset;
-    if (opening || edit.changed)
-        y = ((float)pos - floorf((height / row_h - 1.0f) * 0.5f)) * row_h;
-    else if (dir)
-        y = fminf((float)pos * row_h, fmaxf(y, (float)(pos + 1) * row_h - height));
-    y = fmaxf(0, fminf(y, (float)count * row_h - height));
-    const optics_ui_id results = optics_ui_current_id(ui, "results");
     list->scrolling = optics_ui_scroll_begin(
         ui, &(optics_ui_scroll_opts){.box = {.id = "results", .width = width, .height = height}});
     if (!list->scrolling) {
         list->end = 0;
         return -1;
     }
-    /* Convert wheel detents to whole rows only for this viewport. Leave
-     * touchpad pixels untouched. Plan the slice for the post-scroll frame,
-     * including scrollbar drags and jumps larger than the overscan. */
-    const optics_ui_node *scroll = optics_ui__open_container(ui);
-    if (!(dir || opening || edit.changed)) {
-        y = scroll->scroll_y;
-        if (ui->scroll_hot_id == results) {
-            ui->input.scroll_pixels_y += ui->input.scroll_y * row_h;
-            ui->input.scroll_y = 0.0f;
-            y -= ui->input.scroll_pixels_y;
-        }
-        y = fmaxf(0.0f, fminf(y, (float)count * row_h - height));
+    float y;
+    if (opening || edit.changed) {
+        y = ((float)pos - floorf((height / row_h - 1.0f) * 0.5f)) * row_h;
+    } else if (dir) {
+        const float offset = optics_ui__open_container(ui)->scroll_y;
+        y = fminf((float)pos * row_h, fmaxf(offset, (float)(pos + 1) * row_h - height));
+    } else {
+        y = optics_ui__scroll_rows_y(ui, row_h);
     }
+    y = fmaxf(0, fminf(y, (float)count * row_h - height));
     const optics_ui_virtual_grid_plan plan =
         optics_ui_virtual_grid_calc(&(optics_ui_virtual_grid_calc_opts){.available_width = width,
                                                                         .viewport_height = height,

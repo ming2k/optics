@@ -244,3 +244,31 @@ fn popup_menu_builder_and_key_chars() {
     assert_eq!(key::char('K'), 'k' as i32);
     assert_eq!(key::char(','), ',' as i32);
 }
+
+#[test]
+fn submenu_returns_full_slice_indices_and_respects_keep_open() {
+    let mut ui = Ui::headless().expect("headless ui");
+    let items = [
+        MenuItem::new("Options").submenu(2..5),
+        MenuItem::new("Quit"),
+        MenuItem::new("Unavailable").disabled(true),
+        MenuItem::new("Repeat").checked(true).keep_open(true),
+        MenuItem::new("Finish"),
+    ];
+    let menu = PopupMenu::new("actions").root_count(2);
+    ui.place_open("actions");
+    for (key, expected, open) in [
+        (key::DOWN, None, true),
+        (key::RIGHT, None, true),
+        (key::RETURN, Some(3), true),
+        (key::RETURN, Some(3), true),
+        (key::DOWN, None, true),
+        (key::RETURN, Some(4), false),
+    ] {
+        let mut events = input();
+        events.push_key(key, true, false);
+        let chosen = present(&mut ui, &events, |f| menu.show(f, Rect::default(), &items));
+        assert_eq!(chosen, expected);
+        assert_eq!(ui.place_is_open("actions"), open);
+    }
+}

@@ -15,6 +15,12 @@
 #include "platform_internal.h"
 #include "platform_wakeup.h"
 
+#if (defined(OPTICS_WINDOW_BACKEND_WAYLAND) + defined(OPTICS_WINDOW_BACKEND_WIN32) +               \
+     defined(OPTICS_WINDOW_BACKEND_COCOA) + defined(OPTICS_WINDOW_BACKEND_ANDROID) +               \
+     defined(OPTICS_WINDOW_BUILD_NO_BACKEND)) != 1
+#error "Select exactly one window backend or the headless shell"
+#endif
+
 #if !defined(OPTICS_WINDOW_BACKEND_WAYLAND)
 OPTICS_WINDOW_API optics_window_frame_hints optics_window_get_frame_hints(void) {
     return (optics_window_frame_hints){
@@ -128,17 +134,14 @@ OPTICS_WINDOW_API int optics_window_post_to_main_thread(optics_window_main_threa
                                                         void *user) {
     if (optics_window_headless__post_to_main_thread(fn, user) == 0)
         return 0;
-#if defined(OPTICS_WINDOW_BACKEND_WAYLAND) || defined(OPTICS_WINDOW_BACKEND_WIN32) ||              \
-    defined(OPTICS_WINDOW_BACKEND_COCOA) || defined(OPTICS_WINDOW_BACKEND_ANDROID)
+#if defined(OPTICS_WINDOW_BUILD_NO_BACKEND)
+    return -1;
+#else
     /* The backend wakeup seam (platform_wakeup.h) IS the delivery
      * mechanism: each backend registers a thread-safe kick that makes its
      * event-loop wait return, and drains the shared FIFO on the loop
      * thread. See window/loop.h for the public contract. */
     return optics_window_platform_wakeup_post(fn, user);
-#else
-    (void)fn;
-    (void)user;
-    return -1; /* no backend: no loop to post to */
 #endif
 }
 

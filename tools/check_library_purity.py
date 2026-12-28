@@ -7,6 +7,7 @@ Meson separately verifies the configured header installation plan.
 
 from __future__ import annotations
 
+import posixpath
 import re
 import sys
 from pathlib import Path
@@ -133,7 +134,18 @@ def check_source(rel: Path, raw: str) -> list[str]:
     for match in INCLUDE_RE.finditer(raw):
         if code[match.start(1)] != "#":
             continue
-        header = match.group(2)
+        header = posixpath.normpath(match.group(2).replace("\\", "/"))
+        # Resolve relative includes from the including file. A sibling's
+        # private headers must not bypass the public dependency graph.
+        target = Path(posixpath.normpath((rel.parent / header).as_posix()))
+        if len(target.parts) >= 4 and target.parts[0] == "libs" and target.parts[1] != mod:
+            sibling = target.parts[1]
+            if sibling in HEADER_DEPENDENCIES:
+                if target.parts[2] != "include":
+                    errors.append(f"{rel}:{line_of(raw, match.start())}: "
+                                  f"private {sibling} header outside its library: {header}")
+                    continue
+                header = "/".join(target.parts[3:])
         module = MODULE_HEADER_RE.match(header)
         owner = module.group(1) if module else None
         if mod != "gfx" and GPU_HEADER_RE.fullmatch(header):
@@ -284,6 +296,11 @@ def self_test() -> list[str]:
         ("window", "#import <Metal/Metal.h>"),
         ("window", '#include "optics/ui.h"'),
         ("ui", "#include <optics/window/host.h>"),
+        ("ui", '#include "../../window/include/optics/window/host.h"'),
+        ("window", '#include "../../ui/src/internal.h"'),
+        ("text", '#include "../../gfx/src/core/platform.h"'),
+        ("text", '#include "../../gfx/include/optics/gfx/vulkan.h"'),
+        ("ui", "#include <optics/gfx/../window/host.h>"),
         ("gfx", '#include "optics/motion.h"'),
         ("ui", '#include "optics/material/surface.h"'),
         ("window", 'puts("debug");'),
@@ -297,6 +314,8 @@ def self_test() -> list[str]:
         ("gfx", "#include <vulkan/vulkan.h>"),
         ("window", "#include <optics/gfx/core.h>"),
         ("ui", "#include <optics/text.h>"),
+        ("ui", '#include "../text/include/optics/text.h"'),
+        ("ui", '#include "src/text/seam.h"'),
         ("app", "#include <optics/gfx/core.h>"),
         ("ui", "#include <optics/ui/motion.h>"),
         ("app", '#include "optics/window.h"\n#include <optics/ui.h>'),

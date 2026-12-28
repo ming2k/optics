@@ -272,7 +272,7 @@ void optics_ui_begin(optics_ui *ui, const optics_ui_input *input) {
 #endif
 
     /* implicit root: a column container covering the display (ADR-0028) */
-    optics_ui_id root_id = optics_ui__hash("##root", 6, 0);
+    const optics_ui_id root_id = optics_ui__id_top(ui);
     ui->id_stack[ui->id_top++] = root_id;
 
     optics_ui_node *root = optics_ui__store_touch(ui, root_id);

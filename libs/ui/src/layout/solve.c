@@ -84,6 +84,20 @@ optics_gfx_rect optics_ui__resolve_abs_rect(const optics_ui *ui, const optics_ui
         y = area.y + ((area.h > h) ? (area.h - h) * 0.5f : 0.0f);
         break;
     case OPTICS_UI_PLACE_ANCHORED: {
+        if (n->side_anchor) {
+            const optics_gfx_rect owner = n->parent->final_rect;
+            const float right = area.x + area.w - owner.x - owner.w;
+            const float left = owner.x - area.x;
+            /* Echo the panel inset between surfaces. Collapse the gap before
+             * sacrificing row width on a constrained display. */
+            const bool open_right = right >= w || right >= left;
+            const float spare = (open_right ? right : left) - w;
+            const float gap = fminf(n->pad.left, fmaxf(0, spare));
+            x = open_right ? owner.x + owner.w + gap : owner.x - w - gap;
+            y = n->side_anchor->final_rect.y - n->pad.top;
+            break;
+        }
+
         switch (n->place_align) {
         case OPTICS_UI_CENTER:
             x = n->place_rect.x + (n->place_rect.w - w) * 0.5f;

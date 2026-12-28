@@ -8,6 +8,9 @@
 /*  Scroll state (shared between scroll.c and solve.c)                */
 /* ------------------------------------------------------------------ */
 
+/* Predict the visible slice before scroll_end applies the pending input. */
+float optics_ui__scroll_rows_y(optics_ui *ui, float stride);
+
 typedef struct optics_ui_scroll_geometry {
     optics_gfx_rect thumb, track;
     float offset_y, track_len, scroll_range;

@@ -7,12 +7,8 @@
 # seam (ADR-0166). Native accessibility uses UI Automation, NSAccessibility or
 # AT-SPI. Linux builds without libsystemd link the stub bridge.
 #
-# Backend selection is compile-time (ADR-0044): exactly one of the per-OS
-# branches below adds its backend sources and defines
-# OPTICS_WINDOW_BACKEND_{WAYLAND,WIN32,COCOA,ANDROID}, which src/app.c dispatches on.
-# Platforms without a backend get OPTICS_WINDOW_BUILD_NO_BACKEND: a linkable
-# library whose run entry point fails, for platform-less CI and bindgen
-# builds. The public headers are identical on every platform.
+# Select one dispatcher at configure time (ADR-0044). Linux also supports
+# a linkable headless shell when Wayland dependencies are missing.
 
 window_inc = include_directories('include')
 
@@ -52,7 +48,6 @@ window_objc_args = []
 window_extra_deps = []
 
 host_system = host_machine.system()
-window_backend = 'none'
 
 if host_system == 'linux'
   # ---- Linux: Wayland backend + portal/sd-bus system integration --------
@@ -105,7 +100,6 @@ if host_system == 'linux'
       'src/wayland/pace_trace.c',
     )
     window_extra_deps += [wl_client_dep, wl_cursor_dep, xkb_dep]
-    window_c_args += '-DOPTICS_WINDOW_BACKEND_WAYLAND=1'
 
     # Generate wayland protocol glue at build time. cursor-shape-v1
     # (wayland-protocols >= 1.32) lets the compositor draw the cursor from the
@@ -145,14 +139,14 @@ if host_system == 'linux'
     window_sources += optics_window_proto_src
   else
     warning('Wayland backend skipped: wayland-client / wayland-cursor / xkbcommon not found')
-    window_c_args += '-DOPTICS_WINDOW_BUILD_NO_BACKEND=1'
+    window_backend = 'none'
   endif
 
 elif host_system == 'android'
   window_backend = 'android'
   # The application supplies the NDK's native_app_glue entry point.
   android_glue_dir = meson.get_external_property('android_ndk') / 'sources/android/native_app_glue'
-  window_c_args += ['-DOPTICS_WINDOW_BACKEND_ANDROID=1', '-isystem', android_glue_dir]
+  window_c_args += ['-isystem', android_glue_dir]
   window_extra_deps += [cc.find_library('android'), cc.find_library('log')]
   window_sources += files(
     'src/android/run.c',
@@ -188,7 +182,6 @@ elif host_system == 'windows'
     'src/win32/a11y.c',
     'src/win32/a11y_prefs.c',
   )
-  window_c_args += '-DOPTICS_WINDOW_BACKEND_WIN32=1'
   # System libraries: windowing (user32/gdi32), IME (imm32), COM file
   # dialogs (ole32/shell32/uuid), registry theme query (advapi32).
   cc = meson.get_compiler('c')
@@ -217,7 +210,6 @@ elif host_system == 'darwin'
     'src/cocoa/a11y.m',
     'src/cocoa/a11y_prefs.m',
   )
-  window_c_args += '-DOPTICS_WINDOW_BACKEND_COCOA=1'
   window_objc_args += ['-fobjc-arc']
   # AppKit (window/events/IME), QuartzCore (CAMetalLayer for the native
   # surface), Foundation comes in via Cocoa.
@@ -225,19 +217,13 @@ elif host_system == 'darwin'
                                 modules : ['Cocoa', 'QuartzCore', 'CoreFoundation'])
 
 else
-  # ---- Anything else: linkable shell, no backend -------------------------
-  # linux/theme.c and linux/file_dialog_portal.c are internally platform-gated
-  # (safe defaults / portal-disabled stubs) and compile anywhere; the watch
-  # and a11y seams get their stubs.
+  error('No window backend for ' + host_system)
+endif
+
+if window_backend == 'none'
   window_c_args += '-DOPTICS_WINDOW_BUILD_NO_BACKEND=1'
-  window_sources += files(
-    'src/linux/theme.c',
-    'src/linux/file_dialog_portal.c',
-    'src/theme_watch_stub.c',
-    'src/a11y/a11y_stub.c',
-    'src/linux/a11y_prefs.c',
-    'src/a11y/a11y_prefs_stub.c',
-  )
+else
+  window_c_args += '-DOPTICS_WINDOW_BACKEND_' + window_backend.to_upper() + '=1'
 endif
 
 window_lib = library('optics_window',

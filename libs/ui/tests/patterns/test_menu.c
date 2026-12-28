@@ -1,8 +1,170 @@
 /* test_menu.c — verification for cascading menu and menubar pattern. */
 
+#include "../../src/render/drawlist.h"
+#include "../../src/store/node.h"
 #include "optics_test.h"
 #include "ui_test.h"
 #include <optics/ui/patterns.h>
+
+#include <string.h>
+static const optics_gfx_color row_fill = 0xff456789u;
+
+static bool highlighted(optics_ui *ui, optics_ui_id id) {
+    optics_ui_node *row = optics_ui_find(ui, id);
+    if (!row)
+        return false;
+    for (uint32_t i = 0; i < row->cmd_count; ++i)
+        if (row->cmds[i].kind == OPTICS_UI_DRAW_RECT && row->cmds[i].color == row_fill)
+            return true;
+    return false;
+}
+
+typedef struct menu_probe {
+    optics_ui_id trigger_id, leaf_id;
+    optics_gfx_rect trigger, leaf;
+    uint32_t flags;
+} menu_probe;
+
+static void inspect(const optics_ui_semantics *s, optics_gfx_rect bounds, optics_ui_id id,
+                    optics_ui_id parent, void *user) {
+    (void)parent;
+    menu_probe *probe = user;
+    if (s->role != OPTICS_UI_ROLE_MENUITEM || !s->name)
+        return;
+    if (!strcmp(s->name, "Lists")) {
+        probe->trigger = bounds;
+        probe->trigger_id = id;
+    }
+    if (!strcmp(s->name, "Mix")) {
+        probe->leaf = bounds;
+        probe->leaf_id = id;
+        probe->flags = s->flags;
+    }
+}
+
+static int32_t step(optics_ui *ui, optics_ui_input *in, const optics_ui_menu_opts *menu,
+                    menu_probe *probe) {
+    optics_ui_begin(ui, in);
+    optics_ui_push_style(
+        ui, (optics_ui_style){.fields = OPTICS_UI_STYLE_BG_HOVER, .bg_hover = row_fill});
+    int32_t result = optics_ui_popup_menu(ui, menu);
+    optics_ui_pop_style(ui);
+    optics_ui_test_end(ui);
+    *probe = (menu_probe){};
+    optics_ui_accessibility_walk(ui, inspect, probe);
+    return result;
+}
+
+static void cascade(optics_ui *ui) {
+    optics_ui_input in = {.display_size = {800, 600}, .dt_seconds = 0.05f};
+    optics_ui_menu_item rows[] = {
+        {.label = "Lists", .child_start = 2, .child_count = 3},
+        {.label = "Copy"},
+        {.label = "Mix", .checked = true, .keep_open = true},
+        {.label = "Disabled", .disabled = true},
+        {.label = "Close"},
+    };
+    optics_ui_menu_opts menu = {
+        .id = "tracks", .anchor = {30, 40, 1, 1}, .items = rows, .item_count = 5, .root_count = 2};
+    menu_probe probe = {};
+    optics_ui_place_open(ui, menu.id);
+    step(ui, &in, &menu, &probe);
+    OT_EXPECT(probe.trigger.w > 0 && !probe.leaf.w);
+    in.cursor = (optics_gfx_point){probe.trigger.x + 12, probe.trigger.y + 12};
+    step(ui, &in, &menu, &probe);
+    OT_EXPECT(highlighted(ui, probe.trigger_id));
+    for (int i = 0; i < 2; ++i)
+        step(ui, &in, &menu, &probe);
+    OT_EXPECT(!probe.leaf.w && optics_ui_anim_pending(ui));
+    for (int i = 0; i < 4; ++i)
+        step(ui, &in, &menu, &probe);
+    OT_EXPECT(probe.leaf.x > probe.trigger.x + probe.trigger.w + 8);
+    OT_EXPECT(highlighted(ui, probe.trigger_id));
+    OT_EXPECT(!highlighted(ui, probe.leaf_id));
+    OT_EXPECT(probe.leaf.y == probe.trigger.y);
+    OT_EXPECT(probe.flags & OPTICS_UI_A11Y_CHECKED);
+    in.cursor = (optics_gfx_point){probe.trigger.x + probe.trigger.w - 10, probe.trigger.y + 40};
+    step(ui, &in, &menu, &probe);
+    OT_EXPECT(probe.leaf.w > 0);
+    in.cursor = (optics_gfx_point){probe.leaf.x + 12, probe.leaf.y + 12};
+    step(ui, &in, &menu, &probe);
+    OT_EXPECT(highlighted(ui, probe.trigger_id) && highlighted(ui, probe.leaf_id));
+    in.mouse_down[0] = in.mouse_pressed[0] = true;
+    step(ui, &in, &menu, &probe);
+    OT_EXPECT(optics_ui_place_is_open(ui, menu.id));
+    in.mouse_down[0] = in.mouse_pressed[0] = false;
+    in.mouse_released[0] = true;
+    OT_EXPECT(step(ui, &in, &menu, &probe) == 2);
+    OT_EXPECT(optics_ui_place_is_open(ui, menu.id));
+    in.mouse_released[0] = false;
+    in.key_count = 1;
+    in.keys[0] = (optics_ui_key_event){.key = OPTICS_UI_KEY_ESCAPE, .pressed = true};
+    step(ui, &in, &menu, &probe);
+    OT_EXPECT(optics_ui_place_is_open(ui, menu.id) && !probe.leaf.w);
+    step(ui, &in, &menu, &probe);
+    OT_EXPECT(!optics_ui_place_is_open(ui, menu.id));
+
+    menu.anchor.x = 790;
+    optics_ui_place_open(ui, menu.id);
+    in.keys[0].key = OPTICS_UI_KEY_DOWN;
+    step(ui, &in, &menu, &probe);
+    in.keys[0].key = OPTICS_UI_KEY_RIGHT;
+    step(ui, &in, &menu, &probe);
+    OT_EXPECT(probe.leaf.w > 0 && probe.leaf.x + probe.leaf.w < probe.trigger.x);
+    OT_EXPECT(highlighted(ui, probe.trigger_id) && highlighted(ui, probe.leaf_id));
+    in.keys[0].key = OPTICS_UI_KEY_LEFT;
+    step(ui, &in, &menu, &probe);
+    OT_EXPECT(!probe.leaf.w && optics_ui_place_is_open(ui, menu.id));
+    in.keys[0].key = OPTICS_UI_KEY_RETURN;
+    step(ui, &in, &menu, &probe);
+    OT_EXPECT(probe.leaf.w > 0);
+    in.keys[0].key = OPTICS_UI_KEY_DOWN;
+    step(ui, &in, &menu, &probe);
+    in.keys[0].key = OPTICS_UI_KEY_RETURN;
+    OT_EXPECT(step(ui, &in, &menu, &probe) == 4);
+    OT_EXPECT(!optics_ui_place_is_open(ui, menu.id));
+
+    /* Click opens immediately. A long child must scroll its last item into
+     * view on Up from the first item, then dismiss as a unit on outside press. */
+    optics_ui_menu_item many[32] = {};
+    many[0] = (optics_ui_menu_item){.label = "Lists", .child_start = 1, .child_count = 31};
+    for (int i = 1; i < 31; ++i)
+        many[i].label = "List";
+    many[31].label = "Mix";
+    menu.items = many;
+    menu.root_count = 1;
+    menu.item_count = 32;
+    menu.anchor = (optics_gfx_rect){15, 15, 1, 1};
+    in = (optics_ui_input){.display_size = {430, 180}, .dt_seconds = 0.016f};
+    optics_ui_place_open(ui, menu.id);
+    step(ui, &in, &menu, &probe);
+    in.cursor = (optics_gfx_point){probe.trigger.x + 10, probe.trigger.y + 10};
+    in.mouse_pressed[0] = in.mouse_down[0] = true;
+    step(ui, &in, &menu, &probe);
+    in.mouse_pressed[0] = in.mouse_down[0] = false;
+    in.mouse_released[0] = true;
+    step(ui, &in, &menu, &probe);
+    in.mouse_released[0] = false;
+    in.key_count = 1;
+    in.keys[0] = (optics_ui_key_event){.key = OPTICS_UI_KEY_UP, .pressed = true};
+    step(ui, &in, &menu, &probe);
+    OT_EXPECT(probe.leaf.w > 0 && probe.leaf.y >= 0 && probe.leaf.y + probe.leaf.h <= 180);
+    in.key_count = 0;
+    /* A jump beyond the overscan must stage the destination in this frame. */
+    in.cursor = (optics_gfx_point){probe.leaf.x + 10, 90};
+    in.scroll_y = 32;
+    step(ui, &in, &menu, &probe);
+    OT_EXPECT(!probe.leaf.w);
+    in.scroll_y = 0;
+    in.scroll_pixels_y = -1200;
+    step(ui, &in, &menu, &probe);
+    OT_EXPECT(probe.leaf.w > 0 && probe.leaf.y + probe.leaf.h <= 180);
+    in.scroll_pixels_y = 0;
+    in.cursor = (optics_gfx_point){425, 170};
+    in.mouse_pressed[0] = in.mouse_down[0] = true;
+    step(ui, &in, &menu, &probe);
+    OT_EXPECT(!optics_ui_place_is_open(ui, menu.id));
+}
 
 int main(void) {
     optics_ui *ui = nullptr;
@@ -110,6 +272,7 @@ int main(void) {
     OT_EXPECT(act == 0); /* "New" activated via keyboard Return */
     optics_ui_test_end(ui);
 
+    cascade(ui);
     optics_ui_release(ui);
     return OT_REPORT();
 }

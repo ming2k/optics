@@ -25,6 +25,7 @@ void optics_ui__node_reset_frame(optics_ui_node *n) {
     n->band = OPTICS_UI_BAND_BASE;
     n->band_order = 0;
     n->mode = OPTICS_UI_PLACE_EXACT;
+    n->side_anchor = nullptr;
     n->place_rect = (optics_gfx_rect){0, 0, 0, 0};
     n->place_bounds = (optics_gfx_rect){0, 0, 0, 0};
     n->has_place_bounds = false;

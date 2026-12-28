@@ -30,9 +30,12 @@ static void test_open_close_persist(void) {
     optics_ui *ui = nullptr;
     OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
 
-    optics_ui_begin(ui, &ZERO_IN);
-    OT_EXPECT(optics_ui_place_is_open(ui, "menu") == false);
+    const optics_ui_id before = optics_ui_current_id(ui, "menu");
+    OT_EXPECT(!optics_ui_place_is_open(ui, "menu"));
     optics_ui_place_open(ui, "menu");
+
+    optics_ui_begin(ui, &ZERO_IN);
+    OT_EXPECT(before == optics_ui_current_id(ui, "menu"));
     OT_EXPECT(optics_ui_place_is_open(ui, "menu") == true);
     optics_ui_test_end(ui);
 

@@ -98,6 +98,18 @@ bool optics_ui_scroll_begin(optics_ui *ui, const optics_ui_scroll_opts *opts) {
     return true;
 }
 
+float optics_ui__scroll_rows_y(optics_ui *ui, float stride) {
+    const optics_ui_node *viewport = optics_ui__open_container(ui);
+    if (ui->scroll_hot_id != viewport->id)
+        return viewport->scroll_y;
+
+    /* Wheel detents advance whole rows. Preserve touchpad pixels and let
+     * scroll_end consume the combined delta once. */
+    ui->input.scroll_pixels_y += ui->input.scroll_y * stride;
+    ui->input.scroll_y = 0;
+    return viewport->scroll_y - ui->input.scroll_pixels_y;
+}
+
 void optics_ui_scroll_end(optics_ui *ui) {
     optics_ui_node *n = optics_ui__open_container(ui);
     if (n && n->is_scroll && ui->scroll_hot_id == n->id) {

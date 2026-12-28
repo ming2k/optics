@@ -15,6 +15,23 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+### Added
+
+- [Popup menus](docs/reference/api.md#popup-menus) support submenus, checked
+  accessibility state and repeated leaf actions in C and Rust.
+
+### Changed
+
+- **Breaking C ABI**. Rebuild applications and Rust bindings together.
+  In `0.0.133`, both `optics_ui_menu_item` and `optics_ui_menu_opts` grew.
+  Zero-initialize the new fields for flat menus. Rust struct literals need
+  the new fields. Alternatively, use `MenuItem::new` and `MenuItem::separator`.
+
+### Fixed
+
+- A popup opened before the first frame now appears on that frame. Root
+  widget IDs stay consistent across the first `optics_ui_begin` call.
+
 ## [0.0.132] - 2026-12-28
 
 ### Added

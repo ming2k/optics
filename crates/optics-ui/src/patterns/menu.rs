@@ -20,6 +20,9 @@ pub struct MenuItem<'a> {
     pub shortcut: Option<Cow<'a, str>>,
     pub disabled: bool,
     pub is_separator: bool,
+    pub children: std::ops::Range<usize>,
+    pub checked: bool,
+    pub keep_open: bool,
 }
 
 impl<'a> MenuItem<'a> {
@@ -28,6 +31,9 @@ impl<'a> MenuItem<'a> {
             label: label.into(),
             icon: optics_ui_sys::optics_ui_icon_id(0),
             shortcut: None,
+            children: 0..0,
+            checked: false,
+            keep_open: false,
             disabled: false,
             is_separator: false,
         }
@@ -38,6 +44,9 @@ impl<'a> MenuItem<'a> {
             label: Cow::Borrowed(""),
             icon: optics_ui_sys::optics_ui_icon_id(0),
             shortcut: None,
+            children: 0..0,
+            checked: false,
+            keep_open: false,
             disabled: true,
             is_separator: true,
         }
@@ -50,6 +59,24 @@ impl<'a> MenuItem<'a> {
 
     pub fn shortcut(mut self, shortcut: impl Into<Cow<'a, str>>) -> Self {
         self.shortcut = Some(shortcut.into());
+        self
+    }
+
+    /// Forward range in the full item slice, after the current level.
+    pub fn submenu(mut self, children: std::ops::Range<usize>) -> Self {
+        self.children = children;
+        self
+    }
+
+    /// Expose checked state to assistive technology. Supply the visible icon separately.
+    pub fn checked(mut self, checked: bool) -> Self {
+        self.checked = checked;
+        self
+    }
+
+    /// Keep the entire menu open when this leaf is invoked.
+    pub fn keep_open(mut self, keep_open: bool) -> Self {
+        self.keep_open = keep_open;
         self
     }
 
@@ -76,6 +103,7 @@ pub struct PopupMenu<'a> {
     id: &'a str,
     width: f32,
     item_height: f32,
+    root_count: usize,
 }
 
 impl<'a> PopupMenu<'a> {
@@ -84,6 +112,7 @@ impl<'a> PopupMenu<'a> {
             id,
             width: 0.0,
             item_height: 0.0,
+            root_count: 0,
         }
     }
 
@@ -99,7 +128,13 @@ impl<'a> PopupMenu<'a> {
         self
     }
 
-    /// Draw the menu if open; returns the activated item's index.
+    /// Number of leading items at the root. Zero displays the entire slice.
+    pub fn root_count(mut self, count: usize) -> Self {
+        self.root_count = count;
+        self
+    }
+
+    /// Draw the menu if open. Returns the leaf index in the full slice.
     pub fn show(
         &self,
         frame: &mut Frame<'_>,
@@ -146,12 +181,17 @@ fn show_menu(
                 .map_or(std::ptr::null(), |_| shortcuts[index].as_ptr()),
             disabled: item.disabled,
             is_separator: item.is_separator,
+            child_start: u32::try_from(item.children.start).unwrap_or(u32::MAX),
+            child_count: u32::try_from(item.children.len()).unwrap_or(u32::MAX),
+            checked: item.checked,
+            keep_open: item.keep_open,
         });
     }
 
     let raw_opts = optics_ui_sys::optics_ui_menu_opts {
         id: id_c.as_ptr(),
         anchor: anchor.to_raw(),
+        root_count: u32::try_from(menu.root_count).unwrap_or(u32::MAX),
         items: raw_items.as_ptr(),
         item_count: u32::try_from(raw_items.len()).unwrap_or(0),
         width: if menu.width.is_finite() && menu.width > 0.0 {

@@ -434,6 +434,24 @@ The Rust binding mirrors it as `Frame::target_info()`.
   drops the oldest on overflow. Widget updates and role resolution only
   modify events queued in the current frame.
 
+### Popup menus
+
+Open the menu with `optics_ui_place_open` and call `optics_ui_popup_menu`
+each frame in the same ID scope. Keep the item order stable while open.
+A zero `root_count` displays the entire array as a flat menu.
+
+For a submenu, set `root_count` to the number of leading root items. Each
+branch references a contiguous range after its entire level. For example,
+with two root rows and three children, set `item_count = 5`, `root_count = 2`,
+and set the branch's `child_start = 2` and `child_count = 3`. Rust uses
+`PopupMenu::root_count(2)` and `MenuItem::submenu(2..5)`. The root counts
+toward the limit of 16 levels.
+
+Activation returns the leaf's index in the full array. The last child in
+this example returns 4. No activation returns -1 in C or `None` in Rust.
+Set `keep_open` on a leaf for repeated actions. The `checked` flag exposes
+accessibility state. Supply an icon for a visible check mark.
+
 ## Application appearance
 
 `optics_app_prefers_dark()` reports the colour scheme the running application
@@ -545,7 +563,7 @@ differently:
 | Major (`N.0 → N+1.0`)        | May break                  | May break                  |
 
 Before 1.0 the SONAME carries the **full version string**, such as
-`liboptics_ui.so.0.0.132`. A patch update can change descriptor layouts.
+`liboptics_ui.so.0.0.133`. A patch update can change descriptor layouts.
 Rebuild consumers and generated bindings against matching headers and
 libraries whenever you upgrade. Use complete, current `optics_ui_desc`,
 `optics_ui_input` and `optics_ui_theme` values. Initialize the descriptor
