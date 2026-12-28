@@ -2,7 +2,7 @@
 slangc = find_program('slangc', native : true)
 test_shader_command = [slangc, '@INPUT@', '-target', 'spirv', '-profile', 'spirv_1_6',
                        '-Wno-41012', '-entry', 'main', '-stage']
-test_shader_fixtures = {}
+test_shader_fixtures = []
 foreach name, stage : {
   'triangle.vert': 'vertex',
   'triangle.frag': 'fragment',
@@ -15,9 +15,15 @@ foreach name, stage : {
     output : name + '.spv',
     command : test_shader_command + [stage, '-o', '@OUTPUT@'],
   )
-  test_shader_fixtures += {name: spv}
+  test_shader_fixtures += spv
+  if not optics_android
+    test('spirv_val_test_' + name.underscorify(), spirv_val,
+      args : ['--target-env', 'vulkan1.3', spv],
+      suite : 'tooling',
+    )
+  endif
 endforeach
 test_shader_dep = declare_dependency(
-  sources : test_shader_fixtures.values(),
+  sources : test_shader_fixtures,
   compile_args : ['--embed-dir=' + fs.relative_to(meson.current_build_dir(), meson.global_build_root())],
 )

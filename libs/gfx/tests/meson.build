@@ -10,8 +10,8 @@ endif
 
 # Shared fixtures and the shader artifacts embedded by GPU tests.
 if gfx_vulkan
-  subdir('shaders')
   spirv_val = find_program('spirv-val')
+  subdir('shaders')
 
   # Validate the exact artifacts embedded by gfx, once across both suites.
   foreach name, spv_target : optics_gfx_spv
@@ -21,12 +21,6 @@ if gfx_vulkan
     )
   endforeach
 
-  foreach name, spv : test_shader_fixtures
-    test('spirv_val_test_' + name.underscorify(), spirv_val,
-      args : ['--target-env', 'vulkan1.3', spv],
-      suite : 'tooling',
-    )
-  endforeach
   test_shader_spv = []
 
   # Exercise the starter's own shaders even with examples disabled (ADR-0200).
