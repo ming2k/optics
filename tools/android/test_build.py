@@ -1,7 +1,7 @@
 """Negative packaging tests. Also runnable on a host without an Android SDK."""
 
 from io import BytesIO
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import shutil
 import subprocess
 import sys
@@ -170,13 +170,15 @@ launchable-activity: name='{ACTIVITY}'
                 shutil.copyfile(source / path.relative_to(directory), path)
 
     def test_sdk_consumer_cannot_fall_back_to_build_tree(self):
-        flags = "-I/sdk/include -L/sdk/lib -loptics_gfx -loptics_text -loptics_window -loptics_app -loptics_ui".split()
-        check_flags(flags, Path("/sdk/lib"))
-        for extra in ("-I/build", "-L/build", "-lfreetype", "/tmp/liboptics.so"):
-            with self.subTest(extra=extra), self.assertRaises(SystemExit):
-                check_flags([extra, *flags], Path("/sdk/lib"))
-        with self.assertRaises(SystemExit):
-            check_flags(flags[:-1], Path("/sdk/lib"))
+        for lib in (PurePosixPath("/sdk/lib"), PureWindowsPath("C:/sdk/lib")):
+            flags = [f"-I{lib.parent / 'include'}", f"-L{lib}", "-loptics_gfx", "-loptics_text",
+                     "-loptics_window", "-loptics_app", "-loptics_ui"]
+            check_flags(flags, lib)
+            for extra in ("-I/build", "-L/build", "-lfreetype", "/tmp/liboptics.so"):
+                with self.subTest(lib=lib, extra=extra), self.assertRaises(SystemExit):
+                    check_flags([extra, *flags], lib)
+            with self.subTest(lib=lib), self.assertRaises(SystemExit):
+                check_flags(flags[:-1], lib)
 
     def test_validation_layer_cannot_be_an_arbitrary_native_library(self):
         exports = """0001 T vkGetInstanceProcAddr
