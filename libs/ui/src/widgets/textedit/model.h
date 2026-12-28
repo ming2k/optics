@@ -71,6 +71,8 @@ void optics_ui__edit_word_boundaries_at(const char *s, size_t len, size_t pos, s
 
 [[nodiscard]] bool optics_ui__edit_insert(optics_ui_edit_buffer *edit, const char *text,
                                           size_t bytes, bool typing);
+[[nodiscard]] bool optics_ui__edit_replace(optics_ui_edit_buffer *edit, size_t lo, size_t hi,
+                                           const char *text);
 [[nodiscard]] bool optics_ui__edit_delete(optics_ui_edit_buffer *edit, size_t lo, size_t hi);
 [[nodiscard]] bool optics_ui__edit_undo(optics_ui_edit_buffer *edit);
 [[nodiscard]] bool optics_ui__edit_redo(optics_ui_edit_buffer *edit);

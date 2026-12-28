@@ -1,4 +1,5 @@
-# GitHub hosts this image. Remove the entry when actionlint knows the label.
 self-hosted-runner:
   labels:
+    # GitHub hosts this image. Remove this entry when actionlint knows the label.
     - ubuntu-26.04
+    - optics-android

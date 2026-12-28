@@ -14,6 +14,8 @@
 #define OPTICS_WINDOW_BACKEND_NAME "win32"
 #elif defined(OPTICS_WINDOW_BACKEND_COCOA)
 #define OPTICS_WINDOW_BACKEND_NAME "cocoa"
+#elif defined(OPTICS_WINDOW_BACKEND_ANDROID)
+#define OPTICS_WINDOW_BACKEND_NAME "android"
 #else
 #define OPTICS_WINDOW_BACKEND_NAME "none"
 #endif
@@ -44,9 +46,16 @@ bool optics_window_supports(optics_window_capability cap) {
     constexpr bool portal = false;
 #endif
 
+#if defined(OPTICS_WINDOW_BACKEND_ANDROID)
+    constexpr bool android = true;
+#else
+    constexpr bool android = false;
+#endif
+
     switch (cap) {
-    case OPTICS_WINDOW_CAP_WINDOW_CONTROL:
     case OPTICS_WINDOW_CAP_CLIPBOARD:
+        return wayland || win32 || cocoa || android;
+    case OPTICS_WINDOW_CAP_WINDOW_CONTROL:
     case OPTICS_WINDOW_CAP_DROP_TARGET:
     case OPTICS_WINDOW_CAP_DRAG_SOURCE:
         return wayland || win32 || cocoa;
@@ -63,7 +72,7 @@ bool optics_window_supports(optics_window_capability cap) {
         /* Wayland negotiates this per window. See optics_window_get_state. */
         return win32 || cocoa;
     case OPTICS_WINDOW_CAP_FRACTIONAL_SCALE:
-        return wayland || win32;
+        return wayland || win32 || android;
     }
     return false; /* Unknown values from a newer caller. */
 }

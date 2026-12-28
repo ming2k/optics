@@ -51,7 +51,7 @@ static inline const optics_gfx_color_space *surface_color_spaces(const optics_gf
 typedef struct surface_space_mapping {
     VkColorSpaceKHR vk;
     VkFormat preferred[3]; /* tried first, VK_FORMAT_UNDEFINED-terminated;
-                            * any format with `vk` is accepted as fallback */
+                            * any usable format with `vk` is a fallback */
 } surface_space_mapping;
 
 [[nodiscard]] bool optics_gfx_surface_map_color_space(optics_gfx_color_space cs,

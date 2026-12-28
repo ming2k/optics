@@ -16,6 +16,20 @@ window API for headless use. In that configuration,
 `optics_window_backend_name()` returns `"none"` and `optics_window_run`
 returns a nonzero status. See [setup](guides/setup.md) for dependencies.
 
+## Android
+
+The experimental [Android profile](../how-to/run-on-android.md) targets
+arm64-v8a, API 33+ and the same [Vulkan requirements](../explanation/vulkan-backend.md#device-selection)
+as Linux. The NDK backend uses NativeActivity, AChoreographer and AFontMatcher.
+The Linux CI job cross-compiles the SDK and device tests with and without
+text. It checks install plans, signed debug packages, unsigned release
+packages, Java services, native dependencies and 16 KiB alignment.
+The hosted job runs no Android code. Android has no desktop support tier.
+The separate [device workflow](guides/android-qualification.md#provision-a-dedicated-runner)
+requires an explicitly provisioned runner. Its results apply only to the
+tested hardware and revision.
+[ADR-0225](../adr/0225-android-native-vulkan.md) describes the split.
+
 ## Browser rendering
 
 The [WASI profile](../how-to/render-in-browser.md) builds only static gfx.
@@ -54,7 +68,7 @@ them.
 
 ## Thin backends
 
-The platform backends in `wayland/`, `win32/` and `cocoa/` translate native
+The platform backends in `wayland/`, `win32/`, `cocoa/` and `android/` translate native
 events and state into calls to shared code. Any decision every
 backend must make identically lives in a platform-neutral translation unit
 with headless tests that run on every platform (ADR-0202):

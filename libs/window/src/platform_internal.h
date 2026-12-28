@@ -153,6 +153,13 @@ void optics_window_schedule_wake_ms_wayland(uint32_t delay_ms);
 void optics_window_record_mark_static_wayland(void);
 void optics_window_request_frame_skip_render_wayland(void);
 
+/* Android NativeActivity — implemented by android/run.c. */
+int optics_window_run_android(const optics_window_opts *cfg);
+void optics_window_request_animation_frame_android(void);
+void optics_window_schedule_wake_ms_android(uint32_t delay_ms);
+void optics_window_record_mark_static_android(void);
+void optics_window_request_frame_skip_render_android(void);
+
 /* Win32 — implemented by win32/run.c (ADR-0056). */
 int optics_window_run_win32(const optics_window_opts *cfg);
 void optics_window_request_animation_frame_win32(void);

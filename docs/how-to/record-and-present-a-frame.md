@@ -91,7 +91,8 @@ pass; both write to the same command buffer returned by
 |----------------------------------------------------|-----------------------------------------|
 | Window resized                                     | Call `optics_gfx_surface_resize(s, w, h)` before the next frame. |
 | `optics_gfx_surface_begin_frame` returns `OPTICS_GFX_ERROR_SURFACE_LOST` | The swapchain is stale (`OUT_OF_DATE`). Pull the new framebuffer size from your window system and call `optics_gfx_surface_resize(s, w, h)` before the next frame; skip this one. |
-| `optics_gfx_frame_present` returns `OPTICS_GFX_ERROR_SURFACE_LOST` | Same — `OUT_OF_DATE` or `SUBOPTIMAL` was returned at present. Resize, then continue.   |
+| `optics_gfx_frame_present` returns `OPTICS_GFX_ERROR_SURFACE_LOST` | Resize before drawing again. A suboptimal result alone succeeds when extent and orientation are unchanged. |
+| Acquire or present returns `OPTICS_GFX_ERROR_NATIVE_SURFACE_LOST` | Stop rendering, release the canvas and surface, and create replacements for a valid native window. Retain the device. |
 | `vkQueueWaitIdle` errors with `VK_ERROR_DEVICE_LOST` | Recreate the `optics_gfx_device`. Persistent state (images, buffers, pipelines) must be recreated too. |
 
 ## Measure a submission

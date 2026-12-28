@@ -11,7 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(__linux__)
+#if defined(__linux__) && !defined(__ANDROID__)
 #include <dlfcn.h>
 #endif
 
@@ -33,7 +33,7 @@ const char *__lsan_default_suppressions(void) {
  * suppressions above can never match. Re-open every loaded ICD with
  * RTLD_NODELETE so it stays mapped through process exit. RTLD_NOLOAD only
  * promotes libraries that are already resident — nothing new is loaded. */
-#if defined(__linux__)
+#if defined(__linux__) && !defined(__ANDROID__)
 static void pin_loaded_vulkan_drivers(void) {
     FILE *maps = fopen("/proc/self/maps", "r");
     if (!maps)

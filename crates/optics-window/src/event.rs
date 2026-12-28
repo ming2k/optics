@@ -22,6 +22,16 @@ impl KeyPress {
     }
 }
 
+/// Decode a touch contact in upright logical window coordinates.
+#[must_use]
+pub fn touch(ev: &sys::optics_window_event) -> Option<sys::optics_window_event_touch> {
+    if ev.type_ != sys::optics_window_event_type::OPTICS_WINDOW_EVENT_TOUCH {
+        return None;
+    }
+    // SAFETY: the discriminant above selects the touch arm.
+    Some(unsafe { ev.__bindgen_anon_1.touch })
+}
+
 /// Logical position of a primary button press before input folding.
 #[must_use]
 pub fn primary_press(ev: &sys::optics_window_event) -> Option<(f32, f32)> {
@@ -89,6 +99,30 @@ pub fn resize(ev: &sys::optics_window_event) -> Option<(u32, u32)> {
 mod event_accessor_tests {
     use super::sys;
     use crate::event;
+
+    #[test]
+    fn touch_is_distinct_from_pointer_emulation() {
+        let ev = sys::optics_window_event {
+            type_: sys::optics_window_event_type::OPTICS_WINDOW_EVENT_TOUCH,
+            flags: 0,
+            sequence: 1,
+            __bindgen_anon_1: sys::optics_window_event__bindgen_ty_1 {
+                touch: sys::optics_window_event_touch {
+                    id: 3,
+                    phase: sys::optics_window_touch_phase::OPTICS_WINDOW_TOUCH_MOVE,
+                    x: 2.5,
+                    y: 4.0,
+                    pressure: 0.7,
+                    primary: false,
+                },
+            },
+        };
+        let contact = event::touch(&ev).unwrap();
+        assert_eq!(contact.id, 3);
+        assert_eq!(contact.x, 2.5);
+        assert!(!contact.primary);
+        assert!(event::primary_press(&ev).is_none());
+    }
 
     #[test]
     fn primary_press_filters_releases_and_other_buttons() {

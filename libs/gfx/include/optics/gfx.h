@@ -1,7 +1,7 @@
 /*
  * gfx — C23 native graphics library.
  *
- * Umbrella header for the target platform. Raw Vulkan interop, compute and effects are Linux-only.
+ * Umbrella header for the target platform. Linux and Android expose Vulkan, compute and effects.
  * Consumers who want to keep their preprocessor narrow may
  * include the per-module headers directly:
  *

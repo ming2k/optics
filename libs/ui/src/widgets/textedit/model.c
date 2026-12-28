@@ -279,6 +279,10 @@ bool optics_ui__edit_delete(optics_ui_edit_buffer *edit, size_t lo, size_t hi) {
     return replace_range(edit, lo, hi, nullptr, 0, false);
 }
 
+bool optics_ui__edit_replace(optics_ui_edit_buffer *edit, size_t lo, size_t hi, const char *text) {
+    return replace_range(edit, lo, hi, text, strlen(text), false);
+}
+
 bool optics_ui__edit_undo(optics_ui_edit_buffer *edit) {
     optics_ui_edit_model *ts = edit->model;
     if (edit->password || !ts->undo.index)

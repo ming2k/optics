@@ -5,12 +5,13 @@
  * platforms; what differs is "family name + weight + italic (+ optional
  * codepoint) → font file path + face index + coverage set":
  *
+ *   Android → AFontMatcher or ASystemFontIterator (txt_platform_font_android.c)
  *   Linux   → fontconfig  (txt_platform_font_fontconfig.c)
  *   Windows → DirectWrite (txt_platform_font_directwrite.c)
  *   macOS   → CoreText    (txt_platform_font_coretext.c)
  *
  * Exactly one implementation file is compiled per platform (selected in
- * meson.build); all three implement the functions declared below. The
+ * meson.build); all implement the functions declared below. The
  * interface deliberately carries every behaviour the original fontconfig
  * code had, so no functionality is lost on any platform:
  *
@@ -59,6 +60,12 @@ extern "C" {
  * fontconfig code did for patterns without an FC_CHARSET value. */
 typedef struct txtp_charset txtp_charset;
 
+/* Named variable instances may instead be returned as explicit design axes. */
+typedef struct txtp_axis {
+    uint32_t tag;
+    float value;
+} txtp_axis;
+
 /* One resolved font candidate. */
 typedef struct txtp_font_match {
     /* Heap-owned UTF-8 absolute file path for FT_New_Face. */
@@ -69,6 +76,8 @@ typedef struct txtp_font_match {
     long index;
     /* Owned coverage set; NULL = unknown. */
     txtp_charset *charset;
+    txtp_axis *axes;
+    size_t axis_count;
 } txtp_font_match;
 
 /* Ranked candidate list, best match first. */

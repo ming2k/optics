@@ -28,6 +28,7 @@ static_assert(OPTICS_GFX_PUSH_CONSTANT_BYTES == 160u,
 
 typedef struct optics_gfx_bindless_pool {
     uint32_t capacity;
+    uint32_t guaranteed;  /* fallback if the preferred set layout is unsupported */
     uint32_t free_top;    /* count of indices currently free */
     uint32_t *free_stack; /* indices available for allocation */
     /* Occupancy bitmap, one bit per slot, 1 = live (ADR-0131). The free
@@ -107,10 +108,6 @@ struct optics_gfx_device {
     VkPhysicalDevice physical_device;
     VkPhysicalDeviceProperties props;
     VkPhysicalDeviceMemoryProperties mem_props;
-    /* Cached at device-init so the bindless heap and future callers
-     * don't re-query (the per-binding cap_for_binding loop was hitting
-     * vkGetPhysicalDeviceProperties2 N times). */
-    VkPhysicalDeviceDescriptorIndexingProperties descriptor_indexing_props;
 
     VkDevice device;
 

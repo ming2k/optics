@@ -457,6 +457,55 @@ directly on Linux via `meson test -C build`:
   graphics-API header (`<vulkan/vulkan*.h>`, `<optics/gfx/vulkan.h>`,
   `<d3d12.h>`, `<Metal/Metal.h>`) in `libs/{text,ui,window,app}`.
 
+#### Android verification
+
+Follow [Android device qualification](android-qualification.md) for focused
+host checks, the complete hardware run and runner setup. The ordinary host
+suite includes Android tooling and the C service bridges. The hosted
+Android job cross-compiles and verifies packages. Only the separate
+device run exercises installed Activities and the Android Vulkan driver.
+See [release qualification](release.md#android-device-qualification).
+
+On 2026-12-28 the V2561A ran Android 16, API 36, 4 KiB pages, Mali-G610 MC2,
+Vulkan 1.3.305, driver `0x0d801000`, 1080 × 2400 at 3× density. The UI APK
+passed the framework and fault-injection checks with validation enabled.
+Ten rotation and Home cycles used one device, 27 configurations and ten
+window detachments. The new process restored the saved rotation count.
+The visible scene advanced across nine samples over 62.53 seconds.
+The short run only checked liveness. A later standalone font lookup fix
+was verified separately in the 20-test native suite on this phone, including
+151 canvas consistency checks. These results predate the tile binning
+change for Adreno. Repeat both suites on Mali with the release candidate.
+
+On the same day the 2211133C ran Android 16, API 36, 4 KiB pages, Adreno
+740, Vulkan 1.3.128, driver `0x802a4001`, 1080 × 2400 at 2.75× density.
+Two compute pipelines failed to link on this driver. After the
+[tile binning change](../../adr/0225-android-native-vulkan.md#alternatives-and-evidence),
+all 20 native tests passed, including 642 Canvas render checks and 151
+consistency checks. The UI APK passed the framework and injected loss
+tests. With validation enabled, ten UI cycles used one device, 27
+configurations and ten detachments. The animation advanced across ten
+samples over 61.78 seconds. The stock Canvas NativeActivity passed four
+cycles. Both demos passed upright pixel checks and restored their rotation
+counts after background process reclamation.
+
+On the 2211133C, locally test-signed copies of both release APKs also
+passed four cycles each, including pixels and process restoration, with
+validation disabled. A further UI run captured 125 adjacent presentation
+intervals from SurfaceFlinger after restart. The median was 8.255 ms,
+P95 was 8.256 ms and the maximum was 8.257 ms. This covers about one
+second of the example scene and sets no performance threshold.
+
+The first automated device run on the 2211133C covered all four variants
+for ten cycles each. The expanded suite subsequently passed all 30 native
+tests on that phone, including the 400-frame retirement test and compute
+readback. These development runs used a modified checkout. Collect new
+evidence for a clean release revision.
+
+Standalone tests do not inherit the APK's packaged validation layer.
+Neither phone was locked. These short runs do not measure
+sustained frame times, power or thermal behavior.
+
 #### macOS verification status
 
 macOS CI is disabled. The [archived workflow](../../../.github/disabled/ci-macos.yml.disabled)

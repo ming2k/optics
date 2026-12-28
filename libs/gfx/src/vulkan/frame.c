@@ -16,6 +16,7 @@
  */
 #include "frame.h"
 #include "frame_resources.h"
+#include "surface/wsi.h"
 #include <optics/gfx/vulkan.h>
 
 #include <math.h>
@@ -427,6 +428,28 @@ static void frame_compute_repaint(optics_gfx_surface *s, optics_gfx_frame *f) {
     }
 }
 
+/* Keep device loss distinct from a stale swapchain, even if a resize races
+ * the failing frame. A window with an acquired, unsubmitted image must
+ * replace its acquire semaphore before the next begin. */
+static optics_gfx_result frame_vk_failure(optics_gfx_surface *s, VkResult vr, bool acquired,
+                                          const char *message) {
+    const optics_gfx_result r = wsi_result(vr);
+    if (r == OPTICS_GFX_ERROR_DEVICE_LOST || r == OPTICS_GFX_ERROR_NATIVE_SURFACE_LOST)
+        s->wsi_error = r;
+    else if (acquired && !s->offscreen)
+        s->wsi_error = OPTICS_GFX_ERROR_SURFACE_LOST;
+    OPTICS_GFX_FAIL_VK(r, message, vr);
+    return r;
+}
+
+static VkResult create_slot_fence(optics_gfx_surface *s, optics_gfx_per_frame *pf) {
+    const VkFenceCreateInfo fci = {
+        .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
+        .flags = VK_FENCE_CREATE_SIGNALED_BIT,
+    };
+    return optics_gfx_vk_create_fence(s->device, &fci, &pf->in_flight);
+}
+
 optics_gfx_result optics_gfx_surface_begin_frame(optics_gfx_surface *s,
                                                  const optics_gfx_frame_begin_desc *desc,
                                                  optics_gfx_frame **out) {
@@ -444,8 +467,8 @@ optics_gfx_result optics_gfx_surface_begin_frame(optics_gfx_surface *s,
                         "optics_gfx_surface_begin_frame called while a frame is already in flight");
         return OPTICS_GFX_ERROR_INVALID_STATE;
     }
-    if (s->needs_recreate)
-        return OPTICS_GFX_ERROR_SURFACE_LOST;
+    if (s->wsi_error != OPTICS_GFX_OK)
+        return s->wsi_error;
     if (s->extent.width == 0 || s->extent.height == 0) {
         /* Minimised — nothing to render to. */
         return OPTICS_GFX_ERROR_INVALID_STATE;
@@ -455,6 +478,8 @@ optics_gfx_result optics_gfx_surface_begin_frame(optics_gfx_surface *s,
      * unsubmitted: flush any open upload batch first. */
     {
         optics_gfx_result fr = optics_gfx_uploads_flush(s->device);
+        if (fr == OPTICS_GFX_ERROR_DEVICE_LOST)
+            s->wsi_error = fr;
         if (fr != OPTICS_GFX_OK)
             return fr;
     }
@@ -477,16 +502,20 @@ optics_gfx_result optics_gfx_surface_begin_frame(optics_gfx_surface *s,
     optics_gfx_per_frame *pf = &s->frames[slot];
     VkDevice vkd = s->device->device;
 
+    /* An out-of-memory submission can also fail to allocate its replacement
+     * fence. Retry that allocation before using the slot again. */
+    if (!pf->in_flight) {
+        const VkResult retry = create_slot_fence(s, pf);
+        if (retry != VK_SUCCESS)
+            return frame_vk_failure(s, retry, false, "frame fence recreation failed");
+    }
+
     /* Wait for this slot's previous submit to finish. */
     VkResult vr = vkWaitForFences(vkd, 1, &pf->in_flight, VK_TRUE, timeout);
     if (vr == VK_TIMEOUT)
         return OPTICS_GFX_ERROR_TIMEOUT;
-    if (vr != VK_SUCCESS) {
-        const optics_gfx_result r = vr == VK_ERROR_DEVICE_LOST ? OPTICS_GFX_ERROR_DEVICE_LOST
-                                                               : OPTICS_GFX_ERROR_BACKEND_FAILURE;
-        OPTICS_GFX_FAIL_VK(r, "vkWaitForFences failed", vr);
-        return r;
-    }
+    if (vr != VK_SUCCESS)
+        return frame_vk_failure(s, vr, false, "vkWaitForFences failed");
     /* The slot's previous batch just retired; because the graphics queue
      * is FIFO, every batch up to its serial is done. Raise the retire
      * watermark so zombies parked before it are destroyed now. */
@@ -521,11 +550,8 @@ optics_gfx_result optics_gfx_surface_begin_frame(optics_gfx_surface *s,
             .pNext = &export_info,
         };
         vr = optics_gfx_vk_create_semaphore(s->device, &semaphore_info, &s->render_finished[slot]);
-        if (vr != VK_SUCCESS) {
-            OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE,
-                               "offscreen export semaphore reset failed", vr);
-            return OPTICS_GFX_ERROR_BACKEND_FAILURE;
-        }
+        if (vr != VK_SUCCESS)
+            return frame_vk_failure(s, vr, false, "offscreen export semaphore reset failed");
         s->image_sync_exported[slot] = true;
     }
 
@@ -537,9 +563,6 @@ optics_gfx_result optics_gfx_surface_begin_frame(optics_gfx_surface *s,
         goto acquired;
     vr = vkAcquireNextImageKHR(vkd, s->swapchain, timeout, pf->image_acquired, VK_NULL_HANDLE,
                                &image_index);
-    if (vr == VK_ERROR_OUT_OF_DATE_KHR) {
-        return OPTICS_GFX_ERROR_SURFACE_LOST; /* caller should call optics_gfx_surface_resize */
-    }
     if (vr == VK_TIMEOUT || vr == VK_NOT_READY) {
         /* No swapchain image became available within the caller's timeout.
          * Not an error: the presentation engine is simply not releasing images
@@ -550,12 +573,12 @@ optics_gfx_result optics_gfx_surface_begin_frame(optics_gfx_surface *s,
          * cleanup is required before the next begin_frame. */
         return OPTICS_GFX_ERROR_TIMEOUT;
     }
-    if (vr != VK_SUCCESS && vr != VK_SUBOPTIMAL_KHR) {
-        const optics_gfx_result r = vr == VK_ERROR_DEVICE_LOST ? OPTICS_GFX_ERROR_DEVICE_LOST
-                                                               : OPTICS_GFX_ERROR_BACKEND_FAILURE;
-        OPTICS_GFX_FAIL_VK(r, "vkAcquireNextImageKHR failed", vr);
-        return r;
+    s->wsi_error = wsi_result(vr);
+    if (s->wsi_error != OPTICS_GFX_OK) {
+        OPTICS_GFX_FAIL_VK(s->wsi_error, "vkAcquireNextImageKHR failed", vr);
+        return s->wsi_error;
     }
+    s->acquire_suboptimal = vr == VK_SUBOPTIMAL_KHR;
 acquired:
     s->current_image = image_index;
 
@@ -563,12 +586,8 @@ acquired:
      * fence is reset only immediately before queue submission, so a recording
      * failure cannot leave a permanently-unsignalled slot. */
     vr = vkResetCommandPool(vkd, pf->pool, 0);
-    if (vr != VK_SUCCESS) {
-        if (!s->offscreen)
-            s->needs_recreate = true;
-        OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkResetCommandPool failed", vr);
-        return OPTICS_GFX_ERROR_BACKEND_FAILURE;
-    }
+    if (vr != VK_SUCCESS)
+        return frame_vk_failure(s, vr, true, "vkResetCommandPool failed");
 
     /* Recycle this slot's transient ring slice. */
     s->transient.cursor[slot] = 0;
@@ -580,9 +599,11 @@ acquired:
         uint64_t raw[OPTICS_GFX_MAX_TIMESTAMPS_PER_FRAME * 2];
         uint32_t count = pf->ts_next;
         if (count > 0 && count <= OPTICS_GFX_MAX_TIMESTAMPS_PER_FRAME * 2) {
-            VkResult qr = vkGetQueryPoolResults(vkd, pf->query_pool, 0, count,
-                                                sizeof(raw[0]) * count, raw, sizeof(raw[0]),
-                                                VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
+            VkResult qr =
+                vkGetQueryPoolResults(vkd, pf->query_pool, 0, count, sizeof(raw[0]) * count, raw,
+                                      sizeof(raw[0]), VK_QUERY_RESULT_64_BIT);
+            if (qr == VK_ERROR_DEVICE_LOST)
+                return frame_vk_failure(s, qr, true, "vkGetQueryPoolResults failed");
             if (qr == VK_SUCCESS) {
                 uint32_t n = pf->ts_scope_count;
                 if (n > OPTICS_GFX_MAX_TIMESTAMPS_PER_FRAME)
@@ -624,12 +645,8 @@ acquired:
         .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
     };
     vr = vkBeginCommandBuffer(pf->cmd, &cbbi);
-    if (vr != VK_SUCCESS) {
-        if (!s->offscreen)
-            s->needs_recreate = true;
-        OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkBeginCommandBuffer failed", vr);
-        return OPTICS_GFX_ERROR_BACKEND_FAILURE;
-    }
+    if (vr != VK_SUCCESS)
+        return frame_vk_failure(s, vr, true, "vkBeginCommandBuffer failed");
 
     /* ADR-0149: a windowed frame renders into the persistent content image, not
      * into the acquired swapchain image. The acquired image is only a
@@ -684,7 +701,7 @@ acquired:
                                     s->image_foreign_owned[image_index],
                                     s->device->graphics_family);
         s->image_layouts[image_index] = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        s->image_foreign_owned[image_index] = false;
+        /* A recorded ownership transfer takes effect only at submit. */
     }
 
     /* Surface-owned frame slot. Stable pointer for the caller's
@@ -733,35 +750,47 @@ acquired:
 /*  Submit + present                                                  */
 /* ------------------------------------------------------------------ */
 
-/* Restore a signalled slot fence after vkQueueSubmit2 rejects a submission.
- * The old fence was reset immediately before submit, but no queue operation
- * will signal it on failure. */
-static bool restore_signalled_fence(optics_gfx_surface *s, optics_gfx_per_frame *pf) {
-    if (pf->in_flight)
-        optics_gfx_vk_fence_object_destroyed(s->device, pf->in_flight);
-    pf->in_flight = VK_NULL_HANDLE;
-    VkFenceCreateInfo fci = {
-        .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
-        .flags = VK_FENCE_CREATE_SIGNALED_BIT,
-    };
-    return optics_gfx_vk_create_fence(s->device, &fci, &pf->in_flight) == VK_SUCCESS;
-}
-
-static optics_gfx_result frame_submit_failure(optics_gfx_frame *f, VkResult vr,
-                                              const char *message) {
+/* No commands reached a usable queue. Discard speculative damage and query
+ * writes, and retire the CPU borrow on the recording thread. The event-loop
+ * thread may tear down this surface as soon as the presenter returns. */
+static optics_gfx_result frame_reject_submission(optics_gfx_frame *f, optics_gfx_result result) {
     optics_gfx_surface *s = f->surface;
-    optics_gfx_per_frame *pf = &s->frames[f->slot];
-    bool restored = restore_signalled_fence(s, pf);
+    s->frames[f->slot].ts_was_submitted = false;
     optics_gfx_frame_leave_recording(f);
     f->state = OPTICS_GFX_FRAME_STATE_INVALID;
     s->frame_active = false;
-    if (!s->offscreen)
-        s->needs_recreate = true;
-    optics_gfx_result r = vr == VK_ERROR_DEVICE_LOST || !restored
-                              ? OPTICS_GFX_ERROR_DEVICE_LOST
-                              : OPTICS_GFX_ERROR_BACKEND_FAILURE;
-    OPTICS_GFX_FAIL_VK(r, message, vr);
-    return r;
+    optics_gfx_surface_invalidate_damage(s);
+    if (result == OPTICS_GFX_ERROR_DEVICE_LOST || result == OPTICS_GFX_ERROR_NATIVE_SURFACE_LOST)
+        s->wsi_error = result;
+    else if (!s->offscreen)
+        s->wsi_error = OPTICS_GFX_ERROR_SURFACE_LOST;
+    else
+        s->image_layouts[s->current_image] = s->image_foreign_owned[s->current_image]
+                                                 ? VK_IMAGE_LAYOUT_GENERAL
+                                                 : VK_IMAGE_LAYOUT_UNDEFINED;
+    return result;
+}
+
+static optics_gfx_result frame_submit_failure(optics_gfx_frame *f, VkResult vr) {
+    optics_gfx_surface *s = f->surface;
+    /* A lost device is terminal. Its fence may still be associated with
+     * work, so leave destruction to normal surface teardown after idle. */
+    if (vr != VK_ERROR_DEVICE_LOST) {
+        /* No submission will signal the reset fence. Do not turn a second
+         * allocation failure into a spurious device restart. */
+        optics_gfx_per_frame *pf = &s->frames[f->slot];
+        optics_gfx_vk_fence_object_destroyed(s->device, pf->in_flight);
+        const VkResult restore = create_slot_fence(s, pf);
+        if (restore != VK_SUCCESS) {
+            if (s->last_submitted_slot == f->slot)
+                s->last_submitted_slot = UINT32_MAX;
+            if (s->last_readback_slot == f->slot)
+                s->last_readback_slot = UINT32_MAX;
+            return frame_reject_submission(
+                f, frame_vk_failure(s, restore, true, "frame fence recreation failed"));
+        }
+    }
+    return frame_reject_submission(f, frame_vk_failure(s, vr, true, "vkQueueSubmit2 failed"));
 }
 
 optics_gfx_result optics_gfx_frame_request_completion_fd(optics_gfx_frame *f) {
@@ -783,11 +812,8 @@ optics_gfx_result optics_gfx_frame_request_completion_fd(optics_gfx_frame *f) {
             .pNext = &export_info,
         };
         VkResult vr = optics_gfx_vk_create_semaphore(d, &semaphore_info, &pf->completion_export);
-        if (vr != VK_SUCCESS) {
-            OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE,
-                               "window completion semaphore creation failed", vr);
-            return OPTICS_GFX_ERROR_BACKEND_FAILURE;
-        }
+        if (vr != VK_SUCCESS)
+            return frame_vk_failure(s, vr, false, "window completion semaphore creation failed");
     }
     f->completion_requested = true;
     return OPTICS_GFX_OK;
@@ -813,11 +839,8 @@ optics_gfx_result optics_gfx_frame_take_completion_fd(optics_gfx_frame *f, int *
         .handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT,
     };
     VkResult vr = get_fd(s->device->device, &info, out_fd);
-    if (vr != VK_SUCCESS) {
-        OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE,
-                           "window completion semaphore export failed", vr);
-        return OPTICS_GFX_ERROR_BACKEND_FAILURE;
-    }
+    if (vr != VK_SUCCESS)
+        return frame_vk_failure(s, vr, false, "window completion semaphore export failed");
     pf->completion_export_pending = false;
     return OPTICS_GFX_OK;
 }
@@ -845,14 +868,8 @@ optics_gfx_result optics_gfx_frame_submit(optics_gfx_frame *f) {
     bool foreign_acquire_recorded = false;
     VkResult vr = optics_gfx_foreign_images_record_acquire(s, pf, &foreign_acquire_recorded);
     if (vr != VK_SUCCESS) {
-        optics_gfx_frame_leave_recording(f);
-        f->state = OPTICS_GFX_FRAME_STATE_INVALID;
-        s->frame_active = false;
-        if (!s->offscreen)
-            s->needs_recreate = true;
-        OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE,
-                           "foreign image acquire recording failed", vr);
-        return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+        return frame_reject_submission(
+            f, frame_vk_failure(s, vr, true, "foreign image acquire recording failed"));
     }
 
     /* ADR-0149: on a windowed surface the frame rendered into the content image,
@@ -913,8 +930,7 @@ optics_gfx_result optics_gfx_frame_submit(optics_gfx_frame *f) {
             /* The copy is the only thing that makes this image coherent with
              * the content image. A failed sync invalidates every epoch rather
              * than leaving a silently stale image in the rotation. */
-            optics_gfx_surface_invalidate_damage(s);
-            return sync;
+            return frame_reject_submission(f, sync);
         }
     } else {
         /* Offscreen surfaces render directly into the acquired image; the
@@ -939,26 +955,13 @@ optics_gfx_result optics_gfx_frame_submit(optics_gfx_frame *f) {
     (void)optics_gfx_plan_finalize(&f->plan, pf->cmd);
 
     vr = vkEndCommandBuffer(pf->cmd);
-    if (vr != VK_SUCCESS) {
-        optics_gfx_frame_leave_recording(f);
-        f->state = OPTICS_GFX_FRAME_STATE_INVALID;
-        s->frame_active = false;
-        if (!s->offscreen)
-            s->needs_recreate = true;
-        OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkEndCommandBuffer failed", vr);
-        return OPTICS_GFX_ERROR_BACKEND_FAILURE;
-    }
+    if (vr != VK_SUCCESS)
+        return frame_reject_submission(f,
+                                       frame_vk_failure(s, vr, true, "vkEndCommandBuffer failed"));
 
     vr = vkResetFences(s->device->device, 1, &pf->in_flight);
-    if (vr != VK_SUCCESS) {
-        optics_gfx_frame_leave_recording(f);
-        f->state = OPTICS_GFX_FRAME_STATE_INVALID;
-        s->frame_active = false;
-        if (!s->offscreen)
-            s->needs_recreate = true;
-        OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkResetFences failed", vr);
-        return OPTICS_GFX_ERROR_BACKEND_FAILURE;
-    }
+    if (vr != VK_SUCCESS)
+        return frame_reject_submission(f, frame_vk_failure(s, vr, true, "vkResetFences failed"));
 
     if (s->offscreen) {
         /* No window-system acquire semaphore exists. Reused imported
@@ -997,7 +1000,7 @@ optics_gfx_result optics_gfx_frame_submit(optics_gfx_frame *f) {
             pf->submitted_serial = optics_gfx_vk_note_graphics_submission(s->device);
         optics_gfx_platform_mutex_unlock(&s->device->queue_lock);
         if (vr != VK_SUCCESS)
-            return frame_submit_failure(f, vr, "vkQueueSubmit2 failed");
+            return frame_submit_failure(f, vr);
         optics_gfx_foreign_images_submit_succeeded(pf);
         s->last_submitted_slot = f->slot;
         if (copy_readback) {
@@ -1070,7 +1073,7 @@ optics_gfx_result optics_gfx_frame_submit(optics_gfx_frame *f) {
         pf->submitted_serial = optics_gfx_vk_note_graphics_submission(s->device);
     optics_gfx_platform_mutex_unlock(&s->device->queue_lock);
     if (vr != VK_SUCCESS)
-        return frame_submit_failure(f, vr, "vkQueueSubmit2 failed");
+        return frame_submit_failure(f, vr);
     optics_gfx_foreign_images_submit_succeeded(pf);
     if (copy_readback) {
         s->last_readback_slot = f->slot;
@@ -1199,15 +1202,32 @@ optics_gfx_result optics_gfx_frame_present(optics_gfx_frame *f) {
     OPTICS_GFX_PROFILE_FRAME("gfx.present");
     OPTICS_GFX_PROFILE_ZONE_END(z_present);
 
-    if (vr == VK_ERROR_OUT_OF_DATE_KHR || vr == VK_SUBOPTIMAL_KHR)
-        return OPTICS_GFX_ERROR_SURFACE_LOST;
-    if (vr != VK_SUCCESS) {
-        const optics_gfx_result r = vr == VK_ERROR_DEVICE_LOST ? OPTICS_GFX_ERROR_DEVICE_LOST
-                                                               : OPTICS_GFX_ERROR_BACKEND_FAILURE;
-        OPTICS_GFX_FAIL_VK(r, "vkQueuePresentKHR failed", vr);
-        return r;
+    s->wsi_error = wsi_result(vr);
+    if (s->wsi_error != OPTICS_GFX_OK) {
+        OPTICS_GFX_FAIL_VK(s->wsi_error, "vkQueuePresentKHR failed", vr);
+        return s->wsi_error;
     }
     s->presented_epoch = f->epoch;
+    /* Android can report a transform change before the new extent, then
+     * silently scale the old buffers on VK_SUCCESS. Check the actual WSI
+     * geometry on each presented frame. No polling while the window sleeps.
+     * A recurring SUBOPTIMAL alone never invalidates an unchanged chain. */
+#ifndef __ANDROID__
+    if (!s->acquire_suboptimal && vr != VK_SUBOPTIMAL_KHR)
+        return OPTICS_GFX_OK;
+#endif
+    VkSurfaceCapabilitiesKHR caps;
+    vr =
+        vkGetPhysicalDeviceSurfaceCapabilitiesKHR(s->device->physical_device, s->vk_surface, &caps);
+    if (vr != VK_SUCCESS) {
+        s->wsi_error = wsi_result(vr);
+        OPTICS_GFX_FAIL_VK(s->wsi_error, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR failed", vr);
+        return s->wsi_error;
+    }
+    if (wsi_geometry_changed(&caps, s->pre_transform, s->extent)) {
+        s->wsi_error = OPTICS_GFX_ERROR_SURFACE_LOST;
+        return s->wsi_error;
+    }
     return OPTICS_GFX_OK;
 }
 
@@ -1217,7 +1237,7 @@ void optics_gfx_frame_abandon(optics_gfx_frame *f) {
     f->present_trace = nullptr;
     optics_gfx_surface *s = f->surface;
     if (!s->offscreen)
-        s->needs_recreate = true;
+        s->wsi_error = OPTICS_GFX_ERROR_SURFACE_LOST;
     s->frame_active = false;
     f->state = OPTICS_GFX_FRAME_STATE_PRESENTED;
 }

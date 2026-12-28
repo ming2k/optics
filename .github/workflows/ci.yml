@@ -46,10 +46,11 @@ jobs:
         shell: bash
         run: git ls-files -z -- '*.sh' | xargs -0 -r shellcheck --
 
-      - name: Test release authorization and publication without credentials
+      - name: Test release authorization and device runner isolation without credentials
         run: |
           sudo apt-get install -y --no-install-recommends python3-yaml
           /usr/bin/python3 -B tests/project/test_release.py
+          /usr/bin/python3 -B tests/project/test_android_ci.py
 
   build-and-test:
     name: build & test (${{ matrix.runner }}, ${{ matrix.compiler }}, ${{ matrix.config }})
@@ -243,6 +244,51 @@ jobs:
       - name: Exercise Wayland failure injection with static linking
         run: python3 -B tools/ci/wayland.py conformance build --no-rebuild 'wayland_frame_failure_*'
 
+  android:
+    name: Android arm64-v8a (Vulkan SDK and NativeActivity APKs)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      NDK_VERSION: '29.0.14206865'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Prepare NDK, SDK build tools and Slang
+        run: |
+          bash tools/ci/setup-linux.sh cross
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "ndk;$NDK_VERSION" 'platforms;android-36' 'build-tools;36.0.0'
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+      - name: Build the native libraries without an APK
+        run: |
+          python3 tools/android/cross.py > "$RUNNER_TEMP/android.ini"
+          meson setup build-sdk --cross-file "$RUNNER_TEMP/android.ini" --buildtype=release -Dtests=true
+          meson compile -C build-sdk
+          python3 -B tests/project/test_install_plan.py build-sdk
+          meson configure build-sdk -Dtext=true
+          meson compile -C build-sdk
+          python3 -B tests/project/test_install_plan.py build-sdk
+          python3 -B tools/android/check_sdk.py build-sdk
+
+      - name: Check unsigned release APKs before creating any debug key
+        run: |
+          python3 -B -m unittest discover -s tools/android
+          python3 -B tools/android/build.py build-android --release
+          python3 -B tools/android/build.py build-android --release --canvas
+          test -s build-android/release/ui/optics-unsigned.apk
+          test -s build-android/release/canvas/optics-unsigned.apk
+          test -z "$(find build-android -name '*.keystore' -print -quit)"
+
+      - name: Check signed debug APKs with and without Java
+        run: |
+          python3 -B tools/android/build.py build-android
+          python3 -B tools/android/build.py build-android --canvas
+          python3 -B tests/project/test_install_plan.py build-android/ui
+
   wasi:
     name: wasm32-wasip1 (CPU, WebGPU, Rust)
     runs-on: ubuntu-24.04
@@ -259,7 +305,7 @@ jobs:
           targets: wasm32-wasip1
 
       - name: Prepare WASI build tools and Slang
-        run: bash tools/ci/setup-linux.sh wasi
+        run: bash tools/ci/setup-linux.sh cross
 
       - name: Install the verified WASI SDK
         working-directory: ${{ runner.temp }}

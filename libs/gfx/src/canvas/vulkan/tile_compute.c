@@ -5,7 +5,7 @@
 
 #include <string.h>
 
-/* Each tile compute shader takes a single 8-byte packed OpticsBufRef
+/* The clear and scan kernels take a single 8-byte packed OpticsBufRef
  * (storage-buffer bindless handle + byte offset, ADR-0212). */
 typedef struct canvas_tile_addr_push {
     uint64_t addr;
@@ -44,6 +44,7 @@ static bool ensure_tile_scratch(optics_gfx_canvas *c, optics_gfx_vk_canvas *v, u
         .size = new_cap,
         .usage = OPTICS_GFX_BUFFER_USAGE_STORAGE,
         .location = OPTICS_GFX_BUFFER_GPU_LOCAL,
+        .device_address = true,
     };
     optics_gfx_buffer *buf = nullptr;
     optics_gfx_result r = optics_gfx_buffer_create(c->device, &bdesc, &buf);
@@ -90,10 +91,21 @@ bool canvas_vk_run_tile_compute(optics_gfx_canvas *c, optics_gfx_vk_canvas *v,
         total_bytes += align256(((size_t)j->max_indices + 1u) * sizeof(uint32_t));
     }
 
+    /* Every shader index into scratch uses a 32-bit byte offset. */
+    if (total_bytes > UINT32_MAX) {
+        c->pass_error = OPTICS_GFX_ERROR_OUT_OF_MEMORY;
+        return false;
+    }
     uint32_t slot = v->active_slot;
     if (!ensure_tile_scratch(c, v, slot, total_bytes)) {
         if (c->pass_error == OPTICS_GFX_OK)
             c->pass_error = OPTICS_GFX_ERROR_OUT_OF_MEMORY;
+        return false;
+    }
+
+    const VkDeviceAddress scratch = optics_gfx_buffer_device_address(v->tile_scratch[slot]);
+    if (!scratch) {
+        c->pass_error = OPTICS_GFX_ERROR_BACKEND_FAILURE;
         return false;
     }
 
@@ -180,7 +192,7 @@ bool canvas_vk_run_tile_compute(optics_gfx_canvas *c, optics_gfx_vk_canvas *v,
         uint64_t addr = optics_gfx_buf_ref_pack(
             disp_slice.bindless_handle,
             disp_slice.offset + i * (uint32_t)sizeof(optics_gfx_gpu_tile_dispatch));
-        canvas_tile_addr_push push = {.addr = addr};
+        const canvas_tile_bin_push push = {.dispatch = addr, .scratch = scratch};
         uint32_t gx = (v->tile_jobs[i].seg_count + 63u) / 64u;
         optics_gfx_compute_dispatch(&(optics_gfx_compute_dispatch_opts){
             .cmd = cmd,
@@ -235,7 +247,7 @@ bool canvas_vk_run_tile_compute(optics_gfx_canvas *c, optics_gfx_vk_canvas *v,
         uint64_t addr = optics_gfx_buf_ref_pack(
             disp_slice.bindless_handle,
             disp_slice.offset + i * (uint32_t)sizeof(optics_gfx_gpu_tile_dispatch));
-        canvas_tile_addr_push scatter_push = {.addr = addr};
+        const canvas_tile_bin_push scatter_push = {.dispatch = addr, .scratch = scratch};
         uint32_t gx = (v->tile_jobs[i].seg_count + 63u) / 64u;
         optics_gfx_compute_dispatch(&(optics_gfx_compute_dispatch_opts){
             .cmd = cmd,

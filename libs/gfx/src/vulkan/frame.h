@@ -226,6 +226,7 @@ struct optics_gfx_surface {
     VkFormat format;
     VkColorSpaceKHR color_space;
     VkExtent2D extent;
+    VkSurfaceTransformFlagBitsKHR pre_transform;
     uint32_t image_count;
     uint32_t image_capacity;
     VkImage *images;
@@ -336,10 +337,11 @@ struct optics_gfx_surface {
      * frame per surface, so one slot per surface is enough. */
     struct optics_gfx_frame frame_slot;
     bool frame_active;
-    /* Set when a windowed frame fails after acquiring a swapchain image. Such
-     * an image/semaphore pair cannot be portably abandoned; resize recreates
-     * the swapchain synchronization before recording resumes. */
-    bool needs_recreate;
+    bool acquire_suboptimal;
+    /* A failed acquisition, submission or presentation can invalidate the
+     * image/semaphore pair or the native surface itself. Block further
+     * acquisitions until a new swapchain or surface has been created. */
+    optics_gfx_result wsi_error;
 
     /* Transient memory ring (host-visible, mapped). */
     optics_gfx_transient_ring transient;

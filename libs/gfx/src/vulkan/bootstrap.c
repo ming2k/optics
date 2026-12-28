@@ -4,6 +4,9 @@
 
 #include <stdlib.h>
 #include <string.h>
+#ifdef __ANDROID__
+#include <vulkan/vulkan_android.h>
+#endif
 
 /* ------------------------------------------------------------------ */
 /*  Validation layer wiring                                           */
@@ -68,12 +71,19 @@ static optics_gfx_result create_instance(optics_gfx_device *d, const optics_gfx_
     if (desc->presentation != OPTICS_GFX_NATIVE_SURFACE_NONE) {
         const char *wsi_ext = nullptr;
         switch (desc->presentation) {
+#ifdef __ANDROID__
+        case OPTICS_GFX_NATIVE_SURFACE_ANDROID:
+            wsi_ext = VK_KHR_ANDROID_SURFACE_EXTENSION_NAME;
+            break;
+#else
         case OPTICS_GFX_NATIVE_SURFACE_WAYLAND:
             wsi_ext = "VK_KHR_wayland_surface";
             break;
+#endif
         default:
-            OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT, "unknown presentation surface kind");
-            return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+            OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
+                            "presentation surface kind unavailable on this platform");
+            return OPTICS_GFX_ERROR_UNSUPPORTED;
         }
         const char *pres_exts[2] = {VK_KHR_SURFACE_EXTENSION_NAME, wsi_ext};
         for (uint32_t p = 0; p < 2; ++p) {

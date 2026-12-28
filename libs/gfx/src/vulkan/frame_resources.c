@@ -9,9 +9,11 @@ void optics_gfx_foreign_images_clear(optics_gfx_surface *s, optics_gfx_per_frame
     for (uint32_t i = 0; i < pf->foreign_image_count; ++i) {
         optics_gfx_frame_foreign_image *entry = &pf->foreign_images[i];
         if (entry->acquire_semaphore) {
+#ifdef OPTICS_GFX_HAVE_DMABUF
             if (entry->acquire_wait_submitted)
                 optics_gfx_dmabuf_acquire_semaphore_recycle(s->device, entry->acquire_semaphore);
             else
+#endif
                 optics_gfx_vk_semaphore_object_destroyed(s->device, entry->acquire_semaphore);
         }
         if (entry->release)

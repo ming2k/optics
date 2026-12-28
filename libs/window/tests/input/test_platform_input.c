@@ -12,12 +12,15 @@
  *     re-derived (and re-broken) per platform.
  */
 
+#include "android/ime_edit.h"
+#include "android/touch.h"
 #include "input/event_internal.h"
 #include "input/platform_input.h"
 
 #include "optics_test.h"
 
 #include <optics/window/host.h>
+#include <stdlib.h>
 #include <string.h>
 
 static optics_window_event_disposition rewrite_input(optics_window_event *ev, void *user) {
@@ -126,7 +129,200 @@ static bool key_levels_match_model(void) {
     return true;
 }
 
+typedef struct observed_contacts {
+    unsigned touches, cancels, buttons, moves;
+    bool drop, intercept_release;
+    optics_window_event_touch last;
+} observed_contacts;
+
+static optics_window_event_disposition capture_contact(optics_window_event *ev, void *user) {
+    observed_contacts *tracking = user;
+    if (ev->type == OPTICS_WINDOW_EVENT_TOUCH) {
+        ++tracking->touches;
+        tracking->last = ev->touch;
+        tracking->cancels += ev->touch.phase == OPTICS_WINDOW_TOUCH_CANCEL;
+        if (tracking->drop)
+            return OPTICS_WINDOW_EVENT_DROP;
+        ev->touch.x += 10;
+    }
+    tracking->buttons += ev->type == OPTICS_WINDOW_EVENT_POINTER_BUTTON;
+    tracking->moves += ev->type == OPTICS_WINDOW_EVENT_POINTER_MOVE;
+    if (tracking->intercept_release && ev->type == OPTICS_WINDOW_EVENT_POINTER_BUTTON &&
+        !ev->button.pressed)
+        return OPTICS_WINDOW_EVENT_DROP;
+    return OPTICS_WINDOW_EVENT_PASS;
+}
+
+static void test_touch_contacts(void) {
+    observed_contacts seen = {};
+    optics_window__event_seam_configure(capture_contact, &seen);
+    optics_window_accum acc = {};
+    android_contacts contacts = {};
+    optics_window_event_touch first = {.id = 4,
+                                       .phase = OPTICS_WINDOW_TOUCH_DOWN,
+                                       .x = 100,
+                                       .y = 60,
+                                       .pressure = 0.75f,
+                                       .primary = true};
+    optics_window_event_touch second = {
+        .id = 9, .phase = OPTICS_WINDOW_TOUCH_DOWN, .x = 240, .y = 80, .pressure = 0.60f};
+    android_touch(&contacts, &acc, first);
+    OT_EXPECT(seen.last.id == 4 && seen.last.pressure == 0.75f && seen.last.primary);
+    OT_EXPECT(acc.cx == 110 && acc.cy == 60 && acc.down[OPTICS_WINDOW_BUTTON_LEFT]);
+    android_touch(&contacts, &acc, second);
+    OT_EXPECT(contacts.count == 2 && !seen.last.primary && seen.buttons == 1);
+    first.primary = false; /* Only the initial contact declares itself primary. */
+    first.phase = second.phase = OPTICS_WINDOW_TOUCH_MOVE;
+    android_touch(&contacts, &acc, second);
+    android_touch(&contacts, &acc, first);
+    OT_EXPECT(seen.moves == 1 && seen.touches == 4 && seen.last.primary);
+    first.phase = OPTICS_WINDOW_TOUCH_UP;
+    android_touch(&contacts, &acc, first);
+    android_touch(&contacts, &acc, second);
+    OT_EXPECT(!seen.last.primary && seen.last.id == 9);
+    OT_EXPECT(!acc.down[OPTICS_WINDOW_BUTTON_LEFT] && seen.buttons == 2 && seen.moves == 1);
+    android_cancel_contacts(&contacts, &acc);
+    OT_EXPECT(!contacts.count && seen.cancels == 1 && seen.buttons == 2);
+
+    first.phase = OPTICS_WINDOW_TOUCH_DOWN;
+    first.primary = true;
+    android_touch(&contacts, &acc, first);
+    android_cancel_contacts(&contacts, &acc);
+    OT_EXPECT(!acc.down[OPTICS_WINDOW_BUTTON_LEFT] && acc.cx < 0 && acc.cy < 0);
+    OT_EXPECT(seen.cancels == 2 && seen.buttons == 4);
+
+    seen.drop = true;
+    android_touch(&contacts, &acc, first);
+    seen.drop = false;
+    first.phase = OPTICS_WINDOW_TOUCH_UP;
+    android_touch(&contacts, &acc, first);
+    OT_EXPECT(!contacts.count && seen.buttons == 4);
+    optics_window__event_seam_clear();
+}
+
+static void test_android_focus_loss(void) {
+    optics_window_accum acc = {};
+    const optics_window_event_button down = {
+        .x = 12, .y = 34, .button = OPTICS_WINDOW_BUTTON_LEFT, .pressed = true};
+    optics_window_emit_button(&acc, down);
+    optics_window_emit_modifiers(&acc, OPTICS_WINDOW_MOD_CTRL);
+    optics_window_emit_key(&acc, 'v', true, false);
+    optics_window_emit_text(&acc, "v", 1);
+    optics_window_emit_preedit(&acc, (optics_window_event_preedit){.utf8 = "拼", .cursor = 3});
+    optics_window_emit_scroll(&acc, 1, 2, true);
+    OT_REQUIRE(acc.key_count && acc.text[0] && acc.down[OPTICS_WINDOW_BUTTON_LEFT]);
+
+    android_discard_input(&acc); /* focus lost */
+    android_discard_input(&acc); /* pause before the next frame */
+    optics_window_input in;
+    optics_window_input_drain(&acc, &in, (optics_gfx_point){}, 0);
+    OT_EXPECT(!in.mods && !in.key_count && !in.text_utf8[0]);
+    OT_EXPECT(!optics_window_input_key_down(&in, 'v') && !in.preedit_utf8[0]);
+    OT_EXPECT(!in.preedit_cursor && !in.scroll_pixels_x && !in.scroll_pixels_y);
+    OT_EXPECT(!in.mouse_pressed[OPTICS_WINDOW_BUTTON_LEFT]);
+    OT_EXPECT(!in.mouse_down[OPTICS_WINDOW_BUTTON_LEFT]);
+    OT_EXPECT(in.mouse_released[OPTICS_WINDOW_BUTTON_LEFT] && in.cursor.x < 0);
+    OT_EXPECT(!android_input_gesture(&in));
+    OT_EXPECT(!optics_window_input_discrete(&acc));
+
+    optics_window_emit_button(&acc, down);
+    optics_window_input_drain(&acc, &in, (optics_gfx_point){100, 100}, 0);
+    OT_EXPECT(android_input_gesture(&in));
+}
+
+static void test_android_gesture(void) {
+    const optics_gfx_point size = {200, 100};
+    optics_window_accum acc = {};
+    optics_window_input in;
+    optics_window_emit_key(&acc, 'v', true, false);
+    optics_window_input_drain(&acc, &in, size, 0);
+    OT_EXPECT(android_input_gesture(&in));
+    optics_window_emit_key(&acc, 'v', true, true);
+    optics_window_emit_key(&acc, 'v', false, false);
+    optics_window_input_drain(&acc, &in, size, 0);
+    OT_EXPECT(!android_input_gesture(&in));
+
+    observed_contacts seen = {.intercept_release = true};
+    android_contacts contacts = {};
+    optics_window__event_seam_configure(capture_contact, &seen);
+    optics_window_event_touch first = {
+        .id = 9, .phase = OPTICS_WINDOW_TOUCH_DOWN, .x = 20, .y = 30, .primary = true};
+    android_touch(&contacts, &acc, first);
+    android_touch(&contacts, &acc, first); /* duplicate ID */
+    OT_EXPECT(contacts.count == 1 && seen.buttons == 1);
+    optics_window_input_drain(&acc, &in, size, 0);
+    OT_EXPECT(android_input_gesture(&in));
+    /* Even if a host filters the synthesized button release, Android's
+     * CANCEL ends the pointer capture and can never stand for a tap. */
+    android_cancel_contacts(&contacts, &acc);
+    optics_window_input_drain(&acc, &in, size, 0);
+    OT_EXPECT(!contacts.count && !in.mouse_down[OPTICS_WINDOW_BUTTON_LEFT]);
+    OT_EXPECT(in.mouse_released[OPTICS_WINDOW_BUTTON_LEFT] && in.cursor.x < 0);
+    OT_EXPECT(!android_input_gesture(&in));
+    seen.intercept_release = false;
+    android_touch(&contacts, &acc, first); /* reuse after CANCEL */
+    optics_window_input_drain(&acc, &in, size, 0);
+    OT_EXPECT(in.mouse_pressed[OPTICS_WINDOW_BUTTON_LEFT]);
+    first.phase = OPTICS_WINDOW_TOUCH_UP;
+    first.x = size.x;
+    android_touch(&contacts, &acc, first);
+    optics_window_input_drain(&acc, &in, size, 0);
+    OT_EXPECT(in.mouse_released[OPTICS_WINDOW_BUTTON_LEFT]);
+    OT_EXPECT(!android_input_gesture(&in)); /* finger lifted outside the window */
+    optics_window__event_seam_clear();
+}
+
+static void test_android_ime(void) {
+    optics_window_accum acc = {};
+    optics_window_input in = {};
+    const size_t prefix = sizeof in.text_utf8 - 2;
+    const char *suffix = "😀中";
+    const char *composition = "拼音";
+    const size_t length = prefix + strlen(suffix);
+    android_ime_edit *edit = calloc(1, sizeof(*edit) + length + strlen(composition) + 2);
+    OT_REQUIRE(edit);
+    *edit = (android_ime_edit){.length = (uint32_t)length,
+                               .before = 4,
+                               .after = 3,
+                               .cursor = 42,
+                               .anchor = 41,
+                               .selection = true,
+                               .preedit_cursor = 3};
+    memset(edit->bytes, 'x', prefix);
+    memcpy(edit->bytes + prefix, suffix, strlen(suffix));
+    memcpy(edit->bytes + length + 1, composition, strlen(composition));
+    /* A simultaneous hardware commit keeps its own frame. */
+    in.text_utf8[0] = 'a';
+    OT_EXPECT(!android_ime_apply(edit, &acc, &in, 77));
+    OT_EXPECT(edit->consumed == 0 && in.text_utf8[0] == 'a');
+    optics_window_input_drain(&acc, &in, (optics_gfx_point){}, 0);
+    OT_EXPECT(!android_ime_apply(edit, &acc, &in, 77));
+    OT_EXPECT(strlen(in.text_utf8) == prefix && in.ime_delete_before == 4 &&
+              in.ime_delete_after == 3);
+    OT_EXPECT(in.ime_field_id == 77 && !in.ime_selection && !in.preedit_utf8[0]);
+    optics_window_input_drain(&acc, &in, (optics_gfx_point){}, 0);
+    OT_EXPECT(android_ime_apply(edit, &acc, &in, 77));
+    OT_EXPECT_STR_EQ(in.text_utf8, suffix);
+    OT_EXPECT_STR_EQ(in.preedit_utf8, composition);
+    OT_EXPECT(in.preedit_cursor == 3 && in.preedit_sel_hi == 6);
+    OT_EXPECT(in.ime_delete_before == 0 && in.ime_delete_after == 0);
+    OT_EXPECT(in.ime_selection && in.ime_cursor == 42 && in.ime_anchor == 41);
+    optics_window_input_drain(&acc, &in, (optics_gfx_point){}, 0);
+    OT_EXPECT_STR_EQ(in.preedit_utf8, composition);
+    *edit = (android_ime_edit){.key = OPTICS_WINDOW_KEY_RETURN};
+    edit->bytes[0] = edit->bytes[1] = '\0';
+    OT_EXPECT(android_ime_apply(edit, &acc, &in, 77));
+    OT_EXPECT(!in.preedit_utf8[0] && !acc.preedit[0]);
+    OT_EXPECT(in.key_count == 2 && in.keys[0].pressed && !in.keys[1].pressed);
+    OT_EXPECT(in.keys[0].key == OPTICS_WINDOW_KEY_RETURN);
+    free(edit);
+}
+
 int main(void) {
+    test_android_ime();
+    test_touch_contacts();
+    test_android_focus_loss();
+    test_android_gesture();
     test_native_input();
     OT_EXPECT(key_levels_match_model());
     {

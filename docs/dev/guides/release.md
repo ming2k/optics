@@ -97,6 +97,30 @@ Save the board model, CPU architecture, GPU, driver version, commit and
 test log with the result. For windowed deployments, also run
 [Wayland hardware qualification](#wayland-hardware-qualification).
 
+### Android device qualification
+
+Android remains experimental. Record coverage per release revision and
+device family. The [cross build](../../../.github/workflows/ci.yml)
+verifies packaging. Run [device qualification](android-qualification.md)
+with `--require-clean` and save its report for each target. A skipped
+hardware job supplies no evidence. Verify the distributor-signed package
+separately. Before making a production support claim, evaluate the
+following on the actual candidate.
+
+| Area | Evidence to retain |
+| --- | --- |
+| Devices | Model, API, GPU, driver, page size and native test log. Include the minimum API, target API, representative Mali and Adreno drivers and a 16 KiB runtime. Document unsupported capabilities and exercise rejection. |
+| Rendering | Require the native GPU versus CPU comparison, Activity validation logs and upright pixels across rotation, resizing and window replacement. Exercise both profiles that will ship. |
+| Recovery | Check repeated Home and resume, task reclamation, foreground memory pressure, manual lock and unlock, and interruptions. Record synthetic device loss separately from real driver faults. |
+| Interaction | Verify actual IMEs, multilingual composition and selection, password privacy, keyboard dismissal, TalkBack, cutouts, multi-window and large-screen layouts. Include touch exploration and the product's editing actions. |
+| Performance | Use a release build without validation. Track frame times, memory, power and thermal behavior over a representative session. Compare runs with device-specific product budgets and a known good baseline. |
+| Delivery | Verify the final signed package on each target, archive matching symbols and build identifiers, and confirm crash reporting, rollout and rollback procedures. |
+
+Archive the revision, artifact hashes, logs and any untested cases together.
+A device lane needs a connected target and must fail on missing hardware
+or a skipped test. Review the [support tiers](../../adr/0202-platform-support-tiers-and-thin-backends.md)
+before changing any claim. A local run covers only its recorded configuration.
+
 ### Metal 4 status
 
 **No resources available (无资源可用)** for Metal GPU qualification.

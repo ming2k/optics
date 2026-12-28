@@ -3,6 +3,11 @@ test_format = executable('test_format', 'test_format.c',
 )
 test('format', test_format, suite : 'unit')
 
+test_wsi = executable('test_wsi', 'test_wsi.c',
+  dependencies : [gfx_dep, vulkan_dep, optics_test_dep],
+)
+test('wsi', test_wsi, suite : 'unit')
+
 # Compile against Vulkan headers and deterministic stubs without the loader.
 vk_unit_includes = [
   include_directories('../../include'),
@@ -13,14 +18,18 @@ vk_unit_deps = [
   threads_dep,
   optics_test_dep,
 ]
-test_vulkan_selection = executable('test_vulkan_selection',
-  'test_vulkan_selection.c', '../../src/vulkan/selection.c',
-  '../../src/core/log.c',
-  objects : gfx_result_object,
-  include_directories : vk_unit_includes,
-  dependencies : vk_unit_deps,
-)
-test('vulkan_selection', test_vulkan_selection, suite : 'unit')
+foreach dma : [true, false]
+  selection_name = dma ? 'vulkan_selection' : 'vulkan_selection_no_dmabuf'
+  test_vulkan_selection = executable('test_' + selection_name,
+    'test_vulkan_selection.c', '../../src/vulkan/selection.c',
+    '../../src/core/log.c',
+    c_args : dma ? ['-DOPTICS_GFX_HAVE_DMABUF=1'] : [],
+    objects : gfx_result_object,
+    include_directories : vk_unit_includes,
+    dependencies : vk_unit_deps,
+  )
+  test(selection_name, test_vulkan_selection, suite : 'unit')
+endforeach
 
 test_dmabuf_unwind = executable('test_dmabuf_unwind',
   'test_dmabuf_unwind.c', '../../src/vulkan/dmabuf.c',

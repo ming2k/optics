@@ -12,10 +12,26 @@
 
 struct TilePush {
     OpticsBufRef d;
+#if !defined(OPTICS_GFX_TARGET_DXIL) && !defined(OPTICS_GFX_TARGET_METAL)
+    uint32_t* scratch;
+#endif
 };
 
 [[vk::push_constant]]
 TilePush pc;
+
+// Headers, row backdrops and indices share a single scratch allocation.
+// Some Vulkan drivers cannot lower atomics on descriptor arrays. Address
+// this allocation directly for atomics and keep the shared record offsets.
+uint32_t tile_add(OpticsBufRef ref, uint32_t offset, uint32_t value) {
+    uint32_t original;
+#if defined(OPTICS_GFX_TARGET_DXIL) || defined(OPTICS_GFX_TARGET_METAL)
+    optics_gfx_buf_atomic_add_u32(ref, offset, value, original);
+#else
+    InterlockedAdd(pc.scratch[(ref.offset + offset) >> 2u], value, original);
+#endif
+    return original;
+}
 
 [shader("compute")]
 [numthreads(64, 1, 1)]
@@ -56,11 +72,9 @@ void main(uint32_t seg_idx : SV_DispatchThreadID) {
         for (int tx = lx0; tx <= lx1; ++tx) {
             uint32_t tidx = uint32_t(ty) * d.tiles_x + uint32_t(tx);
 #ifndef FOR_SCATTER
-            uint32_t ignored = 0u;
-            optics_gfx_buf_atomic_add_u32(d.tile_headers, tidx * 16u + 4u, 1u, ignored);
+            tile_add(d.tile_headers, tidx * 16u + 4u, 1u);
 #else
-            uint32_t orig = 0u;
-            optics_gfx_buf_atomic_add_u32(d.tile_headers, tidx * 16u + 8u, 1u, orig);
+            uint32_t orig = tile_add(d.tile_headers, tidx * 16u + 8u, 1u);
             uint32_t off = optics_gfx_buf_load_u32(d.tile_headers, tidx * 16u);
             uint32_t slot = off + orig;
             if (slot < d.max_indices)
@@ -80,9 +94,8 @@ void main(uint32_t seg_idx : SV_DispatchThreadID) {
                 int fp1 = int(round(clamp(s.y1 - py, 0.0f, 1.0f) * OPTICS_GFX_TILE_BD_SCALE));
                 int delta = (fp1 - fp0) * bd_sign;
                 if (delta != 0)
-                    optics_gfx_buf_atomic_add_i32(
-                        d.row_backdrops, (bd_tile * OPTICS_GFX_TILE_SIZE + uint32_t(ly)) * 4u,
-                        delta);
+                    tile_add(d.row_backdrops, (bd_tile * OPTICS_GFX_TILE_SIZE + uint32_t(ly)) * 4u,
+                             asuint(delta));
             }
         }
 #endif

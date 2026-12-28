@@ -133,6 +133,29 @@ typedef enum optics_window_mac_keycode : uint32_t {
     OPTICS_WINDOW_MAC_UP = 0x7e,
 } optics_window_mac_keycode;
 
+/* Android key codes (<android/keycodes.h>), pinned in android/keyboard.c. */
+typedef enum optics_window_android_keycode : uint32_t {
+    OPTICS_WINDOW_ANDROID_BACK = 4,
+    OPTICS_WINDOW_ANDROID_DPAD_UP = 19,
+    OPTICS_WINDOW_ANDROID_DPAD_DOWN = 20,
+    OPTICS_WINDOW_ANDROID_DPAD_LEFT = 21,
+    OPTICS_WINDOW_ANDROID_DPAD_RIGHT = 22,
+    OPTICS_WINDOW_ANDROID_DPAD_CENTER = 23,
+    OPTICS_WINDOW_ANDROID_TAB = 61,
+    OPTICS_WINDOW_ANDROID_ENTER = 66,
+    OPTICS_WINDOW_ANDROID_DEL = 67,
+    OPTICS_WINDOW_ANDROID_ESCAPE = 111,
+    OPTICS_WINDOW_ANDROID_FORWARD_DEL = 112,
+    OPTICS_WINDOW_ANDROID_MOVE_HOME = 122,
+    OPTICS_WINDOW_ANDROID_MOVE_END = 123,
+    OPTICS_WINDOW_ANDROID_F1 = 131,
+    OPTICS_WINDOW_ANDROID_F12 = 142,
+    OPTICS_WINDOW_ANDROID_NUMPAD_0 = 144,
+    OPTICS_WINDOW_ANDROID_NUMPAD_9 = 153,
+    OPTICS_WINDOW_ANDROID_NUMPAD_DOT = 158,
+    OPTICS_WINDOW_ANDROID_NUMPAD_ENTER = 160,
+} optics_window_android_keycode;
+
 /* ------------------------------------------------------------------ */
 /*  Mapping                                                            */
 /* ------------------------------------------------------------------ */
@@ -157,5 +180,10 @@ typedef enum optics_window_mac_keycode : uint32_t {
  * UTF-16 unit of [event charactersByApplyingModifiers:0], or 0 when that
  * string is not exactly one unit long. */
 [[nodiscard]] int optics_window_key_from_mac(uint32_t keycode, uint32_t unmodified_char);
+
+/* Android. KeyCharacterMap.get(keycode, 0) supplies the active layout's
+ * unmodified character. Num Lock selects keypad digits or navigation. */
+[[nodiscard]] int optics_window_key_from_android(uint32_t keycode, uint32_t unmodified_char,
+                                                 bool num_lock);
 
 #endif /* OPTICS_WINDOW_PLATFORM_KEYMAP_H */

@@ -20,6 +20,7 @@
 #include <optics/gfx/compute.h>
 #include <optics/gfx/vulkan.h>
 
+#include <stdlib.h>
 #include <string.h>
 
 typedef struct selection_log {
@@ -56,6 +57,21 @@ static uint32_t selected_drm_nodes(optics_gfx_device *device,
         found++;
     }
     return found;
+}
+
+static void check_image_usage(optics_gfx_device *d, optics_gfx_format format,
+                              optics_gfx_image_usage usage, bool supported) {
+    OT_EXPECT(optics_gfx_device_supports_image_usage(d, format, usage) == supported);
+    optics_gfx_image_desc desc = OPTICS_GFX_IMAGE_DESC_INIT;
+    desc.width = 4;
+    desc.height = 4;
+    desc.format = format;
+    desc.usage = usage;
+    optics_gfx_image *image = nullptr;
+    const optics_gfx_result result = optics_gfx_image_create(d, &desc, &image);
+    OT_EXPECT(result == (supported ? OPTICS_GFX_OK : OPTICS_GFX_ERROR_UNSUPPORTED));
+    OT_EXPECT((image != nullptr) == supported);
+    optics_gfx_image_release(image);
 }
 
 int main(void) {
@@ -299,40 +315,65 @@ int main(void) {
         OT_EXPECT(lim.max_image_dimension2d >= 4096);
         OT_EXPECT(lim.max_color_attachments >= 4);
         OT_EXPECT(lim.max_frames_in_flight >= 1);
-        OT_EXPECT(lim.timestamp_period_ns > 0.0f);
         OT_EXPECT(lim.min_uniform_buffer_offset_alignment > 0);
 
-        /* Usage query must AGREE with what creation accepts — a query that
-         * could disagree with the create path would be worse than none. */
-        OT_EXPECT(optics_gfx_device_supports_image_usage(d, OPTICS_GFX_FORMAT_RGBA8_UNORM,
-                                                         OPTICS_GFX_IMAGE_USAGE_SAMPLED) == true);
-        /* Spec-guaranteed storage formats. */
-        OT_EXPECT(optics_gfx_device_supports_image_usage(d, OPTICS_GFX_FORMAT_RGBA8_UNORM,
-                                                         OPTICS_GFX_IMAGE_USAGE_COMPUTE_WRITE) ==
-                  true);
-        OT_EXPECT(optics_gfx_device_supports_image_usage(d, OPTICS_GFX_FORMAT_BGRA8_UNORM,
-                                                         OPTICS_GFX_IMAGE_USAGE_COMPUTE_WRITE) ==
-                  true);
-        /* sRGB storage is carved out by policy: never reported writable. */
-        OT_EXPECT(optics_gfx_device_supports_image_usage(d, OPTICS_GFX_FORMAT_RGBA8_SRGB,
-                                                         OPTICS_GFX_IMAGE_USAGE_COMPUTE_WRITE) ==
-                  false);
-        /* RGBA16_SFLOAT: whatever the query says must match a real create
-         * attempt, so apps can branch on the query alone. */
-        bool q16 = optics_gfx_device_supports_image_usage(d, OPTICS_GFX_FORMAT_RGBA16_SFLOAT,
-                                                          OPTICS_GFX_IMAGE_USAGE_COMPUTE_WRITE);
-        optics_gfx_image *im16 = nullptr;
-        optics_gfx_result r16 = optics_gfx_image_create(
-            d,
-            &(optics_gfx_image_desc){.type = OPTICS_GFX_TYPE_IMAGE_DESC,
-                                     .width = 4,
-                                     .height = 4,
-                                     .format = OPTICS_GFX_FORMAT_RGBA16_SFLOAT,
-                                     .usage = OPTICS_GFX_IMAGE_USAGE_COMPUTE_WRITE},
-            &im16);
-        OT_EXPECT((r16 == OPTICS_GFX_OK) == q16);
-        if (r16 == OPTICS_GFX_OK)
-            optics_gfx_image_release(im16);
+        /* Timestamp support belongs to the selected queue family. Devices
+         * with no timestamp bits still have to report their limits exactly. */
+        const VkPhysicalDevice gpu = optics_gfx_device_vk_physical_device(d);
+        VkPhysicalDeviceProperties properties;
+        vkGetPhysicalDeviceProperties(gpu, &properties);
+        OT_EXPECT(lim.max_image_dimension2d == properties.limits.maxImageDimension2D);
+        OT_EXPECT(lim.max_color_attachments == properties.limits.maxColorAttachments);
+        OT_EXPECT(lim.timestamp_period_ns == properties.limits.timestampPeriod);
+        const uint32_t family = optics_gfx_device_vk_graphics_family(d);
+        uint32_t count = 0;
+        vkGetPhysicalDeviceQueueFamilyProperties(gpu, &count, nullptr);
+        OT_REQUIRE(family < count);
+        VkQueueFamilyProperties *queues = calloc(count, sizeof(*queues));
+        OT_REQUIRE(queues != nullptr);
+        vkGetPhysicalDeviceQueueFamilyProperties(gpu, &count, queues);
+        OT_REQUIRE(family < count);
+        OT_EXPECT(lim.timestamp_valid_bits == queues[family].timestampValidBits);
+        if (lim.timestamp_valid_bits)
+            OT_EXPECT(lim.timestamp_period_ns > 0.0f);
+        free(queues);
+
+        check_image_usage(d, OPTICS_GFX_FORMAT_RGBA8_UNORM, OPTICS_GFX_IMAGE_USAGE_SAMPLED, true);
+        check_image_usage(d, OPTICS_GFX_FORMAT_RGBA8_UNORM, OPTICS_GFX_IMAGE_USAGE_COMPUTE_WRITE,
+                          true);
+
+        /* BGRA storage is optional even when BGRA color attachments work.
+         * Compare against the driver independently of the gfx format mapping. */
+        const struct {
+            optics_gfx_format format;
+            VkFormat vk;
+        } formats[] = {
+            {OPTICS_GFX_FORMAT_BGRA8_UNORM, VK_FORMAT_B8G8R8A8_UNORM},
+            {OPTICS_GFX_FORMAT_RGBA16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT},
+        };
+        const VkFormatFeatureFlags sampled = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
+                                             VK_FORMAT_FEATURE_TRANSFER_SRC_BIT |
+                                             VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+        const VkFormatFeatureFlags storage = sampled | VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT;
+        const VkFormatFeatureFlags color = sampled | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT;
+        for (size_t i = 0; i < sizeof formats / sizeof *formats; ++i) {
+            VkFormatProperties props;
+            vkGetPhysicalDeviceFormatProperties(optics_gfx_device_vk_physical_device(d),
+                                                formats[i].vk, &props);
+            check_image_usage(d, formats[i].format, OPTICS_GFX_IMAGE_USAGE_COMPUTE_WRITE,
+                              (props.optimalTilingFeatures & storage) == storage);
+            check_image_usage(d, formats[i].format, OPTICS_GFX_IMAGE_USAGE_RENDER_TARGET,
+                              (props.optimalTilingFeatures & color) == color);
+        }
+        /* Storage support alone cannot extend the formats the library accepts. */
+        check_image_usage(d, OPTICS_GFX_FORMAT_RGBA8_SRGB, OPTICS_GFX_IMAGE_USAGE_COMPUTE_WRITE,
+                          false);
+        check_image_usage(d, OPTICS_GFX_FORMAT_R32_SFLOAT, OPTICS_GFX_IMAGE_USAGE_COMPUTE_WRITE,
+                          false);
+        check_image_usage(d, OPTICS_GFX_FORMAT_R32_SFLOAT, OPTICS_GFX_IMAGE_USAGE_APPEND_ONLY,
+                          false);
+        check_image_usage(d, OPTICS_GFX_FORMAT_D32_SFLOAT, OPTICS_GFX_IMAGE_USAGE_RENDER_TARGET,
+                          false);
     }
 
     optics_gfx_device_release(d);

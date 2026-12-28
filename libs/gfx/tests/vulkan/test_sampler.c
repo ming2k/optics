@@ -22,6 +22,15 @@ int main(void) {
         OT_SKIP("no Vulkan device");
     }
 
+    /* Exceed one full 256-slot heap without a frame, upload or idle wait.
+     * Its completed retirements must still make progress under pressure. */
+    for (unsigned i = 0; i < 512; ++i) {
+        optics_gfx_sampler_desc sd = OPTICS_GFX_SAMPLER_DESC_INIT;
+        optics_gfx_sampler *s = nullptr;
+        OT_REQUIRE(optics_gfx_sampler_create(d, &sd, &s) == OPTICS_GFX_OK);
+        optics_gfx_sampler_release(s);
+    }
+
     /* --- happy path: linear + clamp --- */
     {
         optics_gfx_sampler_desc sd = OPTICS_GFX_SAMPLER_DESC_INIT;

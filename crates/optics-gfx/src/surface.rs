@@ -151,14 +151,38 @@ pub struct SurfaceColorOptions<'a> {
     pub offscreen_formats: &'a [Format],
 }
 
+/// Clockwise pre-rotation applied by Canvas to a window attachment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SurfaceRotation {
+    Identity,
+    Clockwise90,
+    Clockwise180,
+    Clockwise270,
+}
+
+impl From<sys::optics_gfx_surface_rotation> for SurfaceRotation {
+    fn from(raw: sys::optics_gfx_surface_rotation) -> Self {
+        use sys::optics_gfx_surface_rotation as r;
+        match raw {
+            r::OPTICS_GFX_SURFACE_ROTATION_0 => Self::Identity,
+            r::OPTICS_GFX_SURFACE_ROTATION_90 => Self::Clockwise90,
+            r::OPTICS_GFX_SURFACE_ROTATION_180 => Self::Clockwise180,
+            r::OPTICS_GFX_SURFACE_ROTATION_270 => Self::Clockwise270,
+        }
+    }
+}
+
 /// Negotiated surface state reported by [`Surface::info`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SurfaceInfo {
+    /// Physical buffer width in pixels.
     pub width: u32,
     pub height: u32,
     pub image_count: u32,
     /// The surface is actually HDR (PQ, HLG, or extended-linear).
     pub hdr: bool,
+    /// Swap the buffer axes at 90° and 270° for the upright window extent.
+    pub rotation: SurfaceRotation,
     /// The color space the surface actually presents in (the negotiated
     /// swapchain space).
     pub color_space: ColorSpace,
@@ -778,6 +802,7 @@ impl Surface {
             height: raw.height,
             image_count: raw.image_count,
             hdr: raw.hdr,
+            rotation: raw.rotation.into(),
             color_space: ColorSpace::from_raw(raw.color_space),
             content_space: ColorSpace::from_raw(raw.content_space),
             format: Format::from_raw(raw.format),
@@ -790,7 +815,7 @@ impl Surface {
     }
 
     /// Acquire the next frame. Returns the backend result so callers can handle
-    /// `SURFACE_LOST` / out-of-date by resizing.
+    /// `SURFACE_LOST` by resizing. `NATIVE_SURFACE_LOST` requires a new surface.
     ///
     /// The caller did not describe what changed, so gfx conservatively treats
     /// the frame as full-extent. Use [`Self::begin_frame_with_damage`] when the

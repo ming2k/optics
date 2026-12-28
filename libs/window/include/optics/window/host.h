@@ -91,6 +91,11 @@ typedef struct optics_window_input {
     uint32_t preedit_sel_hi;
     uint32_t ime_delete_before; /* IME delete_surrounding, bytes */
     uint32_t ime_delete_after;
+    /* An asynchronous editor can scope changes to one focused widget.
+     * Zero accepts the current focus. Selection offsets apply after commit. */
+    uint64_t ime_field_id;
+    bool ime_selection;
+    uint32_t ime_cursor, ime_anchor; /* UTF-8 byte offsets */
 
     bool pen_active;    /* tool in proximity and down    */
     float pen_pressure; /* normalised 0..1               */
@@ -109,13 +114,16 @@ typedef struct optics_window_input {
 /* ================================================================== */
 
 /* The focused text widget, for the platform IME. `utf8 == nullptr` when no
- * text widget is focused. The buffer is borrowed until the next frame. */
+ * text widget is focused or the field is masked. The buffer is borrowed until the next frame. */
 typedef struct optics_window_text_context {
     const char *utf8;
     uint32_t len;
     uint32_t cursor; /* caret byte offset in utf8                    */
     bool multiline;
-    optics_gfx_rect caret; /* logical px; w == 0 when there is no caret    */
+    optics_gfx_rect caret;     /* logical px; w == 0 when there is no caret    */
+    uint64_t field_id;         /* zero for a host-managed editor without an id */
+    uint32_t selection_anchor; /* byte offset, equals cursor when collapsed */
+    bool password;             /* no surrounding text, length or offsets are exposed */
 } optics_window_text_context;
 
 /* What the UI layer tells the frame loop after building one frame. */

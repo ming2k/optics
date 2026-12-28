@@ -2,7 +2,7 @@
  * backend lifecycle for the text path. Font discovery itself (family →
  * file path + face index, per-codepoint fallback) lives behind the
  * platform layer in txt_platform_font.h (fontconfig on Linux, DirectWrite
- * on Windows, CoreText on macOS).
+ * on Windows, CoreText on macOS, AFontMatcher on Android).
  *
  * Two weight slots (regular <=500, bold >500); each holds up to
  * MAX_FACES_PER_SLOT faces from the platform's ranked family query so
@@ -45,6 +45,40 @@ static const char *family_fc(optics_text_family fam);
 static const char *family_fc_ctx(const optics_text_ctx *t, optics_text_family fam);
 static int txt_load_patch_face(optics_text_ctx *t, int slot_idx, uint32_t cp);
 
+/* Android supplies the matched design coordinates. Custom fonts use the
+ * slot's CSS weight on their wght axis (ADR-0208). All other axes retain
+ * the font's default. FreeType resolves named instances via the face index. */
+static void apply_instance(optics_text_ctx *t, const txt_face *f, float weight) {
+    if ((!f->mem_bytes && !f->match.axis_count) || !FT_HAS_MULTIPLE_MASTERS(f->face))
+        return;
+    FT_MM_Var *mm = nullptr;
+    if (FT_Get_MM_Var(f->face, &mm) != 0 || !mm)
+        return;
+    const txtp_axis custom = {FT_MAKE_TAG('w', 'g', 'h', 't'), weight > 0 ? weight : 400};
+    const txtp_axis *axes = f->mem_bytes ? &custom : f->match.axes;
+    const size_t count = f->mem_bytes ? 1 : f->match.axis_count;
+    FT_Fixed *coords = txt_alloc(t, mm->num_axis * sizeof *coords, "axes");
+    if (coords) {
+        bool changed = false;
+        for (FT_UInt a = 0; a < mm->num_axis; ++a) {
+            const FT_Var_Axis *axis = &mm->axis[a];
+            coords[a] = axis->def;
+            for (size_t i = 0; i < count; ++i) {
+                if (axes[i].tag != axis->tag)
+                    continue;
+                const double fixed = (double)axes[i].value * 65536.0;
+                coords[a] = (FT_Fixed)fmin(axis->maximum, fmax(axis->minimum, fixed));
+                changed = true;
+                break;
+            }
+        }
+        if (changed)
+            FT_Set_Var_Design_Coordinates(f->face, mm->num_axis, coords);
+        txt_free(t, coords, "axes");
+    }
+    FT_Done_MM_Var(t->ft, mm);
+}
+
 static bool face_load(optics_text_ctx *t, int slot_idx, int face_idx, uint32_t req_px) {
     txt_face *f = &t->slots[slot_idx].faces[face_idx];
     if (f->valid) {
@@ -58,35 +92,6 @@ static bool face_load(optics_text_ctx *t, int slot_idx, int face_idx, uint32_t r
             txt_logf(t, OPTICS_GFX_LOG_ERROR, "FT_New_Memory_Face failed for custom face");
             return false;
         }
-        /* Apply the slot's CSS weight to variable fonts' `wght` axis (ADR-0208)
-         * so a single variable TTF renders all 5 weight tiers authentically. */
-        if (FT_HAS_MULTIPLE_MASTERS(f->face)) {
-            FT_MM_Var *mm = nullptr;
-            if (FT_Get_MM_Var(f->face, &mm) == 0 && mm) {
-                if (mm->num_axis > 0 && mm->num_axis <= 16) {
-                    FT_Fixed coords[16];
-                    bool has_wght = false;
-                    float want = t->slots[slot_idx].weight;
-                    if (!(want > 0.0f))
-                        want = 400.0f;
-                    for (FT_UInt a = 0; a < mm->num_axis; a++) {
-                        coords[a] = mm->axis[a].def;
-                        if (mm->axis[a].tag == FT_MAKE_TAG('w', 'g', 'h', 't')) {
-                            FT_Fixed w = (FT_Fixed)(want * 65536.0f);
-                            if (w < mm->axis[a].minimum)
-                                w = mm->axis[a].minimum;
-                            if (w > mm->axis[a].maximum)
-                                w = mm->axis[a].maximum;
-                            coords[a] = w;
-                            has_wght = true;
-                        }
-                    }
-                    if (has_wght)
-                        FT_Set_Var_Design_Coordinates(f->face, mm->num_axis, coords);
-                }
-                FT_Done_MM_Var(t->ft, mm);
-            }
-        }
     } else if (f->match.path) {
         if (FT_New_Face(t->ft, f->match.path, f->match.index, &f->face) != 0) {
             txt_logf(t, OPTICS_GFX_LOG_ERROR, "FT_New_Face failed for %s", f->match.path);
@@ -95,6 +100,7 @@ static bool face_load(optics_text_ctx *t, int slot_idx, int face_idx, uint32_t r
     } else {
         return false;
     }
+    apply_instance(t, f, t->slots[slot_idx].weight);
     if (FT_Set_Pixel_Sizes(f->face, 0, req_px) != 0) {
         FT_Done_Face(f->face);
         f->face = nullptr;

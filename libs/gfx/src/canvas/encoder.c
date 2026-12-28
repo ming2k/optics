@@ -759,14 +759,14 @@ optics_gfx_canvas_submit_display_list(optics_gfx_canvas *c,
         .count = binding_count,
     };
 
-    /* Lists execute in their own state domain. Target scale and the pass
+    /* Lists execute in their own state domain. Target scale, rotation and the pass
      * render area are execution inputs; caller transform/clip are not. */
     optics_gfx_canvas_state saved[OPTICS_GFX_CANVAS_MAX_STATES];
     memcpy(saved, c->states, sizeof(saved));
     uint32_t saved_top = c->state_top;
     c->state_top = 0;
     c->states[0] = (optics_gfx_canvas_state){
-        .transform = optics_gfx_mat3x2_scale(c->content_scale, c->content_scale),
+        .transform = canvas_pass_transform(c),
         .scissor = c->pass_scissor,
     };
     execute_commands(c, list, &bound);

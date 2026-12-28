@@ -1,9 +1,7 @@
 /* app.c — optics_window_run dispatcher.
  *
  * Exactly one platform backend is compiled into liboptics_window, selected at meson
- * configure time (ADR-0044): OPTICS_WINDOW_BACKEND_WAYLAND, OPTICS_WINDOW_BACKEND_WIN32, or
- * OPTICS_WINDOW_BACKEND_COCOA. optics_window_run forwards to that backend; the public
- * headers never change per platform.
+ * configure time (ADR-0044). optics_window_run forwards to that backend.
  *
  * If OPTICS_WINDOW_BUILD_NO_BACKEND is defined at compile time, optics_window_run
  * returns a non-zero code immediately. This lets platform-less CI builds
@@ -57,6 +55,8 @@ OPTICS_WINDOW_API void optics_window_request_animation_frame(void) {
     optics_window_request_animation_frame_win32();
 #elif defined(OPTICS_WINDOW_BACKEND_COCOA)
     optics_window_request_animation_frame_cocoa();
+#elif defined(OPTICS_WINDOW_BACKEND_ANDROID)
+    optics_window_request_animation_frame_android();
 #endif
 }
 
@@ -71,6 +71,8 @@ OPTICS_WINDOW_API void optics_window_schedule_wake_ms(uint32_t delay_ms) {
     optics_window_schedule_wake_ms_win32(delay_ms);
 #elif defined(OPTICS_WINDOW_BACKEND_COCOA)
     optics_window_schedule_wake_ms_cocoa(delay_ms);
+#elif defined(OPTICS_WINDOW_BACKEND_ANDROID)
+    optics_window_schedule_wake_ms_android(delay_ms);
 #else
     (void)delay_ms;
 #endif
@@ -87,6 +89,8 @@ OPTICS_WINDOW_API void optics_window_record_mark_static(void) {
     optics_window_record_mark_static_win32();
 #elif defined(OPTICS_WINDOW_BACKEND_COCOA)
     optics_window_record_mark_static_cocoa();
+#elif defined(OPTICS_WINDOW_BACKEND_ANDROID)
+    optics_window_record_mark_static_android();
 #endif
 }
 
@@ -115,6 +119,8 @@ OPTICS_WINDOW_API void optics_window_request_frame_skip_render(void) {
     optics_window_request_frame_skip_render_win32();
 #elif defined(OPTICS_WINDOW_BACKEND_COCOA)
     optics_window_request_frame_skip_render_cocoa();
+#elif defined(OPTICS_WINDOW_BACKEND_ANDROID)
+    optics_window_request_frame_skip_render_android();
 #endif
 }
 
@@ -123,7 +129,7 @@ OPTICS_WINDOW_API int optics_window_post_to_main_thread(optics_window_main_threa
     if (optics_window_headless__post_to_main_thread(fn, user) == 0)
         return 0;
 #if defined(OPTICS_WINDOW_BACKEND_WAYLAND) || defined(OPTICS_WINDOW_BACKEND_WIN32) ||              \
-    defined(OPTICS_WINDOW_BACKEND_COCOA)
+    defined(OPTICS_WINDOW_BACKEND_COCOA) || defined(OPTICS_WINDOW_BACKEND_ANDROID)
     /* The backend wakeup seam (platform_wakeup.h) IS the delivery
      * mechanism: each backend registers a thread-safe kick that makes its
      * event-loop wait return, and drains the shared FIFO on the loop
@@ -141,7 +147,11 @@ OPTICS_WINDOW_API int optics_window_run(const optics_window_opts *cfg) {
     if (!cfg) {
         return 1;
     }
-#if defined(OPTICS_WINDOW_BACKEND_WAYLAND) || defined(OPTICS_WINDOW_BACKEND_WIN32) ||              \
+#if defined(OPTICS_WINDOW_BACKEND_ANDROID)
+    /* The glue looper has to acknowledge lifecycle callbacks even if the
+     * process already has a window. Android owns its seam after admission. */
+    return optics_window_run_android(cfg);
+#elif defined(OPTICS_WINDOW_BACKEND_WAYLAND) || defined(OPTICS_WINDOW_BACKEND_WIN32) ||            \
     defined(OPTICS_WINDOW_BACKEND_COCOA)
     /* Install the pre-fold event seam (ADR-0107) for the whole run; the
      * active backend routes every reified event through it. */
@@ -164,7 +174,7 @@ OPTICS_WINDOW_API int optics_window_run(const optics_window_opts *cfg) {
     !defined(OPTICS_WINDOW_BACKEND_COCOA)
 #include <optics/window/dnd.h>
 
-/* The linkable shell keeps the same public control surface (ADR-0044). */
+/* The linkable shell and Android keep the same public control surface (ADR-0044). */
 OPTICS_WINDOW_API void optics_window_minimize(void) {}
 OPTICS_WINDOW_API void optics_window_maximize(void) {}
 OPTICS_WINDOW_API void optics_window_unmaximize(void) {}
@@ -197,6 +207,7 @@ OPTICS_WINDOW_API bool optics_window_dnd_is_active(void) {
 
 OPTICS_WINDOW_API void optics_window_dnd_cancel(void) {}
 
+#ifndef OPTICS_WINDOW_BACKEND_ANDROID
 OPTICS_WINDOW_API void optics_window_close(void) {
     if (optics_window_headless__active())
         optics_window_headless__close();
@@ -209,4 +220,5 @@ OPTICS_WINDOW_API optics_window_state optics_window_get_state(void) {
 OPTICS_WINDOW_API bool optics_window_get_geometry(int32_t *out_width, int32_t *out_height) {
     return optics_window_headless__get_geometry(out_width, out_height);
 }
+#endif
 #endif

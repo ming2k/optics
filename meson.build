@@ -11,6 +11,10 @@ project('optics', ['c'],
 )
 
 optics_wasi = host_machine.system() == 'wasi'
+optics_android = host_machine.system() == 'android'
+if optics_android and get_option('fuzz')
+  error('Android does not build the desktop fuzz harnesses.')
+endif
 if optics_wasi
   if host_machine.cpu_family() != 'wasm32' or get_option('default_library') != 'static'
     error('WASI requires wasm32 and -Ddefault_library=static (see tools/wasm/wasip1.ini)')
@@ -25,15 +29,23 @@ endif
 cc = meson.get_compiler('c')
 m_dep = cc.find_library('m', required : false)
 
-# Desktop shaders are baked into the libraries with C23 #embed. There is no generated
-# header fallback. Reject a toolchain without it here, with a message, instead
-# of at the first shader translation unit (GCC >= 15, Clang >= 19).
+# Bake shaders into the libraries using C23 #embed (ADR-0173).
 if not cc.compiles('''
 #if !defined(__STDC_VERSION__) || __STDC_VERSION__ < 202311L || !defined(__has_embed)
 #error "C23 with #embed required"
 #endif
 ''', args : '-std=c23', name : 'C23 #embed')
+  if optics_android
+    error('Android builds require C23 #embed. Use Android NDK r29 or later.')
+  endif
   error('Optics needs a C23 compiler with #embed (GCC >= 15 or Clang >= 19); ' + cc.get_id() + ' ' + cc.version() + ' lacks it.')
+endif
+if optics_android and not cc.compiles('''
+#if !defined(__ANDROID__) || __ANDROID_API__ < 33
+#error "Android requires Vulkan 1.3 loader symbols"
+#endif
+''', name : 'Android API 33+')
+  error('Direct Vulkan 1.3 linking requires Android API 33 or later.')
 endif
 pkg = import('pkgconfig')
 
@@ -113,14 +125,13 @@ if host_machine.system() == 'windows'
   endforeach
 endif
 
-# The embedding application owns the browser event loop and scheduling.
-# Do not advertise the desktop umbrella or probe its platform dependencies.
+# The browser host owns windowing and scheduling.
 if optics_wasi
   subdir('libs/gfx')
   subdir_done()
 endif
 
-# Use the same dependency order for desktop libraries, packages and tests.
+# Enabling examples never changes the set of installed libraries.
 enabled_libraries = ['gfx', 'window']
 opt_ui = get_option('text')
 if opt_ui
@@ -165,9 +176,13 @@ pkg.generate(
 )
 
 if get_option('examples')
-  subdir('examples/getting_started')
-  subdir('examples/showcase')
-  subdir('tools/probes')
+  if optics_android
+    subdir('examples/android')
+  else
+    subdir('examples/getting_started')
+    subdir('examples/showcase')
+    subdir('tools/probes')
+  endif
 endif
 
 # Default test setup contract (FIRST + Silent):
@@ -229,10 +244,15 @@ if get_option('tests')
   lifecycle_unbuilt = []
   fuzz_corpora = {}
   subdir('tests/support')
-  foreach mod : enabled_libraries
-    subdir('libs' / mod / 'tests')
-  endforeach
-  subdir('tests')
+  if optics_android
+    subdir('libs/gfx/tests/shaders')
+    subdir('tests/android')
+  else
+    foreach mod : enabled_libraries
+      subdir('libs' / mod / 'tests')
+    endforeach
+    subdir('tests')
+  endif
 endif
 
 if get_option('bundle_shaders')

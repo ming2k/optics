@@ -8,6 +8,7 @@
  * the replacement for the raw Vulkan image/memory/view plumbing every
  * depth-using example used to carry.
  */
+#include "format.h"
 #include "frame.h"
 #include "image_internal.h"
 #include <optics/gfx/vulkan.h>
@@ -41,6 +42,15 @@ optics_gfx_result optics_gfx_target_create(optics_gfx_device *d, const optics_gf
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
     *out = nullptr;
+    const VkFormat vfmt = optics_gfx_format_to_vk(desc->format);
+    const VkFormatFeatureFlags required =
+        (is_depth ? VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT : 0u) |
+        (is_color ? VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT : 0u);
+    const VkFormatProperties props = optics_gfx_vk_format_properties(d->physical_device, vfmt);
+    if ((props.optimalTilingFeatures & required) != required) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED, "unsupported target attachment format");
+        return OPTICS_GFX_ERROR_UNSUPPORTED;
+    }
 
     optics_gfx_target *t = optics_gfx_internal_alloc(d, sizeof(*t));
     if (!t)
@@ -49,12 +59,10 @@ optics_gfx_result optics_gfx_target_create(optics_gfx_device *d, const optics_gf
     t->device = optics_gfx_device_retain(d);
     t->image = VK_NULL_HANDLE;
     t->view = VK_NULL_HANDLE;
-    t->format = optics_gfx_format_to_vk(desc->format);
+    t->format = vfmt;
     t->usage = desc->usage;
     t->width = desc->width;
     t->height = desc->height;
-
-    VkFormat vfmt = t->format;
 
     VkImageCreateInfo ici = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
@@ -79,7 +87,7 @@ optics_gfx_result optics_gfx_target_create(optics_gfx_device *d, const optics_gf
     if (is_depth) {
         /* Combined depth/stencil formats carry both aspects; pure depth
          * formats carry only DEPTH. */
-        aspect = (vfmt == VK_FORMAT_D24_UNORM_S8_UINT || vfmt == VK_FORMAT_D32_SFLOAT_S8_UINT)
+        aspect = optics_gfx_vk_combined_depth_stencil(vfmt)
                      ? (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)
                      : (VkImageAspectFlags)VK_IMAGE_ASPECT_DEPTH_BIT;
     } else {
@@ -101,6 +109,7 @@ optics_gfx_result optics_gfx_target_create(optics_gfx_device *d, const optics_gf
             },
     };
     if (vkCreateImageView(d->device, &ivci, nullptr, &t->view) != VK_SUCCESS) {
+        t->view = VK_NULL_HANDLE;
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_BACKEND_FAILURE, "target vkCreateImageView failed");
         r = OPTICS_GFX_ERROR_BACKEND_FAILURE;
         goto fail;
@@ -118,8 +127,8 @@ fail:
         vkDestroyImage(d->device, t->image, nullptr);
     if (t->alloc.memory)
         optics_gfx_vk_deallocate(d, &t->alloc);
-    optics_gfx_device_release(d);
     optics_gfx_internal_free(d, t);
+    optics_gfx_device_release(d);
     return r;
 }
 
@@ -165,11 +174,9 @@ void optics_gfx_frame_prepare_target(optics_gfx_frame *f, const optics_gfx_targe
     VkAccessFlags2 access = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
     if (depth) {
         aspect = VK_IMAGE_ASPECT_DEPTH_BIT;
-        if (t->format == VK_FORMAT_D24_UNORM_S8_UINT || t->format == VK_FORMAT_D32_SFLOAT_S8_UINT)
+        if (optics_gfx_vk_combined_depth_stencil(t->format))
             aspect |= VK_IMAGE_ASPECT_STENCIL_BIT;
-        layout = (aspect & VK_IMAGE_ASPECT_STENCIL_BIT)
-                     ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL
-                     : VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+        layout = optics_gfx_vk_depth_layout(t->format);
         stage = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
                 VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
         access = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |

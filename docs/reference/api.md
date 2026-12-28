@@ -13,20 +13,21 @@ lookup surfaces for this checkout.
 | `<optics/gfx/math.h>`       | Yes              | Vector, matrix, quaternion, colour, corner radii, arena. No Vulkan dependency. |
 | `<optics/gfx/curve.h>`      | Yes              | Analytic Bézier curve kernel (reduction, inflections, offset, winding). |
 | `<optics/gfx/sdf.h>`        | Yes              | Analytic signed distance fields (`circle`, per-corner `rrect`/squircle) and derivatives. |
-| `<optics/gfx/vulkan.h>` | Linux              | Raw Vulkan interop handle accessors, graphics pipeline, pass, one-shot submission. |
+| `<optics/gfx/vulkan.h>` | Linux, Android | Raw Vulkan interop handle accessors, graphics pipeline, pass, one-shot submission. |
 | `<optics/gfx/canvas.h>`     | Yes              | Canvas passes, geometry, brushes, glyph runs and display lists.                    |
 | `<optics/gfx/canvas_helpers.h>` | Yes | Inline shape, path and image helpers over `optics_gfx_canvas_draw_geometry`. |
 | `<optics/gfx/canvas_cpu.h>` | Yes              | Headless software (CPU) canvas: `optics_gfx_canvas_create (CPU backend)`, pixel readback. No Vulkan. |
 | `<optics/gfx/dmabuf.h>`     | Linux | Linux dma-buf import into sampled `optics_gfx_image` objects.            |
 | `<optics/gfx/shader_abi.h>` | Yes (preprocessor-only) | The shader-visible bindless and push-constant ABI: `OPTICS_GFX_SHADER_ABI`, the four set-0 binding numbers, the handle mask/shift, and `OPTICS_GFX_SHADER_PUSH_CONSTANT_BYTES` (160). Usable from C, C++, GLSL, HLSL, or Slang (ADR-0210). |
-| `<optics/gfx/compute.h>` | Linux              | Compute pipeline + dispatch (consumes Vulkan 1.3 SPIR-V directly). |
-| `<optics/gfx/effect.h>` | Linux              | Image-domain effects (blur, shadow). See [effect reference](effect.md). |
+| `<optics/gfx/compute.h>` | Linux, Android | Compute pipeline + dispatch (consumes Vulkan 1.3 SPIR-V directly). |
+| `<optics/gfx/effect.h>` | Linux, Android | Image-domain effects (blur, shadow). See [effect reference](effect.md). |
 | `<optics/text.h>`     | Iff `-Dtext=true`   | Sibling library: shaping, glyph atlas, text measure/draw.          |
 | `<optics/ui.h>` | Iff `OPTICS_HAVE_UI` | Immediate-mode UI, layout, widget, introspection, and snapshot surface. |
 | `<optics/ui/motion.h>` | Iff `OPTICS_HAVE_UI` | Header-only closed-form spring, easing, and hysteresis vocabulary (included by `<optics/ui.h>`; standalone-includable). |
 | `<optics/ui/devtools.h>` | Iff `OPTICS_HAVE_UI` | Compile-time-gated runtime DevTools drawer (Elements, Rendering, Frame, Input & A11y), zero-damage visual overlays, and versioned host metrics contract (ADR-0195). See [Inspect and Debug a UI](../how-to/inspect-ui.md). |
-| `<optics/window.h>` | Desktop | Native window shell, event pump and desktop integration. |
-| `<optics/window/headless.h>` | Desktop | Portable headless window session (`optics_window_headless_*`) for CPU or offscreen Vulkan rendering, event injection, pixel readback, and accessibility tree queries without a display server. |
+| `<optics/window.h>` | With window | Native window shell, event pump and desktop integration. |
+| `<optics/window/android.h>` | Android with window | Bind the NDK glue thread to the [NativeActivity loop](../how-to/run-on-android.md). |
+| `<optics/window/headless.h>` | With window | Portable headless window session (`optics_window_headless_*`) for CPU or offscreen Vulkan rendering, event injection, pixel readback, and accessibility tree queries without a display server. |
 | `<optics/app.h>` | Iff `OPTICS_HAVE_APP` | Application shell joining `window` and `ui`, including `optics_app_headless_*` headless sessions. |
 
 `<optics/optics.h>` exposes optional layers only when `optics.pc` supplies the
@@ -35,7 +36,8 @@ host is not feature detection; see [ADR-0164](../adr/0164-umbrella-feature-detec
 
 `ui` and `app` require `text`. Disabling `text` removes the UI stack from the
 build rather than leaving unresolved symbols behind. `window` depends on `gfx`
-only on desktop. The [WASI profile](../how-to/render-in-browser.md) builds gfx alone.
+on desktop and Android. The [Android cross file](../how-to/run-on-android.md) defaults to gfx and window.
+The [WASI profile](../how-to/render-in-browser.md) builds gfx alone.
 
 `<optics/gfx/core.h>` and `<optics/gfx/math.h>` do **not** include `<vulkan/vulkan.h>`.
 Include `<optics/gfx/vulkan.h>` at the seam where you hand gfx a `VkSurfaceKHR`
@@ -587,7 +589,7 @@ native requirements through without enabling gfx capabilities. For example,
 a window can request `VK_KHR_external_semaphore_fd` for frame completion
 without requesting dma-buf import or export.
 
-On Linux, [Vulkan device selection](../explanation/vulkan-backend.md#device-selection)
+On Linux and Android, [Vulkan device selection](../explanation/vulkan-backend.md#device-selection)
 checks renderer limits and required features before ranking GPUs.
 If none qualify, `optics_gfx_device_create` returns
 `OPTICS_GFX_ERROR_UNSUPPORTED`. Read `optics_gfx_get_last_error` for a

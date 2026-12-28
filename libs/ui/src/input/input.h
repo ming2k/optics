@@ -48,10 +48,6 @@ void optics_ui__feedback_resolve_roles(optics_ui *ui);
 /* clipboard + IME (clipboard.c, ADR-0036) — internal helpers for text
  * widgets (a single-line text input is the intended consumer). */
 void optics_ui__set_caret_rect(optics_ui *ui, optics_gfx_rect r);
-/* The focused text widget pushes its surrounding-text context every frame
- * (borrowed buffer; see optics_ui_text_context in ui.h). */
-void optics_ui__set_text_context(optics_ui *ui, const char *utf8, uint32_t len, uint32_t cursor,
-                                 bool multiline);
 /* Borrow + clear any pending paste. Returns NULL when none. The buffer
  * is valid for the rest of the frame. */
 const char *optics_ui__take_paste(optics_ui *ui, uint32_t *out_len);

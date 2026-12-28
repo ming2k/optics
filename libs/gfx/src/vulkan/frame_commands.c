@@ -1,5 +1,6 @@
 /* Commands recorded inside an active frame. Submission and presentation
  * own the frame state transitions in frame.c. */
+#include "format.h"
 #include "frame.h"
 
 #include <stdlib.h>
@@ -91,7 +92,7 @@ void optics_gfx_frame_begin_pass(optics_gfx_frame *f, const optics_gfx_pass_desc
         depth = (VkRenderingAttachmentInfo){
             .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
             .imageView = da->view,
-            .imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+            .imageLayout = optics_gfx_vk_depth_layout(da->format),
             .loadOp = (da->load_op == OPTICS_GFX_LOAD_CLEAR)  ? VK_ATTACHMENT_LOAD_OP_CLEAR
                       : (da->load_op == OPTICS_GFX_LOAD_LOAD) ? VK_ATTACHMENT_LOAD_OP_LOAD
                                                               : VK_ATTACHMENT_LOAD_OP_DONT_CARE,

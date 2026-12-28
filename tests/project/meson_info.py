@@ -1,4 +1,4 @@
-"""Read the configured desktop build's Meson introspection data."""
+"""Read the configured build's Meson introspection data."""
 
 import json
 from pathlib import Path
@@ -15,8 +15,10 @@ class Build:
             raise ValueError(f"{directory}: reconfigure this checkout with Meson")
         self.options = {o["name"]: o["value"] for o in self.read("buildoptions")
                         if not o.get("subproject")}
-        self.vulkan = self.read("machines")["host"]["system"] == "linux"
-        self.text = self.options["text"]
+        self.system = self.read("machines")["host"]["system"]
+        self.vulkan = self.system in {"linux", "android"}
+        self.text = self.options["text"] and self.system != "wasi"
+        self.gfx_only = self.system == "wasi"
 
     def read(self, name: str):
         return json.loads((self.info / f"intro-{name}.json").read_bytes())

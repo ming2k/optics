@@ -1,7 +1,7 @@
 /* app.c — ui bound to the window UI-host seam (window/host.h).
  *
  * Everything here is portable: no platform header, no backend #ifdef. The
- * three window backends reach ui only through the function table built in
+ * window backends reach ui only through the function table built in
  * optics_app_run. */
 
 #include "host_binding.h"
@@ -166,6 +166,13 @@ static int ap_start_drag(const char *text, size_t len, uint32_t actions, void *u
 /*  optics_window_ui_host implementation                                        */
 /* ------------------------------------------------------------------ */
 
+static void ap_destroy(void *user) {
+    ap_app *app = user;
+    if (app->ui)
+        optics_ui_release(app->ui);
+    app->ui = nullptr;
+}
+
 static bool ap_start(void *user, const optics_window_ui_start_info *info) {
     ap_app *app = user;
     app->device = info->device;
@@ -186,8 +193,13 @@ static bool ap_start(void *user, const optics_window_ui_start_info *info) {
     if (optics_ui_create(&desc, &app->ui) != OPTICS_GFX_OK)
         return false;
 
-    if (app->opts->start && !app->opts->start(app->ui, app->device, app->opts->user))
+    if (app->opts->start && !app->opts->start(app->ui, app->device, app->opts->user)) {
+        /* Native hosts only tear down a UI whose start completed. */
+        if (app->device)
+            (void)optics_gfx_device_wait_idle(app->device);
+        ap_destroy(app);
         return false;
+    }
     app->app_started = true;
     return true;
 }
@@ -197,13 +209,6 @@ static void ap_stop(void *user) {
     if (app->app_started && app->opts->stop)
         app->opts->stop(app->ui, app->device, app->opts->user);
     app->app_started = false;
-}
-
-static void ap_destroy(void *user) {
-    ap_app *app = user;
-    if (app->ui)
-        optics_ui_release(app->ui);
-    app->ui = nullptr;
 }
 
 static optics_window_cursor ap_cursor(optics_ui_cursor_hint hint) {
@@ -276,6 +281,10 @@ static void ap_fold_input(const optics_window_input *in, optics_ui_input *out) {
     out->preedit_sel_hi = in->preedit_sel_hi;
     out->ime_delete_before = in->ime_delete_before;
     out->ime_delete_after = in->ime_delete_after;
+    out->ime_field_id = in->ime_field_id;
+    out->ime_selection = in->ime_selection;
+    out->ime_cursor = in->ime_cursor;
+    out->ime_anchor = in->ime_anchor;
     out->pen_active = in->pen_active;
     out->pen_pressure = in->pen_pressure;
     out->pen_eraser = in->pen_eraser;
@@ -370,6 +379,9 @@ static void ap_frame(void *user, const optics_window_input *in, optics_window_ui
         .text = {.utf8 = text.utf8,
                  .len = text.len,
                  .cursor = text.cursor,
+                 .field_id = text.field_id,
+                 .password = text.password,
+                 .selection_anchor = text.selection_anchor,
                  .multiline = text.multiline,
                  .caret = optics_ui_caret_rect(app->ui)},
         .clear_color = optics_ui_get_theme(app->ui).color_bg,

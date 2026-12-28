@@ -53,7 +53,8 @@ typedef enum optics_window_capability : uint32_t {
 
     /* Assistive-technology bridge (a11y.h). Degradation: all optics_window_a11y_*
      * entry points return -1 and the app is simply not exposed to AT.
-     * Bridges: AT-SPI, UI Automation and NSAccessibility (ADR-0191). */
+     * Bridges: AT-SPI, UI Automation, NSAccessibility and the Android
+     * provider (requires OpticsActivity in the APK). */
     OPTICS_WINDOW_CAP_A11Y = 2,
 
     /* File dialogs (file_dialog.h). Unavailable pickers return
@@ -63,8 +64,9 @@ typedef enum optics_window_capability : uint32_t {
     OPTICS_WINDOW_CAP_FILE_DIALOG = 3,
 
     /* Clipboard read (paste) + primary selection. Degradation: paste
-     * requests never deliver; ui sees an empty clipboard. Primary
-     * selection is Wayland-only by platform design (X11 heritage). */
+     * requests never deliver; ui sees an empty clipboard. Android restricts
+     * text access to focused frames with a key or pointer button event.
+     * Primary selection is Wayland-only by platform design (X11 heritage). */
     OPTICS_WINDOW_CAP_CLIPBOARD = 4,
     OPTICS_WINDOW_CAP_PRIMARY_SELECTION = 5,
 
@@ -82,9 +84,9 @@ typedef enum optics_window_capability : uint32_t {
     OPTICS_WINDOW_CAP_DECORATIONS = 8,
 
     /* Fractional (non-integer) UI scale factors flowing into ui.
-     * Win32 uses per-monitor DPI. Wayland needs both fractional-scale-v1
-     * and viewporter at runtime and falls back to integer scale without
-     * them (ADR-0178). Cocoa uses integer backing scale. */
+     * Android uses the configured density. Win32 uses per-monitor DPI. Wayland needs both
+     * fractional-scale-v1 and viewporter at runtime and falls back to integer scale without them
+     * (ADR-0178). Cocoa uses integer backing scale. */
     OPTICS_WINDOW_CAP_FRACTIONAL_SCALE = 9,
 
     /* Drag-and-drop *source* (initiating drags, ADR-0086).
@@ -106,7 +108,7 @@ typedef enum optics_window_capability : uint32_t {
 OPTICS_WINDOW_API bool optics_window_supports(optics_window_capability cap);
 
 /* Backend this build was configured with (ADR-0044). One of
- * "wayland", "win32", "cocoa", or "none" (linkable shell). Useful for
+ * "wayland", "win32", "cocoa", "android", or "none" (linkable shell). Useful for
  * diagnostics; do not branch app behaviour on it — branch on
  * optics_window_supports() so capability, not platform, drives the UI. */
 OPTICS_WINDOW_API const char *optics_window_backend_name(void);

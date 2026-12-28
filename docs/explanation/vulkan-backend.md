@@ -1,6 +1,6 @@
 # Vulkan Backend
 
-Vulkan 1.3+ is `gfx` (`liboptics_gfx`)'s native Linux GPU backend (see
+Vulkan 1.3+ backs `liboptics_gfx` on Linux and [Android](../how-to/run-on-android.md) (see
 [ADR-0212](../adr/0212-native-platform-gpu-backends-and-cross-native-shader-abi.md)).
 There is no runtime-dispatched RHI vtable ([ADR-0006](../adr/0006-no-runtime-rhi.md)):
 each OS selects its native backend at compile time, `<optics/gfx/core.h>` keeps
@@ -28,7 +28,7 @@ Devices reporting only Vulkan 1.2 are rejected at `optics_gfx_device_create`.
 
 ## Device selection
 
-Linux uses the same selection rules on ARM64 and x86_64. A Vulkan 1.3
+Linux and Android share the device selection rules. A Vulkan 1.3
 version string alone cannot tell you whether a device can run the shaders.
 Before scoring a device, gfx checks the following requirements.
 
@@ -108,7 +108,7 @@ when Vulkan device creation fails.
                        ▼ (caller, or a module like canvas/compute)
 
             optics_gfx_frame_begin_pass(desc)
-            ├─ barrier swapchain image to COLOR_ATTACHMENT_OPTIMAL
+            ├─ barrier render image to COLOR_ATTACHMENT_OPTIMAL
             └─ vkCmdBeginRendering(VkRenderingInfo built from desc)
 
                        │
@@ -116,12 +116,13 @@ when Vulkan device creation fails.
 
             optics_gfx_frame_end_pass
             ├─ vkCmdEndRendering
-            └─ barrier swapchain image to PRESENT_SRC_KHR
+            └─ finish writing the render image
 
                        │
                        ▼
 
             optics_gfx_frame_submit
+            ├─ copy changed content to the acquired image and transition it to PRESENT_SRC_KHR
             ├─ vkEndCommandBuffer
             └─ vkQueueSubmit2 (wait on image_acquired, signal render_finished)
 
@@ -129,11 +130,17 @@ when Vulkan device creation fails.
             └─ vkQueuePresentKHR (wait on render_finished)
 ```
 
-Swapchain `OUT_OF_DATE` and `SUBOPTIMAL` are surfaced to the caller as
-`OPTICS_GFX_ERROR_SURFACE_LOST` from either `optics_gfx_surface_begin_frame` or
-`optics_gfx_frame_present`. gfx does **not** silently rebuild the swapchain
-— the caller must invoke `optics_gfx_surface_resize(s, w, h)` with the new
-framebuffer extent (for example from the platform window's resize event) before the next frame.
+A suboptimal acquisition still yields a usable image. After presenting,
+Linux rechecks the extent and transform if either step reported
+`VK_SUBOPTIMAL_KHR`. Android rechecks on every window present because
+the extent can change silently after the transform has changed. The
+presenter makes no queries while suspended. An unchanged configuration
+can present again.
+A changed configuration or `VK_ERROR_OUT_OF_DATE_KHR` yields
+`OPTICS_GFX_ERROR_SURFACE_LOST`. Call `optics_gfx_surface_resize` when
+the window has a nonzero extent. Actual `VK_ERROR_SURFACE_LOST_KHR`
+yields `OPTICS_GFX_ERROR_NATIVE_SURFACE_LOST` and requires a replacement
+surface. The device can survive both transitions.
 
 Teardown waits are surface-scoped (`surface_wait_quiescent`): offscreen
 release/resize waits only the surface's own per-slot `in_flight`
@@ -166,17 +173,25 @@ descriptor pools. It is allocated at `optics_gfx_device_create` as one
 large `VkDescriptorPool` backed by descriptor indexing
 (`VK_EXT_descriptor_indexing`).
 
-Slots in the heap are stable for the lifetime of the device:
+Capacity planning accounts for the limits per stage, per binding, per set
+and across update-after-bind pools. For layouts above the guaranteed set
+size the backend queries driver support and keeps a smaller fallback.
+Slots keep a stable index until they are released and retired.
 
 - `optics_gfx_bindless_register_image` writes an image view + layout into the
   next free slot and returns a `optics_gfx_bindless_handle`.
 - `optics_gfx_bindless_register_sampler` does the same for samplers.
 - `optics_gfx_bindless_release` returns the slot to the heap.
 
-The heap is bound once per pipeline as set 0. Shaders reference
-resources by handle (a plain `uint32_t`) rather than by descriptor set
-and binding. The canvas, compute, and effect modules all use this path for
-textures and uniform data.
+The heap is bound as set 0. Canvas, compute and effect shaders address
+resources with a `uint32_t` handle. The two private Vulkan tile binning
+kernels also receive the address of their shared scratch buffer for atomic
+adds. This avoids indexed atomics on drivers that reject the corresponding
+SPIR-V. See [ADR-0225](../adr/0225-android-native-vulkan.md).
+
+Check `optics_gfx_device_supports_image_usage` for each format and usage.
+A BGRA8 color attachment can be valid even when the same GPU cannot use
+BGRA8 for compute storage.
 
 ## Deferred resource destruction (retire queue)
 

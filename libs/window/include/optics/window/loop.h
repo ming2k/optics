@@ -17,7 +17,8 @@
  * start/stop/destroy.
  *
  * One platform backend is compiled in per build (ADR-0044): Wayland
- * (src/wayland/run.c), Win32 (src/win32/run.c), or Cocoa (src/cocoa/run.m) —
+ * (src/wayland/run.c), Win32 (src/win32/run.c), Cocoa (src/cocoa/run.m),
+ * or Android (src/android/run.c, see <optics/window/android.h>) —
  * dispatched from optics_window_run in src/app.c. Defining OPTICS_WINDOW_BUILD_NO_BACKEND
  * produces a linkable liboptics_window whose optics_window_run returns non-zero, for
  * platform-less CI / bindgen builds.

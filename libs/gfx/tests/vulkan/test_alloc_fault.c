@@ -14,6 +14,8 @@
  *      by an exact-size allocation with stricter offset alignment
  *   D. surface setup unwinds a failed frame fence without destroying
  *      the invalid output handle or leaking earlier objects
+ *   E. an unsubmitted recording cannot poison a later frame, and device
+ *      loss stays distinguishable from a transient allocation failure
  */
 #include "gfx_test.h"
 #include "optics_test.h"
@@ -29,8 +31,45 @@ static atomic_uint g_injected_calls;
 static thread_local bool probe_dedicated;
 static thread_local VkDeviceSize required_size, allocated_size;
 static thread_local bool fail_frame_fence;
+static thread_local bool fail_end, fail_submit, fail_wait;
 
 #define POISON_FENCE ((VkFence)(uintptr_t)UINTPTR_MAX)
+
+VKAPI_ATTR VkResult VKAPI_CALL vkEndCommandBuffer(VkCommandBuffer cmd) {
+    if (fail_end) {
+        fail_end = false;
+        return VK_ERROR_OUT_OF_HOST_MEMORY;
+    }
+    static PFN_vkEndCommandBuffer real_fn;
+    if (!real_fn)
+        *(void **)(&real_fn) = dlsym(RTLD_NEXT, "vkEndCommandBuffer");
+    return real_fn(cmd);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL vkQueueSubmit2(VkQueue queue, uint32_t count,
+                                              const VkSubmitInfo2 *submits, VkFence fence) {
+    if (fail_submit) {
+        fail_submit = false;
+        return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    }
+    static PFN_vkQueueSubmit2 real_fn;
+    if (!real_fn)
+        *(void **)(&real_fn) = dlsym(RTLD_NEXT, "vkQueueSubmit2");
+    return real_fn(queue, count, submits, fence);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL vkWaitForFences(VkDevice device, uint32_t count,
+                                               const VkFence *fences, VkBool32 all,
+                                               uint64_t timeout) {
+    if (fail_wait) {
+        fail_wait = false;
+        return VK_ERROR_DEVICE_LOST;
+    }
+    static PFN_vkWaitForFences real_fn;
+    if (!real_fn)
+        *(void **)(&real_fn) = dlsym(RTLD_NEXT, "vkWaitForFences");
+    return real_fn(device, count, fences, all, timeout);
+}
 
 VKAPI_ATTR VkResult VKAPI_CALL vkCreateFence(VkDevice device, const VkFenceCreateInfo *info,
                                              const VkAllocationCallbacks *alloc, VkFence *out) {
@@ -255,6 +294,49 @@ int main(void) {
         optics_gfx_surface_release(surface);
         OT_EXPECT(live_objects(d, "vk_cmd") == pools);
         OT_EXPECT(live_objects(d, "vk_fence") == fences);
+    }
+
+    /* E. Recording and queue failure both retire the frame borrow. The
+     * latter also leaves a reset fence and timestamps that can never signal. */
+    {
+        optics_gfx_surface_desc desc = OPTICS_GFX_SURFACE_DESC_INIT;
+        desc.width = desc.height = 64;
+        optics_gfx_surface *surface = nullptr;
+        OT_REQUIRE(optics_gfx_surface_create(d, &desc, &surface) == OPTICS_GFX_OK);
+        optics_gfx_frame *frame = nullptr;
+        optics_gfx_frame_begin_desc begin = OPTICS_GFX_FRAME_BEGIN_DESC_INIT;
+        begin.timeout_ns = 100000000;
+        optics_gfx_error_info error;
+        for (unsigned i = 0; i < 3; ++i) {
+            OT_REQUIRE(optics_gfx_surface_begin_frame(surface, &begin, &frame) == OPTICS_GFX_OK);
+            optics_gfx_frame_timestamp_begin(frame, "rejected");
+            optics_gfx_frame_timestamp_end(frame);
+            fail_end = i == 0;
+            fail_submit = i != 0;
+            fail_frame_fence = i == 2; /* replacement fence allocation also fails */
+            OT_REQUIRE(optics_gfx_frame_submit(frame) == OPTICS_GFX_ERROR_OUT_OF_MEMORY);
+            OT_EXPECT(!fail_end && !fail_submit && !fail_frame_fence);
+            optics_gfx_get_last_error(&error);
+            OT_EXPECT(error.code == OPTICS_GFX_ERROR_OUT_OF_MEMORY);
+            OT_EXPECT(error.backend_code ==
+                      (i == 1 ? VK_ERROR_OUT_OF_DEVICE_MEMORY : VK_ERROR_OUT_OF_HOST_MEMORY));
+            OT_EXPECT(optics_gfx_frame_get_state(frame) == OPTICS_GFX_FRAME_STATE_INVALID);
+        }
+        OT_REQUIRE(optics_gfx_surface_begin_frame(surface, &begin, &frame) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_frame_submit(frame) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_frame_present(frame) == OPTICS_GFX_OK);
+
+        fail_wait = true;
+        OT_REQUIRE(optics_gfx_surface_begin_frame(surface, &begin, &frame) ==
+                   OPTICS_GFX_ERROR_DEVICE_LOST);
+        OT_EXPECT(!fail_wait && !frame);
+        optics_gfx_get_last_error(&error);
+        OT_EXPECT(error.code == OPTICS_GFX_ERROR_DEVICE_LOST);
+        OT_EXPECT(error.backend_code == VK_ERROR_DEVICE_LOST);
+        OT_EXPECT(optics_gfx_surface_begin_frame(surface, &begin, &frame) ==
+                  OPTICS_GFX_ERROR_DEVICE_LOST);
+        OT_EXPECT(optics_gfx_surface_resize(surface, 32, 32) == OPTICS_GFX_ERROR_DEVICE_LOST);
+        optics_gfx_surface_release(surface);
     }
 
     optics_gfx_device_release(d);

@@ -268,7 +268,8 @@ canvas_get_tile_compute_pipelines(optics_gfx_device *device,
         [CANVAS_TILE_PIPE_CLEAR] = {canvas_tile_clear_comp_spv, sizeof(canvas_tile_clear_comp_spv),
                                     sizeof(uint64_t)},
         [CANVAS_TILE_PIPE_BIN_COUNT] = {canvas_tile_bin_count_comp_spv,
-                                        sizeof(canvas_tile_bin_count_comp_spv), sizeof(uint64_t)},
+                                        sizeof(canvas_tile_bin_count_comp_spv),
+                                        sizeof(canvas_tile_bin_push)},
         [CANVAS_TILE_PIPE_SCAN_OFFSETS] = {canvas_tile_scan_offsets_comp_spv,
                                            sizeof(canvas_tile_scan_offsets_comp_spv),
                                            sizeof(uint64_t)},
@@ -277,7 +278,7 @@ canvas_get_tile_compute_pipelines(optics_gfx_device *device,
                                             sizeof(uint64_t)},
         [CANVAS_TILE_PIPE_BIN_SCATTER] = {canvas_tile_bin_scatter_comp_spv,
                                           sizeof(canvas_tile_bin_scatter_comp_spv),
-                                          sizeof(uint64_t)},
+                                          sizeof(canvas_tile_bin_push)},
     };
 
     optics_gfx_platform_mutex_lock(&st->lock);

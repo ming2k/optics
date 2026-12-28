@@ -101,10 +101,29 @@ optics_window_frame_damage optics_window_present_damage(const optics_window_pres
     return optics_window_frame_packet_damage(pkt);
 }
 
-optics_gfx_result optics_window_frame_begin(optics_gfx_surface *surface,
-                                            const optics_window_frame_damage *dmg,
-                                            optics_gfx_frame **out_frame) {
-    const optics_gfx_frame_begin_desc desc = optics_window_frame_begin_desc(dmg);
+optics_window_frame_damage
+optics_window_present_buffer_damage(const optics_window_present_state *state,
+                                    const optics_window_frame_packet *pkt,
+                                    const optics_gfx_surface_info *info) {
+    if (optics_window_present_needs_full(state, pkt) || pkt->force_paint || pkt->host_list)
+        return (optics_window_frame_damage){.full = true};
+    const bool swapped = info->rotation == OPTICS_GFX_SURFACE_ROTATION_90 ||
+                         info->rotation == OPTICS_GFX_SURFACE_ROTATION_270;
+    const int32_t width = (int32_t)(swapped ? info->height : info->width);
+    const int32_t height = (int32_t)(swapped ? info->width : info->height);
+    optics_window_frame_damage damage =
+        optics_window_damage_from(pkt->damage, pkt->damage_count, pkt->scale, width, height);
+    const optics_gfx_mat3x2 m = optics_gfx_surface_transform(info, 1.0f);
+    for (uint32_t i = 0; i < damage.count; ++i)
+        damage.rects[i] = optics_gfx_mat3x2_transform_rect(m, damage.rects[i]);
+    return damage;
+}
+
+optics_gfx_result optics_window_frame_acquire(optics_gfx_surface *surface,
+                                              const optics_window_frame_damage *dmg,
+                                              uint64_t timeout_ns, optics_gfx_frame **out_frame) {
+    optics_gfx_frame_begin_desc desc = optics_window_frame_begin_desc(dmg);
+    desc.timeout_ns = timeout_ns;
     return optics_gfx_surface_begin_frame(surface, &desc, out_frame);
 }
 

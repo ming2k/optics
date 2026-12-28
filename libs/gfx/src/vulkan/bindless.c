@@ -79,8 +79,8 @@ static bool slot_free(optics_gfx_bindless_pool *p, uint32_t slot, slot_action ac
     return true;
 }
 
-static optics_gfx_result init_pool(optics_gfx_bindless_pool *p, uint32_t capacity) {
-    p->capacity = capacity;
+static optics_gfx_result init_pool(optics_gfx_bindless_pool *p) {
+    const uint32_t capacity = p->capacity;
     p->free_stack = calloc(capacity, sizeof(uint32_t));
     if (!p->free_stack)
         return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
@@ -102,31 +102,6 @@ static optics_gfx_result init_pool(optics_gfx_bindless_pool *p, uint32_t capacit
     return OPTICS_GFX_OK;
 }
 
-static uint32_t cap_for_binding(optics_gfx_device *d, uint32_t binding, uint32_t want) {
-    const VkPhysicalDeviceDescriptorIndexingProperties *di = &d->descriptor_indexing_props;
-    uint32_t hw = 0;
-    switch ((optics_gfx_bindless_binding)binding) {
-    case OPTICS_GFX_BINDLESS_BINDING_SAMPLED_IMAGE:
-        hw = di->maxPerStageDescriptorUpdateAfterBindSampledImages;
-        break;
-    case OPTICS_GFX_BINDLESS_BINDING_STORAGE_IMAGE:
-        hw = di->maxPerStageDescriptorUpdateAfterBindStorageImages;
-        break;
-    case OPTICS_GFX_BINDLESS_BINDING_SAMPLER:
-        hw = di->maxPerStageDescriptorUpdateAfterBindSamplers;
-        break;
-    case OPTICS_GFX_BINDLESS_BINDING_STORAGE_BUFFER:
-        hw = di->maxPerStageDescriptorUpdateAfterBindStorageBuffers;
-        break;
-    case OPTICS_GFX_BINDLESS_BINDING_COUNT:
-    case OPTICS_GFX_BINDLESS_BINDING_NONE:
-        break;
-    }
-    if (hw == 0)
-        hw = want;
-    return want < hw ? want : hw;
-}
-
 /* Handle layout: top 4 bits = binding index (0..15), low 28 bits = slot index.
  * The packing is public ABI (<optics/gfx/vulkan.h>, ADR-0182); these three
  * functions are the single implementation the public accessors delegate to,
@@ -144,16 +119,6 @@ static uint32_t handle_slot(optics_gfx_bindless_handle h) {
 optics_gfx_result optics_gfx_bindless_heap_init(optics_gfx_device *d) {
     optics_gfx_bindless_heap *h = &d->bindless;
 
-    const uint32_t defaults[OPTICS_GFX_BINDLESS_BINDINGS] = {
-        [OPTICS_GFX_BINDLESS_BINDING_SAMPLED_IMAGE] = 16384,
-        [OPTICS_GFX_BINDLESS_BINDING_STORAGE_IMAGE] = 4096,
-        [OPTICS_GFX_BINDLESS_BINDING_SAMPLER] = 256,
-        [OPTICS_GFX_BINDLESS_BINDING_STORAGE_BUFFER] = 4096,
-    };
-    uint32_t caps[OPTICS_GFX_BINDLESS_BINDINGS];
-    for (uint32_t i = 0; i < OPTICS_GFX_BINDLESS_BINDINGS; ++i)
-        caps[i] = cap_for_binding(d, i, defaults[i]);
-
     VkDescriptorType types[OPTICS_GFX_BINDLESS_BINDINGS] = {
         [OPTICS_GFX_BINDLESS_BINDING_SAMPLED_IMAGE] = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
         [OPTICS_GFX_BINDLESS_BINDING_STORAGE_IMAGE] = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
@@ -164,17 +129,20 @@ optics_gfx_result optics_gfx_bindless_heap_init(optics_gfx_device *d) {
     VkDescriptorSetLayoutBinding bindings[OPTICS_GFX_BINDLESS_BINDINGS];
     VkDescriptorBindingFlags flags[OPTICS_GFX_BINDLESS_BINDINGS];
     VkDescriptorPoolSize pool_sz[OPTICS_GFX_BINDLESS_BINDINGS];
+    bool probe = false;
     for (uint32_t i = 0; i < OPTICS_GFX_BINDLESS_BINDINGS; ++i) {
+        probe |= h->pools[i].capacity > h->pools[i].guaranteed;
         bindings[i] = (VkDescriptorSetLayoutBinding){
             .binding = i,
             .descriptorType = types[i],
-            .descriptorCount = caps[i],
+            .descriptorCount = h->pools[i].capacity,
             .stageFlags = VK_SHADER_STAGE_ALL,
         };
         flags[i] = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT |
                    VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT |
                    VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT;
-        pool_sz[i] = (VkDescriptorPoolSize){.type = types[i], .descriptorCount = caps[i]};
+        pool_sz[i] =
+            (VkDescriptorPoolSize){.type = types[i], .descriptorCount = h->pools[i].capacity};
     }
     /* Only the last binding may carry VARIABLE_DESCRIPTOR_COUNT;
      * leaving it off all bindings still works — the set has fixed
@@ -192,6 +160,19 @@ optics_gfx_result optics_gfx_bindless_heap_init(optics_gfx_device *d) {
         .bindingCount = OPTICS_GFX_BINDLESS_BINDINGS,
         .pBindings = bindings,
     };
+    if (probe) {
+        VkDescriptorSetLayoutSupport support = {
+            .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_SUPPORT,
+        };
+        vkGetDescriptorSetLayoutSupport(d->device, &dsli, &support);
+        if (!support.supported) {
+            for (uint32_t i = 0; i < OPTICS_GFX_BINDLESS_BINDINGS; ++i) {
+                h->pools[i].capacity = h->pools[i].guaranteed;
+                bindings[i].descriptorCount = h->pools[i].capacity;
+                pool_sz[i].descriptorCount = h->pools[i].capacity;
+            }
+        }
+    }
     VkResult vr = vkCreateDescriptorSetLayout(d->device, &dsli, nullptr, &h->layout);
     if (vr != VK_SUCCESS) {
         OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "bindless DescriptorSetLayout failed",
@@ -226,7 +207,7 @@ optics_gfx_result optics_gfx_bindless_heap_init(optics_gfx_device *d) {
     }
 
     for (uint32_t i = 0; i < OPTICS_GFX_BINDLESS_BINDINGS; ++i) {
-        optics_gfx_result r = init_pool(&h->pools[i], caps[i]);
+        optics_gfx_result r = init_pool(&h->pools[i]);
         if (r != OPTICS_GFX_OK)
             return r;
     }
@@ -271,6 +252,15 @@ static optics_gfx_result bindless_write(optics_gfx_device *d, optics_gfx_bindles
 
     optics_gfx_bindless_pool *p = &d->bindless.pools[binding];
     uint32_t slot = slot_alloc(p);
+    if (slot == OPTICS_GFX_BINDLESS_INVALID) {
+        /* Headless resource churn may never reach begin_frame. Reclaim
+         * completed retirements once before reporting exhaustion. The sweep
+         * returns slots under this same lock, so drop it before entering. */
+        optics_gfx_platform_mutex_unlock(&d->bindless.lock);
+        optics_gfx_device_sweep_retire(d);
+        optics_gfx_platform_mutex_lock(&d->bindless.lock);
+        slot = slot_alloc(p);
+    }
     if (slot == OPTICS_GFX_BINDLESS_INVALID) {
         optics_gfx_platform_mutex_unlock(&d->bindless.lock);
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_OUT_OF_MEMORY, "bindless heap binding exhausted");

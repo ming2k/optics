@@ -236,6 +236,49 @@ static uint32_t bytes_per_pixel(optics_gfx_format f) {
     }
 }
 
+/* Use the same format policy and complete set of optimal-tiling requirements
+ * for capability queries and VkImage creation. In particular, BGRA8 color
+ * attachments need not support storage writes. */
+static VkImageUsageFlags supported_image_usage(const optics_gfx_device *d, optics_gfx_format format,
+                                               optics_gfx_image_usage usage) {
+    const VkFormat vk = optics_gfx_format_to_vk(format);
+    if (!d || vk == VK_FORMAT_UNDEFINED)
+        return 0;
+    VkImageUsageFlags flags = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                              VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    VkFormatFeatureFlags need = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
+                                VK_FORMAT_FEATURE_TRANSFER_SRC_BIT |
+                                VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+    switch (usage) {
+    case OPTICS_GFX_IMAGE_USAGE_SAMPLED:
+    case OPTICS_GFX_IMAGE_USAGE_APPEND_ONLY:
+        if (!bytes_per_pixel(format))
+            return 0;
+        break;
+    case OPTICS_GFX_IMAGE_USAGE_COMPUTE_WRITE:
+        if (format != OPTICS_GFX_FORMAT_RGBA8_UNORM && format != OPTICS_GFX_FORMAT_BGRA8_UNORM &&
+            format != OPTICS_GFX_FORMAT_RGBA16_SFLOAT)
+            return 0;
+        flags |= VK_IMAGE_USAGE_STORAGE_BIT;
+        need |= VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT;
+        break;
+    case OPTICS_GFX_IMAGE_USAGE_RENDER_TARGET:
+        flags |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+        need |= VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT;
+        break;
+    default:
+        return 0;
+    }
+    VkFormatProperties props;
+    vkGetPhysicalDeviceFormatProperties(d->physical_device, vk, &props);
+    return (props.optimalTilingFeatures & need) == need ? flags : 0;
+}
+
+bool optics_gfx_device_supports_image_usage(const optics_gfx_device *d, optics_gfx_format format,
+                                            optics_gfx_image_usage usage) {
+    return supported_image_usage(d, format, usage) != 0;
+}
+
 static optics_gfx_result image_create_compute_writable(optics_gfx_device *d, uint32_t width,
                                                        uint32_t height, optics_gfx_format fmt,
                                                        optics_gfx_image **out);
@@ -245,7 +288,10 @@ static optics_gfx_result image_create_render_target(optics_gfx_device *d, uint32
 
 optics_gfx_result optics_gfx_image_create(optics_gfx_device *d, const optics_gfx_image_desc *desc,
                                           optics_gfx_image **out) {
-    if (!d || !desc || !out)
+    if (!out)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    *out = nullptr;
+    if (!d || !desc)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     if (desc->type != OPTICS_GFX_TYPE_IMAGE_DESC) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
@@ -274,11 +320,11 @@ optics_gfx_result optics_gfx_image_create(optics_gfx_device *d, const optics_gfx
     }
     VkFormat vfmt = optics_gfx_format_to_vk(desc->format);
     uint32_t bpp = bytes_per_pixel(desc->format);
-    if (vfmt == VK_FORMAT_UNDEFINED || bpp == 0) {
+    const VkImageUsageFlags flags = supported_image_usage(d, desc->format, desc->usage);
+    if (!flags) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED, "unsupported pixel format");
         return OPTICS_GFX_ERROR_UNSUPPORTED;
     }
-    *out = nullptr;
 
     optics_gfx_image *im = optics_gfx_internal_alloc(d, sizeof(*im));
     if (!im)
@@ -309,8 +355,7 @@ optics_gfx_result optics_gfx_image_create(optics_gfx_device *d, const optics_gfx
         .arrayLayers = 1,
         .samples = VK_SAMPLE_COUNT_1_BIT,
         .tiling = VK_IMAGE_TILING_OPTIMAL,
-        .usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
-                 VK_IMAGE_USAGE_SAMPLED_BIT,
+        .usage = flags,
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
         .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
     };
@@ -847,81 +892,6 @@ void optics_gfx_image_release(optics_gfx_image *im) {
         optics_gfx_device_release(d);
 }
 
-bool optics_gfx_device_supports_image_usage(const optics_gfx_device *d, optics_gfx_format format,
-                                            optics_gfx_image_usage usage) {
-    if (!d)
-        return false;
-
-    /* The gfx format set maps 1:1 onto these Vulkan formats; the switch
-     * doubles as the "format exists at all" check. */
-    VkFormat vk;
-    switch (format) {
-    case OPTICS_GFX_FORMAT_R8_UNORM:
-        vk = VK_FORMAT_R8_UNORM;
-        break;
-    case OPTICS_GFX_FORMAT_RGBA8_UNORM:
-        vk = VK_FORMAT_R8G8B8A8_UNORM;
-        break;
-    case OPTICS_GFX_FORMAT_BGRA8_UNORM:
-        vk = VK_FORMAT_B8G8R8A8_UNORM;
-        break;
-    case OPTICS_GFX_FORMAT_RGBA8_SRGB:
-        vk = VK_FORMAT_R8G8B8A8_SRGB;
-        break;
-    case OPTICS_GFX_FORMAT_BGRA8_SRGB:
-        vk = VK_FORMAT_B8G8R8A8_SRGB;
-        break;
-    case OPTICS_GFX_FORMAT_RGB10A2_UNORM:
-        vk = VK_FORMAT_A2B10G10R10_UNORM_PACK32;
-        break;
-    case OPTICS_GFX_FORMAT_RGBA16_SFLOAT:
-        vk = VK_FORMAT_R16G16B16A16_SFLOAT;
-        break;
-    case OPTICS_GFX_FORMAT_D32_SFLOAT:
-        vk = VK_FORMAT_D32_SFLOAT;
-        break;
-    case OPTICS_GFX_FORMAT_D24_UNORM_S8:
-        vk = VK_FORMAT_D24_UNORM_S8_UINT;
-        break;
-    case OPTICS_GFX_FORMAT_D32_SFLOAT_S8:
-        vk = VK_FORMAT_D32_SFLOAT_S8_UINT;
-        break;
-    case OPTICS_GFX_FORMAT_R32_SFLOAT:
-        vk = VK_FORMAT_R32_SFLOAT;
-        break;
-    case OPTICS_GFX_FORMAT_RG32_SFLOAT:
-        vk = VK_FORMAT_R32G32_SFLOAT;
-        break;
-    case OPTICS_GFX_FORMAT_RGB32_SFLOAT:
-        vk = VK_FORMAT_R32G32B32_SFLOAT;
-        break;
-    case OPTICS_GFX_FORMAT_RGBA32_SFLOAT:
-        vk = VK_FORMAT_R32G32B32A32_SFLOAT;
-        break;
-    default:
-        return false;
-    }
-
-    VkFormatProperties props;
-    vkGetPhysicalDeviceFormatProperties(d->physical_device, vk, &props);
-
-    switch (usage) {
-    case OPTICS_GFX_IMAGE_USAGE_SAMPLED:
-    case OPTICS_GFX_IMAGE_USAGE_APPEND_ONLY:
-        return (props.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) != 0;
-    case OPTICS_GFX_IMAGE_USAGE_COMPUTE_WRITE:
-        /* Mirrors the COMPUTE_WRITE creation policy exactly: storage access,
-         * with the sRGB-view portability carve-out. */
-        if (format == OPTICS_GFX_FORMAT_RGBA8_SRGB || format == OPTICS_GFX_FORMAT_BGRA8_SRGB)
-            return false;
-        return (props.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) != 0;
-    case OPTICS_GFX_IMAGE_USAGE_RENDER_TARGET:
-        return (props.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT) != 0 &&
-               (props.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) != 0;
-    }
-    return false;
-}
-
 static optics_gfx_result image_create_compute_writable(optics_gfx_device *d, uint32_t width,
                                                        uint32_t height, optics_gfx_format fmt,
                                                        optics_gfx_image **out) {
@@ -932,33 +902,12 @@ static optics_gfx_result image_create_compute_writable(optics_gfx_device *d, uin
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
     VkFormat vfmt = optics_gfx_format_to_vk(fmt);
-    if (vfmt == VK_FORMAT_UNDEFINED) {
+    const VkImageUsageFlags flags =
+        supported_image_usage(d, fmt, OPTICS_GFX_IMAGE_USAGE_COMPUTE_WRITE);
+    if (!flags) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED, "compute-writable image unsupported format");
         return OPTICS_GFX_ERROR_UNSUPPORTED;
     }
-    /* Storage-image access requires a format with STORAGE_IMAGE support.
-     * sRGB views over storage are not portable; reject early to avoid
-     * driver surprises. RGBA8/BGRA8 UNORM are guaranteed by the spec;
-     * RGBA16_SFLOAT (ADR-0069 working-space effects) needs the optional
-     * feature bit, checked here. */
-    if (fmt != OPTICS_GFX_FORMAT_RGBA8_UNORM && fmt != OPTICS_GFX_FORMAT_BGRA8_UNORM &&
-        fmt != OPTICS_GFX_FORMAT_RGBA16_SFLOAT) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
-                        "compute-writable image format not storage-compatible "
-                        "(use RGBA8/BGRA8_UNORM or RGBA16_SFLOAT)");
-        return OPTICS_GFX_ERROR_UNSUPPORTED;
-    }
-    if (fmt == OPTICS_GFX_FORMAT_RGBA16_SFLOAT) {
-        VkFormatProperties props;
-        vkGetPhysicalDeviceFormatProperties(d->physical_device, VK_FORMAT_R16G16B16A16_SFLOAT,
-                                            &props);
-        if ((props.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) == 0) {
-            OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
-                            "compute-writable RGBA16_SFLOAT needs rgba16f storage support");
-            return OPTICS_GFX_ERROR_UNSUPPORTED;
-        }
-    }
-    *out = nullptr;
 
     optics_gfx_image *im = optics_gfx_internal_alloc(d, sizeof(*im));
     if (!im)
@@ -992,8 +941,7 @@ static optics_gfx_result image_create_compute_writable(optics_gfx_device *d, uin
         .arrayLayers = 1,
         .samples = VK_SAMPLE_COUNT_1_BIT,
         .tiling = VK_IMAGE_TILING_OPTIMAL,
-        .usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
-                 VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+        .usage = flags,
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
         .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
     };
@@ -1176,11 +1124,12 @@ static optics_gfx_result image_create_render_target(optics_gfx_device *d, uint32
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
     VkFormat vfmt = optics_gfx_format_to_vk(fmt);
-    if (vfmt == VK_FORMAT_UNDEFINED) {
+    const VkImageUsageFlags flags =
+        supported_image_usage(d, fmt, OPTICS_GFX_IMAGE_USAGE_RENDER_TARGET);
+    if (!flags) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED, "render-target image unsupported format");
         return OPTICS_GFX_ERROR_UNSUPPORTED;
     }
-    *out = nullptr;
 
     optics_gfx_image *im = optics_gfx_internal_alloc(d, sizeof(*im));
     if (!im)
@@ -1211,8 +1160,7 @@ static optics_gfx_result image_create_render_target(optics_gfx_device *d, uint32
         .arrayLayers = 1,
         .samples = VK_SAMPLE_COUNT_1_BIT,
         .tiling = VK_IMAGE_TILING_OPTIMAL,
-        .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
-                 VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+        .usage = flags,
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
         .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
     };

@@ -377,8 +377,9 @@ void optics_ui__textedit_emit(optics_ui *ui, optics_ui_textedit_frame *frame) {
      * origin, y from the top of the first line. The viewport scroll that keeps
      * the caret visible is resolved from these extents, then every piece of
      * geometry is shifted into node space by the same offset (ADR-0185). */
-    bool has_preedit =
-        !opts->password && r->focused && buf && buf_cap > 1 && ui->input.preedit_utf8[0] != '\0';
+    bool has_preedit = !opts->password && !opts->readonly && r->focused && buf && buf_cap > 1 &&
+                       (!ui->input.ime_field_id || ui->input.ime_field_id == n->id) &&
+                       ui->input.preedit_utf8[0] != '\0';
     bool show_placeholder = (!has_preedit && len == 0 && placeholder && placeholder[0]);
     const char *display_text = show_placeholder ? placeholder : (buf ? buf : "");
     float cap_height = fm.baseline > 0.0f ? (fm.baseline * 0.72f) : (font_size * 0.72f);
@@ -547,9 +548,15 @@ void optics_ui__textedit_emit(optics_ui *ui, optics_ui_textedit_frame *frame) {
                                           2.0f,
                                           caret_rect.h,
                                       });
-        if (opts->password)
-            optics_ui_set_text_context(ui, nullptr);
-        else
-            optics_ui__set_text_context(ui, buf, (uint32_t)len, ts->cursor, multiline);
+        if (!opts->readonly) {
+            ui->text_context = (optics_ui_text_context){
+                .field_id = n->id, .password = opts->password, .multiline = multiline};
+            if (!opts->password) {
+                ui->text_context.utf8 = buf;
+                ui->text_context.len = (uint32_t)len;
+                ui->text_context.cursor = ts->cursor;
+                ui->text_context.selection_anchor = sel_active(ts) ? ts->sel_anchor : ts->cursor;
+            }
+        }
     }
 }

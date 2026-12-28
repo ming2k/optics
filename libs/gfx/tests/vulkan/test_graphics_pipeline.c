@@ -3,6 +3,7 @@
  * the embedded test triangle shaders, exercises retain/release, and
  * covers the rejection paths. Skips if no Vulkan device.
  */
+#include "depth_formats.h"
 #include "gfx_test.h"
 #include "optics_test.h"
 #include <optics/gfx.h>
@@ -33,7 +34,7 @@ static optics_gfx_graphics_pipeline_desc base_desc(void) {
     desc.cull = OPTICS_GFX_CULL_NONE;
     desc.blend = OPTICS_GFX_BLEND_PRESET_NONE;
     desc.depth = OPTICS_GFX_DEPTH_NONE;
-    desc.color_format = OPTICS_GFX_FORMAT_BGRA8_UNORM;
+    desc.color_format = OPTICS_GFX_FORMAT_RGBA8_UNORM;
     desc.depth_format = OPTICS_GFX_FORMAT_UNDEFINED;
     return desc;
 }
@@ -78,18 +79,49 @@ int main(void) {
         }
     }
 
-    /* --- depth-tested pipelines with depth format --- */
+    /* A BGRA swapchain may be absent, or support rendering without blending. */
     {
+        VkFormatProperties props;
+        vkGetPhysicalDeviceFormatProperties(optics_gfx_device_vk_physical_device(d),
+                                            VK_FORMAT_B8G8R8A8_UNORM, &props);
+        const VkFormatFeatureFlags features =
+            props.optimalTilingFeatures | props.linearTilingFeatures;
+        optics_gfx_graphics_pipeline_desc desc = base_desc();
+        desc.color_format = OPTICS_GFX_FORMAT_BGRA8_UNORM;
+        for (uint32_t bp = OPTICS_GFX_BLEND_PRESET_NONE; bp <= OPTICS_GFX_BLEND_PRESET_ADDITIVE;
+             ++bp) {
+            desc.blend = (optics_gfx_blend_preset)bp;
+            const bool supported = (features & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT) &&
+                                   (bp == OPTICS_GFX_BLEND_PRESET_NONE ||
+                                    (features & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT));
+            optics_gfx_graphics_pipeline *p = nullptr;
+            OT_EXPECT(optics_gfx_graphics_pipeline_create(d, &desc, &p) ==
+                      (supported ? OPTICS_GFX_OK : OPTICS_GFX_ERROR_UNSUPPORTED));
+            OT_EXPECT((p != nullptr) == supported);
+            optics_gfx_graphics_pipeline_release(p);
+        }
+    }
+
+    /* Pipelines can accept views of either tiling. D32 alone is optional. */
+    for (size_t i = 0; i < sizeof depth_formats / sizeof *depth_formats; ++i) {
+        VkFormatProperties props;
+        vkGetPhysicalDeviceFormatProperties(optics_gfx_device_vk_physical_device(d),
+                                            depth_formats[i].vk, &props);
+        const bool supported = ((props.optimalTilingFeatures | props.linearTilingFeatures) &
+                                VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) != 0;
+        const optics_gfx_result expected = supported ? OPTICS_GFX_OK : OPTICS_GFX_ERROR_UNSUPPORTED;
         optics_gfx_graphics_pipeline_desc desc = base_desc();
         desc.depth = OPTICS_GFX_DEPTH_TEST_AND_WRITE;
-        desc.depth_format = OPTICS_GFX_FORMAT_D32_SFLOAT;
+        desc.depth_format = depth_formats[i].gfx;
         optics_gfx_graphics_pipeline *p = nullptr;
-        OT_EXPECT(optics_gfx_graphics_pipeline_create(d, &desc, &p) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_graphics_pipeline_create(d, &desc, &p) == expected);
+        OT_EXPECT((p != nullptr) == supported);
         optics_gfx_graphics_pipeline_release(p);
 
         desc.depth = OPTICS_GFX_DEPTH_TEST_READONLY;
         p = nullptr;
-        OT_EXPECT(optics_gfx_graphics_pipeline_create(d, &desc, &p) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_graphics_pipeline_create(d, &desc, &p) == expected);
+        OT_EXPECT((p != nullptr) == supported);
         optics_gfx_graphics_pipeline_release(p);
     }
 
@@ -200,6 +232,14 @@ int main(void) {
         desc.depth = (optics_gfx_depth_test)99u;
         OT_EXPECT(optics_gfx_graphics_pipeline_create(d, &desc, &p) ==
                   OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+        desc = base_desc();
+        desc.depth_format = OPTICS_GFX_FORMAT_RGBA8_UNORM;
+        OT_EXPECT(optics_gfx_graphics_pipeline_create(d, &desc, &p) ==
+                  OPTICS_GFX_ERROR_UNSUPPORTED);
+        desc = base_desc();
+        desc.color_format = OPTICS_GFX_FORMAT_D32_SFLOAT;
+        OT_EXPECT(optics_gfx_graphics_pipeline_create(d, &desc, &p) ==
+                  OPTICS_GFX_ERROR_UNSUPPORTED);
     }
 
     /* --- NULL accessors / release --- */

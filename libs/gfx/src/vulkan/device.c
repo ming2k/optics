@@ -120,10 +120,12 @@ static void destroy_device(optics_gfx_device *d) {
         optics_gfx_platform_mutex_destroy(&d->queue_lock);
         d->queue_lock_initialized = false;
     }
+#ifdef OPTICS_GFX_HAVE_DMABUF
     if (d->dmabuf_acquire_pool_lock_initialized) {
         optics_gfx_platform_mutex_destroy(&d->dmabuf_acquire_pool_lock);
         d->dmabuf_acquire_pool_lock_initialized = false;
     }
+#endif
     if (d->pipeline_cache)
         vkDestroyPipelineCache(d->device, d->pipeline_cache, nullptr);
     if (d->device)
@@ -168,7 +170,7 @@ optics_gfx_result optics_gfx_device_create(const optics_gfx_device_desc *desc,
     }
     if (desc->presentation == OPTICS_GFX_NATIVE_SURFACE_WEBGPU)
         return OPTICS_GFX_ERROR_UNSUPPORTED;
-    if ((uint32_t)desc->presentation > (uint32_t)OPTICS_GFX_NATIVE_SURFACE_WEBGPU) {
+    if ((uint32_t)desc->presentation > (uint32_t)OPTICS_GFX_NATIVE_SURFACE_ANDROID) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT, "unknown presentation surface kind");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
@@ -255,6 +257,7 @@ optics_gfx_result optics_gfx_device_create(const optics_gfx_device_desc *desc,
         goto fail;
     }
     d->image_version_lock_initialized = true;
+#ifdef OPTICS_GFX_HAVE_DMABUF
     if (!optics_gfx_platform_mutex_init(&d->dmabuf_acquire_pool_lock)) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_BACKEND_FAILURE,
                         "dma-buf acquire semaphore pool lock init failed");
@@ -262,6 +265,7 @@ optics_gfx_result optics_gfx_device_create(const optics_gfx_device_desc *desc,
         goto fail;
     }
     d->dmabuf_acquire_pool_lock_initialized = true;
+#endif
     if (!optics_gfx_platform_mutex_init(&d->pipeline_cache_lock)) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_BACKEND_FAILURE, "pipeline cache lock init failed");
         r = OPTICS_GFX_ERROR_BACKEND_FAILURE;
@@ -314,10 +318,13 @@ optics_gfx_result optics_gfx_device_create(const optics_gfx_device_desc *desc,
     if (d->log) {
         char buf[512];
         snprintf(buf, sizeof(buf),
-                 "device created: %s (gfx q=%u, xfer q=%u%s, validation=%s, headless=%s)",
+                 "device created: %s (gfx q=%u, xfer q=%u%s, validation=%s, headless=%s, "
+                 "Vulkan=%u.%u.%u, driver=0x%08x)",
                  d->props.deviceName, d->graphics_family, d->transfer_family,
                  d->transfer_dedicated ? " dedicated" : "", d->validation_enabled ? "on" : "off",
-                 d->headless ? "yes" : "no");
+                 d->headless ? "yes" : "no", VK_API_VERSION_MAJOR(d->props.apiVersion),
+                 VK_API_VERSION_MINOR(d->props.apiVersion),
+                 VK_API_VERSION_PATCH(d->props.apiVersion), d->props.driverVersion);
         d->log(OPTICS_GFX_LOG_INFO, "gfx", 0, "%s", buf, d->log_user);
     }
 
@@ -327,7 +334,9 @@ optics_gfx_result optics_gfx_device_create(const optics_gfx_device_desc *desc,
 fail:
     /* Tear down partial state. */
     optics_gfx_observe_destroy(d);
+#ifdef OPTICS_GFX_HAVE_DMABUF
     optics_gfx_dmabuf_acquire_semaphore_pool_destroy(d);
+#endif
     optics_gfx_bindless_heap_destroy(d);
     optics_gfx_vk_allocator_destroy(d);
     if (d->upload_pending_lock_initialized) {
@@ -462,7 +471,9 @@ void optics_gfx_device_release(optics_gfx_device *d) {
         vkDestroySampler(d->device, d->default_sampler, nullptr);
         d->default_sampler = VK_NULL_HANDLE;
     }
+#ifdef OPTICS_GFX_HAVE_DMABUF
     optics_gfx_dmabuf_acquire_semaphore_pool_destroy(d);
+#endif
     /* The device is idle: every parked zombie is safe to destroy. This
      * must run before the bindless heap and allocator go away — zombie
      * teardown returns slots to the heap and memory to the allocator. */

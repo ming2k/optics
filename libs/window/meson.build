@@ -9,7 +9,7 @@
 #
 # Backend selection is compile-time (ADR-0044): exactly one of the per-OS
 # branches below adds its backend sources and defines
-# OPTICS_WINDOW_BACKEND_{WAYLAND,WIN32,COCOA}, which src/app.c dispatches on.
+# OPTICS_WINDOW_BACKEND_{WAYLAND,WIN32,COCOA,ANDROID}, which src/app.c dispatches on.
 # Platforms without a backend get OPTICS_WINDOW_BUILD_NO_BACKEND: a linkable
 # library whose run entry point fails, for platform-less CI and bindgen
 # builds. The public headers are identical on every platform.
@@ -147,6 +147,28 @@ if host_system == 'linux'
     warning('Wayland backend skipped: wayland-client / wayland-cursor / xkbcommon not found')
     window_c_args += '-DOPTICS_WINDOW_BUILD_NO_BACKEND=1'
   endif
+
+elif host_system == 'android'
+  window_backend = 'android'
+  # The application supplies the NDK's native_app_glue entry point.
+  android_glue_dir = meson.get_external_property('android_ndk') / 'sources/android/native_app_glue'
+  window_c_args += ['-DOPTICS_WINDOW_BACKEND_ANDROID=1', '-isystem', android_glue_dir]
+  window_extra_deps += [cc.find_library('android'), cc.find_library('log')]
+  window_sources += files(
+    'src/android/run.c',
+    'src/android/presenter.c',
+    'src/android/keyboard.c',
+    'src/android/clipboard.c',
+    'src/android/ime.c',
+    'src/android/accessibility.c',
+    'src/linux/file_dialog_portal.c',
+    'src/linux/a11y_prefs.c',
+    'src/theme_watch_stub.c',
+    'src/a11y/a11y_prefs_stub.c',
+  )
+  install_subdir('android/java', install_dir : get_option('datadir') / 'optics/android')
+  install_data('android/consumer-rules.pro', install_dir : get_option('datadir') / 'optics/android')
+  install_headers('include/optics/window/android.h', subdir : 'optics/window')
 
 elif host_system == 'windows'
   window_backend = 'win32'

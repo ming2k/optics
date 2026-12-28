@@ -9,6 +9,7 @@ foreach name : [
   'test_uri',
   'test_clock',
   'test_a11y_prefs',
+  'test_android_recovery',
 ]
   exe = executable(name, name + '.c',
     dependencies : window_test_deps,
@@ -38,6 +39,22 @@ endif
 # Hidden helpers are compiled into their tests. Keep the threaded cases separate.
 input_src = window_src / 'input'
 frame_src = window_src / 'frame'
+
+# Exercise the real JNI callbacks and the glue looper's wake queue without
+# the Android SDK. The framework substitute is private to this executable.
+android_services = executable('test_android_services',
+  'android/test_android_services.c',
+  window_src / 'android/accessibility.c', window_src / 'android/clipboard.c',
+  window_src / 'android/ime.c', window_src / 'a11y/a11y_util.c',
+  window_src / 'platform_wakeup.c', input_src / 'event.c', input_src / 'platform_input.c',
+  input_src / 'platform_text.c',
+  include_directories : [include_directories('android/fake'), window_test_inc],
+  c_args : ['-DOPTICS_WINDOW_BUILDING=1'],
+  dependencies : [gfx_dep.partial_dependency(compile_args : true, includes : true),
+                  m_dep, optics_test_dep, threads_dep],
+)
+test('test_android_services', android_services, suite : 'unit')
+
 foreach source, helpers : {
   'test_a11y_util.c': [window_src / 'a11y/a11y_util.c', input_src / 'platform_text.c'],
   'input/test_platform_text.c': [input_src / 'platform_text.c'],

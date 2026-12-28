@@ -419,23 +419,13 @@ optics_gfx_result canvas_vk_begin_pass(const optics_gfx_canvas_backend *self, op
     optics_gfx_color_space_transform_matrix(working, dest_space, &enc);
     optics_gfx_color_space_transform_matrix(dest_space, working, &dec);
 
-    uint32_t encode_flags = mat3_is_identity(&enc) ? OPTICS_GFX_OUTPUT_F_IDENTITY_PRIMARIES : 0u;
-    float dither_levels = 255.0f;
-    if (v->color_format == VK_FORMAT_R16G16B16A16_SFLOAT) {
-        encode_flags |= OPTICS_GFX_OUTPUT_F_NO_DITHER; /* float destination keeps full precision */
-        dither_levels = 0.0f;
-    } else if (v->color_format == VK_FORMAT_A2B10G10R10_UNORM_PACK32) {
-        dither_levels = 1023.0f;
-    }
-
-    v->out_encode = (optics_gfx_output_push){};
+    v->out_encode = canvas_vk_output_encoding(v->color_format, dest_space.transfer);
+    if (mat3_is_identity(&enc))
+        v->out_encode.flags |= OPTICS_GFX_OUTPUT_F_IDENTITY_PRIMARIES;
     mat3_to_push(&enc, v->out_encode.primaries);
     v->out_encode.image_handle = linear->bindless;
     v->out_encode.sampler_handle = optics_gfx_device_default_sampler_handle(c->device);
-    v->out_encode.transfer = (uint32_t)dest_space.transfer;
-    v->out_encode.flags = encode_flags;
     v->out_encode.gamma = dest_space.gamma;
-    v->out_encode.dither_levels = dither_levels;
     /* BT.2408 graphics white by default; the surface's HDR desc wins. */
     float sdr_white = 203.0f;
     if (!target && c->surface->sdr_white_nits > 0.0f)
@@ -589,6 +579,7 @@ optics_gfx_result canvas_vk_begin_pass(const optics_gfx_canvas_backend *self, op
     c->pass_active = true;
     f->canvas_pass_active = true;
     c->target_pass = (target != nullptr);
+    c->pass_rotation = target ? OPTICS_GFX_SURFACE_ROTATION_0 : info.rotation;
     c->target = target;
     c->fb_width = w;
     c->fb_height = h;

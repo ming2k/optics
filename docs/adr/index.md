@@ -254,3 +254,4 @@ module names. Earlier decisions keep their original vocabulary.
 | 0222 | [Verify and promote one source release archive](0222-source-release-verification.md) | Draft |  |
 | 0223 | [Module-owned tests and resource lifetimes](0223-module-owned-tests-and-resource-lifetimes.md) | Draft |  |
 | 0224 | [Exact-version interfaces and platform interoperability](0224-versioned-interfaces-and-platform-interop.md) | Draft |  |
+| 0225 | [Android NativeActivity and Vulkan presentation](0225-android-native-vulkan.md) | Draft |  |

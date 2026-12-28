@@ -10,10 +10,8 @@ endif
 
 # Shared fixtures and the shader artifacts embedded by GPU tests.
 if gfx_vulkan
-  slangc = find_program('slangc')
+  subdir('shaders')
   spirv_val = find_program('spirv-val')
-  test_shader_command = [slangc, '@INPUT@', '-target', 'spirv', '-profile', 'spirv_1_6',
-                         '-Wno-41012', '-entry', 'main', '-stage']
 
   # Validate the exact artifacts embedded by gfx, once across both suites.
   foreach name, spv_target : optics_gfx_spv
@@ -23,25 +21,13 @@ if gfx_vulkan
     )
   endforeach
 
-  test_shader_spv = []
-  foreach name, stage : {
-    'triangle.vert': 'vertex',
-    'triangle.frag': 'fragment',
-    'triangle_attr.vert': 'vertex',
-    'triangle_attr4.vert': 'vertex',
-    'fill_pattern.comp': 'compute',
-  }
-    spv = custom_target('test_' + name.underscorify() + '_spv',
-      input : 'shaders/' + name + '.slang',
-      output : name + '.spv',
-      command : test_shader_command + [stage, '-o', '@OUTPUT@'],
-    )
-    test_shader_spv += spv
+  foreach name, spv : test_shader_fixtures
     test('spirv_val_test_' + name.underscorify(), spirv_val,
       args : ['--target-env', 'vulkan1.3', spv],
       suite : 'tooling',
     )
   endforeach
+  test_shader_spv = []
 
   # Exercise the starter's own shaders even with examples disabled (ADR-0200).
   starter_dir = meson.project_source_root() / 'examples/getting_started/shaders'
@@ -62,7 +48,7 @@ if gfx_vulkan
       '--embed-dir=' + test_shader_dir,
       '--embed-dir=' + gfx_shader_dir,
     ],
-    dependencies : gfx_test_dep,
+    dependencies : [gfx_test_dep, test_shader_dep],
   )
 else
   optics_gfx_test_support_dep = gfx_test_dep

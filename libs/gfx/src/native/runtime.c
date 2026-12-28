@@ -16,10 +16,10 @@ optics_gfx_result optics_gfx_device_create(const optics_gfx_device_desc *desc,
         desc->validation > OPTICS_GFX_VALIDATION_ON)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     if ((desc->headless && desc->presentation) ||
-        desc->presentation > OPTICS_GFX_NATIVE_SURFACE_WEBGPU)
+        desc->presentation > OPTICS_GFX_NATIVE_SURFACE_ANDROID)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    if (!native_has_device || desc->required_instance_extension_count ||
-        desc->required_device_extension_count)
+    if (desc->presentation == OPTICS_GFX_NATIVE_SURFACE_ANDROID || !native_has_device ||
+        desc->required_instance_extension_count || desc->required_device_extension_count)
         return OPTICS_GFX_ERROR_UNSUPPORTED;
     const optics_gfx_observe_opts *observe = nullptr;
     bool features = false;

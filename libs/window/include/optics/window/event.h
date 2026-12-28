@@ -117,6 +117,7 @@ typedef enum optics_window_event_type : uint32_t {
     OPTICS_WINDOW_EVENT_SCALE,  /* payload: scale                         */
     OPTICS_WINDOW_EVENT_FOCUS,  /* payload: focus                         */
     OPTICS_WINDOW_EVENT_CLOSE,  /* payload: none                          */
+    OPTICS_WINDOW_EVENT_TOUCH,  /* payload: touch                         */
 } optics_window_event_type;
 
 /* Event flags, OR'd into optics_window_event.flags. */
@@ -135,6 +136,27 @@ typedef enum optics_window_event_flag : uint32_t {
 typedef struct optics_window_event_pointer {
     float x, y; /* logical surface-local pixels */
 } optics_window_event_pointer;
+
+typedef enum optics_window_touch_phase : uint32_t {
+    OPTICS_WINDOW_TOUCH_DOWN,
+    OPTICS_WINDOW_TOUCH_MOVE,
+    OPTICS_WINDOW_TOUCH_UP,
+    OPTICS_WINDOW_TOUCH_CANCEL,
+} optics_window_touch_phase;
+
+/* One contact, in upright logical surface coordinates. An id remains stable
+ * until UP or CANCEL and can then be reused. Android emits the first finger
+ * as primary. Its surviving events also produce a pointer move or left-button
+ * edge for widgets. Drop the primary DOWN to handle a gesture exclusively.
+ * Contact identity and phase are observations. Position edits carry through
+ * to pointer emulation. A cancelled contact releases outside the window. */
+typedef struct optics_window_event_touch {
+    uint32_t id;
+    optics_window_touch_phase phase;
+    float x, y;
+    float pressure;
+    bool primary;
+} optics_window_event_touch;
 
 typedef struct optics_window_event_button {
     float x, y;   /* logical surface-local pixels     */
@@ -213,6 +235,7 @@ typedef struct optics_window_event {
 
     union {
         optics_window_event_pointer pointer;
+        optics_window_event_touch touch;
         optics_window_event_button button;
         optics_window_event_scroll scroll;
         optics_window_event_keyboard keyboard;

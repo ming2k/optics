@@ -1,6 +1,7 @@
 /* Windowed presentation. Each swapchain generation owns its persistent
  * content image and presentation semaphores. */
 #include "surface_images.h"
+#include "wsi.h"
 
 #include <stdlib.h>
 
@@ -40,74 +41,38 @@ static optics_gfx_color_space color_space_from_vk(VkColorSpaceKHR vk) {
     }
 }
 
-static VkSurfaceFormatKHR negotiate_format(VkPhysicalDevice pd, VkSurfaceKHR srf,
-                                           const optics_gfx_color_space *spaces,
-                                           uint32_t space_count,
-                                           optics_gfx_color_space *out_actual) {
-    VkSurfaceFormatKHR fallback = {VK_FORMAT_UNDEFINED, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
-    *out_actual = (optics_gfx_color_space)OPTICS_GFX_COLOR_SPACE_SRGB;
-    uint32_t count = 0;
-    if (vkGetPhysicalDeviceSurfaceFormatsKHR(pd, srf, &count, nullptr) != VK_SUCCESS)
-        return fallback;
-    if (count == 0)
-        return fallback;
-    VkSurfaceFormatKHR *fmts = calloc(count, sizeof(*fmts));
-    if (!fmts)
-        return fallback;
-    if (vkGetPhysicalDeviceSurfaceFormatsKHR(pd, srf, &count, fmts) != VK_SUCCESS) {
-        free(fmts);
-        return fallback;
-    }
+static optics_gfx_result negotiate_format(VkPhysicalDevice pd, VkSurfaceKHR srf,
+                                          const optics_gfx_color_space *spaces,
+                                          uint32_t space_count, VkSurfaceFormatKHR *out,
+                                          optics_gfx_color_space *out_actual) {
+    wsi_formats formats;
+    const optics_gfx_result r =
+        wsi_query_formats(vkGetPhysicalDeviceSurfaceFormatsKHR, pd, srf, &formats);
+    if (r != OPTICS_GFX_OK)
+        return r;
 
     for (uint32_t si = 0; si < space_count; ++si) {
         surface_space_mapping map;
         if (!optics_gfx_surface_map_color_space(spaces[si], &map))
             continue;
-        /* Pass 0: a preferred format; pass 1: any format with the
-         * color space (e.g. an RGBA16F scRGB swapchain). */
-        for (int pass = 0; pass < 2; ++pass) {
-            for (uint32_t i = 0; i < count; ++i) {
-                if (fmts[i].colorSpace != map.vk)
-                    continue;
-                if (pass == 0) {
-                    bool pref = false;
-                    for (int f = 0; f < 3 && map.preferred[f] != VK_FORMAT_UNDEFINED; ++f)
-                        pref |= fmts[i].format == map.preferred[f];
-                    if (!pref)
-                        continue;
-                }
-                VkSurfaceFormatKHR r = fmts[i];
-                *out_actual = spaces[si];
-                free(fmts);
-                return r;
-            }
+        const VkSurfaceFormatKHR *match = wsi_find_format(&formats, map.vk, map.preferred);
+        if (match) {
+            *out = *match;
+            *out_actual = spaces[si];
+            free(formats.items);
+            return OPTICS_GFX_OK;
         }
     }
-    /* Nothing matched: take whatever the compositor offered first. */
-    VkSurfaceFormatKHR r = fmts[0];
-    *out_actual = color_space_from_vk(fmts[0].colorSpace);
-    free(fmts);
-    return r;
-}
-
-/* Pick the composite-alpha mode the swapchain will be presented with.
- *
- * For surfaces that want true per-pixel transparency (e.g. an IME popup
- * with rounded corners cleared to rgba(0,0,0,0)), OPAQUE forces the
- * compositor to treat the whole buffer as alpha=1 and the cleared
- * corners show up as solid black. Wayland's dmabuf / wl_shm contract is
- * premultiplied alpha, so PRE_MULTIPLIED is the right pick when the
- * compositor advertises it; INHERIT (defer to the wl_surface, which the
- * caller leaves without an opaque region) is the next best. OPAQUE is
- * only a last resort — it reproduces the "black corners" regression. */
-static VkCompositeAlphaFlagBitsKHR pick_composite_alpha(VkCompositeAlphaFlagsKHR supported) {
-    if (supported & VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR)
-        return VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR;
-    if (supported & VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR)
-        return VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
-    if (supported & VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR)
-        return VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR;
-    return VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    const VkSurfaceFormatKHR *fallback =
+        wsi_find_format(&formats, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR, nullptr);
+    if (!fallback) {
+        free(formats.items);
+        return OPTICS_GFX_ERROR_UNSUPPORTED;
+    }
+    *out = *fallback;
+    *out_actual = color_space_from_vk(fallback->colorSpace);
+    free(formats.items);
+    return OPTICS_GFX_OK;
 }
 
 static optics_gfx_present_mode present_mode_public(VkPresentModeKHR m) {
@@ -123,35 +88,24 @@ static optics_gfx_present_mode present_mode_public(VkPresentModeKHR m) {
     }
 }
 
-static VkPresentModeKHR pick_present_mode(VkPhysicalDevice pd, VkSurfaceKHR srf, bool vsync) {
+static optics_gfx_result pick_present_mode(VkPhysicalDevice pd, VkSurfaceKHR srf, bool vsync,
+                                           VkPresentModeKHR *out) {
+    *out = VK_PRESENT_MODE_FIFO_KHR; /* guaranteed to be supported */
     if (vsync)
-        return VK_PRESENT_MODE_FIFO_KHR; /* guaranteed to be supported */
+        return OPTICS_GFX_OK;
 
     uint32_t count = 0;
-    if (vkGetPhysicalDeviceSurfacePresentModesKHR(pd, srf, &count, nullptr) != VK_SUCCESS) {
-        return VK_PRESENT_MODE_FIFO_KHR;
-    }
-    if (count == 0)
-        return VK_PRESENT_MODE_FIFO_KHR;
+    VkResult vr = vkGetPhysicalDeviceSurfacePresentModesKHR(pd, srf, &count, nullptr);
+    if (vr != VK_SUCCESS || !count)
+        return wsi_result(vr);
     VkPresentModeKHR *modes = calloc(count, sizeof(*modes));
     if (!modes)
-        return VK_PRESENT_MODE_FIFO_KHR;
-    if (vkGetPhysicalDeviceSurfacePresentModesKHR(pd, srf, &count, modes) != VK_SUCCESS) {
-        free(modes);
-        return VK_PRESENT_MODE_FIFO_KHR;
-    }
-
-    VkPresentModeKHR pick = VK_PRESENT_MODE_FIFO_KHR;
-    for (uint32_t i = 0; i < count; ++i) {
-        if (modes[i] == VK_PRESENT_MODE_MAILBOX_KHR) {
-            pick = modes[i];
-            break;
-        }
-        if (modes[i] == VK_PRESENT_MODE_IMMEDIATE_KHR)
-            pick = modes[i]; /* keep, but prefer mailbox */
-    }
+        return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
+    vr = vkGetPhysicalDeviceSurfacePresentModesKHR(pd, srf, &count, modes);
+    if (vr == VK_SUCCESS)
+        *out = wsi_present_mode(modes, count);
     free(modes);
-    return pick;
+    return vr == VK_INCOMPLETE ? OPTICS_GFX_OK : wsi_result(vr);
 }
 
 /* ------------------------------------------------------------------ */
@@ -164,72 +118,66 @@ optics_gfx_result optics_gfx_surface_create_swapchain(optics_gfx_surface *s, uin
     VkResult vr =
         vkGetPhysicalDeviceSurfaceCapabilitiesKHR(s->device->physical_device, s->vk_surface, &caps);
     if (vr != VK_SUCCESS) {
-        OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE,
-                           "GetPhysicalDeviceSurfaceCapabilities failed", vr);
-        return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+        const optics_gfx_result r = wsi_result(vr);
+        OPTICS_GFX_FAIL_VK(r, "GetPhysicalDeviceSurfaceCapabilities failed", vr);
+        return r;
     }
 
-    VkExtent2D extent = caps.currentExtent;
-    if (extent.width == UINT32_C(0xffffffff)) {
-        extent.width = want_w;
-        extent.height = want_h;
-        if (extent.width < caps.minImageExtent.width)
-            extent.width = caps.minImageExtent.width;
-        if (extent.height < caps.minImageExtent.height)
-            extent.height = caps.minImageExtent.height;
-        if (extent.width > caps.maxImageExtent.width)
-            extent.width = caps.maxImageExtent.width;
-        if (extent.height > caps.maxImageExtent.height)
-            extent.height = caps.maxImageExtent.height;
-    }
+    const VkExtent2D extent = wsi_extent(&caps, (VkExtent2D){want_w, want_h});
     uint32_t space_count;
     const optics_gfx_color_space *spaces = surface_color_spaces(s, &space_count);
     if (extent.width == 0 || extent.height == 0) {
         /* Minimised; defer swapchain creation until next resize. The
          * reported color space is the top preference — negotiation
          * resumes with the real swapchain. */
+        if (s->swapchain)
+            optics_gfx_surface_destroy_swapchain(s);
         s->output_color_space = spaces[0];
         s->content_space = s->has_output_override ? s->output_override : spaces[0];
-        s->extent = (VkExtent2D){0, 0};
+        s->extent = (VkExtent2D){};
+#ifdef __ANDROID__
+        /* The Android host waits for a drawable window before creating a
+         * canvas. A zero-sized surface cannot supply its pipeline format. */
+        return OPTICS_GFX_ERROR_TIMEOUT;
+#else
         return OPTICS_GFX_OK;
+#endif
     }
 
-    optics_gfx_color_space actual_space;
-    VkSurfaceFormatKHR fmt = negotiate_format(s->device->physical_device, s->vk_surface, spaces,
-                                              space_count, &actual_space);
-    VkPresentModeKHR pmode = pick_present_mode(s->device->physical_device, s->vk_surface, s->vsync);
+    optics_gfx_color_space actual_space = {};
+    VkSurfaceFormatKHR fmt = {};
+    optics_gfx_result r = negotiate_format(s->device->physical_device, s->vk_surface, spaces,
+                                           space_count, &fmt, &actual_space);
+    if (r != OPTICS_GFX_OK) {
+        OPTICS_GFX_FAIL(r, "surface format negotiation failed");
+        return r;
+    }
+    VkPresentModeKHR pmode;
+    r = pick_present_mode(s->device->physical_device, s->vk_surface, s->vsync, &pmode);
+    if (r != OPTICS_GFX_OK) {
+        OPTICS_GFX_FAIL(r, "surface present mode negotiation failed");
+        return r;
+    }
 
-    uint32_t image_count = caps.minImageCount;
-    if (image_count < UINT32_MAX)
-        image_count++;
-    if (image_count <= s->frames_in_flight)
-        image_count = s->frames_in_flight + 1u;
-    if (caps.maxImageCount > 0 && image_count > caps.maxImageCount)
-        image_count = caps.maxImageCount;
-    bool readback_supported = (caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0;
-    /* ADR-0069: the canvas LOAD seed blit samples the previous swapchain
-     * contents, so presentation must tolerate SAMPLED. Universal in
-     * practice; refuse the surface rather than ship a silent fallback. */
-    if (!(caps.supportedUsageFlags & VK_IMAGE_USAGE_SAMPLED_BIT)) {
+    const VkImageUsageFlags usage = wsi_usage(caps.supportedUsageFlags);
+    if (!usage) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
-                        "surface does not support sampling swapchain images");
+                        "swapchain requires color attachment and either copying or sampling");
         return OPTICS_GFX_ERROR_UNSUPPORTED;
     }
 
     VkSwapchainCreateInfoKHR sci = {
         .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
         .surface = s->vk_surface,
-        .minImageCount = image_count,
+        .minImageCount = wsi_image_count(&caps, s->frames_in_flight),
         .imageFormat = fmt.format,
         .imageColorSpace = fmt.colorSpace,
         .imageExtent = extent,
         .imageArrayLayers = 1,
-        .imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
-                      VK_IMAGE_USAGE_SAMPLED_BIT |
-                      (readback_supported ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0),
+        .imageUsage = usage,
         .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE,
         .preTransform = caps.currentTransform,
-        .compositeAlpha = pick_composite_alpha(caps.supportedCompositeAlpha),
+        .compositeAlpha = wsi_composite_alpha(caps.supportedCompositeAlpha),
         .presentMode = pmode,
         .clipped = VK_TRUE,
         .oldSwapchain = s->swapchain, /* may be VK_NULL_HANDLE on first create */
@@ -237,52 +185,40 @@ optics_gfx_result optics_gfx_surface_create_swapchain(optics_gfx_surface *s, uin
 
     VkSwapchainKHR new_swapchain = VK_NULL_HANDLE;
     vr = optics_gfx_vk_create_swapchain(s->device, &sci, &new_swapchain);
+    /* Vulkan retires oldSwapchain on the creation call, even on failure.
+     * The queue is idle, so release the old ring now. A failed resize must
+     * never pass a retired handle into the next creation attempt. */
+    if (s->swapchain)
+        optics_gfx_surface_destroy_swapchain(s);
     if (vr != VK_SUCCESS) {
-        OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkCreateSwapchainKHR failed", vr);
-        return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+        r = wsi_result(vr);
+        OPTICS_GFX_FAIL_VK(r, "vkCreateSwapchainKHR failed", vr);
+        return r;
     }
-    /* A swapchain is recreated on every reconfigure, which is exactly where a
-     * leaked old one hides (ADR-0130). */
-    /* ADR-0187: report what the swapchain actually uses, not what was asked. */
-    s->present_mode = present_mode_public(pmode);
 
-    uint32_t got = 0;
-    vr = vkGetSwapchainImagesKHR(s->device->device, new_swapchain, &got, nullptr);
-    if (vr != VK_SUCCESS || got == 0) {
-        optics_gfx_vk_swapchain_object_destroyed(s->device, new_swapchain);
-        OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkGetSwapchainImagesKHR failed", vr);
-        return OPTICS_GFX_ERROR_BACKEND_FAILURE;
-    }
     optics_gfx_surface_image_storage storage = {};
     uint32_t new_count = 0;
     for (uint32_t attempt = 0; attempt < 3; ++attempt) {
-        if (!optics_gfx_image_storage_alloc(s->device, got, &storage)) {
+        vr = vkGetSwapchainImagesKHR(s->device->device, new_swapchain, &new_count, nullptr);
+        if (vr != VK_SUCCESS || !new_count)
+            break;
+        if (!optics_gfx_image_storage_alloc(s->device, new_count, &storage)) {
             optics_gfx_vk_swapchain_object_destroyed(s->device, new_swapchain);
             OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_OUT_OF_MEMORY,
                             "swapchain image metadata allocation failed");
             return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
         }
-        new_count = got;
         vr = vkGetSwapchainImagesKHR(s->device->device, new_swapchain, &new_count, storage.images);
-        if (vr == VK_SUCCESS)
+        if (vr != VK_INCOMPLETE)
             break;
         optics_gfx_image_storage_free(s->device, &storage);
-        if (vr != VK_INCOMPLETE ||
-            vkGetSwapchainImagesKHR(s->device->device, new_swapchain, &got, nullptr) !=
-                VK_SUCCESS ||
-            got == 0) {
-            optics_gfx_vk_swapchain_object_destroyed(s->device, new_swapchain);
-            OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkGetSwapchainImagesKHR failed",
-                               vr);
-            return OPTICS_GFX_ERROR_BACKEND_FAILURE;
-        }
     }
-    if (vr != VK_SUCCESS || !storage.images) {
+    if (vr != VK_SUCCESS || !new_count) {
         optics_gfx_image_storage_free(s->device, &storage);
         optics_gfx_vk_swapchain_object_destroyed(s->device, new_swapchain);
-        OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE,
-                           "swapchain image count did not stabilise", vr);
-        return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+        r = vr == VK_SUCCESS ? OPTICS_GFX_ERROR_BACKEND_FAILURE : wsi_result(vr);
+        OPTICS_GFX_FAIL_VK(r, "vkGetSwapchainImagesKHR failed or returned no images", vr);
+        return r;
     }
 
     VkSemaphoreCreateInfo sem_ci = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
@@ -303,25 +239,23 @@ optics_gfx_result optics_gfx_surface_create_swapchain(optics_gfx_surface *s, uin
         };
         vr = vkCreateImageView(s->device->device, &ivci, nullptr, &storage.views[i]);
         if (vr != VK_SUCCESS) {
-            OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkCreateImageView failed", vr);
+            storage.views[i] = VK_NULL_HANDLE;
+            r = wsi_result(vr);
+            OPTICS_GFX_FAIL_VK(r, "vkCreateImageView failed", vr);
             goto new_swapchain_fail;
         }
         vr = optics_gfx_vk_create_semaphore(s->device, &sem_ci, &storage.render_finished[i]);
         if (vr != VK_SUCCESS) {
-            OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE,
-                               "vkCreateSemaphore (render_finished) failed", vr);
-            goto new_swapchain_fail;
-        }
-        if (optics_gfx_bindless_register_image(s->device, storage.views[i],
-                                               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                                               &storage.bindless[i]) != OPTICS_GFX_OK) {
+            r = wsi_result(vr);
+            OPTICS_GFX_FAIL_VK(r, "vkCreateSemaphore (render_finished) failed", vr);
             goto new_swapchain_fail;
         }
     }
 
     /* Commit only after every image-side resource for the new swapchain exists. */
-    optics_gfx_surface_destroy_swapchain(s);
     s->swapchain = new_swapchain;
+    s->present_mode = present_mode_public(pmode);
+    s->pre_transform = caps.currentTransform;
     s->format = fmt.format;
     s->color_space = fmt.colorSpace;
     s->output_color_space = actual_space;
@@ -332,34 +266,42 @@ optics_gfx_result optics_gfx_surface_create_swapchain(optics_gfx_surface *s, uin
     s->hdr_actual = (fmt.colorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT ||
                      fmt.colorSpace == VK_COLOR_SPACE_HDR10_HLG_EXT ||
                      fmt.colorSpace == VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT);
-    s->readback_supported = readback_supported;
     optics_gfx_surface_take_image_storage(s, &storage, new_count);
     for (uint32_t i = 0; i < new_count; ++i) {
         s->image_layouts[i] = VK_IMAGE_LAYOUT_UNDEFINED;
         s->image_foreign_owned[i] = false;
         s->image_export_leases[i] = 0;
-        /* A recreated swapchain hands back images the presentation engine may
-         * have recycled with arbitrary contents, so no image is synchronised
-         * with the content image (ADR-0149). The content image itself survives
-         * the swapchain: a resize changes the extent, which recreates it below,
-         * but a format-only change would not. */
+        /* A new ring has no pixels synchronised with the content image,
+         * including after a rotation at unchanged extent (ADR-0149). */
         s->image_epoch[i] = OPTICS_GFX_CONTENT_EPOCH_NONE;
     }
 
     /* ADR-0149: (re)create the content image at the new extent. Its previous
      * contents are not preserved across a resize — the extent changed, so every
      * pixel moved — which is why the epoch history is reset with it. */
-    {
-        optics_gfx_result cr = content_image_create(s, extent.width, extent.height, fmt.format);
-        if (cr != OPTICS_GFX_OK) {
-            /* Non-fatal: the surface renders full-extent into the acquired
-             * image instead (see optics_gfx_surface_render_image). */
-            s->content = (typeof(s->content)){.bindless = OPTICS_GFX_BINDLESS_INVALID};
-            s->content.layout = VK_IMAGE_LAYOUT_UNDEFINED;
+    if (usage & VK_IMAGE_USAGE_TRANSFER_DST_BIT) {
+        r = content_image_create(s, extent.width, extent.height, fmt.format);
+        if (r == OPTICS_GFX_ERROR_DEVICE_LOST ||
+            (r != OPTICS_GFX_OK && !(usage & VK_IMAGE_USAGE_SAMPLED_BIT))) {
+            optics_gfx_surface_destroy_swapchain(s);
+            return r;
         }
-        optics_gfx_damage_history_reset(&s->damage_history);
-        s->presented_epoch = OPTICS_GFX_DAMAGE_EPOCH_NONE;
     }
+    if (!s->content.image) {
+        /* Only the direct path samples individual swapchain images. */
+        for (uint32_t i = 0; i < new_count; ++i) {
+            r = optics_gfx_bindless_register_image(s->device, s->image_views[i],
+                                                   VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                                                   &s->image_bindless[i]);
+            if (r != OPTICS_GFX_OK) {
+                optics_gfx_surface_destroy_swapchain(s);
+                return r;
+            }
+        }
+    }
+    s->readback_supported = s->content.image || (usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+    optics_gfx_damage_history_reset(&s->damage_history);
+    s->presented_epoch = OPTICS_GFX_DAMAGE_EPOCH_NONE;
 
     /* HDR10 static metadata rides the swapchain; reapply on every
      * (re)creation (ADR-0069). */
@@ -370,8 +312,6 @@ optics_gfx_result optics_gfx_surface_create_swapchain(optics_gfx_surface *s, uin
 
 new_swapchain_fail:
     for (uint32_t i = 0; i < new_count; ++i) {
-        if (storage.bindless[i] != OPTICS_GFX_BINDLESS_INVALID)
-            optics_gfx_bindless_release(s->device, storage.bindless[i]);
         if (storage.render_finished[i])
             optics_gfx_vk_semaphore_object_destroyed(s->device, storage.render_finished[i]);
         if (storage.views[i])
@@ -379,7 +319,7 @@ new_swapchain_fail:
     }
     optics_gfx_image_storage_free(s->device, &storage);
     optics_gfx_vk_swapchain_object_destroyed(s->device, new_swapchain);
-    return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+    return r;
 }
 
 /* ------------------------------------------------------------------ */
@@ -407,9 +347,8 @@ static void content_image_destroy(optics_gfx_surface *s) {
  * the present-time copy into a swapchain image (TRANSFER_SRC). No TRANSFER_DST:
  * nothing else writes it.
  *
- * On failure the surface keeps working — `optics_gfx_surface_render_image` falls back
- * to the per-slot image, which makes each frame a full-extent render. That is
- * the pre-ADR-0149 behaviour, and it is correct, just not localised. */
+ * On failure the caller can fall back to direct rendering if the acquired
+ * images can also be sampled. */
 static optics_gfx_result content_image_create(optics_gfx_surface *s, uint32_t w, uint32_t h,
                                               VkFormat format) {
     content_image_destroy(s);
@@ -431,10 +370,11 @@ static optics_gfx_result content_image_create(optics_gfx_surface *s, uint32_t w,
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
         .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
     };
-    if (optics_gfx_vk_alloc_image(d, &ici, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &s->content.image,
-                                  &s->content.alloc) != OPTICS_GFX_OK) {
+    optics_gfx_result r = optics_gfx_vk_alloc_image(d, &ici, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                                                    &s->content.image, &s->content.alloc);
+    if (r != OPTICS_GFX_OK) {
         s->content.image = VK_NULL_HANDLE;
-        return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
+        return r;
     }
     VkImageViewCreateInfo ivci = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
@@ -450,17 +390,18 @@ static optics_gfx_result content_image_create(optics_gfx_surface *s, uint32_t w,
     };
     VkResult vr = vkCreateImageView(d->device, &ivci, nullptr, &s->content.view);
     if (vr != VK_SUCCESS) {
-        OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "content vkCreateImageView failed",
-                           vr);
+        s->content.view = VK_NULL_HANDLE;
+        r = wsi_result(vr);
+        OPTICS_GFX_FAIL_VK(r, "content vkCreateImageView failed", vr);
         content_image_destroy(s);
-        return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+        return r;
     }
-    if (optics_gfx_bindless_register_image(d, s->content.view,
-                                           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                                           &s->content.bindless) != OPTICS_GFX_OK) {
+    r = optics_gfx_bindless_register_image(
+        d, s->content.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, &s->content.bindless);
+    if (r != OPTICS_GFX_OK) {
         s->content.bindless = OPTICS_GFX_BINDLESS_INVALID;
         content_image_destroy(s);
-        return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+        return r;
     }
     s->content.layout = VK_IMAGE_LAYOUT_UNDEFINED;
     s->content.width = w;
@@ -498,4 +439,10 @@ void optics_gfx_surface_destroy_swapchain(optics_gfx_surface *s) {
         optics_gfx_vk_swapchain_object_destroyed(s->device, s->swapchain);
         s->swapchain = VK_NULL_HANDLE;
     }
+    s->extent = (VkExtent2D){};
+    s->pre_transform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+    s->format = VK_FORMAT_UNDEFINED;
+    s->present_mode = OPTICS_GFX_PRESENT_MODE_NONE;
+    s->hdr_actual = false;
+    s->readback_supported = false;
 }

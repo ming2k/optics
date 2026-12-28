@@ -99,12 +99,16 @@ typedef enum optics_gfx_result : uint32_t {
     OPTICS_GFX_ERROR_UNSUPPORTED = 5,
     OPTICS_GFX_ERROR_BACKEND_FAILURE = 6,
     OPTICS_GFX_ERROR_DEVICE_LOST = 7,
+    /* A new swapchain is required. Resize the existing surface when drawable. */
     OPTICS_GFX_ERROR_SURFACE_LOST = 8,
     OPTICS_GFX_ERROR_TIMEOUT = 9,
     /* The surface ring slot cannot be reused yet: an exported image lease is
      * still held by an external consumer. */
     OPTICS_GFX_ERROR_BUSY = 10,
     /* 11 was OPTICS_GFX_ERROR_FORMAT_MISMATCH — retired. Never reuse. */
+    /* The native presentation target is gone. Release its canvases and
+     * surface, then create a surface for a live window on the same device. */
+    OPTICS_GFX_ERROR_NATIVE_SURFACE_LOST = 12,
 } optics_gfx_result;
 
 OPTICS_GFX_NODISCARD OPTICS_GFX_API const char *optics_gfx_result_string(optics_gfx_result r);
@@ -498,11 +502,10 @@ OPTICS_GFX_API bool optics_gfx_icc_profile_color_space(const optics_gfx_icc_prof
 typedef enum optics_gfx_image_usage : uint32_t {
     /* Sampled content, uploaded from `initial_data` or by region updates. */
     OPTICS_GFX_IMAGE_USAGE_SAMPLED = 0,
-    /* STORAGE | SAMPLED | TRANSFER, parked in SHADER_READ_ONLY_OPTIMAL: the
-     * intermediate currency of compute effects. Bring it to GENERAL around a
-     * dispatch with optics_gfx_frame_pipeline_barrier (<optics/gfx/vulkan.h>). RGBA8/BGRA8 UNORM
-     * always; RGBA16_SFLOAT where the device supports rgba16f storage. Holds
-     * only a weak device reference: keep the device alive for its lifetime. */
+    /* Storage, sampling and transfers. The Vulkan backend keeps the image
+     * in GENERAL between dispatches. Query support for the exact format
+     * with optics_gfx_device_supports_image_usage before allocation.
+     * Holds a weak device reference. Keep the device alive for its lifetime. */
     OPTICS_GFX_IMAGE_USAGE_COMPUTE_WRITE = 1,
     /* COLOR_ATTACHMENT | SAMPLED with undefined initial contents. Prepare it
      * before optics_gfx_frame_begin_pass and finish it after optics_gfx_frame_end_pass;
@@ -782,6 +785,11 @@ typedef enum optics_gfx_native_surface_kind : uint32_t {
     /* Browser bridge registration token (nonzero uint32_t cast through uintptr_t)
      * in handle_a. handle_b must be nullptr. See ADR-0215. */
     OPTICS_GFX_NATIVE_SURFACE_WEBGPU = 4,
+    /* handle_a = borrowed ANativeWindow*, handle_b = nullptr. Finish rendering
+     * and release the surface and its canvases before window destruction
+     * returns. A temporarily zero-sized Android window returns ERROR_TIMEOUT
+     * from surface creation or resize. Retry on the next window change. */
+    OPTICS_GFX_NATIVE_SURFACE_ANDROID = 5,
 } optics_gfx_native_surface_kind;
 
 typedef struct optics_gfx_device_desc {
@@ -1137,7 +1145,7 @@ typedef struct optics_gfx_surface_desc {
  * handle so callers (including liboptics_window) remain graphics-API-agnostic
  * (ADR-0212). When chained on optics_gfx_surface_desc.next, liboptics_gfx
  * creates and owns the underlying native surface/swapchain (VkSurfaceKHR on
- * Linux Vulkan, IDXGISwapChain3 on Windows D3D12, CAMetalLayer on macOS Metal). */
+ * Linux and Android Vulkan, IDXGISwapChain3 on Windows D3D12, CAMetalLayer on macOS Metal). */
 typedef struct optics_gfx_surface_native_desc {
     optics_gfx_struct_type type; /* OPTICS_GFX_TYPE_SURFACE_NATIVE_DESC */
     const void *next;
@@ -1290,11 +1298,24 @@ typedef enum optics_gfx_present_mode : uint32_t {
     OPTICS_GFX_PRESENT_MODE_IMMEDIATE = 3, /* no queueing, tearing possible */
 } optics_gfx_present_mode;
 
+/* Clockwise pre-rotation required when drawing window content into the
+ * physical buffer. Canvas applies it automatically for the default attachment.
+ * Values count quarter turns in top-left-origin space. */
+typedef enum optics_gfx_surface_rotation : uint8_t {
+    OPTICS_GFX_SURFACE_ROTATION_0 = 0,
+    OPTICS_GFX_SURFACE_ROTATION_90 = 1,
+    OPTICS_GFX_SURFACE_ROTATION_180 = 2,
+    OPTICS_GFX_SURFACE_ROTATION_270 = 3,
+} optics_gfx_surface_rotation;
+
 typedef struct optics_gfx_surface_info {
+    /* Physical buffer pixels. Swap axes for the upright window extent at
+     * 90 or 270 degrees. Damage and readback always use buffer coordinates. */
     uint32_t width;
     uint32_t height;
     uint32_t image_count;
     bool hdr; /* surface is actually HDR (PQ, HLG, or extended-linear) */
+    optics_gfx_surface_rotation rotation; /* zero for offscreen surfaces */
     /* The color space the surface actually presents in (the negotiated
      * swapchain space). Content rendered through gfx is transformed
      * into `content_space` at output (ADR-0069). */

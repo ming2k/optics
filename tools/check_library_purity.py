@@ -40,7 +40,7 @@ MATERIAL_RE = re.compile(
 RETIRED_MOTION_RE = re.compile(r"optics_motion_|OPTICS_MOTION_")
 FONT_ADAPTERS = {
     Path(f"libs/text/src/txt_platform_font_{name}.c")
-    for name in ("coretext", "directwrite", "fontconfig")
+    for name in ("android", "coretext", "directwrite", "fontconfig")
 }
 LIBC_ALLOC_RE = re.compile(
     r"(?<![\w.>])(?:malloc|calloc|realloc|aligned_alloc|strdup|strndup|free)\s*\)*\s*\("

@@ -15,6 +15,9 @@ typedef struct candidate {
     VkPhysicalDevice handle;
     VkPhysicalDeviceProperties properties;
     VkPhysicalDeviceDescriptorIndexingProperties indexing;
+    uint32_t max_per_set;
+    uint32_t capacities[OPTICS_GFX_BINDLESS_BINDINGS];
+    uint32_t guaranteed[OPTICS_GFX_BINDLESS_BINDINGS];
     optics_gfx_drm_device_identity drm;
     uint32_t graphics;
     uint32_t transfer;
@@ -112,6 +115,66 @@ static void check_limits(const VkPhysicalDeviceLimits *limits, diagnostics *log)
 #undef REQUIRE_LIMIT
 }
 
+static uint32_t binding_capacity(uint32_t desired, uint32_t stage, uint32_t set) {
+    const uint32_t limit = stage < set ? stage : set;
+    return desired < limit ? desired : limit;
+}
+
+/* Reserve one slot per binding, then divide the remaining budget in proportion
+ * to the unfilled requests. A stage excludes standalone samplers and counts
+ * our one color attachment instead. The descriptor pool counts every slot. */
+static bool fit_bindings(uint32_t *caps, uint32_t limit, bool stage) {
+    uint32_t demand = 0;
+    for (uint32_t i = 0; i < OPTICS_GFX_BINDLESS_BINDINGS; ++i) {
+        if (!stage || i != OPTICS_GFX_BINDLESS_BINDING_SAMPLER)
+            demand += caps[i] - 1;
+    }
+    if (limit < OPTICS_GFX_BINDLESS_BINDINGS)
+        return false;
+    const uint32_t extra = limit - OPTICS_GFX_BINDLESS_BINDINGS;
+    if (demand <= extra)
+        return true;
+    for (uint32_t i = 0; i < OPTICS_GFX_BINDLESS_BINDINGS; ++i) {
+        if (!stage || i != OPTICS_GFX_BINDLESS_BINDING_SAMPLER)
+            caps[i] = 1u + (uint32_t)((uint64_t)(caps[i] - 1) * extra / demand);
+    }
+    return true;
+}
+
+static void plan_bindless(candidate *c, diagnostics *log) {
+    const VkPhysicalDeviceDescriptorIndexingProperties *p = &c->indexing;
+    uint32_t *caps = c->capacities;
+    caps[OPTICS_GFX_BINDLESS_BINDING_SAMPLED_IMAGE] =
+        binding_capacity(16384, p->maxPerStageDescriptorUpdateAfterBindSampledImages,
+                         p->maxDescriptorSetUpdateAfterBindSampledImages);
+    caps[OPTICS_GFX_BINDLESS_BINDING_STORAGE_IMAGE] =
+        binding_capacity(4096, p->maxPerStageDescriptorUpdateAfterBindStorageImages,
+                         p->maxDescriptorSetUpdateAfterBindStorageImages);
+    caps[OPTICS_GFX_BINDLESS_BINDING_SAMPLER] =
+        binding_capacity(256, p->maxPerStageDescriptorUpdateAfterBindSamplers,
+                         p->maxDescriptorSetUpdateAfterBindSamplers);
+    caps[OPTICS_GFX_BINDLESS_BINDING_STORAGE_BUFFER] =
+        binding_capacity(4096, p->maxPerStageDescriptorUpdateAfterBindStorageBuffers,
+                         p->maxDescriptorSetUpdateAfterBindStorageBuffers);
+    for (uint32_t i = 0; i < OPTICS_GFX_BINDLESS_BINDINGS; ++i) {
+        if (!caps[i]) {
+            reject(log, "bindless binding %u has zero update-after-bind capacity", i);
+            return;
+        }
+    }
+    if (!fit_bindings(caps, p->maxPerStageUpdateAfterBindResources, true))
+        reject(log, "maxPerStageUpdateAfterBindResources=%u",
+               p->maxPerStageUpdateAfterBindResources);
+    if (!fit_bindings(caps, p->maxUpdateAfterBindDescriptorsInAllPools, false))
+        reject(log, "maxUpdateAfterBindDescriptorsInAllPools=%u",
+               p->maxUpdateAfterBindDescriptorsInAllPools);
+    /* maxPerSetDescriptors is a guarantee. Once we have a logical device we
+     * can ask whether the driver accepts our specific, larger layout. */
+    memcpy(c->guaranteed, caps, sizeof c->guaranteed);
+    if (!fit_bindings(c->guaranteed, c->max_per_set, false))
+        reject(log, "maxPerSetDescriptors=%u", c->max_per_set);
+}
+
 static optics_gfx_result check_queues(candidate *c, diagnostics *log) {
     uint32_t count = 0;
     vkGetPhysicalDeviceQueueFamilyProperties(c->handle, &count, nullptr);
@@ -198,6 +261,7 @@ static optics_gfx_result plan_extensions(optics_gfx_vk_device_plan *plan,
 
     const optics_gfx_device_feature_flags dma = OPTICS_GFX_DEVICE_FEATURE_DMABUF;
     const optics_gfx_device_feature_flags sync = OPTICS_GFX_DEVICE_FEATURE_DMABUF_SYNC_FILE;
+#ifdef OPTICS_GFX_HAVE_DMABUF
     if (wanted & (dma | sync)) {
         static const char *const bundle[] = {
             VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME,
@@ -223,6 +287,10 @@ static optics_gfx_result plan_extensions(optics_gfx_vk_device_plan *plan,
             }
         }
     }
+#else
+    if (required & (dma | sync))
+        reject(log, "dma-buf support is unavailable in this build");
+#endif
     if (wanted & OPTICS_GFX_DEVICE_FEATURE_HIGH_PRIORITY_QUEUE) {
         const char *name = nullptr;
         if (advertised(available, VK_KHR_GLOBAL_PRIORITY_EXTENSION_NAME))
@@ -269,12 +337,17 @@ static bool query_identity(candidate *c, const extensions *available,
     };
     bool has_drm = advertised(available, VK_EXT_PHYSICAL_DEVICE_DRM_EXTENSION_NAME);
     c->indexing.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_PROPERTIES;
-    drm.pNext = &c->indexing;
+    VkPhysicalDeviceMaintenance3Properties layout = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_3_PROPERTIES,
+        .pNext = &c->indexing,
+    };
+    drm.pNext = &layout;
     VkPhysicalDeviceProperties2 props = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2,
-        .pNext = has_drm ? (void *)&drm : (void *)&c->indexing,
+        .pNext = has_drm ? (void *)&drm : (void *)&layout,
     };
     vkGetPhysicalDeviceProperties2(c->handle, &props);
+    c->max_per_set = layout.maxPerSetDescriptors;
     if (drm.hasPrimary && drm.primaryMajor >= 0 && drm.primaryMajor <= UINT32_MAX &&
         drm.primaryMinor >= 0 && drm.primaryMinor <= UINT32_MAX) {
         c->drm.has_primary = true;
@@ -342,6 +415,7 @@ static optics_gfx_result qualify(candidate *c, const optics_gfx_vk_request *requ
 
     check_limits(&c->properties.limits, log);
     check_features(c, log);
+    plan_bindless(c, log);
     result = check_queues(c, log);
     if (result != OPTICS_GFX_OK)
         return result;
@@ -369,7 +443,10 @@ static void publish(optics_gfx_device *d, const candidate *best, optics_gfx_vk_d
     d->physical_device = best->handle;
     d->drm_identity = best->drm;
     d->props = best->properties;
-    d->descriptor_indexing_props = best->indexing;
+    for (uint32_t i = 0; i < OPTICS_GFX_BINDLESS_BINDINGS; ++i) {
+        d->bindless.pools[i].capacity = best->capacities[i];
+        d->bindless.pools[i].guaranteed = best->guaranteed[i];
+    }
     vkGetPhysicalDeviceMemoryProperties(d->physical_device, &d->mem_props);
     d->vendor_id = d->props.vendorID;
     d->device_id = d->props.deviceID;

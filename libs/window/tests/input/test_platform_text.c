@@ -152,5 +152,19 @@ int main(void) {
     OT_EXPECT(optics_window_cp_is_text(0x4e2d) == true);  /* 中 */
     OT_EXPECT(optics_window_cp_is_text(0x1f600) == true); /* 😀 */
 
+    /* Native keyboard commits encode complete scalar values only. */
+    char bytes[4];
+    OT_EXPECT(optics_window_encode_text_cp('A', bytes) == 1 && bytes[0] == 'A');
+    OT_EXPECT(optics_window_encode_text_cp(0xe9, bytes) == 2 && memcmp(bytes, "\xc3\xa9", 2) == 0);
+    OT_EXPECT(optics_window_encode_text_cp(0x4e2d, bytes) == 3 &&
+              memcmp(bytes, "\xe4\xb8\xad", 3) == 0);
+    OT_EXPECT(optics_window_encode_text_cp(0x1f600, bytes) == 4 &&
+              memcmp(bytes, "\xf0\x9f\x98\x80", 4) == 0);
+    OT_EXPECT(optics_window_encode_text_cp('\t', bytes) == 0);
+    OT_EXPECT(optics_window_encode_text_cp(0x7f, bytes) == 0);
+    OT_EXPECT(optics_window_encode_text_cp(0xd800, bytes) == 0);
+    OT_EXPECT(optics_window_encode_text_cp(0xdfff, bytes) == 0);
+    OT_EXPECT(optics_window_encode_text_cp(0x110000, bytes) == 0);
+
     return OT_REPORT();
 }

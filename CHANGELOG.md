@@ -15,6 +15,40 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+### Added
+
+- Experimental [Android C support](docs/how-to/run-on-android.md) for
+  arm64-v8a, API 33+ and qualifying Vulkan 1.3 devices. Build standalone
+  gfx, a Canvas NativeActivity or the full UI demo. The window backend
+  handles surface replacement, opt-in device recovery, instance state,
+  pacing, density, touch and hardware keys. The UI Activity adds keyboard
+  composition, insets and a virtual accessibility tree. System fonts use
+  AFontMatcher inside apps and the NDK font iterator in standalone processes.
+  The packager verifies signed debug and unsigned release APKs. Run the
+  Android Meson suite over ADB to compare Vulkan and CPU pixels on hardware.
+  The [device runner](docs/how-to/run-on-android.md#test-both-examples-together)
+  checks both Activities and records the installed package hashes.
+
+### Changed
+
+- Rebuild C applications and bindings together. Surface info includes
+  buffer rotation, window events include per-contact touch input, and the
+  UI and window input structs carry scoped IME edits and selection offsets.
+  Canvas applies the window rotation automatically.
+- Vulkan callers should resize for `OPTICS_GFX_ERROR_SURFACE_LOST` and
+  replace the surface for `OPTICS_GFX_ERROR_NATIVE_SURFACE_LOST`.
+  Unchanged suboptimal swapchains continue presenting.
+
+### Fixed
+
+- Avoid double sRGB conversion on Vulkan sRGB attachments and premature
+  resource retirement during concurrent window teardown.
+- Keep Vulkan depth and stencil attachment layouts consistent across barriers
+  and drawing. Report format enumeration failures and retry changing lists
+  within a fixed limit.
+- Clear cancelled touches and stale composition when input filters consume
+  events. Reject stale Android accessibility actions after a failed tree update.
+
 ## [0.0.131] - 2026-12-28
 
 ### Added

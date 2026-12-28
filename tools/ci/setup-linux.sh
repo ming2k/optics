@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Stage the verified Linux Slang distribution for native and WASI builds.
+# Stage the verified Linux Slang distribution for native and cross builds.
 set -euo pipefail
 
-compiler=${1:?pass clang-N, gcc-N or wasi}
+compiler=${1:?pass clang-N, gcc-N or cross}
 packages=(ninja-build pkg-config)
-if [[ $compiler != wasi ]]; then
+if [[ $compiler != cross ]]; then
   major=${compiler##*-}
   [[ $major =~ ^[0-9]+$ ]] || exit 2
   packages+=(build-essential libvulkan-dev vulkan-validationlayers mesa-vulkan-drivers spirv-tools

@@ -151,19 +151,34 @@ static void focus_selection(const optics_ui *ui, optics_ui_textedit_frame *frame
 
 static bool ime_input(const optics_ui_input *input, optics_ui_edit_buffer *edit) {
     bool changed = false;
-    /* IME delete_surrounding_text: applied BEFORE the commit string per
-     * the text-input-v3 protocol, so freshly committed text lands in
-     * the right place relative to the IME's expected context window. */
+    /* Keep deletion and replacement in one undo record. A replacement
+     * that exceeds capacity must leave both the bytes and caret intact. */
     if (!edit->password && (input->ime_delete_before || input->ime_delete_after)) {
         const size_t cursor = edit->model->cursor;
         size_t lo = cursor >= input->ime_delete_before ? cursor - input->ime_delete_before : 0;
         size_t hi = input->ime_delete_after > edit->len - cursor ? edit->len
                                                                  : cursor + input->ime_delete_after;
-        if (hi > lo)
-            changed = optics_ui__edit_delete(edit, lo, hi);
+        lo = te_clamp_boundary(edit->bytes, edit->len, lo);
+        while (hi < edit->len && ((unsigned char)edit->bytes[hi] & 0xc0) == 0x80)
+            ++hi;
+        if (hi > lo) {
+            if (!optics_ui__edit_replace(edit, lo, hi, input->text_utf8))
+                return false;
+            changed = true;
+        }
     }
-    if (input->text_utf8[0])
-        changed |= optics_ui__edit_insert(edit, input->text_utf8, strlen(input->text_utf8), true);
+    if (!changed && input->text_utf8[0]) {
+        if (!optics_ui__edit_insert(edit, input->text_utf8, strlen(input->text_utf8), true))
+            return false;
+        changed = true;
+    }
+    if (input->ime_selection && !edit->password) {
+        optics_ui_edit_model *model = edit->model;
+        model->cursor = te_clamp_boundary(edit->bytes, edit->len, input->ime_cursor);
+        model->sel_anchor = te_clamp_boundary(edit->bytes, edit->len, input->ime_anchor);
+        if (model->cursor == model->sel_anchor)
+            sel_clear(model);
+    }
     return changed;
 }
 
@@ -324,8 +339,11 @@ void optics_ui__textedit_input(optics_ui *ui, optics_ui_textedit_frame *frame) {
     if (!editable || !frame->response.focused)
         return;
     edit->now_ms = textedit_now_ms();
-    record_change(frame, ime_input(&ui->input, edit));
-    keyboard_input(ui, frame);
+    if (!ui->input.ime_field_id || ui->input.ime_field_id == frame->node->id) {
+        record_change(frame, ime_input(&ui->input, edit));
+        /* A soft keyboard can also send scoped Backspace and Enter. */
+        keyboard_input(ui, frame);
+    }
     uint32_t paste_len = 0;
     const char *paste = optics_ui__take_paste(ui, &paste_len);
     if (paste && paste_len) {

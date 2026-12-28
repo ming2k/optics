@@ -25,6 +25,8 @@ const char *optics_gfx_result_string(optics_gfx_result r) {
         return "OPTICS_GFX_ERROR_DEVICE_LOST";
     case OPTICS_GFX_ERROR_SURFACE_LOST:
         return "OPTICS_GFX_ERROR_SURFACE_LOST";
+    case OPTICS_GFX_ERROR_NATIVE_SURFACE_LOST:
+        return "OPTICS_GFX_ERROR_NATIVE_SURFACE_LOST";
     case OPTICS_GFX_ERROR_TIMEOUT:
         return "OPTICS_GFX_ERROR_TIMEOUT";
     case OPTICS_GFX_ERROR_BUSY:

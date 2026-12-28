@@ -5,7 +5,7 @@
  * raw byte count can split a multi-byte sequence and produce invalid UTF-8,
  * which downstream consumers (D-Bus string marshalling, text shapers) are
  * entitled to reject. These helpers keep every truncation on a code-point
- * boundary so all three backends behave identically (the Win32 backend's
+ * boundary so all backends behave identically (the Win32 backend's
  * local utf8_floor_boundary was the reference behaviour).
  *
  * Pure and dependency-free; compiles on every platform so the logic is
@@ -55,11 +55,15 @@ void optics_window_text_memento_clear(char **saved, size_t *saved_len, uint32_t 
  * invisible byte would corrupt editor buffers. Cocoa's characters filter
  * has always excluded it ("Control characters (Return "\r", Tab "\t",
  * DEL 0x7f) are not text"); this predicate pins the same rule for all
- * three backends. C1 controls (0x80..0x9f) arrive as text via IME/WM_CHAR
+ * backends. C1 controls (0x80..0x9f) arrive as text via IME/WM_CHAR
  * in good faith (e.g. U+0085 NEL from a paste), so they stay text.
  *
- * One predicate, three backends: the keyboard contract
+ * The shared keyboard contract
  * (platform_internal.h) requires them to agree on what is text. */
 bool optics_window_cp_is_text(uint32_t cp);
+
+/* Encode one committed scalar as UTF-8, without a terminating NUL.
+ * Controls and invalid scalars contribute no bytes. */
+[[nodiscard]] size_t optics_window_encode_text_cp(uint32_t cp, char out[4]);
 
 #endif /* OPTICS_WINDOW_PLATFORM_TEXT_H */

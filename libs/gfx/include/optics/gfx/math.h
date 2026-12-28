@@ -132,6 +132,34 @@ typedef struct optics_gfx_mat3x2 {
     float m[6];
 } optics_gfx_mat3x2;
 
+/* Map upright window coordinates to physical buffer pixels for custom
+ * drawing or damage rectangles. Pass a current surface report and a logical
+ * pixel scale (1 for window pixels). Canvas applies this transform itself. */
+static inline optics_gfx_mat3x2 optics_gfx_surface_transform(const optics_gfx_surface_info *info,
+                                                             float scale) {
+    /* Exact quarter turns keep scissor edges integral. Translation uses
+     * physical pixels, so the scale only affects the linear part. */
+    const float w = (float)info->width, h = (float)info->height;
+    switch (info->rotation) {
+    case OPTICS_GFX_SURFACE_ROTATION_90: {
+        const optics_gfx_mat3x2 m = {{0, scale, -scale, 0, w, 0}};
+        return m;
+    }
+    case OPTICS_GFX_SURFACE_ROTATION_180: {
+        const optics_gfx_mat3x2 m = {{-scale, 0, 0, -scale, w, h}};
+        return m;
+    }
+    case OPTICS_GFX_SURFACE_ROTATION_270: {
+        const optics_gfx_mat3x2 m = {{0, -scale, scale, 0, 0, h}};
+        return m;
+    }
+    case OPTICS_GFX_SURFACE_ROTATION_0:
+        break;
+    }
+    const optics_gfx_mat3x2 m = {{scale, 0, 0, scale, 0, 0}};
+    return m;
+}
+
 OPTICS_GFX_API optics_gfx_mat3x2 optics_gfx_mat3x2_identity(void);
 OPTICS_GFX_API optics_gfx_mat3x2 optics_gfx_mat3x2_translate(float x, float y);
 OPTICS_GFX_API optics_gfx_mat3x2 optics_gfx_mat3x2_scale(float x, float y);

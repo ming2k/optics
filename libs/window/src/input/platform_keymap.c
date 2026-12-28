@@ -14,6 +14,55 @@ int optics_window_key_from_char(uint32_t cp) {
     return 0;
 }
 
+/* ---- Android (KeyEvent key codes) ---------------------------------- */
+
+int optics_window_key_from_android(uint32_t keycode, uint32_t unmodified_char, bool num_lock) {
+    switch (keycode) {
+    case OPTICS_WINDOW_ANDROID_BACK:
+        return 0; /* Android owns Back, including the system fallback. */
+    case OPTICS_WINDOW_ANDROID_ESCAPE:
+        return OPTICS_WINDOW_KEY_ESCAPE;
+    case OPTICS_WINDOW_ANDROID_TAB:
+        return OPTICS_WINDOW_KEY_TAB;
+    case OPTICS_WINDOW_ANDROID_ENTER:
+    case OPTICS_WINDOW_ANDROID_DPAD_CENTER:
+    case OPTICS_WINDOW_ANDROID_NUMPAD_ENTER:
+        return OPTICS_WINDOW_KEY_RETURN;
+    case OPTICS_WINDOW_ANDROID_DEL:
+        return OPTICS_WINDOW_KEY_BACKSPACE;
+    case OPTICS_WINDOW_ANDROID_FORWARD_DEL:
+        return OPTICS_WINDOW_KEY_DELETE;
+    case OPTICS_WINDOW_ANDROID_DPAD_LEFT:
+        return OPTICS_WINDOW_KEY_LEFT;
+    case OPTICS_WINDOW_ANDROID_DPAD_RIGHT:
+        return OPTICS_WINDOW_KEY_RIGHT;
+    case OPTICS_WINDOW_ANDROID_DPAD_UP:
+        return OPTICS_WINDOW_KEY_UP;
+    case OPTICS_WINDOW_ANDROID_DPAD_DOWN:
+        return OPTICS_WINDOW_KEY_DOWN;
+    case OPTICS_WINDOW_ANDROID_MOVE_HOME:
+        return OPTICS_WINDOW_KEY_HOME;
+    case OPTICS_WINDOW_ANDROID_MOVE_END:
+        return OPTICS_WINDOW_KEY_END;
+    case OPTICS_WINDOW_ANDROID_NUMPAD_DOT:
+        return num_lock ? '.' : OPTICS_WINDOW_KEY_DELETE;
+    default:
+        break;
+    }
+    if (keycode >= OPTICS_WINDOW_ANDROID_F1 && keycode <= OPTICS_WINDOW_ANDROID_F12)
+        return OPTICS_WINDOW_KEY_F1 + (int)(keycode - OPTICS_WINDOW_ANDROID_F1);
+    if (keycode >= OPTICS_WINDOW_ANDROID_NUMPAD_0 && keycode <= OPTICS_WINDOW_ANDROID_NUMPAD_9) {
+        static const int navigation[10] = {
+            [1] = OPTICS_WINDOW_KEY_END,  [2] = OPTICS_WINDOW_KEY_DOWN,
+            [4] = OPTICS_WINDOW_KEY_LEFT, [6] = OPTICS_WINDOW_KEY_RIGHT,
+            [7] = OPTICS_WINDOW_KEY_HOME, [8] = OPTICS_WINDOW_KEY_UP,
+        };
+        const unsigned digit = keycode - OPTICS_WINDOW_ANDROID_NUMPAD_0;
+        return num_lock ? '0' + (int)digit : navigation[digit];
+    }
+    return optics_window_key_from_char(unmodified_char);
+}
+
 /* ---- Wayland (xkb keysyms) ----------------------------------------- */
 
 static int key_from_xkb_named(uint32_t sym) {

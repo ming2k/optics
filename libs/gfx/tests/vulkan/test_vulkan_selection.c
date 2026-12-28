@@ -4,6 +4,8 @@
 
 struct VkPhysicalDevice_T {
     VkPhysicalDeviceProperties props;
+    VkPhysicalDeviceDescriptorIndexingProperties indexing;
+    uint32_t max_per_set;
     VkPhysicalDeviceFeatures core;
     VkPhysicalDeviceVulkan11Features v11;
     VkPhysicalDeviceVulkan12Features v12;
@@ -54,6 +56,21 @@ static void setup(uint32_t n) {
                                .maxComputeWorkGroupInvocations = 256,
                                .maxComputeWorkGroupSize = {256, 16, 1}},
                 },
+            .indexing =
+                {
+                    .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_PROPERTIES,
+                    .maxPerStageDescriptorUpdateAfterBindSampledImages = UINT32_MAX,
+                    .maxPerStageDescriptorUpdateAfterBindStorageImages = UINT32_MAX,
+                    .maxPerStageDescriptorUpdateAfterBindSamplers = UINT32_MAX,
+                    .maxPerStageDescriptorUpdateAfterBindStorageBuffers = UINT32_MAX,
+                    .maxDescriptorSetUpdateAfterBindSampledImages = UINT32_MAX,
+                    .maxDescriptorSetUpdateAfterBindStorageImages = UINT32_MAX,
+                    .maxDescriptorSetUpdateAfterBindSamplers = UINT32_MAX,
+                    .maxDescriptorSetUpdateAfterBindStorageBuffers = UINT32_MAX,
+                    .maxPerStageUpdateAfterBindResources = UINT32_MAX,
+                    .maxUpdateAfterBindDescriptorsInAllPools = UINT32_MAX,
+                },
+            .max_per_set = UINT32_MAX,
             .core = {.shaderSampledImageArrayDynamicIndexing = VK_TRUE,
                      .shaderStorageImageArrayDynamicIndexing = VK_TRUE,
                      .shaderStorageBufferArrayDynamicIndexing = VK_TRUE},
@@ -114,6 +131,13 @@ VKAPI_ATTR void VKAPI_CALL vkGetPhysicalDeviceProperties2(VkPhysicalDevice pd,
             drm->hasRender = VK_TRUE;
             drm->renderMajor = 226;
             drm->renderMinor = pd->render_minor;
+        } else if (next->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_3_PROPERTIES) {
+            VkPhysicalDeviceMaintenance3Properties *layout = (void *)next;
+            layout->maxPerSetDescriptors = pd->max_per_set;
+        } else if (next->sType ==
+                   VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_PROPERTIES) {
+            VkPhysicalDeviceDescriptorIndexingProperties *indexing = (void *)next;
+            *indexing = pd->indexing;
         }
     }
 }
@@ -258,6 +282,61 @@ static void test_rejections(void) {
     OT_EXPECT(error.backend_code == VK_ERROR_INITIALIZATION_FAILED);
 }
 
+static void expect_capacities(uint32_t sampled, uint32_t storage, uint32_t samplers,
+                              uint32_t buffers) {
+    OT_REQUIRE(optics_gfx_vk_select_device(&device, &request, &plan) == OPTICS_GFX_OK);
+    const optics_gfx_bindless_pool *p = device.bindless.pools;
+    OT_EXPECT(p[OPTICS_GFX_BINDLESS_BINDING_SAMPLED_IMAGE].capacity == sampled);
+    OT_EXPECT(p[OPTICS_GFX_BINDLESS_BINDING_STORAGE_IMAGE].capacity == storage);
+    OT_EXPECT(p[OPTICS_GFX_BINDLESS_BINDING_SAMPLER].capacity == samplers);
+    OT_EXPECT(p[OPTICS_GFX_BINDLESS_BINDING_STORAGE_BUFFER].capacity == buffers);
+}
+
+static void test_bindless_limits(void) {
+    setup(1);
+    expect_capacities(16384, 4096, 256, 4096);
+    VkPhysicalDeviceDescriptorIndexingProperties *p = &gpu[0].indexing;
+    p->maxPerStageDescriptorUpdateAfterBindSampledImages = 21;
+    p->maxPerStageDescriptorUpdateAfterBindStorageImages = 13;
+    p->maxPerStageDescriptorUpdateAfterBindSamplers = 5;
+    p->maxPerStageDescriptorUpdateAfterBindStorageBuffers = 9;
+    expect_capacities(21, 13, 5, 9);
+    p->maxDescriptorSetUpdateAfterBindSampledImages = 9;
+    p->maxDescriptorSetUpdateAfterBindStorageImages = 5;
+    p->maxDescriptorSetUpdateAfterBindSamplers = 3;
+    p->maxDescriptorSetUpdateAfterBindStorageBuffers = 5;
+    expect_capacities(9, 5, 3, 5);
+
+    /* One fragment color output counts against the stage, separate samplers
+     * count only against their own type limits and the aggregate pool. */
+    p->maxPerStageUpdateAfterBindResources = 12;
+    expect_capacities(5, 3, 3, 3);
+    gpu[0].max_per_set = 9;
+    expect_capacities(5, 3, 3, 3);
+    const optics_gfx_bindless_pool *pools = device.bindless.pools;
+    OT_EXPECT(pools[OPTICS_GFX_BINDLESS_BINDING_SAMPLED_IMAGE].guaranteed == 3);
+    OT_EXPECT(pools[OPTICS_GFX_BINDLESS_BINDING_STORAGE_IMAGE].guaranteed == 2);
+    OT_EXPECT(pools[OPTICS_GFX_BINDLESS_BINDING_SAMPLER].guaranteed == 2);
+    OT_EXPECT(pools[OPTICS_GFX_BINDLESS_BINDING_STORAGE_BUFFER].guaranteed == 2);
+    gpu[0].max_per_set = 0;
+    expect_rejection("maxPerSetDescriptors=0");
+    gpu[0].max_per_set = UINT32_MAX;
+    p->maxUpdateAfterBindDescriptorsInAllPools = 9;
+    expect_capacities(3, 2, 2, 2);
+    p->maxUpdateAfterBindDescriptorsInAllPools = 4;
+    expect_capacities(1, 1, 1, 1);
+    p->maxUpdateAfterBindDescriptorsInAllPools = 3;
+    expect_rejection("maxUpdateAfterBindDescriptorsInAllPools=3");
+    p->maxPerStageUpdateAfterBindResources = 0;
+    expect_rejection("maxPerStageUpdateAfterBindResources=0");
+
+    setup(2);
+    gpu[0].indexing.maxDescriptorSetUpdateAfterBindStorageImages = 0;
+    expect_capacities(16384, 4096, 256, 4096);
+    OT_EXPECT(device.physical_device == &gpu[1]);
+    OT_EXPECT(strstr(messages, "zero update-after-bind capacity"));
+}
+
 static void test_drm(void) {
     const optics_gfx_device_drm_node_desc node = {
         .type = OPTICS_GFX_TYPE_DEVICE_DRM_NODE_DESC, .drm_major = 226, .drm_minor = 128};
@@ -308,6 +387,17 @@ static void test_dmabuf_features(void) {
     OT_EXPECT(optics_gfx_vk_select_device(&device, &request, &plan) == OPTICS_GFX_OK);
     OT_EXPECT(plan.extension_count == 0 && device.enabled_features == 0);
     features.required = OPTICS_GFX_DEVICE_FEATURE_DMABUF;
+#ifndef OPTICS_GFX_HAVE_DMABUF
+    /* Even a driver advertising the complete bundle cannot supply code
+     * excluded from this build. Optional requests must remain disabled. */
+    gpu[0].extensions[gpu[0].extension_count++] = VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME;
+    expect_rejection("dma-buf support is unavailable");
+    features.required = OPTICS_GFX_DEVICE_FEATURE_DMABUF_SYNC_FILE;
+    expect_rejection("dma-buf support is unavailable");
+    features.required = 0;
+    OT_EXPECT(optics_gfx_vk_select_device(&device, &request, &plan) == OPTICS_GFX_OK);
+    OT_EXPECT(plan.extension_count == 0 && device.enabled_features == 0);
+#else
     OT_EXPECT(optics_gfx_vk_select_device(&device, &request, &plan) == OPTICS_GFX_OK);
     OT_EXPECT(plan.extension_count == 4 &&
               device.enabled_features == OPTICS_GFX_DEVICE_FEATURE_DMABUF);
@@ -320,6 +410,7 @@ static void test_dmabuf_features(void) {
     OT_EXPECT(plan.extension_count == 5 && plan.external_semaphore_fd);
     OT_EXPECT(device.enabled_features ==
               (OPTICS_GFX_DEVICE_FEATURE_DMABUF | OPTICS_GFX_DEVICE_FEATURE_DMABUF_SYNC_FILE));
+#endif
 
     /* A window completion fd can use the semaphore extension alone. */
     request.features = nullptr;
@@ -339,6 +430,7 @@ static void test_dmabuf_features(void) {
     for (uint32_t i = 0; i < plan.extension_count; ++i)
         OT_EXPECT_STR_EQ(plan.extensions[i], gpu[0].extensions[i]);
 
+#ifdef OPTICS_GFX_HAVE_DMABUF
     request.features = &features;
     features.required = OPTICS_GFX_DEVICE_FEATURE_DMABUF;
     OT_EXPECT(optics_gfx_vk_select_device(&device, &request, &plan) == OPTICS_GFX_OK);
@@ -350,6 +442,7 @@ static void test_dmabuf_features(void) {
     OT_EXPECT(plan.extension_count == 5);
     OT_EXPECT(device.enabled_features ==
               (OPTICS_GFX_DEVICE_FEATURE_DMABUF | OPTICS_GFX_DEVICE_FEATURE_DMABUF_SYNC_FILE));
+#endif
 
     /* A required raw extension stays mandatory even with an optional feature. */
     gpu[0].extension_count--;
@@ -401,6 +494,7 @@ static void test_extension_capacity(void) {
 int main(void) {
     test_ranking();
     test_rejections();
+    test_bindless_limits();
     test_drm();
     test_extensions();
     test_dmabuf_features();

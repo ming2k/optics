@@ -9,6 +9,7 @@
  * (matching every other gfx pipeline) plus the caller's push range.
  */
 #include "device.h"
+#include "format.h"
 #include "spirv.h"
 #include <optics/gfx/vulkan.h>
 
@@ -124,6 +125,28 @@ optics_gfx_result optics_gfx_graphics_pipeline_create(optics_gfx_device *d,
         }
     }
     *out = nullptr;
+
+    /* A pipeline may use externally supplied views of either tiling. */
+    const VkFormat color_fmt = optics_gfx_format_to_vk(desc->color_format);
+    const VkFormat depth_fmt = optics_gfx_format_to_vk(desc->depth_format);
+    const VkFormatProperties color = optics_gfx_vk_format_properties(d->physical_device, color_fmt);
+    const VkFormatFeatureFlags required = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT |
+                                          (desc->blend == OPTICS_GFX_BLEND_PRESET_NONE
+                                               ? 0u
+                                               : VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT);
+    if (((color.optimalTilingFeatures | color.linearTilingFeatures) & required) != required) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED, "unsupported pipeline color format or blend");
+        return OPTICS_GFX_ERROR_UNSUPPORTED;
+    }
+    if (desc->depth_format != OPTICS_GFX_FORMAT_UNDEFINED) {
+        const VkFormatProperties depth =
+            optics_gfx_vk_format_properties(d->physical_device, depth_fmt);
+        if (!((depth.optimalTilingFeatures | depth.linearTilingFeatures) &
+              VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT)) {
+            OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED, "unsupported pipeline depth format");
+            return OPTICS_GFX_ERROR_UNSUPPORTED;
+        }
+    }
 
     optics_gfx_graphics_pipeline *p = optics_gfx_internal_alloc(d, sizeof(*p));
     if (!p)
@@ -266,8 +289,6 @@ optics_gfx_result optics_gfx_graphics_pipeline_create(optics_gfx_device *d,
         .dynamicStateCount = sizeof(dyn_states) / sizeof(dyn_states[0]),
         .pDynamicStates = dyn_states,
     };
-    VkFormat color_fmt = optics_gfx_format_to_vk(desc->color_format);
-    VkFormat depth_fmt = optics_gfx_format_to_vk(desc->depth_format);
     VkPipelineRenderingCreateInfo prci = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
         .colorAttachmentCount = 1,

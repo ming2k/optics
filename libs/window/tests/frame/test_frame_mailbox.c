@@ -519,7 +519,48 @@ static void test_present_damage_reaches_the_ledger_descriptor(void) {
     OT_EXPECT(desc.damage_full);
 }
 
+static void test_prerotated_buffer_damage(void) {
+    /* 403x213 upright pixels. The final logical pixel is fractional at
+     * scale 2.5. Both disjoint rectangles must land exactly on the buffer. */
+    optics_window_present_state state = {.last_sequence = 1, .has_presented = true};
+    optics_window_frame_packet packet = {
+        .sequence = 2,
+        .scale = 2.5f,
+        .width = 162,
+        .height = 86,
+        .damage = {{4, 2, 10, 4}, {160, 84, 2, 2}},
+        .damage_count = 2,
+    };
+    const optics_gfx_rect expected[][2] = {
+        {{10, 5, 25, 10}, {400, 210, 3, 3}},
+        {{198, 10, 10, 25}, {0, 400, 3, 3}},
+        {{368, 198, 25, 10}, {0, 0, 3, 3}},
+        {{5, 368, 10, 25}, {210, 0, 3, 3}},
+    };
+    for (int i = 0; i < 4; ++i) {
+        const optics_gfx_surface_info info = {
+            .width = i % 2 ? 213 : 403,
+            .height = i % 2 ? 403 : 213,
+            .rotation = (optics_gfx_surface_rotation)i,
+        };
+        const optics_window_frame_damage d =
+            optics_window_present_buffer_damage(&state, &packet, &info);
+        OT_EXPECT(!d.full && d.count == 2);
+        for (size_t j = 0; j < 2; ++j) {
+            OT_EXPECT(d.rects[j].x == expected[i][j].x && d.rects[j].y == expected[i][j].y);
+            OT_EXPECT(d.rects[j].w == expected[i][j].w && d.rects[j].h == expected[i][j].h);
+        }
+        packet.sequence = 3;
+        OT_EXPECT(optics_window_present_buffer_damage(&state, &packet, &info).full);
+        packet.sequence = 2;
+        packet.force_paint = true;
+        OT_EXPECT(optics_window_present_buffer_damage(&state, &packet, &info).full);
+        packet.force_paint = false;
+    }
+}
+
 int main(void) {
+    test_prerotated_buffer_damage();
     test_pulse_abort_targets_only_the_stranded_grant();
     test_present_continuity_guards_supersede_and_clear_flip();
     test_init_destroy_clean();

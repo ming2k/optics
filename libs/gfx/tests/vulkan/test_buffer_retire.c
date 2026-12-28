@@ -8,6 +8,7 @@
  * every frame so any inline destruction trips an error on real
  * hardware. Skips if no Vulkan device.
  */
+#include "depth_formats.h"
 #include "gfx_test.h"
 #include "optics_test.h"
 #include <optics/gfx.h>
@@ -37,16 +38,16 @@ static optics_gfx_buffer *make_triangle_vb(optics_gfx_device *d) {
     return optics_gfx_buffer_create(d, &desc, &out) == OPTICS_GFX_OK ? out : nullptr;
 }
 
-static optics_gfx_target *make_depth(optics_gfx_device *d) {
+static optics_gfx_result make_depth(optics_gfx_device *d, optics_gfx_format format,
+                                    optics_gfx_target **out) {
     optics_gfx_target_desc desc = {
         .type = OPTICS_GFX_TYPE_TARGET_DESC,
         .usage = OPTICS_GFX_TARGET_DEPTH,
-        .format = OPTICS_GFX_FORMAT_D32_SFLOAT,
+        .format = format,
         .width = SURF_W,
         .height = SURF_H,
     };
-    optics_gfx_target *out = nullptr;
-    return optics_gfx_target_create(d, &desc, &out) == OPTICS_GFX_OK ? out : nullptr;
+    return optics_gfx_target_create(d, &desc, out);
 }
 
 int main(void) {
@@ -61,11 +62,28 @@ int main(void) {
         optics_gfx_surface_desc desc = OPTICS_GFX_SURFACE_DESC_INIT;
         desc.width = SURF_W;
         desc.height = SURF_H;
-        OT_EXPECT(optics_gfx_surface_create(d, &desc, &surface) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_surface_create(d, &desc, &surface) == OPTICS_GFX_OK);
     }
 
-    optics_gfx_graphics_pipeline *pipeline = nullptr;
-    {
+    /* Some devices expose only combined depth/stencil attachments. Exercise
+     * all usable layouts and verify that unsupported ones fail before use. */
+    struct {
+        optics_gfx_format format;
+        VkFormat vk;
+        optics_gfx_graphics_pipeline *pipeline;
+    } targets[sizeof depth_formats / sizeof *depth_formats] = {};
+    size_t count = 0;
+    for (size_t i = 0; i < sizeof depth_formats / sizeof *depth_formats; ++i) {
+        VkFormatProperties props;
+        vkGetPhysicalDeviceFormatProperties(optics_gfx_device_vk_physical_device(d),
+                                            depth_formats[i].vk, &props);
+        if (!(props.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT)) {
+            optics_gfx_target *target = nullptr;
+            OT_EXPECT(make_depth(d, depth_formats[i].gfx, &target) == OPTICS_GFX_ERROR_UNSUPPORTED);
+            OT_EXPECT(target == nullptr);
+            optics_gfx_target_release(target);
+            continue;
+        }
         optics_gfx_vertex_attribute attr = {
             .location = 0,
             .format = OPTICS_GFX_FORMAT_RG32_SFLOAT,
@@ -87,22 +105,33 @@ int main(void) {
         desc.blend = OPTICS_GFX_BLEND_PRESET_NONE;
         desc.depth = OPTICS_GFX_DEPTH_TEST_AND_WRITE;
         desc.color_format = optics_gfx_format_from_vk(optics_gfx_surface_vk_format(surface));
-        desc.depth_format = OPTICS_GFX_FORMAT_D32_SFLOAT;
-        OT_EXPECT(optics_gfx_graphics_pipeline_create(d, &desc, &pipeline) == OPTICS_GFX_OK);
+        desc.depth_format = depth_formats[i].gfx;
+        targets[count].format = desc.depth_format;
+        targets[count].vk = depth_formats[i].vk;
+        OT_REQUIRE(optics_gfx_graphics_pipeline_create(d, &desc, &targets[count].pipeline) ==
+                   OPTICS_GFX_OK);
+        ++count;
     }
+    OT_REQUIRE(count > 0);
+    optics_gfx_target *invalid = nullptr;
+    OT_EXPECT(make_depth(d, OPTICS_GFX_FORMAT_RGBA8_UNORM, &invalid) ==
+              OPTICS_GFX_ERROR_UNSUPPORTED);
+    OT_EXPECT(invalid == nullptr);
 
     /* Churn: each frame draws from a fresh vertex buffer into a pass
      * with a fresh depth target, then releases both immediately after
      * present — while the batch referencing them may still be in
      * flight. Deferred destruction must keep those references valid. */
     for (uint32_t i = 0; i < CHURN_FRAMES; ++i) {
+        const size_t index = i % count;
         optics_gfx_buffer *vb = make_triangle_vb(d);
-        OT_EXPECT(vb != nullptr);
-        optics_gfx_target *depth = make_depth(d);
-        OT_EXPECT(depth != nullptr);
+        OT_REQUIRE(vb != nullptr);
+        optics_gfx_target *depth = nullptr;
+        OT_REQUIRE(make_depth(d, targets[index].format, &depth) == OPTICS_GFX_OK);
+        OT_REQUIRE(depth != nullptr);
 
         optics_gfx_frame *frame = nullptr;
-        OT_EXPECT(optics_gfx_surface_begin_frame(surface, nullptr, &frame) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_surface_begin_frame(surface, nullptr, &frame) == OPTICS_GFX_OK);
         optics_gfx_frame_prepare_target(frame, depth);
         optics_gfx_pass_attachment color = {
             .load_op = OPTICS_GFX_LOAD_CLEAR,
@@ -111,7 +140,7 @@ int main(void) {
         };
         optics_gfx_pass_depth_attachment depth_att = {
             .view = optics_gfx_target_vk_view(depth),
-            .format = VK_FORMAT_D32_SFLOAT,
+            .format = targets[index].vk,
             .load_op = OPTICS_GFX_LOAD_CLEAR,
             .store_op = OPTICS_GFX_STORE_DONT_CARE,
             .clear_depth = 1.0f,
@@ -135,7 +164,7 @@ int main(void) {
 
         VkCommandBuffer cmd = optics_gfx_frame_vk_command_buffer(frame);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                          optics_gfx_graphics_pipeline_vk_pipeline(pipeline));
+                          optics_gfx_graphics_pipeline_vk_pipeline(targets[index].pipeline));
         VkBuffer vkb = optics_gfx_buffer_vk_buffer(vb);
         VkDeviceSize offset = 0;
         vkCmdBindVertexBuffers(cmd, 0, 1, &vkb, &offset);
@@ -154,11 +183,13 @@ int main(void) {
     optics_gfx_buffer *stray_buf = make_triangle_vb(d);
     OT_EXPECT(stray_buf != nullptr);
     optics_gfx_buffer_release(stray_buf);
-    optics_gfx_target *stray_depth = make_depth(d);
+    optics_gfx_target *stray_depth = nullptr;
+    OT_EXPECT(make_depth(d, targets[0].format, &stray_depth) == OPTICS_GFX_OK);
     OT_EXPECT(stray_depth != nullptr);
     optics_gfx_target_release(stray_depth);
 
-    optics_gfx_graphics_pipeline_release(pipeline);
+    for (size_t i = 0; i < count; ++i)
+        optics_gfx_graphics_pipeline_release(targets[i].pipeline);
     optics_gfx_surface_release(surface);
     optics_gfx_device_release(d);
     return OT_REPORT();

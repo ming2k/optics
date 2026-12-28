@@ -167,6 +167,14 @@ optics_window_frame_ui_damage(const optics_window_ui_host *ui, float scale, int3
 optics_window_present_damage(const optics_window_present_state *state,
                              const optics_window_frame_packet *pkt);
 
+/* A pre-rotated window needs each upright damage rectangle transformed
+ * into the same physical buffer coordinates as its canvas. Clip to the
+ * negotiated extent, including the fractional last logical pixel. */
+[[nodiscard]] optics_window_frame_damage
+optics_window_present_buffer_damage(const optics_window_present_state *state,
+                                    const optics_window_frame_packet *pkt,
+                                    const optics_gfx_surface_info *info);
+
 /* The frame-begin descriptor that records `dmg` as the frame's damage in the
  * surface's ledger (ADR-0205). The ledger is the single damage authority: the
  * frame's repaint scope, the present-time content copy and the damage the
@@ -187,9 +195,16 @@ optics_window_frame_begin_desc(const optics_window_frame_damage *dmg) {
  * `optics_window_frame_begin_desc`). Every window presenter begins its frames
  * here; `tools/check_library_purity.py` rejects any other
  * `optics_gfx_surface_begin_frame` call under `libs/window`. */
-[[nodiscard]] optics_gfx_result optics_window_frame_begin(optics_gfx_surface *surface,
-                                                          const optics_window_frame_damage *dmg,
-                                                          optics_gfx_frame **out_frame);
+[[nodiscard]] optics_gfx_result optics_window_frame_acquire(optics_gfx_surface *surface,
+                                                            const optics_window_frame_damage *dmg,
+                                                            uint64_t timeout_ns,
+                                                            optics_gfx_frame **out_frame);
+[[nodiscard]] static inline optics_gfx_result
+optics_window_frame_begin(optics_gfx_surface *surface, const optics_window_frame_damage *dmg,
+                          optics_gfx_frame **out_frame) {
+    return optics_window_frame_acquire(surface, dmg, OPTICS_GFX_DEFAULT_FRAME_TIMEOUT_NS,
+                                       out_frame);
+}
 
 /* The rectangles a canvas pass on `frame` must write: the repaint scope gfx
  * resolved from the recorded damage and the history the acquired image missed.

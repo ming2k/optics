@@ -1,12 +1,16 @@
 # Select the platform driver at compile time. WASI defaults to CPU Canvas alone.
 gfx_system = host_machine.system()
-gfx_vulkan = gfx_system == 'linux'
+gfx_vulkan = gfx_system == 'linux' or optics_android
 gfx_webgpu = get_option('webgpu')
 gfx_headless = optics_wasi and not gfx_webgpu
 gfx_platform_deps = []
 gfx_public_deps = []
 gfx_objc_args = []
-if gfx_vulkan
+if optics_android
+  # The Vulkan loader and headers are part of the target NDK sysroot.
+  vulkan_dep = cc.find_library('vulkan')
+  gfx_public_deps += vulkan_dep
+elif gfx_vulkan
   vulkan_dep = dependency('vulkan', version : '>=1.3')
   gfx_public_deps += vulkan_dep
 elif gfx_system == 'windows'
@@ -90,7 +94,6 @@ if gfx_vulkan
     'src/effect/pool.c',
     'src/effect/promote.c',
     'src/canvas/vulkan/backend.c',
-    'src/canvas/vulkan/dmabuf_acquire.c',
     'src/canvas/vulkan/pass.c',
     'src/canvas/vulkan/renderer.c',
     'src/canvas/vulkan/tile_compute.c',
@@ -111,7 +114,8 @@ else
   endif
 endif
 if have_dmabuf
-  gfx_sources += files('src/vulkan/dmabuf.c', 'src/vulkan/surface/dmabuf_export.c')
+  gfx_sources += files('src/vulkan/dmabuf.c', 'src/vulkan/surface/dmabuf_export.c',
+                       'src/canvas/vulkan/dmabuf_acquire.c')
 else
   gfx_sources += files('src/core/dmabuf_stub.c')
 endif
@@ -152,7 +156,7 @@ endif
 optics_gfx_extra_inputs = []
 optics_gfx_spv = {}
 if not gfx_headless
-  shader_target = {'linux' : 'spirv', 'windows' : 'dxil', 'darwin' : 'metal', 'wasi' : 'wgsl'}[gfx_system]
+  shader_target = {'linux' : 'spirv', 'android' : 'spirv', 'windows' : 'dxil', 'darwin' : 'metal', 'wasi' : 'wgsl'}[gfx_system]
   if gfx_webgpu
     bridge_module = 'optics_webgpu_' + meson.project_version()
     shader_name = 'composite-' + meson.project_version() + '.wgsl'

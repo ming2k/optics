@@ -255,6 +255,11 @@ typedef struct optics_ui_input {
      * preedit_utf8; zero means no deletion requested this frame. */
     uint32_t ime_delete_before;
     uint32_t ime_delete_after;
+    /* An asynchronous editor can scope changes to one focused widget.
+     * Zero accepts the current focus. Selection offsets apply after commit. */
+    uint64_t ime_field_id;
+    bool ime_selection;
+    uint32_t ime_cursor, ime_anchor; /* UTF-8 byte offsets */
 
     /* A frame can carry both mouse and tablet input. pen_active means the
      * tool is in proximity and down. Report pressure in [0, 1], or 1 for a
@@ -1879,7 +1884,10 @@ typedef struct optics_ui_text_context {
     const char *utf8;
     uint32_t len;
     uint32_t cursor;
-    bool multiline; /* textarea vs single-line textfield */
+    bool multiline;            /* textarea vs single-line textfield */
+    uint64_t field_id;         /* zero for a host-managed editor without an id */
+    uint32_t selection_anchor; /* byte offset, equals cursor when collapsed */
+    bool password;             /* no surrounding text, length or offsets are exposed */
 } optics_ui_text_context;
 
 OPTICS_UI_API optics_ui_text_context optics_ui_text_context_get(const optics_ui *ui);

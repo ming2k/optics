@@ -413,7 +413,6 @@ static optics_gfx_result canvas_begin_pass_impl(optics_gfx_canvas *c, optics_gfx
     }
     c->frame = f;
     c->state_top = 0;
-    c->states[0].transform = optics_gfx_mat3x2_scale(c->content_scale, c->content_scale);
     c->pass_error = OPTICS_GFX_OK;
     /* Blend is draw-local state. Start every pass from the public Canvas
      * default so a terminal SRC/PLUS/MULTIPLY draw in the previous pass
@@ -427,6 +426,7 @@ static optics_gfx_result canvas_begin_pass_impl(optics_gfx_canvas *c, optics_gfx
     }
     c->pass_count++;
     c->recording = true;
+    c->states[0].transform = canvas_pass_transform(c);
     c->pass_scissor = c->states[0].scissor;
     return OPTICS_GFX_OK;
 }
@@ -849,7 +849,7 @@ void optics_gfx_canvas_set_scale(optics_gfx_canvas *c, float scale) {
     /* If set between begin/end, refresh the base transform so the change
      * takes effect this frame (callers usually set it before begin). */
     if (c->recording && c->state_top == 0)
-        c->states[0].transform = optics_gfx_mat3x2_scale(c->content_scale, c->content_scale);
+        c->states[0].transform = canvas_pass_transform(c);
 }
 
 float optics_gfx_canvas_get_scale(const optics_gfx_canvas *c) {

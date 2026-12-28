@@ -501,6 +501,13 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_window_a11y_prefs_watch` | Begin watching the accessibility preferences. |
 | `optics_window_a11y_prefs_unwatch` | Stop watching and release platform resources. |
 
+### `<optics/window/android.h>`
+
+| Symbol | Description |
+|--------|-------------|
+| `optics_window_android_bind` | Call from the NDK native_app_glue android_main before optics_window_run or optics_app_run. |
+| `optics_window_android_content_rect` | NativeActivity's visible content rectangle in upright logical pixels. |
+
 ### `<optics/window/capability.h>`
 
 | Symbol | Description |

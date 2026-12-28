@@ -239,9 +239,10 @@ static void test_failed_start_never_calls_stop(void) {
     const optics_app_opts opts = {.start = failing_start, .stop = on_stop, .user = &fx};
     const optics_window_ui_host host = optics_app__bind(&app, &opts);
     OT_EXPECT(!host.start(host.user, &(optics_window_ui_start_info){.scale = 1.0f}));
+    OT_EXPECT(app.ui == nullptr); /* Native backends can return immediately on failure. */
     host.stop(host.user);
     OT_EXPECT(fx.stopped == 0);
-    host.destroy(host.user); /* the ui context created before the failure is released */
+    host.destroy(host.user); /* Headless cleanup remains safe. */
     OT_EXPECT(app.ui == nullptr);
 }
 
@@ -323,6 +324,27 @@ static void test_scale_paste_quiesce_and_cpu_submit(void) {
     (void)run_frame(&host, &in);
     OT_EXPECT_STR_EQ(fx.buf, "hello world");
 
+    /* The window editor and UI must agree on the identity and byte
+     * offsets of this field, including the direction of a selection. */
+    in = input_at(-100, -100);
+    in.ime_field_id = fx.field.id;
+    in.ime_selection = true;
+    in.ime_anchor = 11;
+    in.ime_cursor = 6;
+    rep = run_frame(&host, &in);
+    OT_EXPECT(rep.text.field_id == fx.field.id && !rep.text.password);
+    OT_EXPECT(rep.text.selection_anchor == 11 && rep.text.cursor == 6);
+    in.ime_selection = false;
+    in.ime_field_id++;
+    strcpy(in.text_utf8, "stale");
+    (void)run_frame(&host, &in);
+    OT_EXPECT_STR_EQ(fx.buf, "hello world");
+    in.ime_field_id = fx.field.id;
+    strcpy(in.text_utf8, "世界");
+    rep = run_frame(&host, &in);
+    OT_EXPECT_STR_EQ(fx.buf, "hello 世界");
+    OT_EXPECT(rep.text.selection_anchor == rep.text.cursor && rep.text.cursor == 12);
+
     /* Drop delivery and quiesce must succeed cleanly without crashing. */
     host.drop(host.user, "dropped", 7, (optics_gfx_point){20.0f, 20.0f});
     host.quiesce(host.user);
@@ -357,6 +379,16 @@ static void test_scale_paste_quiesce_and_cpu_submit(void) {
 
     optics_gfx_canvas_release(canvas);
     host.snapshot_release(snap);
+    host.stop(host.user);
+    host.destroy(host.user);
+
+    /* An opted-in device restart reuses the bound host and application
+     * model. No focus, snapshots or clipboard services survive the old UI. */
+    OT_REQUIRE(host.start(host.user, &(optics_window_ui_start_info){.scale = 2.0f}));
+    in = input_at(-100, -100);
+    rep = run_frame(&host, &in);
+    OT_EXPECT(!fx.field.focused && rep.text.utf8 == nullptr);
+    OT_EXPECT_STR_EQ(fx.buf, "hello 世界");
     host.stop(host.user);
     host.destroy(host.user);
 }

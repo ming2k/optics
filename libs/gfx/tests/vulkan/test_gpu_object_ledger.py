@@ -69,6 +69,7 @@ CLASSIFICATION = {
     "vkResetFences": ("module_owned", "host-side reset of surface/queue-owned fences"),
 
     "vkCreateWaylandSurfaceKHR": ("module_owned", "gfx/surface-owned native surface"),
+    "vkCreateAndroidSurfaceKHR": ("module_owned", "gfx/surface-owned native surface"),
     "vkCreateWin32SurfaceKHR": ("module_owned", "gfx/surface-owned native surface"),
     "vkCreateMetalSurfaceEXT": ("module_owned", "gfx/surface-owned native surface"),
     "vkCreateSurfaceKHR": ("module_owned", "gfx/surface-owned native surface"),

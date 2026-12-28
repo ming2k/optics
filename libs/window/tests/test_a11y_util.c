@@ -10,9 +10,59 @@
  */
 
 #include "a11y/a11y_util.h"
+#include "android/accessibility_tree.h"
 #include "optics_test.h"
 
+static void test_android_tree(void) {
+    android_accessibility_tree tree = {.scale = 2.5f, .click = true, .focus = true};
+    const optics_gfx_rect b = {-1.5f, 0.25f, 12, 8};
+    const uint64_t key = UINT64_C(0xabcd000000000002);
+    optics_window_semantics s = {.role = OPTICS_WINDOW_ROLE_BUTTON,
+                                 .name = "Run \xf0\x9f\x9a\x80",
+                                 .description = "Go",
+                                 .flags = OPTICS_WINDOW_A11Y_FOCUSED};
+    android_accessibility_visit(&s, b, key, 1, &tree);
+    android_accessible node;
+    OT_REQUIRE(!tree.failed && tree.size == sizeof node + 10);
+    memcpy(&node, tree.data, sizeof node);
+    OT_EXPECT(node.id == key && node.parent == 1 && node.role == OPTICS_WINDOW_ROLE_BUTTON);
+    OT_EXPECT(node.flags & OPTICS_WINDOW_A11Y_FOCUSED);
+    OT_EXPECT(node.left == -4 && node.top == 0 && node.right == 27 && node.bottom == 21);
+    OT_EXPECT(node.name == 8 && node.description == 2 && !node.value);
+    OT_EXPECT(!memcmp(tree.data + sizeof node, s.name, 8));
+    OT_EXPECT(!memcmp(tree.data + sizeof node + 8, s.description, 2));
+    OT_EXPECT(android_accessibility_allows(&tree, key, ANDROID_A11Y_CLICK));
+    OT_EXPECT(android_accessibility_allows(&tree, key, ANDROID_A11Y_FOCUS));
+    OT_EXPECT(!android_accessibility_allows(&tree, 2, ANDROID_A11Y_CLICK));
+
+    s.flags = OPTICS_WINDOW_A11Y_DISABLED;
+    android_accessibility_visit(&s, b, 3, 1, &tree);
+    OT_EXPECT(!android_accessibility_allows(&tree, 3, ANDROID_A11Y_CLICK));
+    OT_EXPECT(!android_accessibility_allows(&tree, 3, ANDROID_A11Y_FOCUS));
+    const size_t before = tree.size;
+    s = (optics_window_semantics){.role = OPTICS_WINDOW_ROLE_TEXTFIELD, .value = "private"};
+    android_accessibility_visit(&s, b, 4, 1, &tree);
+    OT_EXPECT(tree.size == before + sizeof node);
+    OT_EXPECT(android_accessibility_allows(&tree, 4, ANDROID_A11Y_FOCUS));
+    OT_EXPECT(!android_accessibility_allows(&tree, 4, ANDROID_A11Y_CLICK));
+    s = (optics_window_semantics){.role = OPTICS_WINDOW_ROLE_SLIDER, .value = "50%"};
+    android_accessibility_visit(&s, b, 5, 1, &tree);
+    OT_EXPECT(tree.size == before + 2 * sizeof node + 3);
+    android_accessibility_visit(&s, (optics_gfx_rect){.x = NAN, .w = 1, .h = 1}, 6, 1, &tree);
+    OT_EXPECT(!android_accessibility_allows(&tree, 6, ANDROID_A11Y_FOCUS));
+
+    char label[OPTICS_WINDOW_A11Y__NODE_NAME_MAX + 4];
+    memset(label, 'x', sizeof label);
+    memcpy(label + sizeof label - 5, "\xf0\x9f\x9a\x80", 5);
+    OT_EXPECT(android_accessible_length(label, OPTICS_WINDOW_A11Y__NODE_NAME_MAX) ==
+              OPTICS_WINDOW_A11Y__NODE_NAME_MAX - 1);
+    tree.size = 0;
+    OT_EXPECT(!android_accessibility_allows(&tree, key, ANDROID_A11Y_CLICK));
+    free(tree.data);
+}
+
 int main(void) {
+    test_android_tree();
     /* --- Action support --- */
     OT_EXPECT(optics_window_a11y__supports_action(OPTICS_WINDOW_ROLE_BUTTON));
     OT_EXPECT(optics_window_a11y__supports_action(OPTICS_WINDOW_ROLE_CHECKBOX));

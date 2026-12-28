@@ -1,0 +1,51 @@
+name: Android device
+
+# Dedicated runner only. Never run a pull request revision on a connected device.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: optics-android-device
+  cancel-in-progress: false
+
+jobs:
+  device:
+    if: >-
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      (github.event_name == 'workflow_dispatch' || vars.OPTICS_ANDROID_DEVICE_CI == 'true')
+    runs-on: [self-hosted, linux, x64, optics-android]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check the dedicated test environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${ANDROID_HOME:?}" "${ANDROID_SERIAL:?}"
+          test -s "${OPTICS_ANDROID_VALIDATION_LAYER:?}"
+          test -s "${OPTICS_ANDROID_TEST_KEY:?}"
+          python3 -c 'import PIL'
+          install -Dm600 "$OPTICS_ANDROID_TEST_KEY" "$RUNNER_TEMP/android/debug.keystore"
+
+      - name: Run native tests and both validation and release demos
+        shell: bash
+        run: |
+          python3 -B tools/android/qualify.py "$RUNNER_TEMP/android" \
+            --validation-layer "$OPTICS_ANDROID_VALIDATION_LAYER" --require-clean \
+            --report "$RUNNER_TEMP/qualification.json"
+
+      # Meson logs can contain the runner environment. Never upload the build tree.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-device-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/qualification.json
+          if-no-files-found: error
+          retention-days: 14

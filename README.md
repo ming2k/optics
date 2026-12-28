@@ -9,11 +9,11 @@ Optics is a restrained, orthogonal set of five libraries for desktop application
 ## Highlights
 
 - **C23 throughout**: `-std=c23` with `nullptr`, `{}` zero-initialization, fixed-underlying-type enums, `[[nodiscard]]`, and `#embed` for shaders.
-- **Compile-time native GPU backends**. Meson selects Vulkan 1.3+ on Linux, Direct3D 12 on Windows or Metal 4 on macOS. The [platform matrix](docs/dev/cross-platform.md) lists hardware requirements and feature limits.
+- **Compile-time native GPU backends**. Meson selects Vulkan 1.3+ on Linux and Android, Direct3D 12 on Windows or Metal 4 on macOS. The [platform matrix](docs/dev/cross-platform.md) lists hardware requirements and feature limits.
 - **[WebAssembly Canvas](docs/how-to/render-in-browser.md)**. Build static `optics-gfx` and its Rust bindings for `wasm32-wasip1`. Choose CPU rendering or the WebGPU driver with browser presentation.
 - **CPU canvas backend**: a software rasterizer (`<optics/gfx/canvas_cpu.h>`) behind the same canvas API, for headless rendering, pixel tests, and CI. It is also the reference the GPU path is measured against.
 - **Immediate-mode UI over a retained core**: Flex and Grid layout, overlay z-bands, damage tracking, per-context format-agnostic vector icons, zero steady-state frame allocations, an accessibility tree, and header-only closed-form analytic motion (`ui`, `<optics/ui/motion.h>`).
-- **Native windowing**: Wayland, Win32, and Cocoa backends (`window`), strictly graphics-API-agnostic; see [Platforms](#platforms) for how each is verified.
+- **Native windowing**: Wayland, Win32, Cocoa and Android backends (`window`), strictly graphics-API-agnostic; see [Platforms](#platforms) for how each is verified.
 - **Use what you need**: `window` + `gfx` is a window with a canvas and no UI toolkit; `ui` runs headless with no window system; `app` joins them.
 - **Rust ecosystem**: orthogonal `optics-*` safe wrappers and `optics-*-sys` bindgen crates under `crates/`, symmetric 1:1 with `libs/` under a single repository-root Cargo workspace (ADR-0169, ADR-0176).
 
@@ -104,6 +104,7 @@ See the [cross-platform verification matrix](docs/dev/cross-platform.md#support-
 
 | Platform | Windowing Backend | Graphics Backend | Font Discovery |
 | :--- | :--- | :--- | :--- |
+| **[Android](docs/how-to/run-on-android.md)** (experimental) | NativeActivity, arm64-v8a, API 33+ | Vulkan 1.3+ | AFontMatcher |
 | **Linux** | Wayland (native) | Vulkan 1.3+ / DRM | Fontconfig |
 | **Windows** | Win32 | Direct3D 12 (SM 6.6, enhanced barriers) | DirectWrite |
 | **macOS** | Cocoa (Objective-C) | Metal 4 (macOS 26+) | CoreText |

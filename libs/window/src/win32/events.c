@@ -5,45 +5,15 @@
 /*  UTF-8 / UTF-16 helpers                                              */
 /* ------------------------------------------------------------------ */
 
-/* Encode one scalar value as UTF-8. Returns the byte count (1..4). Callers
- * guarantee cp is a valid scalar (surrogates are paired before this). */
-static int utf8_encode(uint32_t cp, char out[4]) {
-    if (cp < 0x80) {
-        out[0] = (char)cp;
-        return 1;
-    }
-    if (cp < 0x800) {
-        out[0] = (char)(0xC0 | (cp >> 6));
-        out[1] = (char)(0x80 | (cp & 0x3F));
-        return 2;
-    }
-    if (cp < 0x10000) {
-        out[0] = (char)(0xE0 | (cp >> 12));
-        out[1] = (char)(0x80 | ((cp >> 6) & 0x3F));
-        out[2] = (char)(0x80 | (cp & 0x3F));
-        return 3;
-    }
-    out[0] = (char)(0xF0 | (cp >> 18));
-    out[1] = (char)(0x80 | ((cp >> 12) & 0x3F));
-    out[2] = (char)(0x80 | ((cp >> 6) & 0x3F));
-    out[3] = (char)(0x80 | (cp & 0x3F));
-    return 4;
-}
-
 static void accum_text_append(w32_platform *pl, const char *utf8, size_t n) {
     optics_window_emit_text(&pl->acc, utf8, n);
 }
 
 static void accum_text_cp(w32_platform *pl, uint32_t cp) {
-    /* Control characters (Tab / Return / Backspace) travel on the key path,
-     * matching the other backends. optics_window_cp_is_text also rejects 0x7f:
-     * TranslateMessage delivers WM_CHAR 0x7f for Ctrl+Backspace, and the
-     * plain < 0x20 test let it through as "text". */
-    if (!optics_window_cp_is_text(cp))
-        return;
     char buf[4];
-    int n = utf8_encode(cp, buf);
-    accum_text_append(pl, buf, (size_t)n);
+    size_t n = optics_window_encode_text_cp(cp, buf);
+    if (n)
+        accum_text_append(pl, buf, n);
 }
 
 /* ------------------------------------------------------------------ */

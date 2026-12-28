@@ -53,14 +53,6 @@ void optics_ui_set_caret_blink(optics_ui *ui, float period_seconds) {
     ui->caret_phase_s = fmodf(ui->caret_phase_s, period_seconds);
 }
 
-void optics_ui__set_text_context(optics_ui *ui, const char *utf8, uint32_t len, uint32_t cursor,
-                                 bool multiline) {
-    if (!ui)
-        return;
-    ui->text_context = (optics_ui_text_context){
-        .utf8 = utf8, .len = len, .cursor = cursor, .multiline = multiline};
-}
-
 optics_ui_text_context optics_ui_text_context_get(const optics_ui *ui) {
     return ui ? ui->text_context : (optics_ui_text_context){};
 }
@@ -172,6 +164,7 @@ void optics_ui_set_text_context(optics_ui *ui, const optics_ui_text_context_opts
         .utf8 = copy,
         .len = opts->len,
         .cursor = opts->cursor > opts->len ? opts->len : opts->cursor,
+        .selection_anchor = opts->cursor > opts->len ? opts->len : opts->cursor,
         .multiline = opts->multiline,
     };
 }

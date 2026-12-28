@@ -200,10 +200,10 @@ struct optics_gfx_canvas {
      * the node is validated again at end_pass before the output transform. */
     uint32_t plan_node;
 
-    /* Content scale (device-pixel ratio). The base transform at index 0 is
-     * this scale, so callers draw in logical units; 1.0 means logical ==
-     * physical. glyph reads it via optics_gfx_canvas_get_scale. */
+    /* Upright logical units to physical attachment pixels. Only windowed
+     * default attachments request a nonzero rotation. */
     float content_scale;
+    optics_gfx_surface_rotation pass_rotation;
 
     /* Transform / clip stack. Index 0 is the content-scale base transform. */
     optics_gfx_canvas_state states[OPTICS_GFX_CANVAS_MAX_STATES];
@@ -282,6 +282,15 @@ struct optics_gfx_canvas {
     /* Diagnostics: cumulative successful end_record / replay counts. */
     uint64_t records_created, records_replayed;
 };
+
+static inline optics_gfx_mat3x2 canvas_pass_transform(const optics_gfx_canvas *c) {
+    const optics_gfx_surface_info info = {
+        .width = c->fb_width,
+        .height = c->fb_height,
+        .rotation = c->pass_rotation,
+    };
+    return optics_gfx_surface_transform(&info, c->content_scale);
+}
 
 /* Vertex layout matches std430 buffer_reference in
  * src/canvas/shaders/canvas_solid.vert. The forward declaration above

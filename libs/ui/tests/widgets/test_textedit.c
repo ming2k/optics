@@ -369,6 +369,98 @@ static void test_textedit_ime_preedit_and_commit(void) {
     optics_ui_release(ui);
 }
 
+static optics_ui_response ime_frame(optics_ui *ui, const optics_ui_textedit_opts *opts,
+                                    const optics_ui_input *in) {
+    optics_ui_begin(ui, in);
+    const optics_ui_response response = optics_ui_textedit(ui, opts);
+    optics_ui_test_end(ui);
+    return response;
+}
+
+static void test_scoped_ime(void) {
+    optics_ui *ui = nullptr;
+    OT_REQUIRE(optics_ui_create(&(optics_ui_desc){.key_convention = OPTICS_UI_KEYS_PC}, &ui) ==
+               OPTICS_GFX_OK);
+    char buf[32] = "A😀中Z";
+    optics_ui_textedit_opts opts = {.box = {.id = "ime"}, .buf = buf, .cap = sizeof buf};
+    focus_field(ui, "ime", buf, sizeof buf);
+    const optics_ui_id id = optics_ui_current_id(ui, "ime");
+    OT_REQUIRE(id);
+
+    /* Selection offsets are byte indices. Neither endpoint may bisect a scalar. */
+    optics_ui_input in = IN0;
+    in.ime_field_id = id;
+    in.ime_selection = true;
+    in.ime_cursor = 7;
+    in.ime_anchor = 2;
+    OT_EXPECT(!ime_frame(ui, &opts, &in).changed);
+    optics_ui_text_context ctx = optics_ui_text_context_get(ui);
+    OT_EXPECT(ctx.field_id == id && !ctx.password && !ctx.multiline);
+    OT_EXPECT(ctx.cursor == 5 && ctx.selection_anchor == 1);
+    OT_EXPECT(ctx.len == strlen(buf));
+
+    /* Replace the selected emoji, then apply the requested caret to the new text. */
+    strcpy(in.text_utf8, "é");
+    in.ime_cursor = in.ime_anchor = 4;
+    OT_EXPECT(ime_frame(ui, &opts, &in).changed);
+    OT_EXPECT_STR_EQ(buf, "Aé中Z");
+    ctx = optics_ui_text_context_get(ui);
+    OT_EXPECT(ctx.cursor == 3 && ctx.selection_anchor == 3);
+
+    /* A stale batch must neither alter this field nor display its preedit. */
+    in.ime_field_id = id + 1;
+    in.ime_delete_before = in.ime_delete_after = 1;
+    in.ime_cursor = in.ime_anchor = 0;
+    strcpy(in.preedit_utf8, "stale");
+    in.keys[0] = (optics_ui_key_event){.key = OPTICS_UI_KEY_BACKSPACE, .pressed = true};
+    in.key_count = 1;
+    OT_EXPECT(!ime_frame(ui, &opts, &in).changed);
+    OT_EXPECT_STR_EQ(buf, "Aé中Z");
+    OT_EXPECT(optics_ui_text_context_get(ui).cursor == 3);
+    const optics_ui_node *n = optics_ui_find(ui, id);
+    OT_REQUIRE(n);
+    for (uint32_t i = 0; i < n->cmd_count; ++i)
+        if (n->cmds[i].kind == OPTICS_UI_DRAW_TEXT)
+            OT_EXPECT_STR_EQ(n->cmds[i].text, buf);
+
+    /* Surrounding deletion includes the full scalars on both sides.
+     * A correction and its deletion undo as one operation. */
+    in = IN0;
+    in.ime_field_id = id;
+    in.ime_delete_before = in.ime_delete_after = 1;
+    strcpy(in.text_utf8, "界");
+    OT_EXPECT(ime_frame(ui, &opts, &in).changed);
+    OT_EXPECT_STR_EQ(buf, "A界Z");
+    optics_ui_input undo = IN0;
+    undo.key_count = 1;
+    undo.mods = OPTICS_UI_MOD_CTRL;
+    undo.keys[0] = (optics_ui_key_event){.key = 'z', .pressed = true};
+    OT_EXPECT(ime_frame(ui, &opts, &undo).changed);
+    OT_EXPECT_STR_EQ(buf, "Aé中Z");
+    OT_EXPECT(optics_ui_text_context_get(ui).cursor == 3);
+
+    /* A refused replacement leaves the original contents intact. */
+    memset(in.text_utf8, 'X', sizeof buf);
+    in.ime_selection = true;
+    in.ime_cursor = in.ime_anchor = UINT32_MAX;
+    OT_EXPECT(!ime_frame(ui, &opts, &in).changed);
+    OT_EXPECT_STR_EQ(buf, "Aé中Z");
+    OT_EXPECT(optics_ui_text_context_get(ui).cursor == 3);
+    in.text_utf8[0] = '\0';
+    in.ime_delete_before = in.ime_delete_after = 0;
+    OT_EXPECT(!ime_frame(ui, &opts, &in).changed);
+    OT_EXPECT(optics_ui_text_context_get(ui).cursor == strlen(buf));
+
+    opts.readonly = true;
+    strcpy(in.text_utf8, "ignored");
+    in.ime_delete_before = 1;
+    OT_EXPECT(!ime_frame(ui, &opts, &in).changed);
+    OT_EXPECT_STR_EQ(buf, "Aé中Z");
+    ctx = optics_ui_text_context_get(ui);
+    OT_EXPECT(!ctx.field_id && !ctx.utf8 && !ctx.password);
+    optics_ui_release(ui);
+}
+
 static void test_double_click_selects_word(void) {
     optics_ui *ui = nullptr;
     OT_EXPECT(optics_ui_create(&(optics_ui_desc){.key_convention = OPTICS_UI_KEYS_PC}, &ui) ==
@@ -642,7 +734,9 @@ static void password_frame(optics_ui *ui, const optics_ui_textedit_opts *opts,
     OT_EXPECT(n->semantics.role == OPTICS_UI_ROLE_TEXTFIELD);
     OT_EXPECT_STR_EQ(n->semantics.name, "vp");
     OT_EXPECT(n->semantics.value == nullptr);
-    OT_EXPECT(optics_ui_text_context_get(ui).utf8 == nullptr);
+    const optics_ui_text_context ctx = optics_ui_text_context_get(ui);
+    OT_EXPECT(ctx.password && ctx.field_id == n->id);
+    OT_EXPECT(ctx.utf8 == nullptr && !ctx.len && !ctx.cursor && !ctx.selection_anchor);
     OT_REQUIRE(vp_cmd(n, OPTICS_UI_DRAW_TEXT));
     for (uint32_t i = 0; i < n->cmd_count; ++i)
         if (n->cmds[i].kind == OPTICS_UI_DRAW_TEXT)
@@ -679,6 +773,8 @@ static void test_password_field(bool reveal) {
     in = IN0;
     in.ime_delete_before = 1;
     in.ime_delete_after = 1;
+    in.ime_selection = true;
+    in.ime_cursor = in.ime_anchor = UINT32_MAX;
     password_frame(ui, &opts, &in, shown);
     uint32_t caret = 0;
     const optics_ui_textedit_get_caret_opts query = {.label = "vp", .out_caret = &caret};
@@ -1638,6 +1734,7 @@ int main(void) {
     test_textedit_vertical_centering();
     test_textedit_caret_coverage();
     test_textedit_ime_preedit_and_commit();
+    test_scoped_ime();
     test_double_click_selects_word();
     test_ctrl_arrow_word_navigation();
     test_textedit_undo_redo();

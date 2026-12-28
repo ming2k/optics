@@ -1,7 +1,6 @@
 /* test_platform_keymap.c — the native-key → key-id policy (ADR-0202).
  *
- * Headless, on every platform: platform_keymap.c holds the mapping for all
- * three backends, so one test pins all three.
+ * Headless, on every platform: platform_keymap.c holds each backend's mapping.
  *
  *   1. Closed vocabulary: sweeping every native code each platform can
  *      deliver, the result is always 0, printable non-uppercase ASCII, or an
@@ -132,6 +131,13 @@ int main(void) {
         for (size_t c = 0; c < N_CHARS; c++)
             OT_EXPECT(in_vocabulary(optics_window_key_from_mac(kc, chars[c])));
 
+    for (uint32_t kc = 0; kc <= 0x1ff; kc++) {
+        for (size_t c = 0; c < N_CHARS; c++) {
+            OT_EXPECT(in_vocabulary(optics_window_key_from_android(kc, chars[c], false)));
+            OT_EXPECT(in_vocabulary(optics_window_key_from_android(kc, chars[c], true)));
+        }
+    }
+
     for (uint32_t cp = 0; cp <= 0x10ffff; cp += (cp < 0x200 ? 1 : 0x101))
         OT_EXPECT(in_vocabulary(optics_window_key_from_char(cp)));
 
@@ -164,6 +170,27 @@ int main(void) {
     /* Wayland: a non-keypad key ignores the effective keysym, so press and
      * release agree when Shift changes in between. */
     OT_EXPECT(optics_window_key_from_xkb('a', 'A') == optics_window_key_from_xkb('a', 'a'));
+
+    /* Android hardware keys use the active layout. System Back passes
+     * through, and Android DEL means Backspace, unlike FORWARD_DEL. */
+    OT_EXPECT(optics_window_key_from_android(4, 'x', false) == 0);
+    OT_EXPECT(optics_window_key_from_android(29, 'Q', false) == 'q');
+    OT_EXPECT(optics_window_key_from_android(29, 0x444, false) == 0);
+    OT_EXPECT(optics_window_key_from_android(75, 0x80000060u, false) == 0);
+    OT_EXPECT(optics_window_key_from_android(67, 0, false) == OPTICS_WINDOW_KEY_BACKSPACE);
+    OT_EXPECT(optics_window_key_from_android(112, 0, false) == OPTICS_WINDOW_KEY_DELETE);
+    OT_EXPECT(optics_window_key_from_android(111, 0, false) == OPTICS_WINDOW_KEY_ESCAPE);
+    OT_EXPECT(optics_window_key_from_android(61, 0, false) == OPTICS_WINDOW_KEY_TAB);
+    OT_EXPECT(optics_window_key_from_android(66, 0, false) == OPTICS_WINDOW_KEY_RETURN);
+    OT_EXPECT(optics_window_key_from_android(160, 0, false) == OPTICS_WINDOW_KEY_RETURN);
+    OT_EXPECT(optics_window_key_from_android(23, 0, false) == OPTICS_WINDOW_KEY_RETURN);
+    OT_EXPECT(optics_window_key_from_android(21, 0, false) == OPTICS_WINDOW_KEY_LEFT);
+    OT_EXPECT(optics_window_key_from_android(151, 0, false) == OPTICS_WINDOW_KEY_HOME);
+    OT_EXPECT(optics_window_key_from_android(151, 0, true) == '7');
+    OT_EXPECT(optics_window_key_from_android(158, 0, false) == OPTICS_WINDOW_KEY_DELETE);
+    OT_EXPECT(optics_window_key_from_android(158, 0, true) == '.');
+    OT_EXPECT(optics_window_key_from_android(157, '+', false) == '+');
+    OT_EXPECT(optics_window_key_from_android(142, 0, false) == OPTICS_WINDOW_KEY_F12);
 
     return OT_REPORT();
 }
