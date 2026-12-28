@@ -563,7 +563,7 @@ differently:
 | Major (`N.0 → N+1.0`)        | May break                  | May break                  |
 
 Before 1.0 the SONAME carries the **full version string**, such as
-`liboptics_ui.so.0.0.133`. A patch update can change descriptor layouts.
+`liboptics_ui.so.0.0.134`. A patch update can change descriptor layouts.
 Rebuild consumers and generated bindings against matching headers and
 libraries whenever you upgrade. Use complete, current `optics_ui_desc`,
 `optics_ui_input` and `optics_ui_theme` values. Initialize the descriptor

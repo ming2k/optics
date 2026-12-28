@@ -15,6 +15,8 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.134] - 2026-12-28
+
 ### Added
 
 - [Popup menus](docs/reference/api.md#popup-menus) support submenus, checked
@@ -23,7 +25,7 @@ silently reading a different descriptor layout.
 ### Changed
 
 - **Breaking C ABI**. Rebuild applications and Rust bindings together.
-  In `0.0.133`, both `optics_ui_menu_item` and `optics_ui_menu_opts` grew.
+  In `0.0.134`, both `optics_ui_menu_item` and `optics_ui_menu_opts` grew.
   Zero-initialize the new fields for flat menus. Rust struct literals need
   the new fields. Alternatively, use `MenuItem::new` and `MenuItem::separator`.
 
@@ -31,6 +33,13 @@ silently reading a different descriptor layout.
 
 - A popup opened before the first frame now appears on that frame. Root
   widget IDs stay consistent across the first `optics_ui_begin` call.
+
+### Verification limits
+
+- Metal rendering and presentation remain unverified on hardware. Android
+  support remains experimental. The Linux Intel GPU tested rejected the
+  disjoint NV12 import. Verify separate-plane support on the target driver
+  before relying on zero-copy video.
 
 ## [0.0.132] - 2026-12-28
 
