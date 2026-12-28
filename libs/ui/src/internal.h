@@ -142,6 +142,8 @@ struct optics_ui {
                             * after create — degrades to mono internally */
     int text_family;       /* optics_ui_text_family for subsequently built widgets;
                             * 0 (DEFAULT) keeps the engine's sans default */
+    uint32_t font_epoch;   /* bumped on custom font unregistration to invalidate
+                            * retained memo caches and custom-text cmd hashes */
     float opacity;         /* optics_ui_set_opacity context switch; frame-scoped
                             * (reset to 1.0 by optics_ui_begin), stamped per node at
                             * build time. */

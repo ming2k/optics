@@ -288,7 +288,12 @@ void optics_ui__drawlist_push(optics_ui *ui, optics_ui_node *n, optics_ui_draw_c
         n->cmd_cap = nc;
     }
     n->cmds[n->cmd_count++] = cmd;
-    n->cmd_hash = n->cmd_hash * 31 + hash_cmd(&cmd);
+    uint32_t cmd_h = hash_cmd(&cmd);
+    if (cmd.kind == OPTICS_UI_DRAW_TEXT &&
+        (uint32_t)cmd.text_family >= (uint32_t)OPTICS_UI_TEXT_FAMILY_CUSTOM_BASE) {
+        cmd_h = cmd_h * 31u + ui->font_epoch;
+    }
+    n->cmd_hash = n->cmd_hash * 31 + cmd_h;
 
     if (cmd.kind == OPTICS_UI_DRAW_TEXT && cmd.text_overflow == OPTICS_UI_TEXT_OVERFLOW_ELLIPSIS &&
         cmd.text && cmd.text[0]) {

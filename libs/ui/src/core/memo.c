@@ -83,6 +83,7 @@ struct optics_ui__memo_cache {
     float text_scale;
     float opacity;
     int text_family;
+    uint32_t font_epoch;
     optics_ui_cursor_policy control_cursor_policy;
     uint64_t theme_hash;
 
@@ -387,7 +388,8 @@ static bool memo_can_hit(const optics_ui *ui, const optics_ui_node *m_node,
         return false;
     if (m->scale != ui->scale || m->text_scale != ui->text_scale || m->opacity != ui->opacity ||
         m->control_cursor_policy != ui->control_cursor_policy ||
-        m->text_family != ui->text_family || m->theme_hash != theme_hash) {
+        m->text_family != ui->text_family || m->font_epoch != ui->font_epoch ||
+        m->theme_hash != theme_hash) {
         return false;
     }
     /* Bypass cache when pointer is inside the memoized bounds (activated
@@ -563,6 +565,7 @@ bool optics_ui_memo_begin(optics_ui *ui, const optics_ui_memo_opts *opts) {
         n->memo->text_scale = ui->text_scale;
         n->memo->opacity = ui->opacity;
         n->memo->text_family = ui->text_family;
+        n->memo->font_epoch = ui->font_epoch;
         n->memo->control_cursor_policy = ui->control_cursor_policy;
         n->memo->theme_hash = theme_hash;
     }

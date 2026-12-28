@@ -466,7 +466,8 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_text_scale` |  |
 | `optics_text_default_family` |  |
 | `optics_text_set_default_family` |  |
-| `optics_text_register_font_family` | Register a custom typeface family from in-memory TTF/OTF/TTC bytes (ADR-0208). |
+| `optics_text_register_font_family` | Register a custom typeface family from in-memory TTF/OTF/TTC bytes (ADR-0208, ADR-0228). |
+| `optics_text_unregister_font_family` | Unregister a custom typeface family and release its font bytes, slot faces, and dependent cached glyphs/layouts (ADR-0228). |
 | `optics_text_set_language` | BCP-47 language tag used for HarfBuzz OpenType `locl` shaping (e.g. "zh-Hans", "ja", "en"). |
 | `optics_text_language` | Returns the active explicit BCP-47 tag, or nullptr when using the default locale. |
 | `optics_text_compact` |  |
@@ -632,7 +633,8 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_pop_style` |  |
 | `optics_ui_set_text_family` |  |
 | `optics_ui_get_text_family` |  |
-| `optics_ui_register_font_family` | Register a custom typeface family from in-memory TTF/OTF/TTC bytes (ADR-0208). |
+| `optics_ui_register_font_family` | Register a custom typeface family from in-memory TTF/OTF/TTC bytes (ADR-0208, ADR-0228). |
+| `optics_ui_unregister_font_family` | Unregister a custom typeface family, releasing its font bytes and slot resources (ADR-0228). |
 | `optics_ui_text_measure` | The only text entry point layout (ADR-0028 pass 1) may call. |
 | `optics_ui_text_compact` | Release the text engine's scratch buffers and shaping cache with `optics_text_compact`. |
 | `optics_ui_set_skin` | Replace the skin for a widget kind context-wide; nullptr restores the built-in default. |

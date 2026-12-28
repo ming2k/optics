@@ -165,6 +165,13 @@ impl<'frame> Frame<'frame> {
         self.register_font_family(&[FontFaceDesc::new(bytes)], fallback)
     }
 
+    /// Unregister a custom typeface family from within an active frame (ADR-0228).
+    /// Parity with [`Ui::unregister_font_family`].
+    pub fn unregister_font_family(&mut self, family: FontFamily) {
+        // SAFETY: ui is live inside a frame; family is a value type.
+        unsafe { sys::optics_ui_unregister_font_family(self.ui, family.raw()) };
+    }
+
     /// Set the typeface family for subsequently built widgets in this frame.
     /// Set it, build the widgets that need another voice, then set it back —
     /// the same pattern as [`Frame::set_theme`].

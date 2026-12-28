@@ -692,17 +692,26 @@ typedef struct optics_ui_font_face_desc {
 typedef struct optics_ui_font_family_desc {
     const optics_ui_font_face_desc *faces; /* 1..N weight/italic faces           */
     size_t face_count;
-    optics_ui_text_family fallback; /* generic fallback (SANS/SERIF/MONO; 0 => SANS) */
+    /* Next family in the ordered fallback chain: a built-in generic family
+     * (SANS/SERIF/MONO; DEFAULT/0 => SANS) or any live custom family handle
+     * previously registered on the same context (ADR-0228). */
+    optics_ui_text_family fallback;
 } optics_ui_font_family_desc;
 
 OPTICS_UI_API void optics_ui_set_text_family(optics_ui *ui, optics_ui_text_family family);
 OPTICS_UI_API optics_ui_text_family optics_ui_get_text_family(const optics_ui *ui);
 
 /* Register a custom typeface family from in-memory TTF/OTF/TTC bytes
- * (ADR-0208). Returns a handle usable anywhere an optics_ui_text_family is
- * accepted (optics_ui_set_text_family, styled spans, text widgets). */
+ * (ADR-0208, ADR-0228). Returns a generational handle usable anywhere an
+ * optics_ui_text_family is accepted (optics_ui_set_text_family, styled spans,
+ * text widgets, or as another custom family's fallback). */
 OPTICS_GFX_NODISCARD OPTICS_UI_API optics_gfx_result optics_ui_register_font_family(
     optics_ui *ui, const optics_ui_font_family_desc *desc, optics_ui_text_family *out_family);
+
+/* Unregister a custom typeface family, releasing its font bytes and slot
+ * resources (ADR-0228). Passing nullptr, a built-in family, or a stale handle
+ * is a safe no-op. */
+OPTICS_UI_API void optics_ui_unregister_font_family(optics_ui *ui, optics_ui_text_family family);
 
 typedef struct optics_ui_text_metrics {
     float width;

@@ -258,9 +258,11 @@ typedef struct txt_custom_face {
 } txt_custom_face;
 
 typedef struct txt_custom_family {
+    bool active;
+    uint32_t generation;
     txt_custom_face *faces;
     size_t face_count;
-    optics_text_family fallback; /* SANS, SERIF, or MONO */
+    optics_text_family fallback; /* next family in chain: live custom or SANS/SERIF/MONO */
 } txt_custom_family;
 
 struct optics_text_ctx {
@@ -275,7 +277,6 @@ struct optics_text_ctx {
      * resolved to default_family before indexing, so it never appears here. */
     txt_face_slot slots[OPTICS_GFX_TEXT_NUM_FAMILIES * TXT_STYLE_SLOTS];
     txt_custom_family custom_families[OPTICS_TEXT_MAX_CUSTOM_FAMILIES];
-    uint32_t custom_family_count;
     optics_text_family default_family; /* family used by OPTICS_TEXT_FAMILY_DEFAULT */
     hb_language_t language;            /* HB_LANGUAGE_INVALID => hb_language_get_default() */
     uint32_t lang_gen;                 /* bumped when `language` changes (cache key) */
@@ -502,13 +503,50 @@ static inline int txt_style_to_slot(float weight, bool italic) {
     return txt_weight_tier(weight) + (italic ? 5 : 0);
 }
 
+/* Generational custom family handle packing (ADR-0228). Keeps bit 31 clear so
+ * handles remain strictly positive when transported through int32_t drawlist
+ * fields, while guaranteeing recycled slots never alias stale handles. */
+enum : uint32_t {
+    TXT_CUSTOM_SLOT_MASK = 0xFFu,
+    TXT_CUSTOM_GEN_SHIFT = 8u,
+    TXT_CUSTOM_GEN_MAX = 0x7FFFFFu,
+};
+
+static inline optics_text_family txt_make_custom_family(uint32_t idx, uint32_t gen) {
+    return (optics_text_family)((gen << TXT_CUSTOM_GEN_SHIFT) |
+                                ((uint32_t)OPTICS_TEXT_FAMILY_CUSTOM_BASE + idx));
+}
+
+static inline bool txt_decode_custom_family(optics_text_family fam, uint32_t *out_idx,
+                                            uint32_t *out_gen) {
+    uint32_t raw = (uint32_t)fam;
+    if (raw < (uint32_t)OPTICS_TEXT_FAMILY_CUSTOM_BASE)
+        return false;
+    uint32_t gen = raw >> TXT_CUSTOM_GEN_SHIFT;
+    uint32_t low = raw & TXT_CUSTOM_SLOT_MASK;
+    if (gen == 0u || gen > TXT_CUSTOM_GEN_MAX || low < (uint32_t)OPTICS_TEXT_FAMILY_CUSTOM_BASE)
+        return false;
+    uint32_t idx = low - (uint32_t)OPTICS_TEXT_FAMILY_CUSTOM_BASE;
+    if (idx >= OPTICS_TEXT_MAX_CUSTOM_FAMILIES)
+        return false;
+    *out_idx = idx;
+    *out_gen = gen;
+    return true;
+}
+
 /* Map a resolved (non-DEFAULT) family to a 0-based family index for slot
  * indexing. Callers must resolve DEFAULT to a concrete family first. */
 static inline int txt_family_index(optics_text_family fam) {
-    int i = (int)fam - 1; /* SANS=1 -> 0, SERIF=2 -> 1, MONO=3 -> 2 */
-    if (i < 0 || i >= OPTICS_GFX_TEXT_NUM_FAMILIES)
-        i = 0; /* SANS fallback */
-    return i;
+    if (fam == OPTICS_TEXT_FAMILY_SANS)
+        return 0;
+    if (fam == OPTICS_TEXT_FAMILY_SERIF)
+        return 1;
+    if (fam == OPTICS_TEXT_FAMILY_MONO)
+        return 2;
+    uint32_t idx = 0, gen = 0;
+    if (txt_decode_custom_family(fam, &idx, &gen))
+        return 3 + (int)idx;
+    return 0; /* SANS fallback */
 }
 
 /* Combined slot index for a resolved family + weight + italic. */
@@ -520,10 +558,11 @@ static inline bool txt_is_valid_family(const optics_text_ctx *t, optics_text_fam
     if (fam == OPTICS_TEXT_FAMILY_SANS || fam == OPTICS_TEXT_FAMILY_SERIF ||
         fam == OPTICS_TEXT_FAMILY_MONO)
         return true;
-    if (t && (uint32_t)fam >= OPTICS_TEXT_FAMILY_CUSTOM_BASE &&
-        (uint32_t)fam < OPTICS_TEXT_FAMILY_CUSTOM_BASE + t->custom_family_count)
-        return true;
-    return false;
+    uint32_t idx = 0, gen = 0;
+    if (!t || !txt_decode_custom_family(fam, &idx, &gen))
+        return false;
+    const txt_custom_family *cf = &t->custom_families[idx];
+    return cf->active && cf->generation == gen;
 }
 
 /* Resolve a (possibly DEFAULT) family against the context's configured

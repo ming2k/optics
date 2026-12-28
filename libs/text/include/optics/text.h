@@ -83,11 +83,14 @@ typedef struct optics_text_font_face_desc {
     bool italic;          /* true for italic / oblique face                 */
 } optics_text_font_face_desc;
 
-/* Descriptor for registering a custom typeface family (ADR-0208). */
+/* Descriptor for registering a custom typeface family (ADR-0208, ADR-0228). */
 typedef struct optics_text_font_family_desc {
     const optics_text_font_face_desc *faces; /* 1..N weight/italic faces            */
     size_t face_count;
-    optics_text_family fallback; /* generic fallback (SANS/SERIF/MONO; 0 => SANS)   */
+    /* Next family in the ordered fallback chain: a built-in generic family
+     * (SANS/SERIF/MONO; DEFAULT/0 => SANS) or any live custom family handle
+     * previously registered on the same context. */
+    optics_text_family fallback;
 } optics_text_font_family_desc;
 
 /* How a run looks. */
@@ -154,12 +157,23 @@ OPTICS_TEXT_API optics_text_family optics_text_default_family(const optics_text_
 OPTICS_TEXT_API void optics_text_set_default_family(optics_text_ctx *t, optics_text_family family);
 
 /* Register a custom typeface family from in-memory TTF/OTF/TTC bytes
- * (ADR-0208). The engine validates and copies the font bytes so callers may
- * release their buffer immediately upon return. Glyphs missing from the
- * registered faces fall through to `desc->fallback` (and platform patch
- * discovery for rare scripts such as CJK or emoji). */
+ * (ADR-0208, ADR-0228). The engine validates and copies the font bytes so
+ * callers may release their buffer immediately upon return. Returned handles
+ * are generational so recycled slots never alias stale handles. Glyphs
+ * missing from the registered faces walk `desc->fallback` (which may chain
+ * through live custom families before reaching a built-in generic family and
+ * platform patch discovery for rare scripts such as CJK or emoji). Passing a
+ * stale or unknown custom handle in `desc->fallback` fails with
+ * OPTICS_GFX_ERROR_INVALID_ARGUMENT. */
 OPTICS_GFX_NODISCARD OPTICS_TEXT_API optics_gfx_result optics_text_register_font_family(
     optics_text_ctx *t, const optics_text_font_family_desc *desc, optics_text_family *out_family);
+
+/* Unregister a custom typeface family and release its font bytes, slot faces,
+ * and dependent cached glyphs/layouts (ADR-0228). Live custom families whose
+ * fallback pointed to `family` are re-linked to `family`'s own fallback.
+ * Passing nullptr, a built-in family, or a stale handle is a safe no-op. */
+OPTICS_TEXT_API void optics_text_unregister_font_family(optics_text_ctx *t,
+                                                        optics_text_family family);
 
 /* BCP-47 language tag used for HarfBuzz OpenType `locl` shaping (e.g. "zh-Hans",
  * "ja", "en"). Passing nullptr or "" resets to HarfBuzz's process-default locale.

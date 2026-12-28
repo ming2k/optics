@@ -81,10 +81,11 @@ impl Ui {
     }
 
     /// Register a custom typeface family from one or more in-memory TTF/OTF/TTC
-    /// font faces (ADR-0208). The engine validates and copies the font bytes so
-    /// callers may drop their buffers immediately. Glyphs not covered by the
-    /// registered faces fall back through `fallback` (e.g. `FontFamily::Serif`
-    /// or `FontFamily::Sans` for CJK / emoji).
+    /// font faces (ADR-0208, ADR-0228). The engine validates and copies the font
+    /// bytes so callers may drop their buffers immediately. Returned handles are
+    /// generational and may be released via [`Self::unregister_font_family`].
+    /// Glyphs not covered by the registered faces walk `fallback`, which may be
+    /// a built-in family or any live custom family registered on this context.
     pub fn register_font_family(
         &mut self,
         faces: &[FontFaceDesc<'_>],
@@ -101,6 +102,13 @@ impl Ui {
         fallback: FontFamily,
     ) -> Result<FontFamily, Error> {
         self.register_font_family(&[FontFaceDesc::new(bytes)], fallback)
+    }
+
+    /// Unregister a custom typeface family and release its font bytes and slot
+    /// resources (ADR-0228). Passing a built-in or stale handle is a no-op.
+    pub fn unregister_font_family(&mut self, family: FontFamily) {
+        // SAFETY: `self.raw` is a live `optics_ui*`; `family` is a value type.
+        unsafe { sys::optics_ui_unregister_font_family(self.raw, family.raw()) };
     }
 
     /// Create a context bound to an existing gfx device. The device is

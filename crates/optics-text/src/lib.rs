@@ -32,6 +32,49 @@ pub(crate) fn check(rc: optics_text_sys::optics_gfx_result) -> Result<(), Error>
     Error::check_raw(rc)
 }
 
+/// One font face (TTF/OTF/TTC bytes) supplied to [`Text::register_font_family`].
+#[derive(Debug, Clone, Copy)]
+pub struct FontFaceDesc<'a> {
+    /// Raw font file bytes; copied by the engine during registration.
+    pub bytes: &'a [u8],
+    /// Face index inside a TTC archive (`0` for single-face TTF/OTF files).
+    pub face_index: u32,
+    /// CSS weight (`100.0..=900.0`), or `0.0` to infer from the font's OS/2 table.
+    pub weight: f32,
+    /// `true` for italic / oblique faces.
+    pub italic: bool,
+}
+
+impl<'a> FontFaceDesc<'a> {
+    #[must_use]
+    pub const fn new(bytes: &'a [u8]) -> Self {
+        Self {
+            bytes,
+            face_index: 0,
+            weight: 0.0,
+            italic: false,
+        }
+    }
+
+    #[must_use]
+    pub const fn with_face_index(mut self, face_index: u32) -> Self {
+        self.face_index = face_index;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_weight(mut self, weight: f32) -> Self {
+        self.weight = weight;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_italic(mut self, italic: bool) -> Self {
+        self.italic = italic;
+        self
+    }
+}
+
 /// How a run looks: size, weight, family, and straight sRGB colour.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Style {
@@ -142,6 +185,52 @@ impl Text {
 
     pub fn set_default_family(&self, family: Family) {
         unsafe { optics_text_sys::optics_text_set_default_family(self.raw, family) };
+    }
+
+    /// Register a custom typeface family from in-memory TTF/OTF/TTC bytes
+    /// (ADR-0208, ADR-0228). `fallback` may be a built-in family or any live
+    /// custom family previously registered on this context.
+    pub fn register_font_family(
+        &self,
+        faces: &[FontFaceDesc<'_>],
+        fallback: Family,
+    ) -> Result<Family, Error> {
+        if faces.is_empty() {
+            check(optics_text_sys::optics_gfx_result::OPTICS_GFX_ERROR_INVALID_ARGUMENT)?;
+        }
+        let raw_faces: Vec<optics_text_sys::optics_text_font_face_desc> = faces
+            .iter()
+            .map(|f| optics_text_sys::optics_text_font_face_desc {
+                bytes: f.bytes.as_ptr(),
+                size: f.bytes.len(),
+                face_index: f.face_index,
+                weight: f.weight,
+                italic: f.italic,
+            })
+            .collect();
+        let desc = optics_text_sys::optics_text_font_family_desc {
+            faces: raw_faces.as_ptr(),
+            face_count: raw_faces.len(),
+            fallback,
+        };
+        let mut out = Family::OPTICS_TEXT_FAMILY_DEFAULT;
+        // SAFETY: `self.raw` is live and `raw_faces` outlives the synchronous FFI call.
+        check(unsafe {
+            optics_text_sys::optics_text_register_font_family(self.raw, &desc, &mut out)
+        })?;
+        Ok(out)
+    }
+
+    /// Convenience wrapper around [`Self::register_font_family`] for a single face.
+    pub fn register_font(&self, bytes: &[u8], fallback: Family) -> Result<Family, Error> {
+        self.register_font_family(&[FontFaceDesc::new(bytes)], fallback)
+    }
+
+    /// Unregister a custom typeface family and release its font bytes and slot
+    /// resources (ADR-0228). Passing a built-in or stale handle is a no-op.
+    pub fn unregister_font_family(&self, family: Family) {
+        // SAFETY: `self.raw` is live; `family` is a value type.
+        unsafe { optics_text_sys::optics_text_unregister_font_family(self.raw, family) };
     }
 
     /// Set the BCP-47 language tag used for HarfBuzz OpenType `locl` shaping
@@ -430,6 +519,235 @@ mod tests {
             after.paragraph_cap as usize >= page.len(),
             "the cache must be able to hold a dense frame's working set"
         );
+    }
+
+    fn synth_ttf(codepoint: u16, advance: u16) -> Vec<u8> {
+        fn push_u16(out: &mut Vec<u8>, v: u16) {
+            out.extend_from_slice(&v.to_be_bytes());
+        }
+        fn push_i16(out: &mut Vec<u8>, v: i16) {
+            out.extend_from_slice(&v.to_be_bytes());
+        }
+        fn push_u32(out: &mut Vec<u8>, v: u32) {
+            out.extend_from_slice(&v.to_be_bytes());
+        }
+
+        // 1. OS/2 (78 bytes, version 0)
+        let mut os2 = Vec::new();
+        push_u16(&mut os2, 0); // version
+        push_i16(&mut os2, advance as i16); // xAvgCharWidth
+        push_u16(&mut os2, 400); // usWeightClass
+        push_u16(&mut os2, 5); // usWidthClass
+        push_u16(&mut os2, 0); // fsType
+        for _ in 0..11 {
+            push_i16(&mut os2, 0);
+        }
+        os2.extend_from_slice(&[0u8; 10]); // panose
+        for _ in 0..4 {
+            push_u32(&mut os2, 0);
+        }
+        os2.extend_from_slice(b"OPT "); // achVendID
+        push_u16(&mut os2, 0x0040); // fsSelection = REGULAR
+        push_u16(&mut os2, codepoint); // usFirstCharIndex
+        push_u16(&mut os2, codepoint); // usLastCharIndex
+        push_i16(&mut os2, 800); // sTypoAscender
+        push_i16(&mut os2, -200); // sTypoDescender
+        push_i16(&mut os2, 0); // sTypoLineGap
+        push_u16(&mut os2, 800); // usWinAscent
+        push_u16(&mut os2, 200); // usWinDescent
+
+        // 2. cmap (format 4, single codepoint -> gid 1)
+        let mut cmap = Vec::new();
+        push_u16(&mut cmap, 0); // version
+        push_u16(&mut cmap, 1); // numTables
+        push_u16(&mut cmap, 3); // platformID = Windows
+        push_u16(&mut cmap, 1); // encodingID = Unicode BMP
+        push_u32(&mut cmap, 12); // offset
+        push_u16(&mut cmap, 4); // format = 4
+        push_u16(&mut cmap, 32); // length
+        push_u16(&mut cmap, 0); // language
+        push_u16(&mut cmap, 4); // segCountX2 = 2 * 2
+        push_u16(&mut cmap, 4); // searchRange
+        push_u16(&mut cmap, 1); // entrySelector
+        push_u16(&mut cmap, 0); // rangeShift
+        push_u16(&mut cmap, codepoint); // endCode[0]
+        push_u16(&mut cmap, 0xFFFF); // endCode[1]
+        push_u16(&mut cmap, 0); // reservedPad
+        push_u16(&mut cmap, codepoint); // startCode[0]
+        push_u16(&mut cmap, 0xFFFF); // startCode[1]
+        push_i16(&mut cmap, 1i16.wrapping_sub(codepoint as i16)); // idDelta[0]
+        push_i16(&mut cmap, 1); // idDelta[1]
+        push_u16(&mut cmap, 0); // idRangeOffset[0]
+        push_u16(&mut cmap, 0); // idRangeOffset[1]
+
+        // 3. glyf (gid 0 empty, gid 1 simple 4-point rectangle 34 bytes)
+        let mut glyf = Vec::new();
+        push_i16(&mut glyf, 1); // numberOfContours
+        push_i16(&mut glyf, 0); // xMin
+        push_i16(&mut glyf, 0); // yMin
+        push_i16(&mut glyf, advance as i16); // xMax
+        push_i16(&mut glyf, 700); // yMax
+        push_u16(&mut glyf, 3); // endPtsOfContours[0]
+        push_u16(&mut glyf, 0); // instructionLength
+        glyf.extend_from_slice(&[0x01, 0x01, 0x01, 0x01]); // flags: on-curve, 16-bit dx/dy
+        push_i16(&mut glyf, 0);
+        push_i16(&mut glyf, advance as i16);
+        push_i16(&mut glyf, 0);
+        push_i16(&mut glyf, -(advance as i16));
+        push_i16(&mut glyf, 0);
+        push_i16(&mut glyf, 0);
+        push_i16(&mut glyf, 700);
+        push_i16(&mut glyf, 0);
+        let glyf_words = (glyf.len() / 2) as u16;
+
+        // 4. head (54 bytes)
+        let mut head = Vec::new();
+        push_u32(&mut head, 0x0001_0000); // version
+        push_u32(&mut head, 0x0001_0000); // fontRevision
+        push_u32(&mut head, 0); // checkSumAdjustment
+        push_u32(&mut head, 0x5F0F_3CF5); // magicNumber
+        push_u16(&mut head, 0x000B); // flags
+        push_u16(&mut head, 1000); // unitsPerEm
+        head.extend_from_slice(&[0u8; 16]); // created + modified
+        push_i16(&mut head, 0); // xMin
+        push_i16(&mut head, -200); // yMin
+        push_i16(&mut head, advance as i16); // xMax
+        push_i16(&mut head, 800); // yMax
+        push_u16(&mut head, 0); // macStyle
+        push_u16(&mut head, 8); // lowestRecPPEM
+        push_i16(&mut head, 2); // fontDirectionHint
+        push_i16(&mut head, 0); // indexToLocFormat = short (uint16 / 2)
+        push_i16(&mut head, 0); // glyphDataFormat
+
+        // 5. hhea (36 bytes)
+        let mut hhea = Vec::new();
+        push_u32(&mut hhea, 0x0001_0000);
+        push_i16(&mut hhea, 800);
+        push_i16(&mut hhea, -200);
+        push_i16(&mut hhea, 0);
+        push_u16(&mut hhea, advance);
+        push_i16(&mut hhea, 0);
+        push_i16(&mut hhea, 0);
+        push_i16(&mut hhea, advance as i16);
+        push_i16(&mut hhea, 1);
+        push_i16(&mut hhea, 0);
+        push_i16(&mut hhea, 0);
+        for _ in 0..4 {
+            push_i16(&mut hhea, 0);
+        }
+        push_i16(&mut hhea, 0);
+        push_u16(&mut hhea, 2); // numberOfHMetrics
+
+        // 6. hmtx (2 entries)
+        let mut hmtx = Vec::new();
+        push_u16(&mut hmtx, 600);
+        push_i16(&mut hmtx, 0);
+        push_u16(&mut hmtx, advance);
+        push_i16(&mut hmtx, 0);
+
+        // 7. loca (3 short offsets)
+        let mut loca = Vec::new();
+        push_u16(&mut loca, 0);
+        push_u16(&mut loca, 0);
+        push_u16(&mut loca, glyf_words);
+
+        // 8. maxp (32 bytes, version 1.0)
+        let mut maxp = Vec::new();
+        push_u32(&mut maxp, 0x0001_0000);
+        push_u16(&mut maxp, 2); // numGlyphs
+        push_u16(&mut maxp, 4); // maxPoints
+        push_u16(&mut maxp, 1); // maxContours
+        for _ in 0..11 {
+            push_u16(&mut maxp, 0);
+        }
+
+        // 9. name (6 bytes)
+        let mut name = Vec::new();
+        push_u16(&mut name, 0);
+        push_u16(&mut name, 0);
+        push_u16(&mut name, 6);
+
+        // 10. post (32 bytes, version 3.0)
+        let mut post = Vec::new();
+        push_u32(&mut post, 0x0003_0000);
+        post.extend_from_slice(&[0u8; 28]);
+
+        let tables: [([u8; 4], Vec<u8>); 10] = [
+            (*b"OS/2", os2),
+            (*b"cmap", cmap),
+            (*b"glyf", glyf),
+            (*b"head", head),
+            (*b"hhea", hhea),
+            (*b"hmtx", hmtx),
+            (*b"loca", loca),
+            (*b"maxp", maxp),
+            (*b"name", name),
+            (*b"post", post),
+        ];
+
+        let mut out = Vec::new();
+        push_u32(&mut out, 0x0001_0000); // sfntVersion
+        push_u16(&mut out, tables.len() as u16);
+        push_u16(&mut out, 128); // searchRange
+        push_u16(&mut out, 3); // entrySelector
+        push_u16(&mut out, 32); // rangeShift
+
+        let mut offset = 12 + tables.len() * 16;
+        for (tag, data) in &tables {
+            out.extend_from_slice(tag);
+            push_u32(&mut out, 0); // checksum (not checked by FreeType)
+            push_u32(&mut out, offset as u32);
+            push_u32(&mut out, data.len() as u32);
+            offset += (data.len() + 3) & !3;
+        }
+        for (_, data) in &tables {
+            out.extend_from_slice(data);
+            while out.len() % 4 != 0 {
+                out.push(0);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn custom_fallback_chain_and_unregister_splice_precisely() {
+        let Some(engine) = engine() else { return };
+        let font_a = synth_ttf(b'A' as u16, 500);
+        let font_wide = synth_ttf(0xE001, 2000);
+        let font_narrow = synth_ttf(0xE001, 400);
+
+        let c = engine
+            .register_font(&font_narrow, Family::OPTICS_TEXT_FAMILY_SANS)
+            .expect("register tail");
+        let b = engine
+            .register_font(&font_wide, c)
+            .expect("register middle");
+        let a = engine.register_font(&font_a, b).expect("register head");
+
+        let px = 100.0;
+        let st = Style::new(px, 0xFFFFFFFF).with_family(a);
+        // 'A' (0.5 em = 50px) + U+E001 from B (2.0 em = 200px) = 250px.
+        let m_chain = engine.measure("A\u{E001}", &st);
+        assert!(
+            (m_chain.width - 250.0).abs() < 2.0,
+            "expected ~250px from A -> B(2000), got {}",
+            m_chain.width
+        );
+
+        // Unregister B: A splices cleanly to C (0.4 em = 40px) => 50 + 40 = 90px.
+        engine.unregister_font_family(b);
+        let m_spliced = engine.measure("A\u{E001}", &st);
+        assert!(
+            (m_spliced.width - 90.0).abs() < 2.0,
+            "expected ~90px from spliced A -> C(400), got {}",
+            m_spliced.width
+        );
+
+        // Stale handle B is rejected as fallback.
+        assert!(engine.register_font(&font_a, b).is_err());
+
+        engine.unregister_font_family(c);
+        engine.unregister_font_family(a);
     }
 
     #[test]

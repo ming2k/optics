@@ -237,7 +237,7 @@ module names. Earlier decisions keep their original vocabulary.
 | 0205 | [Window presenters record their damage in the gfx ledger; the WSI is the only compositor damage channel](0205-window-presenters-record-damage-in-the-gfx-ledger.md) | Accepted | [0217](0217-wayland-cursor-surface-damage.md) |
 | 0206 | [Retain coherent upload buffers across image updates](0206-retained-upload-buffers.md) | Accepted | [0209](0209-host-cached-upload-buffers-with-explicit-flush.md) |
 | 0207 | [Measure graphics upload batches separately from frame commands](0207-upload-batch-timestamps.md) | Accepted |  |
-| 0208 | [Runtime Custom Font Family Registration and Extensible `FontFamily` Handles](0208-custom-font-family-registration.md) | Accepted |  |
+| 0208 | [Runtime Custom Font Family Registration and Extensible `FontFamily` Handles](0208-custom-font-family-registration.md) | Accepted | [0228](0228-custom-font-fallback-chains-and-unregistration.md) |
 | 0209 | [Prefer HOST_CACHED memory for retained upload buffers with explicit flush](0209-host-cached-upload-buffers-with-explicit-flush.md) | Accepted |  |
 | 0210 | [Retire optics-sc and enforce a pure SPIR-V shader boundary](0210-retire-optics-sc-and-pure-spirv-shader-boundary.md) | Accepted | [0220](0220-built-in-shader-distribution.md) |
 | 0211 | [Straight sRGB `optics_gfx_color` Contract and Linear-Light Premultiplication](0211-straight-srgb-color-contract-and-linear-premultiplication.md) | Accepted |  |
@@ -257,3 +257,4 @@ module names. Earlier decisions keep their original vocabulary.
 | 0225 | [Android NativeActivity and Vulkan presentation](0225-android-native-vulkan.md) | Draft |  |
 | 0226 | [Isolate Android hardware verification from public CI](0226-android-device-qualification.md) | Draft |  |
 | 0227 | [Cascading popup menus in one transient](0227-cascading-popup-menus.md) | Draft |  |
+| 0228 | [Ordered custom font fallback chains and generational unregistration](0228-custom-font-fallback-chains-and-unregistration.md) | Accepted |  |

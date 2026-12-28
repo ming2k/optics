@@ -90,6 +90,17 @@ optics_gfx_result optics_ui_register_font_family(optics_ui *ui,
     return rc;
 }
 
+void optics_ui_unregister_font_family(optics_ui *ui, optics_ui_text_family family) {
+    if (!ui)
+        return;
+    if (ui->text_family == (int)family)
+        ui->text_family = OPTICS_UI_TEXT_FAMILY_DEFAULT;
+    if ((uint32_t)family >= (uint32_t)OPTICS_UI_TEXT_FAMILY_CUSTOM_BASE)
+        ui->font_epoch++;
+    if (ui->text)
+        optics_text_unregister_font_family(ui->text, (optics_text_family)family);
+}
+
 /* Zero-allocation UTF-8 truncation with U+2026 ellipsis into the frame arena
  * (ADR-0180). Returns the original pointer unchanged when the run already fits
  * within max_width. */

@@ -9,6 +9,7 @@
  * missing glyphs fall back through the chain. See text_internal.h for
  * the shared state. */
 
+#include "paragraph_cache.h"
 #include "text_internal.h"
 
 #include <math.h>
@@ -267,10 +268,18 @@ static const char *family_fc(optics_text_family fam) {
 }
 
 static const char *family_fc_ctx(const optics_text_ctx *t, optics_text_family fam) {
-    if (t && (uint32_t)fam >= OPTICS_TEXT_FAMILY_CUSTOM_BASE) {
-        uint32_t idx = (uint32_t)fam - OPTICS_TEXT_FAMILY_CUSTOM_BASE;
-        if (idx < t->custom_family_count)
-            return family_fc(t->custom_families[idx].fallback);
+    uint32_t visited = 0;
+    while (t) {
+        uint32_t idx = 0, gen = 0;
+        if (!txt_decode_custom_family(fam, &idx, &gen))
+            break;
+        if (visited & (1u << idx))
+            return family_fc(OPTICS_TEXT_FAMILY_SANS);
+        visited |= (1u << idx);
+        const txt_custom_family *cf = &t->custom_families[idx];
+        if (!cf->active || cf->generation != gen)
+            return family_fc(OPTICS_TEXT_FAMILY_SANS);
+        fam = cf->fallback;
     }
     return family_fc(fam);
 }
@@ -296,36 +305,96 @@ static const txt_custom_face *pick_custom_face(const txt_custom_family *cf, floa
     return best;
 }
 
+static void txt_teardown_face_slot(optics_text_ctx *t, int slot_idx) {
+    txt_face_slot *slot = &t->slots[slot_idx];
+    for (int i = 0; i < slot->count; i++) {
+        txt_face *f = &slot->faces[i];
+        /* Retained size LRU: each slot owns an FT_Size and an hb_font
+         * (hb-ft bakes the ppem into the font object, so one hb_font
+         * per size). f->hb_font is only an alias for slot 0 and is
+         * never destroyed here. */
+        for (int k = 0; k < TXT_FACE_SIZE_LRU; k++) {
+            if (f->size_fonts[k]) {
+                hb_font_destroy(f->size_fonts[k]);
+                f->size_fonts[k] = nullptr;
+            }
+            if (f->sizes[k]) {
+                /* FT_Done_Size deactivates if current; safe while the
+                 * face is still alive. */
+                FT_Done_Size(f->sizes[k]);
+                f->sizes[k] = nullptr;
+            }
+            f->size_px[k] = 0;
+        }
+        f->hb_font = nullptr; /* alias only; ownership was in the slots */
+        if (f->face)
+            FT_Done_Face(f->face);
+        txtp_font_match_clear(&f->match);
+    }
+    txt_free(t, slot->faces, "faces");
+    slot->faces = nullptr;
+    slot->count = slot->cap = 0;
+    slot->family = OPTICS_TEXT_FAMILY_DEFAULT;
+    slot->weight = 0.0f;
+    slot->italic = false;
+}
+
 bool txt_init_slot_faces(optics_text_ctx *t, int slot_idx, float weight, bool italic,
                          optics_text_family family) {
-    const bool is_custom = (uint32_t)family >= OPTICS_TEXT_FAMILY_CUSTOM_BASE;
-    const txt_custom_family *cf = nullptr;
-    if (is_custom) {
-        uint32_t idx = (uint32_t)family - OPTICS_TEXT_FAMILY_CUSTOM_BASE;
-        if (idx >= t->custom_family_count || t->custom_families[idx].face_count == 0)
-            return false;
-        cf = &t->custom_families[idx];
+    /* Walk the ordered custom fallback chain (if any) down to its terminal
+     * generic family (ADR-0228). Cycles are impossible by construction because
+     * registration only accepts already-live families; `visited` is defense in
+     * depth. */
+    const txt_custom_face *chain[MAX_FACES_PER_SLOT];
+    int chain_count = 0;
+    optics_text_family terminal = family;
+    bool is_custom = false;
+    uint32_t visited = 0;
+    while (true) {
+        uint32_t idx = 0, gen = 0;
+        if (!txt_decode_custom_family(terminal, &idx, &gen))
+            break;
+        is_custom = true;
+        if (visited & (1u << idx)) {
+            terminal = OPTICS_TEXT_FAMILY_SANS;
+            break;
+        }
+        visited |= (1u << idx);
+        const txt_custom_family *cf = &t->custom_families[idx];
+        if (!cf->active || cf->generation != gen || cf->face_count == 0) {
+            if (chain_count == 0)
+                return false;
+            terminal = OPTICS_TEXT_FAMILY_SANS;
+            break;
+        }
+        const txt_custom_face *best = pick_custom_face(cf, weight, italic);
+        if (best && chain_count < MAX_FACES_PER_SLOT)
+            chain[chain_count++] = best;
+        terminal = cf->fallback;
     }
 
     /* The OPTICS_TEXT_FONT env var overrides the default (sans-serif)
      * family only, so a custom font never silently replaces serif/mono. */
-    const char *fam = is_custom ? family_fc(cf->fallback) : family_fc(family);
+    const char *fam = family_fc(terminal);
     if (family == OPTICS_TEXT_FAMILY_SANS) {
         const char *env = getenv("OPTICS_TEXT_FONT");
         if (env && *env)
             fam = env;
     }
 
-    int platform_budget = is_custom ? (MAX_FACES_PER_SLOT - 1) : MAX_FACES_PER_SLOT;
-    txtp_font_list *list = txt_platform_font_query_family(fam, weight, italic, platform_budget);
-    if (!list && !is_custom)
-        return false;
+    int platform_budget = MAX_FACES_PER_SLOT - chain_count;
+    txtp_font_list *list = nullptr;
+    if (platform_budget > 0) {
+        list = txt_platform_font_query_family(fam, weight, italic, platform_budget);
+        if (!list && !is_custom)
+            return false;
+    }
 
     txt_face_slot *slot = &t->slots[slot_idx];
-    /* Free any prior heap array (re-init path) and pre-allocate the
-     * primary chain. Patch faces grow this array later via
-     * txt_load_patch_face, up to MAX_TOTAL_FACES. */
-    txt_free(t, slot->faces, "faces");
+    /* Tear down any prior faces cleanly before pre-allocating the primary
+     * chain. Patch faces grow this array later via txt_load_patch_face, up to
+     * MAX_TOTAL_FACES. */
+    txt_teardown_face_slot(t, slot_idx);
     slot->faces = txt_alloc(t, (size_t)MAX_FACES_PER_SLOT * sizeof *slot->faces, "faces");
     if (!slot->faces) {
         if (list)
@@ -339,15 +408,12 @@ bool txt_init_slot_faces(optics_text_ctx *t, int slot_idx, float weight, bool it
     slot->weight = weight;
     slot->italic = italic;
 
-    if (is_custom) {
-        const txt_custom_face *best = pick_custom_face(cf, weight, italic);
-        if (best) {
-            txt_face *f = &slot->faces[slot->count++];
-            f->mem_bytes = best->bytes;
-            f->mem_size = best->size;
-            f->match.index = best->index;
-            f->match.charset = nullptr;
-        }
+    for (int i = 0; i < chain_count && slot->count < MAX_FACES_PER_SLOT; i++) {
+        txt_face *f = &slot->faces[slot->count++];
+        f->mem_bytes = chain[i]->bytes;
+        f->mem_size = chain[i]->size;
+        f->match.index = chain[i]->index;
+        f->match.charset = nullptr;
     }
 
     if (list) {
@@ -487,47 +553,21 @@ static void txt_engine_shutdown(optics_text_ctx *t) {
         optics_gfx_sampler_release(t->nearest_sampler);
     if (t->hb_buf)
         hb_buffer_destroy(t->hb_buf);
-    for (int s = 0; s < OPTICS_GFX_TEXT_NUM_FAMILIES * TXT_STYLE_SLOTS; s++) {
-        txt_face_slot *slot = &t->slots[s];
-        for (int i = 0; i < slot->count; i++) {
-            txt_face *f = &slot->faces[i];
-            /* Retained size LRU: each slot owns an FT_Size and an hb_font
-             * (hb-ft bakes the ppem into the font object, so one hb_font
-             * per size). f->hb_font is only an alias for slot 0 and is
-             * never destroyed here. */
-            for (int k = 0; k < TXT_FACE_SIZE_LRU; k++) {
-                if (f->size_fonts[k]) {
-                    hb_font_destroy(f->size_fonts[k]);
-                    f->size_fonts[k] = nullptr;
-                }
-                if (f->sizes[k]) {
-                    /* FT_Done_Size deactivates if current; safe while the
-                     * face is still alive. */
-                    FT_Done_Size(f->sizes[k]);
-                    f->sizes[k] = nullptr;
-                }
-                f->size_px[k] = 0;
-            }
-            f->hb_font = nullptr; /* alias only; ownership was in the slots */
-            if (f->face)
-                FT_Done_Face(f->face);
-            txtp_font_match_clear(&f->match);
-        }
-        txt_free(t, slot->faces, "faces");
-        slot->faces = nullptr;
-        slot->count = slot->cap = 0;
-    }
+    for (int s = 0; s < OPTICS_GFX_TEXT_NUM_FAMILIES * TXT_STYLE_SLOTS; s++)
+        txt_teardown_face_slot(t, s);
     /* Free owned custom font buffers AFTER every FT_Done_Face above so
-     * FreeType memory faces never observe freed memory (ADR-0208). */
-    for (uint32_t c = 0; c < t->custom_family_count; c++) {
+     * FreeType memory faces never observe freed memory (ADR-0208, ADR-0228). */
+    for (uint32_t c = 0; c < OPTICS_TEXT_MAX_CUSTOM_FAMILIES; c++) {
         txt_custom_family *cf = &t->custom_families[c];
+        if (!cf->active)
+            continue;
         for (size_t j = 0; j < cf->face_count; j++)
             txt_free(t, cf->faces[j].bytes, "custom_font");
         txt_free(t, cf->faces, "custom_font");
+        cf->active = false;
         cf->faces = nullptr;
         cf->face_count = 0;
     }
-    t->custom_family_count = 0;
     if (t->ft)
         FT_Done_FreeType(t->ft);
 }
@@ -581,6 +621,22 @@ void optics_text_release(optics_text_ctx *t) {
     optics_gfx_device_release(dev);
 }
 
+typedef struct txt_glyph_evict_ctx {
+    glyph_cache *cache;
+    uint32_t custom_family_mask;
+} txt_glyph_evict_ctx;
+
+static bool evict_custom_family_glyph(glyph_entry *e, void *ctx_ptr) {
+    txt_glyph_evict_ctx *ctx = (txt_glyph_evict_ctx *)ctx_ptr;
+    int fam_idx = (e->face_id >> 8) / TXT_STYLE_SLOTS;
+    if (fam_idx >= 3) {
+        uint32_t c = (uint32_t)(fam_idx - 3);
+        if (c < OPTICS_TEXT_MAX_CUSTOM_FAMILIES && (ctx->custom_family_mask & (1u << c)))
+            glyph_cache_invalidate(ctx->cache, e);
+    }
+    return true;
+}
+
 optics_gfx_result optics_text_register_font_family(optics_text_ctx *t,
                                                    const optics_text_font_family_desc *desc,
                                                    optics_text_family *out_family) {
@@ -590,7 +646,22 @@ optics_gfx_result optics_text_register_font_family(optics_text_ctx *t,
     *out_family = OPTICS_TEXT_FAMILY_DEFAULT;
     if (!t->has_backend || !t->ft)
         return OPTICS_GFX_ERROR_UNSUPPORTED;
-    if (t->custom_family_count >= OPTICS_TEXT_MAX_CUSTOM_FAMILIES)
+
+    optics_text_family fallback = desc->fallback;
+    if (fallback == OPTICS_TEXT_FAMILY_DEFAULT) {
+        fallback = OPTICS_TEXT_FAMILY_SANS;
+    } else if (!txt_is_valid_family(t, fallback)) {
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    }
+
+    uint32_t idx = OPTICS_TEXT_MAX_CUSTOM_FAMILIES;
+    for (uint32_t c = 0; c < OPTICS_TEXT_MAX_CUSTOM_FAMILIES; c++) {
+        if (!t->custom_families[c].active) {
+            idx = c;
+            break;
+        }
+    }
+    if (idx >= OPTICS_TEXT_MAX_CUSTOM_FAMILIES)
         return OPTICS_GFX_ERROR_OUT_OF_RANGE;
 
     txt_custom_face *faces = txt_alloc(t, desc->face_count * sizeof *faces, "custom_font");
@@ -659,17 +730,97 @@ optics_gfx_result optics_text_register_font_family(optics_text_ctx *t,
         faces[i].italic = italic;
     }
 
-    optics_text_family fallback = desc->fallback;
-    if (fallback != OPTICS_TEXT_FAMILY_SANS && fallback != OPTICS_TEXT_FAMILY_SERIF &&
-        fallback != OPTICS_TEXT_FAMILY_MONO)
-        fallback = OPTICS_TEXT_FAMILY_SANS;
+    txt_custom_family *cf = &t->custom_families[idx];
+    uint32_t gen = cf->generation + 1u;
+    if (gen == 0u || gen > TXT_CUSTOM_GEN_MAX)
+        gen = 1u;
 
-    uint32_t idx = t->custom_family_count++;
-    t->custom_families[idx].faces = faces;
-    t->custom_families[idx].face_count = desc->face_count;
-    t->custom_families[idx].fallback = fallback;
-    *out_family = (optics_text_family)(OPTICS_TEXT_FAMILY_CUSTOM_BASE + idx);
+    cf->active = true;
+    cf->generation = gen;
+    cf->faces = faces;
+    cf->face_count = desc->face_count;
+    cf->fallback = fallback;
+    *out_family = txt_make_custom_family(idx, gen);
     return OPTICS_GFX_OK;
+}
+
+void optics_text_unregister_font_family(optics_text_ctx *t, optics_text_family family) {
+    uint32_t idx = 0, gen = 0;
+    if (!t || !txt_decode_custom_family(family, &idx, &gen))
+        return;
+    txt_custom_family *victim = &t->custom_families[idx];
+    if (!victim->active || victim->generation != gen)
+        return;
+
+    /* Find every live custom family whose fallback chain reaches `victim`
+     * (transitively). Every such family's style slots may hold FT_Face objects
+     * borrowing `victim`'s memory buffers, so tear them all down first. */
+    uint32_t affected_mask = 1u << idx;
+    bool changed = true;
+    while (changed) {
+        changed = false;
+        for (uint32_t c = 0; c < OPTICS_TEXT_MAX_CUSTOM_FAMILIES; c++) {
+            if ((affected_mask & (1u << c)) || !t->custom_families[c].active)
+                continue;
+            uint32_t fb_idx = 0, fb_gen = 0;
+            if (txt_decode_custom_family(t->custom_families[c].fallback, &fb_idx, &fb_gen) &&
+                t->custom_families[fb_idx].active &&
+                t->custom_families[fb_idx].generation == fb_gen &&
+                (affected_mask & (1u << fb_idx))) {
+                affected_mask |= (1u << c);
+                changed = true;
+            }
+        }
+    }
+
+    /* Tear down FT_Faces and hb_fonts BEFORE freeing victim's byte buffers. */
+    for (uint32_t c = 0; c < OPTICS_TEXT_MAX_CUSTOM_FAMILIES; c++) {
+        if (!(affected_mask & (1u << c)))
+            continue;
+        int base_slot = (3 + (int)c) * TXT_STYLE_SLOTS;
+        for (int k = 0; k < TXT_STYLE_SLOTS; k++)
+            txt_teardown_face_slot(t, base_slot + k);
+    }
+
+    /* Invalidate cached glyphs and hinted outlines keyed by torn-down physical
+     * slot indices so a recycled slot never hits a previous font's pixels. */
+    if (t->cache) {
+        txt_glyph_evict_ctx evict = {.cache = t->cache, .custom_family_mask = affected_mask};
+        glyph_cache_visit(t->cache, evict_custom_family_glyph, &evict);
+    }
+    for (size_t i = 0; i < TXT_OUTLINE_SLOTS; ++i) {
+        if (!t->outlines[i].glyph)
+            continue;
+        int fam_idx = (t->outlines[i].face_id >> 8) / TXT_STYLE_SLOTS;
+        if (fam_idx >= 3 && (uint32_t)(fam_idx - 3) < OPTICS_TEXT_MAX_CUSTOM_FAMILIES &&
+            (affected_mask & (1u << (uint32_t)(fam_idx - 3)))) {
+            FT_Done_Glyph(t->outlines[i].glyph);
+            t->outlines[i].glyph = nullptr;
+        }
+    }
+
+    txt_layout_cache_reset(t);
+    txt_para_cache_release(t);
+
+    /* Splice direct dependents around `victim` so live chains degrade cleanly
+     * (A -> victim -> C becomes A -> C). */
+    const optics_text_family spliced = victim->fallback;
+    for (uint32_t c = 0; c < OPTICS_TEXT_MAX_CUSTOM_FAMILIES; c++) {
+        if (c != idx && t->custom_families[c].active && t->custom_families[c].fallback == family) {
+            t->custom_families[c].fallback = spliced;
+        }
+    }
+
+    if (t->default_family == family)
+        t->default_family = OPTICS_TEXT_FAMILY_SANS;
+
+    for (size_t j = 0; j < victim->face_count; j++)
+        txt_free(t, victim->faces[j].bytes, "custom_font");
+    txt_free(t, victim->faces, "custom_font");
+    victim->active = false;
+    victim->faces = nullptr;
+    victim->face_count = 0;
+    victim->fallback = OPTICS_TEXT_FAMILY_SANS;
 }
 
 void optics_text_get_stats(const optics_text_ctx *t, optics_text_stats *out) {

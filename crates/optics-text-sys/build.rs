@@ -16,6 +16,10 @@ fn main() {
         .allowlist_function("optics_text_.*")
         .allowlist_type("optics_text_.*")
         .allowlist_var("OPTICS_TEXT_.*")
+        // optics_text_family is extensible at runtime (ADR-0208, ADR-0228):
+        // optics_text_register_font_family hands out generational handles past
+        // OPTICS_TEXT_FAMILY_CUSTOM_BASE that must stay UB-free in Rust.
+        .newtype_enum("optics_text_family")
         .blocklist_type("optics_gfx_.*")
         .blocklist_function("optics_gfx_.*")
         .blocklist_var("OPTICS_GFX_.*")
