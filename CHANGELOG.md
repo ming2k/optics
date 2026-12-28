@@ -15,6 +15,44 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.135] - 2026-12-29
+
+### Added
+
+- Ordered custom font fallback chains across `liboptics_text`, `liboptics_ui`,
+  `optics-text` and `optics-ui`
+  ([ADR-0228](docs/adr/0228-custom-font-fallback-chains-and-unregistration.md)).
+  `optics_text_font_family_desc.fallback` and
+  `optics_ui_font_family_desc.fallback` now accept any live custom family
+  handle registered on the same context in addition to built-in generic
+  families (`SANS`, `SERIF`, `MONO`).
+- Explicit custom font family unregistration via
+  `optics_text_unregister_font_family`, `optics_ui_unregister_font_family`,
+  `Text::unregister_font_family`, `Ui::unregister_font_family` and
+  `Frame::unregister_font_family`, plus `FontFaceDesc`,
+  `Text::register_font_family` and `Text::register_font` in `optics-text`.
+  Unregistering releases font bytes and style-slot faces, splices dependent
+  fallback chains around the removed family, and invalidates cached glyphs,
+  layouts, retained `memo` subtrees and custom-font drawlist hashes.
+
+### Changed
+
+- **Breaking C/Rust ABI**. Rebuild C applications and Rust bindings against
+  `0.0.135`. Custom font family handles now carry a non-zero 23-bit
+  generation alongside the slot index so recycled slots never alias stale
+  handles; passing a stale or unknown custom handle as `fallback` fails with
+  `OPTICS_GFX_ERROR_INVALID_ARGUMENT`.
+- `optics-text-sys` now binds `optics_text_family` as a `newtype_enum` so
+  runtime generational handles remain sound in Rust.
+
+### Verification limits
+
+- Metal 4 rendering and presentation remain unverified on hardware; macOS CI
+  remains disabled. Android support remains experimental. Linux and Windows
+  CI exercise Vulkan via Lavapipe and Direct3D 12 via WARP; verify physical
+  GPU rendering, display pacing and disjoint DMA-BUF zero-copy import on
+  target hardware.
+
 ## [0.0.134] - 2026-12-28
 
 ### Added
