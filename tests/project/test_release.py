@@ -65,6 +65,30 @@ curl() {
 
 
 class Release(unittest.TestCase):
+    def test_android_evidence_isolated_between_qualification_and_publication(self):
+        job = JOBS["android"]
+        self.assertEqual(job["needs"], "qualify")
+        self.assertEqual(job["environment"], "android-qualification")
+        self.assertEqual(job["permissions"], {"contents": "read"})
+        self.assertEqual(job["if"], "vars.OPTICS_ANDROID_RELEASE_GATE != '' && "
+                         "vars.OPTICS_ANDROID_RELEASE_GATE != 'false'")
+        checkout, gate = job["steps"]
+        self.assertEqual(checkout["with"], {"ref": "${{ github.sha }}", "persist-credentials": False})
+        self.assertEqual(gate["run"], "python3 -B tools/android/release_gate.py")
+        self.assertEqual(gate["env"], {"GH_TOKEN": "${{ secrets.OPTICS_ANDROID_LAB_READ }}",
+                                      "LAB_REPOSITORY": "${{ secrets.OPTICS_ANDROID_LAB_REPO }}",
+                                      "OPTICS_ANDROID_RELEASE_GATE": "${{ vars.OPTICS_ANDROID_RELEASE_GATE }}"})
+        for step in (job, checkout, gate):
+            self.assertNotIn("continue-on-error", step)
+        self.assertNotIn("if", gate)
+        self.assertEqual(str(JOBS).count("secrets.OPTICS_ANDROID_LAB_READ"), 1)
+        publish = JOBS["publish"]
+        self.assertEqual(publish["needs"], ["qualify", "android"])
+        self.assertEqual(" ".join(publish["if"].split()),
+                         "!cancelled() && needs.qualify.result == 'success' && "
+                         "(needs.android.result == 'success' || (needs.android.result == 'skipped' && "
+                         "(vars.OPTICS_ANDROID_RELEASE_GATE == '' || vars.OPTICS_ANDROID_RELEASE_GATE == 'false')))")
+
     def test_changelog(self):
         for text in [NOTES + "## [1.2.2] - 2026-12-26\nold", NOTES * 2, "",
                      NOTES.split("- Read")[0], NOTES.replace("12-27", "02-31")]:

@@ -2,6 +2,7 @@
 """Exercise the installed Optics demo on one unlocked Android device."""
 
 import argparse
+from dataclasses import dataclass
 import hashlib
 import json
 from io import BytesIO
@@ -11,11 +12,15 @@ import re
 import subprocess
 import time
 from typing import NamedTuple
+import uuid
 
 from verify import ACTIVITY, CHECKS, NATIVE_ACTIVITY, PACKAGE
 
 SDK = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
 ADB = Path(SDK) / "platform-tools/adb" if SDK else "adb"
+ANIMATION_POLL_SECONDS = 5
+FRAME_WINDOW_SECONDS = 4
+SOAK_TIMEOUT_MARGIN_SECONDS = 30
 
 
 def shell(*args):
@@ -57,10 +62,11 @@ def check_pixels(scale):
     raise SystemExit("Missing upright rotation marker or background")
 
 
-def log(pid, *, injected=False):
+def log(pid, *, injected=False, since=None):
     if not pid.isdecimal() or (not injected and shell("pidof", PACKAGE) != pid):
         raise SystemExit("App process changed")
-    output = shell("logcat", "-d", "--pid=" + pid, "-v", "brief",
+    start = ("-T", since) if since else ()
+    output = shell("logcat", "-d", *start, "--pid=" + pid, "-v", "brief",
                    "Optics:V", "vulkan:E", "Vulkan:E", "VulkanValidationLayer:E", "'*:S'")
     errors = [line for line in output.splitlines() if line.startswith(("E/", "F/"))]
     if injected:
@@ -205,29 +211,99 @@ def restart(component, pid, args, device):
     return replacement
 
 
-def sample_animation(pid, scale, seconds):
+def presentation_window_count(seconds):
+    """Schedule at least three windows across a soak, about a minute apart at most."""
+    return max(3, 1 + (seconds + 59) // 60) if seconds else 0
+
+
+@dataclass
+class PresentationCursor:
+    layer: str = ""
+    last_stamp: int = 0
+
+
+def check_soak_log(pid, surface, previous=None):
+    # The device-wide ring can evict the initial presentation during a long
+    # soak. Put a checkpoint before each PID-filtered read, then establish
+    # that both ends of the interval still exist. A quiet app emits no log
+    # records of its own, so an empty PID-filtered result cannot prove this.
+    marker = uuid.uuid4().hex
+    shell("log", "-p", "i", "-t", "OpticsSoak", marker)
+    output = log(pid, since=previous[0] if previous else None)
+    if previous is None:
+        if presented_surface(output) != surface:
+            raise SystemExit("Presentation changed before animation sampling")
+    elif EVENT.search(output) or "device created:" in output:
+        raise SystemExit("Unexpected device or surface change during steady animation")
+
+    # Read only our own checkpoints. Use device epoch times for logcat -T
+    # and the host monotonic clock for scheduling and timeout decisions.
+    ids = f"{previous[1]}|{marker}" if previous else marker
+    history = shell("logcat", "-d", "-v", "time", "-v", "epoch", "-v", "usec",
+                    "-e", f"'{ids}'", "OpticsSoak:I", "'*:S'")
+    points = re.findall(r"^ *(\d+\.\d+) +I/OpticsSoak\( *\d+\): ([a-f0-9]{32})$", history, re.M)
+    if (not points or points[-1][1] != marker or
+            points[:-1] != ([previous] if previous else []) or
+            (previous and float(points[-1][0]) <= float(previous[0]))):
+        raise SystemExit("Incomplete logcat history during animation sampling")
+    return points[-1]
+
+
+def sample_animation(pid, surface, seconds, *, component=None):
     from PIL import ImageChops
-    samples = []
+    samples, windows = [], []
+    count = presentation_window_count(seconds) if component else 0
+    cursor = PresentationCursor()
+    checkpoint = check_soak_log(pid, surface)
     previous = None
-    start = time.monotonic()
-    for _ in range(seconds // 5 + 2):
-        current = check_pixels(scale)
-        if previous and not ImageChops.difference(previous, current).getbbox():
+    # Every iteration either waits up to five seconds for a poll, takes a
+    # final partial step to a window or measures that window. Bound the loop
+    # independently of the clock and reject a stalled device or host.
+    for _ in range(seconds // ANIMATION_POLL_SECONDS + 2 * count + 2):
+        current = check_pixels(surface.scale)
+        if previous is not None and not ImageChops.difference(previous, current).getbbox():
             raise SystemExit("Animation stopped advancing")
         previous = current
-        log(pid)
         memory = shell("dumpsys", "meminfo", pid)
+        checkpoint = check_soak_log(pid, surface, checkpoint)
         pss = re.search(r"TOTAL PSS:\s+(\d+)", memory)
-        if not pss:
+        if not pss or not int(pss[1]):
             raise SystemExit("No memory sample")
-        elapsed = time.monotonic() - start
+        now = time.monotonic()
+        if not samples:
+            start = now
+        elapsed = now - start
+        if (elapsed > seconds + SOAK_TIMEOUT_MARGIN_SECONDS or
+                (samples and elapsed - samples[-1]["seconds"] > SOAK_TIMEOUT_MARGIN_SECONDS)):
+            raise SystemExit("Animation sampling timed out")
         samples.append({"seconds": round(elapsed, 2), "pss_kib": int(pss[1])})
-        if elapsed >= seconds:
-            break
-        time.sleep(min(5, seconds - elapsed))
+        if len(windows) == count:
+            if elapsed >= seconds:
+                break
+            time.sleep(min(ANIMATION_POLL_SECONDS, seconds - elapsed))
+            continue
+
+        # Schedule from the original clock, so shell overhead cannot accumulate
+        # over the soak. Short runs still take three separate four-second reads.
+        due = (seconds - FRAME_WINDOW_SECONDS) * len(windows) / (count - 1)
+        if due + FRAME_WINDOW_SECONDS > elapsed + ANIMATION_POLL_SECONDS:
+            time.sleep(min(ANIMATION_POLL_SECONDS, due - elapsed))
+            continue
+        if due > elapsed:
+            time.sleep(due - elapsed)
+        # Keep screenshots and memory reads out of the timing window.
+        timing = sample_intervals(component, cursor=cursor)
+        end = time.monotonic() - start
+        if end > due + FRAME_WINDOW_SECONDS + SOAK_TIMEOUT_MARGIN_SECONDS:
+            raise SystemExit("Presentation sampling timed out")
+        windows.append({**timing, "seconds": round(end, 2)})
+    else:
+        raise SystemExit("Incomplete animation sampling")
+    if len(samples) < 2 or (windows and windows[-1]["seconds"] < seconds):
+        raise SystemExit("Incomplete sampling duration")
     print(f"Animation advanced across {len(samples)} samples, PSS (KiB):",
           [s["pss_kib"] for s in samples], flush=True)
-    return samples
+    return samples, windows
 
 
 def frame_history(dump):
@@ -255,22 +331,28 @@ def frame_history(dump):
     return int(rows[0]), stamps
 
 
-def sample_intervals(component):
+def sample_intervals(component, *, cursor=None):
     focused()
     listing = shell("dumpsys SurfaceFlinger --list | grep -F '" + component + "'")
     pattern = r"^(?:RequestedLayerState\{)?(" + re.escape(component) + r"#\d+)(?:\s|\}|$)"
     layers = re.findall(pattern, listing, re.MULTILINE)
     if len(layers) != 1:
         raise SystemExit("Expected a single identifiable demo buffer layer")
+    if cursor and cursor.layer and layers[0] != cursor.layer:
+        raise SystemExit("Demo buffer layer changed during frame sampling")
     command = ("dumpsys", "SurfaceFlinger", "--latency", layers[0])
     _, baseline = frame_history(shell(*command))
-    time.sleep(4)
+    if cursor and baseline[-1] < cursor.last_stamp:
+        raise SystemExit("SurfaceFlinger history went backwards")
+    time.sleep(FRAME_WINDOW_SECONDS)
     focused()
     period, stamps = frame_history(shell(*command))
     fresh = [t for t in stamps if t > baseline[-1]]
     intervals = [b - a for a, b in zip(fresh, fresh[1:])]
     if len(intervals) < 30:
         raise SystemExit("Insufficient new SurfaceFlinger presentation intervals")
+    if cursor:
+        cursor.layer, cursor.last_stamp = layers[0], stamps[-1]
     ordered = sorted(intervals)
     ranks = {f"p{p}": ordered[(len(ordered) * p - 1) // 100] for p in (50, 95, 99)}
     print(f"{len(intervals)} presentation intervals (ns): {ranks}, max={ordered[-1]}", flush=True)
@@ -286,7 +368,8 @@ def main():
     parser.add_argument("--services", action="store_true", help="debug UI instrumentation and recovery")
     parser.add_argument("--process-restart", action="store_true", help="reclaim the background demo")
     parser.add_argument("--soak-seconds", type=int, default=0, help="sample visible animation and PSS")
-    parser.add_argument("--frame-times", action="store_true", help="sample recent SurfaceFlinger intervals")
+    parser.add_argument("--frame-times", action="store_true",
+                        help="sample SurfaceFlinger intervals once or repeatedly across --soak-seconds")
     parser.add_argument("--apk", type=Path, help="require the installed APK to match this file")
     parser.add_argument("--report", type=Path, help="write successful measurements as JSON")
     args = parser.parse_args()
@@ -349,16 +432,20 @@ def main():
 
     if args.process_restart:
         pid = restart(component, pid, args, device)
-    samples = []
+    samples, windows = [], []
     timing = None
     if args.soak_seconds or args.frame_times:
         steady = wait_present(pid)
-        if args.frame_times:
-            timing = sample_intervals(component)
         if args.soak_seconds:
-            samples = sample_animation(pid, steady.scale, args.soak_seconds)
-        if presented_surface(log(pid)) != steady:
-            raise SystemExit("Unexpected swapchain changes during steady animation")
+            samples, windows = sample_animation(pid, steady, args.soak_seconds,
+                                                component=component if args.frame_times else None)
+            if windows:
+                # Preserve the single-window schema for existing readers.
+                timing = {key: value for key, value in windows[-1].items() if key != "seconds"}
+        else:
+            timing = sample_intervals(component)
+            if presented_surface(log(pid)) != steady:
+                raise SystemExit("Unexpected swapchain changes during steady animation")
     focused()
     if digest and installed_digest() != digest:
         raise SystemExit("Installed APK changed during verification")
@@ -372,7 +459,7 @@ def main():
             "pixels": args.pixels, "keyboard": args.keyboard, "process_restart": args.process_restart,
             "transitions": transitions, "configurations": configurations,
             "detachments": detachments, "animation_samples": samples,
-            "presentation": timing,
+            "presentation": timing, "presentation_windows": windows,
         }
         args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 

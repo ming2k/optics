@@ -107,6 +107,8 @@ A graphics-only client also needs to present without the application shell.
     Keep device automation on a dedicated runner for trusted revisions.
     Record the revision, local changes, device capabilities and observed
     transitions. Keep signing material and raw runner logs private.
+    [ADR-0226](0226-android-device-qualification.md) details runner
+    isolation and the optional release check.
 
 ## Alternatives and evidence
 

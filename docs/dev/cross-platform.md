@@ -23,11 +23,13 @@ arm64-v8a, API 33+ and the same [Vulkan requirements](../explanation/vulkan-back
 as Linux. The NDK backend uses NativeActivity, AChoreographer and AFontMatcher.
 The Linux CI job cross-compiles the SDK and device tests with and without
 text. It checks install plans, signed debug packages, unsigned release
-packages, Java services, native dependencies and 16 KiB alignment.
+packages, Java services, API 33 imports and 16 KiB alignment.
 The hosted job runs no Android code. Android has no desktop support tier.
-The separate [device workflow](guides/android-qualification.md#provision-a-dedicated-runner)
-requires an explicitly provisioned runner. Its results apply only to the
-tested hardware and revision.
+The [private device workflow](guides/android-qualification.md#provision-a-dedicated-runner)
+requires a dedicated runner. It compares identical artifacts on Adreno
+and Mali. Nightly runs additionally require the minimum and target APIs,
+4 KiB and 16 KiB devices and reviewed performance budgets. Results apply
+only to the tested hardware and revision.
 [ADR-0225](../adr/0225-android-native-vulkan.md) describes the split.
 
 ## Browser rendering

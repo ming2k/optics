@@ -70,8 +70,34 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
-  publish:
+  android:
     needs: qualify
+    if: vars.OPTICS_ANDROID_RELEASE_GATE != '' && vars.OPTICS_ANDROID_RELEASE_GATE != 'false'
+    environment: android-qualification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify the private lab's latest Android nightly
+        env:
+          OPTICS_ANDROID_RELEASE_GATE: ${{ vars.OPTICS_ANDROID_RELEASE_GATE }}
+          GH_TOKEN: ${{ secrets.OPTICS_ANDROID_LAB_READ }}
+          LAB_REPOSITORY: ${{ secrets.OPTICS_ANDROID_LAB_REPO }}
+        run: python3 -B tools/android/release_gate.py
+
+  publish:
+    needs: [qualify, android]
+    # A skipped lab check is valid only while hardware qualification is disabled.
+    if: >-
+      !cancelled() && needs.qualify.result == 'success' &&
+      (needs.android.result == 'success' ||
+      (needs.android.result == 'skipped' &&
+      (vars.OPTICS_ANDROID_RELEASE_GATE == '' || vars.OPTICS_ANDROID_RELEASE_GATE == 'false')))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

@@ -11,7 +11,8 @@ import subprocess
 import sys
 import tempfile
 
-from verify import ACCESSIBILITY, ACTIVITY, EDITOR, output, require, verify_elf
+from verify import (ACCESSIBILITY, ACTIVITY, EDITOR, api33_libdir, output, require,
+                    verify_elf, verify_imports)
 
 # Allowed Optics dependencies, including transitive dependencies which can
 # appear directly in DT_NEEDED when the linker retains them.
@@ -49,7 +50,7 @@ def staged_sdk(build):
     info = json.loads((build / "meson-info/intro-compilers.json").read_bytes())
     compiler = info["host"]["c"]["exelist"]
     tools = Path(compiler[0]).parent
-    platform = tools.parent / "sysroot/usr/lib/aarch64-linux-android/33"
+    platform = api33_libdir(tools)
     with tempfile.TemporaryDirectory() as tmp:
         stage = Path(tmp)
         subprocess.run(["meson", "install", "-C", build, "--skip-subprojects", "--no-rebuild",
@@ -59,12 +60,14 @@ def staged_sdk(build):
         check_framework(lib.parent / "share/optics/android")
         names = {f"liboptics_{m}.so" for m in MODULES}
         require({p.name for p in lib.glob("*.so*")} == names, "incomplete or unexpected shared SDK")
+        dependencies = {}
         for module, deps in MODULES.items():
             name = f"liboptics_{module}.so"
             require((lib / name).resolve().parent == lib.resolve(), f"unpackaged SDK file {name}")
             report = output(tools / "llvm-readelf", "-h", "-lW", "-d", "-n", lib / name)
-            verify_elf(report, name, platform, {f"liboptics_{dep}.so" for dep in deps})
+            dependencies[name] = verify_elf(report, name, platform, {f"liboptics_{dep}.so" for dep in deps})
             require(not re.search(r"\((?:RUNPATH|RPATH)\)", report), f"runtime search path in {name}")
+        verify_imports(tools, lib, dependencies)
         exports = output(tools / "llvm-nm", "-D", "--defined-only", lib / "liboptics_text.so")
         require(not re.search(r"^\S+\s+\w\s+(?:FT_|hb_|fribidi_)", exports, re.M),
                 "private font symbols exported by liboptics_text.so")

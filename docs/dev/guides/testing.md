@@ -464,6 +464,9 @@ host checks, the complete hardware run and runner setup. The ordinary host
 suite includes Android tooling and the C service bridges. The hosted
 Android job cross-compiles and verifies packages. Only the separate
 device run exercises installed Activities and the Android Vulkan driver.
+The [matrix tests](../../../tools/android/test_matrix.py) simulate dispatch,
+device changes and budget failures. The [release tests](../../../tools/android/test_release_gate.py)
+use local API and artifact fixtures without credentials.
 See [release qualification](release.md#android-device-qualification).
 
 On 2026-12-28 the V2561A ran Android 16, API 36, 4 KiB pages, Mali-G610 MC2,

@@ -1,6 +1,8 @@
-"""Inspect the actual manifest, DEX and native libraries in a packaged Optics APK."""
+"""Inspect packaged APKs and the native libraries delivered in the Android SDK."""
 
+from pathlib import Path
 import re
+import struct
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
@@ -14,6 +16,10 @@ EDITOR = "org.optics.window.OpticsEditor"
 ACCESSIBILITY = "org.optics.window.OpticsAccessibility"
 DEMO = "liboptics_demo.so"
 LAYER = "libVkLayer_khronos_validation.so"
+PAGE = 16 * 1024
+CORE_TESTS = {"device", "wsi", "graphics_pipeline", "compute_golden", "buffer_retire",
+              "canvas_render", "canvas_consistency", "android_recovery", "platform_input"}
+UPPER_TESTS = {"text_render_pipeline", "textedit", "a11y_activate", "app_headless_gpu"}
 
 
 def output(*args):
@@ -23,6 +29,10 @@ def output(*args):
 def require(condition, message):
     if not condition:
         raise SystemExit(f"Android verification failed: {message}")
+
+
+def api33_libdir(ndk_bin):
+    return ndk_bin.parent / "sysroot/usr/lib/aarch64-linux-android/33"
 
 
 def verify_elf(report, name, platform, packaged=()):
@@ -40,16 +50,59 @@ def verify_elf(report, name, platform, packaged=()):
     require(loads, f"{name} has no loadable segments")
     for load in loads:
         offset, address, align = (int(load[i], 16) for i in (1, 2, -1))
-        require(align >= 16384 and align.bit_count() == 1 and (offset - address) % align == 0,
+        require(align >= PAGE and align.bit_count() == 1 and (offset - address) % align == 0,
                 f"{name} needs 16 KiB LOAD alignment")
+    # On a 16 KiB device the loader protects the entire final RELRO page.
+    # Even a different writable LOAD must stay out of the tail of that page.
+    for line in report.splitlines():
+        if not line.lstrip().startswith("GNU_RELRO "):
+            continue
+        fields = line.split()
+        end = int(fields[2], 16) + int(fields[5], 16)
+        if end % PAGE == 0:
+            continue
+        for load in loads:
+            address, size = int(load[2], 16), int(load[5], 16)
+            if "W" in "".join(load[6:-1]):
+                require(address >= end + (-end % PAGE) or end >= address + size,
+                        f"{name} has writable data on the last 16 KiB RELRO page")
     needed = re.findall(r"\(NEEDED\).*?\[(.*?)\]", report)
     require(needed, f"cannot determine dependencies of {name}")
     for dep in needed:
-        require(dep != name and "/" not in dep and dep.endswith(".so")
+        require(dep != name and re.fullmatch(r"[^/:\\]+\.so", dep)
                 and (dep in packaged or (platform / dep).is_file()),
                 f"{name} needs unpackaged {dep}")
     if name in (DEMO, "liboptics_gfx.so"):
         require("libvulkan.so" in needed, f"{name} does not link Vulkan")
+    return needed
+
+
+def verify_imports(ndk_bin, directory, dependencies):
+    """Resolve each delivered DSO against its DT_NEEDED closure and API 33 NDK stubs."""
+    platform = api33_libdir(ndk_bin)
+    with tempfile.TemporaryDirectory() as tmp:
+        for name in dependencies:
+            # LLD checks a shared object only when all its dependencies are
+            # supplied. Unrelated siblings could hide an undeclared import.
+            paths = {}
+            pending = [name]
+            while pending:
+                dep = pending.pop()
+                if dep in paths:
+                    continue
+                if dep in dependencies:
+                    paths[dep] = directory / dep
+                    pending.extend(dependencies[dep])
+                else:
+                    paths[dep] = platform / dep
+            # Use the NDK linker for versioned symbols and optional weak
+            # imports. A library's Android note alone cannot detect newer APIs.
+            result = subprocess.run(
+                [ndk_bin / "ld.lld", "-shared", "--no-allow-shlib-undefined",
+                 "-o", Path(tmp) / "probe.so", *paths.values()],
+                capture_output=True, text=True, timeout=60)
+            require(result.returncode == 0,
+                    f"{name} cannot link against Android API 33:\n{result.stderr.strip()}")
 
 
 def manifest_elements(tree):
@@ -167,6 +220,19 @@ def verify_entries(package, libs, canvas):
     require(sorted(package.namelist()) == sorted(expected), "unexpected or missing APK entries")
     for name in stored:
         require(package.getinfo(name).compress_type == zipfile.ZIP_STORED, f"compressed {name}")
+    # zipalign pads the local header. Its extra length can differ from the
+    # central directory's, and it is the payload offset that mmap uses.
+    local = struct.Struct("<4s4xH16xHH")
+    for name in libs:
+        entry = package.getinfo("lib/arm64-v8a/" + name)
+        package.fp.seek(entry.header_offset)
+        header = package.fp.read(local.size)
+        require(len(header) == local.size, f"truncated local header for {name}")
+        signature, method, name_size, extra_size = local.unpack(header)
+        require(signature == b"PK\x03\x04" and method == zipfile.ZIP_STORED,
+                f"invalid native ZIP header for {name}")
+        require((entry.header_offset + local.size + name_size + extra_size) % PAGE == 0,
+                f"{name} needs 16 KiB ZIP alignment")
     require(package.testzip() is None, "corrupt APK entry")
 
 
@@ -191,13 +257,15 @@ def verify_apk(apk, tools, ndk_bin, *, canvas, release, layer, checks):
                 require(stream.read(16) != b"APK Sig Block 42", "release APK already signed")
         if not canvas:
             verify_dex(output(tools / "dexdump", apk), checks)
+        dependencies = {}
         for name in libs:
             entry = package.getinfo("lib/arm64-v8a/" + name)
             path = package.extract(entry, scratch)
-            verify_elf(output(ndk_bin / "llvm-readelf", "-h", "-lW", "-d", "-n", path), name,
-                       ndk_bin.parent / "sysroot/usr/lib/aarch64-linux-android/33")
+            report = output(ndk_bin / "llvm-readelf", "-h", "-lW", "-d", "-n", path)
+            dependencies[name] = verify_elf(report, name, api33_libdir(ndk_bin))
             symbols = output(ndk_bin / "llvm-nm", "-D", "--defined-only", path)
             if name == DEMO:
                 verify_exports(symbols, checks)
             else:
                 verify_layer(symbols, package.read(entry))
+        verify_imports(ndk_bin, Path(scratch) / "lib/arm64-v8a", dependencies)

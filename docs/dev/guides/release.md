@@ -121,6 +121,41 @@ A device lane needs a connected target and must fail on missing hardware
 or a skipped test. Review the [support tiers](../../adr/0202-platform-support-tiers-and-thin-backends.md)
 before changing any claim. A local run covers only its recorded configuration.
 
+### Enable the Android release check
+
+Leave the source repository variable `OPTICS_ANDROID_RELEASE_GATE` unset
+or set to `false` while the lab is unavailable. Once maintainers require
+hardware evidence for every source release, complete these steps.
+
+1. Qualify the [private controller](android-qualification.md#run-the-device-matrix)
+   and its [nightly budgets](android-qualification.md#calibrate-and-enable-nightly-checks).
+   Protect the source repository's release tags and the controller's
+   default branch. Restrict changes to both workflows.
+2. Create the [GitHub environment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+   `android-qualification` in the source repository. Restrict deployments
+   to version tags. Set two **environment secrets**. Use
+   `OPTICS_ANDROID_LAB_REPO` for the private controller's `owner/repo`
+   and `OPTICS_ANDROID_LAB_READ` for an expiring fine-grained token scoped
+   only to the controller with Actions read and repository metadata read.
+   Keep these secrets out of the writer and the lab runner.
+3. Set the source **repository variable** `OPTICS_ANDROID_RELEASE_GATE` to
+   `true`. For each candidate, hold Optics main at the release commit and
+   run `nightly` before tagging. Confirm the report's `source.commit`.
+   Leave the revision in place until publication so a newer run cannot
+   supersede it with results for a different commit.
+
+The [release workflow](../../../.github/workflows/release.yml) checks the
+latest `Android nightly` on the controller's default branch. The
+[verifier](../../../tools/android/release_gate.py) matches the current
+attempt, controller identity, artifact size, SHA-256 and exact Optics
+revision. It recomputes device coverage, timing and memory limits from
+the private report, then checks for a newer run or retry. A missing token,
+expired artifact, failed, pending or skipped nightly, or different source
+revision blocks publication. Manual checks and calibration cannot substitute
+for a nightly. Diagnose failures in the private controller, rerun the
+nightly on the same source revision and retry the release workflow.
+Record the decision and coverage gap if maintainers disable this gate.
+
 ### Metal 4 status
 
 **No resources available (无资源可用)** for Metal GPU qualification.
@@ -282,7 +317,8 @@ Review the hardware results and coverage limits. Prepare exactly one
 nonempty `## [VERSION] - YYYY-MM-DD` changelog section. The workflow uses
 that section as the public notes. Push the release commit to main first.
 Wait for both `ci.yml` and `ci-cross.yml` push runs on that exact SHA to
-succeed. Push one new annotated tag from the clean release checkout.
+succeed. If enabled, verify the [Android nightly](#enable-the-android-release-check)
+on the same commit. Push one new annotated tag from the clean release checkout.
 
 ```bash
 set -euo pipefail

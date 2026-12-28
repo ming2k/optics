@@ -255,3 +255,4 @@ module names. Earlier decisions keep their original vocabulary.
 | 0223 | [Module-owned tests and resource lifetimes](0223-module-owned-tests-and-resource-lifetimes.md) | Draft |  |
 | 0224 | [Exact-version interfaces and platform interoperability](0224-versioned-interfaces-and-platform-interop.md) | Draft |  |
 | 0225 | [Android NativeActivity and Vulkan presentation](0225-android-native-vulkan.md) | Draft |  |
+| 0226 | [Isolate Android hardware verification from public CI](0226-android-device-qualification.md) | Draft |  |

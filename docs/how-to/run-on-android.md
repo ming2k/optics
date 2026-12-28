@@ -88,7 +88,10 @@ expected injected device loss is isolated from the normal loop's log.
 `--process-restart` uses `am kill` on the background demo after Home,
 returns to its existing task, and checks the saved rotation count under a
 new PID. `--soak-seconds` checks that the visible scene changes and samples
-process proportional set size (PSS). The JSON report contains the APK
+process proportional set size (PSS). It writes random `OpticsSoak`
+checkpoints with the device's `log` command and uses `logcat -T` and
+`-e` to detect gaps as older log entries expire. It never clears logcat.
+The JSON report contains the APK
 hash, model, page size, GPU, driver, checks run, transitions and memory
 samples. A short run cannot establish a
 thermal or memory baseline. Use the same procedure without `--services` for
@@ -189,6 +192,12 @@ nanoseconds. The history has limited capacity. Only fresh, contiguous
 samples count. The probe fails when it cannot identify a unique layer or
 obtain at least 30 intervals. This measures display cadence. Use a system
 trace for GPU costs, input latency and sustained performance.
+
+Combine `--frame-times` and `--soak-seconds 1800` for a 30-minute run.
+Keep the phone awake. The report records 31 separate samples in
+`presentation_windows`, with screenshots and PSS reads between windows.
+`presentation` holds the final window. The reported display period and
+intervals are in nanoseconds.
 
 ## Integrate the C libraries
 

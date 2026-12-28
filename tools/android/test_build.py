@@ -1,19 +1,22 @@
 """Negative packaging tests. Also runnable on a host without an Android SDK."""
 
 from io import BytesIO
+import os
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import xml.etree.ElementTree as ET
 import zipfile
 
 from build import ANDROID, write_manifest
 from check_sdk import check_flags, check_framework
-from verify import (ACTIVITY, CHECKS, DEMO, LAYER, NATIVE_ACTIVITY, PACKAGE, verify_apk, verify_dex,
-                    verify_elf, verify_entries, verify_exports, verify_layer, verify_manifest)
+from verify import (ACTIVITY, CHECKS, DEMO, LAYER, NATIVE_ACTIVITY, PACKAGE, api33_libdir, output,
+                    verify_apk, verify_dex, verify_elf, verify_entries, verify_exports, verify_imports,
+                    verify_layer, verify_manifest)
 
 
 class AndroidPackaging(unittest.TestCase):
@@ -96,17 +99,27 @@ launchable-activity: name='{ACTIVITY}'
         canvas = ["AndroidManifest.xml", "resources.arsc", library]
         ui = [*canvas, "classes.dex"]
 
-        def check(files, *, compressed=None, native_only=False):
+        def check(files, *, compressed=None, native_only=False, layer=False, misaligned=None):
             data = BytesIO()
             with zipfile.ZipFile(data, "w") as package:
                 for name in files:
+                    info = zipfile.ZipInfo(name)
+                    if name.endswith(".so"):
+                        alignment = 4096 if name == misaligned else 16384
+                        info.extra = bytes(-(data.tell() + 30 + len(name)) % alignment)
                     method = zipfile.ZIP_DEFLATED if name == compressed else zipfile.ZIP_STORED
-                    package.writestr(name, b"payload", compress_type=method)
+                    package.writestr(info, b"payload", compress_type=method)
+                    info.extra = b""  # zipalign padding occurs only in the local header.
             with zipfile.ZipFile(data) as package:
-                verify_entries(package, [DEMO], native_only)
+                verify_entries(package, [DEMO, LAYER] if layer else [DEMO], native_only)
 
         check(canvas, native_only=True)
         check(ui)
+        validation = "lib/arm64-v8a/" + LAYER
+        check([*ui, validation], layer=True)
+        for native in (library, validation):
+            with self.subTest(native=native), self.assertRaisesRegex(SystemExit, "16 KiB ZIP"):
+                check([*ui, validation], layer=True, misaligned=native)
         for name in (library, "resources.arsc"):
             with self.subTest(name=name), self.assertRaisesRegex(SystemExit, "compressed"):
                 check(ui, compressed=name)
@@ -222,6 +235,18 @@ launchable-activity: name='{ACTIVITY}'
             platform = Path(temp)
             (platform / "libvulkan.so").touch()
             verify_elf(report, DEMO, platform)
+            # The final read-only page must not contain subsequent writable
+            # data. A shorter LOAD with no data after RELRO is still safe.
+            relro = "  GNU_RELRO 0x010000 0x014000 0x014000 0x01000 0x04000 R 0x1\n"
+            verify_elf(report + relro, DEMO, platform)
+            unaligned = relro.replace("0x04000", "0x03000")
+            with self.assertRaisesRegex(SystemExit, "RELRO"):
+                verify_elf(report + unaligned, DEMO, platform)
+            shorter = report.replace("0x08000 0x08000 RW", "0x02000 0x03000 RW") + unaligned
+            verify_elf(shorter, DEMO, platform)
+            with self.assertRaisesRegex(SystemExit, "RELRO"):
+                verify_elf(shorter + "  LOAD 0x013000 0x017000 0x017000 0x100 0x100 RW 0x4000\n",
+                           DEMO, platform)
             # The official Khronos Android build omits SONAME and targets API 26.
             verify_elf(report.replace("(SONAME)", "absent").replace("21 00", "1a 00"), LAYER, platform)
             for before, after in (("liboptics_demo.so", "wrong.so"), ("little endian", "big endian"),
@@ -231,6 +256,73 @@ launchable-activity: name='{ACTIVITY}'
                                   ("0x014000", "0x015000"), ("libvulkan.so", "libprivate.so")):
                 with self.subTest(after=after), self.assertRaises(SystemExit):
                     verify_elf(report.replace(before, after), DEMO, platform)
+
+    def test_import_checks_only_use_the_declared_dependency_closure(self):
+        tools = Path("ndk/bin")
+        sdk = Path("sdk/lib")
+        platform = api33_libdir(tools)
+        dependencies = {"libapp.so": ["libui.so", "libc.so"],
+                        "libui.so": ["libgfx.so", "libc.so"],
+                        "libgfx.so": ["libvulkan.so"],
+                        "libunrelated.so": ["liblog.so"]}
+        with patch("verify.subprocess.run") as run:
+            run.return_value.returncode = 0
+            verify_imports(tools, sdk, dependencies)
+        self.assertEqual(run.call_count, len(dependencies))
+        links = {}
+        for call in run.call_args_list:
+            args, = call.args
+            self.assertIn("--no-allow-shlib-undefined", args)
+            inputs = [path for path in args if isinstance(path, Path) and path.suffix == ".so"
+                      and path.parent in (sdk, platform)]
+            links[inputs[0].name] = set(inputs)
+        self.assertEqual(links["libapp.so"], {sdk / "libapp.so", sdk / "libui.so", sdk / "libgfx.so",
+                                              platform / "libc.so", platform / "libvulkan.so"})
+        self.assertEqual(links["libgfx.so"], {sdk / "libgfx.so", platform / "libvulkan.so"})
+
+    def test_api33_note_does_not_hide_newer_imports(self):
+        # The Android CI job supplies the NDK. Other host test suites need no SDK.
+        ndk = os.getenv("NDK_HOME") or os.getenv("ANDROID_NDK_HOME")
+        if not ndk:
+            self.skipTest("no NDK configured")
+        prebuilt = Path(ndk) / "toolchains/llvm/prebuilt"
+        tools = next(prebuilt.glob("*/bin"), None)
+        if not tools or not (api33_libdir(tools).parent / "34/libandroid.so").is_file():
+            self.skipTest("test needs NDK stubs through API 34")
+        platform = api33_libdir(tools)
+        newer = platform.parent / "34"
+        with tempfile.TemporaryDirectory() as tmp:
+            lib = Path(tmp) / "libprobe.so"
+            # Only the API 34 stubs supply these two symbols. Link them into
+            # an otherwise valid API 33 library, then check the final binary.
+            source = """
+IMPORT int AConfiguration_getGrammaticalGender(void *);
+IMPORT int close_range(unsigned, unsigned, int);
+int probe(void *config) {
+#ifdef OPTIONAL
+    if (!AConfiguration_getGrammaticalGender || !close_range)
+        return -1;
+#endif
+    return AConfiguration_getGrammaticalGender(config) + close_range(0, 1, 0);
+}
+"""
+            for weak in (False, True):
+                flags = ["-DOPTIONAL", "-DIMPORT=[[gnu::weak]] extern"] if weak else ["-DIMPORT=extern"]
+                subprocess.run([tools / "clang", "--target=aarch64-linux-android33", "-shared", *flags,
+                                "-std=c23", "-fPIC", "-Wl,-soname,libprobe.so", "-Wl,--no-undefined",
+                                "-Wl,-z,max-page-size=16384,-z,common-page-size=16384",
+                                "-x", "c", "-", "-x", "none", newer / "libandroid.so",
+                                newer / "libc.so", "-o", lib],
+                               input=source, text=True, check=True, timeout=30)
+                report = output(tools / "llvm-readelf", "-h", "-lW", "-d", "-n", lib)
+                deps = {lib.name: verify_elf(report, lib.name, platform)}
+                if weak:
+                    verify_imports(tools, lib.parent, deps)
+                else:
+                    with self.assertRaisesRegex(SystemExit, "API 33") as error:
+                        verify_imports(tools, lib.parent, deps)
+                    self.assertIn("AConfiguration_getGrammaticalGender", str(error.exception))
+                    self.assertIn("close_range@LIBC_U", str(error.exception))
 
 
 if __name__ == "__main__":

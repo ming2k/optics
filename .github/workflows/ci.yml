@@ -42,6 +42,11 @@ jobs:
         with:
           args: -color -shellcheck= -pyflakes=
 
+      - name: Lint the private Android controller template
+        uses: docker://rhysd/actionlint:1.7.12
+        with:
+          args: -color -shellcheck= -pyflakes= tools/android/ci-android-device.yml
+
       - name: Check tracked shell scripts
         shell: bash
         run: git ls-files -z -- '*.sh' | xargs -0 -r shellcheck --

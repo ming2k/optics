@@ -7,6 +7,7 @@ from pathlib import Path
 from meson_info import ROOT, Build
 
 sys.path.insert(0, str(ROOT / "tools"))
+from android.verify import CORE_TESTS, UPPER_TESTS
 from c_source import is_library_test
 
 VULKAN_ONLY = {"optics/gfx/vulkan.h", "optics/gfx/compute.h", "optics/gfx/effect.h"}
@@ -35,13 +36,10 @@ class InstallPlan(unittest.TestCase):
         if build.system != "android" or not build.options["tests"]:
             return
         cases = [t for t in build.read("tests") if "optics:android" in t["suite"]]
-        critical = {"device", "wsi", "graphics_pipeline", "compute_golden", "buffer_retire",
-                    "canvas_render", "canvas_consistency", "android_recovery", "platform_input"}
-        full = {"text_render_pipeline", "textedit", "a11y_activate", "app_headless_gpu"}
         names = {case["name"] for case in cases}
         self.assertEqual(len(names), len(cases))
-        self.assertFalse(critical - names, critical - names)
-        self.assertEqual(full & names, full if build.text else set())
+        self.assertFalse(CORE_TESTS - names, CORE_TESTS - names)
+        self.assertEqual(UPPER_TESTS & names, UPPER_TESTS if build.text else set())
         for case in cases:
             with self.subTest(test=case["name"]):
                 self.assertFalse(case["is_parallel"])
