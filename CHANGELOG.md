@@ -15,6 +15,8 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.132] - 2026-12-28
+
 ### Added
 
 - Experimental [Android C support](docs/how-to/run-on-android.md) for
@@ -31,13 +33,16 @@ silently reading a different descriptor layout.
 
 ### Changed
 
-- Rebuild C applications and bindings together. Surface info includes
+- **Breaking C ABI**. Rebuild C applications and Rust bindings against
+  `0.0.132`. Surface info includes
   buffer rotation, window events include per-contact touch input, and the
   UI and window input structs carry scoped IME edits and selection offsets.
   Canvas applies the window rotation automatically.
 - Vulkan callers should resize for `OPTICS_GFX_ERROR_SURFACE_LOST` and
   replace the surface for `OPTICS_GFX_ERROR_NATIVE_SURFACE_LOST`.
   Unchanged suboptimal swapchains continue presenting.
+- The light and dark presets use revised neutral colors. Checkbox marks
+  and switch knobs choose a contrasting color for light accents.
 
 ### Fixed
 
@@ -48,6 +53,12 @@ silently reading a different descriptor layout.
   within a fixed limit.
 - Clear cancelled touches and stale composition when input filters consume
   events. Reject stale Android accessibility actions after a failed tree update.
+
+### Verification limits
+
+- Android support is experimental. The development builds ran on Adreno
+  740 and Mali-G610 MC2. The final shader changes still need a Mali rerun.
+- Metal 4 hardware verification was unavailable. macOS CI remains disabled.
 
 ## [0.0.131] - 2026-12-28
 
