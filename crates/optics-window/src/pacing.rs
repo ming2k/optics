@@ -1,5 +1,17 @@
 use crate::sys;
 
+/// Monotonic clock in nanoseconds (`optics_window_now_ns`).
+///
+/// Uses the same clock as window's pacing deadlines and wake timers
+/// (`CLOCK_MONOTONIC` on POSIX, `QueryPerformanceCounter` on Windows). Only
+/// differences are meaningful; the epoch is unspecified. Safe to call from any
+/// thread, with or without an active application loop.
+#[must_use]
+pub fn now_ns() -> i64 {
+    // SAFETY: pure thread-safe monotonic clock read.
+    unsafe { sys::optics_window_now_ns() }
+}
+
 /// Request one more frame at window's active animation cadence.
 ///
 /// Call this during a build or record callback while host-owned, time-based

@@ -99,7 +99,7 @@ typedef struct optics_window_file_uri_to_path_opts {
     size_t out_cap;
 } optics_window_file_uri_to_path_opts;
 
-OPTICS_WINDOW_API int
+[[nodiscard]] OPTICS_WINDOW_API int
 optics_window_file_uri_to_path(const optics_window_file_uri_to_path_opts *opts);
 
 #ifdef __cplusplus

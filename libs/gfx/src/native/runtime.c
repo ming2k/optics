@@ -24,14 +24,19 @@ optics_gfx_result optics_gfx_device_create(const optics_gfx_device_desc *desc,
     const optics_gfx_observe_opts *observe = nullptr;
     bool features = false;
     for (const chain *p = desc->next; p; p = p->next) {
-        if (p->type == OPTICS_GFX_TYPE_OBSERVE_OPTS && !observe)
+        if (p->type == OPTICS_GFX_TYPE_OBSERVE_OPTS) {
+            if (observe)
+                return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
             observe = (const void *)p;
-        else if (p->type == OPTICS_GFX_TYPE_DEVICE_FEATURES_DESC && !features) {
+        } else if (p->type == OPTICS_GFX_TYPE_DEVICE_FEATURES_DESC) {
+            if (features)
+                return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
             features = true;
             if (((const optics_gfx_device_features_desc *)p)->required)
                 return OPTICS_GFX_ERROR_UNSUPPORTED;
-        } else
-            return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+        }
+        /* Unknown tagged extensions are ignored for forward compatibility,
+         * matching vulkan/device.c and the descriptor ABI policy. */
     }
     optics_gfx_device *d = calloc(1, sizeof *d);
     if (!d)
@@ -169,11 +174,22 @@ optics_gfx_surface *optics_gfx_surface_retain(optics_gfx_surface *s) {
         atomic_fetch_add(&s->refs, 1);
     return s;
 }
+static void drop_refs(optics_gfx_frame *f);
+
+static void frame_reset(optics_gfx_frame *f) {
+    if (!f)
+        return;
+    f->trace = nullptr;
+    drop_refs(f);
+    f->pass = false;
+    f->state = OPTICS_GFX_FRAME_STATE_INVALID;
+}
+
 void optics_gfx_surface_release(optics_gfx_surface *s) {
     if (!s || atomic_fetch_sub(&s->refs, 1) != 1)
         return;
     optics_gfx_device *d = s->device;
-    optics_gfx_frame_abandon(&s->frame);
+    frame_reset(&s->frame);
     optics_gfx_buffer_release(s->transient);
     optics_gfx_readback_release(s->capture);
     native_destroy(s->gpu);
@@ -364,7 +380,7 @@ optics_gfx_result optics_gfx_frame_submit(optics_gfx_frame *f) {
             return prep;
     }
     optics_gfx_platform_mutex_lock(&s->device->lock);
-    if (!s->initialized)
+    if (!s->initialized && !f->render_plan.indexed)
         s->words[2] |= NATIVE_RESET;
     optics_gfx_result r = native_submit(s->gpu, s->words, s->used * 4ull, f->region.width != 0);
     optics_gfx_platform_mutex_unlock(&s->device->lock);
@@ -399,12 +415,17 @@ optics_gfx_result optics_gfx_frame_present(optics_gfx_frame *f) {
         s->presented_epoch = s->damage_history.committed;
     return r;
 }
+void optics_gfx_frame_cancel(optics_gfx_frame *f) {
+    if (f && f->state == OPTICS_GFX_FRAME_STATE_RECORDING && !f->pass)
+        frame_reset(f);
+}
 void optics_gfx_frame_abandon(optics_gfx_frame *f) {
-    if (!f)
+    if (!f || f->state != OPTICS_GFX_FRAME_STATE_SUBMITTED)
         return;
+    f->trace = nullptr;
     drop_refs(f);
     f->pass = false;
-    f->state = OPTICS_GFX_FRAME_STATE_INVALID;
+    f->state = OPTICS_GFX_FRAME_STATE_PRESENTED;
 }
 optics_gfx_result optics_gfx_surface_read_pixels(optics_gfx_surface *s, void *out, size_t bytes) {
     if (!s || !out)

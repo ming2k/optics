@@ -29,7 +29,7 @@
 /* Resolve a per-codepoint script, letting Common/Inherited extend the run. */
 static hb_script_t resolve_script(hb_unicode_funcs_t *uf, uint32_t cp, hb_script_t cur) {
     hb_script_t sc = hb_unicode_script(uf, cp);
-    if (sc == HB_SCRIPT_COMMON || sc == HB_SCRIPT_INHERITED || sc == HB_SCRIPT_UNKNOWN)
+    if (txt_script_inherits(sc))
         return cur != HB_SCRIPT_INVALID ? cur : sc;
     return sc;
 }

@@ -160,6 +160,15 @@ impl DataGrid {
             })
             .collect();
 
+        let expected_cells = row_count
+            .checked_mul(raw_cols.len())
+            .expect("DataGrid::show: row_count * cols.len() overflow");
+        assert!(
+            cell_texts.is_empty() || cell_texts.len() >= expected_cells,
+            "DataGrid::show: cell_texts.len() ({}) must be 0 or at least row_count * cols.len() ({expected_cells})",
+            cell_texts.len()
+        );
+
         let cell_cstrings: Vec<CString> = cell_texts
             .iter()
             .map(|&s| CString::new(s).unwrap_or_default())
@@ -171,9 +180,17 @@ impl DataGrid {
         let mut raw_sel = *selected_row as u32;
         let raw_opts = optics_ui_sys::optics_ui_datagrid_opts {
             id: id_c.as_ptr(),
-            cols: raw_cols.as_mut_ptr(),
+            cols: if raw_cols.is_empty() {
+                std::ptr::null_mut()
+            } else {
+                raw_cols.as_mut_ptr()
+            },
             col_count: raw_cols.len() as u32,
-            cell_texts: cell_ptrs.as_ptr(),
+            cell_texts: if cell_ptrs.is_empty() {
+                std::ptr::null()
+            } else {
+                cell_ptrs.as_ptr()
+            },
             row_count: row_count as u32,
             selected_row: &mut raw_sel,
             height: self.height,

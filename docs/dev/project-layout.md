@@ -8,7 +8,7 @@
 ├── Cargo.lock          Single Rust dependency graph lockfile
 ├── crates/             Rust crates (`optics-*`, `optics-*-sys`, `optics-build`) (ADR-0169, ADR-0176)
 ├── docs/               Tutorials, guides, reference, decisions, and dev docs
-├── examples/           getting_started/ starters and showcase/ applications (ADR-0171)
+├── examples/           getting_started/, showcase/, and android/ applications (ADR-0171, ADR-0225)
 ├── include/            Canonical umbrella C23 header <optics/optics.h> (ADR-0160)
 ├── libs/
 │   ├── gfx/            Native GPU RHI, 2D canvas, compute, effects
@@ -28,7 +28,7 @@
 |------|----------------|----------------|-------|----------|
 | `gfx` | `libs/gfx/include/optics/gfx/` | `libs/gfx/src/` | `libs/gfx/tests/` | `examples/getting_started/` |
 | `text` | `libs/text/include/optics/text.h` | `libs/text/src/` | `libs/text/tests/` | `examples/showcase/` |
-| `ui` | `libs/ui/include/optics/ui/` | `libs/ui/src/` | `libs/ui/tests/` | `examples/showcase/` |
+| `ui` | `libs/ui/include/optics/ui.h`, `libs/ui/include/optics/ui/` | `libs/ui/src/` | `libs/ui/tests/` | `examples/showcase/` |
 | `window` | `libs/window/include/optics/window/` | `libs/window/src/` | `libs/window/tests/` | `examples/getting_started/` |
 | `app` | `libs/app/include/optics/app.h` | `libs/app/src/` | `libs/app/tests/` | `examples/getting_started/` |
 | `optics` | `include/optics/optics.h` | Umbrella facade (`optics_dep`, ADR-0160/0164) | `tests/optics/` | — |
@@ -49,7 +49,7 @@ The following paths are relative to the library's `src/` directory.
 | Paragraph layout | [Line breaking and caret mapping](../../libs/text/src/paragraph.c) | The [paragraph cache](../../libs/text/src/paragraph_cache.c) owns copies of complete geometry. Each request supplies paint and output buffers. |
 | UI invalidation | [Damage computation](../../libs/ui/src/render/damage.c) | [Paint bounds](../../libs/ui/src/render/paint_bounds.h) are shared with [command encoding](../../libs/ui/src/render/commands.c) and [snapshot capture](../../libs/ui/src/render/snapshot.c). [Frame orchestration](../../libs/ui/src/core/frame.c) determines when to refresh the damage cache. |
 | Text editing | [Widget entry point](../../libs/ui/src/widgets/textedit/widget.c) | The model owns buffer edits and undo. Input interprets events, and the view resolves geometry and painting. |
-| Window events or presentation | [Input](../../libs/window/src/input/) or [frame handoff](../../libs/window/src/frame/) | The native event loops live in `wayland/`, `win32/` and `cocoa/`. Linux system services live in `linux/`. |
+| Window events or presentation | [Input](../../libs/window/src/input/) or [frame handoff](../../libs/window/src/frame/) | The native event loops live in `wayland/`, `win32/`, `cocoa/` and `android/`. Linux system services live in `linux/`. |
 | Window and UI integration | [Application shell](../../libs/app/src/app.c) | The shell adapts the window host interface to a UI context. |
 
 ## Rust Crates
@@ -79,8 +79,9 @@ and [linkage selection](../../crates/optics-build/src/link.rs) have separate ent
 - Keep umbrella and cross-library contracts in `tests/optics/`, repository
   checks in `tests/project/` and reusable fixtures in `tests/support/`.
 - Add runnable demonstrations under `examples/getting_started/` for a
-  single-concept starter, or `examples/showcase/` for a multi-layer flagship
-  application ([ADR-0171](../adr/0171-curated-examples-taxonomy-and-showcase-design-system.md)).
+  single-concept starter, `examples/showcase/` for a multi-layer flagship
+  application ([ADR-0171](../adr/0171-curated-examples-taxonomy-and-showcase-design-system.md)),
+  or `examples/android/` for the Android NativeActivity host ([ADR-0225](../adr/0225-android-native-vulkan.md)).
 - Add FFI declarations and safe wrappers to the corresponding `optics-*` crate
   under `crates/` in the same change as a public C API update. Cargo workspace
   membership lives in the repository-root `Cargo.toml`.

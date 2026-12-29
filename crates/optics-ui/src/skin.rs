@@ -8,12 +8,6 @@ pub fn default_skin(kind: WidgetKind) -> SkinFn {
     unsafe { sys::optics_ui_default_skin(kind) }
 }
 
-/// Push a filled rect from inside a skin (ADR-0059). `rel` is node-local;
-/// a zero w/h spans the full node box.
-///
-/// # Safety
-/// `ui` and `node` must be the values the skin was called with, during
-/// that call.
 /// Borrow a node's retained skin scratch (ADR-0061): four floats, zeroed on
 /// the node's first touch, living and dying with the node. Mechanism, not
 /// animation — a caller-owned skin stores its own state (a spring's

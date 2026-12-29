@@ -27,7 +27,8 @@
 #include <stdint.h>
 
 typedef struct optics_window_accum {
-    double cx, cy;                            /* latest cursor, surface-local   */
+    double cx, cy; /* latest cursor, surface-local   */
+    optics_window_pointer_kind pointer_kind;
     bool down[OPTICS_WINDOW_BUTTON_COUNT];    /* held state (persists)          */
     bool pressed[OPTICS_WINDOW_BUTTON_COUNT]; /* edges this frame               */
     bool released[OPTICS_WINDOW_BUTTON_COUNT];
@@ -59,7 +60,12 @@ static_assert(sizeof((optics_window_accum *)nullptr)->preedit ==
  * the host callback can enter the accumulator (ADR-0107). */
 void optics_window_emit_pointer(optics_window_accum *acc, optics_window_event_type type, double x,
                                 double y);
+void optics_window_emit_pointer_with_kind(optics_window_accum *acc, optics_window_event_type type,
+                                          double x, double y, optics_window_pointer_kind kind);
 void optics_window_emit_button(optics_window_accum *acc, optics_window_event_button button);
+void optics_window_emit_button_with_kind(optics_window_accum *acc,
+                                         optics_window_event_button button,
+                                         optics_window_pointer_kind kind);
 void optics_window_emit_scroll(optics_window_accum *acc, double dx, double dy, bool continuous);
 void optics_window_emit_key(optics_window_accum *acc, int key, bool pressed, bool repeat);
 void optics_window_emit_modifiers(optics_window_accum *acc, uint32_t mods);

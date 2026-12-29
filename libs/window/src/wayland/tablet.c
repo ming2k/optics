@@ -353,6 +353,8 @@ void optics_window_wayland__tablet_set_seat(struct wl_seat *seat) {
 }
 
 void optics_window_wayland__tablet_fill_input(optics_window_input *in) {
+    if (g_tablet.in_proximity)
+        in->pointer_kind = OPTICS_WINDOW_POINTER_PEN;
     in->pen_active = g_tablet.in_proximity && g_tablet.down;
     /* Tools without a pressure axis never send pressure events; contact
      * should still read as full pressure so opacity math degrades

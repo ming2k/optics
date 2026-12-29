@@ -1,10 +1,37 @@
 //! Per-frame input snapshot and a small builder over the C `optics_ui_input`.
 //!
-//! A host (your event loop, or `ui-shell-wayland`) fills one of these each frame
+//! A host (your event loop, or `optics-app`) fills one of these each frame
 //! from platform events and hands it to [`crate::Ui::frame`]. The C side reads
 //! it read-only for the duration of the frame.
 
 use optics_ui_sys as sys;
+
+/// Pointer device modality that produced the frame's cursor coordinates (ADR-0230).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PointerKind {
+    #[default]
+    Mouse,
+    Touch,
+    Pen,
+}
+
+impl PointerKind {
+    fn from_raw(raw: sys::optics_ui_pointer_kind) -> Self {
+        match raw {
+            sys::optics_ui_pointer_kind::OPTICS_UI_POINTER_TOUCH => Self::Touch,
+            sys::optics_ui_pointer_kind::OPTICS_UI_POINTER_PEN => Self::Pen,
+            sys::optics_ui_pointer_kind::OPTICS_UI_POINTER_MOUSE => Self::Mouse,
+        }
+    }
+
+    fn to_raw(self) -> sys::optics_ui_pointer_kind {
+        match self {
+            Self::Mouse => sys::optics_ui_pointer_kind::OPTICS_UI_POINTER_MOUSE,
+            Self::Touch => sys::optics_ui_pointer_kind::OPTICS_UI_POINTER_TOUCH,
+            Self::Pen => sys::optics_ui_pointer_kind::OPTICS_UI_POINTER_PEN,
+        }
+    }
+}
 
 /// Mouse buttons, matching `optics_ui_mouse_button`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,6 +72,18 @@ impl Input {
     pub fn set_cursor(&mut self, x: f32, y: f32) -> &mut Self {
         self.0.cursor = sys::optics_gfx_point { x, y };
         self
+    }
+
+    /// Set the pointer device modality for this frame (defaults to [`PointerKind::Mouse`]).
+    pub fn set_pointer_kind(&mut self, kind: PointerKind) -> &mut Self {
+        self.0.pointer_kind = kind.to_raw();
+        self
+    }
+
+    /// Pointer device modality that produced this frame's cursor coordinates.
+    #[must_use]
+    pub fn pointer_kind(&self) -> PointerKind {
+        PointerKind::from_raw(self.0.pointer_kind)
     }
 
     /// Whether a button is currently held. The host should also call
@@ -103,10 +142,13 @@ impl Input {
     }
 
     /// Set the committed UTF-8 text for this frame (e.g. typed characters).
-    /// Truncated to the C buffer (31 bytes + NUL).
+    /// Truncated at a UTF-8 codepoint boundary to fit the C buffer (255 bytes + NUL).
     pub fn set_text(&mut self, text: &str) -> &mut Self {
         let cap = self.0.text_utf8.len() - 1;
-        let n = text.len().min(cap);
+        let mut n = text.len().min(cap);
+        while n > 0 && !text.is_char_boundary(n) {
+            n -= 1;
+        }
         for (dst, &src) in self.0.text_utf8.iter_mut().zip(&text.as_bytes()[..n]) {
             *dst = src as std::os::raw::c_char;
         }
@@ -117,18 +159,21 @@ impl Input {
     /// Set the in-progress IME composition (preedit) for this frame: the
     /// uncommitted text, the caret byte-offset within it, and the active-clause
     /// byte range `[sel_lo, sel_hi)`. The committed result still arrives through
-    /// [`Input::set_text`]. Pass an empty string to clear. Truncated to the C
-    /// buffer (63 bytes + NUL).
+    /// [`Input::set_text`]. Pass an empty string to clear. Truncated at a UTF-8
+    /// codepoint boundary to fit the C buffer (255 bytes + NUL).
     pub fn set_preedit(&mut self, text: &str, cursor: u32, sel_lo: u32, sel_hi: u32) -> &mut Self {
         let cap = self.0.preedit_utf8.len() - 1;
-        let n = text.len().min(cap);
+        let mut n = text.len().min(cap);
+        while n > 0 && !text.is_char_boundary(n) {
+            n -= 1;
+        }
         for (dst, &src) in self.0.preedit_utf8.iter_mut().zip(&text.as_bytes()[..n]) {
             *dst = src as std::os::raw::c_char;
         }
         self.0.preedit_utf8[n] = 0;
-        self.0.preedit_cursor = cursor;
-        self.0.preedit_sel_lo = sel_lo;
-        self.0.preedit_sel_hi = sel_hi;
+        self.0.preedit_cursor = cursor.min(n as u32);
+        self.0.preedit_sel_lo = sel_lo.min(n as u32);
+        self.0.preedit_sel_hi = sel_hi.min(n as u32);
         self
     }
 
@@ -291,7 +336,7 @@ pub struct KeyEvent {
 
 fn cchar_slice_valid_utf8(buf: &[std::os::raw::c_char]) -> &str {
     // SAFETY: c_char and u8 have identical size and alignment (1).
-    let bytes: &[u8] = unsafe { std::slice::from_raw_parts(buf.as_ptr() as *const u8, buf.len()) };
+    let bytes: &[u8] = unsafe { std::slice::from_raw_parts(buf.as_ptr().cast::<u8>(), buf.len()) };
     let len = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
     let slice = &bytes[..len];
     match std::str::from_utf8(slice) {

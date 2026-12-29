@@ -231,3 +231,32 @@ fn system_prefers_dark_is_consistent_with_query() {
         matches!(scheme, ColorScheme::PreferDark | ColorScheme::NoPreference)
     );
 }
+
+#[test]
+fn now_ns_is_monotonic_and_positive() {
+    let t0 = now_ns();
+    let t1 = now_ns();
+    assert!(t0 > 0, "expected positive monotonic timestamp, got {t0}");
+    assert!(t1 >= t0, "monotonic clock went backwards: {t1} < {t0}");
+}
+
+#[test]
+fn a11y_prefs_query_and_roundtrip() {
+    let prefs = query_a11y_prefs();
+    assert!(
+        prefs.text_scale.is_finite() && prefs.text_scale > 0.0,
+        "text_scale must be finite positive, got {}",
+        prefs.text_scale
+    );
+    let raw = prefs.to_raw();
+    assert_eq!(A11yPrefs::from(raw), prefs);
+    assert_eq!(
+        A11yPrefs::default(),
+        A11yPrefs {
+            reduced_motion: false,
+            high_contrast: false,
+            text_scale: 1.0,
+        }
+    );
+    stop_a11y_prefs_watcher();
+}

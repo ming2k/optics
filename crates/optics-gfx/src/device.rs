@@ -287,7 +287,7 @@ impl Device {
     }
 
     /// The underlying raw `optics_gfx_device` pointer. Borrowed; the `Device` retains
-    /// ownership. Use this to hand the device to gfx-ui (`Ui::with_device`),
+    /// ownership. Use this to hand the device to `optics-ui` (`Ui::with_device`),
     /// whose bindings declare a distinct-but-ABI-identical `optics_gfx_device` type —
     /// cast the pointer at that seam.
     pub fn as_raw(&self) -> *mut sys::optics_gfx_device {
@@ -458,3 +458,16 @@ impl Drop for Device {
 // allocators, and heaps are protected by internal locks (docs/reference/thread-safety.md).
 unsafe impl Send for Device {}
 unsafe impl Sync for Device {}
+
+impl Surface {
+    /// Retain the device that owns this surface for compatible resource creation.
+    pub fn device(&self) -> Device {
+        // SAFETY: the surface keeps the device live across both calls.
+        let raw =
+            unsafe { sys::optics_gfx_device_retain(sys::optics_gfx_surface_device(self.raw)) };
+        Device {
+            raw,
+            borrowed: false,
+        }
+    }
+}

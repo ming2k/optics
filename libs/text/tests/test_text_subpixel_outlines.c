@@ -4,6 +4,39 @@
 
 enum { width = 72, height = 72, bytes = width * height * 4 };
 
+/* Exercise embedded strikes without relying on an installed bitmap font.
+ * The second byte includes unused trailing bits that must stay invisible. */
+static void test_strike_coverage(void) {
+    static const struct {
+        unsigned char mode;
+        unsigned bits, columns;
+        uint8_t packed[2], expected[9];
+    } cases[] = {
+        {FT_PIXEL_MODE_MONO, 1, 9, {0x42, 0x7f}, {0, 255, 0, 0, 0, 0, 255, 0, 0}},
+        {FT_PIXEL_MODE_GRAY2, 2, 5, {0x1b, 0x7f}, {0, 85, 170, 255, 85}},
+        {FT_PIXEL_MODE_GRAY4, 4, 3, {0x06, 0xff}, {0, 102, 255}},
+        {FT_PIXEL_MODE_GRAY, 8, 2, {0x06, 0xff}, {6, 255}},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        uint8_t data[] = {cases[i].packed[0], cases[i].packed[1], 0, 0};
+        FT_Bitmap b = {.width = cases[i].columns,
+                       .rows = 2,
+                       .buffer = data,
+                       .pixel_mode = cases[i].mode,
+                       .pitch = 2};
+        const unsigned bits = txt_bitmap_bits(&b);
+        OT_REQUIRE(bits == cases[i].bits);
+        for (unsigned x = 0; x < b.width; x++)
+            OT_EXPECT(txt_bitmap_coverage(txt_bitmap_row(&b, 0), x, bits) == cases[i].expected[x]);
+        b.pitch = -2;
+        OT_EXPECT(txt_bitmap_bits(&b) == bits);
+        OT_EXPECT(txt_bitmap_row(&b, 0) == data + 2);
+        OT_EXPECT(txt_bitmap_row(&b, 1) == data);
+        b.pitch = 1;
+        OT_EXPECT(txt_bitmap_bits(&b) == 0);
+    }
+}
+
 static void render(optics_text_ctx *text, optics_gfx_canvas *canvas, float size, float x,
                    uint8_t pixels[bytes]) {
     optics_gfx_color black = optics_gfx_color_rgba(0, 0, 0, 255);
@@ -27,6 +60,7 @@ static void render(optics_text_ctx *text, optics_gfx_canvas *canvas, float size,
 }
 
 int main(void) {
+    test_strike_coverage();
     optics_text_ctx *text = nullptr, *reference = nullptr;
     OT_REQUIRE(optics_text_create(&(optics_text_desc){}, &text) == OPTICS_GFX_OK);
     OT_REQUIRE(optics_text_create(&(optics_text_desc){}, &reference) == OPTICS_GFX_OK);

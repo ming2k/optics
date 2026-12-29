@@ -331,11 +331,9 @@ impl Ui {
         unsafe { sys::optics_ui_place_is_open(self.raw as *const sys::optics_ui, c.as_ptr()) }
     }
 
-    /// Whether an eased value (hover/active fade, …) was still in transit
-    /// during the frame just built. An input-driven host that paints only on
-    /// events should request one more frame while this holds, so animations
-    /// settle to rest instead of freezing mid-fade when input stops. Valid
-    /// after [`Ui::frame`] returns, until the next frame begins.
+    /// Build another frame while motion or a pending tooltip needs time.
+    /// Waiting for a tooltip alone does not damage the frame. Query after
+    /// [`Ui::frame`] returns, before the next frame begins.
     pub fn anim_pending(&self) -> bool {
         // SAFETY: raw is a live context; the call only reads state.
         unsafe { sys::optics_ui_anim_pending(self.raw as *const sys::optics_ui) }
@@ -381,8 +379,11 @@ impl Ui {
                 },
             )
         } as usize;
-        // The count is the true number the damage resolves to, which can exceed
-        // what was written; only initialized slots may be copied out.
+        // An empty slice queries the count without writing; otherwise copy
+        // only the initialized slots up to `capacity`.
+        if capacity == 0 {
+            return count;
+        }
         let written = count.min(capacity);
         for (slot, source) in out.iter_mut().zip(raw.iter()).take(written) {
             *slot = Rect::from_raw(*source);
@@ -437,9 +438,8 @@ impl Ui {
     }
 
     /// Accessibility reduced-motion switch. While enabled, every eased value
-    /// resolves to its target within one frame — no fades or slides — and
-    /// [`Ui::anim_pending`] stays false. The host owns the policy (user
-    /// preference); ui executes it. Default false.
+    /// resolves to its target within one frame. Tooltip dwell still runs.
+    /// Defaults to false.
     pub fn set_reduced_motion(&mut self, reduced: bool) {
         // SAFETY: raw is a live context.
         unsafe { sys::optics_ui_set_reduced_motion(self.raw, reduced) };

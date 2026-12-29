@@ -57,7 +57,7 @@ extern "C" {
 
 #define OPTICS_WINDOW_VERSION_MAJOR 0
 #define OPTICS_WINDOW_VERSION_MINOR 0
-#define OPTICS_WINDOW_VERSION_PATCH 135
+#define OPTICS_WINDOW_VERSION_PATCH 136
 
 /* Packed integer version, monotonic — identical layout to
  * OPTICS_GFX_VERSION_NUMBER (major in bits 16..23, minor 8..15, patch 0..7).
@@ -105,9 +105,8 @@ typedef void (*optics_window_record_fn)(optics_gfx_encoder *enc, float scale, vo
  * OPTICS_GFX_FRAME_STATE_RECORDING with no active render pass.
  *
  * This hook enables multi-pass workloads: offscreen render targets,
- * compute dispatch (e.g. blur filters, material optical materials), or
- * scene graph passes that produce images consumed downstream by
- * `optics_window_record_fn`. */
+ * compute dispatch (e.g. blur and shadow filters), or custom passes that
+ * produce images consumed downstream by `optics_window_record_fn`. */
 typedef void (*optics_window_prepare_fn)(optics_gfx_frame *frame, optics_gfx_canvas *canvas,
                                          optics_gfx_device *device, float scale, void *user);
 
@@ -166,7 +165,9 @@ typedef struct optics_window_opts {
  * Call this from a UI-frame or record callback while time-based host content is
  * still moving. Repeating the request every frame sustains the animation;
  * stopping lets the backend return to its low-power idle cadence. The call is
- * thread-affine to optics_window_run and is a no-op outside an active app. */
+ * thread-affine to optics_window_run and is a no-op outside an active app; from
+ * any foreign thread, wake the loop through optics_window_post_to_main_thread
+ * and call optics_window_request_animation_frame from the posted callback. */
 OPTICS_WINDOW_API void optics_window_request_animation_frame(void);
 
 /* Schedule a one-shot wake of the main event loop after at most `delay_ms`

@@ -36,7 +36,7 @@ optics_gfx_result optics_ui_create(const optics_ui_desc *desc, optics_ui **out) 
     ui->device = optics_gfx_device_retain(d.device);
 
     optics_ui_set_theme(ui, d.theme ? *d.theme : optics_ui_theme_default());
-    ui->scale = (d.scale > 0.0f) ? d.scale : 1.0f;
+    ui->scale = (isfinite(d.scale) && d.scale > 0.0f) ? d.scale : 1.0f;
     ui->text_scale = (d.text_scale > 0.0f && isfinite(d.text_scale)) ? d.text_scale : 1.0f;
     ui->opacity = 1.0f;
     ui->tooltip.opacity = 1.0f;
@@ -55,8 +55,9 @@ optics_gfx_result optics_ui_create(const optics_ui_desc *desc, optics_ui **out) 
      * as well would make ui report flips the app's painter never made. */
     ui->caret_blink_enabled = true;
     ui->caret_ui_owned = false;
-    ui->caret_blink_period_s =
-        d.caret_blink_period_s > 0.0f ? d.caret_blink_period_s : OPTICS_UI_CARET_BLINK_PERIOD_S;
+    ui->caret_blink_period_s = (isfinite(d.caret_blink_period_s) && d.caret_blink_period_s > 0.0f)
+                                   ? d.caret_blink_period_s
+                                   : OPTICS_UI_CARET_BLINK_PERIOD_S;
     ui->caret_phase_s = 0.0f;
     ui->caret_visible = true;
     ui->caret_presented_visible = true;

@@ -199,7 +199,7 @@ static int key_id(NSEvent *event) {
 
 /* contentsScale + drawableSize in *device* pixels; the Metal content buffer is
  * sized to match drawableSize. Safe to call before the view has a window. */
-- (void)irisUpdateMetalLayer {
+- (void)opticsUpdateMetalLayer {
     CALayer *layer = [self layer];
     if (![layer isKindOfClass:[CAMetalLayer class]])
         return;
@@ -323,7 +323,7 @@ static int key_id(NSEvent *event) {
  * input context already delivered this key's text via insertText: — the key
  * event still goes to ui (Wayland parity: a plain letter is both a key
  * event AND text), but the text must not be appended twice. */
-- (void)irisHandleKey:(NSEvent *)event skipText:(BOOL)skipText {
+- (void)opticsHandleKey:(NSEvent *)event skipText:(BOOL)skipText {
     OpticsWindowPlatform *pl = _platform;
     if (!pl)
         return;
@@ -365,7 +365,7 @@ static int key_id(NSEvent *event) {
     [[self inputContext] handleEvent:event];
     if (was_composing || [self hasMarkedText])
         return;
-    [self irisHandleKey:event skipText:_ime_delivered_this_event];
+    [self opticsHandleKey:event skipText:_ime_delivered_this_event];
 }
 
 - (void)keyUp:(NSEvent *)event {
@@ -410,7 +410,7 @@ static uint32_t utf8_byte_offset(NSString *s, NSUInteger loc) {
     return (uint32_t)[[s substringToIndex:loc] lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
 }
 
-- (void)irisUnmark {
+- (void)opticsUnmark {
     _marked_text = nil;
     _selected_in_marked = NSMakeRange(NSNotFound, 0);
     if (_platform)
@@ -427,7 +427,7 @@ static uint32_t utf8_byte_offset(NSString *s, NSUInteger loc) {
     if (![s isKindOfClass:[NSString class]] || [s length] == 0)
         return;
     /* A commit ends any in-flight composition. */
-    [self irisUnmark];
+    [self opticsUnmark];
     const char *utf8 = [s UTF8String];
     if (utf8)
         optics_window_emit_text(&pl->acc, utf8, strlen(utf8));
@@ -443,7 +443,7 @@ static uint32_t utf8_byte_offset(NSString *s, NSUInteger loc) {
         return;
     NSString *s = [string isKindOfClass:[NSAttributedString class]] ? [string string] : string;
     if (![s isKindOfClass:[NSString class]] || [s length] == 0) {
-        [self irisUnmark];
+        [self opticsUnmark];
         _ime_delivered_this_event = true;
         return;
     }
@@ -480,7 +480,7 @@ static uint32_t utf8_byte_offset(NSString *s, NSUInteger loc) {
 }
 
 - (void)unmarkText {
-    [self irisUnmark];
+    [self opticsUnmark];
 }
 
 - (BOOL)hasMarkedText {
@@ -584,7 +584,7 @@ static uint32_t utf8_byte_offset(NSString *s, NSUInteger loc) {
         pl->resized = true;
         optics_window_emit_resize((uint32_t)w, (uint32_t)h);
     }
-    [pl->view irisUpdateMetalLayer];
+    [pl->view opticsUpdateMetalLayer];
 }
 
 - (void)windowDidBecomeKey:(NSNotification *)notification {
@@ -609,7 +609,7 @@ static uint32_t utf8_byte_offset(NSString *s, NSUInteger loc) {
     CGFloat f = [pl->window backingScaleFactor];
     if (f > 0.0)
         pl->pending_scale = (float)f;
-    [pl->view irisUpdateMetalLayer];
+    [pl->view opticsUpdateMetalLayer];
 }
 
 - (void)windowDidChangeBackingProperties:(NSNotification *)notification {
@@ -621,7 +621,7 @@ static uint32_t utf8_byte_offset(NSString *s, NSUInteger loc) {
     CGFloat f = [pl->window backingScaleFactor];
     if (f > 0.0)
         pl->pending_scale = (float)f;
-    [pl->view irisUpdateMetalLayer];
+    [pl->view opticsUpdateMetalLayer];
 }
 
 @end

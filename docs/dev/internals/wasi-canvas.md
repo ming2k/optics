@@ -56,6 +56,26 @@ Presentation still copies the full persistent buffer to the browser texture.
 The [stream layout](../../../libs/gfx/src/native/stream.h) is shared by
 WGSL, DXIL and Metal under [ADR-0212](../../adr/0212-native-platform-gpu-backends-and-cross-native-shader-abi.md).
 
+## Indexed rendering before Canvas
+
+On a full-damage WebGPU frame, the [indexed recorder](../../../libs/gfx/src/native/indexed.c)
+can append a 22-word block after the tile table. It stores the pipeline key,
+draw count, clear color and a column-major projection matrix. Each following
+192-byte draw doubles as instance data. The [bridge](../../../libs/gfx/src/native/optics-webgpu.js)
+uploads this stream together with any Canvas commands, then copies the
+matrix into the pipeline's uniform buffer on the GPU. Five attributes come
+from each immutable 68-byte vertex and eleven from the instance stream.
+
+The optional projection draws depth casters with a fixed alpha cutoff.
+Its bind group contains only the matrix. The color pass can then read the
+projected depth image at group 1 binding 0. Both passes batch adjacent
+visible instances with matching geometry, texture and program. Instances
+can select different atlas regions. The color pass skips depth-only draws
+and copies its sRGB result into the persistent pixel buffer. Canvas can
+load those pixels for an overlay in the same command encoder. The
+[browser tests](../../../libs/gfx/tests/webgpu/test.mjs) check both
+WebGPU canvas formats.
+
 ## Pixel correctness
 
 Two triangles bounding a translucent disc can disagree at their shared

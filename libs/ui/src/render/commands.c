@@ -144,20 +144,49 @@ optics_gfx_result optics_ui__compile_commands(optics_ui *ui, optics_gfx_encoder 
         }
         case OPTICS_UI_DRAW_IMAGE: {
             if (c->image) {
+                optics_gfx_rect dst = r;
+                optics_gfx_rect src = {0.0f, 0.0f, 0.0f, 0.0f};
+                if (c->image_fit != OPTICS_UI_IMAGE_FILL && r.w > 0.0f && r.h > 0.0f) {
+                    const float iw = (float)optics_gfx_image_width(c->image);
+                    const float ih = (float)optics_gfx_image_height(c->image);
+                    if (iw > 0.0f && ih > 0.0f) {
+                        const float img_aspect = iw / ih;
+                        const float box_aspect = r.w / r.h;
+                        if (c->image_fit == OPTICS_UI_IMAGE_CONTAIN) {
+                            if (img_aspect > box_aspect) {
+                                dst.w = r.w;
+                                dst.h = r.w / img_aspect;
+                                dst.y = r.y + (r.h - dst.h) * 0.5f;
+                            } else {
+                                dst.h = r.h;
+                                dst.w = r.h * img_aspect;
+                                dst.x = r.x + (r.w - dst.w) * 0.5f;
+                            }
+                        } else if (c->image_fit == OPTICS_UI_IMAGE_COVER) {
+                            if (img_aspect > box_aspect) {
+                                const float du = box_aspect / img_aspect;
+                                src = (optics_gfx_rect){(1.0f - du) * 0.5f, 0.0f, du, 1.0f};
+                            } else {
+                                const float dv = img_aspect / box_aspect;
+                                src = (optics_gfx_rect){0.0f, (1.0f - dv) * 0.5f, 1.0f, dv};
+                            }
+                        }
+                    }
+                }
                 const bool rounded = c->corner_radii.tl > 0.0f || c->corner_radii.tr > 0.0f ||
                                      c->corner_radii.br > 0.0f || c->corner_radii.bl > 0.0f;
                 optics_gfx_geometry g =
-                    rounded ? optics_gfx_geom_rrect(r, c->corner_radii, c->corner_curvature)
-                            : optics_gfx_geom_rect(r);
+                    rounded ? optics_gfx_geom_rrect(dst, c->corner_radii, c->corner_curvature)
+                            : optics_gfx_geom_rect(dst);
                 optics_gfx_brush b = (optics_gfx_brush){
                     .kind = OPTICS_GFX_BRUSH_IMAGE_PATTERN,
-                    .image = {.image = c->image, .tint = c->color},
+                    .image = {.image = c->image, .src_rect = src, .tint = c->color},
                     .opacity = 1.0f,
                 };
                 if (c->outline_width > 0.0f && c->outline_color != 0) {
                     float edge = c->outline_width;
                     optics_gfx_geometry underlay = optics_gfx_geom_rect((optics_gfx_rect){
-                        r.x - edge, r.y - edge, r.w + edge * 2.0f, r.h + edge * 2.0f});
+                        dst.x - edge, dst.y - edge, dst.w + edge * 2.0f, dst.h + edge * 2.0f});
                     optics_gfx_brush outline = b;
                     outline.image.tint = c->outline_color;
                     optics_gfx_encoder_draw_geometry(

@@ -61,7 +61,7 @@ pub unsafe fn watch_system_color_scheme(
     }
 }
 
-/// Error from [`watch_system_color_scheme`].
+/// Error from [`watch_system_color_scheme`] or [`crate::watch_a11y_prefs`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WatchError {
     /// Live watching is unavailable on this build/host.

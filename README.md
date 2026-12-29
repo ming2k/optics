@@ -11,6 +11,7 @@ Optics is a restrained, orthogonal set of five libraries for desktop application
 - **C23 throughout**: `-std=c23` with `nullptr`, `{}` zero-initialization, fixed-underlying-type enums, `[[nodiscard]]`, and `#embed` for shaders.
 - **Compile-time native GPU backends**. Meson selects Vulkan 1.3+ on Linux and Android, Direct3D 12 on Windows or Metal 4 on macOS. The [platform matrix](docs/dev/cross-platform.md) lists hardware requirements and feature limits.
 - **[WebAssembly Canvas](docs/how-to/render-in-browser.md)**. Build static `optics-gfx` and its Rust bindings for `wasm32-wasip1`. Choose CPU rendering or the WebGPU driver with browser presentation.
+- **Indexed triangles** on Vulkan and WebGPU. The [indexed pass](docs/reference/api.md#indexed-pass) supports sRGB textures, atlas regions, per-draw fragment programs and depth testing. Color shaders can read an optional projected depth texture. Canvas can draw an overlay in the same frame.
 - **CPU canvas backend**: a software rasterizer (`<optics/gfx/canvas_cpu.h>`) behind the same canvas API, for headless rendering, pixel tests, and CI. It is also the reference the GPU path is measured against.
 - **Immediate-mode UI over a retained core**: Flex and Grid layout, overlay z-bands, damage tracking, per-context format-agnostic vector icons, zero steady-state frame allocations, an accessibility tree, and header-only closed-form analytic motion (`ui`, `<optics/ui/motion.h>`).
 - **Native windowing**: Wayland, Win32, Cocoa and Android backends (`window`), strictly graphics-API-agnostic; see [Platforms](#platforms) for how each is verified.
@@ -97,10 +98,11 @@ meson compile -C build
 
 ## Platforms
 
-Optics targets three desktop platforms from one codebase. CI runs real-window
-conformance on Wayland and Win32. macOS CI is disabled.
-Metal 4 rendering and presentation still require verification on hardware.
-See the [cross-platform verification matrix](docs/dev/cross-platform.md#support-tiers).
+Optics targets three desktop platforms plus an experimental Android profile
+from one codebase. CI runs real-window conformance on Wayland and Win32.
+macOS CI is disabled. Metal 4 rendering and presentation still require
+verification on hardware. See the
+[cross-platform verification matrix](docs/dev/cross-platform.md#support-tiers).
 
 | Platform | Windowing Backend | Graphics Backend | Font Discovery |
 | :--- | :--- | :--- | :--- |

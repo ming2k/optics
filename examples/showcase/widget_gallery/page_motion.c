@@ -101,9 +101,8 @@ void wg_page_motion(optics_ui *ui, const ds_palette *p, wg_app *app) {
     optics_ui_row_begin(ui,
                         &(optics_ui_layout_opts){.gap = DS_SPACE_MD, .cross = OPTICS_UI_CENTER});
     optics_ui_label(ui, &(optics_ui_label_opts){.text = "Stiffness", .box = {.width = 96.0f}});
-    optics_ui_flex(ui, 1.0f);
     optics_ui_slider(ui, &(optics_ui_slider_opts){
-                             .box = {.id = "wg_stiff"},
+                             .box = {.id = "wg_stiff", .flex = 1.0f},
                              .value = &app->stiffness,
                              .min = 80.0f,
                              .max = 900.0f,
@@ -114,9 +113,8 @@ void wg_page_motion(optics_ui *ui, const ds_palette *p, wg_app *app) {
     optics_ui_row_begin(ui,
                         &(optics_ui_layout_opts){.gap = DS_SPACE_MD, .cross = OPTICS_UI_CENTER});
     optics_ui_label(ui, &(optics_ui_label_opts){.text = "Damping", .box = {.width = 96.0f}});
-    optics_ui_flex(ui, 1.0f);
     optics_ui_slider(ui, &(optics_ui_slider_opts){
-                             .box = {.id = "wg_damp"},
+                             .box = {.id = "wg_damp", .flex = 1.0f},
                              .value = &app->damping,
                              .min = 0.25f,
                              .max = 1.40f,

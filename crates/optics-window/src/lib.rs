@@ -8,6 +8,7 @@
 //!   [`set_cursor`] and [`set_cursor_image`];
 //! - frame pacing requests ([`request_animation_frame`], ...);
 //! - [`system_prefers_dark`] / [`ColorScheme`] and the scheme watcher;
+//! - [`query_a11y_prefs`] / [`A11yPrefs`] and the accessibility preference watcher;
 //! - native file dialogs ([`pick_file`], [`FileDialog`]), capability queries
 //!   and drag-and-drop.
 //!
@@ -21,6 +22,9 @@
 /// deliberately as the one documented unsafe escape hatch.
 pub use optics_window_sys as sys;
 
+mod a11y_prefs;
+#[cfg(target_os = "android")]
+pub mod android;
 mod capability;
 mod control;
 mod cursor;
@@ -35,6 +39,7 @@ mod pacing;
 mod tests;
 mod theme;
 
+pub use a11y_prefs::*;
 pub use capability::*;
 pub use control::*;
 pub use cursor::*;

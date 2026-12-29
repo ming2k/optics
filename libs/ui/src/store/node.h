@@ -36,6 +36,10 @@ struct optics_ui_node {
     uint32_t leaving_frames; /* grace countdown when LEAVING */
     optics_ui_node_phase phase;
     bool has_prev; /* prev_rect is valid */
+    /* Pinned internal nodes (built-in tooltip) stay in the store across
+     * hide/show transitions instead of reaping and re-allocating, keeping
+     * steady-state pointer sweeps allocation-free ([INV-ARCH-ARENA]). */
+    bool pinned;
 
     /* tree (rebuilt each frame) */
     optics_ui_node *parent;
@@ -62,14 +66,15 @@ struct optics_ui_node {
      * resolved by `mode` against `place_rect`/`place_bounds` after the flow
      * children are arranged, escapes every ancestor clip (render + hit), and
      * is emitted in `band` order. `transient` gates the node on the open-set
-     * (Esc / click-outside dismissal); `interactive` opts a BACKDROP node
-     * into hit-testing (all other bands always occlude/hit normally). */
+     * (Esc / click-outside dismissal); `interactive` opts a BACKDROP or
+     * TOOLTIP node into hit-testing (all other bands always occlude/hit). */
     optics_ui_place place;
     optics_ui_band band;
     uint32_t band_order; /* Assigned by band_collect in replay order. */
     optics_ui_place_mode mode;
-    optics_ui_node *side_anchor;  /* frame-local row for a lateral popup */
-    optics_ui_align place_align;  /* ANCHORED horizontal alignment against place_rect */
+    optics_ui_node *side_anchor; /* frame-local row for a lateral popup */
+
+    optics_ui_align place_align;  /* ANCHORED/TOOLTIP horizontal alignment against rect */
     optics_gfx_rect place_rect;   /* EXACT: position+min extent; ANCHORED: owner anchor */
     optics_gfx_rect place_bounds; /* placement/render boundary; default = display */
     bool has_place_bounds;
@@ -138,7 +143,8 @@ struct optics_ui_node {
     float anim_value;
     bool has_anim_value;
     bool motion_observed;
-    bool prev_hovered; /* persistent hover edge state for feedback (ADR-0213) */
+    bool prev_hovered;          /* persistent hover edge state for feedback (ADR-0213) */
+    uint32_t active_span_plus1; /* persistent pressed rich-label span index + 1; 0 = none */
 
     /* damage tracking (per frame) */
     bool subtree_changed;
@@ -198,11 +204,31 @@ struct optics_ui_node {
     optics_ui_band prev_band;
     uint32_t prev_band_order;
 
+    /* Activated-snapshot visual baseline (updated only by
+     * `optics_ui_snapshot_activate`). Comparing the current frame directly
+     * against these fields makes damage and `optics_ui_frame_needs_repaint`
+     * track what is actually on screen across skipped or reverted frames. */
+    uint64_t presented_incarnation;
+    uint32_t presented_cmd_hash;
+    uint32_t presented_child_hash;
+    float presented_opacity;
+    float presented_hover_t;
+    float presented_active_t;
+
+    /* Previous-build baseline for `cached_dl` invalidation (`visual_revision`).
+     * Distinct from the activated baseline so a compiled-but-unactivated
+     * snapshot can never poison a later build that reverts to the screen state. */
+    bool has_last_build;
+    optics_gfx_rect last_final_rect;
+    bool last_has_frame_clip;
+    optics_gfx_rect last_child_clip;
+    optics_ui_band last_band;
+    uint32_t last_band_order;
+
     /* Cached DisplayList for static subtrees (ADR-0094) */
     optics_gfx_display_list *cached_dl;
     optics_gfx_rect cached_clip;
-    uint64_t visual_revision, cached_revision, presented_revision;
-    uint64_t self_revision, presented_self_revision;
+    uint64_t visual_revision, cached_revision;
     float cached_scale;
 
     /* persistent per-node user state (optics_ui_node_state); `state_bytes`
@@ -225,6 +251,14 @@ struct optics_ui_node {
     optics_ui__memo_cache *memo;
     void (*memo_free)(optics_ui *ui, optics_ui__memo_cache *memo);
 };
+
+/* Single definition of placed-node hit transparency shared by snapshot
+ * capture (hit-testing/occlusion) and cursor resolution (ADR-0060, ADR-0229). */
+static inline bool optics_ui__place_hit_transparent(optics_ui_band band, optics_ui_place_mode mode,
+                                                    bool interactive) {
+    return !interactive && (band == OPTICS_UI_BAND_BACKDROP || band == OPTICS_UI_BAND_TOOLTIP ||
+                            mode == OPTICS_UI_PLACE_TOOLTIP);
+}
 
 /* Node lookup and construction. */
 optics_ui_node *optics_ui__store_find(const optics_ui *ui, optics_ui_id id);

@@ -67,10 +67,17 @@ typedef struct optics_window_key_state {
     bool overflowed;
 } optics_window_key_state;
 
+typedef enum optics_window_pointer_kind : uint32_t {
+    OPTICS_WINDOW_POINTER_MOUSE = 0,
+    OPTICS_WINDOW_POINTER_TOUCH = 1,
+    OPTICS_WINDOW_POINTER_PEN = 2,
+} optics_window_pointer_kind;
+
 /* keys[] is bounded edge history. Use key_state for held keys, including
  * frames where key_state.overflowed is set. on_event sees the full stream. */
 typedef struct optics_window_input {
     optics_gfx_point cursor; /* logical surface-local pixels */
+    optics_window_pointer_kind pointer_kind;
     bool mouse_down[OPTICS_WINDOW_BUTTON_COUNT];
     bool mouse_pressed[OPTICS_WINDOW_BUTTON_COUNT];
     bool mouse_released[OPTICS_WINDOW_BUTTON_COUNT];

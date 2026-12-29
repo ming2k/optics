@@ -165,3 +165,27 @@ pub enum AnnouncementPriority {
     Polite,
     Assertive,
 }
+
+impl AnnouncementPriority {
+    /// Convert from the raw C `optics_ui_announcement_priority` discriminant.
+    #[must_use]
+    pub fn from_raw(raw: sys::optics_ui_announcement_priority) -> Self {
+        match raw {
+            sys::optics_ui_announcement_priority::OPTICS_UI_ANNOUNCEMENT_ASSERTIVE => {
+                Self::Assertive
+            }
+            _ => Self::Polite,
+        }
+    }
+
+    /// Convert to the raw C `optics_ui_announcement_priority` discriminant.
+    #[must_use]
+    pub fn to_raw(self) -> sys::optics_ui_announcement_priority {
+        match self {
+            Self::Polite => sys::optics_ui_announcement_priority::OPTICS_UI_ANNOUNCEMENT_POLITE,
+            Self::Assertive => {
+                sys::optics_ui_announcement_priority::OPTICS_UI_ANNOUNCEMENT_ASSERTIVE
+            }
+        }
+    }
+}

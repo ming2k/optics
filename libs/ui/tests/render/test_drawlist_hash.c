@@ -55,10 +55,14 @@ static bool frame_with_cmd(optics_ui *ui, optics_ui_draw_cmd cmd) {
     bool changed = root->subtree_changed;
     /* This unit isolates command hashing and deliberately does not invoke
      * snapshot publication (the fake image pointer must never be dereferenced).
-     * Acknowledge the geometry baseline exactly as a successful render would
-     * so geometry damage does not mask the hash assertions. */
+     * Acknowledge the presented baseline exactly as a successful activation
+     * would so geometry/command history does not mask the hash assertions. */
     root->render_rect = root->final_rect;
     root->has_render_rect = true;
+    root->presented_incarnation = root->incarnation;
+    root->presented_cmd_hash = root->cmd_hash;
+    root->presented_child_hash = root->child_hash;
+    root->presented_opacity = root->opacity;
     return changed;
 }
 
@@ -71,10 +75,16 @@ int main(void) {
     /* frame 2: identical command — hash stable, subtree unchanged */
     OT_EXPECT(frame_with_cmd(ui, base_cmd()) == false);
 
-    /* image-pointer-only change must mark the subtree changed, and settle
-     * back once the change is one frame old */
+    /* image-pointer-only and image-fit-only changes must mark the subtree
+     * changed, and settle back once the change is one frame old */
     optics_ui_draw_cmd cmd = base_cmd();
     cmd.image = (optics_gfx_image *)(uintptr_t)0x2000u;
+    OT_EXPECT(frame_with_cmd(ui, cmd) == true);
+    OT_EXPECT(frame_with_cmd(ui, cmd) == false);
+    cmd.image_fit = OPTICS_UI_IMAGE_CONTAIN;
+    OT_EXPECT(frame_with_cmd(ui, cmd) == true);
+    OT_EXPECT(frame_with_cmd(ui, cmd) == false);
+    cmd.image_fit = OPTICS_UI_IMAGE_COVER;
     OT_EXPECT(frame_with_cmd(ui, cmd) == true);
     OT_EXPECT(frame_with_cmd(ui, cmd) == false);
 

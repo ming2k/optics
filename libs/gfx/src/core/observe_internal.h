@@ -35,7 +35,7 @@ typedef struct optics_gfx_observe_row {
      * strcmp confirms only on a hit, which keeps the scan integer-only in
      * the common (miss) case. */
     uint64_t key_hash;
-    const char *site; /* first acquire; literal or NULL */
+    _Atomic(const char *) site; /* first acquire; literal or NULL */
     optics_gfx_scope scope;
     optics_gfx_observe_lifetime lifetime; /* drain point (OPTICS_GFX_LIFETIME_*) */
     /* Live named instances for this kind (ADR-0132), oldest first. Each slot

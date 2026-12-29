@@ -40,7 +40,12 @@ void txtp_font_list_free(txtp_font_list *list) {
 }
 
 static bool copy_instance(const AFont *font, uint32_t cp, txtp_font_match *m) {
-    m->path = strdup(AFont_getFontFilePath(font));
+    if (!font)
+        return false;
+    const char *path = AFont_getFontFilePath(font);
+    if (!path)
+        return false;
+    m->path = strdup(path);
     m->index = (long)AFont_getCollectionIndex(font);
     m->charset = calloc(1, sizeof *m->charset);
     if (!m->path || !m->charset)
@@ -72,7 +77,10 @@ static bool copy_instance(const AFont *font, uint32_t cp, txtp_font_match *m) {
 static bool family_matches(const char *family, const AFont *font) {
     if (strcmp(family, "sans-serif") == 0)
         return !AFont_getLocale(font);
-    hb_blob_t *blob = hb_blob_create_from_file(AFont_getFontFilePath(font));
+    const char *path = AFont_getFontFilePath(font);
+    if (!path)
+        return false;
+    hb_blob_t *blob = hb_blob_create_from_file(path);
     hb_face_t *face = hb_face_create(blob, (unsigned)AFont_getCollectionIndex(font));
     hb_blob_destroy(blob);
     char name[256] = {};
@@ -139,9 +147,13 @@ bool txt_platform_font_query_codepoint(const char *family_name, float weight, bo
     if (android_get_application_target_sdk_version() == __ANDROID_API_FUTURE__)
         return match_standalone(family_name, target, italic, cp, out);
     AFontMatcher *matcher = AFontMatcher_create();
+    if (!matcher)
+        return false;
     AFontMatcher_setStyle(matcher, target, italic);
     AFont *font = AFontMatcher_match(matcher, family_name, units, count, nullptr);
     AFontMatcher_destroy(matcher);
+    if (!font)
+        return false;
     txtp_font_match match = {};
     bool found = copy_instance(font, cp, &match);
     AFont_close(font);

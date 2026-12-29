@@ -282,8 +282,8 @@ static void on_build(optics_ui *ui, const optics_ui_input *in, void *user) {
     /* Main scrollable canvas. The page column is capped at a comfortable
      * reading measure and centred: cards stretched across a maximised window
      * produce metre-wide sliders and text lines no one can scan. */
-    optics_ui_flex(ui, 1.0f);
-    if (optics_ui_scroll_begin(ui, &(optics_ui_scroll_opts){.box = {.id = "wg_main_scroll"}})) {
+    if (optics_ui_scroll_begin(
+            ui, &(optics_ui_scroll_opts){.box = {.id = "wg_main_scroll", .flex = 1.0f}})) {
         optics_ui_row_begin(ui, &(optics_ui_layout_opts){.align = OPTICS_UI_CENTER});
         optics_ui_column_begin(ui,
                                &(optics_ui_layout_opts){

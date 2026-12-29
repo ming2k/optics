@@ -3,8 +3,8 @@
 
 use optics_ui::patterns::{MenuItem, PopupMenu};
 use optics_ui::{
-    Align, Color, Icon, Input, LayoutOpts, Overflow, PlaceMode, PlaceOpts, Rect, ScrollAnchor,
-    Style, TextSpan, Ui, key,
+    Align, Color, Icon, Input, LayoutOpts, MouseButton, Overflow, PlaceMode, PlaceOpts, Rect,
+    ScrollAnchor, Style, TextSpan, Ui, key,
 };
 
 fn input() -> Input {
@@ -217,6 +217,117 @@ fn rich_text_underline_span_preserves_spanned_layout() {
     }
     assert!(single_underline.w > 0.0 && single_underline.h > 0.0);
     assert!(mixed_preedit.w > single_underline.w && mixed_preedit.h > 0.0);
+    assert_eq!(ui.stats().duplicate_count, 0);
+}
+
+#[test]
+fn rich_text_interactive_spans_line_gap_and_reflow() {
+    let mut ui = Ui::headless().expect("headless ui");
+    let base = input();
+    let spans = [
+        TextSpan::new("See "),
+        TextSpan::new("docs")
+            .color(Color::rgb(120, 140, 250))
+            .interactive(),
+        TextSpan::new(" and ").strikethrough(),
+        TextSpan::new("notes across several wrapped words to verify container reflow"),
+    ];
+    let mut rect = Rect::default();
+    for _ in 0..2 {
+        present(&mut ui, &base, |f| {
+            f.column().width(160.0).show(|f| {
+                rect = f
+                    .rich_text(&spans)
+                    .id("rich_flow")
+                    .wrap(true)
+                    .line_gap(6.0)
+                    .show_spans()
+                    .response
+                    .rect;
+            });
+        });
+    }
+    assert!(rect.w <= 160.5 && rect.h > 40.0, "reflowed rect: {rect:?}");
+
+    let mut press = base.clone();
+    press
+        .set_cursor(rect.x + 38.0, rect.y + 8.0)
+        .set_mouse_down(MouseButton::Left, true)
+        .set_mouse_pressed(MouseButton::Left, true);
+    let (_, hit_press) = present(&mut ui, &press, |f| {
+        f.column().width(160.0).show(|f| {
+            f.rich_text(&spans)
+                .id("rich_flow")
+                .wrap(true)
+                .line_gap(6.0)
+                .show_spans()
+        })
+    });
+    assert_eq!(hit_press.hovered_span, Some(1));
+    assert_eq!(hit_press.clicked_span, None);
+
+    let mut release = base;
+    let (cx, cy) = press.cursor();
+    release
+        .set_cursor(cx, cy)
+        .set_mouse_released(MouseButton::Left, true);
+    let (_, hit_release) = present(&mut ui, &release, |f| {
+        f.column().width(160.0).show(|f| {
+            f.rich_text(&spans)
+                .id("rich_flow")
+                .wrap(true)
+                .line_gap(6.0)
+                .show_spans()
+        })
+    });
+    assert_eq!(hit_release.clicked_span, Some(1));
+    assert_eq!(ui.stats().duplicate_count, 0);
+}
+
+#[test]
+fn builder_box_parity_and_max_width_reflow() {
+    let mut ui = Ui::headless().expect("headless ui");
+    let base = Input::new((320.0, 240.0), 1.0 / 60.0);
+
+    let mut lbl_rect = Rect::default();
+    let mut btn_rect = Rect::default();
+    let mut sel_rect = Rect::default();
+    for _ in 0..2 {
+        present(&mut ui, &base, |f| {
+            f.column().width(140.0).items_start().show(|f| {
+                lbl_rect = f
+                    .text("A wrapped paragraph capped at 600px still reflows inside 140px")
+                    .id("reflow_maxw")
+                    .tooltip("Full paragraph tooltip")
+                    .wrap(true)
+                    .max_width(600.0)
+                    .show()
+                    .rect;
+                btn_rect = f
+                    .action("A very long button label constrained by max_width")
+                    .id("btn_maxw")
+                    .ellipsis()
+                    .max_width(100.0)
+                    .show()
+                    .rect;
+                sel_rect = f
+                    .item("Selectable item constrained by max_width")
+                    .id("sel_maxw")
+                    .tooltip("Row details")
+                    .ellipsis()
+                    .max_width(110.0)
+                    .show()
+                    .rect;
+            });
+        });
+    }
+
+    assert!(
+        lbl_rect.w <= 140.5 && lbl_rect.h > 40.0,
+        "lbl: {lbl_rect:?}"
+    );
+    assert!(btn_rect.w <= 100.5, "btn: {btn_rect:?}");
+    assert!(sel_rect.w <= 110.5, "sel: {sel_rect:?}");
     assert_eq!(ui.stats().duplicate_count, 0);
 }
 

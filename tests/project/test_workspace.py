@@ -28,7 +28,8 @@ def check_workspace(version: str, manifest: dict) -> list[str]:
             errors += check_pins(label, crate.get(section, {}), version)
     # ADR-0169, ADR-0176 and ADR-0177 constrain the workspace layout.
     for retired in ("bindings/Cargo.toml", "bindings/crates", "crates/Cargo.toml",
-                    "crates/optics", "crates/optics-motion"):
+                    "crates/optics", "crates/optics-motion", "crates/optics-material",
+                    "crates/optics-svg", "crates/optics-scene"):
         if (ROOT / retired).exists():
             errors.append(f"{retired}: retired workspace path, use root Cargo.toml and crates/optics-*")
     return errors

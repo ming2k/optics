@@ -8,7 +8,9 @@
 
 typedef struct snapshot_node {
     optics_ui_id id, semantic_parent;
-    uint64_t incarnation, visual_revision, self_revision;
+    uint64_t incarnation;
+    uint32_t cmd_hash, child_hash;
+    float opacity, hover_t, active_t;
     optics_gfx_rect bounds, clip;
     /* The pixels this node's own draw commands covered, resolved against
      * `bounds` at capture time (ADR-0144). `bounds` is where layout put the
@@ -49,7 +51,6 @@ struct optics_ui_scene_snapshot {
      * the surface to `theme.color_bg`, which no widget draw command paints, so
      * activation records it alongside the node state for background damage. */
     optics_gfx_color bg_color;
-    optics_ui_tooltip_visual tooltip;
     uint64_t owner_identity;
     snapshot_node *nodes;
     char *semantics_blob;
@@ -112,7 +113,6 @@ optics_gfx_result optics_ui_snapshot_create(optics_ui *ui,
      * presented, and the pixels being published are this snapshot's. */
     s->caret_visible = ui->caret_visible;
     s->bg_color = ui->theme.color_bg;
-    s->tooltip = ui->current_tooltip;
     optics_gfx_result result = capture_metadata(ui, s);
     if (result == OPTICS_GFX_OK)
         result = optics_ui__compile_visuals(ui, &s->display_list);
@@ -192,16 +192,18 @@ static const char *pack_semantics_str(char **cursor, const char *src) {
     return dst;
 }
 
-static optics_gfx_result capture_node(optics_ui *ui, optics_ui_scene_snapshot *s, optics_ui_node *n,
-                                      char **sem_cursor, optics_gfx_rect clip,
+static optics_gfx_result capture_node(optics_ui *ui, optics_ui_scene_snapshot *s, size_t node_cap,
+                                      optics_ui_node *n, char **sem_cursor, optics_gfx_rect clip,
                                       optics_ui_id semantic_parent, optics_ui_band band,
                                       uint32_t order, bool hit_transparent) {
     if (!n)
         return OPTICS_GFX_OK;
+    if (s->node_count >= node_cap)
+        return OPTICS_GFX_ERROR_INVALID_STATE;
     if (n->place == OPTICS_UI_PLACE_ABS) {
         clip = n->has_place_bounds ? n->place_bounds : (optics_gfx_rect){-1e6f, -1e6f, 2e6f, 2e6f};
         band = n->band;
-        hit_transparent = band == OPTICS_UI_BAND_BACKDROP && !n->interactive;
+        hit_transparent = optics_ui__place_hit_transparent(band, n->mode, n->interactive);
         order = n->band_order;
     }
     /* The scoped clip is a build-time stamp that survives ABS placement. The
@@ -213,8 +215,11 @@ static optics_gfx_result capture_node(optics_ui *ui, optics_ui_scene_snapshot *s
     *entry = (snapshot_node){
         .id = n->id,
         .incarnation = n->incarnation,
-        .visual_revision = n->visual_revision,
-        .self_revision = n->self_revision,
+        .cmd_hash = n->cmd_hash,
+        .child_hash = n->child_hash,
+        .opacity = n->opacity,
+        .hover_t = n->hover_t,
+        .active_t = n->active_t,
         .bounds = n->final_rect,
         .paint_bounds = optics_ui__node_paint_bounds(n),
         .child_clip = optics_ui__node_child_clip(n),
@@ -264,8 +269,8 @@ static optics_gfx_result capture_node(optics_ui *ui, optics_ui_scene_snapshot *s
         clip = optics_ui__rect_intersect(clip, viewport);
     }
     for (optics_ui_node *child = n->first_child; child; child = child->next_sibling) {
-        optics_gfx_result result = capture_node(ui, s, child, sem_cursor, clip, semantic_parent,
-                                                band, order, hit_transparent);
+        optics_gfx_result result = capture_node(ui, s, node_cap, child, sem_cursor, clip,
+                                                semantic_parent, band, order, hit_transparent);
         if (result != OPTICS_GFX_OK)
             return result;
     }
@@ -275,8 +280,8 @@ static optics_gfx_result capture_node(optics_ui *ui, optics_ui_scene_snapshot *s
 static optics_gfx_result capture_metadata(optics_ui *ui, optics_ui_scene_snapshot *snapshot) {
     if (!ui->root)
         return OPTICS_GFX_OK;
-    snapshot->nodes =
-        optics_ui__alloc_by_device(ui->device, ui->store.count * sizeof(*snapshot->nodes));
+    const size_t node_cap = ui->store.count;
+    snapshot->nodes = optics_ui__alloc_by_device(ui->device, node_cap * sizeof(*snapshot->nodes));
     if (!snapshot->nodes)
         return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
     size_t sem_bytes = measure_semantics_bytes(ui->root);
@@ -286,7 +291,7 @@ static optics_gfx_result capture_metadata(optics_ui *ui, optics_ui_scene_snapsho
             return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
     }
     char *sem_cursor = snapshot->semantics_blob;
-    return capture_node(ui, snapshot, ui->root, &sem_cursor,
+    return capture_node(ui, snapshot, node_cap, ui->root, &sem_cursor,
                         (optics_gfx_rect){-1e6f, -1e6f, 2e6f, 2e6f}, 0, OPTICS_UI_BAND_BASE, 0,
                         false);
 }
@@ -331,29 +336,41 @@ optics_gfx_result optics_ui_snapshot_activate(optics_ui *ui, optics_ui_scene_sna
     ui->last_presented_generation = snapshot->generation;
     uint32_t cursor = ui->store.live_head;
     optics_ui_node *live;
-    while ((live = optics_ui__store_next(&ui->store, &cursor)))
+    while ((live = optics_ui__store_next(&ui->store, &cursor))) {
         live->has_prev = false;
+        /* Reset presented presence before restoring from `snapshot` so
+         * `has_render_rect` strictly reflects membership in the newly
+         * activated snapshot, even across pipelined or pinned hide/show
+         * transitions. */
+        live->has_render_rect = false;
+    }
     for (size_t i = 0; i < snapshot->node_count; i++) {
         const snapshot_node *entry = &snapshot->nodes[i];
         optics_ui_node *n = optics_ui__store_find(ui, entry->id);
-        if (!n || n->incarnation != entry->incarnation || n->phase == OPTICS_UI_NODE_LEAVING)
+        if (!n || n->incarnation != entry->incarnation)
             continue;
-        n->prev_rect = entry->bounds;
         n->render_rect = entry->bounds;
         n->render_paint_rect = entry->paint_bounds;
         n->has_render_rect = true;
         /* Presentation is the moment "what is on screen" becomes true, so the
-         * clip and band this snapshot imposed are what the next change detection
-         * compares against (ADR-0149). Advancing them at build time would compare
-         * against a frame the user never saw. */
+         * clip, band, and visual state this snapshot imposed are what the next
+         * change detection compares against (ADR-0149, ADR-0229). Advancing
+         * them at build time would compare against a frame the user never saw. */
         n->prev_clip = entry->child_clip;
         n->presented_frame_clip = entry->has_frame_clip;
         n->prev_band = entry->order.band;
         n->prev_band_order = entry->order.index;
-        n->presented_revision = entry->visual_revision;
-        n->presented_self_revision = entry->self_revision;
-        n->presented_index = i;
-        n->has_prev = true;
+        n->presented_incarnation = entry->incarnation;
+        n->presented_cmd_hash = entry->cmd_hash;
+        n->presented_child_hash = entry->child_hash;
+        n->presented_opacity = entry->opacity;
+        n->presented_hover_t = entry->hover_t;
+        n->presented_active_t = entry->active_t;
+        if (n->phase != OPTICS_UI_NODE_LEAVING) {
+            n->prev_rect = entry->bounds;
+            n->presented_index = i;
+            n->has_prev = true;
+        }
     }
     /* Presentation is what makes a caret phase real (ADR-0151). Recording it
      * here — not at build time — is what lets a skipped frame keep its damage
@@ -361,7 +378,6 @@ optics_gfx_result optics_ui_snapshot_activate(optics_ui *ui, optics_ui_scene_sna
      * actually looking at. */
     ui->caret_presented_visible = snapshot->caret_visible;
     ui->presented_bg = snapshot->bg_color;
-    ui->presented_tooltip = snapshot->tooltip;
     ui->has_presented_bg = true;
     return OPTICS_GFX_OK;
 }

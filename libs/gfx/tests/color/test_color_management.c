@@ -563,6 +563,25 @@ int main(void) {
         optics_gfx_image_release(mab_img);
         optics_gfx_icc_profile_release(mab_icc);
 
+        /* 8d. Full five-stage ICC v4 mAB profile (A -> CLUT -> M -> Matrix+Offset -> B):
+         * red input must evaluate to D50 white (sRGB ~255,255,255), proving stage
+         * order and matrix additive offsets. */
+        len = icc_build_mab_five_stage_white(pdata, &defs[0]);
+        size = icc_build_profile(profile, "mntr", "XYZ ", pdata, len, defs, 1);
+        optics_gfx_icc_profile *mab5 = nullptr;
+        OT_EXPECT(optics_gfx_icc_profile_create(profile, size, &mab5) == OPTICS_GFX_OK);
+        csd.icc = mab5;
+        idesc.initial_data = red;
+        optics_gfx_image *mab5_img = nullptr;
+        OT_EXPECT(optics_gfx_image_create(d, &idesc, &mab5_img) == OPTICS_GFX_OK);
+        OT_EXPECT(render_frame(s, canvas, black, draw_image_full, mab5_img) == OPTICS_GFX_OK);
+        memset(px, 0xCD, BYTES);
+        OT_EXPECT(optics_gfx_surface_read_pixels(s, px, BYTES) == OPTICS_GFX_OK);
+        centre = px_at(px, W / 2, H / 2);
+        OT_EXPECT(centre[0] >= 250 && centre[1] >= 250 && centre[2] >= 250);
+        optics_gfx_image_release(mab5_img);
+        optics_gfx_icc_profile_release(mab5);
+
         optics_gfx_icc_profile_release(srgb_icc);
         optics_gfx_icc_profile_release(lut_icc);
     }

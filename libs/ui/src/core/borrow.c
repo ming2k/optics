@@ -27,16 +27,13 @@
 void optics_ui__borrow_register(optics_ui *ui, const char *ptr) {
     if (!ui || !ptr)
         return;
-    /* Bounded ring: at capacity, drop the oldest. The check below only
-     * needs recent registrations (a widget registers and reads within a
-     * few hundred builds); wrapping away ancient entries weakens the
-     * net, never misfires it. */
-    if (ui->borrow_count == OPTICS_UI_BORROW_SET_MAX) {
-        memmove(ui->borrow_set, ui->borrow_set + 1,
-                (OPTICS_UI_BORROW_SET_MAX - 1) * sizeof ui->borrow_set[0]);
-        ui->borrow_count--;
+    /* Bounded O(1) ring: at capacity, overwrite the oldest slot without shifting. */
+    if (ui->borrow_count < OPTICS_UI_BORROW_SET_MAX) {
+        ui->borrow_set[ui->borrow_count++] = ptr;
+    } else {
+        ui->borrow_set[ui->borrow_head] = ptr;
+        ui->borrow_head = (ui->borrow_head + 1u) % OPTICS_UI_BORROW_SET_MAX;
     }
-    ui->borrow_set[ui->borrow_count++] = ptr;
 }
 
 void optics_ui__borrow_check(optics_ui *ui, const char *ptr, const char *what) {

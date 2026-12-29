@@ -945,3 +945,244 @@ fn dialog_pattern_renders_scrim_and_centered_surface_cleanly() {
     assert!(stats.overflow.is_empty(), "overflow: {:?}", stats.overflow);
     assert_eq!(stats.duplicate_count, 0);
 }
+
+#[test]
+fn widget_tooltip_requests_builds_only_until_reveal() {
+    let mut ui = Ui::headless().unwrap();
+    ui.set_reduced_motion(true);
+    let mut input = Input::new((400., 300.), 0.25);
+    input.set_cursor(20., 12.);
+    for pending in [false, true, true, false, false] {
+        ui.frame(&input, |f| {
+            f.action("Save")
+                .tooltip("Save changes")
+                .size(100., 40.)
+                .show();
+        });
+        assert_eq!(ui.anim_pending(), pending);
+        let snap = ui.snapshot().unwrap();
+        ui.activate(&snap).unwrap();
+    }
+}
+
+#[test]
+fn tooltip_place_opts_flip_above_and_clamp_in_viewport() {
+    use optics_ui::{Align, Band, LayoutOpts, PlaceMode, PlaceOpts, Rect};
+
+    let anchor = Rect {
+        x: 370.0,
+        y: 272.0,
+        w: 24.0,
+        h: 24.0,
+    };
+    let opts = PlaceOpts::tooltip(anchor);
+    assert_eq!(opts.band, Band::Tooltip);
+    assert_eq!(opts.mode, PlaceMode::Tooltip);
+    assert_eq!(opts.anchor_align, Align::Center);
+    assert!(!opts.transient);
+    assert!(!opts.interactive);
+
+    let mut ui = Ui::headless().expect("create headless ui");
+    let input = Input::new((400.0, 300.0), 1.0 / 60.0);
+    let mut tip_bounds = None;
+
+    for _ in 0..2 {
+        ui.frame(&input, |f| {
+            tip_bounds = f.node_bounds("custom-tip");
+            let mut po = PlaceOpts::tooltip(anchor);
+            po.layout = LayoutOpts {
+                width: 120.0,
+                height: 26.0,
+                ..LayoutOpts::default()
+            };
+            f.place("custom-tip", &po, |_| {});
+        });
+        let snap = ui.snapshot().expect("snapshot");
+        ui.activate(&snap).expect("activate");
+    }
+
+    let bounds = tip_bounds.expect("tooltip bounds should be recorded");
+    assert!(
+        bounds.y + bounds.h <= anchor.y - 5.9,
+        "tooltip should flip above bottom-edge anchor: {bounds:?}"
+    );
+    assert!(
+        bounds.x + bounds.w <= 394.1,
+        "tooltip should clamp inside right viewport margin: {bounds:?}"
+    );
+}
+
+#[test]
+fn damage_rects_empty_slice_returns_true_count() {
+    let mut ui = Ui::headless().expect("create headless ui");
+    let input = Input::new((400.0, 300.0), 1.0 / 60.0);
+
+    ui.frame(&input, |f| {
+        f.label("Hello");
+    });
+    let count = ui.damage_rects(&mut []);
+    assert!(
+        count > 0,
+        "empty slice must return the resolved damage count"
+    );
+    let mut rects = vec![optics_ui::Rect::default(); count];
+    assert_eq!(ui.damage_rects(&mut rects), count);
+}
+
+#[test]
+fn datagrid_empty_cell_texts_is_safe_and_short_slice_panics() {
+    use optics_ui::patterns::{DataGrid, DataGridCol};
+
+    let mut ui = Ui::headless().expect("create headless ui");
+    let input = Input::new((400.0, 300.0), 1.0 / 60.0);
+    let mut cols = [
+        DataGridCol::new("Name").width(120.0),
+        DataGridCol::new("Size").width(80.0),
+    ];
+    let mut sel = 0usize;
+
+    // Empty cell_texts passes null to C (safe).
+    ui.frame(&input, |f| {
+        let _ = DataGrid::new("grid_empty").show(f, &mut cols, &[], 3, &mut sel);
+    });
+
+    // Non-empty cell_texts shorter than row_count * cols.len() must panic instead of OOB reading.
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        ui.frame(&input, |f| {
+            let _ = DataGrid::new("grid_short").show(f, &mut cols, &["only_one"], 2, &mut sel);
+        });
+    }));
+    assert!(result.is_err());
+}
+
+#[test]
+fn input_set_text_truncates_on_utf8_boundary() {
+    let mut input = Input::default();
+    let long = "中".repeat(100); // 300 bytes > 255 byte buffer
+    input.set_text(&long);
+    assert!(input.text().len() <= 255);
+    assert_eq!(input.text().len() % 3, 0);
+}
+
+#[test]
+fn style_merge_preserves_unset_fields_and_overrides_set_fields() {
+    use optics_ui::{Color, Style};
+
+    let red = Color::rgb(220, 20, 20);
+    let blue = Color::rgb(20, 60, 220);
+    let base = Style::new()
+        .with_fg(red)
+        .with_corner_radius(8.0)
+        .with_padding(12.0);
+    let over = Style::new().with_bg(blue).with_padding(4.0);
+    let merged = base.merge(over).raw();
+
+    assert_eq!(merged.fg, red.raw());
+    assert_eq!(merged.bg, blue.raw());
+    assert_eq!(merged.corner_radius, 8.0);
+    assert_eq!(merged.padding, 4.0);
+}
+
+#[test]
+fn builders_compose_style_skip_tab_and_label_line_gap() {
+    use optics_ui::{Color, LabelOpts, Style, key};
+
+    let mut ui = Ui::headless().expect("create headless ui");
+    let input = Input::new((320.0, 200.0), 1.0 / 60.0);
+    let mut first_id = 0u64;
+    let mut skipped_id = 0u64;
+    let mut third_id = 0u64;
+    let mut tight_h = 0.0f32;
+    let mut loose_h = 0.0f32;
+
+    // Frame 1: seed widgets and activate snapshot so frame 2 sees solved rects.
+    ui.frame(&input, |f| {
+        f.column().show(|f| {
+            first_id = f.action("First").show().id;
+            skipped_id = f
+                .action("Skipped")
+                .skip_tab(true)
+                .style(Style::new().with_bg(Color::rgb(10, 20, 30)))
+                .style(Style::new().with_corner_radius(6.0))
+                .show()
+                .id;
+            third_id = f.action("Third").show().id;
+
+            f.label_with(
+                "Line one wraps onto a second line cleanly",
+                &LabelOpts {
+                    wrap: true,
+                    max_width: 90.0,
+                    ..Default::default()
+                },
+            );
+            f.label_with(
+                "Line one wraps onto a second line cleanly",
+                &LabelOpts {
+                    wrap: true,
+                    max_width: 90.0,
+                    line_gap: 14.0,
+                    ..Default::default()
+                },
+            );
+        });
+    });
+    let snap = ui.snapshot().expect("snapshot");
+    ui.activate(&snap).expect("activate");
+
+    // Frame 2: layout rects from frame 1 are now populated.
+    ui.frame(&input, |f| {
+        f.column().show(|f| {
+            let _ = f.action("First").show();
+            let _ = f.action("Skipped").skip_tab(true).show();
+            let _ = f.action("Third").show();
+            f.label_with(
+                "Line one wraps onto a second line cleanly",
+                &LabelOpts {
+                    wrap: true,
+                    max_width: 90.0,
+                    ..Default::default()
+                },
+            );
+            tight_h = f.response().rect.h;
+            f.label_with(
+                "Line one wraps onto a second line cleanly",
+                &LabelOpts {
+                    wrap: true,
+                    max_width: 90.0,
+                    line_gap: 14.0,
+                    ..Default::default()
+                },
+            );
+            loose_h = f.response().rect.h;
+        });
+    });
+    assert!(
+        loose_h > tight_h + 10.0,
+        "line_gap should increase wrapped label height: loose={loose_h}, tight={tight_h}"
+    );
+
+    // Tab twice: First -> Third (skipping "Skipped"). Tab focus advances at
+    // optics_ui_end, so stats().focused_id reflects the newly focused node.
+    for step in 0..2 {
+        let mut tab_in = Input::new((320.0, 200.0), 1.0 / 60.0);
+        tab_in.push_key(key::TAB, true, false);
+        ui.frame(&tab_in, |f| {
+            f.column().show(|f| {
+                let _ = f.action("First").show();
+                let _ = f.action("Skipped").skip_tab(true).show();
+                let _ = f.action("Third").show();
+            });
+        });
+        let focused = ui.stats().focused_id;
+        assert_ne!(
+            focused, skipped_id,
+            "skip_tab button must not take Tab focus"
+        );
+        if step == 0 {
+            assert_eq!(focused, first_id);
+        } else {
+            assert_eq!(focused, third_id, "Tab should advance directly to Third");
+        }
+    }
+}

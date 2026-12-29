@@ -182,5 +182,37 @@ int main(void) {
         optics_gfx_icc_profile_release(v4);
     }
 
+    /* --- 11. Malformed mAB offset wraparound & oversized CLUT grid DoS guard --- */
+    {
+        /* Wrapping clut_off near UINT32_MAX must be rejected without OOB read. */
+        size_t len = icc_build_mab_identity(data, &defs[0], 3, 3);
+        /* Patch clut_off (tag offset 24) to 0xFFFFFFF8u. */
+        data[24] = 0xFF;
+        data[25] = 0xFF;
+        data[26] = 0xFF;
+        data[27] = 0xF8;
+        size_t size = icc_build_profile(profile, "mntr", "XYZ ", data, len, defs, 1);
+        optics_gfx_icc_profile *p = nullptr;
+        OT_EXPECT(optics_gfx_icc_profile_create(profile, size, &p) == OPTICS_GFX_ERROR_UNSUPPORTED);
+        OT_EXPECT(p == nullptr);
+
+        /* Wrapping matrix_off (tag offset 16) to 0xFFFFFFF0u must be rejected. */
+        len = icc_build_mab_identity(data, &defs[0], 3, 3);
+        data[16] = 0xFF;
+        data[17] = 0xFF;
+        data[18] = 0xFF;
+        data[19] = 0xF0;
+        size = icc_build_profile(profile, "mntr", "XYZ ", data, len, defs, 1);
+        OT_EXPECT(optics_gfx_icc_profile_create(profile, size, &p) == OPTICS_GFX_ERROR_UNSUPPORTED);
+        OT_EXPECT(p == nullptr);
+
+        /* Oversized mft1 grid (255) in a tiny tag must be rejected before allocation. */
+        len = icc_build_mft1_constant_white(data, &defs[0]);
+        data[10] = 255; /* grid = 255 -> 255^3 * 3 bytes far exceeds tag size */
+        size = icc_build_profile(profile, "mntr", "XYZ ", data, len, defs, 1);
+        OT_EXPECT(optics_gfx_icc_profile_create(profile, size, &p) == OPTICS_GFX_ERROR_UNSUPPORTED);
+        OT_EXPECT(p == nullptr);
+    }
+
     return OT_REPORT();
 }

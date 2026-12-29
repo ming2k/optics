@@ -580,6 +580,180 @@ static void test_unclamped_exact_allows_off_canvas_translation(void) {
     optics_ui_release(ui);
 }
 
+/* OPTICS_UI_PLACE_TOOLTIP drops below its anchor with a gap, flips above when
+ * bottom space is insufficient, honors anchor_align, and clamps inside the
+ * placement area with breathing margin (ADR-0229). */
+static void test_tooltip_place_mode_flip_align_and_clamp(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+
+    /* Case 1: mid-screen anchor, CENTER aligned -> below with 6px gap. */
+    const optics_gfx_rect mid_anchor = {180.0f, 80.0f, 40.0f, 24.0f};
+    optics_ui_begin(ui, &ZERO_IN);
+    if (optics_ui_place_begin(
+            ui, &(optics_ui_place_opts){
+                    .band = OPTICS_UI_BAND_TOOLTIP,
+                    .mode = OPTICS_UI_PLACE_TOOLTIP,
+                    .anchor_align = OPTICS_UI_CENTER,
+                    .rect = mid_anchor,
+                    .layout = {.box = {.id = "tip-mid", .width = 100.0f, .height = 24.0f}}}))
+        optics_ui_place_end(ui);
+    optics_ui_test_end(ui);
+    optics_gfx_rect r =
+        optics_ui_node_bounds(optics_ui_find(ui, optics_ui_current_id(ui, "tip-mid")));
+    OT_EXPECT_NEAR(r.x, 150.0f, 0.01f); /* centered over [180..220] */
+    OT_EXPECT_NEAR(r.y, 110.0f, 0.01f); /* 80 + 24 + 6 */
+
+    /* Case 2: bottom-right corner anchor -> flips above and clamps with 6px margin. */
+    const optics_gfx_rect corner_anchor = {370.0f, 272.0f, 24.0f, 24.0f};
+    optics_ui_begin(ui, &ZERO_IN);
+    if (optics_ui_place_begin(
+            ui, &(optics_ui_place_opts){
+                    .band = OPTICS_UI_BAND_TOOLTIP,
+                    .mode = OPTICS_UI_PLACE_TOOLTIP,
+                    .anchor_align = OPTICS_UI_CENTER,
+                    .rect = corner_anchor,
+                    .layout = {.box = {.id = "tip-corner", .width = 120.0f, .height = 26.0f}}}))
+        optics_ui_place_end(ui);
+    optics_ui_test_end(ui);
+    r = optics_ui_node_bounds(optics_ui_find(ui, optics_ui_current_id(ui, "tip-corner")));
+    OT_EXPECT_NEAR(r.x, 274.0f, 0.01f); /* 400 - 6 - 120 */
+    OT_EXPECT_NEAR(r.y, 240.0f, 0.01f); /* 272 - 6 - 26 */
+
+    /* Case 3: OPTICS_UI_END alignment + explicit place_bounds clamp. */
+    const optics_gfx_rect bounds = {50.0f, 40.0f, 200.0f, 100.0f};
+    const optics_gfx_rect edge_anchor = {210.0f, 118.0f, 30.0f, 20.0f};
+    optics_ui_begin(ui, &ZERO_IN);
+    if (optics_ui_place_begin(
+            ui, &(optics_ui_place_opts){
+                    .band = OPTICS_UI_BAND_TOOLTIP,
+                    .mode = OPTICS_UI_PLACE_TOOLTIP,
+                    .anchor_align = OPTICS_UI_END,
+                    .rect = edge_anchor,
+                    .bounds = bounds,
+                    .layout = {.box = {.id = "tip-bounds", .width = 90.0f, .height = 24.0f}}}))
+        optics_ui_place_end(ui);
+    optics_ui_test_end(ui);
+    r = optics_ui_node_bounds(optics_ui_find(ui, optics_ui_current_id(ui, "tip-bounds")));
+    OT_EXPECT_NEAR(r.x, 150.0f, 0.01f); /* END-aligned to 210+30=240 -> 150 (within [56..244]) */
+    OT_EXPECT_NEAR(r.y, 88.0f, 0.01f);  /* flipped above inside bounds: 118 - 6 - 24 */
+
+    optics_ui_release(ui);
+}
+
+/* OPTICS_UI_PLACE_BACKDROP fills the resolved placement area (display or bounds). */
+static void test_backdrop_place_mode_fills_area(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+
+    optics_ui_begin(ui, &ZERO_IN);
+    if (optics_ui_place_begin(ui, &(optics_ui_place_opts){.band = OPTICS_UI_BAND_BACKDROP,
+                                                          .mode = OPTICS_UI_PLACE_BACKDROP,
+                                                          .layout = {.box = {.id = "bd-full"}}}))
+        optics_ui_place_end(ui);
+    if (optics_ui_place_begin(ui, &(optics_ui_place_opts){.band = OPTICS_UI_BAND_BACKDROP,
+                                                          .mode = OPTICS_UI_PLACE_BACKDROP,
+                                                          .bounds = {20.0f, 30.0f, 160.0f, 120.0f},
+                                                          .layout = {.box = {.id = "bd-sub"}}}))
+        optics_ui_place_end(ui);
+    optics_ui_test_end(ui);
+
+    optics_gfx_rect full =
+        optics_ui_node_bounds(optics_ui_find(ui, optics_ui_current_id(ui, "bd-full")));
+    OT_EXPECT_NEAR(full.x, 0.0f, 0.01f);
+    OT_EXPECT_NEAR(full.y, 0.0f, 0.01f);
+    OT_EXPECT_NEAR(full.w, 400.0f, 0.01f);
+    OT_EXPECT_NEAR(full.h, 300.0f, 0.01f);
+
+    optics_gfx_rect sub =
+        optics_ui_node_bounds(optics_ui_find(ui, optics_ui_current_id(ui, "bd-sub")));
+    OT_EXPECT_NEAR(sub.x, 20.0f, 0.01f);
+    OT_EXPECT_NEAR(sub.y, 30.0f, 0.01f);
+    OT_EXPECT_NEAR(sub.w, 160.0f, 0.01f);
+    OT_EXPECT_NEAR(sub.h, 120.0f, 0.01f);
+
+    optics_ui_release(ui);
+}
+
+/* Cross-parent duplicate IDs in one frame must be reported and rejected
+ * without corrupting child lists or overflowing snapshot metadata. */
+static void test_cross_parent_duplicate_id_is_rejected(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+
+    optics_ui_begin(ui, &ZERO_IN);
+    optics_ui_push_id(ui, "shared_scope");
+    optics_ui_column_begin(ui, &(optics_ui_layout_opts){.box = {.id = "col_a"}});
+    optics_ui_pop_id(ui);
+    optics_ui_button(ui, &(optics_ui_button_opts){.box = {.id = "dup"}, .label = "First"});
+    optics_ui_column_end(ui);
+
+    optics_ui_push_id(ui, "shared_scope");
+    optics_ui_column_begin(ui, &(optics_ui_layout_opts){.box = {.id = "col_b"}});
+    optics_ui_pop_id(ui);
+    optics_ui_button(ui, &(optics_ui_button_opts){.box = {.id = "dup"}, .label = "Second"});
+    optics_ui_column_end(ui);
+    optics_ui_end(ui);
+
+    optics_ui_stats st = {};
+    OT_EXPECT(optics_ui_get_stats(ui, &st));
+    OT_EXPECT(st.duplicate_count == 1);
+    optics_ui_scene_snapshot *snap = nullptr;
+    OT_EXPECT(optics_ui_snapshot_create(ui, &snap) == OPTICS_GFX_OK);
+    OT_EXPECT(optics_ui_snapshot_activate(ui, snap) == OPTICS_GFX_OK);
+    optics_ui_snapshot_release(snap);
+    optics_ui_release(ui);
+}
+
+/* OPTICS_UI_BAND_MODAL traps Tab focus within the modal body (ADR-0039). */
+static void test_modal_band_traps_tab_focus(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+
+    optics_ui_id bg_id = 0, m1_id = 0, m2_id = 0;
+    optics_ui_input tab_in = ZERO_IN;
+    tab_in.key_count = 1;
+    tab_in.keys[0] = (optics_ui_key_event){.key = OPTICS_UI_KEY_TAB, .pressed = true};
+
+    for (int f = 0; f < 3; ++f) {
+        const optics_ui_input *in = f == 0 ? &ZERO_IN : &tab_in;
+        optics_ui_begin(ui, in);
+        bg_id =
+            optics_ui_button(ui, &(optics_ui_button_opts){.box = {.id = "bg"}, .label = "BG"}).id;
+        if (optics_ui_place_begin(ui, &(optics_ui_place_opts){.band = OPTICS_UI_BAND_MODAL,
+                                                              .mode = OPTICS_UI_PLACE_CENTERED,
+                                                              .layout = {.box = {.id = "dlg"}}})) {
+            m1_id =
+                optics_ui_button(ui, &(optics_ui_button_opts){.box = {.id = "m1"}, .label = "M1"})
+                    .id;
+            m2_id =
+                optics_ui_button(ui, &(optics_ui_button_opts){.box = {.id = "m2"}, .label = "M2"})
+                    .id;
+            optics_ui_place_end(ui);
+        }
+        optics_ui_test_end(ui);
+        if (f == 1)
+            OT_EXPECT(optics_ui_focused(ui, m1_id));
+        if (f == 2)
+            OT_EXPECT(optics_ui_focused(ui, m2_id));
+    }
+    /* One more Tab wraps back to m1, never escaping to bg. */
+    optics_ui_begin(ui, &tab_in);
+    (void)optics_ui_button(ui, &(optics_ui_button_opts){.box = {.id = "bg"}, .label = "BG"});
+    if (optics_ui_place_begin(ui, &(optics_ui_place_opts){.band = OPTICS_UI_BAND_MODAL,
+                                                          .mode = OPTICS_UI_PLACE_CENTERED,
+                                                          .layout = {.box = {.id = "dlg"}}})) {
+        (void)optics_ui_button(ui, &(optics_ui_button_opts){.box = {.id = "m1"}, .label = "M1"});
+        (void)optics_ui_button(ui, &(optics_ui_button_opts){.box = {.id = "m2"}, .label = "M2"});
+        optics_ui_place_end(ui);
+    }
+    optics_ui_test_end(ui);
+    OT_EXPECT(optics_ui_focused(ui, m1_id));
+    OT_EXPECT(!optics_ui_focused(ui, bg_id));
+
+    optics_ui_release(ui);
+}
+
 int main(void) {
     test_open_close_persist();
     test_begin_gated_by_open_state();
@@ -593,5 +767,9 @@ int main(void) {
     test_placed_per_corner_radii_renders_and_damages();
     test_anchor_align_center_preserves_trigger_hit_box();
     test_unclamped_exact_allows_off_canvas_translation();
+    test_tooltip_place_mode_flip_align_and_clamp();
+    test_backdrop_place_mode_fills_area();
+    test_cross_parent_duplicate_id_is_rejected();
+    test_modal_band_traps_tab_focus();
     return OT_REPORT();
 }

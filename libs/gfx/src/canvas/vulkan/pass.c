@@ -38,9 +38,7 @@ void canvas_vk_attachments_destroy(optics_gfx_canvas *c, canvas_attachment_set *
 }
 
 /* ADR-0069: the per-slot working-space intermediate. RGBA16F, single
- * sample, sampled by the output pass — hence a bindless handle and a
- * tracked layout (COLOR_ATTACHMENT_OPTIMAL while a pass records into
- * it, SHADER_READ_ONLY_OPTIMAL in between). */
+ * sample, sampled by the output pass through a bindless handle. */
 bool canvas_vk_linear_ensure(optics_gfx_canvas *c, canvas_attachment_set *attachments, uint32_t w,
                              uint32_t h) {
     canvas_owned_image *owned = &attachments->linear;
@@ -93,7 +91,6 @@ bool canvas_vk_linear_ensure(optics_gfx_canvas *c, canvas_attachment_set *attach
     }
     owned->extent = (VkExtent2D){w, h};
     owned->format = OPTICS_GFX_CANVAS_LINEAR_FORMAT;
-    owned->layout = VK_IMAGE_LAYOUT_UNDEFINED;
     return true;
 }
 
@@ -202,6 +199,20 @@ static void color_barrier2(VkCommandBuffer cmd, VkImage image, VkPipelineStageFl
                            VkImageLayout new_layout) {
     image_barrier2(cmd, image, VK_IMAGE_ASPECT_COLOR_BIT, src_stage, src_access, dst_stage,
                    dst_access, old_layout, new_layout);
+}
+
+/* A new pass clears its scratch pixels or seeds them from the destination.
+ * Discard the previous contents, including after a cancelled recording whose
+ * final transition never ran. Order earlier draws and samples of this image
+ * before reuse, especially when a layer is used twice in the same frame. */
+static void begin_intermediate(VkCommandBuffer cmd, VkImage image) {
+    color_barrier2(cmd, image,
+                   VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT |
+                       VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                   VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_SHADER_READ_BIT,
+                   VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                   VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                   VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 }
 
 static void mat3_to_push(const optics_gfx_mat3 *m, float out[3][4]) {
@@ -318,6 +329,12 @@ optics_gfx_result canvas_vk_begin_pass(const optics_gfx_canvas_backend *self, op
                                        const canvas_pass_config *config) {
     (void)self;
     optics_gfx_vk_canvas *v = vkc(c);
+
+    if (target) {
+        optics_gfx_result tracked = optics_gfx_frame_track_image_target(f, target);
+        if (tracked != OPTICS_GFX_OK)
+            return tracked;
+    }
 
     optics_gfx_surface_info info;
     optics_gfx_surface_get_info(c->surface, &info);
@@ -455,16 +472,7 @@ optics_gfx_result canvas_vk_begin_pass(const optics_gfx_canvas_backend *self, op
 
     VkCommandBuffer cmd = optics_gfx_frame_vk_command_buffer(f);
 
-    /* Intermediate: sampled (or fresh) -> attachment. */
-    color_barrier2(cmd, linear->image,
-                   linear->layout == VK_IMAGE_LAYOUT_UNDEFINED
-                       ? VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT
-                       : VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                   linear->layout == VK_IMAGE_LAYOUT_UNDEFINED ? 0 : VK_ACCESS_2_SHADER_READ_BIT,
-                   VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                   VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
-                   linear->layout, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-    linear->layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    begin_intermediate(cmd, linear->image);
 
     /* LOAD passes: seed the intermediate with the destination's current
      * pixels, decoded into the working space (ADR-0069).
@@ -763,17 +771,7 @@ void canvas_vk_replay(optics_gfx_canvas *c) {
                 saved_col[depth] = active_col;
 
                 canvas_owned_image *layer_linear = &v->layers[depth].attachments.linear;
-                color_barrier2(cmd, layer_linear->image,
-                               layer_linear->layout == VK_IMAGE_LAYOUT_UNDEFINED
-                                   ? 0
-                                   : VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                               layer_linear->layout == VK_IMAGE_LAYOUT_UNDEFINED
-                                   ? 0
-                                   : VK_ACCESS_2_SHADER_READ_BIT,
-                               VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                               VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, layer_linear->layout,
-                               VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-                layer_linear->layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+                begin_intermediate(cmd, layer_linear->image);
 
                 active_col = (optics_gfx_pass_attachment){
                     .load_op = OPTICS_GFX_LOAD_CLEAR,
@@ -801,12 +799,11 @@ void canvas_vk_replay(optics_gfx_canvas *c) {
                     --layer_depth;
                 optics_gfx_frame_end_pass(c->frame);
                 canvas_owned_image *layer_linear = &v->layers[depth].attachments.linear;
-                color_barrier2(cmd, layer_linear->image,
-                               VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                               VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
-                               VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT,
-                               layer_linear->layout, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-                layer_linear->layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+                color_barrier2(
+                    cmd, layer_linear->image, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                    VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                    VK_ACCESS_2_SHADER_READ_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
                 active_pass = saved_pass[depth];
                 active_col = saved_col[depth];
@@ -844,7 +841,6 @@ void canvas_vk_replay(optics_gfx_canvas *c) {
                    VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                    VK_ACCESS_2_SHADER_READ_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    linear->layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
     optics_gfx_image *t = c->target;
     if (t) {

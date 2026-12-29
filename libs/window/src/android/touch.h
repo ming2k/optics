@@ -16,7 +16,8 @@ typedef struct android_contacts {
  * captures off-screen, including a queued UP, without replaying that batch
  * on resume. A second cancellation must preserve the pending release. */
 static inline void android_discard_input(optics_window_accum *acc) {
-    optics_window_accum cleared = {.cx = -1e9, .cy = -1e9};
+    optics_window_accum cleared = {
+        .cx = -1e9, .cy = -1e9, .pointer_kind = OPTICS_WINDOW_POINTER_TOUCH};
     for (int i = 0; i < OPTICS_WINDOW_BUTTON_COUNT; ++i)
         cleared.released[i] = acc->down[i] || acc->released[i];
     *acc = cleared;
@@ -32,8 +33,9 @@ static inline bool android_input_gesture(const optics_window_input *in) {
             in->mouse_released[OPTICS_WINDOW_BUTTON_LEFT]);
 }
 
-static inline void android_touch(android_contacts *contacts, optics_window_accum *acc,
-                                 optics_window_event_touch point) {
+static inline void android_touch_with_kind(android_contacts *contacts, optics_window_accum *acc,
+                                           optics_window_event_touch point,
+                                           optics_window_pointer_kind kind) {
     const bool down = point.phase == OPTICS_WINDOW_TOUCH_DOWN;
     const bool move = point.phase == OPTICS_WINDOW_TOUCH_MOVE;
     size_t i = 0;
@@ -62,29 +64,38 @@ static inline void android_touch(android_contacts *contacts, optics_window_accum
     if (!contacts->emulate)
         return;
     if (move) {
-        if (pass)
-            optics_window_emit_pointer(acc, OPTICS_WINDOW_EVENT_POINTER_MOVE, ev.touch.x,
-                                       ev.touch.y);
+        if (pass) {
+            optics_window_emit_pointer_with_kind(acc, OPTICS_WINDOW_EVENT_POINTER_MOVE, ev.touch.x,
+                                                 ev.touch.y, kind);
+        }
         return;
     }
     /* A dropped UP must not leave the UI's pointer captured. */
     const bool cancel = !pass || point.phase == OPTICS_WINDOW_TOUCH_CANCEL;
-    optics_window_emit_button(acc, (optics_window_event_button){
-                                       .x = cancel ? -1e9f : ev.touch.x,
-                                       .y = cancel ? -1e9f : ev.touch.y,
-                                       .button = OPTICS_WINDOW_BUTTON_LEFT,
-                                       .pressed = down,
-                                   });
+    optics_window_emit_button_with_kind(acc,
+                                        (optics_window_event_button){
+                                            .x = cancel ? -1e9f : ev.touch.x,
+                                            .y = cancel ? -1e9f : ev.touch.y,
+                                            .button = OPTICS_WINDOW_BUTTON_LEFT,
+                                            .pressed = down,
+                                        },
+                                        kind);
     if (cancel) {
         /* The pointer hook can drop the synthetic release or rewrite its
          * position. A cancelled contact still ends capture off-screen. */
         acc->cx = acc->cy = -1e9;
+        acc->pointer_kind = kind;
         acc->released[OPTICS_WINDOW_BUTTON_LEFT] |= acc->down[OPTICS_WINDOW_BUTTON_LEFT];
         acc->down[OPTICS_WINDOW_BUTTON_LEFT] = false;
         acc->pressed[OPTICS_WINDOW_BUTTON_LEFT] = false;
     }
     if (!down)
         contacts->emulate = false;
+}
+
+static inline void android_touch(android_contacts *contacts, optics_window_accum *acc,
+                                 optics_window_event_touch point) {
+    android_touch_with_kind(contacts, acc, point, OPTICS_WINDOW_POINTER_TOUCH);
 }
 
 static inline void android_cancel_contacts(android_contacts *contacts, optics_window_accum *acc) {

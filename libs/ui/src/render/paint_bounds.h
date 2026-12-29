@@ -47,6 +47,8 @@ static inline optics_gfx_rect optics_ui__cmd_rel_rect(optics_gfx_rect box,
             r.x = box.x + (box.w - r.w) * 0.5f + c->rel.x;
         if (c->center_y)
             r.y = box.y + (box.h - r.h) * 0.5f + c->rel.y;
+        if (c->clamp_to_box)
+            r = optics_ui__rect_intersect(r, box);
         return r;
     }
     const optics_gfx_rect rel = c->rel;

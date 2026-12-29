@@ -182,7 +182,7 @@ typedef struct optics_window_create_activation_token_opts {
     size_t out_cap;
 } optics_window_create_activation_token_opts;
 
-OPTICS_WINDOW_API int
+[[nodiscard]] OPTICS_WINDOW_API int
 optics_window_create_activation_token(const optics_window_create_activation_token_opts *opts);
 
 #ifdef __cplusplus

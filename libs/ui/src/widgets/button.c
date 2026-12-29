@@ -43,6 +43,7 @@ optics_ui_response optics_ui__button(optics_ui *ui, const optics_ui_button_opts 
 
     float font_size = optics_ui__style_font_size(ui, &eff, t);
     float padding = optics_ui__style_padding(&eff, t);
+    float link_pad = (eff.fields & OPTICS_UI_STYLE_PADDING) ? padding : 0.0f;
     float text_weight = (opts->variant == OPTICS_UI_BUTTON_PRIMARY || opts->active)
                             ? optics_ui__font_weight_medium(t)
                             : t->font_weight;
@@ -61,7 +62,7 @@ optics_ui_response optics_ui__button(optics_ui *ui, const optics_ui_button_opts 
         w = n->fixed_w;
     } else {
         if (opts->variant == OPTICS_UI_BUTTON_LINK) {
-            w = tm.width;
+            w = tm.width + 2.0f * link_pad;
         } else if (has_icon && has_label) {
             w = tm.width + glyph_size + 6.0f + 2.0f * padding;
         } else if (has_icon || has_image) {
@@ -150,6 +151,7 @@ optics_ui_response optics_ui__button(optics_ui *ui, const optics_ui_button_opts 
                                      .glyph_size = glyph_size,
                                      .image = opts->image,
                                      .variant = opts->variant,
+                                     .overflow = opts->overflow,
                                  },
                          });
 

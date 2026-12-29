@@ -71,7 +71,7 @@ if host_system == 'linux'
   if sd_dep.found()
     window_extra_deps += sd_dep
     window_c_args += ['-DOPTICS_WINDOW_HAVE_PORTAL_WATCH=1', '-DOPTICS_WINDOW_HAVE_ATSPI=1']
-    window_sources += files('src/linux/theme_watch_portal.c', 'src/linux/a11y_atspi.c')
+    window_sources += files('src/linux/portal_settings.c', 'src/linux/theme_watch_portal.c', 'src/linux/a11y_atspi.c')
   else
     window_sources += files('src/theme_watch_stub.c', 'src/a11y/a11y_stub.c', 'src/a11y/a11y_prefs_stub.c')
     message('libsystemd not found; portal dialogs, live theme watching and AT-SPI disabled')
@@ -155,10 +155,9 @@ elif host_system == 'android'
     'src/android/clipboard.c',
     'src/android/ime.c',
     'src/android/accessibility.c',
+    'src/android/a11y_prefs.c',
     'src/linux/file_dialog_portal.c',
-    'src/linux/a11y_prefs.c',
     'src/theme_watch_stub.c',
-    'src/a11y/a11y_prefs_stub.c',
   )
   install_subdir('android/java', install_dir : get_option('datadir') / 'optics/android')
   install_data('android/consumer-rules.pro', install_dir : get_option('datadir') / 'optics/android')

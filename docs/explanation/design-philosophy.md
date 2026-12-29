@@ -6,13 +6,13 @@ This document articulates the foundational architectural principles and design p
 
 ## 1. Core Principles
 
-### I. Minimal Orthogonality (最小正交集合)
+### I. Minimal Orthogonality
 Every system layer and primitive must solve **one independent physical problem**.
 - Primitives must never overlap in responsibility.
 - Primitives must never combine multiple orthogonal concepts into a compound helper at the core engine level.
 - Higher-level interaction patterns (`<optics/ui/patterns.h>`: tabs, combobox, modal, tree view, popup menu, datagrid, command palette — ADR-0188, ADR-0192) compose cleanly on top of the core primitives without leaking pattern-specific state into the layout or render kernel.
 
-### II. Single Opts Descriptor Paradigm (单一描述符范式)
+### II. Single Opts Descriptor Paradigm
 Every widget exports **exactly one** canonical C entry point that accepts a single typed options struct pointer (`const optics_ui_<widget>_opts *opts`) and returns a uniform `optics_ui_response`:
 ```c
 optics_ui_response optics_ui_<widget>(optics_ui *ui, const optics_ui_<widget>_opts *opts);
@@ -21,14 +21,14 @@ optics_ui_response optics_ui_<widget>(optics_ui *ui, const optics_ui_<widget>_op
 - **Zero Parameter-Derived Suffixes**: Eliminate functions derived purely from argument variations (e.g. `_wrapped`, `_primary`, `_subtle`, `_vertical`, `_active`, `_tinted`).
 - **Modern C23 Baseline**: Full standard C23 adoption (`-std=c23`). Native `nullptr`, `{}` zero-initialization, fixed underlying enums (`enum name : uint32_t`), `[[nodiscard]]`, and compound literals (`&(optics_ui_<widget>_opts){...}`). No legacy pre-C23 shims.
 
-### III. Composition Over Specialization (组合优于特化)
+### III. Composition Over Specialization
 - Variants in visual hierarchy (e.g. primary vs subtle vs link) or presentation mode (e.g. checkbox box vs switch vs radio) are expressed as plain data enums inside the option struct, not as separate functions or widget kinds.
 - Higher-level widgets are composed by nesting primitives (e.g., Table = `Scroll` + `Row` loop + `Selectable`/`Button`/`Label`).
 
-### IV. Strict Four-Layer Separation (四层物理隔离)
+### IV. Strict Four-Layer Separation
 The GUI stack is separated into four strictly isolated layers:
 
-```
+```text
 ┌─────────────────────────────────────────────────────────────┐
 │ Layer 1: Overlay System (Place & Z-Bands)                   │
 │   Escapes normal layout flow and parent clipping.           │
@@ -50,7 +50,7 @@ The GUI stack is separated into four strictly isolated layers:
 
 ### Layer 1: Overlay System (`optics_ui_place_begin` / `optics_ui_place_end`)
 - **Single Responsibility**: Manage elements that escape normal layout flow and parent scissor clipping.
-- **Physics**: Maintains Z-band ordering (`BACKDROP`, `CHROME`, `POPUP`, `MODAL`, `TOOLTIP`), automatic collision detection with display boundaries (auto-flip on edge collision), and transient lifecycle (Esc and click-outside dismissal).
+- **Physics**: Maintains Z-band ordering (`BACKDROP`, `CHROME`, `POPUP`, `MODAL`, `TOOLTIP`, `NOTIFY`), automatic collision detection with display boundaries (auto-flip on edge collision), and transient lifecycle (Esc and click-outside dismissal).
 - **Invariance**: `place` does not dictate how children are laid out or scrolled; it only manages spatial coordinates and overlay occlusion.
 
 ### Layer 2: Viewport & Camera (`optics_ui_scroll_begin`)
@@ -67,9 +67,9 @@ The GUI stack is separated into four strictly isolated layers:
 
 ### Layer 4: Data & Interaction Atoms
 Canonical orthogonal widget primitives:
-1. **`optics_ui_label`**: Static read-only typography (headings, body, wrapped and rich text).
+1. **`optics_ui_label`**: Typography atom (headings, body, wrapped and rich styled text with optional interactive link spans).
 2. **`optics_ui_icon`**: Format-agnostic vector symbol rendering (`optics_ui_icon_desc`, ADR-0174).
-3. **`optics_ui_image`**: Raster texture rendering.
+3. **`optics_ui_image`**: Raster texture rendering with intrinsic/aspect-ratio sizing and `FILL`/`CONTAIN`/`COVER` fitting.
 4. **`optics_ui_viewport`**: Retained GPU/display-list viewport surface (ADR-0181).
 5. **`optics_ui_separator`**: 1D geometric dividing lines.
 6. **`optics_ui_button`**: 0D transient pulse/action trigger (Default, Primary, Subtle, Link, Icon/Image content).

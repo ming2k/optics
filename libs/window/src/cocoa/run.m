@@ -351,7 +351,7 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
         pl->scale = factor > 0.0 ? (float)factor : 1.0f;
         pl->pending_scale = pl->scale;
         optics_window_emit_scale(pl->scale);
-        [view irisUpdateMetalLayer];
+        [view opticsUpdateMetalLayer];
 
         /* --- Native gfx device (Cocoa presentation) ---------------- */
         optics_gfx_device_desc ddesc = {
@@ -622,9 +622,9 @@ int optics_window_run_cocoa(const optics_window_opts *cfg) {
 
                 optics_window__ui_frame(ui, &in, &pl->ui_frame);
 
-                /* Inert with a11y_stub.c; kept for a future NSAccessibility
-                 * bridge. */
-                if (pl->a11y_running && ui)
+                /* Push the live semantic tree to the NSAccessibility bridge only
+                 * when the UI tree actually changed (ADR-0103). */
+                if (pl->a11y_running && ui && (pl->ui_frame.damaged || resized_this_frame))
                     (void)optics_window_a11y_update(ui);
 
                 optics_window_cursor_follow(pl->ui_frame.cursor);

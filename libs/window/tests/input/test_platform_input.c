@@ -443,5 +443,53 @@ int main(void) {
         OT_EXPECT(sx3 == 0.0 && px3 == -25.0);
     }
 
+    /* Touch drain delivers release at contact position and parks cursor
+     * off-screen for the following frame (ADR-0230). */
+    {
+        optics_window_accum acc = {};
+        optics_window_input in = {};
+        const optics_gfx_point disp = {392.0f, 872.0f};
+        optics_window_emit_button_with_kind(&acc,
+                                            (optics_window_event_button){
+                                                .x = 120.0f,
+                                                .y = 240.0f,
+                                                .button = OPTICS_WINDOW_BUTTON_LEFT,
+                                                .pressed = true,
+                                            },
+                                            OPTICS_WINDOW_POINTER_TOUCH);
+        optics_window_input_drain(&acc, &in, disp, 0.016f);
+        OT_EXPECT(in.pointer_kind == OPTICS_WINDOW_POINTER_TOUCH);
+        OT_EXPECT(in.cursor.x == 120.0f && in.cursor.y == 240.0f);
+        OT_EXPECT(in.mouse_pressed[OPTICS_WINDOW_BUTTON_LEFT] &&
+                  in.mouse_down[OPTICS_WINDOW_BUTTON_LEFT]);
+
+        optics_window_emit_button_with_kind(&acc,
+                                            (optics_window_event_button){
+                                                .x = 120.0f,
+                                                .y = 240.0f,
+                                                .button = OPTICS_WINDOW_BUTTON_LEFT,
+                                                .pressed = false,
+                                            },
+                                            OPTICS_WINDOW_POINTER_TOUCH);
+        optics_window_input_drain(&acc, &in, disp, 0.016f);
+        OT_EXPECT(in.pointer_kind == OPTICS_WINDOW_POINTER_TOUCH);
+        OT_EXPECT(in.cursor.x == 120.0f && in.cursor.y == 240.0f);
+        OT_EXPECT(in.mouse_released[OPTICS_WINDOW_BUTTON_LEFT] &&
+                  !in.mouse_down[OPTICS_WINDOW_BUTTON_LEFT]);
+
+        /* Following idle frame: touch pointer parked off-screen. */
+        optics_window_input_drain(&acc, &in, disp, 0.016f);
+        OT_EXPECT(in.cursor.x < -1e6f && in.cursor.y < -1e6f);
+
+        /* Pen modality does not park off-screen after release. */
+        optics_window_emit_pointer_with_kind(&acc, OPTICS_WINDOW_EVENT_POINTER_MOVE, 50.0, 60.0,
+                                             OPTICS_WINDOW_POINTER_PEN);
+        optics_window_input_drain(&acc, &in, disp, 0.016f);
+        OT_EXPECT(in.pointer_kind == OPTICS_WINDOW_POINTER_PEN);
+        OT_EXPECT(in.cursor.x == 50.0f && in.cursor.y == 60.0f);
+        optics_window_input_drain(&acc, &in, disp, 0.016f);
+        OT_EXPECT(in.cursor.x == 50.0f && in.cursor.y == 60.0f);
+    }
+
     return OT_REPORT();
 }

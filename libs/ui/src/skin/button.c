@@ -29,6 +29,7 @@ void optics_ui__skin_button(optics_ui *ui, optics_ui_node *n, const optics_ui_wi
     /* Variant: LINK */
     if (rec->content.variant == OPTICS_UI_BUTTON_LINK) {
         float tm_h = rec->content.text.height;
+        float link_pad = (rec->style_fields & OPTICS_UI_STYLE_PADDING) ? rs->padding : 0.0f;
         optics_gfx_color fg =
             disabled
                 ? optics_ui__lerp_color(rs->fg, ui->theme.color_bg, OPTICS_UI_BUTTON_DISABLED_TEXT)
@@ -38,12 +39,14 @@ void optics_ui__skin_button(optics_ui *ui, optics_ui_node *n, const optics_ui_wi
             optics_ui__drawlist_push(ui, n,
                                      (optics_ui_draw_cmd){
                                          .kind = OPTICS_UI_DRAW_TEXT,
-                                         .rel = {rs->padding, 0, 0, -1.0f},
+                                         .rel = {link_pad, 0, 0, -1.0f},
                                          .color = fg,
                                          .text = rec->content.label,
                                          .text_advance = rec->content.text.width,
                                          .text_height = tm_h,
                                          .text_size = rs->font_size,
+                                         .text_overflow = rec->content.overflow,
+                                         .text_fit_inset = 2.0f * link_pad,
                                      });
             if (hover_enabled && rec->hover_t > 0.001f && !disabled) {
                 optics_gfx_color line_col = optics_ui__lerp_color(0, rs->accent, rec->hover_t);
@@ -51,8 +54,9 @@ void optics_ui__skin_button(optics_ui *ui, optics_ui_node *n, const optics_ui_wi
                     ui, n,
                     (optics_ui_draw_cmd){
                         .kind = OPTICS_UI_DRAW_RECT,
-                        .rel = {rs->padding, tm_h * 0.5f + 1.0f, rec->content.text.width, 1.0f},
+                        .rel = {link_pad, tm_h * 0.5f + 1.0f, rec->content.text.width, 1.0f},
                         .center_y = true,
+                        .clamp_to_box = true,
                         .color = line_col,
                         .corner_radii = optics_gfx_corner_radii_uniform(0.0f),
                     });

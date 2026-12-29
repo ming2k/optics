@@ -1,6 +1,7 @@
 # API Reference
 
-Version-agnostic description of how the current `gfx` public API is shaped.
+Version-agnostic description of how the current Optics public API (`gfx`,
+`text`, `window`, `ui`, and `app`) is shaped.
 The installed headers and [symbol reference](symbols.md) are the canonical
 lookup surfaces for this checkout.
 
@@ -10,6 +11,7 @@ lookup surfaces for this checkout.
 |-----------------------|------------------|-----------------------------------------------------------------------|
 | `<optics/gfx.h>`       | Yes              | Target-specific umbrella.                                 |
 | `<optics/gfx/core.h>`       | Yes              | Device, surface (incl. native surface descriptor), frame, buffer, sampled image, sampler, bindless handles, allocator, logger, results, version. |
+| `<optics/gfx/indexed.h>` | Yes | Textured indexed triangles, per-draw fragment programs, optional projected depth and a Canvas overlay. Vulkan and WebGPU implement this pass. |
 | `<optics/gfx/math.h>`       | Yes              | Vector, matrix, quaternion, colour, corner radii, arena. No Vulkan dependency. |
 | `<optics/gfx/curve.h>`      | Yes              | Analytic Bézier curve kernel (reduction, inflections, offset, winding). |
 | `<optics/gfx/sdf.h>`        | Yes              | Analytic signed distance fields (`circle`, per-corner `rrect`/squircle) and derivatives. |
@@ -64,6 +66,105 @@ Heavy resources are refcounted with atomic counters. The conventions:
   discarded.
 - `_release(handle)` decrements and destroys when the count hits zero.
   Null-safe.
+
+### Indexed pass
+
+Use [indexed.h](../../libs/gfx/include/optics/gfx/indexed.h) on a full-damage
+SDR surface. The surface lends its device through `optics_gfx_surface_device`.
+Rust `Surface::device` returns an owned reference. Create an
+`optics_gfx_indexed_pipeline` for the target format and extent, then reuse
+it until that target changes. Geometry creation copies homogeneous vertices
+and 32-bit triangle indices. At most 2²⁴ vertices can be addressed.
+Creation reports `OPTICS_GFX_ERROR_UNSUPPORTED` on unsupported devices.
+
+Call `optics_gfx_frame_draw_indexed` once before Canvas. Set each column-major
+transform to map local coordinates into clip space with Y up and depth
+between zero and W. Supply opaque linear sRGB for the clear, tint and vertex
+colors. The pass clears depth to 1, uses strict less, and draws both windings.
+An empty draw list still clears. The frame retains all resources through
+use. Release each owned handle once. A Canvas pass with a null clear color
+loads the result. Submit and present as usual.
+
+Initialize `optics_gfx_indexed_pipeline_desc` with
+`OPTICS_GFX_INDEXED_PIPELINE_DESC_INIT` and set its `target`. Supply a
+finite pair of normalized UVs per vertex. Create an immutable texture with
+`optics_gfx_indexed_texture_create` from tightly packed straight-alpha RGBA8
+sRGB bytes, top row first. Set `draw.texture` to that handle or leave it
+null for white. `draw.uv_rect` is normalized origin and extent. All zeroes
+select the full texture. The default shader samples nearest, clamps at the
+edges and discards alpha below 0.5 before writing depth. After first use,
+retire the caller's texture reference with `optics_gfx_indexed_texture_release`
+when no more draws require it.
+
+Cancel unsubmitted work with `optics_gfx_frame_cancel` at a pass boundary
+on the recording thread. Rust drops a recording this way. A Vulkan window
+needs swapchain recovery after cancellation. Offscreen and WebGPU surfaces
+can begin another frame. Vulkan restores the previous layout of retained
+image targets and drops pending effect writes. Use
+`optics_gfx_frame_abandon` for submitted frames.
+
+#### Fragment programs
+
+Set `fragments` and `fragment_count` on the pipeline descriptor to provide
+up to 32 trusted, offline-validated `optics_gfx_indexed_fragment` programs.
+The pipeline borrows the array and code only during creation.
+`draw.fragment_index` selects the built-in shader at 0 or the corresponding
+one-based entry in the array. An index above `fragment_count` returns
+`OPTICS_GFX_ERROR_OUT_OF_RANGE`. Programs share the color and depth buffers,
+so switching programs preserves previous draws and the strict depth test.
+
+The fragment entry point `shade` returns opaque RGBA at location 0. Its
+inputs use perspective-correct interpolation. Supply finite values for
+all vertex, transform and parameter fields, including unused ones.
+
+| Location | Type | Value |
+|---|---|---|
+| 0 | `vec4f` | Linear vertex color multiplied by the draw's tint |
+| 1 | `vec2f` | UV after applying `uv_rect` |
+| 2 | `vec3f` | Vertex normal multiplied by `normal_transform`, the inverse transpose of the linear model transform in three padded columns |
+| 3 | `vec4f` | Transformed tangent direction in XYZ and handedness in W, adjusted for mirrored transforms |
+| 4, 5 | `vec4f` each | First and second halves of `draw.parameters[8]` |
+| 6 | `vec4f` | Homogeneous secondary clip position, computed as `depth_from_clip * clip` |
+
+Normalize nonzero normals and tangents in the shader when unit vectors
+are required. Set 0 binding 0 supplies the sampled 2D float image and
+binding 1 supplies the nearest clamp sampler. This layout is separate
+from the Vulkan bindless table.
+
+WebGPU takes UTF-8 WGSL with a byte count. Vulkan takes aligned SPIR-V
+with a word count and selects the sRGB or UNORM variant. Encode sRGB
+only in the UNORM variant. In Rust, create an `IndexedPipeline` with
+`with_programs(device, target, fragments, depth_size)`. The unsafe
+`IndexedFragment::from_compiled` constructor requires matching validated
+programs and an accurate `reads_depth` flag.
+
+#### Projected depth
+
+Set `depth_size` to 1–4096 to create a square depth texture. Zero disables
+the projection. A nonzero size enables a depth pass before the color pass
+and exposes its result to color fragments as a sampled depth image at
+set 1 binding 0. In WGSL, declare a `texture_depth_2d` and read it with
+`textureLoad`. The caller chooses the projection and comparison policy.
+
+Set the pass's column-major `depth_from_clip` to map primary clip positions
+to secondary clip positions. Both use Y up and Z between zero and W.
+For a shadow map, multiply the light view-projection matrix by the inverse
+camera view-projection matrix. After dividing XYZ by W, map XY to texture
+coordinates with `(0.5 + 0.5*x, 0.5 - 0.5*y)`. Check the projected bounds
+before fetching a texel. Compare the projected Z with the stored depth.
+
+| `draw.flags` in C | Rust `IndexedViews` | Where the draw appears |
+|---|---|---|
+| `0` | `Color` | Color only |
+| `OPTICS_GFX_INDEXED_CAST_DEPTH` | `Both` | Projected depth and color |
+| `OPTICS_GFX_INDEXED_CAST_DEPTH \| OPTICS_GFX_INDEXED_DEPTH_ONLY` | `DepthOnly` | Projected depth only |
+
+The projection clears to 1 and keeps the nearest depth using strict less.
+It always applies the built-in texture alpha cutoff, even when a draw
+uses a custom color program. Requesting a depth draw with projection
+disabled or specifying `DEPTH_ONLY` alone returns
+`OPTICS_GFX_ERROR_INVALID_ARGUMENT`. See
+[ADR-0232](../adr/0232-portable-indexed-pass.md).
 
 ### Descriptor ownership
 
@@ -297,13 +398,80 @@ The Rust binding mirrors it as `Frame::target_info()`.
   re-attaches. A new area starts at the end. Rust: `ScrollBuilder::anchor`,
   `Frame::{scroll_offset, scroll_to}`.
 - **Styled text** (ADR-0204): `optics_ui_label_opts.spans` partitions the text
-  into `optics_ui_text_span`s (size, weight, colour, background, family,
-  italic; zero inherits). The label lays out through the paragraph engine,
-  wraps and aligns as one paragraph, and draws each run as its own slice;
-  invalid spans are ignored. `optics_text_paragraph_opts.spans` is the engine
-  contract: runs in visual order with `span`, `x` and baseline-aligning `y`;
-  `line_gap` adds leading without fixing the line height. Rust:
-  `Frame::rich_text(&[TextSpan])`.
+  into `optics_ui_text_span`s (`size`, `weight`, `color`, `background`,
+  `family`, `italic`, `underline`, `strikethrough`, `interactive`; zero
+  inherits). The label lays out through the paragraph engine, wraps, reflows
+  automatically to container width, aligns as one paragraph, and draws each run
+  as its own slice; invalid spans are ignored. `interactive` spans provide
+  zero-allocation hover/click hit-testing via `out_hovered_span` /
+  `out_clicked_span`, hover underline, and `OPTICS_UI_CURSOR_POINTER`.
+  `line_gap` configures extra inter-line leading (`LabelBuilder::line_gap`).
+  `optics_text_paragraph_opts.spans` is the engine contract: runs in visual
+  order with `span`, `x` and baseline-aligning `y`; `line_gap` adds leading
+  without fixing the line height. Rust: `Frame::rich_text(&[TextSpan])`,
+  `LabelBuilder::show_spans` (`SpanHit`).
+- **Caret geometry**. `optics_text_caret_cells` copies shaping clusters in
+  visual order. Each cell has a logical half-open UTF-8 range and two directed
+  edges. A right-to-left cell has its leading edge on the right. Adjacent cells
+  share the middle of automatic spacing. Typed spaces remain separate cells.
+  C queries operate on these clusters. Rust `Text` queries use extended
+  grapheme boundaries, dividing a ligature evenly among its graphemes and
+  suppressing interior stops in emoji split across fallback fonts. At a
+  directional join the following logical cell supplies the preferred edge.
+- **Caret ink**. Use `optics_text_caret_ink` or Rust `Text::caret_ink` to
+  position a painted stroke. Pass the complete shaped run, a byte boundary,
+  its style and the logical x used for drawing. Match the context scale to
+  the destination. The optional edges are in the same coordinates as x,
+  before canvas transforms. The left mask ends at the first excluded column
+  and the right mask starts at its first covered column. The masks may
+  overlap. Blanks, absent neighbours and interior cluster positions supply
+  no edge. Keep using insertion positions for navigation, hits and IME.
+- **Document spacing**. Call `optics_text_set_spacing_policy` or Rust
+  `Text::set_spacing_policy` before layout. The default policy has zero
+  Latin and CJK tracking and a quarter em between CJK and other scripts.
+  The built-in mono family always keeps these defaults. Values are in em,
+  from zero to one inclusive. One invalid field rejects the whole update.
+  C callers can restore defaults with `nullptr`, Rust callers with
+  `SpacingPolicy::default()`. A zeroed policy disables all three gaps.
+  Letter tracking applies between adjacent shaped clusters of the same
+  letter class. The shaper retains kerning and ligatures. In proportional
+  text the adjacent base characters determine mixed spacing. Decimal digits
+  take that gap beside CJK, and CJK punctuation can carry it to following
+  letters. Mono retains script-run spacing. Typed spaces suppress automatic gaps. Rebuild retained geometry after a policy change.
+  For separately laid out fragments, pass the paragraph size and both
+  adjoining families to `optics_text_spacing` or `Text::spacing`. Include the
+  line prefix for script context. The result is in logical pixels. Paragraph
+  layout already accounts for span boundaries.
+- **Custom font families and fallback chains** ([ADR-0208](../adr/0208-custom-font-family-registration.md),
+  [ADR-0228](../adr/0228-custom-font-fallback-chains-and-unregistration.md)):
+  `optics_text_register_font_family` / `optics_text_unregister_font_family` and
+  `optics_ui_register_font_family` / `optics_ui_unregister_font_family` register
+  generational custom families from caller-supplied font bytes with ordered
+  fallback chains (pointing to built-in generics or another live custom family).
+  Rust: `Text::register_font_family`, `Ui::register_font_family`,
+  `unregister_font_family`.
+- **Unified single-tree tooltips and placement physics** ([ADR-0229](../adr/0229-unified-single-tree-tooltips-and-placement-physics.md)):
+  `optics_ui_box.tooltip` populates `semantics.description` when unset and
+  waits for 500 ms of continuous hover on the same widget before displaying
+  a hint. The pointer at reveal supplies a fixed anchor, offset 12 logical
+  pixels right and 18 down. Input-driven hosts should keep building while
+  `optics_ui_anim_pending` holds. Waiting alone causes no repaint.
+  Explicit `PlaceOpts::tooltip(rect)` overlays retain caller-controlled
+  timing and rectangle placement. See [ADR-0233](../adr/0233-pointer-tooltip-dwell.md).
+  The automatic hint appears at `optics_ui_end` as a pinned `OPTICS_UI_BAND_TOOLTIP` container
+  (promoting above higher owner bands such as `OPTICS_UI_BAND_NOTIFY`), with
+  automatic wrapping, vertical flip on bottom overflow, and viewport margin
+  clamping. `OPTICS_UI_PLACE_TOOLTIP` and `OPTICS_UI_PLACE_BACKDROP` resolve in
+  the placement solver, and `BAND_TOOLTIP` / `PLACE_TOOLTIP` default to
+  hit-transparent unless `interactive = true`. Rust: `PlaceOpts::tooltip`.
+- **Pointer modality and direct touch scroll** ([ADR-0230](../adr/0230-touch-modality-scroll-physics-and-android-host-integration.md)):
+  `optics_window_pointer_kind` / `optics_ui_pointer_kind` (`MOUSE`, `TOUCH`,
+  `PEN`; Rust `PointerKind`) lets widgets suppress hover visuals, hover
+  feedback, link-span hover cursors, and hover tooltips on touch input while
+  preserving press/click/focus. `optics_ui_scroll_begin` / `end` supports
+  direct touch drag with 8 logical px dominant-axis touch-slop disambiguation,
+  inner-to-outer nested axis claiming, and exponential momentum fling (disabled
+  under `reduced_motion`, zero steady-state allocations).
 - **Motion**: `optics_ui_spring_critically_damped(stiffness)` constructs a
   spring configuration with damping ratio `1`, and `optics_ui_ease_out_quint(t)`
   evaluates quintic ease-out with `t` clamped to `[0, 1]`.
@@ -317,8 +485,9 @@ The Rust binding mirrors it as `Frame::target_info()`.
   or the colour's alpha is 0. Damage bounds are shifted by the shadow offset
   and expanded by three standard deviations, positive spread, and the
   antialiasing margin.
-- **Ellipsis** (ADR-0180): `OPTICS_UI_TEXT_OVERFLOW_ELLIPSIS` on labels and
-  selectables (and on `optics_ui_skin_text_opts.overflow` for custom skins) is
+- **Ellipsis** (ADR-0180): `OPTICS_UI_TEXT_OVERFLOW_ELLIPSIS` on labels,
+  buttons (`optics_ui_button_opts.overflow`, Rust `ButtonBuilder::ellipsis`),
+  and selectables (and on `optics_ui_skin_text_opts.overflow` for custom skins) is
   fitted **after layout**, against the solved node width minus the run's
   insets. A run a flex parent shrinks is truncated in the same frame and
   restored in the same frame when its box grows back. It applies to single-line
@@ -405,7 +574,8 @@ The Rust binding mirrors it as `Frame::target_info()`.
   as `HelpText`, and AppKit as `AXHelp`.
 - **Accessibility transports** (ADR-0191): one bridge per platform over one
   vocabulary — AT-SPI on Linux, UI Automation on Windows (`WM_GETOBJECT` →
-  `UiaReturnRawElementProvider`), NSAccessibility on macOS. Role → affordance,
+  `UiaReturnRawElementProvider`), NSAccessibility on macOS, and the virtual
+  accessibility node provider on Android (`OpticsActivity`). Role → affordance,
   role → UIA control type and role → AX role all live in one table
   (`libs/window/src/a11y/a11y_util.c`) that is unit-tested on every platform, so a new
   role fails the test suite, not one backend. `optics_window_ui_host.a11y_focus`
@@ -414,12 +584,14 @@ The Rust binding mirrors it as `Frame::target_info()`.
 - **Overlay query**: `optics_ui_has_open_overlay` is true while any transient
   placement (menu, dropdown, modal) is open, so a host can route keys such as
   Escape before its own editing surface sees them.
-- **Rounded images**: `optics_ui_image` clips to the rectangle of the call's
-  `box` unless the caller set `OPTICS_UI_STYLE_CORNER_RADIUS` explicitly, in
-  which case it draws the same rounded rectangle (and `corner_curvature`) as a
-  rounded fill. The style atom is the whole opt-in: the theme's control radius
-  never starts rounding existing textures. A radius of `min(w, h) / 2` draws a
-  circle or a pill. Rust: `Frame::image_rounded`.
+- **Images (`optics_ui_image`)**: supports intrinsic and aspect-ratio-preserving
+  sizing (unset dimensions use the texture's size; setting one axis preserves
+  aspect ratio), aspect-ratio fitting via `optics_ui_image_fit`
+  (`OPTICS_UI_IMAGE_FILL`, `OPTICS_UI_IMAGE_CONTAIN`, `OPTICS_UI_IMAGE_COVER`),
+  and opt-in rounded clipping when `OPTICS_UI_STYLE_CORNER_RADIUS` is set
+  explicitly (a radius of `min(w, h) / 2` draws a circle or pill). The theme's
+  control radius never rounds existing textures implicitly. Rust: safe
+  `Frame::picture` (`ImageBuilder`, `ImageFit`) and raw `Frame::image_rounded`.
 - **Column pressables**: `optics_ui_pressable_opts.axis` is the container's
   main axis. Zero (`OPTICS_UI_ROW`) keeps the historical row;
   `OPTICS_UI_COLUMN` stacks children vertically so an interactive card does not
@@ -488,7 +660,7 @@ Several requests keep the earliest deadline, a zero delay is raised to 1 ms so
 the loop never polls without blocking, and the wake runs exactly one build
 before the deadline is cleared. The call is thread-affine to
 `optics_window_run` and is a no-op outside an active loop. The same merge,
-clamp and consume rules apply on Wayland, Win32 and Cocoa
+clamp and consume rules apply on Wayland, Win32, Cocoa and Android
 (`libs/window/src/frame/display_pacer.h`).
 
 ## Headless sessions
@@ -563,7 +735,7 @@ differently:
 | Major (`N.0 → N+1.0`)        | May break                  | May break                  |
 
 Before 1.0 the SONAME carries the **full version string**, such as
-`liboptics_ui.so.0.0.135`. A patch update can change descriptor layouts.
+`liboptics_ui.so.0.0.136`. A patch update can change descriptor layouts.
 Rebuild consumers and generated bindings against matching headers and
 libraries whenever you upgrade. Use complete, current `optics_ui_desc`,
 `optics_ui_input` and `optics_ui_theme` values. Initialize the descriptor
@@ -876,9 +1048,10 @@ All five libraries ship at the same version. Each component's pkg-config
 file requires that exact version of its Optics dependencies. This also applies
 when linking a single component without the umbrella package.
 
-`gfx`, `text`, `window` and `ui` expose the following version API under their
-own prefixes. For `app`, use the package version or the umbrella header's
-`OPTICS_VERSION_*` macros. There are no separate `optics_app_version*` functions.
+All five libraries (`gfx`, `text`, `window`, `ui`, and `app`) expose the
+following version API under their own prefixes (`OPTICS_<MOD>_VERSION_*` and
+`optics_<mod>_version*`), matching the umbrella header's `OPTICS_VERSION_*`
+macros:
 
 | Macro / accessor                | Returns                                                     |
 |---------------------------------|-------------------------------------------------------------|

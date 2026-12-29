@@ -63,7 +63,7 @@ and mirrors the one-way dependency graph of `libs/`:
 - `optics-gfx-sys` / `optics-gfx`: Compile-time native GPU RHI (Vulkan 1.3+ / D3D12 / Metal 4), 2D vector canvas and CPU rendering. WASI builds select CPU or WebGPU.
 - `optics-text-sys` / `optics-text`: HarfBuzz text layout and glyph atlas.
 - `optics-ui-sys` / `optics-ui`: Declarative immediate-mode UI, Flex/Grid layout, retained state machine, and pure Safe Rust closed-form motion (`optics_ui::motion`, [ADR-0177](../adr/0177-absorb-motion-into-ui.md)).
-- `optics-window-sys` / `optics-window`: Native Wayland, Win32, and Cocoa windowing and display pacing.
+- `optics-window-sys` / `optics-window`: Native Wayland, Win32, Cocoa, and Android (`optics_window::android`, [ADR-0230](../adr/0230-touch-modality-scroll-physics-and-android-host-integration.md)) windowing and display pacing.
 - `optics-app-sys` / `optics-app`: Application shell joining `window` and `ui`.
 
 ## Version Lockstep

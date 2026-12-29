@@ -183,9 +183,16 @@ optics_gfx_result canvas_tile_upload_segments(optics_gfx_device *d,
     /* Pad to 256 bytes for Vulkan uniform/storage alignment */
     total_size = (total_size + 255u) & ~((size_t)255u);
 
-    uint8_t *staging = calloc(1, total_size);
-    if (!staging)
-        return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
+    void *staging_raw = nullptr;
+    optics_gfx_device_alloc_opts alloc_opts = OPTICS_GFX_DEVICE_ALLOC_OPTS_INIT;
+    alloc_opts.bytes = total_size;
+    alloc_opts.owner = "gfx/canvas";
+    alloc_opts.kind = "tile_segments_staging";
+    alloc_opts.scope = OPTICS_GFX_SCOPE_DEVICE;
+    optics_gfx_result alloc_rc = optics_gfx_device_alloc(d, &alloc_opts, &staging_raw);
+    if (alloc_rc != OPTICS_GFX_OK)
+        return alloc_rc;
+    uint8_t *staging = (uint8_t *)staging_raw;
 
     optics_gfx_tile_segment_header *hdr = (optics_gfx_tile_segment_header *)staging;
     hdr->segment_count = count;
@@ -210,7 +217,12 @@ optics_gfx_result canvas_tile_upload_segments(optics_gfx_device *d,
 
     optics_gfx_buffer *buf = nullptr;
     optics_gfx_result rc = optics_gfx_buffer_create(d, &desc, &buf);
-    free(staging);
+    optics_gfx_device_free_opts free_opts = OPTICS_GFX_DEVICE_FREE_OPTS_INIT;
+    free_opts.ptr = staging;
+    free_opts.owner = "gfx/canvas";
+    free_opts.kind = "tile_segments_staging";
+    free_opts.scope = OPTICS_GFX_SCOPE_DEVICE;
+    optics_gfx_device_free(d, &free_opts);
 
     if (rc != OPTICS_GFX_OK)
         return rc;

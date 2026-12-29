@@ -11,7 +11,10 @@
 /* Header word 2 holds the pixel stride and presentation flags. */
 #define NATIVE_RESET 0x80000000u
 #define NATIVE_RGBA 0x40000000u
-#define NATIVE_STRIDE 0x3fffffffu
+/* A WebGPU indexed pass follows the tile table. The regular tile links
+ * point past it, directly at the first Canvas command for each tile. */
+#define NATIVE_INDEXED 0x20000000u
+#define NATIVE_STRIDE 0x1fffffffu
 #define NATIVE_SDF 4u
 /* A solid rectangle ends after the common bounds, opcode, blend and color. */
 #define NATIVE_RECT 6u

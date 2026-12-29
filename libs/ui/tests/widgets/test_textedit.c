@@ -316,6 +316,28 @@ static void test_textedit_caret_coverage(void) {
         OT_EXPECT(caret_cmd->color == optics_ui_get_theme(ui).color_fg);
     }
 
+    /* A fractional advance at a mixed-script boundary must not drag
+     * the platform insertion axis onto the painted stroke's left edge. */
+    strcpy(buf, "sfa题");
+    optics_ui_textedit_set_caret(ui,
+                                 &(optics_ui_textedit_set_caret_opts){.label = "tf", .caret = 3});
+    optics_ui_set_scale(ui, 2.0f);
+    optics_ui_begin(ui, &IN0);
+    optics_ui_textedit(
+        ui, &(optics_ui_textedit_opts){.box = {.id = "tf"}, .buf = buf, .cap = sizeof buf});
+    optics_ui_test_end(ui);
+    n = optics_ui_find(ui, optics_ui_current_id(ui, "tf"));
+    OT_REQUIRE(n);
+    const optics_gfx_rect axis = optics_ui_caret_rect(ui);
+    caret_cmd = nullptr;
+    for (uint32_t i = 0; i < n->cmd_count; i++) {
+        if (n->cmds[i].kind == OPTICS_UI_DRAW_RECT && n->cmds[i].rel.w == 1.0f)
+            caret_cmd = &n->cmds[i];
+    }
+    OT_REQUIRE(caret_cmd);
+    const optics_gfx_rect stroke = caret_cmd->rel;
+    OT_EXPECT_NEAR(stroke.x * 2.0f, roundf(stroke.x * 2.0f), 0.001f);
+    OT_EXPECT_NEAR(n->prev_rect.x + stroke.x + stroke.w * 0.5f, axis.x, 0.251f);
     optics_ui_release(ui);
 }
 

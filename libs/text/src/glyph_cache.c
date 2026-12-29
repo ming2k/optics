@@ -243,29 +243,41 @@ static bool rehash(glyph_cache *c, uint32_t new_cap) {
 /*  Lookup                                                             */
 /* ------------------------------------------------------------------ */
 
-glyph_entry *glyph_cache_lookup(glyph_cache *c, int face_id, uint32_t gid, uint32_t rpx,
-                                uint8_t phase) {
+const glyph_entry *glyph_cache_peek(const glyph_cache *c, int face_id, uint32_t gid, uint32_t rpx,
+                                    uint8_t phase) {
     if (!c)
         return nullptr;
 
     uint32_t mask = c->cap - 1u;
     uint32_t idx = glyph_hash(face_id, gid, rpx, phase) & mask;
     for (uint32_t i = 0; i < c->cap; i++) {
-        glyph_entry *e = &c->slots[idx];
+        const glyph_entry *e = &c->slots[idx];
         /* Only a truly-empty slot terminates the probe chain.
          * Tombstones (occupied && !live) must be skipped. */
         if (!e->occupied)
             break;
-        if (e->live && key_eq(e, face_id, gid, rpx, phase)) {
-            e->last_used = ++c->tick;
-            lru_touch(c, idx);
-            c->stats.hits++;
+        if (e->live && key_eq(e, face_id, gid, rpx, phase))
             return e;
-        }
         idx = (idx + 1u) & mask;
     }
-    c->stats.misses++;
     return nullptr;
+}
+
+glyph_entry *glyph_cache_lookup(glyph_cache *c, int face_id, uint32_t gid, uint32_t rpx,
+                                uint8_t phase) {
+    if (!c)
+        return nullptr;
+    const glyph_entry *hit = glyph_cache_peek(c, face_id, gid, rpx, phase);
+    if (!hit) {
+        c->stats.misses++;
+        return nullptr;
+    }
+    const uint32_t idx = (uint32_t)(hit - c->slots);
+    glyph_entry *e = &c->slots[idx];
+    e->last_used = ++c->tick;
+    lru_touch(c, idx);
+    c->stats.hits++;
+    return e;
 }
 
 /* ------------------------------------------------------------------ */
@@ -354,8 +366,8 @@ glyph_entry *glyph_cache_put(glyph_cache *c, int face_id, uint32_t gid, uint32_t
             return e;
         }
         if (!e->live) {
-            /* Tombstone — reuse it. */
-            bool was_same_key = key_eq(e, face_id, gid, rpx, phase);
+            /* Tombstone — reuse it. Every tombstone slot was counted in
+             * tomb_count on eviction/invalidation, regardless of key. */
             memset(e, 0, sizeof *e);
             e->occupied = true;
             e->live = true;
@@ -365,8 +377,7 @@ glyph_entry *glyph_cache_put(glyph_cache *c, int face_id, uint32_t gid, uint32_t
             e->phase = phase;
             e->last_used = ++c->tick;
             c->live_count++;
-            if (!was_same_key)
-                c->tomb_count--;
+            c->tomb_count--;
             lru_push_front(c, idx);
             return e;
         }
@@ -386,9 +397,6 @@ void glyph_cache_invalidate(glyph_cache *c, glyph_entry *e) {
         return;
     lru_unlink(c, (uint32_t)(e - c->slots));
     e->live = false;
-    /* The key fields are left intact so a later put() of the same key
-     * can short-circuit on the still-present tombstone (the `was_same_key`
-     * branch in put() above leaves tomb_count unchanged in that case). */
     c->live_count--;
     c->tomb_count++;
     c->stats.invalidations++;

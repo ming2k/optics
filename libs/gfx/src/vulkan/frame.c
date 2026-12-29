@@ -58,9 +58,18 @@ optics_gfx_frame *optics_gfx_frame_current(void) {
  * goes through here, including resize/release teardown with no submit: a
  * stale TLS entry would attach an unrelated upload to a freed frame (the
  * malloc-perturbed image-retire lane caught exactly that). */
-void optics_gfx_frame_leave_recording(optics_gfx_frame *f) {
+void optics_gfx_frame_leave_recording(optics_gfx_frame *f, bool submitted) {
     if (!f || !f->surface || f->state != OPTICS_GFX_FRAME_STATE_RECORDING)
         return;
+    if (!submitted) {
+        optics_gfx_per_frame *pf = &f->surface->frames[f->slot];
+        for (uint32_t i = 0; i < pf->foreign_image_count; ++i) {
+            optics_gfx_frame_foreign_image *entry = &pf->foreign_images[i];
+            if (entry->target_layout)
+                *entry->target_layout = entry->initial_layout;
+        }
+        optics_gfx_plan_destroy(&f->plan);
+    }
     current_frame_remove(f);
     atomic_fetch_sub_explicit(&f->surface->device->recording_frames, 1u, memory_order_acq_rel);
 }
@@ -756,7 +765,7 @@ acquired:
 static optics_gfx_result frame_reject_submission(optics_gfx_frame *f, optics_gfx_result result) {
     optics_gfx_surface *s = f->surface;
     s->frames[f->slot].ts_was_submitted = false;
-    optics_gfx_frame_leave_recording(f);
+    optics_gfx_frame_leave_recording(f, false);
     f->state = OPTICS_GFX_FRAME_STATE_INVALID;
     s->frame_active = false;
     optics_gfx_surface_invalidate_damage(s);
@@ -769,6 +778,14 @@ static optics_gfx_result frame_reject_submission(optics_gfx_frame *f, optics_gfx
                                                  ? VK_IMAGE_LAYOUT_GENERAL
                                                  : VK_IMAGE_LAYOUT_UNDEFINED;
     return result;
+}
+
+void optics_gfx_frame_cancel(optics_gfx_frame *f) {
+    if (!f || f->state != OPTICS_GFX_FRAME_STATE_RECORDING || optics_gfx_frame_has_active_pass(f))
+        return;
+    /* No fence was reset and no queue submission occurred. Reuse the
+     * rejection path to clear the current frame and invalidate damage. */
+    (void)frame_reject_submission(f, OPTICS_GFX_OK);
 }
 
 static optics_gfx_result frame_submit_failure(optics_gfx_frame *f, VkResult vr) {
@@ -889,17 +906,23 @@ optics_gfx_result optics_gfx_frame_submit(optics_gfx_frame *f) {
         vkCmdCopyImageToBuffer(pf->cmd, frame_output, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                                s->readback_staging->buffer, 1, &region);
 
-        VkMemoryBarrier2 readback_barrier = {
-            .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+        /* All in-flight slots share this surface's staging buffer. Order
+         * both host reads and a following frame's overwrite of that buffer. */
+        VkBufferMemoryBarrier2 readback_barrier = {
+            .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2,
             .srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
             .srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
-            .dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT,
-            .dstAccessMask = VK_ACCESS_2_HOST_READ_BIT,
+            .dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT | VK_PIPELINE_STAGE_2_COPY_BIT,
+            .dstAccessMask = VK_ACCESS_2_HOST_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT,
+            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .buffer = s->readback_staging->buffer,
+            .size = VK_WHOLE_SIZE,
         };
         VkDependencyInfo readback_dependency = {
             .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-            .memoryBarrierCount = 1,
-            .pMemoryBarriers = &readback_barrier,
+            .bufferMemoryBarrierCount = 1,
+            .pBufferMemoryBarriers = &readback_barrier,
         };
         vkCmdPipelineBarrier2(pf->cmd, &readback_dependency);
     }
@@ -1013,7 +1036,7 @@ optics_gfx_result optics_gfx_frame_submit(optics_gfx_frame *f) {
                                                  : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
         s->image_foreign_owned[s->current_image] = s->offscreen_exportable;
         s->image_sync_exported[s->current_image] = false;
-        optics_gfx_frame_leave_recording(f);
+        optics_gfx_frame_leave_recording(f, true);
         f->state = OPTICS_GFX_FRAME_STATE_SUBMITTED;
         return OPTICS_GFX_OK;
     }
@@ -1082,7 +1105,7 @@ optics_gfx_result optics_gfx_frame_submit(optics_gfx_frame *f) {
     }
     s->image_layouts[s->current_image] = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
     pf->completion_export_pending = f->completion_requested;
-    optics_gfx_frame_leave_recording(f);
+    optics_gfx_frame_leave_recording(f, true);
     f->state = OPTICS_GFX_FRAME_STATE_SUBMITTED;
     return OPTICS_GFX_OK;
 }

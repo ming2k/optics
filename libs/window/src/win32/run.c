@@ -598,9 +598,9 @@ int optics_window_run_win32(const optics_window_opts *cfg) {
 
         optics_window__ui_frame(ui, &in, &pl.ui_frame);
 
-        /* Inert with a11y_stub.c; kept for a future UI Automation bridge
-         * (same seam cocoa/run.m uses). */
-        if (pl.a11y_running && ui)
+        /* Push the live semantic tree to the UI Automation bridge only when
+         * the UI tree actually changed (ADR-0103). */
+        if (pl.a11y_running && ui && (pl.ui_frame.damaged || resized_this_frame))
             (void)optics_window_a11y_update(ui);
 
         /* Keep the IME composition/candidate windows glued to the caret

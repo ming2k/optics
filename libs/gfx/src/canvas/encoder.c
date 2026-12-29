@@ -279,7 +279,13 @@ void optics_gfx_encoder_draw_rrect_shadow(optics_gfx_encoder *enc,
                                           const optics_gfx_rrect_shadow_opts *opts) {
     if (!encoder_ready(enc))
         return;
-    if (!opts) {
+    if (!opts || !isfinite(opts->rect.x) || !isfinite(opts->rect.y) || !isfinite(opts->rect.w) ||
+        !isfinite(opts->rect.h) || opts->rect.w < 0.0f || opts->rect.h < 0.0f ||
+        !isfinite(opts->radii.tl) || !isfinite(opts->radii.tr) || !isfinite(opts->radii.br) ||
+        !isfinite(opts->radii.bl) || opts->radii.tl < 0.0f || opts->radii.tr < 0.0f ||
+        opts->radii.br < 0.0f || opts->radii.bl < 0.0f || !isfinite(opts->curvature) ||
+        !isfinite(opts->offset_x) || !isfinite(opts->offset_y) || !isfinite(opts->blur) ||
+        !isfinite(opts->spread)) {
         optics_gfx_encoder_fail(enc, OPTICS_GFX_ERROR_INVALID_ARGUMENT);
         return;
     }

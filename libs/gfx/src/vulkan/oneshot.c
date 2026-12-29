@@ -997,8 +997,8 @@ OPTICS_GFX_API optics_gfx_result optics_gfx_oneshot_begin(optics_gfx_device *d,
     return OPTICS_GFX_OK;
 }
 
-static optics_gfx_result fluxi_oneshot_take(optics_gfx_device *d, VkCommandBuffer cmd,
-                                            VkCommandPool *out_pool) {
+static optics_gfx_result optics_gfx_oneshot_take(optics_gfx_device *d, VkCommandBuffer cmd,
+                                                 VkCommandPool *out_pool) {
     *out_pool = VK_NULL_HANDLE;
     if (!d || cmd == VK_NULL_HANDLE)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
@@ -1019,7 +1019,7 @@ static optics_gfx_result fluxi_oneshot_take(optics_gfx_device *d, VkCommandBuffe
 OPTICS_GFX_API optics_gfx_result optics_gfx_oneshot_submit_and_end(optics_gfx_device *d,
                                                                    VkCommandBuffer cmd) {
     VkCommandPool pool = VK_NULL_HANDLE;
-    optics_gfx_result take = fluxi_oneshot_take(d, cmd, &pool);
+    optics_gfx_result take = optics_gfx_oneshot_take(d, cmd, &pool);
     if (take != OPTICS_GFX_OK) {
         OPTICS_GFX_FAIL(take,
                         "optics_gfx_oneshot_submit_and_end: cmd not from optics_gfx_oneshot_begin");

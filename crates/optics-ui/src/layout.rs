@@ -451,6 +451,23 @@ impl PlaceOpts {
         }
     }
 
+    /// Hit-transparent tooltip anchored to `rect` (`Band::Tooltip`,
+    /// `PlaceMode::Tooltip`, `Align::Center`), flipping above on bottom
+    /// overflow and clamping inside the viewport margin. Set `.interactive = true`
+    /// to opt a rich hover-card into pointer hit-testing.
+    #[must_use]
+    pub fn tooltip(rect: Rect) -> Self {
+        Self {
+            band: Band::Tooltip,
+            mode: PlaceMode::Tooltip,
+            anchor_align: Align::Center,
+            rect,
+            transient: false,
+            interactive: false,
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn to_raw(self) -> sys::optics_ui_place_opts {
         sys::optics_ui_place_opts {
             layout: self.layout.to_raw(),

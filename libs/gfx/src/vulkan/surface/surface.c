@@ -732,7 +732,7 @@ void optics_gfx_surface_release(optics_gfx_surface *s) {
 
     (void)surface_wait_quiescent(s);
     if (s->frame_slot.state == OPTICS_GFX_FRAME_STATE_RECORDING) {
-        optics_gfx_frame_leave_recording(&s->frame_slot);
+        optics_gfx_frame_leave_recording(&s->frame_slot, false);
         s->frame_slot.state = OPTICS_GFX_FRAME_STATE_INVALID;
     }
     optics_gfx_transient_ring_destroy(&s->transient, s->device);
@@ -780,7 +780,7 @@ optics_gfx_result optics_gfx_surface_resize(optics_gfx_surface *s, uint32_t w, u
         return r;
     }
     if (s->frame_slot.state == OPTICS_GFX_FRAME_STATE_RECORDING) {
-        optics_gfx_frame_leave_recording(&s->frame_slot);
+        optics_gfx_frame_leave_recording(&s->frame_slot, false);
     }
     s->frame_active = false;
     s->frame_slot.state = OPTICS_GFX_FRAME_STATE_INVALID;

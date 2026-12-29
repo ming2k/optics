@@ -57,6 +57,7 @@ foreach name : [
   'compute',
   'compute_golden',
   'graphics_pipeline',
+  'indexed',
   'pipeline_swap',
   'pass_labels',
 ]
@@ -64,6 +65,9 @@ foreach name : [
     dependencies : optics_gfx_test_support_dep,
   )
   test(name, exe, suite : 'integration')
+  if name == 'indexed'
+    lifecycle_tests += exe
+  endif
 endforeach
 
 test_retire_backpressure = executable('test_retire_backpressure', 'test_retire_backpressure.c',

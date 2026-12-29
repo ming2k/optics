@@ -910,6 +910,7 @@ static void test_departed_damage_is_independent_of_unrelated_content(void) {
 
 static void tooltip_pair(optics_ui *ui, float y) {
     optics_ui_input input = IN0;
+    input.dt_seconds = 0.5f;
     input.cursor = (optics_gfx_point){4, y};
     optics_ui_begin(ui, &input);
     optics_ui_label(ui, &(optics_ui_label_opts){.text = "upper", .box = {.tooltip = "same"}});
@@ -930,6 +931,8 @@ static void test_tooltip_move_covers_both_boxes(void) {
     }
     const optics_gfx_rect lower = optics_ui_node_bounds(optics_ui_node_next_sibling(
         optics_ui_node_next_sibling(optics_ui_node_first_child(optics_ui_root(ui)))));
+    /* Skip presenting the delay frame to compare both visible boxes. */
+    tooltip_pair(ui, lower.y + 4);
     tooltip_pair(ui, lower.y + 4);
     uint32_t count = 0;
     const optics_gfx_rect *rects = damage_rects(ui, &count);

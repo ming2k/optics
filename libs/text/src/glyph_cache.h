@@ -72,14 +72,15 @@
 typedef struct glyph_entry {
     bool occupied;
     bool live;
-    int face_id;
-    uint32_t gid;
-    uint32_t rpx;
     uint8_t phase;
     /* Which atlas page the coverage pixels live on (multi-page atlas).
      * The CPU-canvas path always uses page 0's shared host buffer. */
     uint8_t atlas_page;
+    int face_id;
+    uint32_t gid;
+    uint32_t rpx;
     uint16_t atlas_x, atlas_y;
+    uint16_t ink_first, ink_end; /* Nonzero bitmap columns [first, end), excluding the gutter. */
     int w, h;
     int left, top;
     uint64_t last_used;          /* LRU tick; bumped on lookup hit */
@@ -114,6 +115,10 @@ void glyph_cache_destroy(glyph_cache *c);
  * frequently-rendered glyphs survive eviction. */
 glyph_entry *glyph_cache_lookup(glyph_cache *c, int face_id, uint32_t gid, uint32_t rpx,
                                 uint8_t phase);
+
+/* Probe without touching the LRU or recording a hit or miss. */
+const glyph_entry *glyph_cache_peek(const glyph_cache *c, int face_id, uint32_t gid, uint32_t rpx,
+                                    uint8_t phase);
 
 /* Insert a fresh entry. The returned entry has its key fields
  * (face_id/gid/rpx/phase) populated and all other fields zeroed; the

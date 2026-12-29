@@ -244,9 +244,15 @@ impl<'a, 'frame> ScrollBuilder<'a, 'frame> {
                 ScrollAnchor::End => sys::optics_ui_scroll_anchor::OPTICS_UI_SCROLL_ANCHOR_END,
             },
         };
-        unsafe { sys::optics_ui_scroll_begin(self.frame.as_raw(), &opts) };
-        let r = body(self.frame);
-        unsafe { sys::optics_ui_scroll_end(self.frame.as_raw()) };
-        r
+        let ui = self.frame.as_raw();
+        unsafe { sys::optics_ui_scroll_begin(ui, &opts) };
+        struct ScrollGuard(*mut sys::optics_ui);
+        impl Drop for ScrollGuard {
+            fn drop(&mut self) {
+                unsafe { sys::optics_ui_scroll_end(self.0) };
+            }
+        }
+        let _guard = ScrollGuard(ui);
+        body(self.frame)
     }
 }

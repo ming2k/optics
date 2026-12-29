@@ -71,7 +71,7 @@ typedef struct optics_gfx_rect {
 
 #define OPTICS_GFX_VERSION_MAJOR 0
 #define OPTICS_GFX_VERSION_MINOR 0
-#define OPTICS_GFX_VERSION_PATCH 135
+#define OPTICS_GFX_VERSION_PATCH 136
 
 /* Packed integer version, monotonic: bits 16..23 major, 8..15 minor,
  * 0..7 patch. 0.0.1 == 0x00000001; 1.2.3 == 0x00010203. */
@@ -349,6 +349,9 @@ typedef enum optics_gfx_struct_type : uint32_t {
     /* 57 was shader module descriptor tag — retired. Never reuse. */
     OPTICS_GFX_TYPE_SURFACE_NATIVE_DESC = 58,
     OPTICS_GFX_TYPE_IMAGE_YCBCR_DESC = 59,
+    OPTICS_GFX_TYPE_INDEXED_GEOMETRY_DESC = 60,
+    OPTICS_GFX_TYPE_INDEXED_TEXTURE_DESC = 61,
+    OPTICS_GFX_TYPE_INDEXED_PIPELINE_DESC = 62,
     /* Append only. Never repurpose. */
 } optics_gfx_struct_type;
 
@@ -423,8 +426,8 @@ typedef enum optics_gfx_scope : uint32_t {
     /* gfx GPU and host objects. Drain point: device teardown, after the
      * retire queue has drained (so in-flight work is never reported). */
     OPTICS_GFX_SCOPE_DEVICE = 0,
-    /* Per-context state above gfx: ui store, glyph atlas, scene graph,
-     * material caches. Drain point: the owning context's release. */
+    /* Per-context state above gfx: ui store, glyph atlas, and retained caches.
+     * Drain point: the owning context's release. */
     OPTICS_GFX_SCOPE_CONTEXT = 1,
     /* Process-global OS objects: file descriptors, Wayland protocol objects,
      * VkSurfaceKHR. Process-global ledger; pass nullptr as the device.
@@ -1351,6 +1354,8 @@ optics_gfx_surface_create(optics_gfx_device *device, const optics_gfx_surface_de
 
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_surface *
 optics_gfx_surface_retain(optics_gfx_surface *s);
+/* Borrowed for the lifetime of the surface. */
+OPTICS_GFX_API optics_gfx_device *optics_gfx_surface_device(const optics_gfx_surface *s);
 OPTICS_GFX_API void optics_gfx_surface_release(optics_gfx_surface *s);
 
 /* Recreate the swapchain at the new extent. Waits for this surface's
@@ -1658,6 +1663,12 @@ optics_gfx_frame_take_completion_fd(optics_gfx_frame *f, int *out_fd);
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_frame_submit(optics_gfx_frame *f);
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_frame_present(optics_gfx_frame *f);
 OPTICS_GFX_API void optics_gfx_frame_abandon(optics_gfx_frame *f);
+
+/* Discard an unsubmitted recording at a pass boundary on the recording
+ * thread. No-op outside RECORDING. A Vulkan window has already acquired a
+ * swapchain image and requires surface recovery. Offscreen and WebGPU
+ * surfaces can immediately begin another frame. */
+OPTICS_GFX_API void optics_gfx_frame_cancel(optics_gfx_frame *f);
 
 /* Optional CPU wall times for a single submitted swapchain frame. The caller
  * owns the storage until present or abandon returns. The monotonic clock must

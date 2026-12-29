@@ -33,7 +33,7 @@ pub struct Frame<'frame> {
 
 impl<'frame> Frame<'frame> {
     /// Wrap a raw `ui` that the caller has already `optics_ui_begin`'d. Used by
-    /// `ui-shell-wayland`, whose host owns the begin/end envelope.
+    /// `optics-app`, whose host owns the begin/end envelope.
     ///
     /// # Safety
     /// `ui` must be a live context currently inside a `optics_ui_begin` /
@@ -350,8 +350,8 @@ impl<'frame> Frame<'frame> {
         unsafe { sys::optics_ui_approach(self.ui, c.as_ptr(), target, rate) }
     }
 
-    /// Whether any built-in widget ease or [`Self::approach`] animation is
-    /// still in flight this frame.
+    /// Pending motion or tooltip dwell so far. Query [`crate::Ui::anim_pending`]
+    /// after the build for the final scheduling decision.
     #[must_use]
     pub fn anim_pending(&self) -> bool {
         // SAFETY: ui is live for the frame.
@@ -406,8 +406,16 @@ impl<'frame> Frame<'frame> {
     /// consume their own paste internally, so only call this while the
     /// app's own surface is the paste target.
     pub fn take_paste(&mut self) -> Option<String> {
-        // The C staging buffer caps payloads at 1 MiB (OPTICS_UI_PASTE_MAX).
-        let mut buf = vec![0u8; 1024 * 1024];
+        let probe = sys::optics_ui_take_paste_opts {
+            dst: std::ptr::null_mut(),
+            cap: 0,
+        };
+        // SAFETY: ui is live; null dst queries pending byte length without consuming.
+        let pending = unsafe { sys::optics_ui_take_paste(self.ui, &probe) } as usize;
+        if pending == 0 {
+            return None;
+        }
+        let mut buf = vec![0u8; pending + 1];
         let opts = sys::optics_ui_take_paste_opts {
             dst: buf.as_mut_ptr() as *mut c_char,
             cap: buf.len() as u32,

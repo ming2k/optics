@@ -343,17 +343,19 @@ static optics_gfx_color_primaries icc_match_primaries(optics_gfx_mat3 rgb_to_xyz
 /* ------------------------------------------------------------------ */
 
 typedef struct icc_lut {
+    bool is_mab;      /* true = ICC v4 lutAtoBType ('mAB '), false = mft1/mft2 */
     uint32_t grid;    /* CLUT points per dimension */
     uint32_t in_ents; /* input/output table entries (mft1/2) */
     uint32_t out_ents;
     icc_trc in_curves[3];
     icc_trc out_curves[3];
-    bool has_matrix; /* mft2 / mAB with matrix */
-    float matrix[9]; /* row-major PCS-side matrix */
+    bool has_matrix;        /* mft2 / mAB with matrix */
+    float matrix[9];        /* row-major 3x3 matrix */
+    float matrix_offset[3]; /* mAB additive offsets (e10..e12) */
     bool has_clut;
     float *clut; /* grid³ × 3, normalised */
-    /* mAB stage order: B -> matrix -> M -> CLUT -> A. For mft1/2 the
-     * in/out curves and matrix map onto the same skeleton. */
+    /* mAB stage order (ICC.1 §10.10): A -> CLUT -> M -> Matrix+Offset -> B
+     * (B curves are stored in out_curves). */
     icc_trc m_curves[3];
     bool has_m_curves;
     icc_trc a_curves[3];
@@ -367,6 +369,9 @@ static void icc_lut_free(icc_lut *l) {
 
 /* Tetrahedral interpolation inside one CLUT cell. */
 static void clut_eval(const icc_lut *l, float r, float g, float b, float out[3]) {
+    r = (r > 0.0f) ? (r < 1.0f ? r : 1.0f) : 0.0f;
+    g = (g > 0.0f) ? (g < 1.0f ? g : 1.0f) : 0.0f;
+    b = (b > 0.0f) ? (b < 1.0f ? b : 1.0f) : 0.0f;
     float max_i = (float)(l->grid - 1);
     float fr = r * max_i, fg = g * max_i, fb = b * max_i;
     uint32_t ir = (uint32_t)fr, ig = (uint32_t)fg, ib = (uint32_t)fb;
@@ -438,6 +443,38 @@ static void lab_to_xyz(const float in[3], bool v2, float out[3]) {
 
 /* Evaluate the full A2B0 pipeline: encoded device RGB -> PCS XYZ D50. */
 static void icc_lut_eval_pcs(const icc_lut *l, float r, float g, float b, float out[3]) {
+    if (l->is_mab) {
+        /* ICC.1 §10.10 lutAtoBType: A curves -> CLUT -> M curves -> Matrix+Offset -> B curves. */
+        float v[3] = {r, g, b};
+        if (l->has_a_curves)
+            for (int ch = 0; ch < 3; ++ch)
+                v[ch] = icc_trc_eval(&l->a_curves[ch], v[ch]);
+        if (l->has_clut) {
+            float cl[3];
+            clut_eval(l, v[0], v[1], v[2], cl);
+            memcpy(v, cl, sizeof(cl));
+        }
+        if (l->has_m_curves)
+            for (int ch = 0; ch < 3; ++ch)
+                v[ch] = icc_trc_eval(&l->m_curves[ch], v[ch]);
+        if (l->has_matrix) {
+            float w[3];
+            for (int row = 0; row < 3; ++row) {
+                w[row] = l->matrix[row * 3 + 0] * v[0] + l->matrix[row * 3 + 1] * v[1] +
+                         l->matrix[row * 3 + 2] * v[2] + l->matrix_offset[row];
+                if (w[row] < 0.0f)
+                    w[row] = 0.0f;
+                else if (w[row] > 1.0f)
+                    w[row] = 1.0f;
+            }
+            memcpy(v, w, sizeof(w));
+        }
+        for (int ch = 0; ch < 3; ++ch)
+            v[ch] = icc_trc_eval(&l->out_curves[ch], v[ch]);
+        memcpy(out, v, sizeof(float) * 3);
+        return;
+    }
+
     float v[3] = {icc_trc_eval(&l->in_curves[0], r), icc_trc_eval(&l->in_curves[1], g),
                   icc_trc_eval(&l->in_curves[2], b)};
     if (l->has_matrix) {
@@ -447,20 +484,13 @@ static void icc_lut_eval_pcs(const icc_lut *l, float r, float g, float b, float 
                      l->matrix[row * 3 + 2] * v[2];
         memcpy(v, w, sizeof(w));
     }
-    if (l->has_m_curves)
-        for (int ch = 0; ch < 3; ++ch)
-            v[ch] = icc_trc_eval(&l->m_curves[ch], v[ch]);
     if (l->has_clut) {
         float cl[3];
         clut_eval(l, v[0], v[1], v[2], cl);
         memcpy(v, cl, sizeof(cl));
     }
-    if (l->has_a_curves)
-        for (int ch = 0; ch < 3; ++ch)
-            v[ch] = icc_trc_eval(&l->a_curves[ch], v[ch]);
-    else
-        for (int ch = 0; ch < 3; ++ch)
-            v[ch] = icc_trc_eval(&l->out_curves[ch], v[ch]);
+    for (int ch = 0; ch < 3; ++ch)
+        v[ch] = icc_trc_eval(&l->out_curves[ch], v[ch]);
     memcpy(out, v, sizeof(float) * 3);
 }
 
@@ -506,6 +536,10 @@ static bool icc_parse_mft(icc_tag_view tag, bool sixteen, icc_lut *out) {
                 sixteen ? (float)cur_u16(&c) / 65535.0f : (float)cur_u8(&c) / 255.0f;
     }
     size_t clut_entries = (size_t)grid * grid * grid * 3;
+    const size_t elem_bytes = sixteen ? 2u : 1u;
+    const size_t out_bytes = (size_t)out_ents * 3u * elem_bytes;
+    if (!c.ok || c.pos > c.size || (c.size - c.pos) < clut_entries * elem_bytes + out_bytes)
+        return false;
     out->clut = malloc(clut_entries * sizeof(float));
     if (!out->clut)
         return false;
@@ -548,18 +582,23 @@ static bool icc_parse_mab(icc_tag_view tag, icc_lut *out) {
     uint32_t m_off = tag_u32(tag.ptr, tag.size, 20);
     uint32_t clut_off = tag_u32(tag.ptr, tag.size, 24);
     uint32_t a_off = tag_u32(tag.ptr, tag.size, 28);
-    if (!b_off || b_off >= tag.size || (matrix_off && matrix_off + 36 > tag.size) ||
-        (m_off && m_off >= tag.size) || (clut_off && clut_off + 20 > tag.size) ||
+    if (!b_off || b_off >= tag.size ||
+        (matrix_off && (matrix_off > tag.size || tag.size - matrix_off < 48u)) ||
+        (m_off && m_off >= tag.size) ||
+        (clut_off && (clut_off > tag.size || tag.size - clut_off < 20u)) ||
         (a_off && a_off >= tag.size))
         return false;
 
-    /* A2B processing order: B curves -> matrix -> M curves -> CLUT -> A. */
-    if (!icc_parse_mab_curve(tag.ptr, tag.size, b_off, out->in_curves))
+    out->is_mab = true;
+    /* Mandatory B curves (final stage in ICC.1 §10.10 lutAtoBType). */
+    if (!icc_parse_mab_curve(tag.ptr, tag.size, b_off, out->out_curves))
         return false;
     if (matrix_off) {
         icc_cursor mc = {.base = tag.ptr, .size = tag.size, .pos = matrix_off, .ok = true};
         for (int i = 0; i < 9; ++i)
             out->matrix[i] = cur_s15f16(&mc);
+        for (int i = 0; i < 3; ++i)
+            out->matrix_offset[i] = cur_s15f16(&mc);
         if (!mc.ok)
             return false;
         out->has_matrix = true;
@@ -575,6 +614,9 @@ static bool icc_parse_mab(icc_tag_view tag, icc_lut *out) {
         if (grid < 2 || (precision != 1 && precision != 2))
             return false;
         size_t entries = (size_t)grid * grid * grid * 3;
+        const size_t clut_bytes = entries * (size_t)precision;
+        if (tag.size - clut_off - 20u < clut_bytes)
+            return false;
         out->clut = malloc(entries * sizeof(float));
         if (!out->clut)
             return false;

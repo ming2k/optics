@@ -70,11 +70,14 @@ static optics_gfx_rect resolve_place_area(const optics_ui *ui, const optics_ui_n
 }
 
 /* Resolve an ABS node's rect from its placement mode against the measured
- * size (ADR-0060): EXACT takes place_rect's top-left, ANCHORED drops below
- * the anchor and flips above on overflow, CENTERED centres on the area;
- * every mode clamps onto the placement area. */
+ * size (ADR-0060, ADR-0229): EXACT takes place_rect's top-left, ANCHORED drops
+ * below the anchor and flips above on overflow, CENTERED centres on the area,
+ * TOOLTIP anchors with gap/margin, flips above on overflow and clamps, and
+ * BACKDROP fills the resolved placement area. */
 optics_gfx_rect optics_ui__resolve_abs_rect(const optics_ui *ui, const optics_ui_node *n) {
     optics_gfx_rect area = resolve_place_area(ui, n);
+    if (n->mode == OPTICS_UI_PLACE_BACKDROP)
+        return area;
     float w = n->measured.x;
     float h = n->measured.y;
     float x, y;
@@ -83,6 +86,39 @@ optics_gfx_rect optics_ui__resolve_abs_rect(const optics_ui *ui, const optics_ui
         x = area.x + ((area.w > w) ? (area.w - w) * 0.5f : 0.0f);
         y = area.y + ((area.h > h) ? (area.h - h) * 0.5f : 0.0f);
         break;
+    case OPTICS_UI_PLACE_TOOLTIP: {
+        const optics_gfx_rect anchor = n->place_rect;
+        switch (n->place_align) {
+        case OPTICS_UI_CENTER:
+            x = anchor.x + (anchor.w - w) * 0.5f;
+            break;
+        case OPTICS_UI_END:
+            x = anchor.x + anchor.w - w;
+            break;
+        case OPTICS_UI_START:
+        default:
+            x = anchor.x;
+            break;
+        }
+        const float gap = OPTICS_UI_TOOLTIP_GAP;
+        const float my = area.h > 0.0f
+                             ? fminf(OPTICS_UI_TOOLTIP_MARGIN, fmaxf(0.0f, (area.h - h) * 0.5f))
+                             : 0.0f;
+        const float min_y = area.y + my;
+        const float max_y = area.y + area.h - my;
+        const float below = anchor.y + anchor.h + gap;
+        const float above = anchor.y - gap - h;
+        if (area.h <= 0.0f || below + h <= max_y) {
+            y = below;
+        } else if (above >= min_y) {
+            y = above;
+        } else {
+            const float room_below = max_y - below;
+            const float room_above = (anchor.y - gap) - min_y;
+            y = room_above > room_below ? above : below;
+        }
+        break;
+    }
     case OPTICS_UI_PLACE_ANCHORED: {
         if (n->side_anchor) {
             const optics_gfx_rect owner = n->parent->final_rect;
@@ -126,16 +162,21 @@ optics_gfx_rect optics_ui__resolve_abs_rect(const optics_ui *ui, const optics_ui
         break;
     }
     if (!n->place_unclamped) {
-        float area_right = area.x + area.w;
-        float area_bottom = area.y + area.h;
-        if (area.w > 0.0f && x + w > area_right)
-            x = area_right - w;
-        if (x < area.x)
-            x = area.x;
-        if (area.h > 0.0f && y + h > area_bottom)
-            y = area_bottom - h;
-        if (y < area.y)
-            y = area.y;
+        const float margin = (n->mode == OPTICS_UI_PLACE_TOOLTIP) ? OPTICS_UI_TOOLTIP_MARGIN : 0.0f;
+        const float mx = area.w > 0.0f ? fminf(margin, fmaxf(0.0f, (area.w - w) * 0.5f)) : 0.0f;
+        const float my = area.h > 0.0f ? fminf(margin, fmaxf(0.0f, (area.h - h) * 0.5f)) : 0.0f;
+        const float min_x = area.x + mx;
+        const float min_y = area.y + my;
+        const float max_x = area.x + area.w - mx;
+        const float max_y = area.y + area.h - my;
+        if (area.w > 0.0f && x + w > max_x)
+            x = max_x - w;
+        if (x < min_x)
+            x = min_x;
+        if (area.h > 0.0f && y + h > max_y)
+            y = max_y - h;
+        if (y < min_y)
+            y = min_y;
     }
     return (optics_gfx_rect){x, y, w, h};
 }
@@ -252,6 +293,17 @@ static void scroll_clamp_node(optics_ui_node *n) {
          * frame's hit-testing. Only the clamped offsets — layout state —
          * are persisted here. */
         if (ss) {
+            /* Zero fling velocity along any axis that hits a content bound
+             * while coasting so momentum does not spin anim_pending against
+             * a clamped edge (ADR-0230). */
+            if (!ss->touch_scrolling) {
+                if (dx != 0.0f)
+                    ss->vel_x = 0.0f;
+                if (dy != 0.0f)
+                    ss->vel_y = 0.0f;
+            }
+            ss->max_scroll_x = max_scroll_x;
+            ss->max_scroll_y = max_scroll_y;
             ss->offset_x = n->scroll_x;
             ss->offset_y = n->scroll_y;
             ss->settled_y = n->scroll_y;

@@ -29,6 +29,12 @@ WORKERS = min(8, os.cpu_count() or 1)
 
 # [directory, source stem, stage, output stem, compile-time defines]
 SHADERS = [
+    ['vulkan', 'indexed',            'vert', 'indexed',                 []],
+    ['vulkan', 'indexed',            'vert', 'indexed_material',        ['MATERIAL=1']],
+    ['vulkan', 'indexed',            'vert', 'indexed_depth',           ['DEPTH_ONLY=1']],
+    ['vulkan', 'indexed',            'frag', 'indexed_depth',           ['DEPTH_ONLY=1']],
+    ['vulkan', 'indexed',            'frag', 'indexed',                 []],
+    ['vulkan', 'indexed',            'frag', 'indexed_unorm',           ['ENCODE_SRGB=1']],
     ['canvas', 'canvas_solid',       'vert', 'canvas_solid',            []],
     ['canvas', 'canvas_solid',       'frag', 'canvas_solid',            []],
     ['canvas', 'canvas_gradient',    'frag', 'canvas_gradient',         []],
@@ -56,7 +62,7 @@ SHADERS = [
 
 
 def pipeline_recipes(target):
-    """Canvas and effect pipelines, including the cross-native ABI checks."""
+    """Graphics and effect pipelines, including the cross-native ABI checks."""
     suffix = "spv" if target == "spirv" else target
     flags = () if target == "spirv" else (f"-DOPTICS_GFX_TARGET_{target.upper()}=1",)
     for directory, stem, ext, out, defines in SHADERS:
@@ -67,7 +73,7 @@ def pipeline_recipes(target):
 
 
 def recipes(target, version, *, portability=False):
-    # Only Vulkan ships the canvas and effect pipelines. ADR-0212 also
+    # Only Vulkan ships these graphics and effect pipelines. ADR-0212 also
     # requires the same sources to compile as DXIL and MSL.
     if target == "spirv" or portability:
         yield from pipeline_recipes(target)
@@ -82,7 +88,7 @@ def inputs():
     yield "include/optics/gfx/shader_abi.h"
     yield "src/native/stream.h"
     yield COMPOSITOR
-    for directory in ("src/canvas/shaders", "src/effect/shaders", "src/shaders"):
+    for directory in ("src/canvas/shaders", "src/effect/shaders", "src/vulkan/shaders", "src/shaders"):
         for path in sorted((ROOT / directory).iterdir()):
             if path.suffix in {".slang", ".h"}:
                 yield path.relative_to(ROOT).as_posix()

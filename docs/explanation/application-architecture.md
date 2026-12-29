@@ -36,8 +36,9 @@ selects CPU or WebGPU at build time.
 ### The Host Owns the Window
 
 In a `window` application, `window` owns the native OS window (Wayland, Win32,
-or Cocoa), event loop, and OS integration, handing the native handle
-(`wl_display`+`wl_surface`, `HINSTANCE`+`HWND`, or `CAMetalLayer*`) to `gfx`
+Cocoa, or Android), event loop, and OS integration, handing the native handle
+(`wl_display`+`wl_surface`, `HINSTANCE`+`HWND`, `CAMetalLayer*`, or
+`ANativeWindow*`) to `gfx`
 through `optics_gfx_surface_native_desc` ([ADR-0212](../adr/0212-native-platform-gpu-backends-and-cross-native-shader-abi.md))
 without including any graphics-API header. In a direct Vulkan interop
 application, the caller may also supply an external `VkInstance` and
@@ -83,8 +84,9 @@ records into the same `VkCommandBuffer` returned by
 
 ### Events Are Reified, Intercepted, Then Folded
 
-`window` reifies each native event — Wayland `wl_pointer`, Win32 `WM_*`,
-Cocoa `NSEvent` — into one platform-neutral `optics_window_event`
+`window` reifies each native event — Wayland `wl_pointer`/`wl_touch`, Win32
+`WM_*`, Cocoa `NSEvent`, Android `AInputEvent` — into one platform-neutral
+`optics_window_event`
 (`<optics/window/event.h>`) in arrival order. Before folding the survivors into the
 frame's `optics_window_input`, `window` runs the host's optional
 `optics_window_opts.on_event` callback, which may drop or rewrite each event.

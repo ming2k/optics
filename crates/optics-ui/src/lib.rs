@@ -11,6 +11,11 @@
 //! 3. **Windowed** — use the `optics-app` crate, which owns the window,
 //!    device, and event loop and hands you a [`Frame`] each frame.
 //!
+//! Widget `.tooltip()` hints expose an accessible description immediately.
+//! After 500 ms over the same widget, the hint opens by the pointer and
+//! stays there until dismissal. [`PlaceOpts::tooltip`] places an explicit
+//! overlay at a rectangle and leaves its lifetime to the caller.
+//!
 //! ```no_run
 //! let mut ui = optics_ui::Ui::headless().unwrap();
 //! let input = optics_ui::Input::default();
@@ -68,15 +73,15 @@ pub mod view;
 
 pub use a11y::{A11yNode, A11yRole, AnnouncementPriority, a11y_flags};
 pub use builders::{
-    ButtonBuilder, LabelBuilder, ScrollAnchor, ScrollBuilder, SelectableBuilder, TextEditBuilder,
-    TextSpan, ViewportBuilder,
+    ButtonBuilder, ImageBuilder, ImageFit, LabelBuilder, ScrollAnchor, ScrollBuilder,
+    SelectableBuilder, SpanHit, TextEditBuilder, TextSpan, ViewportBuilder,
 };
 pub use context::Ui;
 pub use error::{Error, GfxDiagnostic};
 pub use feedback::{FeedbackEvent, FeedbackKind};
 pub use frame::{FlexBuilder, Frame, GridBuilder, StackBuilder, TextBuf};
 pub use icon::{IconId, IconPath, VectorIcon};
-pub use input::{CanvasDrag, Input, KeyEvent, MouseButton, key, mods};
+pub use input::{CanvasDrag, Input, KeyEvent, MouseButton, PointerKind, key, mods};
 pub use layout::{
     Band, BorderEdges, Insets, LayoutOpts, PlaceMode, PlaceOpts, Shadow, TextOverflow,
 };

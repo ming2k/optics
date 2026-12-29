@@ -1,8 +1,9 @@
 # How to record and present a frame
 
-Every frame in gfx follows the same five-call pattern. This guide
-walks through it once. Once you can read this code, every example
-in the tree (and every module) makes sense.
+This guide records a caller-managed Vulkan pass. For depth-tested
+triangles with an optional Canvas overlay on Vulkan or WebGPU, use the
+[indexed pass](../reference/api.md#indexed-pass) after acquiring a full
+frame. It manages its own attachments and begins and ends its own passes.
 
 ## Prerequisites
 
@@ -32,8 +33,7 @@ optics_gfx_pass_desc pass = {
 };
 optics_gfx_frame_begin_pass(frame, &pass);
 
-/* record draws — vkCmd* calls against optics_gfx_frame_vk_command_buffer(frame),
- * or draw with the canvas module */
+/* Record vkCmd* draws against optics_gfx_frame_vk_command_buffer(frame). */
 
 optics_gfx_frame_end_pass(frame);
 (void)optics_gfx_frame_submit (frame);

@@ -98,6 +98,35 @@ bridge alive and present once per animation frame. Use `Surface::resize`
 to change physical dimensions. Avoid changing the canvas dimensions from
 JavaScript while a surface owns it.
 
+## Draw indexed triangles before Canvas
+
+1. On the surface device, create immutable `IndexedGeometry` and optional
+   `IndexedTexture` handles. Use straight RGBA8 sRGB pixels, top row first.
+   Set each draw's `uv_rect` to select an atlas region.
+2. Use `IndexedPipeline::new(&device, target)` for built-in texturing or
+   `IndexedPipeline::with_programs(&device, target, fragments, depth_size)`
+   for validated fragment programs or a secondary depth view. Recreate the
+   pipeline when the surface format or size changes.
+3. Select the built-in shader with `fragment_index: 0`. Positive indices
+   start at 1 in the supplied program list. Set `views` to
+   `IndexedViews::Color` for ordinary draws. With a positive `depth_size`,
+   use `Both` for objects in both views and `DepthOnly` for objects visible
+   only in the depth texture. A WGSL color shader can read that texture
+   with `textureLoad` at group 1 binding 0.
+4. Begin a full-damage frame and call
+   `pipeline.draw(&mut frame, clear, depth_from_clip, draws)?`. Provide the
+   column-major transform from camera clip space to the secondary clip
+   space, or `[0.0; 16]` with projection disabled.
+5. To overlay text or controls, start a Canvas session with `clear: None`.
+   End the session, then submit and present once.
+
+See the [indexed contract](../reference/api.md#indexed-pass) and the
+[browser fixture](../../libs/gfx/tests/webgpu/scene.c). Rebuild the WASM
+module and redeploy the matching bridge and compositor together after
+changes to the vertex, program or draw layout.
+
+## Read pixels and handle device loss
+
 Use `await gpu.readPixels(token)` for asynchronous premultiplied RGBA8
 snapshots and `await gpu.idle()` for queue completion. Neither operation
 is needed per frame. `Device::wait_idle()` returns an unsupported-operation

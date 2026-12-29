@@ -77,29 +77,16 @@ const char *optics_gfx_site_label(optics_gfx_site site) {
 /*  fails, and after the device is gone.                              */
 /* ------------------------------------------------------------------ */
 
-static optics_gfx_observe_state g_process_observe;
-static atomic_bool g_process_observe_ready;
-
-/* Ensures the process ledger's mutex exists. Idempotent and safe to race:
- * the interning lock is only ever taken after this returns true. */
-static bool process_observe_ready(void) {
-    if (atomic_load_explicit(&g_process_observe_ready, memory_order_acquire))
-        return true;
-    if (!optics_gfx_platform_mutex_init(&g_process_observe.lock))
-        return false;
-    g_process_observe.lock_initialized = true;
-    g_process_observe.capabilities = (uint32_t)OPTICS_GFX_OBSERVE_COUNTS;
-    atomic_store_explicit(&g_process_observe_ready, true, memory_order_release);
-    return true;
-}
+static optics_gfx_observe_state g_process_observe = {
+    .lock = OPTICS_GFX_PLATFORM_MUTEX_INIT,
+    .lock_initialized = true,
+    .capabilities = (uint32_t)OPTICS_GFX_OBSERVE_COUNTS,
+};
 
 /* The ledger a call belongs to. NULL means "cannot count". */
 static optics_gfx_observe_state *ledger_for(optics_gfx_device *d, optics_gfx_scope scope) {
-    if (scope == OPTICS_GFX_SCOPE_PROCESS) {
-        if (!process_observe_ready())
-            return nullptr;
+    if (scope == OPTICS_GFX_SCOPE_PROCESS)
         return &g_process_observe;
-    }
     if (!d || !d->observe.lock_initialized)
         return nullptr;
     return &d->observe;
@@ -172,7 +159,7 @@ static optics_gfx_observe_row *row_resolve(optics_gfx_observe_state *s, optics_g
         row->scope = scope;
         row->key_hash = key;
         row->lifetime = lifetime;
-        row->site = site;
+        atomic_init(&row->site, site);
         /* Publish last, release-ordered. A reporter running concurrently walks
          * rows[0..row_count-1] without the interning lock and must never see a
          * row whose kind/owner pointers are still NULL — it would dereference
@@ -180,10 +167,10 @@ static optics_gfx_observe_row *row_resolve(optics_gfx_observe_state *s, optics_g
         atomic_store_explicit(&s->row_count, nrows + 1u, memory_order_release);
         if (created)
             *created = true;
-    } else if (!row->site && site) {
+    } else if (site && !atomic_load_explicit(&row->site, memory_order_relaxed)) {
         /* The first acquire that carried a site wins; later ones do not
          * overwrite, so the reported site stays stable across runs. */
-        row->site = site;
+        atomic_store_explicit(&row->site, site, memory_order_release);
     }
     optics_gfx_platform_mutex_unlock(&s->lock);
     return row;
@@ -217,17 +204,17 @@ static const optics_gfx_observe_row *row_find_const(const optics_gfx_observe_sta
  * still finds its way out after that device is gone. */
 static void process_observe_adopt_logger(const optics_gfx_observe_opts *opts,
                                          optics_gfx_log_fn fallback, void *fallback_user) {
-    if (!atomic_load_explicit(&g_process_observe_ready, memory_order_acquire))
-        return;
-    if (g_process_observe.log)
-        return;
-    if (opts && opts->log) {
-        g_process_observe.log = opts->log;
-        g_process_observe.log_user = opts->log_user;
-    } else if (fallback) {
-        g_process_observe.log = fallback;
-        g_process_observe.log_user = fallback_user;
+    optics_gfx_platform_mutex_lock(&g_process_observe.lock);
+    if (!g_process_observe.log) {
+        if (opts && opts->log) {
+            g_process_observe.log = opts->log;
+            g_process_observe.log_user = opts->log_user;
+        } else if (fallback) {
+            g_process_observe.log = fallback;
+            g_process_observe.log_user = fallback_user;
+        }
     }
+    optics_gfx_platform_mutex_unlock(&g_process_observe.lock);
 }
 
 optics_gfx_result optics_gfx_observe_init(optics_gfx_device *d,
@@ -374,7 +361,7 @@ static void row_snapshot(const optics_gfx_observe_row *r, optics_gfx_observe_ent
      * newest one"; a reader that needs a specific object asks by instance id. */
     out->name = r->name_top ? r->names[r->name_top - 1u].name : nullptr;
     out->instance = r->name_top ? r->names[r->name_top - 1u].id : 0u;
-    out->site = r->site;
+    out->site = atomic_load_explicit(&r->site, memory_order_acquire);
     out->live = atomic_load_explicit(&r->live, memory_order_relaxed);
     out->bytes_live = atomic_load_explicit(&r->bytes_live, memory_order_relaxed);
 }
@@ -398,10 +385,6 @@ optics_gfx_observe_response optics_gfx_observe_report(const optics_gfx_device *d
      * error, not an empty report. */
     const optics_gfx_observe_state *s;
     if (opts->scope == OPTICS_GFX_SCOPE_PROCESS) {
-        if (!atomic_load_explicit(&g_process_observe_ready, memory_order_acquire)) {
-            resp.result = OPTICS_GFX_OK; /* nothing was ever counted */
-            return resp;
-        }
         s = &g_process_observe;
     } else {
         if (!d) {
@@ -455,8 +438,6 @@ optics_gfx_observe_read_counters(const optics_gfx_device *d,
     optics_gfx_observe_counters *out = opts->out;
     const optics_gfx_observe_state *s;
     if (scope == OPTICS_GFX_SCOPE_PROCESS) {
-        if (!atomic_load_explicit(&g_process_observe_ready, memory_order_acquire))
-            return OPTICS_GFX_ERROR_OUT_OF_RANGE;
         s = &g_process_observe;
     } else {
         if (!d)
@@ -485,16 +466,22 @@ void optics_gfx_observe_report_emit(const optics_gfx_device *d, optics_gfx_scope
     if ((uint32_t)scope >= (uint32_t)OPTICS_GFX_SCOPE_COUNT)
         return;
     const optics_gfx_observe_state *s;
+    optics_gfx_log_fn log_fn = nullptr;
+    void *log_user = nullptr;
     if (scope == OPTICS_GFX_SCOPE_PROCESS) {
-        if (!atomic_load_explicit(&g_process_observe_ready, memory_order_acquire))
-            return;
+        optics_gfx_platform_mutex_lock(&g_process_observe.lock);
+        log_fn = g_process_observe.log;
+        log_user = g_process_observe.log_user;
+        optics_gfx_platform_mutex_unlock(&g_process_observe.lock);
         s = &g_process_observe;
     } else {
         if (!d)
             return;
         s = &d->observe;
+        log_fn = s->log;
+        log_user = s->log_user;
     }
-    if (!s->lock_initialized || !s->log)
+    if (!s->lock_initialized || !log_fn)
         return;
 
     /* One fixed stack buffer per line. No allocation: this runs at teardown,
@@ -512,10 +499,11 @@ void optics_gfx_observe_report_emit(const optics_gfx_device *d, optics_gfx_scope
 
         /* No "possible" hedge: this row is past its scope's drain point, so
          * it is a leak, not a suspicion (ADR-0129 decision 3). */
+        const char *site = atomic_load_explicit(&r->site, memory_order_acquire);
         snprintf(buf, sizeof(buf), "leak scope=%u kind=%s owner=%s live=%llu bytes=%llu site=%s",
                  (unsigned)r->scope, r->kind, r->owner, (unsigned long long)live,
-                 (unsigned long long)bytes, r->site ? r->site : "-");
-        s->log(OPTICS_GFX_LOG_WARN, "observe", 0, "%s", buf, s->log_user);
+                 (unsigned long long)bytes, site ? site : "-");
+        log_fn(OPTICS_GFX_LOG_WARN, "observe", 0, "%s", buf, log_user);
     }
 
     uint64_t overflowed = atomic_load_explicit(&s->overflowed_kinds, memory_order_relaxed);
@@ -524,7 +512,7 @@ void optics_gfx_observe_report_emit(const optics_gfx_device *d, optics_gfx_scope
                  "ledger incomplete: %llu kind(s) refused past capacity %u; "
                  "this report cannot be read as complete",
                  (unsigned long long)overflowed, (unsigned)OPTICS_GFX_OBSERVE_MAX_ROWS);
-        s->log(OPTICS_GFX_LOG_ERROR, "observe", 0, "%s", buf, s->log_user);
+        log_fn(OPTICS_GFX_LOG_ERROR, "observe", 0, "%s", buf, log_user);
     }
     uint64_t unmatched = atomic_load_explicit(&s->unmatched_releases, memory_order_relaxed);
     if (unmatched) {
@@ -532,13 +520,11 @@ void optics_gfx_observe_report_emit(const optics_gfx_device *d, optics_gfx_scope
                  "%llu release(s) had no live acquisition (double release or "
                  "missing acquire)",
                  (unsigned long long)unmatched);
-        s->log(OPTICS_GFX_LOG_ERROR, "observe", 0, "%s", buf, s->log_user);
+        log_fn(OPTICS_GFX_LOG_ERROR, "observe", 0, "%s", buf, log_user);
     }
 }
 
 void optics_gfx_observe_report_emit_process(void) {
-    if (!atomic_load_explicit(&g_process_observe_ready, memory_order_acquire))
-        return;
     optics_gfx_observe_report_emit(nullptr, OPTICS_GFX_SCOPE_PROCESS);
 }
 

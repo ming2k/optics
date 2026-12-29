@@ -1,7 +1,7 @@
 use crate::{
-    Align, ButtonBuilder, ButtonVariant, Color, CornerRadii, Frame, IconId, Insets, LabelBuilder,
-    LabelOpts, LayoutOpts, PlaceOpts, Response, ScrollBuilder, SelectableBuilder, SelectableOpts,
-    SliderOpts, Style, TextSpan, VectorIcon, ViewportBuilder, cstr, patterns, sys,
+    Align, ButtonBuilder, ButtonVariant, Color, CornerRadii, Frame, IconId, ImageBuilder, Insets,
+    LabelBuilder, LabelOpts, LayoutOpts, PlaceOpts, Response, ScrollBuilder, SelectableBuilder,
+    SelectableOpts, SliderOpts, Style, TextSpan, VectorIcon, ViewportBuilder, cstr, patterns, sys,
 };
 
 impl<'frame> Frame<'frame> {
@@ -112,6 +112,12 @@ impl<'frame> Frame<'frame> {
         unsafe {
             sys::optics_ui_icon(self.ui, &opts);
         }
+    }
+
+    /// Fluent safe builder for a raster texture widget (`optics_ui_image`).
+    #[inline]
+    pub fn picture<'a>(&'a mut self, image: &'a optics_gfx::Image) -> ImageBuilder<'a, 'frame> {
+        ImageBuilder::new(self, image)
     }
 
     /// Draw a borrowed image into the current layout box.
@@ -360,7 +366,7 @@ impl<'frame> Frame<'frame> {
         } else {
             label
         };
-        let trigger = self.button_response(curr_label);
+        let trigger = self.action(curr_label).id(label).show();
         if trigger.clicked {
             self.place_toggle(&menu_id);
         }
@@ -498,6 +504,13 @@ impl<'frame> Frame<'frame> {
             justify: opts.justify,
             spans: std::ptr::null(),
             span_count: 0,
+            line_gap: if opts.line_gap.is_finite() && opts.line_gap > 0.0 {
+                opts.line_gap
+            } else {
+                0.0
+            },
+            out_hovered_span: std::ptr::null_mut(),
+            out_clicked_span: std::ptr::null_mut(),
         };
         unsafe {
             sys::optics_ui_label(self.ui, &raw);

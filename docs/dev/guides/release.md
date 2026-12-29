@@ -158,7 +158,7 @@ Record the decision and coverage gap if maintainers disable this gate.
 
 ### Metal 4 status
 
-**No resources available (无资源可用)** for Metal GPU qualification.
+**No resources available** for Metal GPU qualification.
 [macOS CI is disabled](testing.md#macos-verification-status). Report only
 checks performed on the release revision and disclose missing coverage in
 the release notes. Rendering and presentation require hardware verification.

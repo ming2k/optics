@@ -399,8 +399,6 @@ OPTICS_WINDOW_API optics_gfx_result optics_window_headless_create(
                 g_thread_last_hl = nullptr;
             hl_free_posts(hl_unregister_live_and_take_posts(s));
             g_active_hl = prev;
-            if (s->ui->destroy)
-                s->ui->destroy(s->ui->user);
             hl_release_targets(s);
             if (s->device)
                 optics_gfx_device_release(s->device);
@@ -496,18 +494,45 @@ OPTICS_WINDOW_API bool optics_window_headless_push_event(optics_window_headless 
     case OPTICS_WINDOW_EVENT_POINTER_ENTER:
     case OPTICS_WINDOW_EVENT_POINTER_MOVE:
         s->input.cursor = (optics_gfx_point){ev.pointer.x, ev.pointer.y};
+        s->input.pointer_kind = OPTICS_WINDOW_POINTER_MOUSE;
         break;
     case OPTICS_WINDOW_EVENT_POINTER_LEAVE:
         s->input.cursor = (optics_gfx_point){-1.0e9f, -1.0e9f};
+        s->input.pointer_kind = OPTICS_WINDOW_POINTER_MOUSE;
         break;
     case OPTICS_WINDOW_EVENT_POINTER_BUTTON:
         s->input.cursor = (optics_gfx_point){ev.button.x, ev.button.y};
+        s->input.pointer_kind = OPTICS_WINDOW_POINTER_MOUSE;
         if (ev.button.button >= 0 && ev.button.button < OPTICS_WINDOW_BUTTON_COUNT) {
             s->input.mouse_down[ev.button.button] = ev.button.pressed;
             if (ev.button.pressed)
                 s->input.mouse_pressed[ev.button.button] = true;
             else
                 s->input.mouse_released[ev.button.button] = true;
+        }
+        break;
+    case OPTICS_WINDOW_EVENT_TOUCH:
+        if (ev.touch.primary) {
+            s->input.pointer_kind = OPTICS_WINDOW_POINTER_TOUCH;
+            const int L = OPTICS_WINDOW_BUTTON_LEFT;
+            if (ev.touch.phase == OPTICS_WINDOW_TOUCH_CANCEL) {
+                s->input.cursor = (optics_gfx_point){-1.0e9f, -1.0e9f};
+                if (s->input.mouse_down[L])
+                    s->input.mouse_released[L] = true;
+                s->input.mouse_down[L] = false;
+                s->input.mouse_pressed[L] = false;
+            } else {
+                s->input.cursor = (optics_gfx_point){ev.touch.x, ev.touch.y};
+                if (ev.touch.phase == OPTICS_WINDOW_TOUCH_DOWN) {
+                    if (!s->input.mouse_down[L])
+                        s->input.mouse_pressed[L] = true;
+                    s->input.mouse_down[L] = true;
+                } else if (ev.touch.phase == OPTICS_WINDOW_TOUCH_UP) {
+                    if (s->input.mouse_down[L])
+                        s->input.mouse_released[L] = true;
+                    s->input.mouse_down[L] = false;
+                }
+            }
         }
         break;
     case OPTICS_WINDOW_EVENT_SCROLL:
@@ -551,6 +576,8 @@ OPTICS_WINDOW_API bool optics_window_headless_push_event(optics_window_headless 
         break;
     case OPTICS_WINDOW_EVENT_TABLET:
         s->input.cursor = (optics_gfx_point){ev.tablet.x, ev.tablet.y};
+        s->input.pointer_kind =
+            ev.tablet.proximity ? OPTICS_WINDOW_POINTER_PEN : OPTICS_WINDOW_POINTER_MOUSE;
         s->input.pen_active = ev.tablet.proximity && ev.tablet.pressure > 0.0f;
         s->input.pen_pressure = ev.tablet.pressure;
         s->input.pen_eraser = ev.tablet.eraser;
@@ -596,6 +623,10 @@ OPTICS_WINDOW_API bool optics_window_headless_push_event(optics_window_headless 
 static void hl_clear_edge_input(optics_window_headless *s) {
     memset(s->input.mouse_pressed, 0, sizeof s->input.mouse_pressed);
     memset(s->input.mouse_released, 0, sizeof s->input.mouse_released);
+    if (s->input.pointer_kind == OPTICS_WINDOW_POINTER_TOUCH &&
+        !s->input.mouse_down[OPTICS_WINDOW_BUTTON_LEFT]) {
+        s->input.cursor = (optics_gfx_point){-1.0e9f, -1.0e9f};
+    }
     s->input.scroll_x = 0.0f;
     s->input.scroll_y = 0.0f;
     s->input.scroll_pixels_x = 0.0f;

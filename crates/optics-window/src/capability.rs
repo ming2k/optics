@@ -46,8 +46,8 @@ pub fn supports(capability: Capability) -> bool {
 }
 
 /// The backend this liboptics_window was built with: `"wayland"`, `"win32"`,
-/// `"cocoa"`, or `"none"`. For diagnostics; prefer [`supports`] for
-/// behaviour.
+/// `"cocoa"`, `"android"`, or `"none"`. For diagnostics; prefer [`supports`]
+/// for behaviour.
 pub fn backend_name() -> &'static str {
     unsafe {
         std::ffi::CStr::from_ptr(sys::optics_window_backend_name())

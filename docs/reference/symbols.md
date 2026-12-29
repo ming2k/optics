@@ -169,6 +169,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_frame_prepare_target` | Record the layout transition that makes `target` usable as the attachment selected by its usage. |
 | `optics_gfx_surface_create` |  |
 | `optics_gfx_surface_retain` |  |
+| `optics_gfx_surface_device` | Borrowed for the lifetime of the surface. |
 | `optics_gfx_surface_release` |  |
 | `optics_gfx_surface_resize` | Recreate the swapchain at the new extent. |
 | `optics_gfx_surface_get_info` |  |
@@ -201,6 +202,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_frame_submit` | Frames follow a strict single-use state machine: begin_frame -> submit -> present (or abandon). |
 | `optics_gfx_frame_present` |  |
 | `optics_gfx_frame_abandon` |  |
+| `optics_gfx_frame_cancel` | Discard an unsubmitted recording at a pass boundary on the recording thread. |
 | `optics_gfx_frame_set_present_trace` |  |
 | `optics_gfx_frame_alloc_transient` |  |
 | `optics_gfx_frame_materialize_image` | Materialize a deferred effect output (ADR-0147). |
@@ -276,6 +278,18 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_shadow_filter_apply` |  |
 | `optics_gfx_effect_promote` | Copy `transient` (an image returned by optics_gfx_effect_blur or any later effect operator) into a fresh caller-owned optics_gfx_image with the same width, height, and format. |
 | `optics_gfx_effect_reset` | End the current effect lease epoch and return its intermediate/output slots to the per-device pool. |
+
+### `<optics/gfx/indexed.h>`
+
+| Symbol | Description |
+|--------|-------------|
+| `optics_gfx_indexed_geometry_create` | Creation copies immutable input. |
+| `optics_gfx_indexed_geometry_release` |  |
+| `optics_gfx_indexed_texture_create` | Textures own an immutable copy. |
+| `optics_gfx_indexed_texture_release` |  |
+| `optics_gfx_indexed_pipeline_create` | Reuse for frames on the same device with the same SDR extent and format. |
+| `optics_gfx_indexed_pipeline_release` |  |
+| `optics_gfx_frame_draw_indexed` | Record once at the start of a full-damage frame. |
 
 ### `<optics/gfx/math.h>`
 
@@ -475,6 +489,10 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_text_measure` |  |
 | `optics_text_draw` |  |
 | `optics_text_record` |  |
+| `optics_text_set_spacing_policy` | Set proportional text spacing. |
+| `optics_text_spacing` | Logical pixels of automatic spacing at a UTF-8 boundary. |
+| `optics_text_caret_cells` | Borrow the input and write at most max cells in visual order. |
+| `optics_text_caret_ink` | Inner edges of the two visual clusters at a caret stop, in the same logical coordinates as x. |
 | `optics_text_x_for_byte` |  |
 | `optics_text_byte_for_x` |  |
 | `optics_text_selection_rects` |  |
@@ -677,7 +695,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_ui_snapshot_accessibility_walk` |  |
 | `optics_ui_last_presented_generation` |  |
 | `optics_ui_snapshot_display_list` | Borrowed immutable list, valid while the snapshot is retained. |
-| `optics_ui_anim_pending` | True if an eased value (hover/active fade, …) was still in transit during the frame just built. |
+| `optics_ui_anim_pending` | True while motion or a pending hover tooltip needs another UI frame. |
 | `optics_ui_frame_needs_repaint` | True if the frame just built would paint anything different from what is already on screen: base-tree or placed-subtree damage (geometry, draw lists, lifecycle), a transient node or tooltip changing appearance or position, an eased value still in transit, or the caret's blink phase *flipping* against the phase that is actually presented. |
 | `optics_ui_damage_rects` | Returns the number of rectangles written, or the required count if opts or opts->rects is nullptr or opts->capacity is zero. |
 | `optics_ui_set_reduced_motion` | Accessibility reduced-motion switch. |
@@ -856,6 +874,10 @@ For the shape of the API (object model, lifecycle, error model), see
 
 | Symbol | Description |
 |--------|-------------|
+| `optics_app_version` |  |
+| `optics_app_version_number` |  |
+| `optics_app_version_check` |  |
+| `optics_app_version_string` |  |
 | `optics_app_run` | Run the application until its window closes. |
 | `optics_app_quit` | Request the active application window to close cleanly. |
 | `optics_app_request_frame` | Request one more frame at the display's active animation cadence. |

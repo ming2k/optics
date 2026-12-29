@@ -76,6 +76,21 @@ try {
         function check(line) {
             if (line) throw new Error("Failed at scene.c:" + line);
         }
+        function indexedCounts(record) {
+            const counts = [];
+            const encoder = GPURenderPassEncoder.prototype;
+            const original = encoder.drawIndexed;
+            try {
+                encoder.drawIndexed = function (...args) {
+                    counts.push(args[1]);
+                    return original.apply(this, args);
+                };
+                check(record());
+            } finally {
+                encoder.drawIndexed = original;
+            }
+            return counts;
+        }
         async function expectFailure(label, operation) {
             try {
                 await operation();
@@ -133,6 +148,60 @@ try {
                 throw new Error("Incorrect surface format");
             await expectFailure("Unregister live surface", () => gpu.unregister(token));
             await expectFailure("Read before submit", () => gpu.readPixels(token));
+
+            check(scene.indexed(true, true, false));
+            await expectFailure("Abandoned first frame", () => gpu.readPixels(token));
+            check(scene.indexed(true, false, false));
+            if (reset || active !== 1) throw new Error("Indexed background discarded by HUD");
+            const mixed = await gpu.readPixels(token);
+            function pixel(label, pixels, width, x, y, expected) {
+                const offset = (y * width + x) * 4;
+                compare(label, pixels.subarray(offset, offset + 4), expected, 1);
+            }
+            pixel("linear background", mixed, 67, 42, 35, [137, 0, 0, 255]);
+            pixel("linear blend", mixed, 67, 1, 1, [99, 0, 188, 255]);
+            pixel("translated +Y and depth", mixed, 67, 42, 8, [0, 188, 0, 255]);
+
+            check(scene.textured(false, false));
+            const textured = await gpu.readPixels(token);
+            pixel("UV origin and sRGB tint", textured, 67, 2, 2, [92, 32, 0, 255]);
+            pixel("nearest sampling", textured, 67, 32, 19, [92, 32, 0, 255]);
+            pixel("alpha 127 leaves depth", textured, 67, 64, 2, [25, 60, 185, 255]);
+            pixel("alpha 128 is opaque", textured, 67, 2, 38, [0, 0, 240, 255]);
+            pixel("clamp UV", textured, 67, 64, 38, [184, 90, 30, 255]);
+            check(scene.textured(true, false));
+            const custom = await gpu.readPixels(token);
+            pixel("custom channel swap", custom, 67, 2, 2, [0, 32, 128, 255]);
+            pixel("custom alpha policy", custom, 67, 64, 2, [0, 255, 0, 255]);
+            pixel("custom tint", custom, 67, 2, 38, [176, 0, 0, 255]);
+            // The two atlas regions differ only in instance data. Check both
+            // pixels and the number of actual WebGPU draw calls.
+            const calls = indexedCounts(() => scene.textured(false, true));
+            if (calls.length !== 1 || calls[0] !== 2) throw new Error("Expected one atlas batch of two");
+            const atlas = await gpu.readPixels(token);
+            pixel("top-left atlas region", atlas, 67, 30, 38, [92, 32, 0, 255]);
+            pixel("bottom-right atlas region", atlas, 67, 36, 2, [184, 90, 30, 255]);
+            const projectedCalls = indexedCounts(() => scene.projected());
+            if (projectedCalls.join() !== "1,1,1,1,1")
+                throw new Error("Expected two depth draws and three color programs");
+            const projected = await gpu.readPixels(token);
+            pixel("depth-only caster", projected, 67, 8, 10, [137, 188, 0, 255]);
+            pixel("sheared projection", projected, 67, 25, 10, [255, 188, 0, 255]);
+            pixel("depth cutout", projected, 67, 8, 31, [255, 188, 0, 255]);
+            pixel("visible caster depth", projected, 67, 25, 31, [137, 188, 0, 255]);
+            pixel("mirrored basis and parameters", projected, 67, 50, 10, [137, 188, 255, 255]);
+            pixel("visible caster color", projected, 67, 50, 31, [255, 0, 0, 255]);
+            pixel("HUD after projected depth", projected, 67, 1, 1, [0, 68, 255, 255]);
+            check(scene.indexed(true, false, false));
+            compare("default shader restored", await gpu.readPixels(token), mixed, 67);
+            check(scene.indexed(false, true, true));
+            compare("abandoned clear", await gpu.readPixels(token), mixed, 67);
+            check(scene.indexed(false, false, true));
+            pixel("zero draws", await gpu.readPixels(token), 67, 42, 8, [137, 0, 0, 255]);
+            check(scene.resize(129, 49));
+            check(scene.indexed(false, false, false));
+            pixel("resized triangle", await gpu.readPixels(token), 129, 80, 10, [0, 188, 0, 255]);
+            check(scene.resize(67, 41));
             check(scene.paint(false, false));
             const cpu = reference(67, 41);
             compare("presented", await displayed(), cpu, 67);

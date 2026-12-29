@@ -117,6 +117,17 @@ lifecycle_tests += exe
 if host_machine.system() == 'linux' and sd_dep.found()
   dbus_session = find_program('dbus-run-session', required : false)
   if dbus_session.found()
+    settings_test = executable('test_portal_settings', 'test_portal_settings.c',
+      window_src / 'linux/portal_settings.c', window_src / 'linux/theme_watch_portal.c',
+      window_src / 'linux/theme.c', window_src / 'linux/a11y_prefs.c', window_src / 'platform_wakeup.c',
+      include_directories : window_test_inc,
+      c_args : ['-DOPTICS_WINDOW_HAVE_PORTAL_WATCH=1'],
+      dependencies : [gfx_dep, optics_test_dep, sd_dep, threads_dep],
+    )
+    test('portal_settings', dbus_session,
+      args : ['--', settings_test, '--private-bus'],
+      suite : 'integration', timeout : 15,
+    )
     portal_test = executable('test_file_dialog_portal', 'test_file_dialog_portal.c',
       dependencies : [window_dep, optics_test_dep, sd_dep, threads_dep],
     )

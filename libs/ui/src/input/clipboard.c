@@ -118,8 +118,15 @@ const char *optics_ui__take_paste(optics_ui *ui, uint32_t *out_len) {
 uint32_t optics_ui_take_paste(optics_ui *ui, const optics_ui_take_paste_opts *opts) {
     uint32_t len = 0;
     const char *src;
-    if (!opts || !opts->dst || !opts->cap)
+    if (!ui || !opts)
         return 0;
+    if (!opts->dst || !opts->cap) {
+        if (!ui->paste_len)
+            return 0;
+        const bool stale = ui->frame > ui->paste_frame + 1;
+        const bool wrong_target = ui->paste_target != 0 && ui->paste_target != ui->focused_id;
+        return (stale || wrong_target) ? 0 : ui->paste_len;
+    }
     src = optics_ui__take_paste(ui, &len);
     if (!src)
         return 0;

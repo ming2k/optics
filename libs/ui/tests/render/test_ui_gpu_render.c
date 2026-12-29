@@ -315,6 +315,94 @@ int main(void) {
     OT_EXPECT(count_diff_in_rect(gpu_px1, gpu_px2, W, H, chk_rect) > 10);
     OT_EXPECT(count_diff_in_rect(gpu_px1, gpu_px2, W, H, txt_rect) > 10);
 
+    /* Image widget intrinsic sizing, single-axis aspect ratio, CONTAIN and COVER on GPU. */
+    {
+        const uint32_t iw = 160u, ih = 80u;
+        uint8_t *tex_px = calloc((size_t)iw * ih * 4u, 1u);
+        OT_REQUIRE(tex_px != nullptr);
+        for (uint32_t y = 0; y < ih; ++y) {
+            for (uint32_t x = 0; x < iw; ++x) {
+                uint8_t *p = tex_px + ((size_t)y * iw + x) * 4u;
+                if (x < 40u) {
+                    p[0] = 240u;
+                    p[3] = 255u;
+                } else if (x < 120u) {
+                    p[1] = 240u;
+                    p[3] = 255u;
+                } else {
+                    p[2] = 240u;
+                    p[3] = 255u;
+                }
+            }
+        }
+        optics_gfx_image *img = nullptr;
+        optics_gfx_image_desc idesc =
+            OPTICS_GFX_INIT(image_desc, .width = iw, .height = ih,
+                            .format = OPTICS_GFX_FORMAT_RGBA8_UNORM, .initial_data = tex_px);
+        OT_REQUIRE(optics_gfx_image_create(device, &idesc, &img) == OPTICS_GFX_OK);
+        free(tex_px);
+
+        optics_ui_begin(ui, &base_in);
+        optics_ui_column_begin(ui, &(optics_ui_layout_opts){.gap = 4.0f});
+        optics_ui_response r_intr =
+            optics_ui_image(ui, &(optics_ui_image_opts){.box = {.id = "img_intr"}, .image = img});
+        optics_ui_row_begin(ui, &(optics_ui_layout_opts){.gap = 8.0f});
+        optics_ui_response r_aspect = optics_ui_image(
+            ui, &(optics_ui_image_opts){.box = {.id = "img_aspect"}, .image = img, .width = 80.0f});
+        optics_ui_response r_contain =
+            optics_ui_image(ui, &(optics_ui_image_opts){.box = {.id = "img_contain"},
+                                                        .image = img,
+                                                        .width = 80.0f,
+                                                        .height = 80.0f,
+                                                        .fit = OPTICS_UI_IMAGE_CONTAIN});
+        optics_ui_response r_cover =
+            optics_ui_image(ui, &(optics_ui_image_opts){.box = {.id = "img_cover"},
+                                                        .image = img,
+                                                        .width = 80.0f,
+                                                        .height = 80.0f,
+                                                        .fit = OPTICS_UI_IMAGE_COVER});
+        optics_ui_row_end(ui);
+        optics_ui_column_end(ui);
+        optics_ui_end(ui);
+
+        const optics_gfx_rect b_intr = optics_ui_node_bounds(optics_ui_find(ui, r_intr.id));
+        const optics_gfx_rect b_aspect = optics_ui_node_bounds(optics_ui_find(ui, r_aspect.id));
+        const optics_gfx_rect b_contain = optics_ui_node_bounds(optics_ui_find(ui, r_contain.id));
+        const optics_gfx_rect b_cover = optics_ui_node_bounds(optics_ui_find(ui, r_cover.id));
+        OT_EXPECT_NEAR(b_intr.w, 160.0f, 0.5f);
+        OT_EXPECT_NEAR(b_intr.h, 80.0f, 0.5f);
+        OT_EXPECT_NEAR(b_aspect.w, 80.0f, 0.5f);
+        OT_EXPECT_NEAR(b_aspect.h, 40.0f, 0.5f);
+
+        optics_ui_scene_snapshot *snap_img = nullptr;
+        OT_REQUIRE(optics_ui_snapshot_create(ui, &snap_img) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_ui_snapshot_activate(ui, snap_img) == OPTICS_GFX_OK);
+        render_gpu_snapshot(surface, gpu_canvas, snap_img, bg, gpu_px2);
+
+        /* CONTAIN (2:1 in 80x80): top letterbox bar stays bg; center pixel is green. */
+        const uint32_t c_top_x = (uint32_t)(b_contain.x + 40.0f);
+        const uint32_t c_top_y = (uint32_t)(b_contain.y + 6.0f);
+        const uint8_t *c_top = gpu_px2 + ((size_t)c_top_y * W + c_top_x) * 4u;
+        OT_EXPECT(c_top[1] < 80u);
+        const uint32_t c_mid_y = (uint32_t)(b_contain.y + 40.0f);
+        const uint8_t *c_mid = gpu_px2 + ((size_t)c_mid_y * W + c_top_x) * 4u;
+        OT_EXPECT(c_mid[1] > 180u && c_mid[0] < 60u && c_mid[2] < 60u);
+
+        /* COVER (2:1 in 80x80): center-crops horizontally to the green middle half [40..120),
+         * so even the top-left and bottom-right interior pixels are green (no red/blue bars). */
+        const uint32_t cov_tl_x = (uint32_t)(b_cover.x + 6.0f);
+        const uint32_t cov_tl_y = (uint32_t)(b_cover.y + 6.0f);
+        const uint8_t *cov_tl = gpu_px2 + ((size_t)cov_tl_y * W + cov_tl_x) * 4u;
+        OT_EXPECT(cov_tl[1] > 180u && cov_tl[0] < 60u && cov_tl[2] < 60u);
+        const uint32_t cov_br_x = (uint32_t)(b_cover.x + 74.0f);
+        const uint32_t cov_br_y = (uint32_t)(b_cover.y + 74.0f);
+        const uint8_t *cov_br = gpu_px2 + ((size_t)cov_br_y * W + cov_br_x) * 4u;
+        OT_EXPECT(cov_br[1] > 180u && cov_br[0] < 60u && cov_br[2] < 60u);
+
+        optics_ui_snapshot_release(snap_img);
+        optics_gfx_image_release(img);
+    }
+
     OT_EXPECT(optics_gfx_device_wait_idle(device) == OPTICS_GFX_OK);
     free(gpu_px1);
     free(cpu_px1);

@@ -498,7 +498,7 @@ typedef struct optics_ui_search_select_opts {
     optics_ui_icon_id search_icon;
 } optics_ui_search_select_opts;
 
-OPTICS_UI_API optics_ui_combobox_result
+[[nodiscard]] OPTICS_UI_API optics_ui_combobox_result
 optics_ui_search_select(optics_ui *ui, const optics_ui_search_select_opts *opts);
 
 /* ================================================================== */

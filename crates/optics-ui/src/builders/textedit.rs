@@ -166,7 +166,7 @@ impl<'a, 'frame> TextEditBuilder<'a, 'frame> {
 
     #[inline]
     pub fn style(mut self, style: Style) -> Self {
-        self.style = Some(style);
+        self.style = Some(self.style.map_or(style, |base| base.merge(style)));
         self
     }
 

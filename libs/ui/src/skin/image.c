@@ -24,5 +24,6 @@ void optics_ui__skin_image(optics_ui *ui, optics_ui_node *n, const optics_ui_wid
                                  .outline_width = rs->outline_width,
                                  .corner_radii = {radius, radius, radius, radius},
                                  .image = rec->content.image,
+                                 .image_fit = rec->content.image_fit,
                              });
 }

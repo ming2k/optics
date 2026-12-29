@@ -443,6 +443,76 @@ impl Style {
         self
     }
 
+    /// Overlay every field set in `overrides` onto `self`, preserving fields
+    /// that `overrides` left unset.
+    #[must_use]
+    pub fn merge(mut self, overrides: Style) -> Style {
+        use sys::optics_ui_style_field as F;
+        // Exhaustive destructure so adding a field to `optics_ui_style` in C
+        // fails compilation here until `merge` handles it.
+        let sys::optics_ui_style {
+            fields,
+            bg,
+            bg_hover,
+            bg_pressed,
+            fg,
+            border,
+            accent,
+            corner_radius,
+            border_width,
+            padding,
+            gap,
+            font_size,
+            icon_size,
+            outline_color,
+            outline_width,
+        } = overrides.0;
+        if (fields & F::OPTICS_UI_STYLE_BG as u32) != 0 {
+            self.0.bg = bg;
+        }
+        if (fields & F::OPTICS_UI_STYLE_BG_HOVER as u32) != 0 {
+            self.0.bg_hover = bg_hover;
+        }
+        if (fields & F::OPTICS_UI_STYLE_BG_PRESSED as u32) != 0 {
+            self.0.bg_pressed = bg_pressed;
+        }
+        if (fields & F::OPTICS_UI_STYLE_FG as u32) != 0 {
+            self.0.fg = fg;
+        }
+        if (fields & F::OPTICS_UI_STYLE_BORDER as u32) != 0 {
+            self.0.border = border;
+        }
+        if (fields & F::OPTICS_UI_STYLE_ACCENT as u32) != 0 {
+            self.0.accent = accent;
+        }
+        if (fields & F::OPTICS_UI_STYLE_CORNER_RADIUS as u32) != 0 {
+            self.0.corner_radius = corner_radius;
+        }
+        if (fields & F::OPTICS_UI_STYLE_BORDER_WIDTH as u32) != 0 {
+            self.0.border_width = border_width;
+        }
+        if (fields & F::OPTICS_UI_STYLE_PADDING as u32) != 0 {
+            self.0.padding = padding;
+        }
+        if (fields & F::OPTICS_UI_STYLE_GAP as u32) != 0 {
+            self.0.gap = gap;
+        }
+        if (fields & F::OPTICS_UI_STYLE_FONT_SIZE as u32) != 0 {
+            self.0.font_size = font_size;
+        }
+        if (fields & F::OPTICS_UI_STYLE_ICON_SIZE as u32) != 0 {
+            self.0.icon_size = icon_size;
+        }
+        if (fields & F::OPTICS_UI_STYLE_OUTLINE_COLOR as u32) != 0 {
+            self.0.outline_color = outline_color;
+        }
+        if (fields & F::OPTICS_UI_STYLE_OUTLINE_WIDTH as u32) != 0 {
+            self.0.outline_width = outline_width;
+        }
+        self.0.fields |= fields;
+        self
+    }
+
     pub fn raw(self) -> sys::optics_ui_style {
         self.0
     }

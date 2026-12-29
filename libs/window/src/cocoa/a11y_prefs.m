@@ -2,7 +2,7 @@
  *
  * Query (AppKit, main-thread-safe reads):
  *   reduced_motion  NSWorkspace.accessibilityDisplayShouldReduceMotion
- *   high_contrast   NSWorkspace.accessibilityDisplayIsHighContrastEnabled
+ *   high_contrast   NSWorkspace.accessibilityDisplayShouldIncreaseContrast
  *   text_scale      no direct global knob on macOS (Dynamic Type is a
  *                   per-app SwiftUI/UITextScaling concept); the closest
  *                   system-global signal is the "Large text" accessibility
@@ -62,7 +62,7 @@ static int ensure_observer(void) {
      * delivered on the workspace's notification centre, which forwards to the
      * main run loop — exactly where the window app loop drains events
      * (cocoa/run.m nextEventMatchingMask). */
-    g_observer = [[NSNotificationCenter defaultCenter]
+    g_observer = [[[NSWorkspace sharedWorkspace] notificationCenter]
         addObserverForName:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification
                     object:nil
                      queue:[NSOperationQueue mainQueue]
@@ -75,7 +75,7 @@ static int ensure_observer(void) {
 
 static void drop_observer(void) {
     if (g_observer != nil) {
-        [[NSNotificationCenter defaultCenter] removeObserver:g_observer];
+        [[[NSWorkspace sharedWorkspace] notificationCenter] removeObserver:g_observer];
         g_observer = nil;
     }
 }

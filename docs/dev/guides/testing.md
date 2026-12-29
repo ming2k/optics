@@ -79,8 +79,10 @@ Set `OPTICS_TEST_REQUIRE_ALL=1` for a run where every selected C test
 must execute. The harness reports a failure with the original skip reason.
 
 On Linux with libsystemd and `dbus-run-session`, run
-`meson test -C build file_dialog_portal a11y_atspi` to exercise both
-desktop services on isolated buses. The [AT-SPI test](../../../libs/window/tests/test_a11y_atspi.c)
+`meson test -C build portal_settings file_dialog_portal a11y_atspi` to
+exercise desktop services on isolated buses. The [settings test](../../../libs/window/tests/test_portal_settings.c)
+checks typed notifications, legacy nested replies and independent watcher
+lifetimes. The [AT-SPI test](../../../libs/window/tests/test_a11y_atspi.c)
 acts as a broker, registry and client. It checks lazy activation,
 registration, tree traversal, actions, values and Unicode text ranges.
 Screen reader behavior still needs a desktop session.

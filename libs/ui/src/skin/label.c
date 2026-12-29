@@ -16,12 +16,15 @@ void optics_ui__skin_label(optics_ui *ui, optics_ui_node *n, const optics_ui_wid
          * (spans) or the record's (plain wrapped text). */
         for (int i = 0; i < rec->content.line_count; i++) {
             const optics_ui_text_line *line = &rec->content.lines[i];
+            const optics_gfx_color fg = line->color ? line->color : rs->fg;
+            const float eff_size = line->size > 0.0f ? line->size : size;
             if (line->background)
                 optics_ui__drawlist_push(
                     ui, n,
                     (optics_ui_draw_cmd){
                         .kind = OPTICS_UI_DRAW_RECT,
                         .rel = {line->x - 2.0f, line->y, line->advance + 4.0f, line->height},
+                        .clamp_to_box = true,
                         .color = line->background,
                         .corner_radii = optics_gfx_corner_radii_uniform(3.0f),
                     });
@@ -30,12 +33,12 @@ void optics_ui__skin_label(optics_ui *ui, optics_ui_node *n, const optics_ui_wid
                 (optics_ui_draw_cmd){
                     .kind = OPTICS_UI_DRAW_TEXT,
                     .rel = {line->x, line->y + line->rise, 0, 0},
-                    .color = line->color ? line->color : rs->fg,
+                    .color = fg,
                     .outline_color = rs->outline_color,
                     .outline_width = rs->outline_width,
                     .text = line->text,
                     .text_advance = line->advance,
-                    .text_size = line->size > 0.0f ? line->size : size,
+                    .text_size = eff_size,
                     .text_weight = line->weight > 0.0f ? line->weight : rec->content.text_weight,
                     .text_family = (int32_t)line->family,
                     .text_italic = line->italic,
@@ -46,7 +49,18 @@ void optics_ui__skin_label(optics_ui *ui, optics_ui_node *n, const optics_ui_wid
                                          (optics_ui_draw_cmd){
                                              .kind = OPTICS_UI_DRAW_RECT,
                                              .rel = {line->x, u_y, line->advance, 1.5f},
-                                             .color = line->color ? line->color : rs->fg,
+                                             .clamp_to_box = true,
+                                             .color = fg,
+                                         });
+            }
+            if (line->strikethrough && line->advance > 0.0f) {
+                float s_y = line->y + line->baseline - eff_size * 0.30f;
+                optics_ui__drawlist_push(ui, n,
+                                         (optics_ui_draw_cmd){
+                                             .kind = OPTICS_UI_DRAW_RECT,
+                                             .rel = {line->x, s_y, line->advance, 1.25f},
+                                             .clamp_to_box = true,
+                                             .color = fg,
                                          });
             }
         }

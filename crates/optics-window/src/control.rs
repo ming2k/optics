@@ -248,7 +248,10 @@ pub fn window_get_geometry() -> Option<WindowSize> {
 /// unsupported, inactive, or token creation fails.
 pub fn window_create_activation_token(app_id: Option<&str>) -> Option<String> {
     let mut buf = [0u8; 512];
-    let app_id_c = app_id.and_then(|s| std::ffi::CString::new(s).ok());
+    let app_id_c = match app_id {
+        Some(s) => Some(std::ffi::CString::new(s).ok()?),
+        None => None,
+    };
     let ptr = app_id_c.as_ref().map_or(std::ptr::null(), |c| c.as_ptr());
     let opts = sys::optics_window_create_activation_token_opts {
         app_id: ptr,

@@ -1,9 +1,10 @@
 # How to run and explore interactive examples
 
-Optics organizes its in-tree examples into two curated tiers ([ADR-0171](../adr/0171-curated-examples-taxonomy-and-showcase-design-system.md)):
+Optics organizes its desktop examples into two curated tiers ([ADR-0171](../adr/0171-curated-examples-taxonomy-and-showcase-design-system.md)), alongside an experimental Android host:
 
 - **`examples/getting_started/`** — minimal, single-concept starters for learning each architectural path.
 - **`examples/showcase/`** — flagship desktop UI applications sharing a unified design system (`examples/showcase/common/design.h`).
+- **`examples/android/`** — NativeActivity host packaged via `tools/android/` (see [Run on Android](run-on-android.md)).
 
 For build configuration, the startup handshake, and failure diagnosis, see
 [Build and Run from Source](build-and-run.md).

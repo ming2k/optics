@@ -125,7 +125,7 @@ The public introspection accessors in `<optics/ui.h>` are always compiled into e
 optics_ui_stats stats = {};
 if (optics_ui_get_stats(ui, &stats)) {
     /* stats.live_nodes, stats.arena_used, stats.damage_rects,
-     * stats.focused_id, stats.active_id, stats.text_glyphs, stats.overflowed */
+     * stats.focused_id, stats.active_id, stats.text_glyphs, stats.overflow */
 }
 
 /* Hit-test the last presented snapshot in logical UI coordinates. */

@@ -82,6 +82,21 @@ void optics_ui__skin_textedit(optics_ui *ui, optics_ui_node *n,
                                  .corner_radii = optics_gfx_corner_radii_uniform(1.0f)});
     }
 
+    /* Keep the stroke above selection fills and beneath foreground ink so
+     * overhanging glyphs remain intact across blinks. `show_caret` says a caret exists and is
+     * focused; the blink is a *phase* the context owns (ADR-0151), so the skin paints only while
+     * the phase is on. The widget cannot decide this itself: ui advances the clock once per frame
+     * in `optics_ui_begin`, and a widget that re-derived a phase from its own timer would disagree
+     * with the damage walk. */
+    if (c->show_caret && ui->caret_visible) {
+        optics_ui__drawlist_push(
+            ui, n,
+            (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_RECT,
+                                 .rel = c->caret,
+                                 .color = rs->fg,
+                                 .corner_radii = optics_gfx_corner_radii_uniform(0.0f)});
+    }
+
     /* Text rendering */
     optics_gfx_color text_color = c->show_placeholder ? rs->disabled : rs->fg;
     if (c->multiline) {
@@ -117,20 +132,6 @@ void optics_ui__skin_textedit(optics_ui *ui, optics_ui_node *n,
                                  (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_RECT,
                                                       .rel = c->preedit_clause,
                                                       .color = rs->accent});
-    }
-
-    /* Caret. `show_caret` says a caret exists and is focused; the blink is a
-     * *phase* the context owns (ADR-0151), so the skin paints only while the
-     * phase is on. The widget cannot decide this itself: ui advances the
-     * clock once per frame in `optics_ui_begin`, and a widget that re-derived a
-     * phase from its own timer would disagree with the damage walk. */
-    if (c->show_caret && ui->caret_visible) {
-        optics_ui__drawlist_push(
-            ui, n,
-            (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_RECT,
-                                 .rel = c->caret,
-                                 .color = rs->fg,
-                                 .corner_radii = optics_gfx_corner_radii_uniform(0.0f)});
     }
 
     optics_ui_skin_clip_pop(ui, n);

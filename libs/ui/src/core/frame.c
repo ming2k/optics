@@ -55,7 +55,9 @@ float optics_ui_dt(const optics_ui *ui) {
 }
 
 bool optics_ui_anim_pending(const optics_ui *ui) {
-    return ui && ui->anim_pending;
+    /* Dwell needs a later build, but waiting alone changes no pixels. */
+    return ui && (ui->anim_pending ||
+                  (ui->tooltip_dwell.owner && ui->tooltip_dwell.elapsed < OPTICS_UI_TOOLTIP_DELAY));
 }
 
 /* ------------------------------------------------------------------ */
@@ -173,6 +175,16 @@ void optics_ui_begin(optics_ui *ui, const optics_ui_input *input) {
     optics_ui__ghost_begin_frame(ui); /* ghosts survive the reset; clear refresh marks */
 
     ui->input = input ? *input : (optics_ui_input){};
+    ui->tooltip = (typeof(ui->tooltip)){
+        .opacity = 1.0f,
+        .suppressed = ui->input.pointer_kind == OPTICS_UI_POINTER_TOUCH ||
+                      ui->input.scroll_x != 0 || ui->input.scroll_y != 0 ||
+                      ui->input.scroll_pixels_x != 0 || ui->input.scroll_pixels_y != 0 ||
+                      ui->input.key_count != 0,
+    };
+    for (int i = 0; i < OPTICS_UI_MOUSE_COUNT; ++i)
+        if (ui->input.mouse_down[i] || ui->input.mouse_pressed[i] || ui->input.mouse_released[i])
+            ui->tooltip.suppressed = true;
     if (ui->input.key_count > OPTICS_UI_INPUT_MAX_KEYS)
         ui->input.key_count = OPTICS_UI_INPUT_MAX_KEYS;
 #if OPTICS_DEVTOOLS_ENABLED
@@ -243,6 +255,7 @@ void optics_ui_begin(optics_ui *ui, const optics_ui_input *input) {
     ui->theme_at_begin = ui->theme;
     ui->theme_changed_this_frame = false;
     ui->scroll_hot_id = 0;
+    ui->touch_scroll_claimed_axes = 0;
     ui->cursor_hint = OPTICS_UI_CURSOR_DEFAULT;
     ui->cursor_hint_override = OPTICS_UI_CURSOR_DEFAULT;
     ui->has_cursor_hint_override = false;
@@ -259,7 +272,6 @@ void optics_ui_begin(optics_ui *ui, const optics_ui_input *input) {
         ui->bands[b] = nullptr;
         ui->band_counts[b] = 0;
     }
-    ui->tooltip.active = false;
 
 #ifdef OPTICS_UI_DEBUG_BORROWS
     /* Borrow-checker reset (ADR-0085): a new frame starts with an empty
@@ -269,6 +281,7 @@ void optics_ui_begin(optics_ui *ui, const optics_ui_input *input) {
      * is the dangling-stack-string hazard. Same-frame pointers are
      * always registered by the widget that uses them. */
     ui->borrow_count = 0;
+    ui->borrow_head = 0;
 #endif
 
     /* implicit root: a column container covering the display (ADR-0028) */
@@ -293,6 +306,10 @@ void optics_ui_end(optics_ui *ui) {
     /* close any containers the caller left open */
     while (ui->cont_top > 1)
         optics_ui__open_container_pop(ui);
+
+    /* Realize any armed box.tooltip inside the single placement tree before
+     * reaping and layout solve (ADR-0229). */
+    optics_ui__tooltip_emit(ui);
 
     /* Close the frame-lifetime row opened by optics_ui_begin (ADR-0129 decision 4).
      * Balanced here; an early return or a throw between begin and end leaves
@@ -374,6 +391,7 @@ void optics_ui_end(optics_ui *ui) {
     ui->modal_active = false;
     ui->modal_tab_lo = ui->modal_tab_hi = 0;
     ui->modal_trap_depth = 0;
+    ui->modal_trap_best_depth = 0;
 
     /* Advance immutable scene snapshot generation (ADR-0094) */
     ui->generation++;

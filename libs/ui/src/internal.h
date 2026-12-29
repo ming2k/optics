@@ -21,6 +21,12 @@
 /* ------------------------------------------------------------------ */
 
 #define OPTICS_UI_DEFAULT_ARENA_BYTES (1u << 20) /* 1 MiB per-frame arena */
+#define OPTICS_UI_TOOLTIP_DELAY 0.5f             /* seconds of continuous hover on one owner */
+#define OPTICS_UI_TOOLTIP_OFFSET_X 12.0f
+#define OPTICS_UI_TOOLTIP_OFFSET_Y 18.0f
+#define OPTICS_UI_TOOLTIP_GAP 6.0f         /* anchor-to-tooltip vertical separation */
+#define OPTICS_UI_TOOLTIP_MARGIN 6.0f      /* viewport breathing inset for tooltips */
+#define OPTICS_UI_TOOLTIP_MAX_WIDTH 320.0f /* wrapped width ceiling for box.tooltip */
 #define OPTICS_UI_ID_STACK_MAX OPTICS_UI_ID_DEPTH_MAX
 #define OPTICS_UI_CONTAINER_STACK_MAX OPTICS_UI_CONTAINER_DEPTH_MAX
 #define OPTICS_UI_PASTE_MAX (1024u * 1024u) /* clipboard staging (ADR-0036) */
@@ -95,15 +101,6 @@ typedef struct optics_ui__icon_mask_pool {
     uint64_t tick;
     optics_gfx_sampler *sampler; /* NEAREST, created on first GPU bake */
 } optics_ui__icon_mask_pool;
-
-/* Only the live frame owns UTF-8 bytes. Snapshots retain the visual inputs. */
-typedef struct optics_ui_tooltip_visual {
-    optics_gfx_rect box;
-    uint64_t text_hash;
-    optics_gfx_color bg, fg, border;
-    float stroke, size, scale;
-    bool active;
-} optics_ui_tooltip_visual;
 
 struct optics_ui {
     optics_gfx_device *device; /* may be NULL (headless) */
@@ -221,6 +218,7 @@ struct optics_ui {
      * Registration code is optional; its diagnostic storage has a fixed slot. */
     const char *borrow_set[OPTICS_UI_BORROW_SET_MAX];
     uint32_t borrow_count;
+    uint32_t borrow_head;
 
     /* interaction state (ADR-0029). There is deliberately no `hot_id`:
      * hover is reported per-widget through optics_ui_response.hovered, and a
@@ -292,7 +290,9 @@ struct optics_ui {
                                   * mid/post-build focus transitions that need a
                                   * follow-up frame to settle visuals */
     bool focus_visible_at_begin;
-    optics_ui_id scroll_hot_id;                 /* deepest scroll container under cursor */
+    optics_ui_id scroll_hot_id; /* deepest scroll container under cursor */
+    uint8_t
+        touch_scroll_claimed_axes; /* per-frame X/Y bitmask claimed inner-to-outer on touch down */
     optics_ui_cursor_hint cursor_hint;          /* resolved semantic cursor for the frame */
     optics_ui_cursor_hint cursor_hint_override; /* explicit/drag frame override */
     bool has_cursor_hint_override;
@@ -397,25 +397,34 @@ struct optics_ui {
     uint32_t band_caps[OPTICS_UI_BAND_COUNT];
     /* modal focus trap (ADR-0039). When modal_active, Tab cycling is
      * clamped to [modal_tab_lo, modal_tab_hi) — the tab_order slice
-     * recorded during the modal body build. Nested modals stack: opening an
-     * inner modal suspends the outer range on the trap stack; the inner
-     * modal's end restores it, so only the innermost trap is active. */
+     * recorded during the innermost/topmost OPTICS_UI_BAND_MODAL body. */
     bool modal_active;
     uint32_t modal_tab_lo;
     uint32_t modal_tab_hi;
     uint32_t modal_trap_lo[OPTICS_UI_MODAL_STACK_MAX];
-    uint32_t modal_trap_hi[OPTICS_UI_MODAL_STACK_MAX];
     uint32_t modal_trap_depth;
+    uint32_t modal_trap_best_depth;
 
-    /* tooltip (frame-scoped) */
+    /* Only values survive the frame. Store incarnations are unique per context. */
+    struct {
+        uint64_t owner;
+        float elapsed;
+        optics_gfx_point cursor;
+    } tooltip_dwell;
+
+    /* tooltip (frame-scoped intent realized as a single-tree BAND_TOOLTIP node
+     * at optics_ui_end; ADR-0229) */
     struct {
         bool active;
-        optics_gfx_rect painted; /* measured while shaping is allowed */
-        const char *text;        /* frame arena; read only while `active` */
-        float opacity;           /* context opacity at optics_ui__tooltip time; the tooltip
-                                  * paints outside the draw list, so replay applies it */
+        const char *text;            /* frame arena; valid while `active` */
+        optics_ui_node *anchor_node; /* borrowed owner for band and identity */
+        bool suppressed;             /* input consumed by widgets must still cancel dwell */
+        optics_ui_node *node;        /* realized tooltip container node for this frame */
+        float opacity;               /* context opacity stamped when armed */
+        bool has_frame_clip;         /* scoped frame clip active when armed */
+        optics_gfx_rect frame_clip;
+        int text_family; /* text family active when armed */
     } tooltip;
-    optics_ui_tooltip_visual current_tooltip, presented_tooltip;
 
     /* skin overrides (ADR-0059): per-kind replacement emission functions;
      * NULL entries use the built-in default. */
@@ -509,6 +518,9 @@ void optics_ui__open_container_pop(optics_ui *ui);
 /* descriptor plumbing (tree.c). */
 void optics_ui__node_box(optics_ui *ui, optics_ui_node *n, const optics_ui_box *box);
 void optics_ui__apply_box(optics_ui *ui, optics_ui_box box); /* stage flex/size/disabled/error */
+/* Realize the frame's armed box.tooltip as a single-tree BAND_TOOLTIP node
+ * before layout solve (ADR-0229). */
+void optics_ui__tooltip_emit(optics_ui *ui);
 
 #ifdef OPTICS_UI_DEBUG_BORROWS
 /* ADR-0085: register a caller-borrowed string for this frame. */

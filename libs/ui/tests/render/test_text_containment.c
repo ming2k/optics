@@ -271,11 +271,86 @@ static void test_tab_title_ellipsized_before_close_slot(void) {
     optics_ui_release(ui);
 }
 
+static void test_hovered_link_underline_is_contained(void) {
+    fixture f = {};
+    fixture_open(&f);
+    const optics_gfx_rect box = {PAD, PAD, BOX_W, BOX_H};
+    const optics_ui_input hover = {
+        .display_size = {W, H},
+        .dt_seconds = 0.05f,
+        .cursor = {box.x + 12.0f, box.y + box.h * 0.5f},
+    };
+    for (int empty = 0; empty < 2; empty++) {
+        const char *label = empty ? "" : LONG_TEXT;
+        for (int frame = 0; frame < 6; frame++) {
+            optics_ui_begin(f.ui, &hover);
+            optics_ui_column_begin(f.ui, &(optics_ui_layout_opts){
+                                             .box = {.id = "root", .width = W, .height = H},
+                                             .padding = optics_ui_insets_all(PAD),
+                                         });
+            optics_ui_button(f.ui, &(optics_ui_button_opts){
+                                       .box = {.id = "lnk", .width = BOX_W, .height = BOX_H},
+                                       .label = label,
+                                       .variant = OPTICS_UI_BUTTON_LINK,
+                                   });
+            optics_ui_column_end(f.ui);
+            optics_ui_test_end(f.ui);
+        }
+        paint(&f);
+        grab(&f, empty ? frame_empty : frame_long);
+    }
+    uint32_t inside = 0, outside = 0;
+    diff(frame_long, frame_empty, box, &inside, &outside);
+    if (outside != 0 || inside == 0)
+        fprintf(stderr, "link underline: %u px inside, %u outside\n", inside, outside);
+    OT_EXPECT(inside > 0u);
+    OT_EXPECT(outside == 0u);
+    fixture_close(&f);
+}
+
+static void test_rich_label_decorations_are_contained(void) {
+    fixture f = {};
+    fixture_open(&f);
+    const optics_gfx_rect box = {PAD, PAD, BOX_W, BOX_H};
+    const optics_ui_text_span spans[] = {{
+        .byte_end = strlen(LONG_TEXT),
+        .background = optics_gfx_color_rgba(80, 120, 220, 96),
+        .underline = true,
+        .strikethrough = true,
+    }};
+    for (int empty = 0; empty < 2; empty++) {
+        optics_ui_begin(f.ui, &IN0);
+        optics_ui_column_begin(f.ui, &(optics_ui_layout_opts){
+                                         .box = {.id = "root", .width = W, .height = H},
+                                         .padding = optics_ui_insets_all(PAD),
+                                     });
+        optics_ui_label(f.ui, &(optics_ui_label_opts){
+                                  .box = {.id = "rich", .width = BOX_W, .height = BOX_H},
+                                  .text = empty ? "" : LONG_TEXT,
+                                  .spans = empty ? nullptr : spans,
+                                  .span_count = empty ? 0u : 1u,
+                              });
+        optics_ui_column_end(f.ui);
+        optics_ui_test_end(f.ui);
+        paint(&f);
+        grab(&f, empty ? frame_empty : frame_long);
+    }
+    uint32_t inside = 0, outside = 0;
+    diff(frame_long, frame_empty, box, &inside, &outside);
+    if (outside != 0 || inside == 0)
+        fprintf(stderr, "rich label: %u px inside, %u outside\n", inside, outside);
+    OT_EXPECT(inside > 0u);
+    OT_EXPECT(outside == 0u);
+    fixture_close(&f);
+}
+
 int main(void) {
     test_selectable_label_is_cut_at_box();
     test_textedit_at_rest_is_contained();
     test_textedit_scrolled_to_end_is_contained();
     test_textedit_flex_clip_tracks_solved_width();
     test_tab_title_ellipsized_before_close_slot();
+    test_hovered_link_underline_is_contained();
+    test_rich_label_decorations_are_contained();
     return OT_REPORT();
 }

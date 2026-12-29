@@ -15,8 +15,7 @@ typedef struct canvas_owned_image {
     VkImageView view;
     VkExtent2D extent;
     VkFormat format;
-    VkImageLayout layout; /* UNDEFINED before first transition */
-    uint32_t bindless;    /* OPTICS_GFX_BINDLESS_INVALID unless registered */
+    uint32_t bindless; /* OPTICS_GFX_BINDLESS_INVALID unless registered */
 } canvas_owned_image;
 
 typedef struct canvas_attachment_set {

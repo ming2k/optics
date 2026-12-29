@@ -84,3 +84,7 @@ uint32_t optics_gfx_target_width(const optics_gfx_target *t) {
 uint32_t optics_gfx_target_height(const optics_gfx_target *t) {
     return t ? t->height : 0;
 }
+
+optics_gfx_device *optics_gfx_surface_device(const optics_gfx_surface *s) {
+    return s ? s->device : nullptr;
+}

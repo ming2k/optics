@@ -1,6 +1,7 @@
 /* Keep every sampled resource alive through the slot fence. Imported images
  * additionally require explicit ownership transfers around queue submission. */
 #include "frame_resources.h"
+#include "image_internal.h"
 
 #include <stdckdint.h>
 #include <string.h>
@@ -68,22 +69,23 @@ static bool foreign_images_grow(optics_gfx_surface *s, optics_gfx_per_frame *pf)
     return true;
 }
 
-bool optics_gfx_frame_track_foreign_image(optics_gfx_frame *f, VkImage image, void *resource,
-                                          optics_gfx_frame_resource_retain_fn retain,
-                                          optics_gfx_frame_resource_release_fn release,
-                                          bool *foreign_owned) {
+static optics_gfx_frame_foreign_image *track_resource(optics_gfx_frame *f, VkImage image,
+                                                      void *resource,
+                                                      optics_gfx_frame_resource_retain_fn retain,
+                                                      optics_gfx_frame_resource_release_fn release,
+                                                      bool *foreign_owned) {
     if (!f || !f->surface || f->state != OPTICS_GFX_FRAME_STATE_RECORDING || !resource || !retain ||
         !release || (foreign_owned && !image))
-        return false;
+        return nullptr;
 
     optics_gfx_surface *s = f->surface;
     optics_gfx_per_frame *pf = &s->frames[f->slot];
     for (uint32_t i = 0; i < pf->foreign_image_count; ++i) {
         if (pf->foreign_images[i].resource == resource)
-            return true;
+            return &pf->foreign_images[i];
     }
     if (pf->foreign_image_count == pf->foreign_image_capacity && !foreign_images_grow(s, pf))
-        return false;
+        return nullptr;
 
     optics_gfx_frame_foreign_image *entry = &pf->foreign_images[pf->foreign_image_count];
     *entry = (optics_gfx_frame_foreign_image){
@@ -96,10 +98,41 @@ bool optics_gfx_frame_track_foreign_image(optics_gfx_frame *f, VkImage image, vo
         .acquire_wait_submitted = false,
     };
     if (!entry->resource)
-        return false;
+        return nullptr;
 
     ++pf->foreign_image_count;
-    return true;
+    return entry;
+}
+
+bool optics_gfx_frame_track_foreign_image(optics_gfx_frame *f, VkImage image, void *resource,
+                                          optics_gfx_frame_resource_retain_fn retain,
+                                          optics_gfx_frame_resource_release_fn release,
+                                          bool *foreign_owned) {
+    return track_resource(f, image, resource, retain, release, foreign_owned) != nullptr;
+}
+
+static void *retain_target(void *object) {
+    return optics_gfx_image_retain(object);
+}
+
+static void release_target(void *object) {
+    optics_gfx_image_release(object);
+}
+
+optics_gfx_result optics_gfx_frame_track_image_target(optics_gfx_frame *f,
+                                                      optics_gfx_image *target) {
+    if (!target || !target->render_target || target->device != optics_gfx_frame_device(f))
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    optics_gfx_frame_foreign_image *entry =
+        track_resource(f, target->image, target, retain_target, release_target, nullptr);
+    if (!entry)
+        return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
+    /* A later pass in the same frame may consume the first pass's result. */
+    if (!entry->target_layout) {
+        entry->target_layout = &target->current_layout;
+        entry->initial_layout = target->current_layout;
+    }
+    return OPTICS_GFX_OK;
 }
 
 bool optics_gfx_frame_track_resource(optics_gfx_frame *frame, void *resource,

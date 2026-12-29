@@ -99,7 +99,7 @@ endif
 
 resource_leak_source = files('core/test_resource_leak.c')
 if not gfx_vulkan
-  lifecycle_unbuilt += resource_leak_source
+  lifecycle_unbuilt += resource_leak_source + files('vulkan/test_indexed.c')
   subdir_done()
 endif
 

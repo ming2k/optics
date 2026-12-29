@@ -206,7 +206,7 @@ OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_blur_filter_cur
  *
  * The operator is geometry-neutral (ADR-0074): shape geometry arrives
  * only through the mask. Building the mask is the caller's job — the
- * canvas already draws rounded rects, and material owns its own SDF path.
+ * canvas already draws rounded rects and analytic SDF shapes.
  *
  * The blur is the same separable two-pass Gaussian as optics_gfx_effect_blur;
  * OPTICS_GFX_EFFECT_SHADOW_BLUR_MAX bounds it. A sigma of 0 produces a hard

@@ -582,7 +582,7 @@ optics_gfx_result optics_text_create(const optics_text_desc *desc, optics_text_c
     *out = nullptr;
 
     optics_gfx_device *dev = desc ? desc->device : nullptr;
-    float scale = (desc && desc->scale > 0.0f) ? desc->scale : 1.0f;
+    float scale = (desc && isfinite(desc->scale) && desc->scale > 0.0f) ? desc->scale : 1.0f;
 
     optics_text_ctx *t = optics_context_alloc(dev, sizeof *t, "text/core", "context");
     if (!t)
@@ -599,6 +599,7 @@ optics_gfx_result optics_text_create(const optics_text_desc *desc, optics_text_c
     }
     atomic_init(&t->ref_count, 1u);
     t->scale = scale;
+    t->spacing = txt_default_spacing();
     *out = t;
     return OPTICS_GFX_OK;
 }

@@ -1,6 +1,8 @@
 /* NativeActivity's glue owns the OS callbacks. android_main runs the window
  * loop on the glue looper and must keep pumping it until APP_CMD_DESTROY,
  * even if device initialization failed or the host requested a close. */
+#include "a11y/a11y_prefs_internal.h"
+#include "android/a11y_prefs.h"
 #include "android/accessibility.h"
 #include "android/clipboard.h"
 #include "android/ime.h"
@@ -309,6 +311,8 @@ static optics_gfx_result configure(android_window *w, uint32_t width, uint32_t h
         w->ui_started = optics_window__ui_start(cfg->ui, &info);
         if (!w->ui_started || (cfg->start && !cfg->start(p->device, cfg->user)))
             return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+        const optics_window_a11y_prefs prefs = optics_window_a11y_prefs_query();
+        optics_window__ui_set_a11y_prefs(cfg->ui, &prefs);
         w->started = true;
     }
     android_presenter_start(p);
@@ -332,6 +336,19 @@ static void cancel_input(android_window *w) {
     w->clipboard.allow = w->clipboard.pending = false;
 }
 
+static optics_window_pointer_kind android_motion_pointer_kind(const AInputEvent *event,
+                                                              size_t index) {
+    switch (AMotionEvent_getToolType(event, index)) {
+    case AMOTION_EVENT_TOOL_TYPE_STYLUS:
+    case AMOTION_EVENT_TOOL_TYPE_ERASER:
+        return OPTICS_WINDOW_POINTER_PEN;
+    case AMOTION_EVENT_TOOL_TYPE_MOUSE:
+        return OPTICS_WINDOW_POINTER_MOUSE;
+    default:
+        return OPTICS_WINDOW_POINTER_TOUCH;
+    }
+}
+
 static int32_t input(struct android_app *app, AInputEvent *event) {
     android_window *w = active;
     if (!w->focused || !w->resumed || !w->drawable || w->closing)
@@ -346,6 +363,30 @@ static int32_t input(struct android_app *app, AInputEvent *event) {
         return 0;
     const int action = AMotionEvent_getAction(event);
     const int kind = action & AMOTION_EVENT_ACTION_MASK;
+    const float scale = w->scale > 0.0f ? w->scale : density(w);
+    if (kind == AMOTION_EVENT_ACTION_HOVER_MOVE || kind == AMOTION_EVENT_ACTION_HOVER_ENTER) {
+        if (AMotionEvent_getPointerCount(event) > 0) {
+            const optics_window_pointer_kind pkind = android_motion_pointer_kind(event, 0);
+            optics_window_emit_pointer_with_kind(
+                &w->input,
+                kind == AMOTION_EVENT_ACTION_HOVER_ENTER ? OPTICS_WINDOW_EVENT_POINTER_ENTER
+                                                         : OPTICS_WINDOW_EVENT_POINTER_MOVE,
+                AMotionEvent_getX(event, 0) / scale, AMotionEvent_getY(event, 0) / scale, pkind);
+            w->input_changed = true;
+            return 1;
+        }
+        return 0;
+    }
+    if (kind == AMOTION_EVENT_ACTION_HOVER_EXIT) {
+        if (AMotionEvent_getPointerCount(event) > 0) {
+            const optics_window_pointer_kind pkind = android_motion_pointer_kind(event, 0);
+            optics_window_emit_pointer_with_kind(&w->input, OPTICS_WINDOW_EVENT_POINTER_LEAVE, -1e9,
+                                                 -1e9, pkind);
+            w->input_changed = true;
+            return 1;
+        }
+        return 0;
+    }
     optics_window_touch_phase phase;
     switch (kind) {
     case AMOTION_EVENT_ACTION_DOWN:
@@ -371,19 +412,20 @@ static int32_t input(struct android_app *app, AInputEvent *event) {
     const size_t count = AMotionEvent_getPointerCount(event);
     const size_t changed = (action & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >>
                            AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
-    const float scale = w->scale > 0.0f ? w->scale : density(w);
     for (size_t i = 0; i < count; ++i) {
         if (phase != OPTICS_WINDOW_TOUCH_MOVE && i != changed)
             continue;
-        android_touch(&w->contacts, &w->input,
-                      (optics_window_event_touch){
-                          .id = (uint32_t)AMotionEvent_getPointerId(event, i),
-                          .phase = phase,
-                          .primary = kind == AMOTION_EVENT_ACTION_DOWN,
-                          .x = AMotionEvent_getX(event, i) / scale,
-                          .y = AMotionEvent_getY(event, i) / scale,
-                          .pressure = AMotionEvent_getPressure(event, i),
-                      });
+        const optics_window_pointer_kind pkind = android_motion_pointer_kind(event, i);
+        android_touch_with_kind(&w->contacts, &w->input,
+                                (optics_window_event_touch){
+                                    .id = (uint32_t)AMotionEvent_getPointerId(event, i),
+                                    .phase = phase,
+                                    .primary = kind == AMOTION_EVENT_ACTION_DOWN,
+                                    .x = AMotionEvent_getX(event, i) / scale,
+                                    .y = AMotionEvent_getY(event, i) / scale,
+                                    .pressure = AMotionEvent_getPressure(event, i),
+                                },
+                                pkind);
     }
     w->input_changed = true;
     return 1;
@@ -417,6 +459,7 @@ static void command(struct android_app *app, int32_t cmd) {
         break;
     case APP_CMD_RESUME:
         w->resumed = true;
+        android_a11y_prefs_sync(app->activity, true);
         w->repaint = true;
         break;
     case APP_CMD_PAUSE:
@@ -434,9 +477,11 @@ static void command(struct android_app *app, int32_t cmd) {
         w->repaint = true;
         break;
     case APP_CMD_CONFIG_CHANGED:
-        if (w->ui_started)
+        android_a11y_prefs_sync(app->activity, true);
+        if (w->ui_started) {
             optics_window__ui_set_color_scheme(w->presenter.opts->ui,
                                                optics_window_query_system_color_scheme());
+        }
         [[fallthrough]];
     case APP_CMD_WINDOW_RESIZED:
         cancel_touch(w);
@@ -524,7 +569,9 @@ static optics_gfx_result tick(android_window *w, int64_t *wait_ns) {
     const optics_window_opts *cfg = w->presenter.opts;
     const int64_t now = optics_window_now_ns();
     const int64_t sim = w->pulse_ns ? w->pulse_ns : now;
-    const float dt = w->last_ns && sim > w->last_ns ? (float)(sim - w->last_ns) * 1e-9f : 0.0f;
+    float dt = w->last_ns && sim > w->last_ns ? (float)(sim - w->last_ns) * 1e-9f : 0.0f;
+    if (dt > 0.25f)
+        dt = 0.25f;
     w->last_ns = sim;
     (void)optics_window_wake_take_due(&w->wake_ns, now);
     optics_window_input in;
@@ -656,6 +703,15 @@ static int reject_activity(struct android_app *app) {
     return 1;
 }
 
+static void android_on_a11y_prefs(const optics_window_a11y_prefs *prefs, void *user) {
+    android_window *w = user;
+    if (!w || !prefs)
+        return;
+    if (w->ui_started)
+        optics_window__ui_set_a11y_prefs(w->presenter.opts->ui, prefs);
+    w->repaint = true;
+}
+
 int optics_window_run_android(const optics_window_opts *cfg) {
     struct android_app *app = bound.app;
     if (!app || active || app->looper != ALooper_forThread())
@@ -679,6 +735,8 @@ int optics_window_run_android(const optics_window_opts *cfg) {
     wake_looper = app->looper;
     pthread_mutex_unlock(&wake_lock);
     optics_window_platform_wakeup_set_kick(kick, nullptr);
+    android_a11y_prefs_sync(app->activity, false);
+    (void)optics_window_a11y_prefs__watch_backend(android_on_a11y_prefs, &w);
     if (cfg->ui) {
         android_ime_init(app->activity);
         android_accessibility_init(app->activity);
@@ -705,6 +763,8 @@ int optics_window_run_android(const optics_window_opts *cfg) {
         optics_window_platform_wakeup_drain();
     }
     cancel_input(&w);
+    optics_window_a11y_prefs__unwatch_backend();
+    android_a11y_prefs_reset();
     if (cfg->ui) {
         android_ime_shutdown();
         optics_window_a11y_shutdown();

@@ -15,6 +15,156 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+### Added
+
+- `<optics/gfx/indexed.h>` and the Rust `IndexedGeometry`, `IndexedTexture` and
+  `IndexedPipeline` types draw depth-tested triangle lists on Vulkan and
+  WebGPU. Each draw selects an atlas region and a fragment program. Up to
+  32 custom programs can use normals, tangents, two parameter vectors and
+  an optional projected depth texture. A Canvas overlay can share the frame.
+  The indexed vertex, draw, pass and pipeline layouts changed. Rebuild
+  consumers and deploy the matching WASI bridge and WGSL together.
+- `optics_gfx_surface_device` exposes a surface's owning device. Rust
+  `Surface::device` retains it. `optics_gfx_frame_cancel` discards an unfinished
+  recording at a pass boundary. Rust recording guards now cancel on drop
+  on all drivers.
+
+- `optics_text_caret_cells` exposes shaped visual cells and their logical byte
+  ranges. The Rust text binding uses extended graphemes for caret, hit,
+  movement and selection queries.
+- `optics_text_caret_ink` and Rust `Text::caret_ink` report the neighbouring
+  foreground edges at the requested draw origin. CJK glyph origins round
+  to the nearest device pixel. Text fields paint the caret beneath glyphs.
+- `optics_text_set_spacing_policy` and Rust `Text::set_spacing_policy` configure
+  Latin and CJK letter tracking and the inter-script gap together. The
+  built-in mono family keeps its existing spacing. `optics_text_spacing`
+  returns the gap between independently styled fragments. Proportional
+  text now spaces decimal digits beside CJK on either side. Splits before
+  CJK punctuation preserve the following mixed gap.
+
+- `PlaceOpts::tooltip` constructor in `optics-ui` for hit-transparent centered
+  tooltips in `Band::Tooltip` (`PlaceMode::Tooltip`).
+- Rich text completeness in `liboptics_ui` and `optics-ui` ([ADR-0204](docs/adr/0204-styled-text-spans.md)):
+  `strikethrough` and zero-allocation `interactive` span hit-testing (`out_hovered_span`,
+  `out_clicked_span`, `SpanHit`, pointer cursor, hover underline), configurable
+  `line_gap` (`LabelBuilder::line_gap`), and automatic container-width reflow for
+  spanned and `max_width`-bounded wrapped labels.
+- `optics_ui_image_fit` (`OPTICS_UI_IMAGE_FILL`, `OPTICS_UI_IMAGE_CONTAIN`,
+  `OPTICS_UI_IMAGE_COVER`), intrinsic/aspect-ratio-preserving sizing in
+  `optics_ui_image`, safe `Frame::picture` / `ImageBuilder` / `ImageFit` in
+  `optics-ui`, and `optics_ui_button_opts.overflow` (`ButtonBuilder::ellipsis`).
+- Rust builder `optics_ui_box` and cross-alignment parity in `optics-ui`
+  (`FlexBuilder::items_start`/`items_end`/`items_stretch`,
+  `LabelBuilder::tooltip`/`min_width`/`min_height`/`max_height`,
+  `ButtonBuilder::min_width`/`max_width`/`min_height`/`max_height`,
+  `SelectableBuilder::tooltip`/`min_width`/`max_width`/`min_height`/`max_height`).
+- First-class pointer modality (`optics_window_pointer_kind`, `optics_ui_pointer_kind`,
+  Rust `PointerKind`, `Input::pointer_kind` / `Input::set_pointer_kind`) across
+  `liboptics_window`, `liboptics_ui`, `liboptics_app`, and `optics-ui`
+  ([ADR-0230](docs/adr/0230-touch-modality-scroll-physics-and-android-host-integration.md)):
+  Android and Wayland touch contacts stamp `TOUCH` and park the cursor off-screen
+  after release, Wayland tablet proximity stamps `PEN`, and `OPTICS_UI_POINTER_TOUCH`
+  suppresses hover styling, hover feedback, link-span hover cursors, and hover
+  tooltips while preserving press/click/focus and accessibility descriptions.
+- Direct-manipulation touch scroll dragging and exponential momentum fling in
+  `optics_ui_scroll_begin` / `optics_ui_scroll_end` ([ADR-0230](docs/adr/0230-touch-modality-scroll-physics-and-android-host-integration.md)):
+  8 logical px dominant-axis touch-slop disambiguation, inner-to-outer nested
+  axis claiming, touch scrollbar track-click suppression, `reduced_motion` fling
+  suppression, and zero steady-state frame allocations.
+- Thread-safe Android `a11y_prefs` implementation reading `Configuration.fontScale`,
+  `Settings.Global.animator_duration_scale`, and `Settings.Secure.high_text_contrast_enabled`
+  via JNI with live updates on startup, resume, and configuration changes
+  ([ADR-0230](docs/adr/0230-touch-modality-scroll-physics-and-android-host-integration.md)).
+- Safe Rust Android NativeActivity bindings in `optics_window::android` (`BindOpts`,
+  `SaveStateCallback`, `ContentRect`, `bind`, `unbind`, `content_rect`) under
+  `#[cfg(target_os = "android")]` ([ADR-0230](docs/adr/0230-touch-modality-scroll-physics-and-android-host-integration.md)).
+- Uniform version macros and runtime accessors on `liboptics_app` and `optics-app`
+  (`OPTICS_APP_VERSION_*`, `optics_app_version{,_number,_check,_string}`,
+  `optics_app::version{,_number,_check}`), matching the other four libraries.
+- Rust API parity additions across `optics-window`, `optics-ui`, and `optics-app`:
+  `optics_window::{A11yPrefs, query_a11y_prefs, watch_a11y_prefs, stop_a11y_prefs_watcher, now_ns}`,
+  `optics_ui::{Style::merge, ButtonBuilder::image, ButtonBuilder::skip_tab, LabelOpts::line_gap}`,
+  and `optics_app::{Config::no_clear, AppBuilder::on_announce, HeadlessAppBuilder::on_announce, AnnouncementPriority}`.
+
+### Changed
+
+- **Breaking C/Rust ABI**. Use matching 0.0.136 libraries and headers. Expanded `optics_window_input`, `optics_ui_input`,
+  `optics_ui_text_line`, `optics_ui_widget_content`, `optics_ui_text_span`,
+  `optics_ui_label_opts`, `optics_ui_image_opts`, and `optics_ui_button_opts`;
+  bound `optics_app::StartHost<'a>`, `StopHost<'a>`, and `RecordHost<'a>` to
+  callback lifetimes (`encoder(&mut self) -> &mut Encoder`, `ui(&mut self) -> &mut Ui`,
+  `optics_gfx_device(&self) -> &Device`). Rebuild C and Rust consumers together.
+- Constrained text decorations (`OPTICS_UI_BUTTON_LINK` hover underline, span
+  backgrounds, underlines, and strikethroughs) to the owning node's solved box
+  via `clamp_to_box`, fixed `OPTICS_UI_BUTTON_LINK` padding measurement, and
+  clamped oversized intrinsic/flexible children in `optics_ui_wrap` to the
+  available line width so ellipsized and wrapped children stay contained.
+- Automatic widget hints wait 500 ms and stay near the pointer position
+  captured at reveal. Explicit rectangle placement is unchanged. Hosts
+  should schedule UI builds during dwell via `optics_ui_anim_pending`.
+  Waiting alone causes no repaint.
+- Unified `optics_ui_box.tooltip` into the single placement tree
+  ([ADR-0229](docs/adr/0229-unified-single-tree-tooltips-and-placement-physics.md)).
+  Tooltips now render in `OPTICS_UI_BAND_TOOLTIP` (or promote to a higher
+  owner band such as `OPTICS_UI_BAND_NOTIFY`), inherit theme surface, corner
+  radius, border, scaled `shadow_overlay`, opacity and scoped frame clips,
+  wrap long text cleanly, populate `semantics.description` when unset, and stay
+  allocation-free in steady-state frames.
+- Implemented `OPTICS_UI_PLACE_TOOLTIP` (gap separation, automatic vertical
+  flip on bottom overflow, `anchor_align`, and viewport margin clamping) and
+  `OPTICS_UI_PLACE_BACKDROP` (fills the resolved placement area) in the layout
+  solver.
+- Made `OPTICS_UI_BAND_TOOLTIP` and `OPTICS_UI_PLACE_TOOLTIP` hit-transparent
+  by default (opt into occlusion and input with `interactive = true`),
+  preventing hover flicker and click swallowing.
+- Unified damage comparison against the activated snapshot's node baseline so
+  all widgets — including tooltips — preserve damage across skipped frames and
+  return cleanly to zero damage if a skipped mutation reverts.
+- Documented strict window-thread affinity for `optics_window_request_animation_frame`
+  and `Application::request_frame` across all backends (use
+  `optics_window_post_to_main_thread` / `Application::post` from foreign threads).
+
+### Fixed
+
+- Text hits now account for every automatic gap in mixed scripts. Insertion
+  stops and selections meet at gap midpoints. Ink offsets and compressed
+  opening brackets no longer move a stop outside the line.
+
+- Hardened ICC profile parsing (`libs/gfx/src/core/icc.c`) against 32-bit offset
+  wraparound, oversized CLUT allocations, and out-of-range CLUT coordinates, and
+  corrected ICC v4 `mAB` (`lutAtoBType`) evaluation to ICC.1 §10.10 order
+  (`A -> CLUT -> M -> Matrix+Offset -> B`) with end-to-end 5-stage GPU test coverage.
+- Aligned D3D12/Metal native runtime (`libs/gfx/src/native/runtime.c`) extension-chain
+  validation and `optics_gfx_frame_abandon` state transitions with the Vulkan backend.
+- Eliminated lazy-init and logger data races in the process-global observation
+  ledger (`libs/gfx/src/core/observe.c`).
+- Fixed glyph-cache tombstone count leakage on same-key reuse, oversized-glyph
+  atlas poisoning, and missing null checks in Android/Fontconfig font adapters.
+- Rejected cross-parent duplicate UI node IDs within a frame, bounds-checked
+  snapshot node capture, wired `OPTICS_UI_BAND_MODAL` Tab focus trapping
+  ([ADR-0039](docs/adr/0039-lens-modal-dialog.md)), and replaced `O(N)` `memmove`
+  in the debug borrow tracker with an `O(1)` circular ring.
+- Fixed `optics_ui::patterns::DataGrid::show` bounds checking against short
+  `cell_texts`, `Ui::damage_rects` empty-slice count queries, composable
+  `.style()` merging in widget builders, RAII container/scope closing on panic
+  in `optics-ui`, and `HeadlessApp` panic short-circuiting.
+- Fixed Linux accessibility notifications for animation, contrast and text
+  scale changes. Removing a theme watcher keeps active accessibility
+  watchers running. Contrast updates no longer trigger a color scheme change.
+- Fixed Linux startup colour-scheme detection to query the XDG Desktop Portal
+  (`org.freedesktop.appearance` / `color-scheme`) before falling back to `gsettings`,
+  atomic `pointer_kind` stamping across the pre-fold event seam, Android
+  `AMotionEvent_getToolType` (mouse/stylus/touch) and hover event delivery,
+  macOS `a11y_prefs` observer notification center (`NSWorkspace.notificationCenter`),
+  Linux portal `Settings.Read` nested-variant unwrapping, Win32 high-DPI
+  `text_scale` normalization and IMM32 `GCS_COMPATTR` bounds, Android `dt`
+  clamping, and headless window touch/modality handling.
+
+### Verification limits
+
+- macOS CI remains disabled; Metal 4 rendering and Cocoa runtime behavior still
+  require hardware verification.
+
 ## [0.0.135] - 2026-12-29
 
 ### Added

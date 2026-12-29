@@ -242,12 +242,14 @@ static void touch_down(void *data, struct wl_touch *t, uint32_t serial, uint32_t
         return;
     pl->touch_active_id = id;
     pl->press_serial = serial;
-    optics_window_emit_button(&pl->acc, (optics_window_event_button){
+    optics_window_emit_button_with_kind(&pl->acc,
+                                        (optics_window_event_button){
                                             .x = (float)wl_fixed_to_double(x),
                                             .y = (float)wl_fixed_to_double(y),
                                             .button = OPTICS_WINDOW_BUTTON_LEFT,
                                             .pressed = true,
-                                        });
+                                        },
+                                        OPTICS_WINDOW_POINTER_TOUCH);
 }
 static void touch_up(void *data, struct wl_touch *t, uint32_t serial, uint32_t time, int32_t id) {
     (void)t;
@@ -257,22 +259,27 @@ static void touch_up(void *data, struct wl_touch *t, uint32_t serial, uint32_t t
     if (pl->touch_active_id != id ||
         !button_transition(pl, WP_SOURCE_TOUCH, OPTICS_WINDOW_BUTTON_LEFT, false))
         return;
-    if (pl->acc.down[OPTICS_WINDOW_BUTTON_LEFT])
-        optics_window_emit_button(&pl->acc, (optics_window_event_button){
+    if (pl->acc.down[OPTICS_WINDOW_BUTTON_LEFT]) {
+        optics_window_emit_button_with_kind(&pl->acc,
+                                            (optics_window_event_button){
                                                 .x = (float)pl->acc.cx,
                                                 .y = (float)pl->acc.cy,
                                                 .button = OPTICS_WINDOW_BUTTON_LEFT,
                                                 .pressed = false,
-                                            });
+                                            },
+                                            OPTICS_WINDOW_POINTER_TOUCH);
+    }
 }
 static void touch_motion(void *data, struct wl_touch *t, uint32_t time, int32_t id, wl_fixed_t x,
                          wl_fixed_t y) {
     (void)t;
     (void)time;
     wp_platform *pl = data;
-    if (pl->held_by[OPTICS_WINDOW_BUTTON_LEFT] == WP_SOURCE_TOUCH && pl->touch_active_id == id)
-        optics_window_emit_pointer(&pl->acc, OPTICS_WINDOW_EVENT_POINTER_MOVE,
-                                   wl_fixed_to_double(x), wl_fixed_to_double(y));
+    if (pl->held_by[OPTICS_WINDOW_BUTTON_LEFT] == WP_SOURCE_TOUCH && pl->touch_active_id == id) {
+        optics_window_emit_pointer_with_kind(&pl->acc, OPTICS_WINDOW_EVENT_POINTER_MOVE,
+                                             wl_fixed_to_double(x), wl_fixed_to_double(y),
+                                             OPTICS_WINDOW_POINTER_TOUCH);
+    }
 }
 static void touch_frame(void *d, struct wl_touch *t) {
     (void)d;
@@ -280,7 +287,13 @@ static void touch_frame(void *d, struct wl_touch *t) {
 }
 static void touch_cancel(void *data, struct wl_touch *t) {
     (void)t;
-    cancel_buttons(data, WP_SOURCE_TOUCH);
+    wp_platform *pl = data;
+    if (pl->held_by[OPTICS_WINDOW_BUTTON_LEFT] == WP_SOURCE_TOUCH) {
+        pl->acc.cx = pl->acc.cy = -1e9;
+        pl->acc.pointer_kind = OPTICS_WINDOW_POINTER_TOUCH;
+        pl->acc.released[OPTICS_WINDOW_BUTTON_LEFT] |= pl->acc.down[OPTICS_WINDOW_BUTTON_LEFT];
+    }
+    cancel_buttons(pl, WP_SOURCE_TOUCH);
 }
 static void touch_shape(void *d, struct wl_touch *t, int32_t id, wl_fixed_t maj, wl_fixed_t min) {
     (void)d;

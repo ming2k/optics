@@ -13,6 +13,7 @@ rust-version.workspace = true
 [dependencies]
 optics-text-sys = { workspace = true }
 optics-gfx = { workspace = true }
+unicode-segmentation = { workspace = true }
 
 [build-dependencies]
 optics-build = { workspace = true }

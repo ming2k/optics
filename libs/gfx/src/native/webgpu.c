@@ -4,7 +4,6 @@
 #include "stream.h"
 #include <stdlib.h>
 
-#define WEB_IMPORT(name) [[clang::import_module(OPTICS_WEBGPU_MODULE), clang::import_name(#name)]]
 WEB_IMPORT(isRGBA) uint32_t web_is_rgba(void);
 WEB_IMPORT(status) optics_gfx_result web_status(void);
 WEB_IMPORT(maxCanvasDimension) uint32_t web_dimension(void);

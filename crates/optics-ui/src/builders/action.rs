@@ -10,8 +10,11 @@ pub struct ButtonBuilder<'a, 'frame> {
     style: Option<Style>,
     box_: sys::optics_ui_box,
     icon: sys::optics_ui_icon_id,
+    image: Option<&'a optics_gfx::Image>,
     variant: ButtonVariant,
     active: bool,
+    skip_tab: bool,
+    overflow: TextOverflow,
 }
 
 impl<'a, 'frame> ButtonBuilder<'a, 'frame> {
@@ -24,8 +27,11 @@ impl<'a, 'frame> ButtonBuilder<'a, 'frame> {
             style: None,
             box_: sys::optics_ui_box::default(),
             icon: sys::optics_ui_icon_id::OPTICS_UI_ICON_NONE,
+            image: None,
             variant: ButtonVariant::Default,
             active: false,
+            skip_tab: false,
+            overflow: TextOverflow::Clip,
         }
     }
 
@@ -42,8 +48,11 @@ impl<'a, 'frame> ButtonBuilder<'a, 'frame> {
             style: None,
             box_: sys::optics_ui_box::default(),
             icon,
+            image: None,
             variant: ButtonVariant::Subtle,
             active: false,
+            skip_tab: false,
+            overflow: TextOverflow::Clip,
         }
     }
 
@@ -62,6 +71,21 @@ impl<'a, 'frame> ButtonBuilder<'a, 'frame> {
     #[inline]
     pub fn icon(mut self, icon: impl Into<sys::optics_ui_icon_id>) -> Self {
         self.icon = icon.into();
+        self
+    }
+
+    /// Optional raster image drawn inside the button (takes precedence over `icon`).
+    #[inline]
+    pub fn image(mut self, image: &'a optics_gfx::Image) -> Self {
+        self.image = Some(image);
+        self
+    }
+
+    /// Keep the button clickable while excluding it from keyboard Tab order
+    /// (e.g. inline field accessories such as a password reveal or clear button).
+    #[inline]
+    pub fn skip_tab(mut self, skip: bool) -> Self {
+        self.skip_tab = skip;
         self
     }
 
@@ -127,6 +151,30 @@ impl<'a, 'frame> ButtonBuilder<'a, 'frame> {
     }
 
     #[inline]
+    pub fn min_width(mut self, w: f32) -> Self {
+        self.box_.min_width = finite_pos(w);
+        self
+    }
+
+    #[inline]
+    pub fn max_width(mut self, w: f32) -> Self {
+        self.box_.max_width = finite_pos(w);
+        self
+    }
+
+    #[inline]
+    pub fn min_height(mut self, h: f32) -> Self {
+        self.box_.min_height = finite_pos(h);
+        self
+    }
+
+    #[inline]
+    pub fn max_height(mut self, h: f32) -> Self {
+        self.box_.max_height = finite_pos(h);
+        self
+    }
+
+    #[inline]
     pub fn flex(mut self, grow: f32) -> Self {
         self.box_.flex = finite_pos(grow);
         self
@@ -134,7 +182,13 @@ impl<'a, 'frame> ButtonBuilder<'a, 'frame> {
 
     #[inline]
     pub fn style(mut self, style: Style) -> Self {
-        self.style = Some(style);
+        self.style = Some(self.style.map_or(style, |base| base.merge(style)));
+        self
+    }
+
+    #[inline]
+    pub fn ellipsis(mut self) -> Self {
+        self.overflow = TextOverflow::Ellipsis;
         self
     }
 
@@ -147,11 +201,14 @@ impl<'a, 'frame> ButtonBuilder<'a, 'frame> {
             box_: self.box_,
             label: c_label.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()),
             icon: self.icon,
-            image: std::ptr::null_mut(),
+            image: self
+                .image
+                .map_or(std::ptr::null_mut(), optics_gfx::Image::as_raw),
             variant: self.variant.raw(),
             active: self.active,
             mouse_button: 0,
-            skip_tab: false,
+            skip_tab: self.skip_tab,
+            overflow: self.overflow.raw(),
         };
         Response::from_raw(unsafe { sys::optics_ui_button(self.frame.as_raw(), &opts) })
     }
@@ -162,6 +219,7 @@ pub struct SelectableBuilder<'a, 'frame> {
     frame: &'a mut Frame<'frame>,
     label: &'a str,
     id: Option<&'a str>,
+    tooltip: Option<&'a str>,
     style: Option<Style>,
     box_: sys::optics_ui_box,
     selected: bool,
@@ -177,6 +235,7 @@ impl<'a, 'frame> SelectableBuilder<'a, 'frame> {
             frame,
             label,
             id: None,
+            tooltip: None,
             style: None,
             box_: sys::optics_ui_box::default(),
             selected: false,
@@ -190,6 +249,12 @@ impl<'a, 'frame> SelectableBuilder<'a, 'frame> {
     #[inline]
     pub fn id(mut self, id: &'a str) -> Self {
         self.id = Some(id);
+        self
+    }
+
+    #[inline]
+    pub fn tooltip(mut self, tip: &'a str) -> Self {
+        self.tooltip = Some(tip);
         self
     }
 
@@ -222,6 +287,30 @@ impl<'a, 'frame> SelectableBuilder<'a, 'frame> {
     #[inline]
     pub fn height(mut self, h: f32) -> Self {
         self.box_.height = finite_pos(h);
+        self
+    }
+
+    #[inline]
+    pub fn min_width(mut self, w: f32) -> Self {
+        self.box_.min_width = finite_pos(w);
+        self
+    }
+
+    #[inline]
+    pub fn max_width(mut self, w: f32) -> Self {
+        self.box_.max_width = finite_pos(w);
+        self
+    }
+
+    #[inline]
+    pub fn min_height(mut self, h: f32) -> Self {
+        self.box_.min_height = finite_pos(h);
+        self
+    }
+
+    #[inline]
+    pub fn max_height(mut self, h: f32) -> Self {
+        self.box_.max_height = finite_pos(h);
         self
     }
 
@@ -266,14 +355,15 @@ impl<'a, 'frame> SelectableBuilder<'a, 'frame> {
 
     #[inline]
     pub fn style(mut self, style: Style) -> Self {
-        self.style = Some(style);
+        self.style = Some(self.style.map_or(style, |base| base.merge(style)));
         self
     }
 
     pub fn show(mut self) -> Response {
         let c_label = cstr(self.label);
         let c_id = self.id.map(cstr);
-        fill_box(&mut self.box_, &c_id, &None, self.style);
+        let c_tip = self.tooltip.map(cstr);
+        fill_box(&mut self.box_, &c_id, &c_tip, self.style);
         let opts = sys::optics_ui_selectable_opts {
             box_: self.box_,
             label: c_label.as_ptr(),

@@ -38,7 +38,7 @@ pub fn version() -> &'static str {
 }
 
 /// Packed monotonic version of the linked library (the runtime form of
-/// `OPTICS_GFX_VERSION_NUMBER`): `major << 22 | minor << 12 | patch`.
+/// `OPTICS_GFX_VERSION_NUMBER`): `major << 16 | minor << 8 | patch`.
 pub fn version_number() -> u32 {
     // SAFETY: pure query.
     unsafe { sys::optics_gfx_version_number() }
@@ -66,6 +66,7 @@ mod error;
 mod format;
 mod frame;
 mod image;
+mod indexed;
 mod paint;
 mod sampler;
 mod surface;
@@ -86,6 +87,7 @@ pub use error::*;
 pub use format::*;
 pub use frame::*;
 pub use image::*;
+pub use indexed::*;
 pub use paint::*;
 pub use sampler::*;
 pub use surface::*;

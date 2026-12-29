@@ -8,7 +8,7 @@ use crate::sys;
 /// hosts use [`set_cursor`] for custom canvas regions and other
 /// application-specific overrides.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[repr(i32)]
+#[repr(u32)]
 pub enum Cursor {
     /// Follow the current UI hint, or show the default arrow.
     #[default]

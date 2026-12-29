@@ -91,9 +91,8 @@ void wg_page_controls(optics_ui *ui, const ds_palette *p, wg_app *app) {
     optics_ui_row_begin(ui,
                         &(optics_ui_layout_opts){.gap = DS_SPACE_MD, .cross = OPTICS_UI_CENTER});
     optics_ui_label(ui, &(optics_ui_label_opts){.text = "Exposure", .box = {.width = 96.0f}});
-    optics_ui_flex(ui, 1.0f);
     optics_ui_slider(ui, &(optics_ui_slider_opts){
-                             .box = {.id = "wg_exposure"},
+                             .box = {.id = "wg_exposure", .flex = 1.0f},
                              .value = &app->exposure,
                              .min = -2.0f,
                              .max = 2.0f,
@@ -109,9 +108,8 @@ void wg_page_controls(optics_ui *ui, const ds_palette *p, wg_app *app) {
     optics_ui_row_begin(ui,
                         &(optics_ui_layout_opts){.gap = DS_SPACE_MD, .cross = OPTICS_UI_CENTER});
     optics_ui_label(ui, &(optics_ui_label_opts){.text = "Contrast", .box = {.width = 96.0f}});
-    optics_ui_flex(ui, 1.0f);
     optics_ui_slider(ui, &(optics_ui_slider_opts){
-                             .box = {.id = "wg_contrast"},
+                             .box = {.id = "wg_contrast", .flex = 1.0f},
                              .value = &app->contrast,
                              .min = 0.5f,
                              .max = 2.0f,
@@ -180,9 +178,8 @@ void wg_page_controls(optics_ui *ui, const ds_palette *p, wg_app *app) {
     optics_ui_row_begin(ui,
                         &(optics_ui_layout_opts){.gap = DS_SPACE_MD, .cross = OPTICS_UI_CENTER});
     optics_ui_label(ui, &(optics_ui_label_opts){.text = "Exposure", .box = {.width = 96.0f}});
-    optics_ui_flex(ui, 1.0f);
     (void)optics_ui_progress(ui, &(optics_ui_progress_opts){
-                                     .box = {.id = "wg_progress"},
+                                     .box = {.id = "wg_progress", .flex = 1.0f},
                                      .value = (app->exposure + 2.0f) * 0.25f,
                                      .label = "Exposure",
                                  });
@@ -191,7 +188,6 @@ void wg_page_controls(optics_ui *ui, const ds_palette *p, wg_app *app) {
     optics_ui_row_begin(ui,
                         &(optics_ui_layout_opts){.gap = DS_SPACE_MD, .cross = OPTICS_UI_CENTER});
     optics_ui_label(ui, &(optics_ui_label_opts){.text = "Density", .box = {.width = 96.0f}});
-    optics_ui_flex(ui, 1.0f);
     static const optics_ui_combobox_item combo_density_items[3] = {
         {.label = "Compact"},
         {.label = "Comfortable"},
@@ -203,7 +199,7 @@ void wg_page_controls(optics_ui *ui, const ds_palette *p, wg_app *app) {
                                      .item_count = 3,
                                      .selected = &app->combo_choice,
                                      .placeholder = "Choose a density",
-                                     .box = {.width = 180.0f},
+                                     .box = {.width = 180.0f, .flex = 1.0f},
                                  });
     optics_ui_close(ui);
 

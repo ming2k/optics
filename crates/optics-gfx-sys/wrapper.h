@@ -15,6 +15,7 @@
 #include <optics/gfx/core.h>
 #include <optics/gfx/curve.h>
 #include <optics/gfx/dmabuf.h>
+#include <optics/gfx/indexed.h>
 #include <optics/gfx/math.h>
 #include <optics/gfx/observe.h>
 #include <optics/gfx/profile.h>

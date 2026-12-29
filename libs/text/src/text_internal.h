@@ -187,7 +187,7 @@ typedef struct text_run {
 } text_run;
 
 /* One positioned glyph in logical pixels, produced by layout and consumed by
- * measure / draw / caret. x is the unsnapped pen origin relative to the text
+ * measure / draw / caret. x is the unsnapped glyph origin relative to the text
  * start; cluster is the source byte offset for caret mapping.
  *
  * `subpixel` is false for CJK ideographic scripts: their dense strokes gain
@@ -197,13 +197,13 @@ typedef struct text_run {
 typedef struct txt_placed_glyph {
     int face_id;
     uint32_t gid;
-    float x;       /* logical px, fractional, from text origin (visual) */
-    float y_off;   /* logical px vertical offset */
-    float advance; /* logical px */
-    int cluster;   /* byte offset into source utf8 */
-    uint8_t phase; /* horizontal subpixel phase 0..PHASES-1 */
-    bool rtl;      /* glyph's run direction (for caret edges) */
-    bool subpixel; /* false => snap to integer x (CJK: 1 phase not 4) */
+    float x;              /* logical px, fractional, from text origin (visual) */
+    float y_off;          /* logical px vertical offset */
+    float cell_x;         /* visual left boundary, before ink offsets and after gap sharing */
+    int cluster;          /* byte offset into source utf8 */
+    uint32_t cluster_end; /* next logical cluster or run end on the trailing glyph */
+    bool rtl;             /* glyph's run direction (for caret edges) */
+    bool subpixel;        /* false => snap to integer x (CJK: 1 phase not 4) */
 } txt_placed_glyph;
 
 typedef struct txt_text_layout {
@@ -242,7 +242,7 @@ typedef struct txt_layout_entry {
     bool italic;
     optics_text_family family; /* resolved (never DEFAULT) */
     float scale;
-    uint32_t lang_gen;        /* shaping language generation */
+    uint32_t shaping_gen;     /* shaping settings generation */
     txt_text_layout layout;   /* layout.glyphs points at `glyphs` */
     txt_placed_glyph *glyphs; /* owned placed-glyph copy          */
 } txt_layout_entry;
@@ -279,8 +279,9 @@ struct optics_text_ctx {
     txt_custom_family custom_families[OPTICS_TEXT_MAX_CUSTOM_FAMILIES];
     optics_text_family default_family; /* family used by OPTICS_TEXT_FAMILY_DEFAULT */
     hb_language_t language;            /* HB_LANGUAGE_INVALID => hb_language_get_default() */
-    uint32_t lang_gen;                 /* bumped when `language` changes (cache key) */
-    char language_tag[32];             /* NUL-terminated BCP-47 tag, "" when default */
+    uint32_t shaping_gen;              /* language and spacing (cache key) */
+    optics_text_spacing_policy spacing;
+    char language_tag[32]; /* NUL-terminated BCP-47 tag, "" when default */
 
     /* Glyph hash table + LRU eviction policy. The cache owns "which
      * (face, gid, rpx, phase) tuples do we know"; atlas owns "where do
@@ -433,6 +434,14 @@ static inline void *txt_realloc(optics_text_ctx *t, void *old, size_t old_bytes,
  * one phase collapses the CJK working set (~3500 chars) back under the
  * cache's effective ceiling. Latin/Cyrillic/Greek etc. keep full subpixel
  * positioning where it actually matters. */
+static inline optics_text_spacing_policy txt_default_spacing(void) {
+    return (optics_text_spacing_policy){.interscript_gap_em = 0.25f};
+}
+
+static inline bool txt_script_inherits(hb_script_t sc) {
+    return sc == HB_SCRIPT_COMMON || sc == HB_SCRIPT_INHERITED || sc == HB_SCRIPT_UNKNOWN;
+}
+
 static inline bool txt_script_is_cjk(hb_script_t sc) {
     return sc == HB_SCRIPT_HAN || sc == HB_SCRIPT_HIRAGANA || sc == HB_SCRIPT_KATAKANA ||
            sc == HB_SCRIPT_HANGUL || sc == HB_SCRIPT_BOPOMOFO;
@@ -670,11 +679,60 @@ bool txt_ensure_face_loaded(optics_text_ctx *t, int slot_idx, int face_idx, uint
 int txt_find_face_for_char(optics_text_ctx *t, int slot_idx, uint32_t cp);
 
 /* atlas.c */
+/* FT_LOAD_DEFAULT can return an embedded strike instead of an outline.
+ * Its packed rows use the high bits first and may end in padding. */
+static inline unsigned txt_bitmap_bits(const FT_Bitmap *bitmap) {
+    if (bitmap->width > ATLAS_W || bitmap->rows > ATLAS_H)
+        return 0;
+    if (!bitmap->width || !bitmap->rows)
+        return 8;
+    if (!bitmap->buffer)
+        return 0;
+    unsigned bits;
+    switch (bitmap->pixel_mode) {
+    case FT_PIXEL_MODE_GRAY:
+        bits = 8;
+        break;
+    case FT_PIXEL_MODE_MONO:
+        bits = 1;
+        break;
+    case FT_PIXEL_MODE_GRAY2:
+        bits = 2;
+        break;
+    case FT_PIXEL_MODE_GRAY4:
+        bits = 4;
+        break;
+    default:
+        return 0;
+    }
+    const int bytes = (int)((bitmap->width * bits + 7u) / 8u);
+    return bitmap->pitch >= bytes || bitmap->pitch <= -bytes ? bits : 0;
+}
+
+static inline const uint8_t *txt_bitmap_row(const FT_Bitmap *bitmap, unsigned y) {
+    const ptrdiff_t pitch = bitmap->pitch;
+    const ptrdiff_t row = pitch < 0 ? (ptrdiff_t)y + 1 - (ptrdiff_t)bitmap->rows : (ptrdiff_t)y;
+    return bitmap->buffer + row * pitch;
+}
+
+static inline uint8_t txt_bitmap_coverage(const uint8_t *row, unsigned x, unsigned bits) {
+    if (bits == 8)
+        return row[x];
+    const unsigned bit = x * bits;
+    const unsigned mask = (1u << bits) - 1u;
+    const unsigned sample = (row[bit / 8] >> (8u - bits - bit % 8)) & mask;
+    return (uint8_t)(sample * (255u / mask));
+}
+
 bool txt_atlas_init(optics_text_ctx *t);
 void txt_atlas_destroy(optics_text_ctx *t);
 void txt_clear_hinted_outlines(optics_text_ctx *t);
 glyph_entry *txt_glyph_get(optics_text_ctx *t, int face_id, uint32_t gid, uint32_t rpx,
                            uint8_t phase, bool subpixel);
+/* Signed [left, right) in device pixels from the snapped glyph origin.
+ * An ink query never populates the atlas or affects glyph cache accounting. */
+bool txt_glyph_ink(optics_text_ctx *t, int face_id, uint32_t gid, uint32_t rpx, uint8_t phase,
+                   bool subpixel, int *left, int *right);
 /* Mark a region of the CPU-side atlas pixels as modified (cache-miss
  * blit path). The region is uploaded to the GPU atlas image in one
  * batch by txt_atlas_flush(), avoiding a per-glyph GPU submit. */

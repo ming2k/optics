@@ -89,7 +89,10 @@ optics_ui_response optics_ui__interact(optics_ui *ui, optics_ui_node *n, bool fo
      * swallows hover/press for any widget beneath it (ADR-0060). */
     if (inside && optics_ui__widget_occluded(ui, n))
         inside = false;
-    if (inside) {
+    /* Direct touch contacts do not hover (ADR-0230): press, click, and focus
+     * still resolve against `inside`, while hover styling and hover feedback
+     * stay suppressed. */
+    if (inside && ui->input.pointer_kind != OPTICS_UI_POINTER_TOUCH) {
         r.hovered = true;
         r.state |= OPTICS_UI_STATE_HOVERED;
     }
@@ -201,7 +204,7 @@ static void cursor_walk(const optics_ui_node *n, optics_gfx_point p, optics_gfx_
     if (n->place == OPTICS_UI_PLACE_ABS) {
         clip = n->has_place_bounds ? n->place_bounds : (optics_gfx_rect){-1e6f, -1e6f, 2e6f, 2e6f};
         band = n->band;
-        hit_transparent = band == OPTICS_UI_BAND_BACKDROP && !n->interactive;
+        hit_transparent = optics_ui__place_hit_transparent(band, n->mode, n->interactive);
         inherited_cursor = OPTICS_UI_CURSOR_DEFAULT;
         order = n->band_order;
     }

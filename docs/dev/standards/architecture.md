@@ -36,7 +36,9 @@ public dependencies. It rejects relative paths into another library’s
 private sources.
 It also checks graphics API headers, retired library directories, branded
 identifiers and library output. Review Meson dependencies and embedded
-parsers separately.
+parsers separately. On Linux the [install plan test](../../../tests/project/test_install_plan.py)
+also checks Meson’s shared library linker inputs against the allowed
+transitive dependencies before the linker removes unused libraries.
 
 ## Rendering backends
 

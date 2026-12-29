@@ -10,8 +10,8 @@
  *                   runs when the packer exhausts the atlas image.
  *                   Decides "where do this glyph's pixels live?"
  *
- * The fetch entry point `txt_glyph_get()` is the only glue between the
- * two: hash lookup → raster on miss → put into cache → allocate atlas
+ * The fetch entry point `txt_glyph_get()` populates the atlas through
+ * hash lookup → raster on miss → put into cache → allocate atlas
  * rect → blit + upload. Allocation failure triggers a full atlas reset
  * that repacks every still-live entry into a fresh texture; entries
  * that no longer fit are dropped via `glyph_cache_invalidate()` so the
@@ -223,14 +223,19 @@ static void atlas_upload_rect(optics_text_ctx *t, uint8_t page, uint32_t x, uint
 /*  Rasterisation                                                      */
 /* ------------------------------------------------------------------ */
 
-static void blit_glyph(optics_text_ctx *t, glyph_entry *e, const FT_Bitmap *bitmap) {
+static void blit_glyph(optics_text_ctx *t, glyph_entry *e, const FT_Bitmap *bitmap, unsigned bits) {
     const uint32_t gw = bitmap->width;
     const uint32_t gh = bitmap->rows;
     const bool pad_x = (uint32_t)e->atlas_x + gw < ATLAS_W;
     const bool pad_y = (uint32_t)e->atlas_y + gh < ATLAS_H;
     for (uint32_t row = 0; row < gh; row++) {
         uint8_t *dst = t->atlas_pixels + (size_t)(e->atlas_y + row) * ATLAS_W + e->atlas_x;
-        memcpy(dst, bitmap->buffer + (ptrdiff_t)row * bitmap->pitch, gw);
+        const uint8_t *src = txt_bitmap_row(bitmap, row);
+        if (bits == 8)
+            memcpy(dst, src, gw);
+        else
+            for (unsigned x = 0; x < gw; x++)
+                dst[x] = txt_bitmap_coverage(src, x, bits);
         if (pad_x)
             dst[gw] = 0; /* clear 1px right gutter so adjacent pages/reclaims never bleed */
     }
@@ -303,7 +308,7 @@ static void atlas_clear(optics_text_ctx *t) {
         if (old)
             optics_gfx_image_release(old);
     }
-    if (t->atlas_page_count > 0 && t->atlas_pages[0] == nullptr && t->dev) {
+    if (t->atlas_pages[0] == nullptr && t->dev) {
         optics_gfx_image_desc d = {
             .type = OPTICS_GFX_TYPE_IMAGE_DESC,
             .width = ATLAS_W,
@@ -436,10 +441,41 @@ optics_gfx_result optics_text_end_batch(optics_text_ctx *t) {
 /*  Public: fetch (rasterising + caching on miss)                      */
 /* ------------------------------------------------------------------ */
 
-static glyph_entry *atlas_store_bitmap(optics_text_ctx *t, int face_id, uint32_t gid, uint32_t rpx,
-                                       uint8_t phase, const FT_Bitmap *bitmap, int left, int top) {
-    int gw = (int)bitmap->width;
-    int gh = (int)bitmap->rows;
+/* Derive tight columns from the actual raster. Outlines and bitmap boxes can
+ * include empty columns, especially at fractional phases. Once a column has
+ * coverage, later rows only need to check for ink outside the known range. */
+static void bitmap_ink(glyph_entry *e, const FT_Bitmap *bitmap, unsigned bits) {
+    unsigned first = bitmap->width, end = 0;
+    for (unsigned y = 0; y < bitmap->rows && (first || end < bitmap->width); y++) {
+        const uint8_t *row = txt_bitmap_row(bitmap, y);
+        unsigned x = 0;
+        while (x < first && !txt_bitmap_coverage(row, x, bits))
+            x++;
+        first = x;
+        x = bitmap->width;
+        while (x > end && !txt_bitmap_coverage(row, x - 1, bits))
+            x--;
+        end = x;
+    }
+    e->ink_first = first < end ? (uint16_t)first : 0;
+    e->ink_end = (uint16_t)end;
+}
+
+/* A probe uses the same FreeType raster as a cache miss, but retains only
+ * the ink columns and bearing on the caller's stack. */
+static glyph_entry *capture_bitmap(optics_text_ctx *t, int face_id, uint32_t gid, uint32_t rpx,
+                                   uint8_t phase, const FT_Bitmap *bitmap, int left, int top,
+                                   glyph_entry *probe) {
+    const unsigned bits = txt_bitmap_bits(bitmap);
+    if (!bits)
+        return nullptr; /* invalid or oversized strike; never poison the cache */
+    const int gw = (int)bitmap->width;
+    const int gh = (int)bitmap->rows;
+    if (probe) {
+        probe->left = left;
+        bitmap_ink(probe, bitmap, bits);
+        return probe;
+    }
 
     glyph_entry *e = glyph_cache_put(t->cache, face_id, gid, rpx, phase);
     if (!e)
@@ -476,14 +512,17 @@ static glyph_entry *atlas_store_bitmap(optics_text_ctx *t, int face_id, uint32_t
             e->left = left;
             e->top = top;
             e->atlas_page = t->atlas_page;
-            if (!atlas_alloc(t, gw, gh, &ax, &ay))
+            if (!atlas_alloc(t, gw, gh, &ax, &ay)) {
+                glyph_cache_invalidate(t->cache, e);
                 return nullptr; /* glyph larger than the entire atlas */
+            }
         }
     }
 
     e->atlas_x = ax;
     e->atlas_y = ay;
-    blit_glyph(t, e, bitmap);
+    bitmap_ink(e, bitmap, bits);
+    blit_glyph(t, e, bitmap, bits);
     uint16_t dirty_w =
         (uint16_t)((uint32_t)ax + (uint32_t)gw + ATLAS_PAD <= ATLAS_W ? (uint32_t)gw + ATLAS_PAD
                                                                       : (uint32_t)gw);
@@ -494,12 +533,8 @@ static glyph_entry *atlas_store_bitmap(optics_text_ctx *t, int face_id, uint32_t
     return e;
 }
 
-glyph_entry *txt_glyph_get(optics_text_ctx *t, int face_id, uint32_t gid, uint32_t rpx,
-                           uint8_t phase, bool subpixel) {
-    glyph_entry *hit = glyph_cache_lookup(t->cache, face_id, gid, rpx, phase);
-    if (hit)
-        return hit;
-
+static glyph_entry *rasterize_glyph(optics_text_ctx *t, int face_id, uint32_t gid, uint32_t rpx,
+                                    uint8_t phase, bool subpixel, glyph_entry *probe) {
     int slot_idx = face_id >> 8;
     int face_idx = face_id & 0xFF;
     if (slot_idx < 0 || slot_idx >= OPTICS_GFX_TEXT_NUM_FAMILIES * TXT_STYLE_SLOTS)
@@ -521,20 +556,32 @@ glyph_entry *txt_glyph_get(optics_text_ctx *t, int face_id, uint32_t gid, uint32
         FT_Glyph image = entry->glyph;
         if (FT_Glyph_To_Bitmap(&image, FT_RENDER_MODE_NORMAL, &origin, false) == 0) {
             FT_BitmapGlyph coverage = (FT_BitmapGlyph)image;
-            glyph_entry *result = atlas_store_bitmap(t, face_id, gid, rpx, phase, &coverage->bitmap,
-                                                     coverage->left, coverage->top);
+            glyph_entry *result = capture_bitmap(t, face_id, gid, rpx, phase, &coverage->bitmap,
+                                                 coverage->left, coverage->top, probe);
             FT_Done_Glyph(image);
             return result;
         }
     }
 
-    if (f->face_px != rpx && !txt_face_set_px(f, rpx))
+    /* A layout cache hit can leave the face at another size. Probing ink
+     * must not promote or evict one of its retained HarfBuzz/FreeType sizes. */
+    glyph_entry *result = nullptr;
+    FT_Size previous = f->face->size;
+    FT_Size temporary = nullptr;
+    if (probe && f->face_px != rpx) {
+        if (FT_New_Size(f->face, &temporary) != 0)
+            return nullptr;
+        if (FT_Activate_Size(temporary) != 0 || FT_Set_Pixel_Sizes(f->face, 0, rpx) != 0)
+            goto done;
+    } else if (f->face_px != rpx && !txt_face_set_px(f, rpx)) {
         return nullptr;
+    }
     if (FT_Load_Glyph(f->face, gid, FT_LOAD_DEFAULT) != 0)
-        return nullptr;
+        goto done;
     FT_GlyphSlot g = f->face->glyph;
     if (g->format == FT_GLYPH_FORMAT_OUTLINE) {
-        if (subpixel && g->outline.n_points > 0 && g->outline.n_points <= TXT_OUTLINE_MAX_POINTS) {
+        if (!probe && subpixel && g->outline.n_points > 0 &&
+            g->outline.n_points <= TXT_OUTLINE_MAX_POINTS) {
             FT_Glyph outline = nullptr;
             if (FT_Get_Glyph(g, &outline) == 0) {
                 if (entry->glyph)
@@ -547,7 +594,32 @@ glyph_entry *txt_glyph_get(optics_text_ctx *t, int face_id, uint32_t gid, uint32
             FT_Outline_Translate(&g->outline, origin.x, 0);
     }
     if (FT_Render_Glyph(g, FT_RENDER_MODE_NORMAL) != 0)
-        return nullptr;
-    return atlas_store_bitmap(t, face_id, gid, rpx, phase, &g->bitmap, g->bitmap_left,
-                              g->bitmap_top);
+        goto done;
+    result = capture_bitmap(t, face_id, gid, rpx, phase, &g->bitmap, g->bitmap_left, g->bitmap_top,
+                            probe);
+done:
+    if (temporary) {
+        (void)FT_Activate_Size(previous);
+        FT_Done_Size(temporary);
+    }
+    return result;
+}
+
+glyph_entry *txt_glyph_get(optics_text_ctx *t, int face_id, uint32_t gid, uint32_t rpx,
+                           uint8_t phase, bool subpixel) {
+    glyph_entry *hit = glyph_cache_lookup(t->cache, face_id, gid, rpx, phase);
+    return hit ? hit : rasterize_glyph(t, face_id, gid, rpx, phase, subpixel, nullptr);
+}
+
+bool txt_glyph_ink(optics_text_ctx *t, int face_id, uint32_t gid, uint32_t rpx, uint8_t phase,
+                   bool subpixel, int *left, int *right) {
+    const glyph_entry *e = glyph_cache_peek(t->cache, face_id, gid, rpx, phase);
+    glyph_entry probe = {};
+    if (!e)
+        e = rasterize_glyph(t, face_id, gid, rpx, phase, subpixel, &probe);
+    if (!e || e->ink_first == e->ink_end)
+        return false;
+    *left = e->left + e->ink_first;
+    *right = e->left + e->ink_end;
+    return true;
 }

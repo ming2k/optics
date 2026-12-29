@@ -5,16 +5,24 @@
 
 #include <string.h>
 
-void optics_window_emit_pointer(optics_window_accum *acc, optics_window_event_type type, double x,
-                                double y) {
+void optics_window_emit_pointer_with_kind(optics_window_accum *acc, optics_window_event_type type,
+                                          double x, double y, optics_window_pointer_kind kind) {
     optics_window_event ev = {.type = type, .pointer = {.x = (float)x, .y = (float)y}};
     if (!optics_window__event_seam_emit(&ev))
         return;
     acc->cx = ev.pointer.x;
     acc->cy = ev.pointer.y;
+    acc->pointer_kind = kind;
 }
 
-void optics_window_emit_button(optics_window_accum *acc, optics_window_event_button button) {
+void optics_window_emit_pointer(optics_window_accum *acc, optics_window_event_type type, double x,
+                                double y) {
+    optics_window_emit_pointer_with_kind(acc, type, x, y, OPTICS_WINDOW_POINTER_MOUSE);
+}
+
+void optics_window_emit_button_with_kind(optics_window_accum *acc,
+                                         optics_window_event_button button,
+                                         optics_window_pointer_kind kind) {
     optics_window_event ev = {.type = OPTICS_WINDOW_EVENT_POINTER_BUTTON, .button = button};
     if (!optics_window__event_seam_emit(&ev))
         return;
@@ -23,12 +31,17 @@ void optics_window_emit_button(optics_window_accum *acc, optics_window_event_but
         return;
     acc->cx = ev.button.x;
     acc->cy = ev.button.y;
+    acc->pointer_kind = kind;
     bool d = ev.button.pressed;
     if (d && !acc->down[i])
         acc->pressed[i] = true;
     if (!d && acc->down[i])
         acc->released[i] = true;
     acc->down[i] = d;
+}
+
+void optics_window_emit_button(optics_window_accum *acc, optics_window_event_button button) {
+    optics_window_emit_button_with_kind(acc, button, OPTICS_WINDOW_POINTER_MOUSE);
 }
 
 void optics_window_emit_scroll(optics_window_accum *acc, double dx, double dy, bool continuous) {
@@ -97,6 +110,7 @@ void optics_window_input_drain(optics_window_accum *acc, optics_window_input *in
                                optics_gfx_point display_size, float dt) {
     memset(in, 0, sizeof *in);
     in->cursor = (optics_gfx_point){(float)acc->cx, (float)acc->cy};
+    in->pointer_kind = acc->pointer_kind;
     in->display_size = display_size;
     in->dt_seconds = dt;
     in->mods = acc->mods;
@@ -122,6 +136,13 @@ void optics_window_input_drain(optics_window_accum *acc, optics_window_input *in
     /* clear per-frame edges; keep level state (down/cursor/mods/preedit) */
     for (int i = 0; i < OPTICS_WINDOW_BUTTON_COUNT; i++)
         acc->pressed[i] = acc->released[i] = false;
+    /* Touch contacts do not hover after release: once the release edge has
+     * been delivered to resolve click activation, park the synthetic pointer
+     * off-screen so the next frame has no residual hover state (ADR-0230). */
+    if (acc->pointer_kind == OPTICS_WINDOW_POINTER_TOUCH && !acc->down[OPTICS_WINDOW_BUTTON_LEFT]) {
+        acc->cx = -1e9;
+        acc->cy = -1e9;
+    }
     acc->scroll_x = acc->scroll_y = 0.0;
     acc->scroll_px_x = acc->scroll_px_y = 0.0;
     acc->key_count = 0;

@@ -19,6 +19,20 @@ pub struct TextSpan<'a> {
     pub italic: bool,
     /// Draw a baseline-aligned underline (IME preedit, links, emphasis).
     pub underline: bool,
+    /// Draw a line through the vertical midpoint of the glyphs.
+    pub strikethrough: bool,
+    /// Opt this span into per-span hover/click hit-testing and pointer cursor.
+    pub interactive: bool,
+}
+
+/// Interaction result for a rich-text label built with [`LabelBuilder::show_spans`].
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SpanHit {
+    pub response: Response,
+    /// Index of the hovered `interactive` span, if any.
+    pub hovered_span: Option<usize>,
+    /// Index of the clicked `interactive` span this frame, if any.
+    pub clicked_span: Option<usize>,
 }
 
 impl<'a> TextSpan<'a> {
@@ -42,6 +56,14 @@ impl<'a> TextSpan<'a> {
     }
     pub fn underline(mut self) -> Self {
         self.underline = true;
+        self
+    }
+    pub fn strikethrough(mut self) -> Self {
+        self.strikethrough = true;
+        self
+    }
+    pub fn interactive(mut self) -> Self {
+        self.interactive = true;
         self
     }
     pub fn mono(mut self) -> Self {
@@ -73,10 +95,12 @@ pub struct LabelBuilder<'a, 'frame> {
     text: std::borrow::Cow<'a, str>,
     spans: Vec<sys::optics_ui_text_span>,
     id: Option<&'a str>,
+    tooltip: Option<&'a str>,
     style: Option<Style>,
     box_: sys::optics_ui_box,
     size: f32,
     weight: f32,
+    line_gap: f32,
     family: Option<FontFamily>,
     wrap: bool,
     align: Align,
@@ -107,6 +131,8 @@ impl<'a, 'frame> LabelBuilder<'a, 'frame> {
                 ),
                 italic: span.italic,
                 underline: span.underline,
+                strikethrough: span.strikethrough,
+                interactive: span.interactive,
             });
         }
         Self::with_text(frame, std::borrow::Cow::Owned(text), table)
@@ -122,10 +148,12 @@ impl<'a, 'frame> LabelBuilder<'a, 'frame> {
             text,
             spans,
             id: None,
+            tooltip: None,
             style: None,
             box_: sys::optics_ui_box::default(),
             size: 0.0,
             weight: 0.0,
+            line_gap: 0.0,
             family: None,
             wrap: false,
             align: Align::Start,
@@ -141,6 +169,12 @@ impl<'a, 'frame> LabelBuilder<'a, 'frame> {
     }
 
     #[inline]
+    pub fn tooltip(mut self, tip: &'a str) -> Self {
+        self.tooltip = Some(tip);
+        self
+    }
+
+    #[inline]
     pub fn size(mut self, px: f32) -> Self {
         self.size = finite_pos(px);
         self
@@ -149,6 +183,14 @@ impl<'a, 'frame> LabelBuilder<'a, 'frame> {
     #[inline]
     pub fn weight(mut self, w: f32) -> Self {
         self.weight = finite_pos(w);
+        self
+    }
+
+    /// Extra inter-line leading in logical px (scaled with text scale; `<= 0`
+    /// keeps the engine default).
+    #[inline]
+    pub fn line_gap(mut self, px: f32) -> Self {
+        self.line_gap = finite_pos(px);
         self
     }
 
@@ -168,7 +210,7 @@ impl<'a, 'frame> LabelBuilder<'a, 'frame> {
 
     #[inline]
     pub fn style(mut self, style: Style) -> Self {
-        self.style = Some(style);
+        self.style = Some(self.style.map_or(style, |base| base.merge(style)));
         self
     }
 
@@ -179,8 +221,26 @@ impl<'a, 'frame> LabelBuilder<'a, 'frame> {
     }
 
     #[inline]
+    pub fn min_width(mut self, w: f32) -> Self {
+        self.box_.min_width = finite_pos(w);
+        self
+    }
+
+    #[inline]
     pub fn max_width(mut self, w: f32) -> Self {
         self.box_.max_width = finite_pos(w);
+        self
+    }
+
+    #[inline]
+    pub fn min_height(mut self, h: f32) -> Self {
+        self.box_.min_height = finite_pos(h);
+        self
+    }
+
+    #[inline]
+    pub fn max_height(mut self, h: f32) -> Self {
+        self.box_.max_height = finite_pos(h);
         self
     }
 
@@ -220,7 +280,13 @@ impl<'a, 'frame> LabelBuilder<'a, 'frame> {
         self
     }
 
-    pub fn show(mut self) -> Response {
+    pub fn show(self) -> Response {
+        self.show_spans().response
+    }
+
+    /// Emit the label and return both its widget [`Response`] and any
+    /// hovered/clicked `interactive` span index.
+    pub fn show_spans(mut self) -> SpanHit {
         let prev_family = self.family.map(|fam| {
             let prev = self.frame.text_family();
             self.frame.set_text_family(fam);
@@ -228,7 +294,10 @@ impl<'a, 'frame> LabelBuilder<'a, 'frame> {
         });
         let c_text = cstr(&self.text);
         let c_id = self.id.map(cstr);
-        fill_box(&mut self.box_, &c_id, &None, self.style);
+        let c_tip = self.tooltip.map(cstr);
+        fill_box(&mut self.box_, &c_id, &c_tip, self.style);
+        let mut hovered_raw = u32::MAX;
+        let mut clicked_raw = u32::MAX;
         let opts = sys::optics_ui_label_opts {
             box_: self.box_,
             text: c_text.as_ptr(),
@@ -244,11 +313,19 @@ impl<'a, 'frame> LabelBuilder<'a, 'frame> {
                 self.spans.as_ptr()
             },
             span_count: u32::try_from(self.spans.len()).unwrap_or(0),
+            line_gap: self.line_gap,
+            out_hovered_span: &mut hovered_raw,
+            out_clicked_span: &mut clicked_raw,
         };
-        let resp = Response::from_raw(unsafe { sys::optics_ui_label(self.frame.as_raw(), &opts) });
+        let response =
+            Response::from_raw(unsafe { sys::optics_ui_label(self.frame.as_raw(), &opts) });
         if let Some(prev) = prev_family {
             self.frame.set_text_family(prev);
         }
-        resp
+        SpanHit {
+            response,
+            hovered_span: (hovered_raw != u32::MAX).then_some(hovered_raw as usize),
+            clicked_span: (clicked_raw != u32::MAX).then_some(clicked_raw as usize),
+        }
     }
 }

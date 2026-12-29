@@ -33,6 +33,10 @@ listener tables, even if the current protocol version cannot dispatch it.
   The [link tests](../tests/project/test_doc_links.py) run through Meson.
 - `check_library_purity.py` enforces boundaries across libraries.
   `c_source.py` provides shared C source inspection helpers.
+- `android/` generates NDK cross files, packages debug and release APKs, checks
+  installed Android SDKs, and runs device qualification and release gates
+  ([ADR-0225](../docs/adr/0225-android-native-vulkan.md),
+  [ADR-0226](../docs/adr/0226-android-device-qualification.md)).
 - `config/` holds sanitizer and Vulkan validation settings.
 - `ci/` provisions test environments and verifies packages and release archives.
   [Wayland](ci/wayland.py) manages private displays for conformance and soak runs.

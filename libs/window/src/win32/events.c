@@ -247,6 +247,8 @@ static void ime_read_composition(w32_platform *pl, LPARAM flags) {
         if (wlen > 0) {
             BYTE attr[256];
             LONG abytes = ImmGetCompositionStringW(himc, GCS_COMPATTR, attr, sizeof attr);
+            if (abytes > wlen)
+                abytes = wlen;
             LONG lo = -1, hi = -1;
             for (LONG i = 0; i < abytes; i++) {
                 bool target =

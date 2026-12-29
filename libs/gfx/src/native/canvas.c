@@ -13,23 +13,18 @@ typedef struct batch {
     uint32_t count;
 } batch;
 
-static uint32_t *reserve(optics_gfx_canvas *c, uint32_t words) {
-    optics_gfx_surface *s = c->surface;
+static optics_gfx_result reserve_words(optics_gfx_surface *s, uint32_t words, uint32_t **out) {
     const uint32_t limit = UINT32_MAX / 4;
-    if (words > limit - s->used) {
-        canvas_fail(c, OPTICS_GFX_ERROR_OUT_OF_RANGE, "native stream exceeds addressable bytes");
-        return nullptr;
-    }
+    if (words > limit - s->used)
+        return OPTICS_GFX_ERROR_OUT_OF_RANGE;
     uint32_t end = s->used + words;
     if (end > s->capacity) {
         uint32_t size = s->capacity ? s->capacity : 4096;
         while (size < end)
             size = size > limit / 2 ? limit : 2 * size;
         uint32_t *mem = optics_gfx_internal_alloc(s->device, (size_t)size * 4);
-        if (!mem) {
-            canvas_fail(c, OPTICS_GFX_ERROR_OUT_OF_MEMORY, "native stream allocation");
-            return nullptr;
-        }
+        if (!mem)
+            return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
         if (s->used)
             memcpy(mem, s->words, s->used * 4ull);
         optics_gfx_internal_free(s->device, s->words);
@@ -39,6 +34,39 @@ static uint32_t *reserve(optics_gfx_canvas *c, uint32_t words) {
     uint32_t *p = s->words + s->used;
     memset(p, 0, words * 4ull);
     s->used = end;
+    *out = p;
+    return OPTICS_GFX_OK;
+}
+
+optics_gfx_result native_stream_begin(optics_gfx_surface *s, uint32_t extra_words,
+                                      uint32_t **extra) {
+    if (s->used)
+        return OPTICS_GFX_ERROR_INVALID_STATE;
+    const uint32_t cols = (s->info.width + NATIVE_TILE - 1) / NATIVE_TILE;
+    const uint32_t rows = (s->info.height + NATIVE_TILE - 1) / NATIVE_TILE;
+    const uint32_t base = NATIVE_HEADER + 2 * rows * cols;
+    if (extra_words > UINT32_MAX - base)
+        return OPTICS_GFX_ERROR_OUT_OF_RANGE;
+    uint32_t *p;
+    optics_gfx_result r = reserve_words(s, base + extra_words, &p);
+    if (r != OPTICS_GFX_OK)
+        return r;
+    p[0] = s->info.width;
+    p[1] = s->info.height;
+    p[2] = (s->info.width + 63u) & ~63u;
+    if (s->info.format == OPTICS_GFX_FORMAT_RGBA8_UNORM)
+        p[2] |= NATIVE_RGBA;
+    p[3] = cols;
+    if (extra)
+        *extra = p + base;
+    return OPTICS_GFX_OK;
+}
+
+static uint32_t *reserve(optics_gfx_canvas *c, uint32_t words) {
+    uint32_t *p = nullptr;
+    optics_gfx_result r = reserve_words(c->surface, words, &p);
+    if (r != OPTICS_GFX_OK)
+        canvas_fail(c, r, "native stream allocation");
     return p;
 }
 static optics_gfx_recti intersect(optics_gfx_recti r, float x, float y, float right, float bottom) {
@@ -118,21 +146,15 @@ static optics_gfx_result begin(const optics_gfx_canvas_backend *self, optics_gfx
     if (!b->count)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     if (!s->used) {
-        uint32_t cols = (c->fb_width + NATIVE_TILE - 1) / NATIVE_TILE,
-                 rows = (c->fb_height + NATIVE_TILE - 1) / NATIVE_TILE;
-        uint32_t *p = reserve(c, NATIVE_HEADER + 2 * rows * cols);
-        if (!p)
-            return c->pass_error;
-        p[0] = c->fb_width;
-        p[1] = c->fb_height;
-        p[2] = (c->fb_width + 63u) & ~63u;
-        if (s->info.format == OPTICS_GFX_FORMAT_RGBA8_UNORM)
-            p[2] |= NATIVE_RGBA;
+        optics_gfx_result r = native_stream_begin(s, 0, nullptr);
+        if (r != OPTICS_GFX_OK) {
+            canvas_fail(c, r, "native stream allocation");
+            return r;
+        }
         const optics_gfx_recti area = b->damage[0];
         if (config->clear_color && b->count == 1 && !area.x && !area.y && area.w == c->fb_width &&
             area.h == c->fb_height)
-            p[2] |= NATIVE_RESET;
-        p[3] = cols;
+            s->words[2] |= NATIVE_RESET;
     }
     if (config->clear_color)
         emit(c, c->states[0].scissor, NATIVE_RECT, OPTICS_GFX_BLEND_SRC, nullptr, nullptr,

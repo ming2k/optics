@@ -2,6 +2,9 @@
 
 #![deny(rust_2018_idioms)]
 
+mod caret;
+pub use caret::InkEdges;
+
 use optics_gfx::{Arena, CanvasCommands, Device, Encoder};
 
 pub use optics_gfx as gfx;
@@ -149,9 +152,28 @@ pub struct XRange {
     pub x1: f32,
 }
 
+/// Extra spacing in em, applied to proportional text at shaped cluster boundaries.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SpacingPolicy {
+    pub cjk_tracking_em: f32,
+    pub latin_tracking_em: f32,
+    pub interscript_gap_em: f32,
+}
+
+impl Default for SpacingPolicy {
+    fn default() -> Self {
+        Self {
+            cjk_tracking_em: 0.,
+            latin_tracking_em: 0.,
+            interscript_gap_em: 0.25,
+        }
+    }
+}
+
 /// The shaping / layout / atlas context. One per device; thread-affine.
 pub struct Text {
     raw: *mut optics_text_sys::optics_text_ctx,
+    carets: std::cell::RefCell<caret::Carets>,
 }
 
 impl Text {
@@ -168,7 +190,39 @@ impl Text {
         let mut out: *mut optics_text_sys::optics_text_ctx = std::ptr::null_mut();
         check(unsafe { optics_text_sys::optics_text_create(&desc, &mut out) })?;
         debug_assert!(!out.is_null());
-        Ok(Text { raw: out })
+        Ok(Text {
+            raw: out,
+            carets: Default::default(),
+        })
+    }
+
+    /// Change spacing before layout. A value outside 0..=1 leaves the
+    /// entire policy unchanged. The built-in mono family keeps its defaults.
+    pub fn set_spacing_policy(&self, policy: SpacingPolicy) {
+        let policy = sys::optics_text_spacing_policy {
+            cjk_tracking_em: policy.cjk_tracking_em,
+            latin_tracking_em: policy.latin_tracking_em,
+            interscript_gap_em: policy.interscript_gap_em,
+        };
+        // SAFETY: the context is live and C copies the three scalars.
+        unsafe { sys::optics_text_set_spacing_policy(self.raw, &policy) }
+    }
+
+    /// Automatic spacing in logical pixels at a styled boundary. Supply
+    /// the paragraph size and both adjoining font families in logical order.
+    /// Include the line prefix so combining marks inherit their base.
+    #[must_use]
+    pub fn spacing(&self, line: &str, byte: usize, size_px: f32, families: [Family; 2]) -> f32 {
+        let opts = sys::optics_text_spacing_opts {
+            utf8: line.as_ptr().cast(),
+            len: line.len(),
+            byte,
+            size_px,
+            left_family: families[0],
+            right_family: families[1],
+        };
+        // SAFETY: C checks the offset and borrows the string only during this call.
+        unsafe { sys::optics_text_spacing(self.raw, &opts) }
     }
 
     pub fn set_scale(&self, scale: f32) {
@@ -256,6 +310,7 @@ impl Text {
     }
 
     pub fn compact(&self) {
+        self.carets.take();
         unsafe { optics_text_sys::optics_text_compact(self.raw) };
     }
 
@@ -347,71 +402,6 @@ impl Text {
         };
         // SAFETY: self.raw and encoder.as_raw() are live; text outlives the call.
         check(unsafe { optics_text_sys::optics_text_record(self.raw, &opts) })
-    }
-
-    pub fn x_for_byte(&self, text: &str, byte: usize, style: &Style) -> f32 {
-        let s = style.to_sys();
-        let opts = optics_text_sys::optics_text_x_for_byte_opts {
-            utf8: text.as_ptr().cast(),
-            len: text.len(),
-            byte,
-            style: &s,
-        };
-        unsafe { optics_text_sys::optics_text_x_for_byte(self.raw, &opts) }
-    }
-
-    pub fn byte_for_x(&self, text: &str, local_x: f32, style: &Style) -> usize {
-        let s = style.to_sys();
-        let opts = optics_text_sys::optics_text_byte_for_x_opts {
-            utf8: text.as_ptr().cast(),
-            len: text.len(),
-            local_x,
-            style: &s,
-        };
-        unsafe { optics_text_sys::optics_text_byte_for_x(self.raw, &opts) }
-    }
-
-    pub fn selection_rects(&self, text: &str, lo: usize, hi: usize, style: &Style) -> Vec<XRange> {
-        let s = style.to_sys();
-        let mut cap: usize = 16;
-        let mut buf = vec![optics_text_sys::optics_text_xrange { x0: 0.0, x1: 0.0 }; cap];
-        loop {
-            let opts = optics_text_sys::optics_text_selection_rects_opts {
-                utf8: text.as_ptr().cast(),
-                len: text.len(),
-                lo,
-                hi,
-                style: &s,
-                out: buf.as_mut_ptr(),
-                max: buf.len() as i32,
-            };
-            let n = unsafe { optics_text_sys::optics_text_selection_rects(self.raw, &opts) };
-            let count = n.max(0) as usize;
-            if count < cap || cap >= 1024 {
-                return buf
-                    .into_iter()
-                    .take(count)
-                    .map(|r| XRange { x0: r.x0, x1: r.x1 })
-                    .collect();
-            }
-            cap *= 2;
-            buf.resize(
-                cap,
-                optics_text_sys::optics_text_xrange { x0: 0.0, x1: 0.0 },
-            );
-        }
-    }
-
-    pub fn visual_move(&self, text: &str, byte: usize, forward: bool, style: &Style) -> usize {
-        let s = style.to_sys();
-        let opts = optics_text_sys::optics_text_visual_move_opts {
-            utf8: text.as_ptr().cast(),
-            len: text.len(),
-            byte,
-            forward,
-            style: &s,
-        };
-        unsafe { optics_text_sys::optics_text_visual_move(self.raw, &opts) }
     }
 
     pub fn as_raw(&self) -> *mut optics_text_sys::optics_text_ctx {
@@ -748,6 +738,23 @@ mod tests {
 
         engine.unregister_font_family(c);
         engine.unregister_font_family(a);
+    }
+
+    #[test]
+    fn caret_ink_is_local_to_the_immediate_neighbours() {
+        let Some(engine) = engine() else { return };
+        let st = style();
+        for scale in [1., 1.25, 1.5, 2.] {
+            engine.set_scale(scale);
+            let text = "sfa题";
+            let x = engine.x_for_byte(text, 3, &st);
+            let edges = engine.caret_ink(text, 3, &st, 5.25);
+            assert!(edges.left.unwrap() <= 5.25 + x);
+            assert!(edges.right.unwrap() >= 5.25 + x);
+            assert_eq!(engine.caret_ink("a  b", 2, &st, 0.), InkEdges::default());
+            assert_eq!(engine.caret_ink(text, 4, &st, 0.), InkEdges::default());
+            assert_eq!(engine.x_for_byte(text, 3, &st), x);
+        }
     }
 
     #[test]

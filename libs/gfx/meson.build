@@ -31,6 +31,7 @@ have_dmabuf = host_machine.system() == 'linux'
 
 gfx_sources = files(
   'src/core/damage_history.c',
+  'src/core/indexed.c',
   'src/core/damage_scope.c',
   'src/core/render_plan.c',
   'src/core/result.c',
@@ -75,6 +76,9 @@ if gfx_vulkan
     'src/vulkan/frame_resources.c',
     'src/vulkan/graphics_pipeline.c',
     'src/vulkan/image.c',
+    'src/vulkan/indexed.c',
+    'src/vulkan/indexed_depth.c',
+    'src/vulkan/indexed_texture.c',
     'src/vulkan/memory.c',
     'src/vulkan/objects.c',
     'src/vulkan/oneshot.c',
@@ -99,7 +103,7 @@ if gfx_vulkan
     'src/canvas/vulkan/tile_compute.c',
   )
 else
-  gfx_sources += files('src/native/runtime.c', 'src/native/resources.c')
+  gfx_sources += files('src/native/runtime.c', 'src/native/resources.c', 'src/native/indexed.c')
   if gfx_headless
     gfx_sources += files('src/native/headless.c')
   else
@@ -252,6 +256,7 @@ gfx_lib = library('optics_gfx',
 install_headers('include/optics/gfx.h', subdir : 'optics')
 install_headers(
   'include/optics/gfx/core.h',
+  'include/optics/gfx/indexed.h',
   'include/optics/gfx/math.h',
   'include/optics/gfx/curve.h',
   'include/optics/gfx/sdf.h',

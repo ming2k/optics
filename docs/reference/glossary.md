@@ -3,7 +3,7 @@
 | Term                | Definition                                                                            |
 |---------------------|---------------------------------------------------------------------------------------|
 | Arena               | Bump allocator with O(1) reset; owns memory for short-lived value types in canvas.    |
-| Attachment          | A Vulkan image bound as a render target for a pass (color, depth, stencil).           |
+| Attachment          | A GPU image bound as a render target for a pass (color, or depth in caller-owned Vulkan passes; canvas retired stencil). |
 | Bézier curve        | Parametric curve defined by control points; gfx supports quadratic (1 control point) and cubic (2 control points). |
 | Bradford adaptation | The chromatic adaptation transform gfx uses to bridge differing white points (e.g. D50 ↔ D65) in color-space conversions. |
 | Canvas              | optics_gfx_canvas's immediate-mode recorder: one per surface, has a save/restore stack.     |
@@ -13,20 +13,20 @@
 | Descriptor set      | Vulkan binding for textures/samplers/buffers; gfx uses one device-wide bindless set at slot 0 instead of per-frame descriptor pools. |
 | Device              | Combined context + device object (`optics_gfx_device`). Created once per application.       |
 | Diátaxis            | The documentation framework this project follows (tutorials / how-to / reference / explanation). |
-| Dynamic rendering   | Vulkan 1.3 feature replacing render passes; required by the Linux backend.                       |
+| Dynamic rendering   | Vulkan 1.3 feature replacing render passes; required by the Linux and Android Vulkan backends. |
 | Ear clipping        | Legacy polygon triangulation algorithm retired in ADR-0173; Optics now uses analytic SDFs and tiled analytic coverage. |
 | Frame               | One pass through `optics_gfx_surface_begin_frame` … `optics_gfx_frame_present`.                   |
 | Glyph atlas         | Texture packing rasterized glyphs for glyph-run draws (`libs/text/src/atlas.c`).      |
 | Path                | optics_gfx_canvas's sequence of verbs + points describing a 2D shape.                       |
 | Peer                | A consumer of `gfx` that records into an `optics_gfx_frame` (canvas, compute, your own). |
-| Pipeline cache      | Vulkan cache of compiled pipelines; `gfx` shares one across peers. Lifetime is the `optics_gfx_device`; cross-session persistence is consumer-owned (Skia `PersistentCache` model — load/save hooks on `optics_gfx_device_desc`, `nullptr` by default). |
+| Pipeline cache      | Vulkan-backend cache of compiled pipelines; `gfx` shares one across peers. Lifetime is the `optics_gfx_device`; cross-session persistence is consumer-owned (Skia `PersistentCache` model — load/save hooks on `optics_gfx_device_desc`, `nullptr` by default). |
 | Premultiplied alpha | Storage convention where R, G, B are multiplied by A before storage; used for sampled GPU textures, swapchain/Wayland surfaces, RGBA8 framebuffers, and linear-light working-space blending. Packed `optics_gfx_color` values store straight (unpremultiplied) sRGB and premultiply on entry into linear light ([ADR-0211](../adr/0211-straight-srgb-color-contract-and-linear-premultiplication.md)). |
 | Primaries           | The xy chromaticities of a color space's red, green, and blue primaries plus its white point; defines the gamut. |
-| RHI                 | Render Hardware Interface; an abstraction layer gfx deliberately does not provide. See [ADR-0006](../adr/0006-no-runtime-rhi.md) for the full reasoning and the conditions under which a parallel-build backend would be added. |
+| RHI                 | Render Hardware Interface. Optics compiles one native GPU backend per target OS (Vulkan 1.3+, D3D12, Metal 4, or WASI WebGPU; [ADR-0212](../adr/0212-native-platform-gpu-backends-and-cross-native-shader-abi.md)) and deliberately avoids a runtime virtual-dispatch RHI ([ADR-0006](../adr/0006-no-runtime-rhi.md)). |
 | Stencil             | An auxiliary buffer for masking; retired from `optics_gfx_canvas` in favour of tiled analytic coverage ([ADR-0116](../adr/0116-coverage-contract-canvas-rasterization.md)). |
 | Stroker             | Algorithm expanding a centreline path into filled geometry following a stroke width.  |
-| Surface             | A gfx handle wrapping a `VkSurfaceKHR` plus its swapchain and per-frame state.       |
-| Swapchain           | Vulkan ring of presentable images backing a `VkSurfaceKHR`.                           |
+| Surface             | A `gfx` presentation target wrapping a native window handle (`VkSurfaceKHR`, DXGI swapchain, `CAMetalLayer`, or browser WebGPU canvas) plus per-frame state. |
+| Swapchain           | Ring of presentable images backing a windowed `optics_gfx_surface`.                   |
 | Tessellator         | Legacy algorithm converting a path into triangles for the GPU; retired in favour of analytic SDFs and tiled analytic coverage ([ADR-0173](../adr/0173-retire-vault-and-compat-scaffolding-strokes-as-contours.md)). |
 | Tone mapping        | Compressing scene-referred luminance into a display's range (e.g. HDR → SDR), applied in the output transform ([ADR-0069](../adr/0069-color-management.md)). |
 | Transfer function   | The per-component curve (sRGB, gamma, PQ, HLG, linear) mapping encoded values to linear light and back. |

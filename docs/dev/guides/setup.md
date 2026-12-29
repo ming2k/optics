@@ -103,6 +103,7 @@ Useful feature options are defined in `meson_options.txt`:
 |--------|---------|--------|
 | `shader_mode` | `auto` | Use verified archive shaders if present, otherwise compile. Force `source` for development or `precompiled` to require the bundle. |
 | `bundle_shaders` | `false` | Generate all backends during [release assembly](release.md#create-the-source-artifact). |
+| `webgpu` | `false` | Select the WebGPU driver instead of CPU rendering in WASI builds ([ADR-0215](../../adr/0215-wasi-canvas-and-webgpu.md)). |
 | `text` | `true` | Build the `text` (`liboptics_text`) shaping library. |
 | `examples` | `false` | Build all available C examples. |
 | `tests` | `false` | Build C tests and benchmarks. |

@@ -9,7 +9,7 @@ typedef struct txt_para_key {
     const optics_text_paragraph_opts *opts;
     const optics_text_style *style;
     float scale;
-    uint32_t lang_gen;
+    uint32_t shaping_gen;
     uint32_t hash;
 } txt_para_key;
 

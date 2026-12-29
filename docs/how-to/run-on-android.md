@@ -219,6 +219,11 @@ or `optics_window_run`.
 optics_window_android_bind(&(optics_window_android_opts){.app = app});
 ```
 
+From Rust (`#[cfg(target_os = "android")]`), use `optics_window::android`
+(`BindOpts`, `SaveStateCallback`, `ContentRect`, `bind`, `unbind`,
+`content_rect`) to bind the `android_app` pointer before calling
+`optics_app::Application::run` and query upright visible content insets.
+
 The binding copies the options and borrows the glue object until Activity
 destruction. Run one Optics window at a time per process. The
 [manifest](../../examples/android/AndroidManifest.xml) handles configuration
@@ -267,5 +272,17 @@ density scale. For content insets, query `optics_window_android_content_rect`.
 Shader binaries are embedded. Pass assets from `AAssetManager` as bytes to
 the relevant API, for example `optics_text_register_font_family` for fonts.
 The native host supports touch, hardware keys and text clipboard requests.
+Touch contacts carry `OPTICS_WINDOW_POINTER_TOUCH` / `OPTICS_UI_POINTER_TOUCH`
+modality so widgets suppress desktop hover and hover tooltips, and
+`optics_ui_scroll_begin` supports direct touch drag and momentum fling
+([ADR-0230](../adr/0230-touch-modality-scroll-physics-and-android-host-integration.md)).
+`optics_window_a11y_prefs_query()` reads Android `Configuration.fontScale`,
+`Settings.Global.animator_duration_scale`, and
+`Settings.Secure.high_text_contrast_enabled`. Application navigation policy
+(such as API 33+ `OnBackInvokedCallback` Predictive Back interception) belongs
+in the embedder's `OpticsActivity` subclass, waking the Optics loop via
+`optics_window_post_to_main_thread` (`Application::post`).
 Stock NativeActivity omits the Java editor and virtual node provider.
-See [ADR-0225](../adr/0225-android-native-vulkan.md) for the boundaries.
+See [ADR-0225](../adr/0225-android-native-vulkan.md) and
+[ADR-0230](../adr/0230-touch-modality-scroll-physics-and-android-host-integration.md)
+for the boundaries.

@@ -156,6 +156,8 @@ txtp_font_list *txt_platform_font_query_family(const char *family_name, float we
 
         txtp_font_match *m = &list->matches[list->count];
         m->path = strdup((const char *)file);
+        if (!m->path)
+            continue;
 
         /* Fontconfig's face index carries the chosen weight: for variable
          * fonts the requested named instance lives in the high bits (Regular
@@ -180,9 +182,12 @@ txtp_font_list *txt_platform_font_query_family(const char *family_name, float we
             FILE *fp = fopen(hardcoded[i], "rb");
             if (fp) {
                 fclose(fp);
-                txtp_font_match *m = &list->matches[list->count++];
-                m->path = strdup(hardcoded[i]);
-                m->index = 0;
+                char *copy = strdup(hardcoded[i]);
+                if (copy) {
+                    txtp_font_match *m = &list->matches[list->count++];
+                    m->path = copy;
+                    m->index = 0;
+                }
             }
         }
     }

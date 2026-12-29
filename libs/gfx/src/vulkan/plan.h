@@ -119,6 +119,9 @@ typedef struct optics_gfx_plan {
 void optics_gfx_plan_reset(optics_gfx_plan *p, struct optics_gfx_render_plan *render_plan,
                            struct optics_gfx_device *device, struct optics_gfx_per_frame *slot);
 
+/* Discard unsubmitted work and retire outstanding deferred writes. */
+void optics_gfx_plan_destroy(optics_gfx_plan *p);
+
 /* Copy pass parameters out of caller stack memory into the plan's arena.
  * Returns nullptr when the arena is exhausted, so the caller can fall back
  * to recording eagerly instead of registering a pass it cannot rebuild. */

@@ -29,6 +29,7 @@ typedef struct txt_piece {
     uint32_t span;
     int8_t level;
     uint32_t gaps_before; /* justification gaps preceding it in the line */
+    float spacing;        /* between this piece and the preceding one */
     float width;
 } txt_piece;
 
@@ -259,17 +260,47 @@ static uint32_t span_at(const txt_span_rt *rs, uint32_t n, size_t byte) {
     return 0;
 }
 
+/* Keep the paragraph em at joins, but use the resolved neighbours for the
+ * spacing policy. Either side can require mono, and two proportional spans
+ * can override a mono paragraph. */
+static float spacing_px(optics_text_ctx *t, const char *utf8, size_t start, size_t end, size_t at,
+                        const optics_text_style *base, optics_text_family left,
+                        optics_text_family right) {
+    if (at <= start || at >= end)
+        return 0.0f;
+    return optics_text_spacing(t, &(optics_text_spacing_opts){.utf8 = utf8 + start,
+                                                              .len = end - start,
+                                                              .byte = at - start,
+                                                              .size_px = base->size_px,
+                                                              .left_family = left,
+                                                              .right_family = right});
+}
+
+/* A justified LTR slice is painted at its pen, half an automatic gap past
+ * the insertion stop. Explicit spaces are already in the shaped advances. */
+static float run_origin(optics_text_ctx *t, const char *utf8, size_t start, size_t end, size_t at,
+                        const optics_text_style *st) {
+    const float x = optics_text_x_for_byte(
+        t, &(optics_text_x_for_byte_opts){
+               .utf8 = utf8 + start, .len = end - start, .byte = at - start, .style = st});
+    return x + 0.5f * spacing_px(t, utf8, start, end, at, st, st->family, st->family);
+}
+
 /* Advance of [start, end): each span's part measured in its own style. */
 static float measure_range(optics_text_ctx *t, const char *utf8, const txt_span_rt *rs, uint32_t n,
-                           size_t start, size_t end) {
+                           size_t start, size_t end, const optics_text_style *st) {
     if (n == 1)
         return measure_span(t, utf8, start, end, &rs[0].st).width;
     float w = 0.0f;
+    optics_text_family left = st->family;
     for (uint32_t i = 0; i < n && start < end; i++) {
         const size_t a = rs[i].b0 > start ? rs[i].b0 : start;
         const size_t b = rs[i].b1 < end ? rs[i].b1 : end;
-        if (b > a)
+        if (b > a) {
+            w += spacing_px(t, utf8, start, end, a, st, left, rs[i].st.family);
             w += measure_span(t, utf8, a, b, &rs[i].st).width;
+            left = rs[i].st.family;
+        }
     }
     return w;
 }
@@ -493,7 +524,7 @@ optics_gfx_result optics_text_paragraph_layout(optics_text_ctx *t,
 
             const size_t rem_start_b = bo[cur];
             const size_t rem_end_b = bo[vis_end];
-            const float rem_w = measure_range(t, po->utf8, rs, nrs, rem_start_b, rem_end_b);
+            const float rem_w = measure_range(t, po->utf8, rs, nrs, rem_start_b, rem_end_b, &st);
             float ellipsis_w = 0.0f;
 
             if (po->max_width > 0.0f && rem_w > po->max_width) {
@@ -505,8 +536,8 @@ optics_gfx_result optics_text_paragraph_layout(optics_text_ctx *t,
                 int hi = vis_end;
                 while (lo <= hi) {
                     int mid = lo + (hi - lo) / 2;
-                    if (mid > cur && measure_range(t, po->utf8, rs, nrs, rem_start_b, bo[mid]) <=
-                                         po->max_width) {
+                    if (mid > cur && measure_range(t, po->utf8, rs, nrs, rem_start_b, bo[mid],
+                                                   &st) <= po->max_width) {
                         fit = mid;
                         lo = mid + 1;
                     } else {
@@ -566,7 +597,7 @@ optics_gfx_result optics_text_paragraph_layout(optics_text_ctx *t,
                     const float budget =
                         po->max_width > ellipsis_w ? po->max_width - ellipsis_w : 0.0f;
                     while (line_end > cur &&
-                           measure_range(t, po->utf8, rs, nrs, bo[cur], bo[line_end]) > budget)
+                           measure_range(t, po->utf8, rs, nrs, bo[cur], bo[line_end], &st) > budget)
                         line_end--;
                     while (line_end > cur && is_trimmable_space_cp(cps[line_end - 1]))
                         line_end--;
@@ -624,11 +655,8 @@ optics_gfx_result optics_text_paragraph_layout(optics_text_ctx *t,
                         for (int k = cur; k < line_end - 1; k++) {
                             if (lb[k] != TXT_LB_ALLOWED)
                                 continue;
-                            const float natural_x = optics_text_x_for_byte(
-                                t, &(optics_text_x_for_byte_opts){.utf8 = po->utf8 + b0,
-                                                                  .len = b1 - b0,
-                                                                  .byte = bo[run_start] - b0,
-                                                                  .style = &st});
+                            const float natural_x =
+                                run_origin(t, po->utf8, b0, b1, bo[run_start], &st);
                             t->para_run_buf[run_total++] =
                                 (optics_text_line_run){.byte_start = bo[run_start],
                                                        .byte_end = bo[k + 1],
@@ -636,11 +664,7 @@ optics_gfx_result optics_text_paragraph_layout(optics_text_ctx *t,
                             run_start = k + 1;
                             shift += per;
                         }
-                        const float natural_x = optics_text_x_for_byte(
-                            t, &(optics_text_x_for_byte_opts){.utf8 = po->utf8 + b0,
-                                                              .len = b1 - b0,
-                                                              .byte = bo[run_start] - b0,
-                                                              .style = &st});
+                        const float natural_x = run_origin(t, po->utf8, b0, b1, bo[run_start], &st);
                         t->para_run_buf[run_total++] = (optics_text_line_run){
                             .byte_start = bo[run_start], .byte_end = b1, .x = natural_x + shift};
                         line_runs = run_total - line_first_run;
@@ -659,9 +683,14 @@ optics_gfx_result optics_text_paragraph_layout(optics_text_ctx *t,
                                       &gaps);
                 if (npieces == UINT32_MAX)
                     return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
-                const txt_piece *pc = t->para_piece_buf;
+                txt_piece *pc = t->para_piece_buf;
                 bool ltr = true;
                 for (uint32_t i = 0; i < npieces; i++) {
+                    if (i && pc[i - 1].b1 == pc[i].b0 && !((pc[i - 1].level | pc[i].level) & 1))
+                        pc[i].spacing =
+                            spacing_px(t, po->utf8, b0, b1, pc[i].b0, &st,
+                                       rs[pc[i - 1].span].st.family, rs[pc[i].span].st.family);
+                    natural_w += pc[i].spacing;
                     natural_w += pc[i].width;
                     ltr = ltr && !(pc[i].level & 1);
                 }
@@ -698,6 +727,7 @@ optics_gfx_result optics_text_paragraph_layout(optics_text_ctx *t,
                 const txt_piece *pc = t->para_piece_buf;
                 float x = lx;
                 for (uint32_t i = 0; i < npieces; i++) {
+                    x += pc[i].spacing;
                     t->para_run_buf[run_total++] = (optics_text_line_run){
                         .byte_start = pc[i].b0,
                         .byte_end = pc[i].b1,
@@ -780,6 +810,7 @@ typedef struct para_span {
     size_t byte_end;
     float x;
     optics_text_style style;
+    const optics_text_line_run *run;
 } para_span;
 
 static bool para_line_runs(const optics_text_paragraph *p, const optics_text_line *L) {
@@ -792,7 +823,7 @@ static para_span para_span_of_run(optics_text_ctx *t, const optics_text_paragrap
     if (p->spans && r->span < p->span_count)
         st = span_style(t, &p->style, &p->spans[r->span].style);
     return (para_span){
-        .byte_start = r->byte_start, .byte_end = r->byte_end, .x = r->x, .style = st};
+        .byte_start = r->byte_start, .byte_end = r->byte_end, .x = r->x, .style = st, .run = r};
 }
 
 static para_span para_span_for_byte(optics_text_ctx *t, const optics_text_paragraph *p,
@@ -823,6 +854,40 @@ static para_span para_span_for_x(optics_text_ctx *t, const optics_text_paragraph
     return para_span_of_run(t, p, &r[k]);
 }
 
+/* The neighbouring slices own half the automatic gap each. Use their
+ * actual separation so any justification added there is shared too.
+ * Logical neighbours reordered by BiDi do not share a visual edge. */
+static float run_edge_shift(optics_text_ctx *t, const optics_text_paragraph *p,
+                            const optics_text_line *line, const char *utf8, const para_span *sp,
+                            size_t rel) {
+    if (!sp->run || (rel && rel != sp->byte_end - sp->byte_start))
+        return 0.0f;
+    const optics_text_line_run *first = &p->runs[line->first_run];
+    if ((!rel && sp->run == first) || (rel && sp->run + 1 == first + line->run_count))
+        return 0.0f;
+    const optics_text_line_run *left = rel ? sp->run : sp->run - 1;
+    const optics_text_line_run *right = left + 1;
+    if (left->byte_end != right->byte_start)
+        return 0.0f;
+    const para_span prev = rel ? *sp : para_span_of_run(t, p, left);
+    const para_span next = rel ? para_span_of_run(t, p, right) : *sp;
+    if (spacing_px(t, utf8, line->byte_start, line->byte_end, right->byte_start, &p->style,
+                   prev.style.family, next.style.family) <= 0.0f)
+        return 0.0f;
+    const float width = measure_span(t, utf8, prev.byte_start, prev.byte_end, &prev.style).width;
+    const float gap = fmaxf(0.0f, right->x - (prev.x + width));
+    return rel ? gap * 0.5f : -gap * 0.5f;
+}
+
+static float span_x(optics_text_ctx *t, const char *utf8, const para_span *sp, size_t rel) {
+    return sp->x + optics_text_x_for_byte(t, &(optics_text_x_for_byte_opts){
+                                                 .utf8 = utf8 + sp->byte_start,
+                                                 .len = sp->byte_end - sp->byte_start,
+                                                 .byte = rel,
+                                                 .style = &sp->style,
+                                             });
+}
+
 float optics_text_paragraph_x_for_byte(optics_text_ctx *t,
                                        const optics_text_paragraph_x_for_byte_opts *opts) {
     const optics_text_paragraph *p = opts ? opts->paragraph : nullptr;
@@ -841,12 +906,7 @@ float optics_text_paragraph_x_for_byte(optics_text_ctx *t,
     else if (opts->byte > sp.byte_start)
         rel = opts->byte - sp.byte_start;
 
-    return sp.x + optics_text_x_for_byte(t, &(optics_text_x_for_byte_opts){
-                                                .utf8 = opts->utf8 + sp.byte_start,
-                                                .len = sp.byte_end - sp.byte_start,
-                                                .byte = rel,
-                                                .style = &sp.style,
-                                            });
+    return span_x(t, opts->utf8, &sp, rel) + run_edge_shift(t, p, L, opts->utf8, &sp, rel);
 }
 
 size_t optics_text_paragraph_byte_at(optics_text_ctx *t,
@@ -860,11 +920,37 @@ size_t optics_text_paragraph_byte_at(optics_text_ctx *t,
     if (L->byte_end > opts->len || L->byte_start > L->byte_end)
         return L->byte_start;
 
-    const para_span sp = para_span_for_x(t, p, L, opts->local_x);
-    return sp.byte_start + optics_text_byte_for_x(t, &(optics_text_byte_for_x_opts){
-                                                         .utf8 = opts->utf8 + sp.byte_start,
-                                                         .len = sp.byte_end - sp.byte_start,
-                                                         .local_x = opts->local_x - sp.x,
-                                                         .style = &sp.style,
-                                                     });
+    para_span sp = para_span_for_x(t, p, L, opts->local_x);
+    const char *s = opts->utf8 + sp.byte_start;
+    const size_t len = sp.byte_end - sp.byte_start;
+    size_t hit = optics_text_byte_for_x(t, &(optics_text_byte_for_x_opts){
+                                               .utf8 = s,
+                                               .len = len,
+                                               .local_x = opts->local_x - sp.x,
+                                               .style = &sp.style,
+                                           });
+    /* Only the outer stops moved, and only outwards. An edge hit can
+     * therefore switch only to its immediate neighbour in this slice. */
+    const float shift = run_edge_shift(t, p, L, opts->utf8, &sp, hit);
+    if (shift != 0.0f) {
+        const float x = span_x(t, opts->utf8, &sp, hit) + shift;
+        /* A justified gap can be wider than the following character.
+         * Beyond its shared stop, compare against the right slice. */
+        if (shift > 0.0f && opts->local_x > x) {
+            sp = para_span_of_run(t, p, sp.run + 1);
+            hit = 0;
+        }
+        const size_t other = optics_text_visual_move(
+            t, &(optics_text_visual_move_opts){.utf8 = opts->utf8 + sp.byte_start,
+                                               .len = sp.byte_end - sp.byte_start,
+                                               .byte = hit,
+                                               .forward = hit == 0,
+                                               .style = &sp.style});
+        const float y =
+            span_x(t, opts->utf8, &sp, other) + run_edge_shift(t, p, L, opts->utf8, &sp, other);
+        const float mid = (x + y) * 0.5f;
+        if (y > x ? opts->local_x >= mid : opts->local_x < mid)
+            return sp.byte_start + other;
+    }
+    return sp.byte_start + hit;
 }

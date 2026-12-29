@@ -560,6 +560,59 @@ static void test_base_band_request_clamped_to_chrome(void) {
     optics_ui_release(ui);
 }
 
+/* OPTICS_UI_BAND_TOOLTIP is hit-transparent by default so hover tooltips never
+ * swallow clicks or flicker over anchors; setting interactive=true opts rich
+ * hover-cards into band-ordered occlusion and input (ADR-0229). */
+static void test_tooltip_band_hit_transparent_and_interactive_opt_in(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+
+    optics_ui_place_opts tip =
+        exact_at((optics_gfx_rect){0, 0, 200, 100}, OPTICS_UI_BAND_TOOLTIP, 0xff222222u);
+
+    /* Non-interactive tooltip over a base button: base button remains clickable. */
+    bool base_clicked = false;
+    for (int f = 0; f < 3; f++) {
+        optics_ui_input in = ZERO_IN;
+        in.cursor = (optics_gfx_point){30, 16};
+        in.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = f == 1;
+        in.mouse_down[OPTICS_UI_MOUSE_LEFT] = f == 1;
+        in.mouse_released[OPTICS_UI_MOUSE_LEFT] = f == 2;
+        optics_ui_begin(ui, &in);
+        if (optics_ui_button(ui, &(optics_ui_button_opts){.label = "Base"}).clicked)
+            base_clicked = true;
+        if (place_begin(ui, "tip", tip))
+            optics_ui_place_end(ui);
+        optics_ui_test_end(ui);
+    }
+    OT_EXPECT(base_clicked);
+
+    /* Interactive hover-card in BAND_TOOLTIP: occludes base and handles clicks. */
+    tip.interactive = true;
+    base_clicked = false;
+    bool card_clicked = false;
+    for (int f = 0; f < 3; f++) {
+        optics_ui_input in = ZERO_IN;
+        in.cursor = (optics_gfx_point){30, 16};
+        in.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = f == 1;
+        in.mouse_down[OPTICS_UI_MOUSE_LEFT] = f == 1;
+        in.mouse_released[OPTICS_UI_MOUSE_LEFT] = f == 2;
+        optics_ui_begin(ui, &in);
+        if (optics_ui_button(ui, &(optics_ui_button_opts){.label = "Base"}).clicked)
+            base_clicked = true;
+        if (place_begin(ui, "tip-card", tip)) {
+            if (optics_ui_button(ui, &(optics_ui_button_opts){.label = "Card"}).clicked)
+                card_clicked = true;
+            optics_ui_place_end(ui);
+        }
+        optics_ui_test_end(ui);
+    }
+    OT_EXPECT(!base_clicked);
+    OT_EXPECT(card_clicked);
+
+    optics_ui_release(ui);
+}
+
 int main(void) {
     test_exact_always_entered();
     test_exact_place_at_rect();
@@ -572,5 +625,6 @@ int main(void) {
     test_band_render_order();
     test_intra_band_registration_order();
     test_base_band_request_clamped_to_chrome();
+    test_tooltip_band_hit_transparent_and_interactive_opt_in();
     return OT_REPORT();
 }

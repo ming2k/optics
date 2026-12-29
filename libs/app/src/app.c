@@ -4,11 +4,14 @@
  * window backends reach ui only through the function table built in
  * optics_app_run. */
 
+#include "../../version.h"
 #include "host_binding.h"
 
 #include <optics/ui/devtools.h>
 #include <stdlib.h>
 #include <string.h>
+
+OPTICS_DEFINE_VERSION(optics_app, OPTICS_APP)
 
 /* ------------------------------------------------------------------ */
 /*  Vocabulary agreement                                               */
@@ -24,6 +27,10 @@ AP_SAME(OPTICS_WINDOW_BUTTON_LEFT, OPTICS_UI_MOUSE_LEFT);
 AP_SAME(OPTICS_WINDOW_BUTTON_RIGHT, OPTICS_UI_MOUSE_RIGHT);
 AP_SAME(OPTICS_WINDOW_BUTTON_MIDDLE, OPTICS_UI_MOUSE_MIDDLE);
 AP_SAME(OPTICS_WINDOW_BUTTON_COUNT, OPTICS_UI_MOUSE_COUNT);
+
+AP_SAME(OPTICS_WINDOW_POINTER_MOUSE, OPTICS_UI_POINTER_MOUSE);
+AP_SAME(OPTICS_WINDOW_POINTER_TOUCH, OPTICS_UI_POINTER_TOUCH);
+AP_SAME(OPTICS_WINDOW_POINTER_PEN, OPTICS_UI_POINTER_PEN);
 
 AP_SAME(OPTICS_WINDOW_KEY_ESCAPE, OPTICS_UI_KEY_ESCAPE);
 AP_SAME(OPTICS_WINDOW_KEY_TAB, OPTICS_UI_KEY_TAB);
@@ -47,11 +54,11 @@ AP_SAME(OPTICS_WINDOW_MOD_SUPER, OPTICS_UI_MOD_SUPER);
 AP_SAME(OPTICS_WINDOW_INPUT_MAX_KEYS, OPTICS_UI_INPUT_MAX_KEYS);
 AP_SAME(OPTICS_WINDOW_PREEDIT_MAX, OPTICS_UI_PREEDIT_MAX);
 AP_SAME(OPTICS_WINDOW_DAMAGE_RECTS_CAPACITY, OPTICS_UI_DAMAGE_RECTS_CAPACITY);
-static_assert(sizeof((optics_window_input *)0)->text_utf8 ==
-                  sizeof((optics_ui_input *)0)->text_utf8,
+static_assert(sizeof((optics_window_input *)nullptr)->text_utf8 ==
+                  sizeof((optics_ui_input *)nullptr)->text_utf8,
               "committed-text buffers must match");
-static_assert(sizeof((optics_window_input *)0)->preedit_utf8 ==
-                  sizeof((optics_ui_input *)0)->preedit_utf8,
+static_assert(sizeof((optics_window_input *)nullptr)->preedit_utf8 ==
+                  sizeof((optics_ui_input *)nullptr)->preedit_utf8,
               "preedit buffers must match");
 
 AP_SAME(OPTICS_WINDOW_ROLE_NONE, OPTICS_UI_ROLE_NONE);
@@ -254,6 +261,7 @@ static optics_window_cursor ap_cursor(optics_ui_cursor_hint hint) {
 static void ap_fold_input(const optics_window_input *in, optics_ui_input *out) {
     *out = (optics_ui_input){};
     out->cursor = in->cursor;
+    out->pointer_kind = (optics_ui_pointer_kind)in->pointer_kind;
     for (int i = 0; i < OPTICS_UI_MOUSE_COUNT; i++) {
         out->mouse_down[i] = in->mouse_down[i];
         out->mouse_pressed[i] = in->mouse_pressed[i];

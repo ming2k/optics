@@ -11,7 +11,8 @@ growth, device-wide waits, and sigma-dependent shader loops.
 ## Prerequisites
 
 You have a `optics_gfx_device *d`, a `optics_gfx_image *input` in
-`OPTICS_GFX_FORMAT_RGBA8_UNORM` or `OPTICS_GFX_FORMAT_BGRA8_UNORM`, and a
+`OPTICS_GFX_FORMAT_RGBA8_UNORM`, `OPTICS_GFX_FORMAT_BGRA8_UNORM`, or
+`OPTICS_GFX_FORMAT_RGBA16_SFLOAT` (when `rgba16f` storage is supported), and a
 `VkCommandBuffer cmd` you are recording into (typically pulled from
 `optics_gfx_frame_vk_command_buffer(frame)` inside a frame).
 
@@ -61,7 +62,8 @@ if (optics_gfx_canvas_begin(canvas, &pass) == OPTICS_GFX_OK) {
 
 Keep one filter per surface/frame stream. Release it after the last referencing
 frame has completed. The output keeps the input dimensions and uses
-`OPTICS_GFX_FORMAT_RGBA8_UNORM`. For
+`OPTICS_GFX_FORMAT_RGBA8_UNORM` for 8-bit inputs or
+`OPTICS_GFX_FORMAT_RGBA16_SFLOAT` for 16F inputs. For
 backdrop blur, render the scene into a quarter-resolution
 `optics_gfx_image_create (OPTICS_GFX_IMAGE_USAGE_RENDER_TARGET)` and scale `sigma` by the same factor.
 The filter always records two downsample and two upsample passes; `sigma`

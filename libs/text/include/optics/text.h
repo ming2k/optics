@@ -39,7 +39,7 @@ extern "C" {
 
 #define OPTICS_TEXT_VERSION_MAJOR 0
 #define OPTICS_TEXT_VERSION_MINOR 0
-#define OPTICS_TEXT_VERSION_PATCH 135
+#define OPTICS_TEXT_VERSION_PATCH 136
 
 /* Packed integer version, monotonic — identical layout to OPTICS_GFX_VERSION_NUMBER. */
 #define OPTICS_TEXT_VERSION_NUMBER                                                                 \
@@ -264,6 +264,78 @@ optics_text_record(optics_text_ctx *t, const optics_text_record_opts *opts);
 /* ================================================================== */
 /*  Caret and selection mapping (BiDi-correct)                        */
 /* ================================================================== */
+
+/* Extra em between adjacent letter clusters or across scripts. Applied
+ * after shaping, before wrapping. The built-in mono family always uses
+ * the default policy (zero tracking, a quarter em across scripts). */
+typedef struct optics_text_spacing_policy {
+    float cjk_tracking_em;
+    float latin_tracking_em;
+    float interscript_gap_em;
+} optics_text_spacing_policy;
+
+/* Set proportional text spacing. Values are in [0, 1]. An invalid field
+ * rejects the entire update. Pass nullptr to restore engine defaults.
+ * Re-layout retained geometry after a change. */
+OPTICS_TEXT_API void optics_text_set_spacing_policy(optics_text_ctx *t,
+                                                    const optics_text_spacing_policy *policy);
+
+typedef struct optics_text_spacing_opts {
+    const char *utf8;
+    size_t len, byte;
+    float size_px; /* paragraph em, zero selects the engine default */
+    optics_text_family left_family, right_family; /* actual adjoining fragments */
+} optics_text_spacing_opts;
+
+/* Logical pixels of automatic spacing at a UTF-8 boundary. Include the line
+ * prefix for script inheritance. Returns zero at line edges, invalid offsets
+ * and typed spaces. All pointers are borrowed for this call. Use between
+ * separately styled fragments, never in addition to shaping a single run. */
+OPTICS_TEXT_API float optics_text_spacing(optics_text_ctx *t, const optics_text_spacing_opts *opts);
+
+/* Insertion stops use shaped cluster cells. Adjacent cells share the midpoint
+ * of automatic spacing. Glyph ink offsets do not move the stops. A typed
+ * space keeps its own cell. Hit testing and visual motion use these same
+ * stops, including the logical end of right-to-left text. */
+typedef struct optics_text_caret_cell {
+    size_t byte, end;        /* logical UTF-8 range [byte, end) */
+    float leading, trailing; /* logical px, decreasing for RTL */
+} optics_text_caret_cell;
+
+typedef struct optics_text_caret_cells_opts {
+    const char *utf8;
+    size_t len;
+    const optics_text_style *style; /* nullable: engine defaults */
+    optics_text_caret_cell *out;    /* caller-owned, nullable for a count query */
+    size_t max;                     /* capacity in cells */
+} optics_text_caret_cells_opts;
+
+/* Borrow the input and write at most max cells in visual order. Returns the
+ * total count, including cells beyond capacity, or zero for an empty layout.
+ * Clients with their own Unicode segmentation can subdivide ligatures or
+ * coalesce fallback clusters without repeated layout lookups. */
+OPTICS_TEXT_API size_t optics_text_caret_cells(optics_text_ctx *t,
+                                               const optics_text_caret_cells_opts *opts);
+
+typedef struct optics_text_caret_ink_opts {
+    const char *utf8;
+    size_t len, byte;
+    const optics_text_style *style;
+    float x; /* logical draw origin of this run */
+} optics_text_caret_ink_opts;
+
+typedef struct optics_text_ink_edges {
+    float left, right;
+    bool has_left, has_right;
+} optics_text_ink_edges;
+
+/* Inner edges of the two visual clusters at a caret stop, in the same
+ * logical coordinates as x. Left is the exclusive end of the left mask,
+ * right the start of the right mask. They can overlap. Missing neighbours,
+ * blanks and cluster interiors have no ink. Uses foreground coverage before
+ * canvas transforms, without outline or decoration. For painting only. */
+OPTICS_TEXT_API optics_text_ink_edges optics_text_caret_ink(optics_text_ctx *t,
+                                                            const optics_text_caret_ink_opts *opts);
 
 typedef struct optics_text_x_for_byte_opts {
     const char *utf8;

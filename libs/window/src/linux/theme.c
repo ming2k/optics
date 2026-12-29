@@ -1,11 +1,25 @@
 /* Linux startup queries. Live changes come from theme_watch_portal.c. */
 #include <optics/window/theme.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef OPTICS_WINDOW_HAVE_PORTAL_WATCH
+#include "portal_settings.h"
+#endif
+
 OPTICS_WINDOW_API optics_window_color_scheme optics_window_query_system_color_scheme(void) {
-#ifdef __linux__
+#ifdef OPTICS_WINDOW_HAVE_PORTAL_WATCH
+    sd_bus *bus = portal_settings_open();
+    if (bus) {
+        portal_value value;
+        bool ok = portal_settings_read(bus, PORTAL_SCHEME, &value);
+        sd_bus_unref(bus);
+        if (ok)
+            return portal_scheme(value.number);
+    }
+#endif
     FILE *fp = popen("gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null", "r");
     if (fp) {
         char buf[128];
@@ -19,7 +33,6 @@ OPTICS_WINDOW_API optics_window_color_scheme optics_window_query_system_color_sc
             return OPTICS_WINDOW_COLOR_SCHEME_NO_PREFERENCE;
         }
     }
-#endif
     return OPTICS_WINDOW_COLOR_SCHEME_PREFER_DARK;
 }
 

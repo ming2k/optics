@@ -25,6 +25,10 @@ static void on_scheme_changed(optics_window_color_scheme scheme, void *user) {
 }
 
 int main(void) {
+    /* Isolate the gsettings fallback test from any live host desktop portal. */
+    OT_REQUIRE(unsetenv("DBUS_SESSION_BUS_ADDRESS") == 0);
+    OT_REQUIRE(unsetenv("XDG_RUNTIME_DIR") == 0);
+
     /* A private PATH covers both the schema values and a missing gsettings. */
     char dir[] = "window-test-XXXXXX";
     OT_REQUIRE(mkdtemp(dir));

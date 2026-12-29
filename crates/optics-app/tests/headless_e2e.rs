@@ -64,8 +64,8 @@ fn run_headless_e2e_scenario(headless: HeadlessConfig) {
             })
             .on_record(move |mut host| {
                 s_record.borrow_mut().recorded_frames += 1;
-                let mut enc = host.encoder();
                 let s = host.scale();
+                let enc = host.encoder();
                 enc.scale(s, s);
             })
             .on_event(move |ev| {
@@ -217,7 +217,7 @@ fn check_display_scale(headless: HeadlessConfig) {
     )
     .on_record(|mut host| {
         let s = host.scale();
-        let mut enc = host.encoder();
+        let enc = host.encoder();
         enc.scale(s, s);
         enc.fill_rect(40., 40., 10., 10., optics_app::gfx::rgba(255, 0, 0, 255));
     })
@@ -377,4 +377,39 @@ fn headless_app_delivers_semantic_feedback_events() {
             "checkbox toggle must not double-fire Click, got {evs:?}"
         );
     }
+}
+
+#[test]
+fn headless_app_delivers_live_region_announcements() {
+    use optics_app::AnnouncementPriority;
+
+    let announcements: Rc<RefCell<Vec<(String, AnnouncementPriority)>>> =
+        Rc::new(RefCell::new(Vec::new()));
+    let ann_cb = Rc::clone(&announcements);
+
+    let mut app = HeadlessApp::builder(
+        Config::new("Announce E2E").expect("title").size(320, 200),
+        HeadlessConfig::cpu(),
+    )
+    .on_announce(move |text, priority| {
+        ann_cb.borrow_mut().push((text.to_owned(), priority));
+    })
+    .start(|f, _| {
+        if f.button("Save") {
+            f.announce("Saved document", AnnouncementPriority::Polite);
+            f.announce("Sync error", AnnouncementPriority::Assertive);
+        }
+    })
+    .expect("create announce headless app");
+
+    assert!(announcements.borrow().is_empty());
+    app.click(A11yRole::Button, "Save").expect("click Save");
+    let got = announcements.borrow();
+    assert_eq!(
+        got.as_slice(),
+        &[
+            ("Saved document".to_owned(), AnnouncementPriority::Polite),
+            ("Sync error".to_owned(), AnnouncementPriority::Assertive),
+        ]
+    );
 }

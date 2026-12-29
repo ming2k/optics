@@ -244,13 +244,31 @@ bool optics_ui_place_begin(optics_ui *ui, const optics_ui_place_opts *opts) {
                                  .border_edges = opts->layout.border_edges});
     }
 
+    if (band == OPTICS_UI_BAND_MODAL && ui->modal_trap_depth < OPTICS_UI_MODAL_STACK_MAX) {
+        ui->modal_trap_lo[ui->modal_trap_depth] = ui->tab_count;
+        ui->modal_trap_depth++;
+    }
+
     optics_ui__open_container_push(ui, n);
     return true;
 }
 
 void optics_ui_place_end(optics_ui *ui) {
-    if (ui)
-        optics_ui__open_container_pop(ui);
+    if (!ui)
+        return;
+    optics_ui_node *n = optics_ui__open_container(ui);
+    if (n && n->place == OPTICS_UI_PLACE_ABS && n->band == OPTICS_UI_BAND_MODAL &&
+        ui->modal_trap_depth > 0) {
+        const uint32_t depth = ui->modal_trap_depth;
+        ui->modal_trap_depth--;
+        if (depth >= ui->modal_trap_best_depth) {
+            ui->modal_active = true;
+            ui->modal_tab_lo = ui->modal_trap_lo[ui->modal_trap_depth];
+            ui->modal_tab_hi = ui->tab_count;
+            ui->modal_trap_best_depth = depth;
+        }
+    }
+    optics_ui__open_container_pop(ui);
 }
 
 /* ---- band bucketing: the single emission-order choke point -------- */
@@ -362,11 +380,12 @@ void optics_ui__place_dismiss(optics_ui *ui) {
             continue; /* modal-pinned (ADR-0039) */
         optics_ui_node *n = optics_ui__store_find(ui, slot->id);
         bool hit_node = n && n->has_prev && optics_ui__point_in(cur, n->prev_rect);
-        /* For ANCHORED nodes, place_rect IS the owner trigger: pressing it
-         * must not dismiss before the trigger's own click handler toggles the
-         * popup on release. Non-anchored modes have no trigger anchor. */
+        /* For ANCHORED/TOOLTIP nodes, place_rect IS the owner trigger: pressing
+         * it must not dismiss before the trigger's own click handler toggles
+         * the popup on release. Non-anchored modes have no trigger anchor. */
         bool hit_anchor =
-            n && n->mode == OPTICS_UI_PLACE_ANCHORED && optics_ui__point_in(cur, n->place_rect);
+            n && (n->mode == OPTICS_UI_PLACE_ANCHORED || n->mode == OPTICS_UI_PLACE_TOOLTIP) &&
+            optics_ui__point_in(cur, n->place_rect);
         if (!hit_node && !hit_anchor && !hit_descendant(ui, n, cur)) {
             for (uint32_t j = (uint32_t)i; j + 1 < ui->open_transient_count; j++)
                 ui->open_transients[j] = ui->open_transients[j + 1];

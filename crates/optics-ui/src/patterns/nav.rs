@@ -107,10 +107,17 @@ impl Nav {
             out_reachable: &mut reachable,
         };
 
-        let open = unsafe { sys::optics_ui_nav_begin(frame.as_raw(), &opts) };
+        let ui = frame.as_raw();
+        let open = unsafe { sys::optics_ui_nav_begin(ui, &opts) };
         if open {
+            struct NavGuard(*mut sys::optics_ui);
+            impl Drop for NavGuard {
+                fn drop(&mut self) {
+                    unsafe { sys::optics_ui_nav_end(self.0) };
+                }
+            }
+            let _guard = NavGuard(ui);
             body(frame);
-            unsafe { sys::optics_ui_nav_end(frame.as_raw()) };
         }
         // The library writes at most NAV_MAX_DEPTH routes; clamp regardless so
         // a malformed count can never index past the array.

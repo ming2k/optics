@@ -1,10 +1,5 @@
-/* layout.c — the single text-layout path: itemise -> shape -> position into a
- * placed-glyph list, consumed by measure, draw and caret mapping so all three
- * agree on geometry.
- *
- * Phase 1 keeps the legacy grid (shape at round(size_px), rasterise at
- * round(size_px*scale)) and integer-snaps each glyph at draw time; subpixel
- * positioning replaces the snapping in a later phase. */
+/* One positioned glyph list for measurement, painting and interaction.
+ * Keep visual cell boundaries independent of glyph ink offsets. */
 
 #include "text_internal.h"
 
@@ -34,54 +29,118 @@ static void shape_run(optics_text_ctx *t, const text_run *run) {
 /*  Inter-script auto-space                                            */
 /* ------------------------------------------------------------------ */
 
-/* Whitespace a user might type between a CJK and a Latin run. When one
- * already sits at a script boundary the auto-space is suppressed — the
- * typed space already provides the visual breath, and we must not double
- * it. Covers ASCII whitespace, NBSP, and the ideographic space (U+3000)
- * a CJK IME commonly emits. */
-static inline bool txt_boundary_is_separator(uint32_t cp) {
-    return cp == 0x20 || (cp >= 0x09 && cp <= 0x0d) /* \t \n \v \f \r */
-           || cp == 0xa0                            /* NO-BREAK SPACE */
-           || cp == 0x3000;                         /* IDEOGRAPHIC SPACE */
+/* Typed separators (including thin spaces and narrow NBSP) already
+ * contribute their own advance. Never add automatic spacing beside them. */
+static bool txt_boundary_is_separator(uint32_t cp) {
+    if ((cp >= 0x09 && cp <= 0x0d) || cp == 0x85)
+        return true;
+    const hb_unicode_general_category_t category =
+        hb_unicode_general_category(hb_unicode_funcs_get_default(), cp);
+    return category == HB_UNICODE_GENERAL_CATEGORY_SPACE_SEPARATOR ||
+           category == HB_UNICODE_GENERAL_CATEGORY_LINE_SEPARATOR ||
+           category == HB_UNICODE_GENERAL_CATEGORY_PARAGRAPH_SEPARATOR;
 }
 
-/* A thin (~1/4 em) gap inserted at a boundary between a CJK and a non-CJK
- * run so "你好hello" renders with a visible breath instead of glued glyphs.
- * Standard CJK typography — CSS `text-autospace`, ctex/xeCJK — treats this
- * as the default.
- *
- * Because the gap is added to the layout pen (no glyph, no source cluster),
- * measure / draw / caret / selection all see it consistently: the empty
- * quarter-em simply falls between the runs' glyphs.
- *
- * Returns the gap in EM units (caller scales by size_px), or 0 when:
- *   - the two runs are not on opposite sides of the CJK line, or
- *   - a separator space already sits at the boundary (no doubling). */
-#define TXT_INTERSCRIPT_GAP_EM 0.25f
-static float txt_run_autospace_em(const text_run *prev, const text_run *cur) {
-    if (!prev || !cur || prev->len == 0 || cur->len == 0)
-        return 0.0f;
+static size_t previous_scalar(const char *utf8, size_t end, uint32_t *cp) {
+    size_t start = end - 1;
+    while (start && ((unsigned char)utf8[start] & 0xc0) == 0x80)
+        --start;
+    txt_utf8_decode(utf8 + start, end - start, cp);
+    return start;
+}
+
+void optics_text_set_spacing_policy(optics_text_ctx *t, const optics_text_spacing_policy *policy) {
+    if (!t)
+        return;
+    const optics_text_spacing_policy p = policy ? *policy : txt_default_spacing();
+    if (!(p.cjk_tracking_em >= 0 && p.cjk_tracking_em <= 1 && p.latin_tracking_em >= 0 &&
+          p.latin_tracking_em <= 1 && p.interscript_gap_em >= 0 && p.interscript_gap_em <= 1))
+        return;
+    if (p.cjk_tracking_em != t->spacing.cjk_tracking_em ||
+        p.latin_tracking_em != t->spacing.latin_tracking_em ||
+        p.interscript_gap_em != t->spacing.interscript_gap_em) {
+        t->spacing = p;
+        ++t->shaping_gen;
+    }
+}
+
+/* A separately painted fragment cannot recover the script inherited
+ * from a preceding fragment. Classify the actual bases on either side
+ * instead. Decimal digits take mixed spacing but no letter tracking.
+ * CJK punctuation already owns its leading space. */
+typedef enum spacing_class : uint8_t {
+    SPACE_NEUTRAL,
+    SPACE_MARK,
+    SPACE_LATIN,
+    SPACE_OTHER,
+    SPACE_CJK,
+    SPACE_CJK_PUNCT
+} spacing_class;
+
+static spacing_class classify_base(uint32_t cp) {
+    if (cp < 128) {
+        if ((cp >= 'a' && cp <= 'z') || (cp >= 'A' && cp <= 'Z'))
+            return SPACE_LATIN;
+        return cp >= '0' && cp <= '9' ? SPACE_OTHER : SPACE_NEUTRAL;
+    }
+    hb_unicode_funcs_t *uf = hb_unicode_funcs_get_default();
+    const hb_unicode_general_category_t cat = hb_unicode_general_category(uf, cp);
+    if (cat == HB_UNICODE_GENERAL_CATEGORY_NON_SPACING_MARK ||
+        cat == HB_UNICODE_GENERAL_CATEGORY_SPACING_MARK ||
+        cat == HB_UNICODE_GENERAL_CATEGORY_ENCLOSING_MARK)
+        return SPACE_MARK;
+    const hb_script_t script = hb_unicode_script(uf, cp);
+    if (txt_script_is_cjk(script))
+        return cat == HB_UNICODE_GENERAL_CATEGORY_OTHER_LETTER ? SPACE_CJK : SPACE_CJK_PUNCT;
+    if (cat == HB_UNICODE_GENERAL_CATEGORY_LOWERCASE_LETTER ||
+        cat == HB_UNICODE_GENERAL_CATEGORY_UPPERCASE_LETTER ||
+        cat == HB_UNICODE_GENERAL_CATEGORY_TITLECASE_LETTER ||
+        cat == HB_UNICODE_GENERAL_CATEGORY_OTHER_LETTER)
+        return script == HB_SCRIPT_LATIN ? SPACE_LATIN : SPACE_OTHER;
+    if (cat == HB_UNICODE_GENERAL_CATEGORY_DECIMAL_NUMBER)
+        return SPACE_OTHER;
+    /* A CJK stop or closing mark can precede a change of script.
+     * Keep opening brackets attached to their contents. */
+    if ((cat == HB_UNICODE_GENERAL_CATEGORY_OTHER_PUNCTUATION ||
+         cat == HB_UNICODE_GENERAL_CATEGORY_CLOSE_PUNCTUATION ||
+         cat == HB_UNICODE_GENERAL_CATEGORY_FINAL_PUNCTUATION) &&
+        ((cp >= 0x3001 && cp <= 0x303f) || (cp >= 0xff01 && cp <= 0xff60)))
+        return SPACE_CJK_PUNCT;
+    return SPACE_NEUTRAL;
+}
+
+static float cluster_gap_em(const optics_text_ctx *t, spacing_class a, spacing_class b) {
+    if (a == SPACE_LATIN && b == SPACE_LATIN)
+        return t->spacing.latin_tracking_em;
+    if (a == SPACE_CJK && b == SPACE_CJK)
+        return t->spacing.cjk_tracking_em;
+    if (((a == SPACE_CJK || a == SPACE_CJK_PUNCT) && (b == SPACE_LATIN || b == SPACE_OTHER)) ||
+        ((a == SPACE_LATIN || a == SPACE_OTHER) && b == SPACE_CJK))
+        return t->spacing.interscript_gap_em;
+    return 0.0f;
+}
+
+/* Preserve the original fixed-family script-run advances for code. */
+static float mono_gap_em(hb_script_t left, hb_script_t right, uint32_t a, uint32_t b) {
+    return txt_script_is_cjk(left) != txt_script_is_cjk(right) && !txt_boundary_is_separator(a) &&
+                   !txt_boundary_is_separator(b)
+               ? txt_default_spacing().interscript_gap_em
+               : 0.0f;
+}
+
+static float mono_run_gap_em(const text_run *prev, const text_run *cur) {
     if (txt_script_is_cjk(prev->script) == txt_script_is_cjk(cur->script))
         return 0.0f;
-
-    /* Last codepoint of the previous run: back up to its lead byte. */
-    uint32_t cp = 0;
-    size_t off = prev->len;
-    while (off > 0) {
-        --off;
-        if (((unsigned char)prev->text[off] & 0xc0) != 0x80)
-            break;
-    }
-    txt_utf8_decode(prev->text + off, prev->len - off, &cp);
-    if (txt_boundary_is_separator(cp))
-        return 0.0f;
-
-    /* First codepoint of the current run. */
-    txt_utf8_decode(cur->text, cur->len, &cp);
-    if (txt_boundary_is_separator(cp))
-        return 0.0f;
-
-    return TXT_INTERSCRIPT_GAP_EM;
+    uint32_t a, b;
+    if (prev->rtl)
+        txt_utf8_decode(prev->text, prev->len, &a);
+    else
+        previous_scalar(prev->text, prev->len, &a);
+    if (cur->rtl)
+        previous_scalar(cur->text, cur->len, &b);
+    else
+        txt_utf8_decode(cur->text, cur->len, &b);
+    return mono_gap_em(prev->script, cur->script, a, b);
 }
 
 /* CJK full-width bracket compression (≈ JLREQ "prefixed/postfixed" glyph
@@ -157,7 +216,7 @@ static bool layout_reserve(optics_text_ctx *t, int need) {
  * bit pattern (floats are compared by exact equality in the key, so
  * their bits are what must be hashed). */
 static uint32_t layout_hash(const char *utf8, size_t len, float size_px, float weight, bool italic,
-                            optics_text_family family, float scale, uint32_t lang_gen) {
+                            optics_text_family family, float scale, uint32_t shaping_gen) {
     uint32_t h = 2166136261u;
     for (size_t i = 0; i < len; i++) {
         h ^= (unsigned char)utf8[i];
@@ -168,7 +227,7 @@ static uint32_t layout_hash(const char *utf8, size_t len, float size_px, float w
     memcpy(&bits[1], &size_px, sizeof bits[1]);
     memcpy(&bits[2], &weight, sizeof bits[2]);
     memcpy(&bits[3], &scale, sizeof bits[3]);
-    bits[4] = lang_gen;
+    bits[4] = shaping_gen;
     for (int i = 0; i < 5; i++) {
         h ^= bits[i];
         h *= 16777619u;
@@ -181,10 +240,10 @@ static uint32_t layout_hash(const char *utf8, size_t len, float size_px, float w
 
 static bool layout_entry_eq(const txt_layout_entry *e, uint32_t hash, const char *utf8, size_t len,
                             float size_px, float weight, bool italic, optics_text_family family,
-                            float scale, uint32_t lang_gen) {
+                            float scale, uint32_t shaping_gen) {
     return e->hash == hash && e->len == len && e->size_px == size_px && e->weight == weight &&
            e->italic == italic && e->family == family && e->scale == scale &&
-           e->lang_gen == lang_gen && memcmp(e->utf8, utf8, len) == 0;
+           e->shaping_gen == shaping_gen && memcmp(e->utf8, utf8, len) == 0;
 }
 
 /* Probe for a live entry matching the full key. Returns NULL on miss.
@@ -194,7 +253,7 @@ static bool layout_entry_eq(const txt_layout_entry *e, uint32_t hash, const char
 static txt_layout_entry *layout_cache_lookup(optics_text_ctx *t, uint32_t hash, const char *utf8,
                                              size_t len, float size_px, float weight, bool italic,
                                              optics_text_family family, float scale,
-                                             uint32_t lang_gen) {
+                                             uint32_t shaping_gen) {
     if (!t->layout_entries)
         return nullptr;
     uint32_t mask = t->layout_entries_cap - 1u;
@@ -205,8 +264,8 @@ static txt_layout_entry *layout_cache_lookup(optics_text_ctx *t, uint32_t hash, 
          * (occupied && !live) are skipped. */
         if (!e->occupied)
             return nullptr;
-        if (e->live &&
-            layout_entry_eq(e, hash, utf8, len, size_px, weight, italic, family, scale, lang_gen)) {
+        if (e->live && layout_entry_eq(e, hash, utf8, len, size_px, weight, italic, family, scale,
+                                       shaping_gen)) {
             e->last_used = t->layout_cache_tick;
             return e;
         }
@@ -366,7 +425,7 @@ static txt_layout_entry *layout_cache_insert(optics_text_ctx *t, uint32_t hash, 
             .italic = italic,
             .family = family,
             .scale = scale,
-            .lang_gen = t->lang_gen,
+            .shaping_gen = t->shaping_gen,
             .layout = *layout,
             .glyphs = glyphs_copy,
         };
@@ -417,9 +476,9 @@ bool txt_text_layout_build(optics_text_ctx *t, const char *utf8, size_t len, flo
      * a content fingerprint (string content + style + scale); a hit avoids
      * re-itemising and re-shaping a static string every frame. */
     t->layout_cache_tick++;
-    uint32_t hash = layout_hash(utf8, len, size_px, weight, italic, family, scale, t->lang_gen);
+    uint32_t hash = layout_hash(utf8, len, size_px, weight, italic, family, scale, t->shaping_gen);
     txt_layout_entry *hit = layout_cache_lookup(t, hash, utf8, len, size_px, weight, italic, family,
-                                                scale, t->lang_gen);
+                                                scale, t->shaping_gen);
     if (hit) {
         *out = hit->layout;
         return out->count > 0;
@@ -451,18 +510,12 @@ bool txt_text_layout_build(optics_text_ctx *t, const char *utf8, size_t len, flo
     float max_ascent = 0.0f;
     float max_descent = 0.0f;
     int count = 0;
+    const text_run *prev = nullptr;
+    const bool mono = family == OPTICS_TEXT_FAMILY_MONO;
+    spacing_class previous = SPACE_NEUTRAL;
 
     for (int i = 0; i < n_runs; i++) {
         const text_run *run = &t->runs_buf[i];
-        /* Inter-script auto-space: nudge the pen a quarter-em right at a
-         * CJK<->non-CJK boundary when no separator already covers it. The
-         * gap carries no glyph or cluster, so it renders and measures as
-         * empty space between the runs and caret/selection skip over it. */
-        if (i > 0) {
-            float gap_em = txt_run_autospace_em(&t->runs_buf[i - 1], run);
-            if (gap_em > 0.0f)
-                pen += gap_em * size_px;
-        }
         if (!txt_ensure_face_loaded(t, run->slot_idx, run->face_idx, rpx))
             continue;
         shape_run(t, run);
@@ -485,77 +538,53 @@ bool txt_text_layout_build(optics_text_ctx *t, const char *utf8, size_t len, flo
             return false;
         int face_id = encode_face_id(run->slot_idx, run->face_idx);
 
+        const float run_gap = mono && prev ? size_px * mono_run_gap_em(prev, run) : 0.0f;
+        prev = run;
         for (unsigned j = 0; j < n; j++) {
             txt_placed_glyph *g = &t->layout_buf[count++];
             g->face_id = face_id;
             g->gid = info[j].codepoint;
-            g->x = pen + (float)pos[j].x_offset / 64.0f * inv_scale;
-            g->y_off = (float)pos[j].y_offset / 64.0f * inv_scale;
-            g->advance = (float)pos[j].x_advance / 64.0f * inv_scale;
             g->cluster = (int)(run->byte_off + info[j].cluster);
-            g->phase = 0; /* assigned at draw time from the real pen frac */
+            /* HarfBuzz clusters are monotonic within a run. The last glyph
+             * in logical order supplies the exclusive source end. */
+            const unsigned next = run->rtl ? (j ? j - 1 : n) : j + 1;
+            g->cluster_end =
+                (uint32_t)run->byte_off + (next < n ? info[next].cluster : (uint32_t)run->len);
             g->rtl = run->rtl;
             g->subpixel = !txt_script_is_cjk(run->script);
-            pen += g->advance;
-        }
-    }
-
-    /* Full-width CJK bracket compression: an opening bracket's empty half
-     * leads it, so when something precedes it, pull the bracket and the
-     * rest of the line left by ½ em (book-kept as a reduction of the
-     * previous glyph's advance, clamped so a narrow neighbour like a space
-     * never goes negative); a closing bracket's empty half trails it, so
-     * when something follows, trim its own advance and let the rest of the
-     * line start ½ em earlier. Applied as delta shifts so each glyph's
-     * HarfBuzz x_offset and the inter-script run gaps already baked into
-     * g->x are preserved. Adjacent 【】 keep their mutual spacing — their
-     * empty halves face outward, not each other.
-     *
-     * Line edges compress too (JLREQ 行頭/行末 約物 half-width setting): an
-     * opening bracket at the very start of the run has no previous glyph
-     * whose advance could absorb the trim, but its own ink sits in the
-     * trailing half of the em-box, so shifting the glyph left by ½ em puts
-     * the ink at the pen origin and every following glyph inherits the
-     * shift; a closing bracket at the very end simply trims its own
-     * advance — there is no following glyph to move, and the width formula
-     * (last.x + last.advance) already reflects it. Without this, "（你）"
-     * measured 3¼ em instead of 2 em: both of its brackets sit at an edge. */
-    if (count > 1) {
-        const float half = 0.5f * size_px;
-        float shift = 0.0f;
-        for (int k = 0; k < count; k++) {
-            txt_placed_glyph *g = &t->layout_buf[k];
-            g->x -= shift;
-            uint32_t cp = 0;
-            size_t off = (size_t)g->cluster;
-            if (off < len)
-                txt_utf8_decode(utf8 + off, len - off, &cp);
-            if (txt_is_opening_bracket(cp)) {
-                if (k > 0) {
-                    float *pa = &t->layout_buf[k - 1].advance;
-                    *pa = fmaxf(0.0f, *pa - half);
+            uint32_t cp = (unsigned char)utf8[g->cluster];
+            if (cp >= 0x80)
+                txt_utf8_decode(utf8 + g->cluster, len - (size_t)g->cluster, &cp);
+            float gap = j == 0 ? run_gap : 0.0f;
+            // A ligature or a base with marks can span multiple scalars.
+            // Keep all of HarfBuzz's advances, offsets and kerning intact.
+            if (!mono && (!j || info[j].cluster != info[j - 1].cluster)) {
+                const spacing_class current = classify_base(cp);
+                if (current != SPACE_MARK) {
+                    gap = size_px * cluster_gap_em(t, previous, current);
+                    previous = current;
                 }
-                g->x -= half;
-                shift += half;
             }
-            if (txt_is_closing_bracket(cp)) {
-                g->advance = fmaxf(0.0f, g->advance - half);
-                shift += half;
+            pen += gap;
+            g->cell_x = pen - gap * 0.5f;
+            g->x = pen + (float)pos[j].x_offset / 64.0f * inv_scale;
+            g->y_off = (float)pos[j].y_offset / 64.0f * inv_scale;
+            float advance = (float)pos[j].x_advance / 64.0f * inv_scale;
+
+            /* Compress the empty outer half of full-width brackets. The
+             * opening ink moves left within its own cell, never into the
+             * preceding character's advance. Keep standalone metrics intact. */
+            if (cp >= 0x3000 && (n_runs > 1 || n > 1)) {
+                const float trim = fminf(0.5f * size_px, fmaxf(0.0f, advance));
+                if (txt_is_opening_bracket(cp)) {
+                    g->x -= trim;
+                    advance -= trim;
+                } else if (txt_is_closing_bracket(cp)) {
+                    advance -= trim;
+                }
             }
+            pen += advance;
         }
-        /* Width is the trailing edge of the last glyph — but only when
-         * that actually trails the line. Marks without a base character
-         * (e.g. U+0301 at string start) carry a negative x_offset from
-         * HarfBuzz and zero advance, so last.x + last.advance can be
-         * negative; the accumulated pen (which already includes every
-         * real advance) is the honest width in that case. Take the max
-         * of the two: the bracket recomputation wins only when it
-         * extends the line, never drags it left of the pen. */
-        pen -= shift;
-        float trailing = t->layout_buf[count - 1].x + t->layout_buf[count - 1].advance;
-        pen = fmaxf(pen, trailing);
-        if (pen < 0.0f)
-            pen = 0.0f;
     }
 
     out->glyphs = t->layout_buf;
@@ -592,6 +621,36 @@ static void style_unpack(optics_text_ctx *t, const optics_text_style *s, float *
     *weight = s ? s->weight : 0.0f;
     *italic = s ? s->italic : false;
     *family = txt_resolve_family(t, s ? s->family : OPTICS_TEXT_FAMILY_DEFAULT);
+}
+
+float optics_text_spacing(optics_text_ctx *t, const optics_text_spacing_opts *opts) {
+    if (!t || !opts || !opts->utf8 || !opts->byte || opts->byte >= opts->len ||
+        ((unsigned char)opts->utf8[opts->byte] & 0xc0) == 0x80)
+        return 0.0f;
+    const float size_px = opts->size_px > 0.0f ? opts->size_px : TXT_DEFAULT_SIZE_PX;
+    uint32_t a, b;
+    txt_utf8_decode(opts->utf8 + opts->byte, opts->len - opts->byte, &b);
+    size_t start = previous_scalar(opts->utf8, opts->byte, &a);
+    if (txt_resolve_family(t, opts->left_family) == OPTICS_TEXT_FAMILY_MONO ||
+        txt_resolve_family(t, opts->right_family) == OPTICS_TEXT_FAMILY_MONO) {
+        hb_unicode_funcs_t *uf = hb_unicode_funcs_get_default();
+        const hb_script_t right = hb_unicode_script(uf, b);
+        if (txt_script_inherits(right))
+            return 0.0f;
+        hb_script_t left = hb_unicode_script(uf, a);
+        while (start && txt_script_inherits(left)) {
+            uint32_t cp;
+            start = previous_scalar(opts->utf8, start, &cp);
+            left = hb_unicode_script(uf, cp);
+        }
+        return size_px * mono_gap_em(left, right, a, b);
+    }
+    spacing_class base = classify_base(a);
+    while (start && base == SPACE_MARK) {
+        start = previous_scalar(opts->utf8, start, &a);
+        base = classify_base(a);
+    }
+    return size_px * cluster_gap_em(t, base, classify_base(b));
 }
 
 void optics_text_set_scale(optics_text_ctx *t, float scale) {
@@ -637,9 +696,9 @@ void optics_text_set_language(optics_text_ctx *t, const char *bcp47) {
     t->language =
         len > 0 ? hb_language_from_string(t->language_tag, (int)len) : HB_LANGUAGE_INVALID;
     /* Language participates in both layout and paragraph cache keys via
-     * lang_gen, so switching language ages out stale entries without a
+     * shaping_gen, so switching language ages out stale entries without a
      * wholesale invalidation spike. */
-    t->lang_gen++;
+    t->shaping_gen++;
 }
 
 const char *optics_text_language(const optics_text_ctx *t) {
@@ -694,6 +753,22 @@ optics_text_metrics optics_text_measure(optics_text_ctx *t, const optics_text_me
  * handful. Stack-resident so the hot path never allocates. */
 #define TEXT_RUN_BATCH 256
 
+/* Placement depends on the final draw origin, never on the layout cache
+ * key. CJK has a single raster phase. Round to its nearest grid point just
+ * as we do for the finer grid of subpixel glyphs. */
+static float glyph_origin(const txt_placed_glyph *g, float x, float scale, uint8_t *phase) {
+    const float pen = (x + g->x) * scale;
+    *phase = 0;
+    if (!g->subpixel)
+        return floorf(pen + 0.5f);
+    const float origin = floorf(pen);
+    const long p = lroundf((pen - origin) * TXT_SUBPIXEL_PHASES);
+    if (p == TXT_SUBPIXEL_PHASES)
+        return origin + 1.0f;
+    *phase = (uint8_t)p;
+    return origin;
+}
+
 /* Emit one already-shaped layout pass. Keeping the offset outside glyph
  * rasterisation means every contour sample reuses the exact same cache entry
  * and subpixel phase as the foreground; only destination vertices move. */
@@ -745,25 +820,8 @@ static optics_gfx_result draw_layout_pass(optics_text_ctx *t, optics_gfx_canvas 
     for (int i = 0; i < L->count; i++) {
         const txt_placed_glyph *g = &L->glyphs[i];
 
-        /* Horizontal subpixel positioning: keep the fractional pen, split it
-         * into an integer device origin and a phase; the glyph is rasterised
-         * with that phase baked in so spacing stays even and crisp without
-         * snapping the pen (which is what made gaps jitter). */
-        float pen_dev = (x + g->x) * scale;
-        float origin = floorf(pen_dev);
-        int phase;
-        if (g->subpixel) {
-            phase = (int)lroundf((pen_dev - origin) * TXT_SUBPIXEL_PHASES);
-            if (phase >= TXT_SUBPIXEL_PHASES) {
-                phase = 0;
-                origin += 1.0f;
-            }
-        } else {
-            /* CJK: integer-snap. One cache entry per glyph regardless of
-             * pen fraction, so the working set is not multiplied by the
-             * subpixel-phase count. */
-            phase = 0;
-        }
+        uint8_t phase;
+        const float origin = glyph_origin(g, x, scale, &phase);
 
         /* Capture pending host texels before fetching a glyph can recycle
          * their atlas storage. Recorder capture owns the cropped coverage. */
@@ -776,7 +834,7 @@ static optics_gfx_result draw_layout_pass(optics_text_ctx *t, optics_gfx_canvas 
             n = 0;
         }
 
-        glyph_entry *e = txt_glyph_get(t, g->face_id, g->gid, L->rpx, (uint8_t)phase, g->subpixel);
+        glyph_entry *e = txt_glyph_get(t, g->face_id, g->gid, L->rpx, phase, g->subpixel);
 
         /* txt_glyph_get may have triggered atlas_clear, which rearranges
          * the atlas wholesale; the quads pending in this batch carry
@@ -982,203 +1040,187 @@ optics_gfx_result optics_text_record(optics_text_ctx *t, const optics_text_recor
 /*  Caret mapping                                                      */
 /* ------------------------------------------------------------------ */
 
-/* Visual logical-px x of the caret immediately before logical byte `byte`,
- * relative to the text origin. Uses each glyph's run direction so the caret
- * lands on the correct edge in RTL/mixed text; for pure LTR this reduces to
- * the summed advance of the preceding glyphs. */
-float optics_text_x_for_byte(optics_text_ctx *t, const optics_text_x_for_byte_opts *opts) {
-    if (!t || !t->has_backend || !opts || !opts->utf8 || opts->len == 0)
-        return 0.0f;
-    const char *utf8 = opts->utf8;
-    size_t len = opts->len;
-    size_t byte = opts->byte;
-    const optics_text_style *style = opts->style;
-    float size_px, weight;
-    bool italic;
-    optics_text_family family;
-    style_unpack(t, style, &size_px, &weight, &italic, &family);
-
-    txt_text_layout L;
-    if (!txt_text_layout_build(t, utf8, len, size_px, weight, italic, family, t->scale, &L))
-        return 0.0f;
-
-    /* A glyph whose cluster == byte: caret sits at its leading edge
-     * (LTR: left, RTL: right). */
-    for (int i = 0; i < L.count; i++) {
-        const txt_placed_glyph *g = &L.glyphs[i];
-        if ((size_t)g->cluster == byte)
-            return g->rtl ? g->x + g->advance : g->x;
-    }
-
-    /* Otherwise (end of text, or inside a multi-byte cluster): trailing edge
-     * of the nearest preceding glyph in logical order. */
-    const txt_placed_glyph *best = nullptr;
-    for (int i = 0; i < L.count; i++) {
-        const txt_placed_glyph *g = &L.glyphs[i];
-        if ((size_t)g->cluster < byte && (!best || g->cluster > best->cluster))
-            best = g;
-    }
-    if (best)
-        return best->rtl ? best->x : best->x + best->advance;
-    return 0.0f;
+/* A shaping cluster may own several glyphs, including zero-advance marks.
+ * Its visual cell extends to the next cluster (or the measured line end).
+ * Glyph origins include ink offsets and must never serve as caret stops. */
+static bool next_cell(const txt_text_layout *layout, int *index, optics_text_caret_cell *cell) {
+    if (*index == layout->count)
+        return false;
+    const txt_placed_glyph *g = &layout->glyphs[*index];
+    do {
+        ++*index;
+    } while (*index < layout->count && layout->glyphs[*index].cluster == g->cluster);
+    const float left = g->cell_x;
+    const float right = *index < layout->count ? layout->glyphs[*index].cell_x : layout->width;
+    *cell = (optics_text_caret_cell){.byte = (size_t)g->cluster,
+                                     .end = g->rtl ? g->cluster_end
+                                                   : layout->glyphs[*index - 1].cluster_end,
+                                     .leading = g->rtl ? right : left,
+                                     .trailing = g->rtl ? left : right};
+    return true;
 }
 
-/* Visual rectangles covering the logical byte range [lo, hi). Glyphs are in
- * visual order with a monotonic pen, so contiguous selected glyphs merge into
- * one rect and a direction flip (an unselected glyph appearing between two
- * selected ones in visual order) naturally splits into separate rects. */
-int optics_text_selection_rects(optics_text_ctx *t, const optics_text_selection_rects_opts *opts) {
-    if (!t || !t->has_backend || !opts || !opts->utf8 || opts->len == 0 || opts->lo >= opts->hi ||
-        opts->max <= 0)
-        return 0;
-    const char *utf8 = opts->utf8;
-    size_t len = opts->len;
-    size_t lo = opts->lo;
-    size_t hi = opts->hi;
-    const optics_text_style *style = opts->style;
-    optics_text_xrange *out = opts->out;
-    int max = opts->max;
+static bool caret_layout(optics_text_ctx *t, const char *utf8, size_t len,
+                         const optics_text_style *style, txt_text_layout *layout) {
+    if (!t || !t->has_backend || !utf8 || !len)
+        return false;
     float size_px, weight;
     bool italic;
     optics_text_family family;
     style_unpack(t, style, &size_px, &weight, &italic, &family);
+    return txt_text_layout_build(t, utf8, len, size_px, weight, italic, family, t->scale, layout);
+}
 
-    txt_text_layout L;
-    if (!txt_text_layout_build(t, utf8, len, size_px, weight, italic, family, t->scale, &L))
+size_t optics_text_caret_cells(optics_text_ctx *t, const optics_text_caret_cells_opts *opts) {
+    txt_text_layout layout;
+    if (!opts || !caret_layout(t, opts->utf8, opts->len, opts->style, &layout))
         return 0;
-
-    int n = 0;
-    bool active = false;
-    float x0 = 0.0f, x1 = 0.0f;
-
-    for (int i = 0; i < L.count; i++) {
-        const txt_placed_glyph *g = &L.glyphs[i];
-        bool sel = (size_t)g->cluster >= lo && (size_t)g->cluster < hi;
-        if (sel) {
-            /* Marks without a base carry a negative HarfBuzz x_offset, so
-             * a zero-advance mark can sit left of the running pen. Extend
-             * the running rect on both sides instead of assuming visual
-             * monotonicity — the union of ordered glyph spans is itself
-             * an ordered span, and anything else renders as a backwards
-             * highlight. */
-            float gx0 = g->x;
-            float gx1 = g->x + g->advance;
-            if (gx1 < gx0) {
-                float tmp = gx0;
-                gx0 = gx1;
-                gx1 = tmp;
-            }
-            if (!active) {
-                x0 = gx0;
-                x1 = gx1;
-                active = true;
-            } else {
-                if (gx0 < x0)
-                    x0 = gx0;
-                if (gx1 > x1)
-                    x1 = gx1;
-            }
-        } else if (active) {
-            if (n < max)
-                out[n++] = (optics_text_xrange){x0, x1};
-            active = false;
-        }
+    int i = 0;
+    size_t n = 0;
+    optics_text_caret_cell cell;
+    while (next_cell(&layout, &i, &cell)) {
+        if (opts->out && n < opts->max)
+            opts->out[n] = cell;
+        ++n;
     }
-    if (active && n < max)
-        out[n++] = (optics_text_xrange){x0, x1};
     return n;
 }
 
-/* Caret "stops" are the leading edge of each glyph (BiDi-correct) plus the
- * trailing edge of the logically-last glyph. Visual movement walks these stops
- * ordered by x. */
-size_t optics_text_visual_move(optics_text_ctx *t, const optics_text_visual_move_opts *opts) {
-    if (!t || !t->has_backend || !opts || !opts->utf8 || opts->len == 0)
-        return opts ? opts->byte : 0;
-    const char *utf8 = opts->utf8;
-    size_t len = opts->len;
-    size_t byte = opts->byte;
-    bool forward = opts->forward;
-    const optics_text_style *style = opts->style;
-    float size_px, weight;
-    bool italic;
-    optics_text_family family;
-    style_unpack(t, style, &size_px, &weight, &italic, &family);
-
-    txt_text_layout L;
-    if (!txt_text_layout_build(t, utf8, len, size_px, weight, italic, family, t->scale, &L) ||
-        L.count == 0)
-        return byte;
-
-    /* Current caret x (leading edge of `byte`). */
-    float cur_x = optics_text_x_for_byte(
-        t, &(optics_text_x_for_byte_opts){.utf8 = utf8, .len = len, .byte = byte, .style = style});
-
-    /* Trailing stop: end of the logically-last char. */
-    const txt_placed_glyph *last = &L.glyphs[0];
-    for (int i = 1; i < L.count; i++)
-        if (L.glyphs[i].cluster > last->cluster)
-            last = &L.glyphs[i];
-    size_t end_byte = len;
-    float end_x = last->rtl ? last->x : last->x + last->advance;
-
-    /* Pick the neighbouring stop in x on the requested side. */
-    size_t best_byte = byte;
-    float best_x = forward ? 1e30f : -1e30f;
+/* Visit only the immediately adjoining cluster, including any marks.
+ * Never look through a space for a more distant painted glyph. */
+static bool cluster_edge(optics_text_ctx *t, const txt_text_layout *layout, int boundary, bool left,
+                         float x, float *edge) {
+    int i = left ? boundary - 1 : boundary;
+    if (i < 0 || i >= layout->count)
+        return false;
+    const int cluster = layout->glyphs[i].cluster;
     bool found = false;
-
-    for (int i = 0; i <= L.count; i++) {
-        size_t b;
-        float x;
-        if (i < L.count) {
-            const txt_placed_glyph *g = &L.glyphs[i];
-            b = (size_t)g->cluster;
-            x = g->rtl ? g->x + g->advance : g->x;
-        } else {
-            b = end_byte;
-            x = end_x;
+    do {
+        const txt_placed_glyph *g = &layout->glyphs[i];
+        uint8_t phase;
+        const float origin = glyph_origin(g, x, layout->scale, &phase);
+        int start, end;
+        if (txt_glyph_ink(t, g->face_id, g->gid, layout->rpx, phase, g->subpixel, &start, &end)) {
+            const float v = (origin + (float)(left ? end : start)) * layout->inv_scale;
+            if (!found || (left ? v > *edge : v < *edge))
+                *edge = v;
+            found = true;
         }
-        if (forward) {
-            if (x > cur_x + 0.01f && x < best_x) {
-                best_x = x;
-                best_byte = b;
-                found = true;
-            }
-        } else {
-            if (x < cur_x - 0.01f && x > best_x) {
-                best_x = x;
-                best_byte = b;
-                found = true;
-            }
-        }
-    }
-    return found ? best_byte : byte;
+        i += left ? -1 : 1;
+    } while (i >= 0 && i < layout->count && layout->glyphs[i].cluster == cluster);
+    return found;
 }
 
-/* Source byte offset of the caret nearest local x (relative to text origin). */
-size_t optics_text_byte_for_x(optics_text_ctx *t, const optics_text_byte_for_x_opts *opts) {
-    if (!t || !t->has_backend || !opts || !opts->utf8 || opts->len == 0)
-        return 0;
-    const char *utf8 = opts->utf8;
-    size_t len = opts->len;
-    float local_x = opts->local_x;
-    const optics_text_style *style = opts->style;
-    float size_px, weight;
-    bool italic;
-    optics_text_family family;
-    style_unpack(t, style, &size_px, &weight, &italic, &family);
+optics_text_ink_edges optics_text_caret_ink(optics_text_ctx *t,
+                                            const optics_text_caret_ink_opts *opts) {
+    optics_text_ink_edges edges = {};
+    txt_text_layout layout;
+    if (!opts || opts->byte > opts->len || !isfinite(opts->x) ||
+        !caret_layout(t, opts->utf8, opts->len, opts->style, &layout))
+        return edges;
 
-    txt_text_layout L;
-    if (!txt_text_layout_build(t, utf8, len, size_px, weight, italic, family, t->scale, &L))
-        return 0;
-
-    float pen = 0.0f;
-    for (int i = 0; i < L.count; i++) {
-        if (local_x < pen + L.glyphs[i].advance * 0.5f)
-            return (size_t)L.glyphs[i].cluster;
-        pen += L.glyphs[i].advance;
+    int i = 0;
+    while (i < layout.count) {
+        const int start = i;
+        optics_text_caret_cell cell;
+        next_cell(&layout, &i, &cell);
+        const bool at_end = opts->byte == opts->len;
+        if ((at_end ? cell.end : cell.byte) != opts->byte)
+            continue;
+        const int boundary = layout.glyphs[start].rtl != at_end ? i : start;
+        edges.has_left = cluster_edge(t, &layout, boundary, true, opts->x, &edges.left);
+        edges.has_right = cluster_edge(t, &layout, boundary, false, opts->x, &edges.right);
+        break;
     }
-    return len;
+    return edges;
+}
+
+static float caret_at(const txt_text_layout *layout, size_t byte) {
+    int i = 0;
+    optics_text_caret_cell cell, prev = {};
+    while (next_cell(layout, &i, &cell)) {
+        if (cell.byte == byte)
+            return cell.leading;
+        if (cell.byte < byte && cell.byte >= prev.byte)
+            prev = cell;
+    }
+    return prev.trailing;
+}
+
+float optics_text_x_for_byte(optics_text_ctx *t, const optics_text_x_for_byte_opts *opts) {
+    txt_text_layout layout;
+    if (!opts || !caret_layout(t, opts->utf8, opts->len, opts->style, &layout))
+        return 0.0f;
+    return caret_at(&layout, opts->byte);
+}
+
+int optics_text_selection_rects(optics_text_ctx *t, const optics_text_selection_rects_opts *opts) {
+    txt_text_layout layout;
+    if (!opts || opts->lo >= opts->hi || !opts->out || opts->max <= 0 ||
+        !caret_layout(t, opts->utf8, opts->len, opts->style, &layout))
+        return 0;
+
+    /* Merge visual neighbours only. Mixed directions can split a logical
+     * selection into several disjoint intervals. */
+    int i = 0, n = 0;
+    bool active = false;
+    optics_text_caret_cell cell;
+    while (next_cell(&layout, &i, &cell)) {
+        if (cell.byte < opts->lo || cell.byte >= opts->hi) {
+            active = false;
+            continue;
+        }
+        if (!active) {
+            if (n == opts->max)
+                break;
+            opts->out[n++].x0 = fminf(cell.leading, cell.trailing);
+            active = true;
+        }
+        opts->out[n - 1].x1 = fmaxf(cell.leading, cell.trailing);
+    }
+    return n;
+}
+
+typedef enum stop_search : uint8_t { STOP_NEAREST, STOP_LEFT, STOP_RIGHT } stop_search;
+
+/* Each logical boundary has a single preferred visual position. Include the
+ * logical end explicitly: in RTL it may be the leftmost stop. The cached
+ * layout is borrowed throughout, without another cache lookup. */
+static size_t find_stop(const txt_text_layout *layout, size_t len, float x, stop_search search,
+                        size_t fallback) {
+    int i = 0;
+    float best = INFINITY;
+    size_t byte = fallback;
+    optics_text_caret_cell cell, last = {};
+    for (;;) {
+        const bool end = !next_cell(layout, &i, &cell);
+        if (!end && cell.byte >= last.byte)
+            last = cell;
+        const float dx = (end ? last.trailing : cell.leading) - x;
+        const float distance = fabsf(dx);
+        if ((search == STOP_NEAREST || (search == STOP_LEFT ? dx < 0 : dx > 0)) &&
+            (distance < best || (distance == best && dx > 0))) {
+            byte = end ? len : cell.byte;
+            best = distance;
+        }
+        if (end)
+            return byte;
+    }
+}
+
+size_t optics_text_visual_move(optics_text_ctx *t, const optics_text_visual_move_opts *opts) {
+    txt_text_layout layout;
+    if (!opts || !caret_layout(t, opts->utf8, opts->len, opts->style, &layout))
+        return opts ? opts->byte : 0;
+    return find_stop(&layout, opts->len, caret_at(&layout, opts->byte),
+                     opts->forward ? STOP_RIGHT : STOP_LEFT, opts->byte);
+}
+
+size_t optics_text_byte_for_x(optics_text_ctx *t, const optics_text_byte_for_x_opts *opts) {
+    txt_text_layout layout;
+    if (!opts || !caret_layout(t, opts->utf8, opts->len, opts->style, &layout))
+        return 0;
+    return find_stop(&layout, opts->len, opts->local_x, STOP_NEAREST, 0);
 }
 
 /* ------------------------------------------------------------------ */

@@ -15,6 +15,7 @@
  * glibc-only: the wrappers forward to __libc_*. Other libcs skip the test.
  */
 
+#include "../src/internal.h"
 #include "optics_test.h"
 #include "ui_test.h"
 #include <optics/ui.h>
@@ -99,13 +100,15 @@ static void build(optics_ui *ui, state *st) {
         optics_ui_memo_end(ui);
     }
     optics_ui_row_begin(ui, &(optics_ui_layout_opts){.box = {.id = "row"}, .gap = 8});
-    const optics_ui_response ok =
-        optics_ui_button(ui, &(optics_ui_button_opts){.box = {.id = "ok"}, .label = "Apply"});
+    const optics_ui_response ok = optics_ui_button(
+        ui, &(optics_ui_button_opts){.box = {.id = "ok", .tooltip = "Apply pending settings"},
+                                     .label = "Apply"});
     st->ok_rect = ok.rect;
     if (ok.clicked)
         st->clicks++;
-    (void)optics_ui_button(ui,
-                           &(optics_ui_button_opts){.box = {.id = "cancel"}, .label = "Cancel"});
+    (void)optics_ui_button(
+        ui, &(optics_ui_button_opts){.box = {.id = "cancel", .tooltip = "Discard edits"},
+                                     .label = "Cancel"});
     optics_ui_row_end(ui);
     (void)optics_ui_checkbox(
         ui,
@@ -150,15 +153,34 @@ static void build(optics_ui *ui, state *st) {
     static const optics_ui_text_span rich_spans[] = {
         {.byte_end = 4},
         {.byte_end = 14, .family = OPTICS_UI_TEXT_FAMILY_MONO, .background = 0x20000000u},
-        {.byte_end = 26},
-        {.byte_end = 30, .weight = 700.0f, .color = 0xFF3366FFu},
+        {.byte_end = 26, .strikethrough = true},
+        {.byte_end = 30, .weight = 700.0f, .color = 0xFF3366FFu, .interactive = true},
         {.byte_end = sizeof rich_text - 1},
     };
+    uint32_t rich_hovered = UINT32_MAX;
+    uint32_t rich_clicked = UINT32_MAX;
     (void)optics_ui_label(ui, &(optics_ui_label_opts){.box = {.id = "rich", .max_width = 160},
                                                       .text = rich_text,
                                                       .wrap = true,
                                                       .spans = rich_spans,
-                                                      .span_count = 5});
+                                                      .span_count = 5,
+                                                      .line_gap = 6.0f,
+                                                      .out_hovered_span = &rich_hovered,
+                                                      .out_clicked_span = &rich_clicked});
+    optics_ui_column_begin(ui,
+                           &(optics_ui_layout_opts){.box = {.id = "narrow_reflow", .width = 120}});
+    (void)optics_ui_label(ui,
+                          &(optics_ui_label_opts){.box = {.id = "rich_reflow", .max_width = 300},
+                                                  .text = rich_text,
+                                                  .wrap = true,
+                                                  .spans = rich_spans,
+                                                  .span_count = 5,
+                                                  .line_gap = 4.0f});
+    (void)optics_ui_image(ui, &(optics_ui_image_opts){.box = {.id = "img_fit"},
+                                                      .width = 48.0f,
+                                                      .height = 32.0f,
+                                                      .fit = OPTICS_UI_IMAGE_CONTAIN});
+    optics_ui_column_end(ui);
     static const optics_ui_combobox_item combo_items[2] = {{.label = "One"}, {.label = "Two"}};
     static int32_t combo_choice = 0;
     /* Indented past the synthetic pointer's x=40 so the click walk never opens
@@ -234,6 +256,11 @@ static optics_ui_input input_for(int frame, const state *st) {
     if ((frame / 6) % 2 == 0 && st->ok_rect.w > 0.0f)
         in.cursor = (optics_gfx_point){st->ok_rect.x + st->ok_rect.w * 0.5f,
                                        st->ok_rect.y + st->ok_rect.h * 0.5f};
+    /* Exercise the delayed tooltip repeatedly during warmup and measurement. */
+    if (frame % 120 < 40 && st->ok_rect.w > 0) {
+        in.cursor = (optics_gfx_point){st->ok_rect.x + 4, st->ok_rect.y + 4};
+        return in;
+    }
     const int phase = frame % 6;
     in.mouse_down[OPTICS_UI_MOUSE_LEFT] = phase == 2 || phase == 3;
     in.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = phase == 2;
@@ -256,6 +283,7 @@ int main(void) {
         optics_gfx_encoder_destroy(enc);
     }
 
+    bool saw_tooltip = false;
     enum { WARMUP = 700, MEASURED = 600 };
     for (int f = 0; f < WARMUP + MEASURED; f++) {
         const optics_ui_input in = input_for(f, &st);
@@ -266,6 +294,7 @@ int main(void) {
         build(ui, &st);
         optics_ui_end(ui);
         atomic_store(&g_counting, false);
+        saw_tooltip |= measured && ui->tooltip.node != nullptr;
 
         OT_EXPECT(optics_ui_test_overflow(ui) == 0);
 
@@ -278,6 +307,7 @@ int main(void) {
         optics_ui_snapshot_release(snapshot);
     }
 
+    OT_EXPECT(saw_tooltip);
     OT_EXPECT(st.clicks > 0);                     /* the interaction paths really ran */
     OT_EXPECT(st.nav_frame == WARMUP + MEASURED); /* so did navigation, every frame */
     OT_EXPECT(st.nav_bad_reports == 0);

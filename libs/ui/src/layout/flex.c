@@ -133,12 +133,18 @@ static float wrap_avail_width(const optics_ui_node *n) {
 }
 
 /* The extent a child occupies in a wrap line: its authored size when there is
- * one, else what the measure pass resolved, clamped by its own bounds. */
-static void wrap_child_extent(const optics_ui_node *c, float *out_w, float *out_h) {
+ * one, else what the measure pass resolved, clamped by its own bounds and (for
+ * intrinsic/flexible children) the available wrap line width so oversized items
+ * can ellipsize or reflow instead of overflowing the wrap container. */
+static void wrap_child_extent(const optics_ui_node *c, float avail_w, float *out_w, float *out_h) {
     float w = (c->fixed_w > 0.0f) ? c->fixed_w : c->measured.x;
     float h = (c->fixed_h > 0.0f) ? c->fixed_h : c->measured.y;
-    *out_w = optics_ui__constrain_extent(w, c->min_w, c->max_w);
-    *out_h = optics_ui__constrain_extent(h, c->min_h, c->max_h);
+    w = optics_ui__constrain_extent(w, c->min_w, c->max_w);
+    h = optics_ui__constrain_extent(h, c->min_h, c->max_h);
+    if (avail_w > 0.0f && c->fixed_w <= 0.0f && w > avail_w)
+        w = c->min_w > avail_w ? c->min_w : avail_w;
+    *out_w = w;
+    *out_h = h;
 }
 
 /* One line of a wrap row: its first and last FLOW child (`end` inclusive), the
@@ -161,7 +167,7 @@ static wrap_line wrap_line_at(const optics_ui_node *n, optics_ui_node *start, fl
         if (c->place != OPTICS_UI_PLACE_FLOW)
             continue;
         float cw, ch;
-        wrap_child_extent(c, &cw, &ch);
+        wrap_child_extent(c, avail_w, &cw, &ch);
         const float run_w = line.count > 0 ? line.width + n->gap + cw : cw;
         if (line.count > 0 && avail_w > 0.0f && run_w > avail_w) {
             line.next = c;
@@ -219,7 +225,7 @@ static void optics_ui__wrap_arrange(optics_ui_node *n, optics_gfx_rect inner) {
         for (optics_ui_node *c = line.start;; c = c->next_sibling) {
             if (c->place == OPTICS_UI_PLACE_FLOW) {
                 float cw, ch;
-                wrap_child_extent(c, &cw, &ch);
+                wrap_child_extent(c, inner.w, &cw, &ch);
                 float cy = line_y;
                 if (n->cross == OPTICS_UI_CENTER) {
                     cy = line_y + (line.height - ch) * 0.5f;

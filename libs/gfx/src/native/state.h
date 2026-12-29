@@ -91,6 +91,7 @@ struct optics_gfx_surface {
 
 bool optics_gfx_frame_track_resource(optics_gfx_frame *, void *, void *(*)(void *),
                                      void (*)(void *));
+optics_gfx_result native_stream_begin(optics_gfx_surface *, uint32_t extra_words, uint32_t **extra);
 optics_gfx_device *optics_gfx_sampler_owner(const optics_gfx_sampler *);
 static inline const void *optics_gfx_image_plan_handle(const optics_gfx_image *im) {
     return im;

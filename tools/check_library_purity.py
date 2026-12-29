@@ -66,9 +66,11 @@ SHADER_SUFFIXES = {".slang", ".glsl", ".comp", ".frag", ".vert"}
 BOUNDARY_SUFFIXES = SOURCE_SUFFIXES | SHADER_SUFFIXES
 
 INCLUDE_RE = re.compile(r'^[ \t]*(#)\s*(?:include|import)\s*[<"]([^>"]+)[>"]', re.MULTILINE)
-GPU_HEADER_RE = re.compile(r"vulkan/.*|optics/gfx/vulkan\.h|d3d12\.h|Metal/.*")
-# Public includes can use the transitive dependencies exported by Meson.
-HEADER_DEPENDENCIES = {
+GPU_HEADER_RE = re.compile(
+    r"vulkan/.*|optics/gfx/vulkan\.h|d3d12\.h|d3dcommon\.h|dxgi(?:1_[0-9])?\.h|Metal/.*|webgpu/webgpu\.h"
+)
+# Both public includes and shared library link inputs use the transitive graph.
+LIBRARY_DEPENDENCIES = {
     "gfx": set(),
     "text": {"gfx"},
     "window": {"gfx"},
@@ -129,7 +131,7 @@ def check_source(rel: Path, raw: str) -> list[str]:
             )
 
     # Shared private headers may use only the base library.
-    allowed = {"gfx"} if rel.parent == Path("libs") else HEADER_DEPENDENCIES.get(mod, ())
+    allowed = {"gfx"} if rel.parent == Path("libs") else LIBRARY_DEPENDENCIES.get(mod, ())
     # Read quoted paths from raw text, but ignore directives inside comments.
     for match in INCLUDE_RE.finditer(raw):
         if code[match.start(1)] != "#":
@@ -140,7 +142,7 @@ def check_source(rel: Path, raw: str) -> list[str]:
         target = Path(posixpath.normpath((rel.parent / header).as_posix()))
         if len(target.parts) >= 4 and target.parts[0] == "libs" and target.parts[1] != mod:
             sibling = target.parts[1]
-            if sibling in HEADER_DEPENDENCIES:
+            if sibling in LIBRARY_DEPENDENCIES:
                 if target.parts[2] != "include":
                     errors.append(f"{rel}:{line_of(raw, match.start())}: "
                                   f"private {sibling} header outside its library: {header}")
@@ -154,7 +156,7 @@ def check_source(rel: Path, raw: str) -> list[str]:
             reason = "retired library header"
         elif header == "optics/optics.h":
             reason = "the umbrella header is for consumers (ADR-0166)"
-        elif owner in HEADER_DEPENDENCIES and owner != mod and owner not in allowed:
+        elif owner in LIBRARY_DEPENDENCIES and owner != mod and owner not in allowed:
             reason = f"{mod} cannot depend on {owner} (ADR-0166)"
         else:
             continue
@@ -293,6 +295,8 @@ def self_test() -> list[str]:
         ("app", "#include <vulkan/vulkan_wayland.h>"),
         ("ui", "#include <optics/gfx/vulkan.h>"),
         ("ui", '#include "d3d12.h"'),
+        ("ui", '#include <dxgi1_6.h>'),
+        ("ui", '#include <webgpu/webgpu.h>'),
         ("window", "#import <Metal/Metal.h>"),
         ("window", '#include "optics/ui.h"'),
         ("ui", "#include <optics/window/host.h>"),

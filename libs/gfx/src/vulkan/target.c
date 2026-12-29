@@ -18,6 +18,12 @@
 
 optics_gfx_result optics_gfx_target_create(optics_gfx_device *d, const optics_gfx_target_desc *desc,
                                            optics_gfx_target **out) {
+    return optics_gfx_vk_target_create(d, desc, false, out);
+}
+
+optics_gfx_result optics_gfx_vk_target_create(optics_gfx_device *d,
+                                              const optics_gfx_target_desc *desc, bool sampled,
+                                              optics_gfx_target **out) {
     if (!d || !desc || !out)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     if (desc->type != OPTICS_GFX_TYPE_TARGET_DESC) {
@@ -45,7 +51,8 @@ optics_gfx_result optics_gfx_target_create(optics_gfx_device *d, const optics_gf
     const VkFormat vfmt = optics_gfx_format_to_vk(desc->format);
     const VkFormatFeatureFlags required =
         (is_depth ? VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT : 0u) |
-        (is_color ? VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT : 0u);
+        (is_color ? VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT : 0u) |
+        (sampled ? VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT : 0u);
     const VkFormatProperties props = optics_gfx_vk_format_properties(d->physical_device, vfmt);
     if ((props.optimalTilingFeatures & required) != required) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED, "unsupported target attachment format");
@@ -73,8 +80,9 @@ optics_gfx_result optics_gfx_target_create(optics_gfx_device *d, const optics_gf
         .arrayLayers = 1,
         .samples = VK_SAMPLE_COUNT_1_BIT,
         .tiling = VK_IMAGE_TILING_OPTIMAL,
-        .usage = is_depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
-                          : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
+        .usage = (is_depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
+                           : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) |
+                 (sampled ? VK_IMAGE_USAGE_SAMPLED_BIT : 0u),
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
         .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
     };
@@ -183,9 +191,13 @@ void optics_gfx_frame_prepare_target(optics_gfx_frame *f, const optics_gfx_targe
                  VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
     }
 
+    /* Reusing an attachment can overlap a previous frame on the graphics
+     * queue. UNDEFINED discards the old pixels, but the layout transition
+     * must still wait for earlier attachment accesses to complete. */
     VkImageMemoryBarrier2 barrier = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-        .srcStageMask = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
+        .srcStageMask = stage,
+        .srcAccessMask = access,
         .dstStageMask = stage,
         .dstAccessMask = access,
         .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,

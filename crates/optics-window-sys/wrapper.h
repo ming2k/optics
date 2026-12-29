@@ -5,3 +5,6 @@
  * pkg-config `Requires: optics-gfx` propagates the gfx include path.
  */
 #include <optics/window.h>
+#ifdef __ANDROID__
+#include <optics/window/android.h>
+#endif

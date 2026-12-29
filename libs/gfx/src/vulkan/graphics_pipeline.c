@@ -5,8 +5,8 @@
  * selection, dynamic viewport+scissor (set per-draw), dynamic-
  * rendering format info via pNext.
  *
- * Pipeline layout includes the device bindless set at slot 0
- * (matching every other gfx pipeline) plus the caller's push range.
+ * The public factory uses the device bindless set at slot 0 plus the
+ * caller's push range. Internal passes can supply their own bindings.
  */
 #include "device.h"
 #include "format.h"
@@ -88,7 +88,17 @@ static VkPipelineColorBlendAttachmentState blend_for(optics_gfx_blend_preset p) 
 optics_gfx_result optics_gfx_graphics_pipeline_create(optics_gfx_device *d,
                                                       const optics_gfx_graphics_pipeline_desc *desc,
                                                       optics_gfx_graphics_pipeline **out) {
-    if (!d || !desc || !out)
+    const optics_gfx_vk_pipeline_bindings bindings = {
+        .layouts = {d ? d->bindless.layout : VK_NULL_HANDLE},
+        .layout_count = d && d->bindless.layout ? 1u : 0u,
+    };
+    return optics_gfx_vk_pipeline_with_bindings(d, desc, &bindings, out);
+}
+
+optics_gfx_result optics_gfx_vk_pipeline_with_bindings(
+    optics_gfx_device *d, const optics_gfx_graphics_pipeline_desc *desc,
+    const optics_gfx_vk_pipeline_bindings *bindings, optics_gfx_graphics_pipeline **out) {
+    if (!d || !desc || !out || !bindings || bindings->layout_count > 2)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     if (desc->type != OPTICS_GFX_TYPE_GRAPHICS_PIPELINE_DESC || desc->next) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
@@ -100,7 +110,7 @@ optics_gfx_result optics_gfx_graphics_pipeline_create(optics_gfx_device *d,
                                    "fragment")) {
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
-    if (desc->color_format == OPTICS_GFX_FORMAT_UNDEFINED) {
+    if (!bindings->depth_only && desc->color_format == OPTICS_GFX_FORMAT_UNDEFINED) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT, "color_format is required");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
@@ -115,14 +125,19 @@ optics_gfx_result optics_gfx_graphics_pipeline_create(optics_gfx_device *d,
             "push_constant_bytes must fit the device and gfx limits in whole 32-bit words");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
-    if (desc->vertex_binding) {
-        const optics_gfx_vertex_binding *vb = desc->vertex_binding;
-        if (vb->attribute_count > 16u || (vb->attribute_count > 0 && !vb->attributes) ||
+    const optics_gfx_vertex_binding *inputs[] = {desc->vertex_binding, bindings->instances};
+    uint32_t available = 16;
+    for (uint32_t i = 0; i < 2; ++i) {
+        const optics_gfx_vertex_binding *vb = inputs[i];
+        if (!vb)
+            continue;
+        if (vb->attribute_count > available || (vb->attribute_count > 0 && !vb->attributes) ||
             (vb->attribute_count > 0 && vb->stride == 0)) {
             OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
                             "invalid vertex_binding (stride, attributes, or count > 16)");
             return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
         }
+        available -= vb->attribute_count;
     }
     *out = nullptr;
 
@@ -134,7 +149,8 @@ optics_gfx_result optics_gfx_graphics_pipeline_create(optics_gfx_device *d,
                                           (desc->blend == OPTICS_GFX_BLEND_PRESET_NONE
                                                ? 0u
                                                : VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT);
-    if (((color.optimalTilingFeatures | color.linearTilingFeatures) & required) != required) {
+    if (!bindings->depth_only &&
+        ((color.optimalTilingFeatures | color.linearTilingFeatures) & required) != required) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED, "unsupported pipeline color format or blend");
         return OPTICS_GFX_ERROR_UNSUPPORTED;
     }
@@ -159,13 +175,12 @@ optics_gfx_result optics_gfx_graphics_pipeline_create(optics_gfx_device *d,
     VkShaderModule vs = VK_NULL_HANDLE, fs = VK_NULL_HANDLE;
     p->push_bytes = desc->push_constant_bytes;
 
-    /* Pipeline layout: bindless set + caller's push range.
+    /* Pipeline layout: descriptor set + caller's push range.
      *
      * Everything acquired from here on is cleaned by the single `fail:` epilogue
      * at the bottom. Before this, each error path repeated the shader-module
      * destroys by hand (two of them already did, one after another) — a shape
      * that guarantees the next error path added will forget one. */
-    VkDescriptorSetLayout bindless_layout = d->bindless.layout;
     VkPushConstantRange push_range = {
         .stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
         .offset = 0,
@@ -173,8 +188,8 @@ optics_gfx_result optics_gfx_graphics_pipeline_create(optics_gfx_device *d,
     };
     VkPipelineLayoutCreateInfo plci = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
-        .setLayoutCount = bindless_layout != VK_NULL_HANDLE ? 1u : 0u,
-        .pSetLayouts = bindless_layout != VK_NULL_HANDLE ? &bindless_layout : nullptr,
+        .setLayoutCount = bindings->layout_count,
+        .pSetLayouts = bindings->layouts,
         .pushConstantRangeCount = p->push_bytes > 0 ? 1u : 0u,
         .pPushConstantRanges = p->push_bytes > 0 ? &push_range : nullptr,
     };
@@ -224,32 +239,31 @@ optics_gfx_result optics_gfx_graphics_pipeline_create(optics_gfx_device *d,
     };
 
     /* Vertex input — caller-supplied or empty (BDA-style pulling). */
-    VkVertexInputBindingDescription vk_binding = {};
+    VkVertexInputBindingDescription vk_bindings[2] = {};
     VkVertexInputAttributeDescription vk_attrs[16] = {};
     VkPipelineVertexInputStateCreateInfo vi = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
     };
-    if (desc->vertex_binding) {
-        const optics_gfx_vertex_binding *vb = desc->vertex_binding;
-        if (vb->attribute_count > 16) {
-            OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                            "vertex_binding.attribute_count exceeds internal cap of 16");
-            goto fail;
-        }
-        vk_binding.binding = 0;
-        vk_binding.stride = vb->stride;
-        vk_binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+    for (uint32_t binding = 0; binding < 2; ++binding) {
+        const optics_gfx_vertex_binding *vb = inputs[binding];
+        if (!vb)
+            continue;
+        vk_bindings[vi.vertexBindingDescriptionCount++] = (VkVertexInputBindingDescription){
+            .binding = binding,
+            .stride = vb->stride,
+            .inputRate = binding ? VK_VERTEX_INPUT_RATE_INSTANCE : VK_VERTEX_INPUT_RATE_VERTEX,
+        };
         for (uint32_t i = 0; i < vb->attribute_count; ++i) {
-            vk_attrs[i].location = vb->attributes[i].location;
-            vk_attrs[i].binding = 0;
-            vk_attrs[i].format = optics_gfx_format_to_vk(vb->attributes[i].format);
-            vk_attrs[i].offset = vb->attributes[i].offset;
+            vk_attrs[vi.vertexAttributeDescriptionCount++] = (VkVertexInputAttributeDescription){
+                .location = vb->attributes[i].location,
+                .binding = binding,
+                .format = optics_gfx_format_to_vk(vb->attributes[i].format),
+                .offset = vb->attributes[i].offset,
+            };
         }
-        vi.vertexBindingDescriptionCount = 1;
-        vi.pVertexBindingDescriptions = &vk_binding;
-        vi.vertexAttributeDescriptionCount = vb->attribute_count;
-        vi.pVertexAttributeDescriptions = vk_attrs;
     }
+    vi.pVertexBindingDescriptions = vk_bindings;
+    vi.pVertexAttributeDescriptions = vk_attrs;
 
     VkPipelineInputAssemblyStateCreateInfo ia = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
@@ -280,8 +294,8 @@ optics_gfx_result optics_gfx_graphics_pipeline_create(optics_gfx_device *d,
     VkPipelineColorBlendAttachmentState ba = blend_for(desc->blend);
     VkPipelineColorBlendStateCreateInfo cb = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
-        .attachmentCount = 1,
-        .pAttachments = &ba,
+        .attachmentCount = bindings->depth_only ? 0u : 1u,
+        .pAttachments = bindings->depth_only ? nullptr : &ba,
     };
     VkDynamicState dyn_states[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
     VkPipelineDynamicStateCreateInfo dyn = {
@@ -291,8 +305,8 @@ optics_gfx_result optics_gfx_graphics_pipeline_create(optics_gfx_device *d,
     };
     VkPipelineRenderingCreateInfo prci = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
-        .colorAttachmentCount = 1,
-        .pColorAttachmentFormats = &color_fmt,
+        .colorAttachmentCount = bindings->depth_only ? 0u : 1u,
+        .pColorAttachmentFormats = bindings->depth_only ? nullptr : &color_fmt,
         .depthAttachmentFormat = depth_fmt,
     };
     VkGraphicsPipelineCreateInfo gpci = {

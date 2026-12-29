@@ -104,11 +104,12 @@ fn check_gfx(rc: optics_gfx_result) -> Result<(), HeadlessError> {
 }
 
 type BuildFn<'a> = Box<dyn FnMut(&mut Frame<'_>, &Input) + 'a>;
-type StartFn<'a> = Box<dyn FnMut(StartHost) -> bool + 'a>;
-type StopFn<'a> = Box<dyn FnMut(StopHost) + 'a>;
-type RecordFn<'a> = Box<dyn FnMut(RecordHost) + 'a>;
+type StartFn<'a> = Box<dyn FnMut(StartHost<'_>) -> bool + 'a>;
+type StopFn<'a> = Box<dyn FnMut(StopHost<'_>) + 'a>;
+type RecordFn<'a> = Box<dyn FnMut(RecordHost<'_>) + 'a>;
 type EventFn<'a> = Box<dyn FnMut(&mut wsys::optics_window_event) -> bool + 'a>;
 type FeedbackFn<'a> = Box<dyn FnMut(crate::FeedbackEvent) + 'a>;
+type AnnounceFn<'a> = Box<dyn FnMut(&str, crate::AnnouncementPriority) + 'a>;
 
 struct HeadlessState<'a> {
     build: BuildFn<'a>,
@@ -117,6 +118,7 @@ struct HeadlessState<'a> {
     record: Option<RecordFn<'a>>,
     on_event: Option<EventFn<'a>>,
     on_feedback: Option<FeedbackFn<'a>>,
+    on_announce: Option<AnnounceFn<'a>>,
     panic_payload: Option<Box<dyn std::any::Any + Send>>,
     _title: CString,
     _app_id: CString,
@@ -136,6 +138,9 @@ unsafe extern "C" fn event_trampoline(
         return wsys::optics_window_event_disposition::OPTICS_WINDOW_EVENT_PASS;
     }
     let state = unsafe { &mut *(user as *mut HeadlessState<'_>) };
+    if state.panic_payload.is_some() {
+        return wsys::optics_window_event_disposition::OPTICS_WINDOW_EVENT_DROP;
+    }
     let pass = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         match state.on_event.as_mut() {
             Some(f) => f(unsafe { &mut *ev }),
@@ -161,6 +166,9 @@ unsafe extern "C" fn build_trampoline(
     user: *mut c_void,
 ) {
     let state = unsafe { &mut *(user as *mut HeadlessState<'_>) };
+    if state.panic_payload.is_some() {
+        return;
+    }
     if let Err(err) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let mut frame = unsafe { Frame::from_raw(ui) };
         let input = unsafe { Input::from_raw_ref(in_) };
@@ -176,9 +184,12 @@ unsafe extern "C" fn start_trampoline(
     user: *mut c_void,
 ) -> bool {
     let state = unsafe { &mut *(user as *mut HeadlessState<'_>) };
+    if state.panic_payload.is_some() {
+        return false;
+    }
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         match state.start.as_mut() {
-            Some(f) => f(StartHost { ui, device }),
+            Some(f) => f(unsafe { StartHost::from_raw(ui, device) }),
             None => true,
         }
     })) {
@@ -198,7 +209,7 @@ unsafe extern "C" fn stop_trampoline(
     let state = unsafe { &mut *(user as *mut HeadlessState<'_>) };
     if let Err(err) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         if let Some(f) = state.stop.as_mut() {
-            f(StartHost { ui, device });
+            f(unsafe { StartHost::from_raw(ui, device) });
         }
     })) {
         store_panic(state, err);
@@ -211,12 +222,12 @@ unsafe extern "C" fn record_trampoline(
     user: *mut c_void,
 ) {
     let state = unsafe { &mut *(user as *mut HeadlessState<'_>) };
+    if state.panic_payload.is_some() {
+        return;
+    }
     if let Err(err) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         if let Some(f) = state.record.as_mut() {
-            f(RecordHost {
-                encoder: enc,
-                scale,
-            });
+            f(unsafe { RecordHost::from_raw(enc, scale) });
         }
     })) {
         store_panic(state, err);
@@ -231,6 +242,9 @@ unsafe extern "C" fn feedback_trampoline(
         return;
     }
     let state = unsafe { &mut *(user as *mut HeadlessState<'_>) };
+    if state.panic_payload.is_some() {
+        return;
+    }
     if let Err(err) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         if let Some(f) = state.on_feedback.as_mut() {
             f(crate::FeedbackEvent::from_raw(unsafe { *ev }));
@@ -240,8 +254,31 @@ unsafe extern "C" fn feedback_trampoline(
     }
 }
 
+unsafe extern "C" fn announce_trampoline(
+    text: *const std::os::raw::c_char,
+    priority: sys::optics_ui_announcement_priority,
+    user: *mut c_void,
+) {
+    if text.is_null() || user.is_null() {
+        return;
+    }
+    let state = unsafe { &mut *(user as *mut HeadlessState<'_>) };
+    if state.panic_payload.is_some() {
+        return;
+    }
+    if let Err(err) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if let Some(f) = state.on_announce.as_mut() {
+            let s = unsafe { CStr::from_ptr(text) }.to_string_lossy();
+            f(&s, crate::AnnouncementPriority::from_raw(priority));
+        }
+    })) {
+        store_panic(state, err);
+    }
+}
+
 /// Fluent builder for [`HeadlessApp`] supporting optional `on_start`,
-/// `on_stop`, `on_record`, `on_event`, and `on_feedback` lifecycle callbacks.
+/// `on_stop`, `on_record`, `on_event`, `on_feedback`, and `on_announce`
+/// lifecycle callbacks.
 pub struct HeadlessAppBuilder<'a> {
     config: Config,
     headless: HeadlessConfig,
@@ -250,6 +287,7 @@ pub struct HeadlessAppBuilder<'a> {
     record: Option<RecordFn<'a>>,
     on_event: Option<EventFn<'a>>,
     on_feedback: Option<FeedbackFn<'a>>,
+    on_announce: Option<AnnounceFn<'a>>,
 }
 
 impl<'a> HeadlessAppBuilder<'a> {
@@ -264,6 +302,7 @@ impl<'a> HeadlessAppBuilder<'a> {
             record: None,
             on_event: None,
             on_feedback: None,
+            on_announce: None,
         }
     }
 
@@ -277,21 +316,21 @@ impl<'a> HeadlessAppBuilder<'a> {
 
     /// Install a one-shot startup hook invoked before the first frame.
     #[must_use]
-    pub fn on_start(mut self, f: impl FnMut(StartHost) -> bool + 'a) -> Self {
+    pub fn on_start(mut self, f: impl FnMut(StartHost<'_>) -> bool + 'a) -> Self {
         self.start = Some(Box::new(f));
         self
     }
 
     /// Install a shutdown hook invoked before GPU/UI teardown.
     #[must_use]
-    pub fn on_stop(mut self, f: impl FnMut(StopHost) + 'a) -> Self {
+    pub fn on_stop(mut self, f: impl FnMut(StopHost<'_>) + 'a) -> Self {
         self.stop = Some(Box::new(f));
         self
     }
 
     /// Install a host canvas display-list recorder (ADR-0127).
     #[must_use]
-    pub fn on_record(mut self, f: impl FnMut(RecordHost) + 'a) -> Self {
+    pub fn on_record(mut self, f: impl FnMut(RecordHost<'_>) + 'a) -> Self {
         self.record = Some(Box::new(f));
         self
     }
@@ -300,6 +339,13 @@ impl<'a> HeadlessAppBuilder<'a> {
     #[must_use]
     pub fn on_feedback(mut self, f: impl FnMut(crate::FeedbackEvent) + 'a) -> Self {
         self.on_feedback = Some(Box::new(f));
+        self
+    }
+
+    /// Install a live-region announcement sink (ADR-0191).
+    #[must_use]
+    pub fn on_announce(mut self, f: impl FnMut(&str, crate::AnnouncementPriority) + 'a) -> Self {
+        self.on_announce = Some(Box::new(f));
         self
     }
 
@@ -350,12 +396,14 @@ impl<'a> HeadlessApp<'a> {
             record,
             on_event,
             on_feedback,
+            on_announce,
         } = builder;
         let has_start = start.is_some();
         let has_stop = stop.is_some();
         let has_record = record.is_some();
         let has_event = on_event.is_some();
         let has_feedback = on_feedback.is_some();
+        let has_announce = on_announce.is_some();
         let state = Box::into_raw(Box::new(HeadlessState {
             build,
             start,
@@ -363,6 +411,7 @@ impl<'a> HeadlessApp<'a> {
             record,
             on_event,
             on_feedback,
+            on_announce,
             panic_payload: None,
             _title: config.title,
             _app_id: config.app_id,
@@ -380,7 +429,7 @@ impl<'a> HeadlessApp<'a> {
             height: config.height,
             dark: config.dark,
             log_raw: config.log_raw,
-            no_clear: false,
+            no_clear: config.no_clear,
             client_side_decorations: config.client_side_decorations,
             on_event: if has_event {
                 Some(event_trampoline)
@@ -410,7 +459,11 @@ impl<'a> HeadlessApp<'a> {
                 DevtoolsMode::Env => sys::optics_app_devtools_mode::OPTICS_APP_DEVTOOLS_ENV,
                 DevtoolsMode::On => sys::optics_app_devtools_mode::OPTICS_APP_DEVTOOLS_ON,
             },
-            announce: None,
+            announce: if has_announce {
+                Some(announce_trampoline)
+            } else {
+                None
+            },
             key_convention: key_convention_raw(config.key_convention),
             feedback: if has_feedback {
                 Some(feedback_trampoline)

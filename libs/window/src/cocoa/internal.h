@@ -103,7 +103,7 @@
                                      * the current keyDown: dispatch         */
 }
 - (instancetype)initWithFrame:(NSRect)frame platform:(OpticsWindowPlatform *)pl;
-- (void)irisUpdateMetalLayer;
+- (void)opticsUpdateMetalLayer;
 @end
 
 @interface OpticsWindowDelegate : NSObject <NSWindowDelegate> {

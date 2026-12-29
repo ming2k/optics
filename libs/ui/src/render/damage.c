@@ -12,133 +12,150 @@ static bool optics_ui__bg_changed(const optics_ui *ui) {
     return ui && ui->has_presented_bg && ui->theme.color_bg != ui->presented_bg;
 }
 
-/* Freeze replay inputs. Comparing against the activated snapshot keeps
- * damage pending across skipped or superseded builds. */
-static optics_ui_tooltip_visual tooltip_visual(const optics_ui *ui) {
-    if (!ui->tooltip.active)
-        return (optics_ui_tooltip_visual){};
-    const optics_ui_theme *t = &ui->theme;
-    const float opacity = ui->tooltip.opacity;
-    const optics_gfx_color bg = t->color_surface_elevated ? t->color_surface_elevated : t->color_bg;
-    const optics_gfx_color border = optics_ui__opacity_color(t->color_border, opacity);
-    return (optics_ui_tooltip_visual){
-        .active = true,
-        .box = ui->tooltip.painted,
-        .text_hash = optics_ui__hash(ui->tooltip.text, strlen(ui->tooltip.text), 0),
-        .bg = optics_ui__opacity_color(bg, opacity),
-        .fg = optics_ui__opacity_color(t->color_fg, opacity),
-        .border = border,
-        .stroke = (border >> 24) && t->border_width > 0 ? t->border_width : 0,
-        .size = optics_ui__font_px(ui, t->font_size * 0.85f),
-        .scale = ui->scale,
-    };
+static inline bool rect_eq(optics_gfx_rect a, optics_gfx_rect b) {
+    return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
 }
 
-static bool mark_subtree_changed(optics_ui_node *n) {
-    /* `self_changed` is the node's OWN paint delta: lifecycle, geometry,
-     * opacity, eased hover/active, draw-list hash, and its own linked-child
-     * sequence. `subtree_changed` adds every FLOW descendant's delta, because a
-     * container's display list owns its flow children's commands.
+typedef struct dirty_result {
+    bool presented_changed;
+    bool cache_dirty;
+} dirty_result;
+
+static dirty_result mark_subtree_changed(optics_ui_node *n) {
+    /* `self_changed` is the node's OWN paint delta against the last ACTIVATED
+     * snapshot: geometry, opacity, eased hover/active, draw-list hash,
+     * linked-child sequence, child clip, or band restacking. `subtree_changed`
+     * adds every FLOW descendant's delta, because a container's display list
+     * owns its flow children's commands.
      *
-     * The distinction is what makes regional damage possible: optics_ui_damage_rects
-     * consumes `subtree_changed` at ABS/band roots (a placed body owns its whole
-     * subtree's pixels) but `self_changed` for FLOW interior nodes, so editing one
-     * label inside a stretch column reports that label's rect rather than the
-     * column's — which is the full display. */
+     * `cache_dirty` tracks deltas against the PREVIOUSLY BUILT frame to advance
+     * `visual_revision` for `cached_dl` invalidation. Keeping the two separate
+     * guarantees that a skipped (unactivated) frame never becomes the damage
+     * baseline and reverting to the presented state returns to zero damage,
+     * while still invalidating any display list cached for the discarded build.
+     *
+     * The self vs subtree distinction is what makes regional damage possible:
+     * optics_ui_damage_rects consumes `subtree_changed` at ABS/band roots (a
+     * placed body owns its whole subtree's pixels) but `self_changed` for FLOW
+     * interior nodes, so editing one label inside a stretch column reports that
+     * label's rect rather than the column's — which is the full display. */
     bool self = false;
     bool clip_changed = false;
     bool restacked = false;
-    if (n->phase != OPTICS_UI_NODE_STABLE)
-        self = true;
+
     n->prev_paint_rect = n->has_render_rect ? n->render_paint_rect : (optics_gfx_rect){};
     n->damage_prev_clip = n->has_render_rect ? n->prev_clip : (optics_gfx_rect){};
-    if (n->has_render_rect) {
-        if (n->final_rect.x != n->render_rect.x || n->final_rect.y != n->render_rect.y ||
-            n->final_rect.w != n->render_rect.w || n->final_rect.h != n->render_rect.h)
+
+    const bool has_child_clip = (n->is_scroll && n->child_count > 0) || n->has_frame_clip;
+    const optics_gfx_rect clip_now =
+        has_child_clip ? optics_ui__node_child_clip(n) : (optics_gfx_rect){};
+
+    if (n->has_render_rect && n->presented_incarnation == n->incarnation) {
+        if (!rect_eq(n->final_rect, n->render_rect))
             self = true;
-    } else {
-        /* First rendered frame with geometry: must paint. */
-        if (n->final_rect.w > 0.0f || n->final_rect.h > 0.0f)
+        if (n->opacity != n->presented_opacity)
             self = true;
-    }
-    if (n->opacity != n->last_opacity)
-        self = true;
-    n->last_opacity = n->opacity;
-    if (n->hover_t != n->last_hover_t || n->active_t != n->last_active_t)
-        self = true;
-    if (n->cmd_hash != n->last_cmd_hash)
-        self = true;
-    /* Child-list churn (removal/reorder/replacement) is invisible to the
-     * per-node checks above: untouched children simply vanish from the
-     * sibling walk. Compare the linked-child sequence hash instead. */
-    if (n->child_hash != n->last_child_hash)
-        self = true;
-    /* The clip this node imposed on its children changed. A scrolling viewport
-     * that shrinks (a scrollbar appeared, a `place_bounds` clamp moved) reveals
-     * and hides descendants' pixels without touching any descendant's own state,
-     * and without touching this node's box, opacity or command list — so nothing
-     * above notices. Compared against `prev_clip`, which is updated on snapshot
-     * *activation* rather than here: the pixels that have to be erased are the
-     * ones the last presented frame showed, not the ones this frame will. */
-    if (n->has_frame_clip != n->presented_frame_clip)
-        self = true;
-    if ((n->is_scroll && n->child_count > 0) || n->has_frame_clip) {
-        const optics_gfx_rect clip_now = optics_ui__node_child_clip(n);
-        if (!n->has_render_rect || clip_now.x != n->prev_clip.x || clip_now.y != n->prev_clip.y ||
-            clip_now.w != n->prev_clip.w || clip_now.h != n->prev_clip.h) {
+        if (n->hover_t != n->presented_hover_t || n->active_t != n->presented_active_t)
+            self = true;
+        if (n->cmd_hash != n->presented_cmd_hash)
+            self = true;
+        /* Child-list churn (removal/reorder/replacement) is invisible to the
+         * per-node checks above: untouched children simply vanish from the
+         * sibling walk. Compare the linked-child sequence hash instead. */
+        if (n->child_hash != n->presented_child_hash)
+            self = true;
+        /* The clip this node imposed on its children changed. Compared against
+         * `prev_clip`, which is updated on snapshot *activation* rather than
+         * here: the pixels that have to be erased are the ones the last
+         * presented frame showed, not the ones this frame will. */
+        if (n->has_frame_clip != n->presented_frame_clip)
+            self = true;
+        if (has_child_clip && !rect_eq(clip_now, n->prev_clip)) {
             clip_changed = true;
             self = true;
         }
+        /* Re-compositing without repainting. Moving a placed node between bands
+         * or reordering it within one changes which pixels it occludes, but
+         * leaves the node's own geometry, opacity and draw list identical. */
+        if (n->place == OPTICS_UI_PLACE_ABS &&
+            (n->band != n->prev_band || n->band_order != n->prev_band_order)) {
+            restacked = true;
+            self = true;
+        }
+    } else {
+        /* Not yet present in the activated snapshot: must paint if it occupies
+         * any geometry (or imposes a fresh clip / restacks). */
+        if (n->final_rect.w > 0.0f || n->final_rect.h > 0.0f)
+            self = true;
+        if (has_child_clip)
+            clip_changed = true;
     }
-    /* Re-compositing without repainting. Moving a placed node between bands or
-     * reordering it within one changes which pixels it occludes, but leaves the
-     * node's own geometry, opacity and draw list identical, so nothing else here
-     * fires. Order is the node's index in the band bucket, which is what replay
-     * actually composites by — `child_seq` is a sibling-disambiguation counter,
-     * not a z-index, and comparing it would be comparing the wrong thing. */
-    if (n->place == OPTICS_UI_PLACE_ABS &&
-        (n->band != n->prev_band || n->band_order != n->prev_band_order)) {
-        restacked = true;
-        self = true;
+
+    bool self_cache = !n->has_last_build || n->phase != OPTICS_UI_NODE_STABLE;
+    if (!self_cache) {
+        if (!rect_eq(n->final_rect, n->last_final_rect))
+            self_cache = true;
+        if (n->opacity != n->last_opacity)
+            self_cache = true;
+        if (n->hover_t != n->last_hover_t || n->active_t != n->last_active_t)
+            self_cache = true;
+        if (n->cmd_hash != n->last_cmd_hash)
+            self_cache = true;
+        if (n->child_hash != n->last_child_hash)
+            self_cache = true;
+        if (n->has_frame_clip != n->last_has_frame_clip)
+            self_cache = true;
+        if (has_child_clip && !rect_eq(clip_now, n->last_child_clip))
+            self_cache = true;
+        if (n->place == OPTICS_UI_PLACE_ABS &&
+            (n->band != n->last_band || n->band_order != n->last_band_order))
+            self_cache = true;
     }
+    n->has_last_build = true;
+    n->last_final_rect = n->final_rect;
+    n->last_opacity = n->opacity;
     n->last_hover_t = n->hover_t;
     n->last_active_t = n->active_t;
+    n->last_has_frame_clip = n->has_frame_clip;
+    n->last_child_clip = clip_now;
+    n->last_band = n->band;
+    n->last_band_order = n->band_order;
 
     bool changed = self;
+    bool cache_dirty = self_cache;
     for (optics_ui_node *c = n->first_child; c; c = c->next_sibling) {
-        bool child_changed = mark_subtree_changed(c);
-        if (c->place != OPTICS_UI_PLACE_ABS && child_changed)
-            changed = true;
+        const dirty_result cr = mark_subtree_changed(c);
+        if (c->place != OPTICS_UI_PLACE_ABS) {
+            if (cr.presented_changed)
+                changed = true;
+            if (cr.cache_dirty)
+                cache_dirty = true;
+        }
     }
-    if (self) {
-        n->self_revision++;
-    }
-    if (changed) {
+    if (cache_dirty) {
         n->visual_revision++;
     }
     n->self_changed = self;
     n->clip_changed = clip_changed;
     n->restacked = restacked;
     n->subtree_changed = changed;
-    return changed;
+    return (dirty_result){.presented_changed = changed, .cache_dirty = cache_dirty};
 }
 
 void optics_ui__mark_dirty(optics_ui *ui) {
-    ui->current_tooltip = tooltip_visual(ui);
+    /* Snapshot vacated paint bounds for leaving nodes before any activation
+     * clears `has_render_rect`, keeping `optics_ui_damage_rects` order-
+     * independent with respect to `optics_ui_snapshot_activate`. */
+    uint32_t cursor = ui->store.live_head;
+    optics_ui_node *n;
+    while ((n = optics_ui__store_next(&ui->store, &cursor))) {
+        if (n->phase == OPTICS_UI_NODE_LEAVING)
+            n->prev_paint_rect = n->has_render_rect ? n->render_paint_rect : (optics_gfx_rect){};
+    }
     /* Placed subtrees remain linked to the root. A second band walk would
      * compare their animation values against this same frame. */
     if (ui->root)
-        mark_subtree_changed(ui->root);
-}
-
-static bool tooltip_changed(const optics_ui *ui) {
-    const optics_ui_tooltip_visual *a = &ui->current_tooltip, *b = &ui->presented_tooltip;
-    if (!a->active || !b->active)
-        return a->active != b->active;
-    return a->text_hash != b->text_hash || a->box.x != b->box.x || a->box.y != b->box.y ||
-           a->box.w != b->box.w || a->box.h != b->box.h || a->bg != b->bg || a->fg != b->fg ||
-           a->border != b->border || a->stroke != b->stroke || a->size != b->size ||
-           a->scale != b->scale;
+        (void)mark_subtree_changed(ui->root);
 }
 
 /* Read-only repaint query for damage-driven hosts (valid between optics_ui_end
@@ -156,24 +173,18 @@ bool optics_ui_frame_needs_repaint(const optics_ui *ui) {
 
     /* Base tree damage: lifecycle, geometry, hover/active eases and
      * draw-list hash changes, rolled up bottom-up by optics_ui__mark_dirty. */
-    if (ui->root &&
-        (ui->root->subtree_changed || ui->root->visual_revision != ui->root->presented_revision))
+    if (ui->root && ui->root->subtree_changed)
         return true;
 
-    /* Placed subtrees (popups, menus, chrome, backdrops) carry their own
-     * subtree_changed (their damage deliberately does not roll up into the
+    /* Placed subtrees (popups, menus, tooltips, chrome, backdrops) carry their
+     * own subtree_changed (their damage deliberately does not roll up into the
      * root's display-list record — replay.c), so the query consults the
      * band buckets directly. An open/close alters the parent's child
      * sequence, which the base-tree check above already catches. */
     for (uint32_t b = 0; b < (uint32_t)OPTICS_UI_BAND_COUNT; b++)
         for (uint32_t i = 0; i < ui->band_counts[b]; i++)
-            if (ui->bands[b][i] &&
-                (ui->bands[b][i]->subtree_changed ||
-                 ui->bands[b][i]->visual_revision != ui->bands[b][i]->presented_revision))
+            if (ui->bands[b][i] && ui->bands[b][i]->subtree_changed)
                 return true;
-
-    if (tooltip_changed(ui))
-        return true;
 
     /* Time-driven state: an eased value (hover/active fade, slide) still
      * in transit — the next frame differs from this one even with no
@@ -346,12 +357,8 @@ static void damage_walk(const optics_ui *ui, const optics_ui_node *n, bool owned
     /* An owned body repaints as a unit, so every changed descendant belongs in
      * the damage; it is reported through its own paint bounds below.
      *
-     * A FLOW node contributes only its own paint delta. `visual_revision` is
-     * never consulted here: it rolls up from descendants, and the root's own
-     * rect is the entire display, so drift is an owned-body question only. */
-    const bool changed = owned
-                             ? (n->subtree_changed || n->visual_revision != n->presented_revision)
-                             : (n->self_changed || n->self_revision != n->presented_self_revision);
+     * A FLOW node contributes only its own paint delta. */
+    const bool changed = owned ? n->subtree_changed : n->self_changed;
     if (changed) {
         const optics_gfx_rect cur = optics_ui__node_paint_bounds(n);
         /* `prev_paint_rect` is the exact pixels the last activated snapshot
@@ -440,14 +447,18 @@ static void damage_walk_leaving(const optics_ui *ui, damage_accum *acc) {
     while ((n = optics_ui__store_next(&ui->store, &cursor))) {
         if (n->phase != OPTICS_UI_NODE_LEAVING)
             continue;
-        if (n->has_render_rect && n->render_paint_rect.w > 0.0f && n->render_paint_rect.h > 0.0f)
-            damage_push(acc, ui, n->render_paint_rect);
+        if (n->prev_paint_rect.w > 0.0f && n->prev_paint_rect.h > 0.0f)
+            damage_push(acc, ui, n->prev_paint_rect);
         /* Children still hanging off the departed node: a container paints
          * nothing of its own, so the node's own paint misses a removed panel's
-         * text. Their `paint_bounds` is captured per node by the same snapshot
-         * for exactly this reason. */
-        for (const optics_ui_node *c = n->first_child; c; c = c->next_sibling)
-            damage_push(acc, ui, c->has_render_rect ? c->render_paint_rect : c->final_rect);
+         * text. Their `prev_paint_rect` was snapshotted from the activated
+         * snapshot at optics_ui_end for exactly this reason. */
+        for (const optics_ui_node *c = n->first_child; c; c = c->next_sibling) {
+            const optics_gfx_rect cr = (c->prev_paint_rect.w > 0.0f && c->prev_paint_rect.h > 0.0f)
+                                           ? c->prev_paint_rect
+                                           : c->final_rect;
+            damage_push(acc, ui, cr);
+        }
     }
 }
 
@@ -496,20 +507,6 @@ static uint32_t damage_resolve(const optics_ui *ui,
      * frame, which is the same defect the repaint query carried. */
     if (optics_ui_caret_flip_pending(ui))
         damage_push(&acc, ui, ui->caret_rect);
-    /* Cover both the vacated pixels and the new ink, including the outer
-     * half of the stroke. The anchor widget tracks its own damage. */
-    if (tooltip_changed(ui)) {
-        const optics_ui_tooltip_visual *tips[] = {&ui->presented_tooltip, &ui->current_tooltip};
-        for (size_t i = 0; i < 2; ++i) {
-            const optics_ui_tooltip_visual *tip = tips[i];
-            if (!tip->active)
-                continue;
-            const float half = tip->stroke * 0.5f;
-            damage_push(&acc, ui,
-                        (optics_gfx_rect){tip->box.x - half, tip->box.y - half,
-                                          tip->box.w + tip->stroke, tip->box.h + tip->stroke});
-        }
-    }
     /* Fade ghosts paint outside the live tree (ADR-0078). Their damage must be
      * their *paint*, not their container box: a ghost's commands are the same ones
      * replay emits — outlines, icon halos, connected-tab shoulders — and those

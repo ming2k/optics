@@ -47,7 +47,7 @@ extern "C" {
 
 #define OPTICS_UI_VERSION_MAJOR 0
 #define OPTICS_UI_VERSION_MINOR 0
-#define OPTICS_UI_VERSION_PATCH 135
+#define OPTICS_UI_VERSION_PATCH 136
 
 /* Expand macro arguments before stringification. */
 #define OPTICS_UI_STRINGIFY_(x) #x
@@ -217,8 +217,15 @@ typedef struct optics_ui_key_state {
     bool overflowed;
 } optics_ui_key_state;
 
+typedef enum optics_ui_pointer_kind : uint32_t {
+    OPTICS_UI_POINTER_MOUSE = 0,
+    OPTICS_UI_POINTER_TOUCH = 1,
+    OPTICS_UI_POINTER_PEN = 2,
+} optics_ui_pointer_kind;
+
 typedef struct optics_ui_input {
     optics_gfx_point cursor; /* UI-space pixels */
+    optics_ui_pointer_kind pointer_kind;
     bool mouse_down[OPTICS_UI_MOUSE_COUNT];
     bool mouse_pressed[OPTICS_UI_MOUSE_COUNT];
     bool mouse_released[OPTICS_UI_MOUSE_COUNT];
@@ -800,6 +807,7 @@ typedef struct optics_ui_text_line {
     optics_ui_text_family family;
     bool italic;
     bool underline;
+    bool strikethrough;
 } optics_ui_text_line;
 
 typedef enum optics_ui_button_variant : uint32_t {
@@ -814,6 +822,13 @@ typedef enum optics_ui_checkbox_appearance : uint32_t {
     OPTICS_UI_CHECKBOX_SWITCH = 1, /* toggle switch */
     OPTICS_UI_CHECKBOX_RADIO = 2,  /* radio circle */
 } optics_ui_checkbox_appearance;
+
+/* Aspect-ratio fitting policy for optics_ui_image. */
+typedef enum optics_ui_image_fit : uint32_t {
+    OPTICS_UI_IMAGE_FILL = 0,    /* stretch to fill the box (default) */
+    OPTICS_UI_IMAGE_CONTAIN = 1, /* preserve aspect ratio inside the box, centered */
+    OPTICS_UI_IMAGE_COVER = 2,   /* preserve aspect ratio to fill the box, center-cropped */
+} optics_ui_image_fit;
 
 /* Per-kind content payload for optics_ui_widget_record.
  *
@@ -876,6 +891,9 @@ typedef struct optics_ui_widget_content {
      * corner arc demands; a skin that re-derived it would drift from the text
      * it is supposed to sit beside. */
     optics_gfx_point icon_origin;
+
+    /* IMAGE: aspect-ratio fit policy (OPTICS_UI_IMAGE_FILL = 0 default). */
+    optics_ui_image_fit image_fit;
 } optics_ui_widget_content;
 
 /* Everything a skin needs to draw one widget for one frame.
@@ -1196,11 +1214,10 @@ OPTICS_UI_API uint64_t optics_ui_last_presented_generation(const optics_ui *ui);
 OPTICS_UI_API const optics_gfx_display_list *
 optics_ui_snapshot_display_list(const optics_ui_scene_snapshot *snapshot);
 
-/* True if an eased value (hover/active fade, …) was still in transit during
- * the frame just built. An input-driven host that only paints on events should
- * schedule one more frame while this holds so animations settle to rest instead
- * of freezing mid-fade when input stops. Valid between optics_ui_end and the next
- * optics_ui_begin. */
+/* True while motion or a pending hover tooltip needs another UI frame.
+ * Continue building with elapsed dt_seconds even when no input arrives.
+ * Check optics_ui_frame_needs_repaint independently before painting.
+ * Valid between optics_ui_end and the next optics_ui_begin. */
 OPTICS_UI_API bool optics_ui_anim_pending(const optics_ui *ui);
 
 /* True if the frame just built would paint anything different from what is
@@ -1242,8 +1259,7 @@ OPTICS_UI_API bool optics_ui_frame_needs_repaint(const optics_ui *ui);
  *     contains it, whose rect is the display;
  *   - a text run contributes the measured glyph extent, not its command
  *     rectangle, because negative `rel` extents centre the run inside the box;
- *   - the caret, changed tooltip paint (both old and new bounds), and
- *     device-space fade ghosts contribute independently.
+ *   - the caret and device-space fade ghosts contribute independently.
  *
  * A repaint with no named region reports the viewport. The walk uses a fixed
  * buffer and allocates nothing. If more than `OPTICS_UI_DAMAGE_RECTS_CAPACITY`
@@ -1271,7 +1287,7 @@ OPTICS_UI_API uint32_t optics_ui_damage_rects(const optics_ui *ui,
 
 /* Accessibility reduced-motion switch. When enabled, every eased value in
  * ui resolves to its target within one frame — no fades, slides, or other
- * transitions — and optics_ui_anim_pending stays false. The host owns the policy
+ * transitions. Tooltip dwell still runs. The host owns the policy
  * (user preference); ui executes it. Default false. */
 OPTICS_UI_API void optics_ui_set_reduced_motion(optics_ui *ui, bool reduced);
 OPTICS_UI_API bool optics_ui_reduced_motion(const optics_ui *ui);
@@ -1327,7 +1343,9 @@ typedef struct optics_ui_box {
     optics_ui_align cross; /* vertical/cross item alignment override       */
     bool disabled;         /* non-interactive + dimmed                     */
     bool error;            /* validation-error styling                     */
-    const char *tooltip;   /* shown while this widget is hovered           */
+    /* Accessible description immediately. After 500 ms of hover the visual
+     * hint stays at the reveal point until exit. Touch has no hover hint. */
+    const char *tooltip;
     optics_ui_style style; /* per-call style overrides (ADR-0061)          */
 } optics_ui_box;
 
@@ -1495,8 +1513,9 @@ typedef enum optics_ui_place_mode : uint32_t {
     OPTICS_UI_PLACE_EXACT = 0,
     OPTICS_UI_PLACE_ANCHORED = 1,
     OPTICS_UI_PLACE_CENTERED = 2,
-    OPTICS_UI_PLACE_TOOLTIP = 3,
-    OPTICS_UI_PLACE_BACKDROP = 4,
+    OPTICS_UI_PLACE_TOOLTIP =
+        3, /* below anchor with gap, flip above on overflow, viewport-clamped */
+    OPTICS_UI_PLACE_BACKDROP = 4, /* fills the resolved placement area (bounds or display) */
 } optics_ui_place_mode;
 
 /* The placed container's identity, geometry and style live in `layout.box`,
@@ -1509,10 +1528,13 @@ typedef struct optics_ui_place_opts {
     optics_ui_layout_opts layout; /* first: layout.box is the descriptor's box at offset 0 */
     optics_ui_band band;
     optics_ui_place_mode mode;
-    optics_ui_align anchor_align; /* ANCHORED horizontal alignment against rect (default START) */
+    optics_ui_align
+        anchor_align; /* ANCHORED/TOOLTIP horizontal alignment against rect (default START) */
     optics_gfx_rect rect;
     optics_gfx_rect bounds;
     bool transient;
+    /* BACKDROP and TOOLTIP bands (and PLACE_TOOLTIP nodes) are hit-transparent
+     * by default; set interactive=true to opt them into occlusion and input. */
     bool interactive;
     /* When true, skip clamping the solved rect onto the placement area so
      * off-canvas sheets, curtains, and drawers can translate smoothly across
@@ -1547,6 +1569,9 @@ typedef struct optics_ui_text_span {
     optics_ui_text_family family; /* DEFAULT = the frame's family */
     bool italic;
     bool underline; /* draw a baseline-aligned underline (IME preedit, links, emphasis) */
+    bool strikethrough;
+    /* Opt this span into per-span hover/click hit-testing and pointer cursor. */
+    bool interactive;
 } optics_ui_text_span;
 
 typedef struct optics_ui_label_opts {
@@ -1566,6 +1591,13 @@ typedef struct optics_ui_label_opts {
      * spans that do not partition `text` are ignored (plain text). */
     const optics_ui_text_span *spans;
     uint32_t span_count;
+    /* Extra inter-line leading in logical px (text-scaled with font size);
+     * <= 0 keeps the engine default (`max(size * 0.25, 2)`). */
+    float line_gap;
+    /* Optional span-interaction outputs (written on every call when non-null;
+     * UINT32_MAX when no interactive span is hovered or clicked). */
+    uint32_t *out_hovered_span;
+    uint32_t *out_clicked_span;
 } optics_ui_label_opts;
 
 OPTICS_UI_API optics_ui_response optics_ui_label(optics_ui *ui, const optics_ui_label_opts *opts);
@@ -1581,13 +1613,16 @@ typedef struct optics_ui_icon_opts {
 OPTICS_UI_API optics_ui_response optics_ui_icon(optics_ui *ui, const optics_ui_icon_opts *opts);
 
 /* 3. Image — raster texture. `image` is retained by ui for as long as the
- * frame's commands live; the caller may release it once the call returns. */
+ * frame's commands live; the caller may release it once the call returns.
+ * Leaving `width` and `height` zero uses the image's intrinsic dimensions;
+ * specifying only one axis derives the other from the image's aspect ratio. */
 typedef struct optics_ui_image_opts {
     optics_ui_box box;
     optics_gfx_image *image;
     float width;
     float height;
     optics_gfx_color tint;
+    optics_ui_image_fit fit; /* 0 = FILL, CONTAIN, or COVER */
 } optics_ui_image_opts;
 
 OPTICS_UI_API optics_ui_response optics_ui_image(optics_ui *ui, const optics_ui_image_opts *opts);
@@ -1615,6 +1650,7 @@ typedef struct optics_ui_button_opts {
      * roving focus item inside a composite widget (see
      * optics_ui_pressable_opts.skip_tab). */
     bool skip_tab;
+    optics_ui_text_overflow overflow; /* single-line overflow policy (CLIP / ELLIPSIS) */
 } optics_ui_button_opts;
 
 OPTICS_UI_API optics_ui_response optics_ui_button(optics_ui *ui, const optics_ui_button_opts *opts);

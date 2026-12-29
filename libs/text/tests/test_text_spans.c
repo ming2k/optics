@@ -186,6 +186,128 @@ static void test_caret_measures_each_run_in_its_style(optics_text_ctx *t) {
     OT_EXPECT(hit == 4 || hit == 5);
 }
 
+static float first_line_x(optics_text_ctx *t, const layout *l, const char *s, size_t byte) {
+    return optics_text_paragraph_x_for_byte(
+        t, &(optics_text_paragraph_x_for_byte_opts){
+               .utf8 = s, .len = strlen(s), .paragraph = &l->para, .byte = byte});
+}
+
+static size_t first_line_hit(optics_text_ctx *t, const layout *l, const char *s, float x) {
+    return optics_text_paragraph_byte_at(
+        t, &(optics_text_paragraph_byte_at_opts){
+               .utf8 = s, .len = strlen(s), .paragraph = &l->para, .local_x = x});
+}
+
+static void test_script_spacing_across_runs(optics_text_ctx *t, float gap_em) {
+    static const char text[] = "a\xE9\xA2\x98"; /* a题 */
+    const optics_text_span spans[] = {{.byte_end = 1}, {.byte_end = 4, .style = {.color = 1}}};
+    const float latin = width_of(t, text, 1, &BASE);
+    const float han = width_of(t, text + 1, 3, &BASE);
+    const float gap = gap_em * BASE.size_px;
+    const float total = latin + gap + han;
+    const float stop = latin + gap * 0.5f;
+    layout l;
+    lay_out(t, &l, text, spans, 2, 0.0f, OPTICS_TEXT_ALIGN_START);
+    OT_REQUIRE(l.result == OPTICS_GFX_OK && l.para.run_count == 2);
+    OT_EXPECT(near(l.para.width, total));
+    OT_EXPECT(near(l.runs[1].x, latin + gap));
+    OT_EXPECT(near(first_line_x(t, &l, text, 1), stop));
+    OT_EXPECT(first_line_hit(t, &l, text, stop) == 1);
+    OT_EXPECT(first_line_hit(t, &l, text, stop * 0.5f - 0.05f) == 0);
+    OT_EXPECT(first_line_hit(t, &l, text, stop * 0.5f + 0.05f) == 1);
+    OT_EXPECT(first_line_hit(t, &l, text, (stop + total) * 0.5f - 0.05f) == 1);
+    OT_EXPECT(first_line_hit(t, &l, text, (stop + total) * 0.5f + 0.05f) == 4);
+
+    /* Count the gap during fit, then drop it when the boundary wraps. */
+    lay_out(t, &l, text, spans, 2, total - gap * 0.5f, OPTICS_TEXT_ALIGN_START);
+    OT_EXPECT(l.para.line_count == 2);
+    OT_EXPECT(near(l.lines[0].width, latin));
+    OT_EXPECT(near(l.lines[1].width, han));
+    OT_EXPECT(near(l.runs[1].x, 0.0f));
+
+    static const char spaced[] = "a \xE9\xA2\x98";
+    const optics_text_span separated[] = {{.byte_end = 2}, {.byte_end = 5}};
+    lay_out(t, &l, spaced, separated, 2, 0.0f, OPTICS_TEXT_ALIGN_START);
+    OT_EXPECT(near(l.runs[1].x, width_of(t, spaced, 2, &BASE)));
+    OT_EXPECT(near(first_line_x(t, &l, spaced, 2), l.runs[1].x));
+
+    /* Justification positions ink at the full gap, not the caret stop. */
+    static const char multi[] = "a\xE9\xA2\x98\nz";
+    const optics_text_span styled[] = {{.byte_end = 1}, {.byte_end = 6}};
+    const float justified = total + 4.0f * han;
+    for (uint32_t n = 0; n <= 2; n += 2) {
+        lay_out(t, &l, multi, n ? styled : nullptr, n, justified, OPTICS_TEXT_ALIGN_JUSTIFY);
+        OT_REQUIRE(l.result == OPTICS_GFX_OK && l.lines[0].run_count == 2);
+        OT_EXPECT(near(l.runs[1].x + han, justified));
+        const float x = first_line_x(t, &l, multi, 1);
+        OT_EXPECT(near(x, (latin + l.runs[1].x) * 0.5f));
+        OT_EXPECT(first_line_hit(t, &l, multi, x) == 1);
+        OT_EXPECT(first_line_hit(t, &l, multi, (x + justified) * 0.5f + 0.05f) == 4);
+    }
+}
+
+static const optics_text_spacing_policy TRACKED = {
+    .cjk_tracking_em = 0.02f, .latin_tracking_em = 0.01f, .interscript_gap_em = 0.16f};
+
+static void test_tracking_across_spans(optics_text_ctx *t, const char *text, size_t split,
+                                       float em) {
+    const optics_text_span spans[] = {{.byte_end = split},
+                                      {.byte_end = strlen(text), .style = {.color = 1}}};
+    layout l;
+    lay_out(t, &l, text, spans, 2, 0.0f, OPTICS_TEXT_ALIGN_START);
+    OT_REQUIRE(l.result == OPTICS_GFX_OK && l.para.run_count == 2);
+    const float natural = l.para.width;
+    const float pen = l.runs[1].x;
+    const float gap = BASE.size_px * em;
+    optics_text_stats before = {}, changed = {}, warm = {};
+    optics_text_get_stats(t, &before);
+    optics_text_set_spacing_policy(t, &TRACKED);
+    lay_out(t, &l, text, spans, 2, 0.0f, OPTICS_TEXT_ALIGN_START);
+    optics_text_get_stats(t, &changed);
+    OT_EXPECT(changed.paragraph_misses == before.paragraph_misses + 1);
+    OT_EXPECT(near(l.para.width, natural + gap));
+    OT_EXPECT(near(l.runs[1].x, pen + gap));
+    OT_EXPECT(near(first_line_x(t, &l, text, split), pen + gap * 0.5f));
+    OT_EXPECT(first_line_hit(t, &l, text, pen + gap * 0.5f) == split);
+
+    /* Reapplying the same policy or rejecting an invalid one must leave
+     * cached geometry reachable. */
+    optics_text_set_spacing_policy(t, &TRACKED);
+    optics_text_set_spacing_policy(t, &(optics_text_spacing_policy){.interscript_gap_em = -1.0f});
+    lay_out(t, &l, text, spans, 2, 0.0f, OPTICS_TEXT_ALIGN_START);
+    optics_text_get_stats(t, &warm);
+    OT_EXPECT(warm.paragraph_hits == changed.paragraph_hits + 1);
+    OT_EXPECT(near(l.para.width, natural + gap));
+    lay_out(t, &l, text, spans, 2, natural + gap * 0.5f, OPTICS_TEXT_ALIGN_START);
+    OT_EXPECT(l.para.line_count == 2);
+    OT_EXPECT(near(l.runs[1].x, 0.0f));
+    optics_text_set_spacing_policy(t, nullptr);
+    lay_out(t, &l, text, spans, 2, 0.0f, OPTICS_TEXT_ALIGN_START);
+    OT_EXPECT(near(l.para.width, natural));
+}
+
+static void test_mono_spans_keep_their_spacing(optics_text_ctx *t) {
+    /* An explicit mono span overrides a proportional paragraph family,
+     * including the boundary between independently styled code runs. */
+    const optics_text_span spans[] = {
+        {.byte_end = 1, .style = {.family = OPTICS_TEXT_FAMILY_MONO}},
+        {.byte_end = 2, .style = {.family = OPTICS_TEXT_FAMILY_MONO}},
+        {.byte_end = 5, .style = {.family = OPTICS_TEXT_FAMILY_MONO}},
+    };
+    const char *text = "ab题";
+    layout natural, tracked;
+    lay_out(t, &natural, text, spans, 3, 0.0f, OPTICS_TEXT_ALIGN_START);
+    const float stop = first_line_x(t, &natural, text, 2);
+    optics_text_set_spacing_policy(t, &TRACKED);
+    lay_out(t, &tracked, text, spans, 3, 0.0f, OPTICS_TEXT_ALIGN_START);
+    OT_REQUIRE(natural.para.run_count == 3 && tracked.para.run_count == 3);
+    OT_EXPECT(near(natural.para.width, tracked.para.width));
+    OT_EXPECT(near(natural.runs[1].x, tracked.runs[1].x));
+    OT_EXPECT(near(natural.runs[2].x, tracked.runs[2].x));
+    OT_EXPECT(near(first_line_x(t, &tracked, text, 2), stop));
+    optics_text_set_spacing_policy(t, nullptr);
+}
+
 static void test_cache_keys_layout_not_paint(optics_text_ctx *t) {
     const char *text = "cache me";
     optics_text_span spans[] = {{.byte_end = 6}, {.byte_end = 8, .style = {.color = 0xFF0000FFu}}};
@@ -244,6 +366,13 @@ int main(void) {
     test_rtl_runs_are_in_visual_order(t);
     test_justified_spanned_lines_fill_the_width(t);
     test_caret_measures_each_run_in_its_style(t);
+    test_script_spacing_across_runs(t, 0.25f);
+    optics_text_set_spacing_policy(t, &TRACKED);
+    test_script_spacing_across_runs(t, TRACKED.interscript_gap_em);
+    optics_text_set_spacing_policy(t, nullptr);
+    test_tracking_across_spans(t, "题库", 3, TRACKED.cjk_tracking_em);
+    test_tracking_across_spans(t, "ab", 1, TRACKED.latin_tracking_em);
+    test_mono_spans_keep_their_spacing(t);
     test_cache_keys_layout_not_paint(t);
     test_invalid_spans_are_rejected(t);
     test_line_gap_adds_leading(t);

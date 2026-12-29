@@ -172,38 +172,6 @@ optics_gfx_result optics_ui__compile_visuals(optics_ui *ui, optics_gfx_display_l
     if (r != OPTICS_GFX_OK)
         goto done;
 
-    const optics_ui_tooltip_visual *tip = &ui->current_tooltip;
-    if (tip->active) {
-        const float pad = 4.0f;
-        const float x = tip->box.x;
-        const float y = tip->box.y;
-        optics_gfx_geometry g_bg = optics_gfx_geom_rect(tip->box);
-        optics_gfx_brush b_bg = optics_gfx_brush_solid(tip->bg);
-        optics_gfx_encoder_draw_geometry(
-            enc, &(optics_gfx_encoder_draw_geometry_opts){.geom = &g_bg, .brush = &b_bg});
-
-        if (tip->stroke > 0.0f) {
-            optics_gfx_geometry g_border = optics_gfx_geom_rect(tip->box);
-            g_border.stroke.width = tip->stroke;
-            optics_gfx_brush b_border = optics_gfx_brush_solid(tip->border);
-            optics_gfx_encoder_draw_geometry(enc, &(optics_gfx_encoder_draw_geometry_opts){
-                                                      .geom = &g_border, .brush = &b_border});
-        }
-
-        if (ui->text) {
-            optics_text_style ts = {.size_px = tip->size, .color = tip->fg};
-            r = optics_text_record(ui->text,
-                                   &(optics_text_record_opts){.encoder = enc,
-                                                              .x = x + pad,
-                                                              .y = y + pad,
-                                                              .utf8 = ui->tooltip.text,
-                                                              .len = strlen(ui->tooltip.text),
-                                                              .style = ts});
-            if (r != OPTICS_GFX_OK)
-                goto done;
-        }
-    }
-
 #if OPTICS_DEVTOOLS_ENABLED
     /* Zero-damage visual overlays (ADR-0195): encoded into the snapshot's
      * immutable display list after optics_ui_end has resolved damage. */

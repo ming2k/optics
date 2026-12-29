@@ -120,10 +120,12 @@ static uint32_t hash_cmd(const optics_ui_draw_cmd *c) {
     /* The borrowed image pointer shapes the pixels too; without it an
      * image-only change left cmd_hash (and so subtree_changed) stale. */
     h = h * 31 + (uint32_t)(uintptr_t)c->image;
+    h = h * 31 + (uint32_t)c->image_fit;
     h = h * 31 + (uint32_t)c->text_overflow;
     h = h * 31 + hash_f32(c->text_fit_inset);
     h = h * 31 + ((uint32_t)c->text_anchor_end | ((uint32_t)c->anchor_end << 1));
-    h = h * 31 + ((uint32_t)c->center_x | ((uint32_t)c->center_y << 1));
+    h = h * 31 +
+        ((uint32_t)c->center_x | ((uint32_t)c->center_y << 1) | ((uint32_t)c->clamp_to_box << 2));
     /* DisplayList viewport: prefer caller-owned monotonic revision so identical
      * revisions never spuriously dirty the node; fall back to pointer identity
      * when revision is 0. Pointer identity is sound because the frame ledger

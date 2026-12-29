@@ -520,6 +520,9 @@ pub struct LabelOpts {
     pub overflow: TextOverflow,
     /// Justify wrapped lines at their UAX#14 break opportunities (ADR-0186).
     pub justify: bool,
+    /// Extra inter-line leading in logical px (scaled with text scale; `<= 0.0`
+    /// keeps the engine default).
+    pub line_gap: f32,
 }
 
 /// Default hover cursor for controls and optional override for a selectable row.

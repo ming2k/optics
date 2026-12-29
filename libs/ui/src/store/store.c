@@ -264,6 +264,8 @@ void optics_ui__store_reap(optics_ui *ui) {
         if (n->last_seen == ui->frame)
             continue;
         n->phase = OPTICS_UI_NODE_LEAVING;
+        if (n->pinned)
+            continue;
         if (++n->leaving_frames <= OPTICS_UI_LEAVE_GRACE_FRAMES)
             continue;
         optics_ui__node_free(ui, n);

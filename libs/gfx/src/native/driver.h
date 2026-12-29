@@ -21,6 +21,7 @@ constexpr bool native_has_device = true;
 optics_gfx_result native_open(const optics_gfx_device_desc *, native_device **);
 void native_close(native_device *);
 #ifdef OPTICS_GFX_WEBGPU
+#define WEB_IMPORT(name) [[clang::import_module(OPTICS_WEBGPU_MODULE), clang::import_name(#name)]]
 optics_gfx_format native_surface_format(void);
 uint32_t native_framebuffer_limit(const native_device *);
 #else

@@ -302,7 +302,27 @@ struct optics_gfx_device {
     void (*canvas_state_destroy)(optics_gfx_device *d);
     void *effect_state;
     void (*effect_state_destroy)(optics_gfx_device *d);
+
+    /* Held by live indexed textures. module_state_lock protects the page
+     * list and its free slots, never descriptor updates or GPU work. */
+    struct optics_gfx_vk_texture_page *indexed_pages;
 };
+
+/* The public factory uses just the bindless set. Indexed passes can add
+ * per-instance attributes, a sampled depth map and a depth-only pass. */
+typedef struct optics_gfx_vk_pipeline_bindings {
+    VkDescriptorSetLayout layouts[2];
+    uint32_t layout_count;
+    const optics_gfx_vertex_binding *instances;
+    bool depth_only;
+} optics_gfx_vk_pipeline_bindings;
+
+optics_gfx_result optics_gfx_vk_pipeline_with_bindings(
+    optics_gfx_device *d, const optics_gfx_graphics_pipeline_desc *desc,
+    const optics_gfx_vk_pipeline_bindings *bindings, optics_gfx_graphics_pipeline **out);
+optics_gfx_result optics_gfx_vk_target_create(optics_gfx_device *d,
+                                              const optics_gfx_target_desc *desc, bool sampled,
+                                              optics_gfx_target **out);
 
 optics_gfx_result optics_gfx_bindless_heap_init(optics_gfx_device *d);
 void optics_gfx_bindless_heap_destroy(optics_gfx_device *d);

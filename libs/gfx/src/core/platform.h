@@ -14,6 +14,8 @@ typedef struct optics_gfx_platform_mutex {
     bool held;
 } optics_gfx_platform_mutex;
 
+#define OPTICS_GFX_PLATFORM_MUTEX_INIT {.held = false}
+
 static inline bool optics_gfx_platform_mutex_init(optics_gfx_platform_mutex *m) {
     m->held = false;
     return true;
@@ -47,6 +49,8 @@ static inline void optics_gfx_platform_mutex_unlock(optics_gfx_platform_mutex *m
 
 typedef SRWLOCK optics_gfx_platform_mutex;
 
+#define OPTICS_GFX_PLATFORM_MUTEX_INIT SRWLOCK_INIT
+
 static inline bool optics_gfx_platform_mutex_init(optics_gfx_platform_mutex *m) {
     InitializeSRWLock(m);
     return true;
@@ -68,6 +72,8 @@ static inline void optics_gfx_platform_mutex_unlock(optics_gfx_platform_mutex *m
 #include <pthread.h>
 
 typedef pthread_mutex_t optics_gfx_platform_mutex;
+
+#define OPTICS_GFX_PLATFORM_MUTEX_INIT PTHREAD_MUTEX_INITIALIZER
 
 static inline bool optics_gfx_platform_mutex_init(optics_gfx_platform_mutex *m) {
     return pthread_mutex_init(m, nullptr) == 0;

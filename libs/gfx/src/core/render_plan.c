@@ -251,6 +251,7 @@ void optics_gfx_render_plan_init(optics_gfx_render_plan *plan,
     if (!plan)
         return;
     plan->node_count = 0;
+    plan->indexed = false;
     plan->target = target ? *target : (optics_gfx_render_target){};
 }
 

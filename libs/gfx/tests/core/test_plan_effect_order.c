@@ -151,6 +151,32 @@ int main(void) {
     uint8_t *px = calloc(1, BYTES);
     OT_EXPECT(px != nullptr);
 
+    /* A cancelled first use must leave a fresh target uninitialized.
+     * Multiple writes in one recording share a single rollback point. */
+    {
+        optics_gfx_frame *frame = nullptr;
+        OT_REQUIRE(optics_gfx_surface_begin_frame(s, nullptr, &frame) == OPTICS_GFX_OK);
+        OT_EXPECT(fill_target(canvas, frame, capture, 40) == OPTICS_GFX_OK);
+        OT_EXPECT(fill_target(canvas, frame, capture, 80) == OPTICS_GFX_OK);
+        optics_gfx_image *pending = blur(filter_a, frame, capture);
+        OT_REQUIRE(pending != nullptr);
+        optics_gfx_frame_cancel(frame);
+        OT_EXPECT(capture->current_layout == VK_IMAGE_LAYOUT_UNDEFINED);
+        OT_EXPECT(!pending->deferred_pending);
+
+        OT_REQUIRE(optics_gfx_surface_begin_frame(s, nullptr, &frame) == OPTICS_GFX_OK);
+        OT_EXPECT(fill_target(canvas, frame, capture, 128) == OPTICS_GFX_OK);
+        OT_EXPECT(present_centre(s, canvas, frame, capture, px) == 128);
+
+        /* Cancelling after prepare preserves the last submitted contents. */
+        OT_REQUIRE(optics_gfx_surface_begin_frame(s, nullptr, &frame) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_frame_prepare_image_target(frame, capture) == OPTICS_GFX_OK);
+        optics_gfx_frame_cancel(frame);
+        OT_EXPECT(capture->current_layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        OT_REQUIRE(optics_gfx_surface_begin_frame(s, nullptr, &frame) == OPTICS_GFX_OK);
+        OT_EXPECT(present_centre(s, canvas, frame, capture, px) == 128);
+    }
+
     /* ---- 1. Two writers, then an effect: it binds to the last one ---- */
     {
         optics_gfx_frame *frame = nullptr;

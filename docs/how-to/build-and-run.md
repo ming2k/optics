@@ -66,11 +66,11 @@ A Linux launch with logging enabled can produce the following messages.
 
 ```text
 [optics_gfx INFO] gfx:0: device created: <GPU> (gfx q=0, xfer q=0, validation=off, headless=no)
-[optics_gfx INFO] glyph:0: <font file> (upem=1000, packed R8 atlas 4096x4096, glyph 'A' = 11x12, 7 fallback face(s))
+[optics_gfx INFO] text:0: <font file> (upem=1000, packed R8 atlas 4096x4096, glyph 'A' = 11x12, 7 fallback face(s))
 first frame presented: 1120x760 logical, 2240x1520 device (scale=2.00)
 ```
 
-The `glyph:` line appears only for a program that shapes text, so `canvas_window`
+The `text:` line appears only for a program that shapes text, so `canvas_window`
 (linking `window` + `gfx` only) skips it. The `first frame presented` line proves
 presentation reached the compositor: it reports the logical size, the device
 extent, and the scale the backend resolved (`2.00` above is a HiDPI monitor). A
@@ -193,9 +193,11 @@ the absence of a display.
 | `AT_SPI_BUS_ADDRESS` | Linux accessibility | Connect directly to this accessibility bus and bypass session discovery. |
 | `OPTICS_WINDOW_A11Y_FORCE`, `GTK_A11Y` | Linux accessibility | Set the first to `1` for immediate activation. When unset, the bridge checks `GTK_A11Y`. Empty, `0` and `none` leave activation to desktop settings (ADR-0103). |
 
-On Linux the startup theme query reads the GNOME color scheme through
-`gsettings`. A failed query falls back to dark. Live changes use the
-desktop portal when available.
+On Linux builds with libsystemd, the startup theme query checks the XDG
+Settings portal first. If unavailable, it tries GNOME’s `gsettings` and
+falls back to dark if that fails. A successful query can report no
+preference. Live updates require the portal and a running window loop.
+Color scheme and accessibility preferences have separate callbacks.
 
 To exercise the software Vulkan ICD end to end:
 

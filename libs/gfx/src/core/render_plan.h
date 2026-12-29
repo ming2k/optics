@@ -145,6 +145,7 @@ typedef struct optics_gfx_render_plan {
     optics_gfx_render_target target;
     optics_gfx_render_node nodes[OPTICS_GFX_RENDER_PLAN_MAX_NODES];
     uint32_t node_count;
+    bool indexed; /* The surface was initialized by an indexed pass before Canvas. */
     optics_gfx_render_access accesses[OPTICS_GFX_RENDER_PLAN_MAX_ACCESSES];
 } optics_gfx_render_plan;
 

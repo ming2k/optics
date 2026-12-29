@@ -40,6 +40,14 @@ typedef struct optics_ui_scroll_state {
     float visibility;
     float prev_offset_x, prev_offset_y;
     bool has_prev_offset;
+    /* Clamped scrollable ranges persisted by layout/solve.c so direct touch
+     * drag scrolling works even when scrollbar chrome is hidden (ADR-0230). */
+    float max_scroll_x, max_scroll_y;
+    /* Direct-manipulation touch drag + momentum fling state (ADR-0230). */
+    bool touch_scrolling;
+    uint8_t touch_axes; /* nonzero while tracking a contact */
+    float touch_last_x, touch_last_y;
+    float vel_x, vel_y;
 } optics_ui_scroll_state;
 
 /* Scrollbar geometry helpers shared across flex layout (gutter reservation),

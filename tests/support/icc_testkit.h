@@ -345,4 +345,86 @@ static inline size_t icc_build_mft1_constant_white(uint8_t *data, icc_tag_def *d
     return t.len;
 }
 
+/* Five-stage ICC v4 lutAtoBType ('mAB ') verifying ICC.1 §10.10 order
+ * (A -> CLUT -> M -> Matrix+Offset -> B):
+ *   - A curves map every channel to 0;
+ *   - CLUT maps (0,0,0) -> (0,0,0) and all other corners to (1,0,0);
+ *   - M curves are identity;
+ *   - 3x3 matrix is 0 with D50 white offset (0.9642, 1.0, 0.8251);
+ *   - B curves are identity.
+ * Any input therefore evaluates to D50 white (sRGB 255,255,255); reversed
+ * stage order or dropped matrix offsets produce black instead. */
+static inline size_t icc_build_mab_five_stage_white(uint8_t *data, icc_tag_def *def) {
+    icc_writer t = {};
+    w_tag_begin(&t, "A2B0");
+    w_tag_sig(&t, "mAB ");
+    w_u32(&t, 0);
+    w_u8(&t, 3);
+    w_u8(&t, 3);
+    w_u8(&t, 0);
+    w_u8(&t, 0);
+    /* Layout after 32-byte header (each 2-entry curv is 16 bytes, 4-byte aligned):
+     *   32:  B curves (3 * 16 = 48 bytes)
+     *   80:  Matrix + offset (12 * 4 = 48 bytes)
+     *   128: M curves (3 * 16 = 48 bytes)
+     *   176: CLUT (20-byte header + 2^3 * 3 bytes = 44 bytes)
+     *   220: A curves (3 * 16 = 48 bytes) */
+    w_u32(&t, 32);  /* B */
+    w_u32(&t, 80);  /* Matrix + offset */
+    w_u32(&t, 128); /* M */
+    w_u32(&t, 176); /* CLUT */
+    w_u32(&t, 220); /* A */
+    /* B curves: identity */
+    for (int ch = 0; ch < 3; ++ch) {
+        w_tag_sig(&t, "curv");
+        w_u32(&t, 0);
+        w_u32(&t, 2);
+        w_u16(&t, 0);
+        w_u16(&t, 65535);
+    }
+    /* Matrix (zero) + offset (D50 white) */
+    for (int i = 0; i < 9; ++i)
+        w_s15f16(&t, 0.0);
+    w_s15f16(&t, 0.9642);
+    w_s15f16(&t, 1.0);
+    w_s15f16(&t, 0.8251);
+    /* M curves: identity */
+    for (int ch = 0; ch < 3; ++ch) {
+        w_tag_sig(&t, "curv");
+        w_u32(&t, 0);
+        w_u32(&t, 2);
+        w_u16(&t, 0);
+        w_u16(&t, 65535);
+    }
+    /* CLUT: 2x2x2, 8-bit precision */
+    w_u8(&t, 2);
+    w_u8(&t, 2);
+    w_u8(&t, 2);
+    for (int i = 3; i < 16; ++i)
+        w_u8(&t, 0);
+    w_u8(&t, 1); /* 8-bit precision */
+    w_u8(&t, 0);
+    w_u8(&t, 0);
+    w_u8(&t, 0);
+    for (int idx = 0; idx < 8; ++idx) {
+        w_u8(&t, idx == 0 ? 0 : 255);
+        w_u8(&t, 0);
+        w_u8(&t, 0);
+    }
+    /* A curves: zero every channel */
+    for (int ch = 0; ch < 3; ++ch) {
+        w_tag_sig(&t, "curv");
+        w_u32(&t, 0);
+        w_u32(&t, 2);
+        w_u16(&t, 0);
+        w_u16(&t, 0);
+    }
+    w_tag_end(&t);
+    memcpy(data, t.buf, t.len);
+    def->sig = t.tags[0];
+    def->offset = t.tags[1];
+    def->size = t.tags[2];
+    return t.len;
+}
+
 #endif /* OPTICS_GFX_TEST_ICC_KIT_H */

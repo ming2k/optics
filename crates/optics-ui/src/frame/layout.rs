@@ -104,22 +104,43 @@ impl<'frame> Frame<'frame> {
             };
             let response =
                 Response::from_raw(unsafe { sys::optics_ui_pressable_begin(self.ui, &raw_opts) });
+            struct PressableGuard(*mut sys::optics_ui);
+            impl Drop for PressableGuard {
+                fn drop(&mut self) {
+                    unsafe { sys::optics_ui_pressable_end(self.0) };
+                }
+            }
+            let _guard = PressableGuard(self.ui);
             let result = body(self);
-            unsafe { sys::optics_ui_pressable_end(self.ui) };
+            drop(_guard);
             (response, result)
         } else if is_col {
             let mut raw_opts = opts.to_raw();
             raw_opts.box_.tooltip = c_tip.as_ref().map_or(std::ptr::null(), |t| t.as_ptr());
             unsafe { sys::optics_ui_column_begin(self.ui, &raw_opts) };
+            struct CloseGuard(*mut sys::optics_ui);
+            impl Drop for CloseGuard {
+                fn drop(&mut self) {
+                    unsafe { sys::optics_ui_close(self.0) };
+                }
+            }
+            let _guard = CloseGuard(self.ui);
             let r = body(self);
-            unsafe { sys::optics_ui_close(self.ui) };
+            drop(_guard);
             (Response::default(), r)
         } else {
             let mut raw_opts = opts.to_raw();
             raw_opts.box_.tooltip = c_tip.as_ref().map_or(std::ptr::null(), |t| t.as_ptr());
             unsafe { sys::optics_ui_row_begin(self.ui, &raw_opts) };
+            struct CloseGuard(*mut sys::optics_ui);
+            impl Drop for CloseGuard {
+                fn drop(&mut self) {
+                    unsafe { sys::optics_ui_close(self.0) };
+                }
+            }
+            let _guard = CloseGuard(self.ui);
             let r = body(self);
-            unsafe { sys::optics_ui_close(self.ui) };
+            drop(_guard);
             (Response::default(), r)
         }
     }
@@ -171,9 +192,14 @@ impl<'frame> Frame<'frame> {
             ..Default::default()
         };
         unsafe { sys::optics_ui_scroll_begin(self.ui, &opts) };
-        let r = body(self);
-        unsafe { sys::optics_ui_scroll_end(self.ui) };
-        r
+        struct ScrollGuard(*mut sys::optics_ui);
+        impl Drop for ScrollGuard {
+            fn drop(&mut self) {
+                unsafe { sys::optics_ui_scroll_end(self.0) };
+            }
+        }
+        let _guard = ScrollGuard(self.ui);
+        body(self)
     }
 
     pub fn place<R>(
@@ -187,9 +213,14 @@ impl<'frame> Frame<'frame> {
         raw.layout.box_.id = c.as_ptr();
         let open = unsafe { sys::optics_ui_place_begin(self.ui, &raw) };
         if open {
-            let r = body(self);
-            unsafe { sys::optics_ui_place_end(self.ui) };
-            Some(r)
+            struct PlaceGuard(*mut sys::optics_ui);
+            impl Drop for PlaceGuard {
+                fn drop(&mut self) {
+                    unsafe { sys::optics_ui_place_end(self.0) };
+                }
+            }
+            let _guard = PlaceGuard(self.ui);
+            Some(body(self))
         } else {
             None
         }
@@ -326,10 +357,31 @@ impl<'a, 'frame> FlexBuilder<'a, 'frame> {
         self
     }
 
+    /// Align children to the start along the cross-axis.
+    #[inline]
+    pub fn items_start(mut self) -> Self {
+        self.opts.cross = Align::Start;
+        self
+    }
+
     /// Center children along the cross-axis.
     #[inline]
     pub fn items_center(mut self) -> Self {
         self.opts.cross = Align::Center;
+        self
+    }
+
+    /// Align children to the end along the cross-axis.
+    #[inline]
+    pub fn items_end(mut self) -> Self {
+        self.opts.cross = Align::End;
+        self
+    }
+
+    /// Stretch children to fill the cross-axis.
+    #[inline]
+    pub fn items_stretch(mut self) -> Self {
+        self.opts.cross = Align::Stretch;
         self
     }
 
@@ -609,10 +661,16 @@ impl<'a, 'frame> StackBuilder<'a, 'frame> {
 
     pub fn show<R>(self, body: impl FnOnce(&mut Frame<'_>) -> R) -> R {
         let raw = self.opts.to_raw();
-        unsafe { sys::optics_ui_stack_begin(self.frame.ui, &raw) };
-        let r = body(self.frame);
-        unsafe { sys::optics_ui_stack_end(self.frame.ui) };
-        r
+        let ui = self.frame.ui;
+        unsafe { sys::optics_ui_stack_begin(ui, &raw) };
+        struct StackGuard(*mut sys::optics_ui);
+        impl Drop for StackGuard {
+            fn drop(&mut self) {
+                unsafe { sys::optics_ui_stack_end(self.0) };
+            }
+        }
+        let _guard = StackGuard(ui);
+        body(self.frame)
     }
 }
 
@@ -783,9 +841,15 @@ impl<'a, 'frame> GridBuilder<'a, 'frame> {
 
     /// Execute the body within the grid container.
     pub fn show<R>(self, body: impl FnOnce(&mut Frame<'_>) -> R) -> R {
-        unsafe { sys::optics_ui_grid_begin(self.frame.ui, &self.opts) };
-        let r = body(self.frame);
-        unsafe { sys::optics_ui_grid_end(self.frame.ui) };
-        r
+        let ui = self.frame.ui;
+        unsafe { sys::optics_ui_grid_begin(ui, &self.opts) };
+        struct GridGuard(*mut sys::optics_ui);
+        impl Drop for GridGuard {
+            fn drop(&mut self) {
+                unsafe { sys::optics_ui_grid_end(self.0) };
+            }
+        }
+        let _guard = GridGuard(ui);
+        body(self.frame)
     }
 }

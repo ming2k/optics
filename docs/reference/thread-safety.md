@@ -53,6 +53,17 @@ The caller can still use gfx from multiple threads, with these rules:
 | Upload images concurrently                  | Safe: uploads check out staging buffers from a locked pool and the queue submit is internally locked (ADR-0022). Worker threads may upload in parallel on one device. |
 | Drive two windows                           | One surface per window. Submits from different threads are safe: `vkQueueSubmit2`/`vkQueuePresentKHR` are serialised by the device's queue lock (the same lock that makes worker-thread uploads sound). |
 
+## Window, UI, text and app contracts
+
+| Surface | Threading rule |
+|---------|----------------|
+| `optics_window_run` / `optics_app_run` | Owns the window main thread. All lifecycle callbacks (`start`, `build`, `record`, `on_event`, `feedback`, `stop`), `optics_window_request_animation_frame` (`Application::request_frame`), `optics_window_schedule_wake_ms`, `optics_window_get_state`, and `optics_window_set_cursor` are strictly window-thread-affine across Wayland, Win32, Cocoa, and Android ([ADR-0230](../adr/0230-touch-modality-scroll-physics-and-android-host-integration.md)). |
+| `optics_window_post_to_main_thread` / `optics_app_post` (`Application::post`) | Free-threaded. The single cross-thread wakeup channel into an active window loop; callbacks run FIFO on the window main thread. To wake the loop for a redraw from a worker thread or OS callback, post `optics_window_request_animation_frame` (`Application::post(Application::request_frame)`). |
+| `optics_window_a11y_prefs_query` | Thread-safe across all backends (including Android's mutex-guarded JNI preference cache). `optics_window_a11y_prefs_watch` callbacks always run on the window main thread. |
+| `optics_window_supports` / `optics_window_backend_name` | Free-threaded static queries, safe before `optics_window_run`. |
+| `optics_ui_*` / `optics_text_*` | Single-threaded per context. Refcounts on `optics_ui_scene_snapshot` and `optics_text_ctx` are atomic, but mutation and frame building belong to the context's owning thread. |
+| `optics_window_headless_*` / `optics_app_headless_*` | Per-session thread-local binding; independent headless sessions may run concurrently on separate threads without cross-talk. |
+
 ## Vulkan external synchronisation
 
 The Vulkan handles gfx returns inherit Vulkan's "externally

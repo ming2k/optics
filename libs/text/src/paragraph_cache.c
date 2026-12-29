@@ -42,7 +42,7 @@ typedef struct txt_para_entry {
     bool italic;
     optics_text_family family;
     float scale;
-    uint32_t lang_gen;
+    uint32_t shaping_gen;
     float max_width;
     float line_height;
     float line_gap;
@@ -117,7 +117,7 @@ static uint32_t fnv1a_bytes(uint32_t h, const void *data, size_t n) {
 txt_para_key txt_para_cache_key(const optics_text_ctx *t, const optics_text_paragraph_opts *po,
                                 const optics_text_style *st) {
     const float scale = t->scale > 0.0f ? t->scale : 1.0f;
-    const uint32_t lang_gen = t->lang_gen;
+    const uint32_t shaping_gen = t->shaping_gen;
     uint32_t h = 2166136261u;
     h = fnv1a_bytes(h, po->utf8, po->len);
     h = fnv1a_bytes(h, &st->size_px, sizeof st->size_px);
@@ -126,7 +126,7 @@ txt_para_key txt_para_cache_key(const optics_text_ctx *t, const optics_text_para
     h = fnv1a_bytes(h, &it, sizeof it);
     h = fnv1a_bytes(h, &st->family, sizeof st->family);
     h = fnv1a_bytes(h, &scale, sizeof scale);
-    h = fnv1a_bytes(h, &lang_gen, sizeof lang_gen);
+    h = fnv1a_bytes(h, &shaping_gen, sizeof shaping_gen);
     h = fnv1a_bytes(h, &po->max_width, sizeof po->max_width);
     h = fnv1a_bytes(h, &po->line_height, sizeof po->line_height);
     h = fnv1a_bytes(h, &po->line_gap, sizeof po->line_gap);
@@ -152,7 +152,8 @@ txt_para_key txt_para_cache_key(const optics_text_ctx *t, const optics_text_para
     h ^= h >> 15;
     h *= 0x846ca68bu;
     h ^= h >> 16;
-    return (txt_para_key){.opts = po, .style = st, .scale = scale, .lang_gen = lang_gen, .hash = h};
+    return (txt_para_key){
+        .opts = po, .style = st, .scale = scale, .shaping_gen = shaping_gen, .hash = h};
 }
 
 static bool para_key_eq(const txt_para_entry *e, const txt_para_key *key) {
@@ -161,7 +162,7 @@ static bool para_key_eq(const txt_para_entry *e, const txt_para_key *key) {
     if (e->hash != key->hash || e->len != po->len)
         return false;
     if (e->size_px != st->size_px || e->weight != st->weight || e->italic != st->italic ||
-        e->family != st->family || e->scale != key->scale || e->lang_gen != key->lang_gen ||
+        e->family != st->family || e->scale != key->scale || e->shaping_gen != key->shaping_gen ||
         e->max_width != po->max_width || e->line_height != po->line_height ||
         e->line_gap != po->line_gap || e->align != po->align || e->max_lines != po->max_lines ||
         e->overflow != po->overflow || e->span_count != po->span_count)
@@ -401,7 +402,7 @@ void txt_para_cache_insert(optics_text_ctx *t, const txt_para_key *key,
         .italic = st->italic,
         .family = st->family,
         .scale = key->scale,
-        .lang_gen = key->lang_gen,
+        .shaping_gen = key->shaping_gen,
         .max_width = po->max_width,
         .line_height = po->line_height,
         .line_gap = po->line_gap,

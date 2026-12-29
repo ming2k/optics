@@ -20,7 +20,11 @@ returns a nonzero status. See [setup](guides/setup.md) for dependencies.
 
 The experimental [Android profile](../how-to/run-on-android.md) targets
 arm64-v8a, API 33+ and the same [Vulkan requirements](../explanation/vulkan-backend.md#device-selection)
-as Linux. The NDK backend uses NativeActivity, AChoreographer and AFontMatcher.
+as Linux. The NDK backend uses NativeActivity, AChoreographer, AFontMatcher,
+JNI `a11y_prefs` (`fontScale`, `animator_duration_scale`,
+`high_text_contrast_enabled`), and Rust `optics_window::android` bindings
+([ADR-0225](../adr/0225-android-native-vulkan.md),
+[ADR-0230](../adr/0230-touch-modality-scroll-physics-and-android-host-integration.md)).
 The Linux CI job cross-compiles the SDK and device tests with and without
 text. It checks install plans, signed debug packages, unsigned release
 packages, Java services, API 33 imports and 16 KiB alignment.
@@ -31,6 +35,18 @@ and Mali. Nightly runs additionally require the minimum and target APIs,
 4 KiB and 16 KiB devices and reviewed performance budgets. Results apply
 only to the tested hardware and revision.
 [ADR-0225](../adr/0225-android-native-vulkan.md) describes the split.
+
+## Indexed triangles
+
+The [indexed pass](../reference/api.md#indexed-pass) supports full-damage
+SDR surfaces, per-draw fragment programs and one optional projected depth
+texture. Device limits still apply to the requested extent and depth size.
+
+| Backend | Requirements |
+|---|---|
+| Vulkan on Linux and Android | Supply target-specific SPIR-V. Custom programs or projected depth require 160 bytes of push constants. The projection uses a sampleable D32 image. Android shares the Vulkan sources and needs device testing. |
+| Browser WebGPU | Supply WGSL. The driver uses 16 vertex attributes across the mesh and instance buffers. The projection uses a `depth32float` texture. Raw buffers and general shader bindings remain private. |
+| D3D12, Metal, CPU | The indexed pass is unavailable. |
 
 ## Browser rendering
 
@@ -78,7 +94,7 @@ with headless tests that run on every platform (ADR-0202):
 | Policy | Shared home | Test |
 |---|---|---|
 | Native key → key id | `src/input/platform_keymap.c` | `libs/window/tests/input/test_platform_keymap.c` |
-| Input accumulation, pointer buttons and scrolling | `src/input/platform_input.c` and `src/input/platform_input.h` | `libs/window/tests/input/test_platform_input.c` |
+| Input accumulation, pointer modality, buttons and scrolling | `src/input/platform_input.c` and `src/input/platform_input.h` | `libs/window/tests/input/test_platform_input.c` |
 | UTF-8 clipping, text predicate | `src/input/platform_text.c` | `libs/window/tests/input/test_platform_text.c` |
 | Cursor policy and image validation | `src/input/cursor.c` and `src/input/cursor_image.h` | `libs/window/tests/input/test_cursor.c`, `libs/window/tests/test_app_api.c` |
 | File selection size and termination | `src/picker.h` | `libs/window/tests/test_uri.c`, `libs/window/tests/test_file_dialog_portal.c` |
@@ -117,7 +133,7 @@ for completion. There is one in-flight slot, and sampled image data is packed
 into the frame stream. Budget for this upload and synchronization cost.
 
 The Windows and macOS compositors support SDR sRGB surfaces. HDR, GPU image
-attachments, depth passes, GPU timestamps, custom compute and image effects
+attachments, caller-managed depth passes, GPU timestamps, custom compute and image effects
 require the Vulkan backend and device support. Linux and Android install
 `vulkan.h`, `compute.h` and `effect.h`. See the [header matrix](../reference/api.md#headers).
 A successful shader build alone does not establish platform support. Require
@@ -140,7 +156,7 @@ platform code must preserve them:
    geometry, and layout use logical pixels; the host reports the
    device-pixel ratio via `optics_window_ui_start_info.scale` / `optics_window_ui_host.set_scale`
    (Wayland fractional-scale, Win32 per-monitor DPI, Cocoa
-   `backingScaleFactor`).
+   `backingScaleFactor`, Android display density).
 2. **CPU canvas as the rendering oracle.** `canvas_cpu` is a pixel-level
    reimplementation of the GPU canvas pipeline (ADR-0019) and runs
    identically on every OS. Rendering conformance tests compare GPU
@@ -151,7 +167,7 @@ platform code must preserve them:
    supplies the deadline sleep.
 4. **Async paste.** `optics_window_ui_services.clipboard_request_text` is always answered
    later via `optics_window_ui_host.paste` — never synchronously — matching the strictest
-   platform (Wayland) so all three behave alike. On Wayland the read runs
+   platform (Wayland) so all backends behave alike. On Wayland the read runs
    on a detached helper thread with a hard 5 s deadline (a stuck or
    malicious selection owner cannot hang the UI) and completion is
    delivered through `optics_window_post_to_main_thread`; the DND drop read and
@@ -162,7 +178,7 @@ platform code must preserve them:
    `optics_window_input.preedit_utf8` + cursor/clause fields; the candidate window
    is positioned from `optics_window_ui_frame.text.caret`; `ime_delete_before/after` covers
    `delete_surrounding_text`. Platform IMEs (text-input-v3, IMM/TSF,
-   NSTextInputClient) must reduce to exactly these fields. Strings clipped
+   NSTextInputClient, Android `InputConnection`) must reduce to exactly these fields. Strings clipped
    into the fixed-size input buffers (`text_utf8[256]`,
    `preedit_utf8[OPTICS_WINDOW_PREEDIT_MAX=256]`) go through the shared
    boundary-aware helpers (`src/input/platform_text.h`) — never a raw byte cap

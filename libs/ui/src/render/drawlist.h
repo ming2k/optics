@@ -71,11 +71,16 @@ typedef struct optics_ui_draw_cmd {
      * using `rel.x` / `rel.y` as an optional offset from centre. */
     bool center_x;
     bool center_y;
+    /* For non-text commands: intersect the resolved rect with the owning node's
+     * solved box so decorations (underlines, strikethroughs, span chips) never
+     * spill outside a constrained widget. */
+    bool clamp_to_box;
     optics_ui_icon_id icon_id; /* OPTICS_UI_DRAW_ICON: built-in or context-registered id */
     /* OPTICS_UI_DRAW_IMAGE / OPTICS_UI_DRAW_DISPLAY_LIST: host objects. Each is
      * retained in the frame reference ledger when its command is pushed, so the
      * caller's own reference may be dropped as soon as the build call returns. */
     optics_gfx_image *image;
+    optics_ui_image_fit image_fit;
     const optics_gfx_display_list *display_list;
     uint64_t display_list_revision; /* caller content revision; 0 = pointer identity */
 } optics_ui_draw_cmd;

@@ -485,8 +485,15 @@ void optics_ui__textedit_emit(optics_ui *ui, optics_ui_textedit_frame *frame) {
     const float caret_trim = 1.0f;
     const float snapped_caret_h = fmaxf(roundf(caret_h - 2.0f * caret_trim), ceilf(font_size));
     const float snapped_caret_y = roundf(caret_y + dy + (caret_h - snapped_caret_h) * 0.5f);
-    optics_gfx_rect caret_rect = {roundf(dx + caret_x), snapped_caret_y, OPTICS_UI_TEXTEDIT_CARET_W,
-                                  snapped_caret_h};
+    /* Keep the logical insertion axis for the platform. Snap the stroke in
+     * device pixels, keeping it visible at the clipped viewport edges. */
+    const float axis = dx + caret_x;
+    const float pixels = fmaxf(1.0f, roundf(OPTICS_UI_TEXTEDIT_CARET_W * ui->scale));
+    const float first = ceilf(text_x0 * ui->scale);
+    const float last = floorf((text_x0 + layout->view_w) * ui->scale) - pixels;
+    const float left = fmaxf(first, fminf(last, roundf(axis * ui->scale - pixels * 0.5f)));
+    const optics_gfx_rect caret_rect = {left / ui->scale, snapped_caret_y, pixels / ui->scale,
+                                        snapped_caret_h};
 
     /* Selection (single-line) */
     optics_gfx_rect sel_rect = {};
@@ -496,7 +503,7 @@ void optics_ui__textedit_emit(optics_ui *ui, optics_ui_textedit_frame *frame) {
         const size_t hi = view.cursor < view.anchor ? view.anchor : view.cursor;
         float x1 = te_x_for_byte(ui, buf, len, lo, font_size);
         float x2 = te_x_for_byte(ui, buf, len, hi, font_size);
-        sel_rect = (optics_gfx_rect){dx + x1, text_y, x2 - x1, line_h};
+        sel_rect = (optics_gfx_rect){dx + fminf(x1, x2), text_y, fabsf(x2 - x1), line_h};
         sel_rect_count = 1;
     }
 
@@ -543,9 +550,9 @@ void optics_ui__textedit_emit(optics_ui *ui, optics_ui_textedit_frame *frame) {
     /* Platform caret and context reporting */
     if (!disabled && r->focused && buf && buf_cap > 1) {
         optics_ui__set_caret_rect(ui, (optics_gfx_rect){
-                                          n->prev_rect.x + caret_rect.x,
+                                          n->prev_rect.x + axis,
                                           n->prev_rect.y + caret_rect.y,
-                                          2.0f,
+                                          OPTICS_UI_TEXTEDIT_CARET_W,
                                           caret_rect.h,
                                       });
         if (!opts->readonly) {

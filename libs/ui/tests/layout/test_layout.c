@@ -736,6 +736,44 @@ static void test_wrap_row_contains_its_lines_in_scroll(void) {
     optics_ui_release(ui);
 }
 
+static void test_wrap_row_clamps_oversized_intrinsic_child(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    optics_ui_input in = {.display_size = {400, 300}, .dt_seconds = 0.016f};
+
+    optics_ui_begin(ui, &in);
+    optics_ui_wrap_begin(
+        ui, &(optics_ui_layout_opts){.box = {.id = "narrow_wrap", .width = 160.0f}, .gap = 6.0f});
+    optics_ui_label(
+        ui, &(optics_ui_label_opts){
+                .box = {.id = "long_ellip"},
+                .text = "A very long single-line label that exceeds one hundred sixty pixels",
+                .overflow = OPTICS_UI_TEXT_OVERFLOW_ELLIPSIS,
+            });
+    optics_ui_label(
+        ui, &(optics_ui_label_opts){
+                .box = {.id = "long_wrap"},
+                .text = "A wrapping paragraph inside a narrow wrap container must reflow cleanly",
+                .wrap = true,
+            });
+    optics_ui_wrap_end(ui);
+    optics_ui_test_end(ui);
+
+    optics_ui_node *wrap = optics_ui_node_first_child(optics_ui_root(ui));
+    optics_ui_node *ellip = wrap ? optics_ui_node_first_child(wrap) : nullptr;
+    optics_ui_node *para = ellip ? optics_ui_node_next_sibling(ellip) : nullptr;
+    OT_REQUIRE(wrap && ellip && para);
+    const optics_gfx_rect wr = optics_ui_node_bounds(wrap);
+    const optics_gfx_rect er = optics_ui_node_bounds(ellip);
+    const optics_gfx_rect pr = optics_ui_node_bounds(para);
+    OT_EXPECT(er.w <= wr.w + 0.5f);
+    OT_EXPECT(pr.w <= wr.w + 0.5f);
+    OT_EXPECT(pr.h > 30.0f);
+    OT_EXPECT(pr.y + pr.h <= wr.y + wr.h + 0.5f);
+
+    optics_ui_release(ui);
+}
+
 static void test_stack_layering_layout(void) {
     optics_ui *ui = nullptr;
     OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
@@ -957,6 +995,7 @@ int main(void) {
     test_wrap_row_measures_all_its_lines();
     test_wrap_row_that_fits_stays_one_line();
     test_wrap_row_contains_its_lines_in_scroll();
+    test_wrap_row_clamps_oversized_intrinsic_child();
     test_stack_layering_layout();
     test_asymmetric_insets_and_edges();
     test_text_overflow_ellipsis();

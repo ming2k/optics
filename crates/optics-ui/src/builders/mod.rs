@@ -6,12 +6,14 @@
 //! through floating `push_id` / `size_next` / `flex` / `push_style` state.
 
 mod action;
+mod image;
 mod label;
 mod textedit;
 mod viewport;
 
 pub use action::{ButtonBuilder, SelectableBuilder};
-pub use label::{LabelBuilder, TextSpan};
+pub use image::{ImageBuilder, ImageFit};
+pub use label::{LabelBuilder, SpanHit, TextSpan};
 pub use textedit::TextEditBuilder;
 pub use viewport::{ScrollAnchor, ScrollBuilder, ViewportBuilder};
 

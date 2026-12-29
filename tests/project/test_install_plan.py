@@ -9,6 +9,7 @@ from meson_info import ROOT, Build
 sys.path.insert(0, str(ROOT / "tools"))
 from android.verify import CORE_TESTS, UPPER_TESTS
 from c_source import is_library_test
+from check_library_purity import LIBRARY_DEPENDENCIES
 
 VULKAN_ONLY = {"optics/gfx/vulkan.h", "optics/gfx/compute.h", "optics/gfx/effect.h"}
 
@@ -45,6 +46,25 @@ class InstallPlan(unittest.TestCase):
                 self.assertFalse(case["is_parallel"])
                 self.assertEqual(Path(case["cmd"][1]).resolve(), ROOT / "tests/android/run.py")
                 self.assertEqual(Path(case["cmd"][2]).name, "test_" + case["name"])
+
+    def test_linux_shared_library_graph(self):
+        build = Build(build_dir)
+        if build.system != "linux" or build.options["default_library"] == "static":
+            return
+        # Meson expands declare_dependency transitively on the linker line.
+        # Compare its inputs before --as-needed can hide an unwanted edge.
+        targets = {t["name"].removeprefix("optics_"): t for t in build.read("targets")
+                   if not t.get("subproject") and t["type"] == "shared library"
+                   and t["installed"] and t["name"].startswith("optics_")}
+        expected = set(LIBRARY_DEPENDENCIES) if build.text else {"gfx", "window"}
+        self.assertEqual(set(targets), expected)
+        outputs = {Path(t["filename"][0]).name: name for name, t in targets.items()}
+        for name, target in targets.items():
+            inputs = {Path(arg).name for group in target["target_sources"] if "linker" in group
+                      for arg in group["parameters"]}
+            with self.subTest(library=name):
+                self.assertEqual({outputs[path] for path in inputs & outputs.keys()},
+                                 LIBRARY_DEPENDENCIES[name])
 
     def test_installed_libraries_exclude_tests(self):
         for target in Build(build_dir).read("targets"):

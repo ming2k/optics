@@ -67,14 +67,21 @@ OPTICS_WINDOW_API optics_window_a11y_prefs optics_window_a11y_prefs_query(void) 
     NONCLIENTMETRICSW ncm = {.cbSize = sizeof ncm};
     if (SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof ncm, &ncm, 0)) {
         /* lfHeight is negative (character height) for the default -12 at
-         * 96 DPI; a positive value would be cell height, normalised by
-         * dropping the internal leading heuristic — scale off the
-         * magnitude either way. */
+         * 96 DPI, scaled by the system DPI under PerMonitorV2 awareness.
+         * Divide out the system DPI so display scaling is not double-counted
+         * as OS accessibility text scaling. */
+        HDC hdc = GetDC(nullptr);
+        int sys_dpi = hdc ? GetDeviceCaps(hdc, LOGPIXELSY) : 96;
+        if (hdc)
+            ReleaseDC(nullptr, hdc);
+        if (sys_dpi <= 0)
+            sys_dpi = 96;
+        float base_h = 12.0f * ((float)sys_dpi / 96.0f);
         float h = (float)ncm.lfMessageFont.lfHeight;
         if (h < 0.0f)
             h = -h;
-        if (h > 0.0f) {
-            float factor = h / 12.0f;
+        if (h > 0.0f && base_h > 0.0f) {
+            float factor = h / base_h;
             if (factor >= 0.5f && factor <= 5.0f)
                 p.text_scale = factor;
         }

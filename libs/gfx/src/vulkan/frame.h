@@ -32,6 +32,9 @@ typedef struct optics_gfx_frame_foreign_image {
     optics_gfx_frame_resource_release_fn release;
     bool *foreign_owned;
     bool acquired;
+    /* On cancellation a retained target returns to its pre-recording layout. */
+    VkImageLayout *target_layout;
+    VkImageLayout initial_layout;
     /* Optional one-shot sync_file import for this use of a reusable
      * dma-buf image. Recycled only after the frame-slot fence retires and a
      * successful queue submit proves the temporary payload was consumed. */
@@ -160,6 +163,8 @@ bool optics_gfx_frame_track_foreign_image(optics_gfx_frame *frame, VkImage image
                                           optics_gfx_frame_resource_retain_fn retain,
                                           optics_gfx_frame_resource_release_fn release,
                                           bool *foreign_owned);
+[[nodiscard]] optics_gfx_result optics_gfx_frame_track_image_target(optics_gfx_frame *frame,
+                                                                    optics_gfx_image *target);
 bool optics_gfx_frame_track_resource(optics_gfx_frame *frame, void *resource,
                                      optics_gfx_frame_resource_retain_fn retain,
                                      optics_gfx_frame_resource_release_fn release);
@@ -178,7 +183,7 @@ optics_gfx_frame *optics_gfx_frame_current(void);
 /* Transition a recording frame out of RECORDING: clears this thread's
  * current-frame entry and decrements the device's recording-frame count.
  * Resize/release call it when they abandon a frame without submit. */
-void optics_gfx_frame_leave_recording(optics_gfx_frame *f);
+void optics_gfx_frame_leave_recording(optics_gfx_frame *f, bool submitted);
 
 /* Record the managed staging -> image upload as a RenderPlan UPLOAD node.
  * The node states the destination (image, full or sub-rect region) and the

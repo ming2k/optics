@@ -1023,6 +1023,9 @@ optics_gfx_result optics_gfx_frame_prepare_image_target(optics_gfx_frame *f,
                         "image target prepare outside frame pass boundary");
         return OPTICS_GFX_ERROR_INVALID_STATE;
     }
+    optics_gfx_result tracked = optics_gfx_frame_track_image_target(f, target);
+    if (tracked != OPTICS_GFX_OK)
+        return tracked;
     if (target->current_layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
         return OPTICS_GFX_OK;
     bool first_use = target->current_layout == VK_IMAGE_LAYOUT_UNDEFINED;
@@ -1074,6 +1077,9 @@ optics_gfx_result optics_gfx_frame_finish_image_target(optics_gfx_frame *f,
                         "image target finish outside frame pass boundary");
         return OPTICS_GFX_ERROR_INVALID_STATE;
     }
+    optics_gfx_result tracked = optics_gfx_frame_track_image_target(f, target);
+    if (tracked != OPTICS_GFX_OK)
+        return tracked;
     if (target->current_layout != VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_STATE,
                         "image target was not prepared for colour output");

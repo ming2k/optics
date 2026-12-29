@@ -1,45 +1,27 @@
 /*
  * window/a11y_prefs.h — system accessibility preference query + live watching.
  *
- * The a11y counterpart of theme.h: reads the OS accessibility preferences
- * at startup, and (when the platform supports it) watches for live
- * changes. Three preferences, one struct, one callback — an AT user
- * typically changes them together in the same settings pane, and the
- * delivery plumbing (portal signal / WM_SETTINGCHANGE / DistributedCenter
- * notification) is shared, so they are not split per-field.
+ * Window backends report operating-system preferences. Hosts decide how
+ * to apply them. The app library forwards them to the UI context.
  *
- *   reduced_motion  "minimize animation" — drives the UI layer's reduced-motion switch
- *   high_contrast   forced high-contrast theme — hosts re-theme; the window
- *                   backends apply a raised-contrast token set to ui
- *   text_scale      OS "make text bigger" factor — drives
- *                   the UI layer's text scale (a pure font multiplier, see
- *                   ui.h; 1.0 = default)
+ * Query before startup and register for full snapshots during the window
+ * loop. If watching is unavailable, the startup query still works.
  *
- * Startup query is always available. Live watching is callback-based with
- * the same threading contract as theme.h: `cb` runs on the window main
- * thread (the thread executing optics_window_run), serialized with the event
- * loop, so it is safe to touch ui from it. When live watching is
- * unavailable, optics_window_a11y_prefs_watch returns non-zero and callers fall
- * back to the startup-only query.
+ * Sources per platform (ADR-0075)
+ *   Linux   XDG Settings portal contrast, falling back to GNOME high-contrast.
+ *           GNOME enable-animations and text-scaling-factor use the same
+ *           portal. Color scheme changes have their own callback in theme.h.
+ *   Windows SPI_GETCLIENTAREAANIMATION, SPI_GETHIGHCONTRAST and the
+ *           DPI-normalized message font height from SPI_GETNONCLIENTMETRICS.
+ *           WM_SETTINGCHANGE triggers a refresh.
+ *   macOS   NSWorkspace reduce-motion and increase-contrast preferences
+ *           and its display options notification. Text scale stays at 1.0.
+ *   Android Configuration.fontScale (text_scale),
+ *           Settings.Global.animator_duration_scale (reduced_motion),
+ *           Settings.Secure.high_text_contrast_enabled (high_contrast) —
+ *           refreshed on startup, resume, and configuration changes.
  *
- * Sources per platform (ADR-0075):
- *   Linux   xdg-desktop-portal Settings namespace "org.freedesktop.appearance":
- *           keys color-scheme (contrast), and the GNOME/KDE text-scaling /
- *           reduce-animation keys under "org.gnome.desktop.interface"
- *           (text-scaling-factor, enable-animations) via the same portal —
- *           one SettingChanged subscription covers all of them.
- *   Windows SPI_GETCLIENTAREAANIMATION (reduced motion),
- *           SPI_GETHIGHCONTRASTW (high contrast),
- *           SystemParametersInfo(SPI_GETNONCLIENTMETRICS / registry
- *           FontSize) — delivered by WM_SETTINGCHANGE.
- *   macOS    NSWorkspace.accessibilityDisplayShouldReduceMotion,
- *           accessibilityDisplayIsHighContrastEnabled,
- *           NSDistributedNotificationCenter notifications.
- *
- * All accessors are honest about absence: text_scale reports 1.0 and the
- * bools report false when a preference cannot be read — the caller's UI
- * then simply runs at library defaults, which is the correct accessible
- * baseline, never a crash or a stall.
+ * Missing preferences default to false for flags and 1.0 for text scale.
  */
 #ifndef OPTICS_WINDOW_A11Y_PREFS_H
 #define OPTICS_WINDOW_A11Y_PREFS_H

@@ -49,6 +49,21 @@ extern "C" {
 #define OPTICS_APP_API
 #endif
 
+#define OPTICS_APP_VERSION_MAJOR 0
+#define OPTICS_APP_VERSION_MINOR 0
+#define OPTICS_APP_VERSION_PATCH 136
+
+/* Packed integer version, monotonic — identical layout to
+ * OPTICS_GFX_VERSION_NUMBER (major in bits 16..23, minor 8..15, patch 0..7). */
+#define OPTICS_APP_VERSION_NUMBER                                                                  \
+    (((uint32_t)OPTICS_APP_VERSION_MAJOR << 16) | ((uint32_t)OPTICS_APP_VERSION_MINOR << 8) |      \
+     (uint32_t)OPTICS_APP_VERSION_PATCH)
+
+OPTICS_APP_API void optics_app_version(int *major, int *minor, int *patch);
+OPTICS_APP_API uint32_t optics_app_version_number(void);
+OPTICS_APP_API bool optics_app_version_check(int major, int minor, int patch);
+OPTICS_APP_API const char *optics_app_version_string(void);
+
 /* Per-frame build callback. `ui` is live inside an open optics_ui_begin/optics_ui_end
  * pair; `in` is the input ui is consuming this frame (read-only — filter
  * events in `on_event`, before they are folded). */

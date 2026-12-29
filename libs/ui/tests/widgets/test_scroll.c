@@ -860,6 +860,312 @@ static void test_cursor_hint_stable_while_scrolling(void) {
     optics_ui_release(ui);
 }
 
+static void build_touch_scroll_frame(optics_ui *ui, const optics_ui_input *in,
+                                     bool *child_clicked) {
+    optics_ui_begin(ui, in);
+    optics_ui_scroll_begin(
+        ui, &(optics_ui_scroll_opts){.box = {.id = "touch_list", .width = 240, .height = 160}});
+    for (int i = 0; i < 20; ++i) {
+        char id[32];
+        snprintf(id, sizeof id, "row_%d", i);
+        optics_ui_response r = optics_ui_button(
+            ui, &(optics_ui_button_opts){.label = id, .box = {.id = id, .height = 36}});
+        if (r.clicked)
+            *child_clicked = true;
+    }
+    optics_ui_scroll_end(ui);
+    optics_ui_test_end(ui);
+}
+
+/* Touch drag beyond 8 logical px slop scrolls content, cancels child button
+ * click activation, and coasts smoothly with momentum fling (ADR-0230). */
+static void test_touch_drag_slop_cancels_child_click_and_flings(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+
+    bool child_clicked = false;
+
+    /* Frame 0: establish layout and scrollable range. */
+    optics_ui_input in = {
+        .display_size = {240, 160}, .dt_seconds = 0.016f, .pointer_kind = OPTICS_UI_POINTER_TOUCH};
+    build_touch_scroll_frame(ui, &in, &child_clicked);
+
+    /* Frame 1: finger down on row_2 (y=90). */
+    in.cursor = (optics_gfx_point){100.0f, 90.0f};
+    in.mouse_down[OPTICS_UI_MOUSE_LEFT] = true;
+    in.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = true;
+    build_touch_scroll_frame(ui, &in, &child_clicked);
+
+    /* Frame 2..5: drag finger upward past 8px slop (dy = -16px/frame). */
+    in.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = false;
+    for (int f = 0; f < 4; ++f) {
+        in.cursor.y -= 16.0f;
+        build_touch_scroll_frame(ui, &in, &child_clicked);
+    }
+
+    /* Frame 6: finger lift. Drag must NOT click the child row. */
+    in.mouse_down[OPTICS_UI_MOUSE_LEFT] = false;
+    in.mouse_released[OPTICS_UI_MOUSE_LEFT] = true;
+    build_touch_scroll_frame(ui, &in, &child_clicked);
+    OT_EXPECT(!child_clicked);
+
+    float off_at_release = 0.0f;
+    OT_EXPECT(optics_ui_scroll_offset(
+        ui, &(optics_ui_scroll_offset_opts){.id = "touch_list", .out_y = &off_at_release}));
+    OT_EXPECT(off_at_release > 30.0f);
+
+    /* Subsequent idle frames coast via momentum fling and request animation. */
+    in.mouse_released[OPTICS_UI_MOUSE_LEFT] = false;
+    in.cursor = (optics_gfx_point){-1e9f, -1e9f};
+    bool saw_anim = false;
+    for (int f = 0; f < 20; ++f) {
+        build_touch_scroll_frame(ui, &in, &child_clicked);
+        if (optics_ui_anim_pending(ui))
+            saw_anim = true;
+    }
+    OT_EXPECT(saw_anim);
+
+    float off_after_fling = 0.0f;
+    OT_EXPECT(optics_ui_scroll_offset(
+        ui, &(optics_ui_scroll_offset_opts){.id = "touch_list", .out_y = &off_after_fling}));
+    OT_EXPECT(off_after_fling > off_at_release + 20.0f);
+
+    /* Tap the centre of a fully visible row. A fixed screen coordinate can
+     * land in the gap between two buttons after the fling. */
+    optics_ui_node *scroll = optics_ui_node_first_child(optics_ui_root(ui));
+    OT_REQUIRE(scroll != nullptr);
+    optics_ui_node *row = optics_ui_node_first_child(scroll);
+    while (row && optics_ui_node_bounds(row).y < 0)
+        row = optics_ui_node_next_sibling(row);
+    OT_REQUIRE(row != nullptr);
+    const optics_gfx_rect bounds = optics_ui_node_bounds(row);
+    OT_REQUIRE(bounds.w > 0 && bounds.h > 0 && bounds.y + bounds.h <= in.display_size.y);
+    in.cursor = (optics_gfx_point){bounds.x + bounds.w * 0.5f, bounds.y + bounds.h * 0.5f};
+    in.mouse_down[OPTICS_UI_MOUSE_LEFT] = true;
+    in.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = true;
+    build_touch_scroll_frame(ui, &in, &child_clicked);
+    in.mouse_down[OPTICS_UI_MOUSE_LEFT] = false;
+    in.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = false;
+    in.mouse_released[OPTICS_UI_MOUSE_LEFT] = true;
+    build_touch_scroll_frame(ui, &in, &child_clicked);
+    OT_EXPECT(child_clicked);
+
+    optics_ui_release(ui);
+}
+
+static void test_touch_scroll_sparse_motion_and_pointer_switch(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    bool clicked = false;
+    optics_ui_input in = {.display_size = {240, 160},
+                          .dt_seconds = 0.016f,
+                          .pointer_kind = OPTICS_UI_POINTER_TOUCH,
+                          .cursor = {100, 130}};
+    float offset = 0;
+    const optics_ui_scroll_offset_opts query = {.id = "touch_list", .out_y = &offset};
+    build_touch_scroll_frame(ui, &in, &clicked);
+    in.mouse_pressed[0] = in.mouse_down[0] = true;
+    build_touch_scroll_frame(ui, &in, &clicked);
+
+    /* A single coalesced move must retain travel beyond the 8 px slop. */
+    in.mouse_pressed[0] = false;
+    in.cursor.y -= 48;
+    build_touch_scroll_frame(ui, &in, &clicked);
+    OT_EXPECT(optics_ui_scroll_offset(ui, &query));
+    OT_EXPECT(offset == 40);
+    in.cursor.y -= 16;
+    build_touch_scroll_frame(ui, &in, &clicked);
+    OT_EXPECT(optics_ui_scroll_offset(ui, &query));
+    const float before_switch = offset;
+
+    /* Losing touch ownership is cancellation, not a finger lift. */
+    in.pointer_kind = OPTICS_UI_POINTER_MOUSE;
+    in.mouse_down[0] = false;
+    for (int i = 0; i < 3; ++i)
+        build_touch_scroll_frame(ui, &in, &clicked);
+    OT_EXPECT(optics_ui_scroll_offset(ui, &query));
+    OT_EXPECT(offset == before_switch);
+    OT_EXPECT(!clicked);
+    optics_ui_release(ui);
+}
+
+/* Tapping the right-edge scrollbar track with touch must not page-jump (ADR-0230). */
+static void test_touch_scroll_ignores_scrollbar_track(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+
+    optics_ui_theme theme = optics_ui_theme_dark();
+    theme.scrollbar_width = 10.0f;
+    optics_ui_set_theme(ui, theme);
+
+    bool child_clicked = false;
+    optics_ui_input in = {
+        .display_size = {240, 160}, .dt_seconds = 0.016f, .pointer_kind = OPTICS_UI_POINTER_TOUCH};
+    build_touch_scroll_frame(ui, &in, &child_clicked);
+
+    /* Tap directly on the scrollbar track near the bottom-right corner. */
+    in.cursor = (optics_gfx_point){235.0f, 140.0f};
+    in.mouse_down[OPTICS_UI_MOUSE_LEFT] = true;
+    in.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = true;
+    build_touch_scroll_frame(ui, &in, &child_clicked);
+
+    in.mouse_down[OPTICS_UI_MOUSE_LEFT] = false;
+    in.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = false;
+    in.mouse_released[OPTICS_UI_MOUSE_LEFT] = true;
+    build_touch_scroll_frame(ui, &in, &child_clicked);
+
+    float off_y = -1.0f;
+    OT_EXPECT(optics_ui_scroll_offset(
+        ui, &(optics_ui_scroll_offset_opts){.id = "touch_list", .out_y = &off_y}));
+    OT_EXPECT(off_y == 0.0f);
+
+    optics_ui_release(ui);
+}
+
+/* Horizontal drag inside a vertical-only scroll container abandons touch
+ * tracking and does not scroll even on subsequent vertical drift (ADR-0230). */
+static void test_touch_scroll_axis_lock_ignores_perpendicular_drag(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+
+    bool child_clicked = false;
+    optics_ui_input in = {
+        .display_size = {240, 160}, .dt_seconds = 0.016f, .pointer_kind = OPTICS_UI_POINTER_TOUCH};
+    build_touch_scroll_frame(ui, &in, &child_clicked);
+
+    /* Finger down, then commit past slop horizontally. */
+    in.cursor = (optics_gfx_point){100.0f, 80.0f};
+    in.mouse_down[OPTICS_UI_MOUSE_LEFT] = true;
+    in.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = true;
+    build_touch_scroll_frame(ui, &in, &child_clicked);
+
+    in.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = false;
+    in.cursor = (optics_gfx_point){125.0f, 82.0f};
+    build_touch_scroll_frame(ui, &in, &child_clicked);
+
+    /* Drift vertically after locking to horizontal: must remain un-scrolled. */
+    in.cursor = (optics_gfx_point){140.0f, 40.0f};
+    build_touch_scroll_frame(ui, &in, &child_clicked);
+
+    in.mouse_down[OPTICS_UI_MOUSE_LEFT] = false;
+    in.mouse_released[OPTICS_UI_MOUSE_LEFT] = true;
+    build_touch_scroll_frame(ui, &in, &child_clicked);
+
+    float off_y = -1.0f;
+    OT_EXPECT(optics_ui_scroll_offset(
+        ui, &(optics_ui_scroll_offset_opts){.id = "touch_list", .out_y = &off_y}));
+    OT_EXPECT(off_y == 0.0f);
+
+    optics_ui_release(ui);
+}
+
+static void build_nested_touch_scroll_frame(optics_ui *ui, const optics_ui_input *in,
+                                            float *out_inner_y) {
+    optics_ui_begin(ui, in);
+    optics_ui_scroll_begin(
+        ui, &(optics_ui_scroll_opts){.box = {.id = "outer_s", .width = 240, .height = 200}});
+    optics_ui_scroll_begin(
+        ui, &(optics_ui_scroll_opts){.box = {.id = "inner_s", .width = 220, .height = 120}});
+    for (int i = 0; i < 12; ++i) {
+        optics_ui_column_begin(ui, &(optics_ui_layout_opts){.box = {.height = 30}});
+        optics_ui_column_end(ui);
+    }
+    optics_ui_scroll_end(ui);
+    if (out_inner_y) {
+        OT_EXPECT(optics_ui_scroll_offset(
+            ui, &(optics_ui_scroll_offset_opts){.id = "inner_s", .out_y = out_inner_y}));
+    }
+    for (int i = 0; i < 12; ++i) {
+        optics_ui_column_begin(ui, &(optics_ui_layout_opts){.box = {.height = 30}});
+        optics_ui_column_end(ui);
+    }
+    optics_ui_scroll_end(ui);
+    optics_ui_test_end(ui);
+}
+
+/* Nested vertical scroll areas claim touch tracking inner-to-outer so dragging
+ * inside the inner viewport scrolls only the inner container (ADR-0230). */
+static void test_touch_scroll_nested_claims_inner_only(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+
+    optics_ui_input in = {
+        .display_size = {240, 200}, .dt_seconds = 0.016f, .pointer_kind = OPTICS_UI_POINTER_TOUCH};
+    build_nested_touch_scroll_frame(ui, &in, nullptr);
+
+    in.cursor = (optics_gfx_point){100.0f, 90.0f};
+    in.mouse_down[OPTICS_UI_MOUSE_LEFT] = true;
+    in.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = true;
+    build_nested_touch_scroll_frame(ui, &in, nullptr);
+
+    in.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = false;
+    for (int f = 0; f < 4; ++f) {
+        in.cursor.y -= 14.0f;
+        build_nested_touch_scroll_frame(ui, &in, nullptr);
+    }
+
+    float inner_y = -1.0f;
+    float outer_y = -1.0f;
+    in.mouse_down[OPTICS_UI_MOUSE_LEFT] = false;
+    in.mouse_released[OPTICS_UI_MOUSE_LEFT] = true;
+    build_nested_touch_scroll_frame(ui, &in, &inner_y);
+    OT_EXPECT(optics_ui_scroll_offset(
+        ui, &(optics_ui_scroll_offset_opts){.id = "outer_s", .out_y = &outer_y}));
+    OT_EXPECT(inner_y > 20.0f);
+    OT_EXPECT(outer_y == 0.0f);
+
+    optics_ui_release(ui);
+}
+
+/* Programmatic optics_ui_scroll_to cancels active touch fling momentum. */
+static void test_scroll_to_cancels_touch_fling(void) {
+    optics_ui *ui = nullptr;
+    OT_EXPECT(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+
+    bool clicked = false;
+    optics_ui_input in = {
+        .display_size = {240, 160}, .dt_seconds = 0.016f, .pointer_kind = OPTICS_UI_POINTER_TOUCH};
+    build_touch_scroll_frame(ui, &in, &clicked);
+
+    in.cursor = (optics_gfx_point){100.0f, 120.0f};
+    in.mouse_down[OPTICS_UI_MOUSE_LEFT] = true;
+    in.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = true;
+    build_touch_scroll_frame(ui, &in, &clicked);
+
+    in.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = false;
+    for (int f = 0; f < 4; ++f) {
+        in.cursor.y -= 18.0f;
+        build_touch_scroll_frame(ui, &in, &clicked);
+    }
+    in.mouse_down[OPTICS_UI_MOUSE_LEFT] = false;
+    in.mouse_released[OPTICS_UI_MOUSE_LEFT] = true;
+    build_touch_scroll_frame(ui, &in, &clicked);
+
+    /* Jump back to y=0 programmatically; subsequent idle frames must stay at 0. */
+    in.mouse_released[OPTICS_UI_MOUSE_LEFT] = false;
+    in.cursor = (optics_gfx_point){-1e9f, -1e9f};
+    optics_ui_begin(ui, &in);
+    optics_ui_scroll_to(ui, &(optics_ui_scroll_to_opts){.id = "touch_list", .x = 0.0f, .y = 0.0f});
+    optics_ui_scroll_begin(
+        ui, &(optics_ui_scroll_opts){.box = {.id = "touch_list", .width = 240, .height = 160}});
+    for (int i = 0; i < 20; ++i) {
+        char id[32];
+        snprintf(id, sizeof id, "row_%d", i);
+        (void)optics_ui_button(
+            ui, &(optics_ui_button_opts){.label = id, .box = {.id = id, .height = 36}});
+    }
+    optics_ui_scroll_end(ui);
+    optics_ui_test_end(ui);
+
+    build_touch_scroll_frame(ui, &in, &clicked);
+    float off_y = -1.0f;
+    OT_EXPECT(optics_ui_scroll_offset(
+        ui, &(optics_ui_scroll_offset_opts){.id = "touch_list", .out_y = &off_y}));
+    OT_EXPECT_NEAR(off_y, 0.0f, 0.01f);
+
+    optics_ui_release(ui);
+}
+
 int main(void) {
     test_end_anchor_follows_growth_until_user_scrolls_away();
     test_scroll_offset();
@@ -872,5 +1178,11 @@ int main(void) {
     test_wrap_label_reflows_without_explicit_max_width();
     test_wrap_label_reflows_inside_padded_scroll_and_flex_row();
     test_cursor_hint_stable_while_scrolling();
+    test_touch_drag_slop_cancels_child_click_and_flings();
+    test_touch_scroll_sparse_motion_and_pointer_switch();
+    test_touch_scroll_ignores_scrollbar_track();
+    test_touch_scroll_axis_lock_ignores_perpendicular_drag();
+    test_touch_scroll_nested_claims_inner_only();
+    test_scroll_to_cancels_touch_fling();
     return OT_REPORT();
 }
