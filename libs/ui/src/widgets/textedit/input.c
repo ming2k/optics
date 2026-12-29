@@ -330,7 +330,10 @@ static void keyboard_input(optics_ui *ui, optics_ui_textedit_frame *frame) {
 void optics_ui__textedit_input(optics_ui *ui, optics_ui_textedit_frame *frame) {
     optics_ui_edit_buffer *edit = &frame->edit;
     bool editable = !frame->disabled && edit->bytes && edit->cap > 1 && !frame->opts->readonly;
-    if (editable)
+    /* A pointer coordinate in the preview cannot index the committed buffer. */
+    if (te_composing(&ui->input, frame))
+        frame->state->drag = OPTICS_UI_EDIT_IDLE;
+    else if (editable)
         pointer_input(ui, frame);
     focus_selection(ui, frame);
     frame->response.changed = false;

@@ -133,6 +133,9 @@ impl Color {
 /// ADR-0059). Re-exported from the raw bindings.
 pub use sys::optics_ui_widget_kind as WidgetKind;
 
+/// One borrowed composition interval emitted to a text field skin.
+pub use sys::optics_ui_preedit_mark as PreeditMark;
+
 /// The per-kind content payload of a [`WidgetRecord`]. Raw bindgen layout.
 pub use sys::optics_ui_widget_content as WidgetContent;
 

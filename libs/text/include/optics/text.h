@@ -39,7 +39,7 @@ extern "C" {
 
 #define OPTICS_TEXT_VERSION_MAJOR 0
 #define OPTICS_TEXT_VERSION_MINOR 0
-#define OPTICS_TEXT_VERSION_PATCH 136
+#define OPTICS_TEXT_VERSION_PATCH 137
 
 /* Packed integer version, monotonic — identical layout to OPTICS_GFX_VERSION_NUMBER. */
 #define OPTICS_TEXT_VERSION_NUMBER                                                                 \
@@ -366,6 +366,8 @@ typedef struct optics_text_selection_rects_opts {
     int max;
 } optics_text_selection_rects_opts;
 
+/* Return visual intervals for the half-open byte range [lo, hi).
+ * A selection boundary inside a shaping cluster includes the whole cell. */
 OPTICS_TEXT_API int optics_text_selection_rects(optics_text_ctx *t,
                                                 const optics_text_selection_rects_opts *opts);
 

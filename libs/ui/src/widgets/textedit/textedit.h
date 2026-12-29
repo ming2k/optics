@@ -60,6 +60,13 @@ typedef struct optics_ui_textedit_frame {
     optics_ui_edit_layout layout;
 } optics_ui_textedit_frame;
 
+/* A live IME owns the replacement range until it commits or cancels. */
+static inline bool te_composing(const optics_ui_input *in, const optics_ui_textedit_frame *frame) {
+    return frame->response.focused && !frame->disabled && !frame->opts->password &&
+           !frame->opts->readonly && frame->edit.bytes && frame->edit.cap > 1 &&
+           (!in->ime_field_id || in->ime_field_id == frame->node->id) && in->preedit_utf8[0];
+}
+
 /* Both host offsets and byte columns copied from another line can land
  * inside a UTF-8 sequence. Snap to its start before the next edit. */
 static inline uint32_t te_clamp_boundary(const char *buf, size_t len, size_t pos) {

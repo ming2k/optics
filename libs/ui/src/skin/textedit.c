@@ -118,19 +118,10 @@ void optics_ui__skin_textedit(optics_ui *ui, optics_ui_node *n,
                                                       .text_size = rs->font_size});
     }
 
-    /* Underline beneath the IME preedit region */
-    if (c->has_preedit) {
+    for (uint32_t i = 0; i < c->preedit_mark_count; ++i) {
         optics_ui__drawlist_push(ui, n,
                                  (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_RECT,
-                                                      .rel = c->preedit_underline,
-                                                      .color = rs->accent});
-    }
-
-    /* Active clause of the composition, emphasised over the underline */
-    if (c->preedit_clause.w > 0) {
-        optics_ui__drawlist_push(ui, n,
-                                 (optics_ui_draw_cmd){.kind = OPTICS_UI_DRAW_RECT,
-                                                      .rel = c->preedit_clause,
+                                                      .rel = c->preedit_marks[i].rect,
                                                       .color = rs->accent});
     }
 

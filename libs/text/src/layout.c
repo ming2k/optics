@@ -1166,7 +1166,9 @@ int optics_text_selection_rects(optics_text_ctx *t, const optics_text_selection_
     bool active = false;
     optics_text_caret_cell cell;
     while (next_cell(&layout, &i, &cell)) {
-        if (cell.byte < opts->lo || cell.byte >= opts->hi) {
+        /* A composing suffix can join the preceding committed scalar in
+         * one shaping cluster. Paint every cell the byte range touches. */
+        if (cell.end <= opts->lo || cell.byte >= opts->hi) {
             active = false;
             continue;
         }

@@ -451,6 +451,19 @@ int main(void) {
     OT_EXPECT(selection(text, LTR, strlen(LTR), 1, 1, &STYLE, rects, 8) == 0);
     OT_EXPECT(selection(text, LTR, strlen(LTR), 0, 3, &STYLE, rects, 0) == 0);
 
+    /* The accent can share a cell with a committed base. Even the suffix
+     * alone must produce the same mark for that indivisible cell. */
+    static const char accent[] = "e\xCC\x81";
+    optics_text_caret_cell first = {};
+    const size_t cells = optics_text_caret_cells(
+        text, &(optics_text_caret_cells_opts){
+                  .utf8 = accent, .len = 3, .style = &STYLE, .out = &first, .max = 1});
+    OT_REQUIRE(selection(text, accent, 3, 1, 3, &STYLE, rects, 8) == 1);
+    if (cells == 1) {
+        OT_EXPECT_NEAR(rects[0].x0, first.leading, 0.001f);
+        OT_EXPECT_NEAR(rects[0].x1, first.trailing, 0.001f);
+    }
+
     check_cells(text, "sfa题库ffi");
     check_cells(text, "ab\xD7\x90\xD7\x91\xD7\x92");
     check_cells(text, "e\xCC\x81");

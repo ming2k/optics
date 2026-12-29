@@ -24,6 +24,7 @@
 
 #include <stdatomic.h>
 #include <stddef.h>
+#include <string.h>
 
 #if defined(__has_feature)
 #if __has_feature(address_sanitizer)
@@ -204,6 +205,8 @@ static void build(optics_ui *ui, state *st) {
                                      .box = {.id = "busy", .width = 140.0f},
                                      .indeterminate = true,
                                  });
+    if (ui->input.preedit_utf8[0])
+        optics_ui_set_focus(ui, optics_ui_current_id(ui, "note"));
     (void)optics_ui_textedit(ui, &(optics_ui_textedit_opts){
                                      .box = {.id = "note", .width = 180, .height = 88},
                                      .buf = g_note,
@@ -261,6 +264,13 @@ static optics_ui_input input_for(int frame, const state *st) {
         in.cursor = (optics_gfx_point){st->ok_rect.x + 4, st->ok_rect.y + 4};
         return in;
     }
+    if (frame % 120 >= 108) {
+        strcpy(in.preedit_utf8, "中abc文");
+        in.preedit_cursor = 5;
+        in.preedit_sel_lo = 3;
+        in.preedit_sel_hi = 6;
+        return in;
+    }
     const int phase = frame % 6;
     in.mouse_down[OPTICS_UI_MOUSE_LEFT] = phase == 2 || phase == 3;
     in.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = phase == 2;
@@ -283,7 +293,7 @@ int main(void) {
         optics_gfx_encoder_destroy(enc);
     }
 
-    bool saw_tooltip = false;
+    bool saw_tooltip = false, saw_preedit = false;
     enum { WARMUP = 700, MEASURED = 600 };
     for (int f = 0; f < WARMUP + MEASURED; f++) {
         const optics_ui_input in = input_for(f, &st);
@@ -294,6 +304,7 @@ int main(void) {
         build(ui, &st);
         optics_ui_end(ui);
         atomic_store(&g_counting, false);
+        saw_preedit |= measured && in.preedit_utf8[0] && ui->text_context.utf8 == g_note;
         saw_tooltip |= measured && ui->tooltip.node != nullptr;
 
         OT_EXPECT(optics_ui_test_overflow(ui) == 0);
@@ -308,6 +319,7 @@ int main(void) {
     }
 
     OT_EXPECT(saw_tooltip);
+    OT_EXPECT(saw_preedit);
     OT_EXPECT(st.clicks > 0);                     /* the interaction paths really ran */
     OT_EXPECT(st.nav_frame == WARMUP + MEASURED); /* so did navigation, every frame */
     OT_EXPECT(st.nav_bad_reports == 0);

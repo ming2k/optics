@@ -509,6 +509,13 @@ The Rust binding mirrors it as `Frame::target_info()`.
   `CLIP_PUSH rel = {left, top, box.w - left - right, box.h - top - bottom}`.
   Viewport and clip are the same rectangle, so the caret can never scroll into
   a strip the clip removes.
+- **IME composition** previews replacement of the current selection while
+  surrounding text and selection offsets remain in committed UTF-8 bytes.
+  Custom skins iterate `preedit_marks[0..preedit_mark_count)` in order during
+  emission. Each `optics_ui_preedit_mark` (Rust `PreeditMark`) carries a
+  scrolled `rect` and an `active_clause` flag. A logical range may occupy
+  several visual intervals. A break alone can produce no visible marks
+  while `has_preedit` remains true.
 - **Editing history** follows the contents of the caller's UTF-8 buffer.
   Replacing the value between frames invalidates undo and redo, even when
   the byte length stays the same.
@@ -735,7 +742,7 @@ differently:
 | Major (`N.0 → N+1.0`)        | May break                  | May break                  |
 
 Before 1.0 the SONAME carries the **full version string**, such as
-`liboptics_ui.so.0.0.136`. A patch update can change descriptor layouts.
+`liboptics_ui.so.0.0.137`. A patch update can change descriptor layouts.
 Rebuild consumers and generated bindings against matching headers and
 libraries whenever you upgrade. Use complete, current `optics_ui_desc`,
 `optics_ui_input` and `optics_ui_theme` values. Initialize the descriptor

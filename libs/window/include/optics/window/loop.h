@@ -57,7 +57,7 @@ extern "C" {
 
 #define OPTICS_WINDOW_VERSION_MAJOR 0
 #define OPTICS_WINDOW_VERSION_MINOR 0
-#define OPTICS_WINDOW_VERSION_PATCH 136
+#define OPTICS_WINDOW_VERSION_PATCH 137
 
 /* Packed integer version, monotonic — identical layout to
  * OPTICS_GFX_VERSION_NUMBER (major in bits 16..23, minor 8..15, patch 0..7).

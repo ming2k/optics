@@ -15,6 +15,23 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.137] - 2026-12-29
+
+### Changed
+
+- **Breaking skin ABI**. In `optics_ui_widget_content`, replace
+  `preedit_underline` and `preedit_clause` with `preedit_marks` and
+  `preedit_mark_count`. Rebuild C and Rust consumers with matching headers
+  and libraries. See the [skin contract](docs/reference/api.md).
+
+### Fixed
+
+- Text fields use the composed lines for caret placement, IME positioning,
+  scrolling and clause underlines. Preedit previews selection replacement
+  without modifying the committed text.
+- A click in a composing field preserves the replacement range. Underlines
+  cover overlapping shaped cells, including accents on committed letters.
+
 ## [0.0.136] - 2026-12-29
 
 ### Added

@@ -47,7 +47,7 @@ extern "C" {
 
 #define OPTICS_UI_VERSION_MAJOR 0
 #define OPTICS_UI_VERSION_MINOR 0
-#define OPTICS_UI_VERSION_PATCH 136
+#define OPTICS_UI_VERSION_PATCH 137
 
 /* Expand macro arguments before stringification. */
 #define OPTICS_UI_STRINGIFY_(x) #x
@@ -830,6 +830,12 @@ typedef enum optics_ui_image_fit : uint32_t {
     OPTICS_UI_IMAGE_COVER = 2,   /* preserve aspect ratio to fill the box, center-cropped */
 } optics_ui_image_fit;
 
+/* One visual interval of composition text, in scrolled node coordinates. */
+typedef struct optics_ui_preedit_mark {
+    optics_gfx_rect rect;
+    bool active_clause;
+} optics_ui_preedit_mark;
+
 /* Per-kind content payload for optics_ui_widget_record.
  *
  * Borrow contract (ADR-0085): every string/line pointer in this struct
@@ -877,9 +883,11 @@ typedef struct optics_ui_widget_content {
     int sel_rect_count;
     optics_gfx_rect caret;
     bool show_caret;
-    optics_gfx_rect preedit_underline;
+    /* Borrowed during emission. Base marks precede active clause marks.
+     * A composition containing only line breaks can have zero marks. */
+    const optics_ui_preedit_mark *preedit_marks;
+    uint32_t preedit_mark_count;
     bool has_preedit;
-    optics_gfx_rect preedit_clause;
 
     /* LABEL / SELECTABLE: single-line overflow policy the caller asked for
      * (ADR-0180). A skin forwards it on optics_ui_skin_text_opts.overflow. */

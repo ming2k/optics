@@ -93,9 +93,9 @@ use strings::{CSTR_INLINE, NulTerminated, cstr};
 pub use theme::{Style, Theme};
 pub use types::{
     Align, ButtonVariant, CheckboxAppearance, Color, CursorHint, CursorPolicy, DndDropInfo,
-    FontFaceDesc, FontFamily, Icon, KeyConvention, LabelOpts, NodeMotion, Overflow, Rect, Response,
-    SelectableOpts, SkinFn, SliderOpts, Stats, StyleResolved, TextEditOpts, TextLine, TextMetrics,
-    WidgetContent, WidgetKind, WidgetRecord, WidgetState,
+    FontFaceDesc, FontFamily, Icon, KeyConvention, LabelOpts, NodeMotion, Overflow, PreeditMark,
+    Rect, Response, SelectableOpts, SkinFn, SliderOpts, Stats, StyleResolved, TextEditOpts,
+    TextLine, TextMetrics, WidgetContent, WidgetKind, WidgetRecord, WidgetState,
 };
 
 /// The ui version string reported by the linked C library.

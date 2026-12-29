@@ -355,6 +355,89 @@ static void update_scroll(optics_ui *ui, optics_ui_textedit_frame *frame, float 
     }
 }
 
+/* The displayed replacement is transient. Only a commit may change the model,
+ * undo history or the surrounding text reported to the input method. */
+typedef struct composition {
+    size_t start, len, clause_lo, clause_hi;
+    optics_ui_preedit_mark *marks;
+    uint32_t count;
+} composition;
+
+static composition compose_view(optics_ui *ui, const optics_ui_textedit_frame *frame,
+                                edit_view *view) {
+    const optics_ui_input *in = &ui->input;
+    if (!te_composing(in, frame))
+        return (composition){};
+
+    const optics_ui_edit_model *model = frame->edit.model;
+    const size_t start = sel_active(model) ? sel_lo(model) : view->cursor;
+    const size_t end = sel_active(model) ? sel_hi(model) : view->cursor;
+    const char *pe = in->preedit_utf8;
+    const char *terminator = memchr(pe, 0, sizeof in->preedit_utf8);
+    if (!terminator)
+        return (composition){};
+    const size_t len = (size_t)(terminator - pe);
+    const size_t kept = view->len - (end - start);
+    /* Each visual interval consumes at least one source byte, once for
+     * the base underline and once for the optional active clause. */
+    char *text =
+        kept < UINT32_MAX - len ? optics_gfx_arena_alloc(&ui->arena, kept + len + 1) : nullptr;
+    optics_ui_preedit_mark *marks = optics_gfx_arena_alloc(&ui->arena, 2 * len * sizeof *marks);
+    if (!text || !marks) {
+        optics_ui__flag_overflow(ui, OPTICS_UI_OVERFLOW_ARENA);
+        return (composition){};
+    }
+    memcpy(text, view->bytes, start);
+    memcpy(text + start, pe, len);
+    memcpy(text + start + len, view->bytes + end, view->len - end);
+    text[kept + len] = '\0';
+    *view = (edit_view){.bytes = text,
+                        .len = kept + len,
+                        .cursor = start + te_clamp_boundary(pe, len, in->preedit_cursor)};
+    return (composition){.start = start,
+                         .len = len,
+                         .marks = marks,
+                         .clause_lo = te_clamp_boundary(pe, len, in->preedit_sel_lo),
+                         .clause_hi = te_clamp_boundary(pe, len, in->preedit_sel_hi)};
+}
+
+/* Query whole shaped lines. A logical range can cross wraps or occupy
+ * disjoint visual intervals within a single bidirectional line. */
+static void mark_composition(optics_ui *ui, composition *pe, const edit_view *view,
+                             const optics_ui_edit_layout *layout, float dx, float baseline,
+                             bool clause) {
+    const size_t lo = pe->start + (clause ? pe->clause_lo : 0);
+    const size_t hi = pe->start + (clause ? pe->clause_hi : pe->len);
+    if (lo >= hi)
+        return;
+    const optics_text_style style = te_style(ui, layout->font_size);
+    optics_text_xrange ranges[OPTICS_UI_PREEDIT_MAX];
+    const optics_text_line single = {.byte_end = view->len};
+    const optics_text_line *lines = layout->count ? layout->lines : &single;
+    const uint32_t count = layout->count ? layout->count : 1;
+    for (uint32_t i = te_line_of_byte(lines, count, lo); i < count && lines[i].byte_start < hi;
+         ++i) {
+        const optics_text_line *line = &lines[i];
+        const size_t start = line->byte_start, end = line->byte_end;
+        if (end <= lo || end <= start)
+            continue;
+        const int n = optics_text_selection_rects(
+            ui->text, &(optics_text_selection_rects_opts){.utf8 = view->bytes + start,
+                                                          .len = end - start,
+                                                          .lo = lo > start ? lo - start : 0,
+                                                          .hi = (hi < end ? hi : end) - start,
+                                                          .style = &style,
+                                                          .out = ranges,
+                                                          .max = OPTICS_UI_PREEDIT_MAX});
+        for (int j = 0; j < n; ++j) {
+            pe->marks[pe->count++] = (optics_ui_preedit_mark){
+                .rect = {dx + line->x + ranges[j].x0, baseline + line->y + 1.0f,
+                         ranges[j].x1 - ranges[j].x0, clause ? 2.5f : 1.5f},
+                .active_clause = clause};
+        }
+    }
+}
+
 void optics_ui__textedit_emit(optics_ui *ui, optics_ui_textedit_frame *frame) {
     optics_ui_node *n = frame->node;
     const optics_ui_textedit_opts *opts = frame->opts;
@@ -377,96 +460,53 @@ void optics_ui__textedit_emit(optics_ui *ui, optics_ui_textedit_frame *frame) {
      * origin, y from the top of the first line. The viewport scroll that keeps
      * the caret visible is resolved from these extents, then every piece of
      * geometry is shifted into node space by the same offset (ADR-0185). */
-    bool has_preedit = !opts->password && !opts->readonly && r->focused && buf && buf_cap > 1 &&
-                       (!ui->input.ime_field_id || ui->input.ime_field_id == n->id) &&
-                       ui->input.preedit_utf8[0] != '\0';
-    bool show_placeholder = (!has_preedit && len == 0 && placeholder && placeholder[0]);
-    const char *display_text = show_placeholder ? placeholder : (buf ? buf : "");
+    edit_view display = view;
+    composition pe = compose_view(ui, frame, &display);
+    const bool show_placeholder = !display.len && placeholder && placeholder[0];
+    const char *display_text =
+        show_placeholder ? placeholder : (display.bytes ? display.bytes : "");
+    const size_t display_len = show_placeholder ? strlen(placeholder) : display.len;
     float cap_height = fm.baseline > 0.0f ? (fm.baseline * 0.72f) : (font_size * 0.72f);
     float optical_baseline = roundf(h * 0.5f + cap_height * 0.5f);
     float font_asc = fm.baseline > 0.0f ? fm.baseline : (font_size * 0.95f);
     float font_desc = (fm.height > fm.baseline && fm.baseline > 0.0f) ? (fm.height - fm.baseline)
                                                                       : (font_size * 0.25f);
 
-    /* Refresh the hit-test layout before mapping an edited cursor. The skin
-     * can reuse these lines unless it displays a placeholder or IME text. */
-    optics_ui__textedit_sync_lines(ui, frame);
-
-    /* Caret line: the whole buffer for single-line, the cursor's line otherwise. */
-    size_t caret_ls = 0;
-    size_t caret_line_len = buf ? len : 0; /* single-line: the whole buffer */
-    float caret_line_top = 0.0f;
-    float caret_line_x = 0.0f;
-    if (multiline && buf && layout->count > 0) {
-        const uint32_t li = te_line_of_byte(layout->lines, layout->count, view.cursor);
-        caret_ls = layout->lines[li].byte_start;
-        caret_line_len = layout->lines[li].byte_end - caret_ls;
-        caret_line_top = layout->lines[li].y;
-        caret_line_x = layout->lines[li].x;
-    }
-    float line_top = multiline ? caret_line_top : 0.0f;
-    float base_caret_x = 0.0f;
-    if (buf) {
-        const size_t cbyte = view.cursor >= caret_ls ? view.cursor - caret_ls : 0;
-        base_caret_x =
-            caret_line_x + te_x_for_byte(ui, buf + caret_ls, caret_line_len, cbyte, font_size);
-    }
-    float caret_x = base_caret_x;
-    /* Node-space y of the caret line (vertical scroll applies on top for multiline). */
-    float text_y = multiline ? padding : (optical_baseline - fm.baseline);
-    float caret_y = multiline ? padding + line_top : (optical_baseline - font_asc);
-    float caret_h = multiline ? line_h : (font_asc + font_desc);
-    float underline_y =
-        multiline ? padding + line_top + fm.baseline + 1.0f : optical_baseline + 1.0f;
-
-    optics_gfx_rect preedit_underline = {};
-    optics_gfx_rect preedit_clause = {};
-    if (has_preedit) {
-        const char *pe = ui->input.preedit_utf8;
-        size_t pe_len = strlen(pe);
-        size_t display_len = len + pe_len;
-        char *display = optics_gfx_arena_alloc(&ui->arena, display_len + 1);
-        if (display) {
-            if (view.cursor)
-                memcpy(display, buf, view.cursor);
-            if (pe_len)
-                memcpy(display + view.cursor, pe, pe_len);
-            if (len > view.cursor)
-                memcpy(display + view.cursor + pe_len, buf + view.cursor, len - view.cursor);
-            display[display_len] = '\0';
-            display_text = display;
-        }
-        float pe_width = te_x_for_byte(ui, pe, pe_len, pe_len, font_size);
-        preedit_underline = (optics_gfx_rect){base_caret_x, underline_y, pe_width, 1.5f};
-        uint32_t clause_lo = ui->input.preedit_sel_lo;
-        uint32_t clause_hi = ui->input.preedit_sel_hi;
-        if (clause_hi > clause_lo && clause_hi <= pe_len) {
-            float clause_x = te_x_for_byte(ui, pe, pe_len, clause_lo, font_size);
-            float clause_w = te_x_for_byte(ui, pe, pe_len, clause_hi, font_size) - clause_x;
-            preedit_clause =
-                (optics_gfx_rect){base_caret_x + clause_x, underline_y, clause_w, 2.5f};
-        }
-        caret_x = base_caret_x + te_x_for_byte(ui, pe, pe_len, ui->input.preedit_cursor, font_size);
-    }
-
-    /* Lines (multiline): the same paragraph authority, laid out over the
-     * display text (which may carry the IME preedit) at the same width basis.
-     * Soft wrapping therefore matches interaction and caret geometry. */
-    size_t display_len = strlen(display_text);
     optics_ui_text_line *lines = nullptr;
     int line_count = 0;
+    const optics_text_line single = {.byte_end = display.len};
+    const optics_text_line *caret_line = &single;
     if (multiline) {
-        if (display_text != buf)
+        if (display_text != frame->edit.bytes)
             layout_lines(ui, layout, display_text, display_len);
+        else
+            optics_ui__textedit_sync_lines(ui, frame);
         lines = copy_lines(ui, layout, display_text, &line_count);
-        if (lines && !layout->count) {
+        if (!layout->count) {
             layout->width = 0.0f;
             layout->height = layout->line_height;
+        } else if (!show_placeholder) {
+            caret_line =
+                &layout->lines[te_line_of_byte(layout->lines, layout->count, display.cursor)];
         }
     } else {
-        layout->width = te_x_for_byte(ui, display_text, display_len, display_len, font_size);
+        const optics_text_style style = te_style(ui, font_size);
+        layout->width =
+            optics_text_measure(ui->text, &(optics_text_measure_opts){.utf8 = display_text,
+                                                                      .len = display_len,
+                                                                      .style = &style})
+                .width;
         layout->height = line_h;
     }
+    const size_t start = caret_line->byte_start, end = caret_line->byte_end;
+    const float caret_x =
+        caret_line->x + te_x_for_byte(ui, display_text + start, end - start,
+                                      (display.cursor < end ? display.cursor : end) - start,
+                                      font_size);
+    const float line_top = caret_line->y;
+    const float text_y = multiline ? padding : (optical_baseline - fm.baseline);
+    const float caret_y = multiline ? padding + line_top : (optical_baseline - font_asc);
+    const float caret_h = multiline ? line_h : (font_asc + font_desc);
     update_scroll(ui, frame, caret_x, line_top);
 
     /* Content space -> node space. */
@@ -476,11 +516,10 @@ void optics_ui__textedit_emit(optics_ui *ui, optics_ui_textedit_frame *frame) {
         lines[i].x += dx;
         lines[i].y += dy;
     }
-    if (has_preedit) {
-        preedit_underline.x += dx;
-        preedit_underline.y += dy;
-        preedit_clause.x += dx;
-        preedit_clause.y += dy;
+    if (pe.len) {
+        const float baseline = text_y + fm.baseline + dy;
+        mark_composition(ui, &pe, &display, layout, dx, baseline, false);
+        mark_composition(ui, &pe, &display, layout, dx, baseline, true);
     }
     const float caret_trim = 1.0f;
     const float snapped_caret_h = fmaxf(roundf(caret_h - 2.0f * caret_trim), ceilf(font_size));
@@ -498,7 +537,7 @@ void optics_ui__textedit_emit(optics_ui *ui, optics_ui_textedit_frame *frame) {
     /* Selection (single-line) */
     optics_gfx_rect sel_rect = {};
     int sel_rect_count = 0;
-    if (sel_active(ts) && !multiline) {
+    if (!pe.len && sel_active(ts) && !multiline) {
         const size_t lo = view.cursor < view.anchor ? view.cursor : view.anchor;
         const size_t hi = view.cursor < view.anchor ? view.anchor : view.cursor;
         float x1 = te_x_for_byte(ui, buf, len, lo, font_size);
@@ -533,9 +572,9 @@ void optics_ui__textedit_emit(optics_ui *ui, optics_ui_textedit_frame *frame) {
                                      .sel_rect_count = sel_rect_count,
                                      .caret = caret_rect,
                                      .show_caret = r->focused && !disabled,
-                                     .preedit_underline = preedit_underline,
-                                     .has_preedit = has_preedit,
-                                     .preedit_clause = preedit_clause,
+                                     .preedit_marks = pe.marks,
+                                     .preedit_mark_count = pe.count,
+                                     .has_preedit = pe.len != 0,
                                      .error = frame->error,
                                      /* The adornment rides the same inset the
                                       * text does, centred on the box's cross

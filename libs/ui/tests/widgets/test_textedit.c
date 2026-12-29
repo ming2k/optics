@@ -399,6 +399,156 @@ static optics_ui_response ime_frame(optics_ui *ui, const optics_ui_textedit_opts
     return response;
 }
 
+/* Committing identical bytes must preserve the platform insertion axis,
+ * including any scroll needed to reveal a newly wrapped line. */
+static void test_composed_geometry(bool multiline, float width, const char *preedit, bool wrap) {
+    optics_ui *ui = nullptr;
+    OT_REQUIRE(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    char buf[256] = "你好";
+    const optics_ui_textedit_opts opts = {.box = {.id = "ime", .width = width},
+                                          .buf = buf,
+                                          .cap = sizeof buf,
+                                          .multiline = multiline,
+                                          .rows = 2};
+    ime_frame(ui, &opts, &IN0);
+    const optics_ui_id id = optics_ui_current_id(ui, "ime");
+    optics_ui_set_focus(ui, id);
+    optics_ui_textedit_set_caret(
+        ui, &(optics_ui_textedit_set_caret_opts){.label = "ime", .caret = (uint32_t)strlen(buf)});
+    optics_ui_input in = IN0;
+    strcpy(in.preedit_utf8, preedit);
+    in.preedit_sel_hi = in.preedit_cursor = (uint32_t)strlen(preedit);
+    OT_EXPECT(!ime_frame(ui, &opts, &in).changed);
+    const optics_gfx_rect before = optics_ui_caret_rect(ui);
+    OT_EXPECT_STR_EQ(buf, "你好");
+    const optics_ui_text_context context = optics_ui_text_context_get(ui);
+    OT_EXPECT_STR_EQ(context.utf8, buf);
+    OT_EXPECT(context.cursor == strlen(buf));
+    const optics_ui_node *node = optics_ui_find(ui, id);
+    OT_REQUIRE(node);
+    int base = 0, clause = 0;
+    optics_gfx_rect last = {};
+    for (uint32_t i = 0; i < node->cmd_count; ++i) {
+        const optics_ui_draw_cmd *cmd = &node->cmds[i];
+        if (cmd->kind != OPTICS_UI_DRAW_RECT)
+            continue;
+        if (cmd->rel.h == 1.5f) {
+            if (base)
+                OT_EXPECT(cmd->rel.y > last.y);
+            last = cmd->rel;
+            ++base;
+        }
+        if (cmd->rel.h == 2.5f)
+            ++clause;
+    }
+    OT_EXPECT(base > 0 && clause == base);
+    OT_EXPECT(wrap ? base > 1 : base == 1);
+    OT_EXPECT_NEAR(node->prev_rect.x + last.x + last.w, before.x, 0.01f);
+    OT_EXPECT(node->prev_rect.y + last.y >= before.y &&
+              node->prev_rect.y + last.y <= before.y + before.h);
+    in = IN0;
+    strcpy(in.text_utf8, preedit);
+    OT_EXPECT(ime_frame(ui, &opts, &in).changed);
+    const optics_gfx_rect after = optics_ui_caret_rect(ui);
+    OT_EXPECT_NEAR(before.x, after.x, 0.01f);
+    OT_EXPECT_NEAR(before.y, after.y, 0.01f);
+    optics_ui_release(ui);
+}
+
+/* The committed Hebrew suffix appears between the Latin prefix and the
+ * first Hebrew letter of the preedit. Neither underline may span that gap. */
+static void test_composition_bidi_intervals(void) {
+    optics_ui *ui = nullptr;
+    OT_REQUIRE(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    char buf[64] = "\xD7\x91\xD7\x92"; /* bet, gimel */
+    const optics_ui_textedit_opts opts = {.box = {.id = "ime"}, .buf = buf, .cap = sizeof buf};
+    focus_field(ui, "ime", buf, sizeof buf);
+    optics_ui_input in = IN0;
+    strcpy(in.preedit_utf8, "abc\xD7\x90"); /* abc, aleph */
+    in.preedit_cursor = in.preedit_sel_hi = (uint32_t)strlen(in.preedit_utf8);
+    in.preedit_sel_lo = 2;
+    OT_EXPECT(!ime_frame(ui, &opts, &in).changed);
+    const optics_ui_node *node = optics_ui_find(ui, optics_ui_current_id(ui, "ime"));
+    OT_REQUIRE(node);
+    optics_gfx_rect marks[4] = {};
+    int count = 0;
+    for (uint32_t i = 0; i < node->cmd_count; ++i) {
+        const optics_ui_draw_cmd *cmd = &node->cmds[i];
+        if (cmd->kind != OPTICS_UI_DRAW_RECT || (cmd->rel.h != 1.5f && cmd->rel.h != 2.5f))
+            continue;
+        OT_REQUIRE(count < 4);
+        marks[count++] = cmd->rel;
+    }
+    OT_REQUIRE(count == 4);
+    for (int i = 0; i < 4; ++i) {
+        OT_EXPECT(marks[i].h == (i < 2 ? 1.5f : 2.5f));
+        OT_EXPECT(marks[i].w > 0.0f);
+        OT_EXPECT_NEAR(marks[i].y, marks[0].y, 0.01f);
+    }
+    OT_EXPECT(marks[0].x + marks[0].w < marks[1].x);
+    OT_EXPECT(marks[2].x > marks[0].x);
+    OT_EXPECT_NEAR(marks[2].x + marks[2].w, marks[0].x + marks[0].w, 0.01f);
+    OT_EXPECT_NEAR(marks[3].x, marks[1].x, 0.01f);
+    OT_EXPECT_NEAR(marks[3].w, marks[1].w, 0.01f);
+    optics_ui_release(ui);
+}
+
+static void test_composition_selection(void) {
+    optics_ui *ui = nullptr;
+    OT_REQUIRE(optics_ui_create(&(optics_ui_desc){}, &ui) == OPTICS_GFX_OK);
+    char buf[64] = "中old文";
+    const optics_ui_textedit_opts opts = {.box = {.id = "ime"}, .buf = buf, .cap = sizeof buf};
+    focus_field(ui, "ime", buf, sizeof buf);
+    optics_ui_input in = IN0;
+    in.ime_selection = true;
+    in.ime_cursor = 3;
+    in.ime_anchor = 6;
+    strcpy(in.preedit_utf8, "a界b");
+    in.preedit_cursor = 2; /* inside 界 */
+    in.preedit_sel_lo = 1;
+    in.preedit_sel_hi = 4;
+    OT_EXPECT(!ime_frame(ui, &opts, &in).changed);
+    const optics_gfx_rect before = optics_ui_caret_rect(ui);
+    const optics_ui_text_context context = optics_ui_text_context_get(ui);
+    OT_EXPECT_STR_EQ(context.utf8, "中old文");
+    OT_EXPECT(context.cursor == 3 && context.selection_anchor == 6);
+    const optics_ui_node *node = optics_ui_find(ui, context.field_id);
+    OT_REQUIRE(node);
+    bool clause = false;
+    for (uint32_t i = 0; i < node->cmd_count; ++i) {
+        const optics_ui_draw_cmd *cmd = &node->cmds[i];
+        if (cmd->kind == OPTICS_UI_DRAW_RECT && cmd->rel.h == 2.5f) {
+            OT_EXPECT_NEAR(node->prev_rect.x + cmd->rel.x, before.x, 0.01f);
+            clause = true;
+        }
+    }
+    OT_EXPECT(clause);
+    /* A click past the visible suffix during composition must not move
+     * the replacement range in the committed buffer. */
+    in.ime_selection = false;
+    in.cursor = (optics_gfx_point){node->prev_rect.x + node->prev_rect.w - 4.0f,
+                                   node->prev_rect.y + node->prev_rect.h * 0.5f};
+    in.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = in.mouse_down[OPTICS_UI_MOUSE_LEFT] = true;
+    OT_EXPECT(!ime_frame(ui, &opts, &in).changed);
+    const optics_ui_text_context pressed = optics_ui_text_context_get(ui);
+    OT_EXPECT(pressed.cursor == context.cursor &&
+              pressed.selection_anchor == context.selection_anchor);
+    OT_EXPECT_NEAR(optics_ui_caret_rect(ui).x, before.x, 0.01f);
+    in.mouse_pressed[OPTICS_UI_MOUSE_LEFT] = in.mouse_down[OPTICS_UI_MOUSE_LEFT] = false;
+    in.mouse_released[OPTICS_UI_MOUSE_LEFT] = true;
+    OT_EXPECT(!ime_frame(ui, &opts, &in).changed);
+    OT_EXPECT(!ime_frame(ui, &opts, &IN0).changed);
+    OT_EXPECT_STR_EQ(buf, "中old文");
+    in = IN0;
+    strcpy(in.text_utf8, "a界b");
+    in.ime_selection = true;
+    in.ime_cursor = in.ime_anchor = 4;
+    OT_EXPECT(ime_frame(ui, &opts, &in).changed);
+    OT_EXPECT_STR_EQ(buf, "中a界b文");
+    OT_EXPECT_NEAR(optics_ui_caret_rect(ui).x, before.x, 0.01f);
+    optics_ui_release(ui);
+}
+
 static void test_scoped_ime(void) {
     optics_ui *ui = nullptr;
     OT_REQUIRE(optics_ui_create(&(optics_ui_desc){.key_convention = OPTICS_UI_KEYS_PC}, &ui) ==
@@ -1756,6 +1906,13 @@ int main(void) {
     test_textedit_vertical_centering();
     test_textedit_caret_coverage();
     test_textedit_ime_preedit_and_commit();
+    test_composed_geometry(false, 240, "sdf", false);
+    test_composed_geometry(true, 240, "sdf", false);
+    test_composed_geometry(false, 64, "abcdefghi", false);
+    test_composed_geometry(true, 80, "abc中文def中文ghi中文jkl中文", true);
+    test_composed_geometry(true, 240, "ab\ncd", true);
+    test_composition_bidi_intervals();
+    test_composition_selection();
     test_scoped_ime();
     test_double_click_selects_word();
     test_ctrl_arrow_word_navigation();

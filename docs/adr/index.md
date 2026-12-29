@@ -96,7 +96,7 @@ module names. Earlier decisions keep their original vocabulary.
 | 0064 | [Host-controlled caret and selection for lens_textfield](0064-lens-textfield-host-caret-selection.md) | Accepted |  |
 | 0065 | [Per-group material overrides and backdrop statistics](0065-per-group-overrides-and-backdrop-stats.md) | Superseded by [0174](0174-pure-graphics-ui-core-retire-format-parsers-3d-and-materials.md) |  |
 | 0066 | [Keyboard cursor, icons, and host-owned selection for lens_table](0066-lens-table-keyboard-icons-host-selection.md) | Accepted |  |
-| 0067 | [Wayland text-input depth — key repeat, compose, per-widget IME sessions](0067-wayland-text-input-depth.md) | Accepted |  |
+| 0067 | [Wayland text-input depth — key repeat, compose, per-widget IME sessions](0067-wayland-text-input-depth.md) | Accepted | [0234](0234-composed-text-geometry.md) |
 | 0068 | [Frame-scoped, node-stamped opacity for lens](0068-lens-frame-scoped-node-stamped-opacity.md) | Accepted | [0089](0089-rendering-program-and-execution-plan.md), [0109](0109-premultiplied-command-opacity-scissor-bounded-layers-and-glyph-run-batching.md), [0229](0229-unified-single-tree-tooltips-and-placement-physics.md) |
 | 0069 | [Color management — parametric color spaces, scRGB working space, explicit output transform](0069-color-management.md) | Accepted | [0070](0070-icc-in-tree-parser.md), [0144](0144-partial-paint-requires-complete-image.md), [0154](0154-pairwise-disjoint-damage-and-idempotent-output-dither.md), [0214](0214-video-sample-representation.md) |
 | 0070 | [ICC profile support — in-tree C parser over vendored skcms](0070-icc-in-tree-parser.md) | Accepted |  |
@@ -263,3 +263,4 @@ module names. Earlier decisions keep their original vocabulary.
 | 0231 | [Shared insertion geometry for shaped and styled text](0231-text-insertion-geometry.md) | Accepted |  |
 | 0232 | [Portable indexed triangles and Canvas composition](0232-portable-indexed-pass.md) | Accepted |  |
 | 0233 | [Delayed pointer hints and explicit rectangle placement](0233-pointer-tooltip-dwell.md) | Draft |  |
+| 0234 | [Resolve IME geometry from the displayed lines](0234-composed-text-geometry.md) | Accepted |  |
