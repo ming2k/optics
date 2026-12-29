@@ -15,6 +15,8 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.136] - 2026-12-29
+
 ### Added
 
 - `<optics/gfx/indexed.h>` and the Rust `IndexedGeometry`, `IndexedTexture` and

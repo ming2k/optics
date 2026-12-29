@@ -15,7 +15,7 @@ transfer errors but cannot establish publisher identity on its own.
 
 ```bash
 set -eu
-version=0.0.135
+version=0.0.136
 file="optics-$version.tar.xz"
 url="https://github.com/ming2k/optics/releases/download/v$version/$file"
 curl -fL --retry 3 -o "$file" "$url"
@@ -93,7 +93,7 @@ placeholder before building.
 
 ```yaml
 - type: archive
-  url: https://github.com/ming2k/optics/releases/download/v0.0.135/optics-0.0.135.tar.xz
+  url: https://github.com/ming2k/optics/releases/download/v0.0.136/optics-0.0.136.tar.xz
   sha256: REPLACE_WITH_VERIFIED_SHA256
   dest: optics
   strip-components: 1
