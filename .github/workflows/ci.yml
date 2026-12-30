@@ -218,7 +218,7 @@ jobs:
           meson setup build-sdk --cross-file "$RUNNER_TEMP/android.ini" --buildtype=release -Dtext=false -Dtests=true
           meson compile -C build-sdk
           python3 -B tests/project/test_install_plan.py build-sdk
-          meson configure build-sdk -Dtext=true
+          meson configure build-sdk -Dtext=true -Dprefer_static=true
           meson compile -C build-sdk
           python3 -B tests/project/test_install_plan.py build-sdk
 

@@ -33,6 +33,8 @@ silently reading a different descriptor layout.
 
 ### Fixed
 
+- Keep Android SDK linker flags relative to the consumer’s NDK sysroot
+  when Meson prefers static libraries.
 - Import independently allocated NV12 and P010 planes without a pixel copy
   on supported Linux layouts even when native disjoint binding is unavailable.
   Exclusive image snapshots share the original GPU ownership state.

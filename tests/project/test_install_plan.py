@@ -81,6 +81,10 @@ class InstallPlan(unittest.TestCase):
                 flags = [line for line in pc.read_text(encoding="utf-8").splitlines()
                          if line.startswith(("Requires", "Libs", "Cflags"))]
                 self.assertNotRegex(" ".join(flags), r"(?i)\s(?:portico\b|portico_|-lportico_|-DPORTICO_)")
+                if build.system == "android":
+                    for line in flags:
+                        if line.startswith("Libs"):
+                            self.assertNotRegex(line, r"\s(?:-L)?(?:/|[A-Za-z]:[\\/])")
                 if name == "optics":
                     requires = next(line for line in flags if line.startswith("Requires:"))
                     self.assertEqual(set(re.findall(r"optics-[a-z]+", requires)), packages - {"optics"})

@@ -26,7 +26,7 @@ if text_host_system == 'linux'
   text_backend_deps += fc_dep
   text_platform_sources = files('src/txt_platform_font_fontconfig.c')
 elif text_host_system == 'android'
-  text_backend_deps += cc.find_library('android')
+  text_backend_deps += declare_dependency(link_args : '-landroid')
   text_platform_sources = files('src/txt_platform_font_android.c')
 elif text_host_system == 'windows'
   text_cc = meson.get_compiler('c')
