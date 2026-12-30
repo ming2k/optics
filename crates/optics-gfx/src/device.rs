@@ -277,6 +277,18 @@ impl Device {
         }
     }
 
+    /// Acquire an owning reference to the same device, including from a
+    /// borrowed host callback. This does not retain the host or its surfaces.
+    #[must_use]
+    pub fn retain(&self) -> Self {
+        // SAFETY: the borrow keeps this device live while C acquires one
+        // strong reference. Drop releases that reference independently.
+        Self {
+            raw: unsafe { sys::optics_gfx_device_retain(self.raw) },
+            borrowed: false,
+        }
+    }
+
     /// The underlying raw `optics_gfx_device` pointer. Borrowed; the `Device` retains
     /// ownership. Pass this handle to clients that borrow the same device.
     pub fn as_raw(&self) -> *mut sys::optics_gfx_device {
@@ -325,37 +337,37 @@ impl Device {
 
     /// Raw `VkInstance` gfx created. Feed to `ash` (as a `u64` via `as_raw`)
     /// when constructing a `VkSurfaceKHR` for a windowed backend.
-    #[cfg(target_os = "linux")]
+    #[cfg(optics_vulkan)]
     pub fn vk_instance(&self) -> sys::VkInstance {
         unsafe { sys::optics_gfx_device_vk_instance(self.raw) }
     }
 
     /// Raw Vulkan handle — for integrating native Vulkan code. The handle
     /// is owned by the device; do not destroy it.
-    #[cfg(target_os = "linux")]
+    #[cfg(optics_vulkan)]
     pub fn vk_physical_device(&self) -> sys::VkPhysicalDevice {
         unsafe { sys::optics_gfx_device_vk_physical_device(self.raw) }
     }
 
     /// Raw Vulkan device handle. Owned by gfx; do not destroy.
-    #[cfg(target_os = "linux")]
+    #[cfg(optics_vulkan)]
     pub fn vk_device(&self) -> sys::VkDevice {
         unsafe { sys::optics_gfx_device_vk_device(self.raw) }
     }
 
     /// Raw Vulkan graphics queue handle. Owned by gfx; do not destroy.
-    #[cfg(target_os = "linux")]
+    #[cfg(optics_vulkan)]
     pub fn vk_graphics_queue(&self) -> sys::VkQueue {
         unsafe { sys::optics_gfx_device_vk_graphics_queue(self.raw) }
     }
 
     /// Queue family index of the graphics queue.
-    #[cfg(target_os = "linux")]
+    #[cfg(optics_vulkan)]
     pub fn vk_graphics_family(&self) -> u32 {
         unsafe { sys::optics_gfx_device_vk_graphics_family(self.raw) }
     }
 
-    /// Block until the desktop device is idle.
+    /// Block until the native device is idle.
     ///
     /// WebGPU returns an unsupported-operation error. Use
     /// `await bridge.idle()` on the browser host to wait for submitted work.

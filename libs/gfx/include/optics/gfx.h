@@ -1,11 +1,14 @@
 /*
- * gfx — C23 native graphics library.
+ * Optics graphics devices, surfaces and rendering commands.
  *
- * Umbrella header for the target platform. Linux and Android expose Vulkan, compute and effects.
- * Consumers who want to keep their preprocessor narrow may
- * include the per-module headers directly:
+ * A host supplies native window handles and schedules frames. Optics manages
+ * the graphics surface, swapchain and GPU synchronization. Offscreen rendering
+ * can run without a native window (ADR-0235).
+ *
+ * Individual headers expose the following capabilities.
  *
  *   <optics/gfx/core.h>     always available
+ *   <optics/gfx/indexed.h>  depth-tested indexed triangles on supported backends
  *   <optics/gfx/math.h>     always available
  *   <optics/gfx/curve.h>    always available (analytic curve kernel, ADR-0115)
  *   <optics/gfx/sdf.h>      always available (analytic distance fields, ADR-0118)
@@ -17,8 +20,8 @@
  *   <optics/gfx/compute.h>  compute pipelines
  *   <optics/gfx/effect.h>   image effects
  *
- * Text shaping is not in liboptics_gfx: it lives in the glyph sibling
- * (`<optics/text.h>`), which feeds optics_gfx_canvas_draw_glyph_run (ADR-0016, ADR-0106).
+ * The optional <optics/text.h> library shapes text and submits glyph runs
+ * to optics_gfx_canvas_draw_glyph_run (ADR-0016, ADR-0106).
  */
 
 #ifndef OPTICS_GFX_H

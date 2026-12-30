@@ -342,12 +342,10 @@ fn resolve_header_includes(
     let mut includes = Vec::new();
     if let Some(src) = source {
         // Both the repository and each component have an include/ directory.
-        if src
-            .join(format!("libs/{component}/include/{project}"))
-            .is_dir()
-        {
+        let libs = src.join("libs");
+        if libs.join(component).join("include").join(project).is_dir() {
             for name in include_libs {
-                includes.push(src.join(format!("libs/{name}/include")));
+                includes.push(libs.join(name).join("include"));
             }
         } else {
             let include = src.join("include");
@@ -422,7 +420,7 @@ mod tests {
     #[test]
     fn explicit_source_distinguishes_umbrella_and_component_directories() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let text = root.join("libs/text");
+        let text = root.join("libs").join("text");
         let pkg = [PathBuf::from("/selected/include")];
         let args = |src: &Path| {
             resolve_header_includes(&pkg, Some(src), "optics", "text", &["text", "gfx"])
@@ -431,7 +429,10 @@ mod tests {
             args(&root),
             vec![
                 format!("-I{}", text.join("include").display()),
-                format!("-I{}", root.join("libs/gfx/include").display()),
+                format!(
+                    "-I{}",
+                    root.join("libs").join("gfx").join("include").display()
+                ),
                 "-I/selected/include".into(),
             ]
         );

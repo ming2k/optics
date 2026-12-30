@@ -315,11 +315,27 @@ Each software device can use the full CPU pool, so run one process at a time.
 bash tools/ci/check-installed-prefix.sh build
 OPTICS_GFX_D3D12_WARP=1 OPTICS_TEST_REQUIRE_GPU=1 \
   meson test -C build -j 1 --print-errorlogs --suite integration
+meson test -C build -j 1 --print-errorlogs d3d12_removal d3d12_swapchain
 ```
 
-Unset `OPTICS_GFX_D3D12_WARP` for hardware qualification. The WARP job does
-not require the D3D12 debug layer. To require it on a machine with Graphics
-Tools installed, set `OPTICS_TEST_REQUIRE_VALIDATION=1` as well.
+Meson forces WARP for both named regressions. The removal test uses a
+disposable device inside the test process and checks idle waits, resize,
+surface dimensions and allocation after removal. The swapchain test uses
+a hidden HWND. It checks offscreen format selection, frame abandonment,
+presentation, resize, pixel
+readback across different row pitches and ownership of the window.
+Readback covers the attachment. Verify physical output separately.
+
+For hardware qualification, unset `OPTICS_GFX_D3D12_WARP` and run the
+swapchain executable directly with the built DLLs on `PATH`.
+
+```sh
+unset OPTICS_GFX_D3D12_WARP
+build/libs/gfx/tests/test_d3d12_swapchain.exe
+```
+
+To require the debug layer on a machine with Graphics Tools installed,
+set `OPTICS_TEST_REQUIRE_VALIDATION=1`. Keep removal testing on WARP.
 
 See [macOS verification](#macos-verification-status) for CI status and
 local Metal hardware checks.
@@ -481,6 +497,7 @@ export OPTICS_BUILD_DIR="${OPTICS_BUILD_DIR:-$PWD/build}"
 meson compile -C "$OPTICS_BUILD_DIR"
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --locked --no-deps
 cargo test --workspace --locked
 OPTICS_STATIC=1 cargo test --workspace --locked
 cargo +1.85.0 check --workspace --all-targets --locked

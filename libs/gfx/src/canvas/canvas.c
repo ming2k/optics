@@ -387,30 +387,6 @@ static optics_gfx_result canvas_begin_pass_impl(optics_gfx_canvas *c, optics_gfx
     while (extension) {
         extension = extension->next;
     }
-    if (c->recording) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_STATE, "Canvas pass begun twice without end");
-        return OPTICS_GFX_ERROR_INVALID_STATE;
-    }
-    /* A GPU canvas records into a frame's command buffer; a CPU canvas has
-     * none. `c->device != NULL` distinguishes them. */
-    if (c->device && !f) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT, "GPU canvas requires an open frame");
-        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    }
-    /* Ownership: the frame must belong to the canvas's surface (its command
-     * buffer comes from that surface's per-slot pool) and a capture target
-     * must live on the canvas's device — same check family as the effect
-     * module's frame/filter/input device match. */
-    if (c->device && f->surface != c->surface) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                        "Canvas pass frame belongs to a different surface");
-        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    }
-    if (c->device && target && target->device != c->device) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-                        "Canvas target image belongs to a different device");
-        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
-    }
     c->frame = f;
     c->state_top = 0;
     c->pass_error = OPTICS_GFX_OK;
@@ -452,7 +428,7 @@ optics_gfx_result optics_gfx_canvas_begin(optics_gfx_canvas *c,
         break;
     case OPTICS_GFX_CANVAS_ATTACHMENT_IMAGE:
         image = desc->attachment.image;
-        if (!image || !c->device)
+        if (!image || !c->device || image->device != c->device)
             goto invalid;
         break;
     case OPTICS_GFX_CANVAS_ATTACHMENT_TARGET:
@@ -472,9 +448,21 @@ optics_gfx_result optics_gfx_canvas_begin(optics_gfx_canvas *c,
     default:
         goto invalid;
     }
-    if (!c->device && desc->frame)
+    /* Reject mismatched or busy frames before flushing any deferred
+     * compute or mutating the render plan on the supplied frame. */
+    if ((!c->device && desc->frame) ||
+        (c->device && (!desc->frame || desc->frame->surface != c->surface)))
         goto invalid;
+    if (desc->frame &&
+        (optics_gfx_frame_get_state(desc->frame) != OPTICS_GFX_FRAME_STATE_RECORDING ||
+         optics_gfx_frame_has_active_pass(desc->frame))) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_STATE,
+                        "Canvas requires a recording pass boundary");
+        return OPTICS_GFX_ERROR_INVALID_STATE;
+    }
 #ifndef OPTICS_GFX_NATIVE
+    if (desc->frame && desc->frame->target_error != OPTICS_GFX_OK)
+        return desc->frame->target_error;
     /* ADR-0147: a canvas pass is a pass boundary, and the only place compute
      * may be inserted. Flush every deferred pass the previous pass's draws
      * required, so its output is written before this pass samples it — and

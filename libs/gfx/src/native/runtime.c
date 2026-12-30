@@ -1,5 +1,6 @@
 #include "state.h"
 #include "stream.h"
+#include <optics/gfx/math.h>
 
 typedef struct chain {
     optics_gfx_struct_type type;
@@ -88,8 +89,9 @@ optics_gfx_result optics_gfx_device_wait_idle(const optics_gfx_device *d) {
         return OPTICS_GFX_ERROR_UNSUPPORTED;
     optics_gfx_platform_mutex *lock = &((optics_gfx_device *)d)->lock;
     optics_gfx_platform_mutex_lock(lock);
+    const optics_gfx_result status = native_device_status(d->gpu);
     optics_gfx_platform_mutex_unlock(lock);
-    return OPTICS_GFX_OK;
+    return status;
 }
 optics_gfx_device_feature_flags optics_gfx_device_enabled_features(const optics_gfx_device *d) {
     return 0;
@@ -127,14 +129,53 @@ optics_gfx_result optics_gfx_surface_create(optics_gfx_device *d,
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     const optics_gfx_surface_native_desc *window = nullptr;
     const optics_gfx_surface_readback_desc *readback = nullptr;
+    const optics_gfx_surface_color_space_desc *color = nullptr;
+    const optics_gfx_surface_offscreen_format_desc *formats = nullptr;
     for (const chain *p = desc->next; p; p = p->next) {
         if (p->type == OPTICS_GFX_TYPE_SURFACE_NATIVE_DESC && !window)
             window = (const void *)p;
         else if (p->type == OPTICS_GFX_TYPE_SURFACE_READBACK_DESC && !readback)
             readback = (const void *)p;
-        else
+        else if (p->type == OPTICS_GFX_TYPE_SURFACE_COLOR_SPACE_DESC) {
+            if (color)
+                return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+            color = (const void *)p;
+        } else if (p->type == OPTICS_GFX_TYPE_SURFACE_OFFSCREEN_FORMAT_DESC) {
+            if (formats)
+                return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+            formats = (const void *)p;
+        } else
             return OPTICS_GFX_ERROR_UNSUPPORTED;
     }
+    /* These drivers expose one format and one encoding. Validate the
+     * complete lists, then keep only the selected values across resizes. */
+    const optics_gfx_format format = native_surface_format();
+    const optics_gfx_color_space srgb = OPTICS_GFX_COLOR_SPACE_SRGB;
+    bool supported = true;
+    if (color) {
+        if (!color->spaces || !color->space_count)
+            return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+        bool found = false;
+        for (uint32_t i = 0; i < color->space_count; ++i) {
+            if (!optics_gfx_color_space_is_valid(color->spaces[i]))
+                return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+            found |= optics_gfx_color_space_equal(color->spaces[i], srgb);
+        }
+        supported = found;
+    }
+    if (!window && formats) {
+        if (!formats->formats || !formats->format_count)
+            return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+        bool found = false;
+        for (uint32_t i = 0; i < formats->format_count; ++i) {
+            if (!optics_gfx_is_offscreen_format(formats->formats[i]))
+                return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+            found |= formats->formats[i] == format;
+        }
+        supported &= found;
+    }
+    if (!supported)
+        return OPTICS_GFX_ERROR_UNSUPPORTED;
     optics_gfx_surface *s = optics_gfx_internal_alloc(d, sizeof *s);
     if (!s)
         return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
@@ -156,9 +197,9 @@ optics_gfx_result optics_gfx_surface_create(optics_gfx_device *d,
     s->info = (optics_gfx_surface_info){.width = desc->width,
                                         .height = desc->height,
                                         .image_count = window ? 2 : 1,
-                                        .format = native_surface_format(),
-                                        .color_space = OPTICS_GFX_COLOR_SPACE_SRGB,
-                                        .content_space = OPTICS_GFX_COLOR_SPACE_SRGB,
+                                        .format = format,
+                                        .color_space = srgb,
+                                        .content_space = srgb,
                                         .present_mode = window ? OPTICS_GFX_PRESENT_MODE_FIFO
                                                                : OPTICS_GFX_PRESENT_MODE_NONE};
     if (window && !desc->vsync)

@@ -79,7 +79,7 @@ bool canvas_vk_linear_ensure(optics_gfx_canvas *c, canvas_attachment_set *attach
                 .layerCount = 1,
             },
     };
-    if (vkCreateImageView(d->device, &ivci, nullptr, &owned->view) != VK_SUCCESS) {
+    if (optics_gfx_vk_create_image_view(d->device, &ivci, &owned->view) != VK_SUCCESS) {
         owned_image_destroy(c, owned);
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_BACKEND_FAILURE, "canvas linear view failed");
         return false;
@@ -639,6 +639,13 @@ static inline void set_scissor_cached(VkCommandBuffer cmd, VkRect2D sc, VkRect2D
 
 void canvas_vk_replay(optics_gfx_canvas *c) {
     optics_gfx_vk_canvas *v = vkc(c);
+    if (c->frame->target_error != OPTICS_GFX_OK) {
+        canvas_fail(c, c->frame->target_error, "attachment preparation failed during Canvas pass");
+        c->pass_active = false;
+        c->frame->canvas_pass_active = false;
+        v->active_attachments = nullptr;
+        return;
+    }
     VkCommandBuffer cmd = optics_gfx_frame_vk_command_buffer(c->frame);
 
     bool compute_ok = canvas_vk_run_tile_compute(c, v, cmd);

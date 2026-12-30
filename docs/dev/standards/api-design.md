@@ -6,13 +6,13 @@ Distinguish operands from configuration. For public C functions, use at
 most four parameters and at most one typed descriptor. Group additional
 configuration in a single `const optics_<mod>_<item>_opts *` or `_desc *`.
 
-- Creation and widget calls take a descriptor even for small configurations.
+- Creation calls take a descriptor even for small configurations.
 - Keep scalar accessors and lifecycle operations positional.
 - Pure math and geometry kernels, including path verbs, keep operands
   positional and are exempt from the parameter limit under
   [ADR-0166](../../adr/0166-one-way-library-graph-and-enforced-invariants.md).
 
-Express variants through fields such as `variant` or `axis`. Avoid suffixes
+Express variants through descriptor fields. Avoid suffixes
 such as `_ex`, `_wrapped`, `_sized` and `_primary`. Pass item configuration
 directly rather than mutating the next item implicitly. Allow caller-side
 iteration when callbacks add no functionality.
@@ -24,9 +24,9 @@ tagged descriptors, including `OPTICS_GFX_CANVAS_DESC_INIT`. Use a compound
 literal when omitted fields accept zero initialization.
 
 ```c
-portico_ui_response response = portico_ui_button(ui, &(portico_ui_button_opts){
-    .label = "Save",
-    .variant = PORTICO_UI_BUTTON_PRIMARY,
+optics_gfx_encoder_translate(encoder, &(optics_gfx_encoder_translate_opts){
+    .x = 12.0f,
+    .y = 8.0f,
 });
 ```
 

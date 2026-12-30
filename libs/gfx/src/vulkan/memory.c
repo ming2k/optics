@@ -8,6 +8,7 @@
  * one-shot upload helpers that consume them live in upload.c.
  */
 #include "device.h"
+#include "result.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -43,8 +44,10 @@ optics_gfx_result optics_gfx_vk_alloc_buffer(optics_gfx_device *d, VkDeviceSize 
     };
     VkResult vr = vkCreateBuffer(d->device, &bci, nullptr, out_buffer);
     if (vr != VK_SUCCESS) {
-        OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkCreateBuffer failed", vr);
-        return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+        *out_buffer = VK_NULL_HANDLE;
+        const optics_gfx_result result = optics_gfx_vk_result(vr);
+        OPTICS_GFX_FAIL_VK(result, "vkCreateBuffer failed", vr);
+        return result;
     }
 
     /* Chain VkMemoryDedicatedRequirements so the allocator can honour a
@@ -80,8 +83,9 @@ optics_gfx_result optics_gfx_vk_alloc_buffer(optics_gfx_device *d, VkDeviceSize 
         optics_gfx_vk_deallocate(d, out_alloc);
         vkDestroyBuffer(d->device, *out_buffer, nullptr);
         *out_buffer = VK_NULL_HANDLE;
-        OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkBindBufferMemory failed", vr);
-        return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+        r = optics_gfx_vk_result(vr);
+        OPTICS_GFX_FAIL_VK(r, "vkBindBufferMemory failed", vr);
+        return r;
     }
     return OPTICS_GFX_OK;
 }
@@ -92,10 +96,22 @@ optics_gfx_result optics_gfx_vk_alloc_image(optics_gfx_device *d, const VkImageC
     *out_image = VK_NULL_HANDLE;
     *out_alloc = (optics_gfx_vk_alloc){};
 
-    VkResult vr = vkCreateImage(d->device, ici, nullptr, out_image);
+    const VkPhysicalDeviceLimits *limits = &d->props.limits;
+    const bool attachment = ici->usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                                          VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
+    if (ici->imageType == VK_IMAGE_TYPE_2D &&
+        (ici->extent.width > limits->maxImageDimension2D ||
+         ici->extent.height > limits->maxImageDimension2D ||
+         (attachment && (ici->extent.width > limits->maxFramebufferWidth ||
+                         ici->extent.height > limits->maxFramebufferHeight)))) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_OUT_OF_RANGE, "image extent exceeds device limits");
+        return OPTICS_GFX_ERROR_OUT_OF_RANGE;
+    }
+    VkResult vr = optics_gfx_vk_create_image(d->device, ici, out_image);
     if (vr != VK_SUCCESS) {
-        OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkCreateImage failed", vr);
-        return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+        const optics_gfx_result result = optics_gfx_vk_result(vr);
+        OPTICS_GFX_FAIL_VK(result, "vkCreateImage failed", vr);
+        return result;
     }
 
     VkMemoryDedicatedRequirements ded_req = {
@@ -129,8 +145,9 @@ optics_gfx_result optics_gfx_vk_alloc_image(optics_gfx_device *d, const VkImageC
         optics_gfx_vk_deallocate(d, out_alloc);
         vkDestroyImage(d->device, *out_image, nullptr);
         *out_image = VK_NULL_HANDLE;
-        OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkBindImageMemory failed", vr);
-        return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+        r = optics_gfx_vk_result(vr);
+        OPTICS_GFX_FAIL_VK(r, "vkBindImageMemory failed", vr);
+        return r;
     }
     return OPTICS_GFX_OK;
 }

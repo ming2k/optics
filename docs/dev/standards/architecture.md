@@ -6,8 +6,21 @@ The Meson targets define the direct dependencies between Optics libraries.
 
 | Target | Direct dependencies | Responsibility |
 | :--- | :--- | :--- |
-| [gfx](../../../libs/gfx/meson.build) | None | RHI, Canvas, compute, effects, geometry, color and math |
+| [gfx](../../../libs/gfx/meson.build) | None | Devices, graphics surfaces, submission, Canvas, indexed geometry, compute, effects, color and math |
 | [text](../../../libs/text/meson.build) | gfx | Shaping, layout and glyph atlases |
+
+## Assigning responsibility
+
+Keep work required to execute rendering commands or lay out text in
+Optics. Follow the [host contract](../../explanation/application-architecture.md)
+when an operation crosses the native window boundary.
+
+- A graphics backend may use a native handle to create a presentation
+  surface. The host owns the handle, protocol events and frame scheduling.
+- Text provides measurements and caret positions. Editing, widget layout,
+  focus and input method integration belong to the toolkit and host.
+- Submit indexed geometry through `gfx`. Scene traversal, material selection,
+  asset loading and game logic remain with the caller.
 
 ## Architectural rules
 

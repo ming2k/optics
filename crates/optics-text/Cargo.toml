@@ -1,7 +1,7 @@
 [package]
 workspace = "../.."
 name = "optics-text"
-description = "Safe Rust bindings for text — HarfBuzz text shaping, layout metrics, and dynamic glyph atlas runtime"
+description = "Rust bindings for Optics text shaping, layout and glyph rendering"
 publish = false
 links = "optics_text_rs"
 version.workspace = true

@@ -116,9 +116,9 @@ optics_gfx_result optics_gfx_vk_target_create(optics_gfx_device *d,
                 .layerCount = 1,
             },
     };
-    if (vkCreateImageView(d->device, &ivci, nullptr, &t->view) != VK_SUCCESS) {
-        t->view = VK_NULL_HANDLE;
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_BACKEND_FAILURE, "target vkCreateImageView failed");
+    const VkResult vr = optics_gfx_vk_create_image_view(d->device, &ivci, &t->view);
+    if (vr != VK_SUCCESS) {
+        OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "target vkCreateImageView failed", vr);
         r = OPTICS_GFX_ERROR_BACKEND_FAILURE;
         goto fail;
     }
@@ -168,12 +168,36 @@ void optics_gfx_target_release(optics_gfx_target *t) {
     optics_gfx_device_release(d);
 }
 
+static void *retain_attachment(void *object) {
+    return optics_gfx_target_retain(object);
+}
+
+static void release_attachment(void *object) {
+    optics_gfx_target_release(object);
+}
+
 void optics_gfx_frame_prepare_target(optics_gfx_frame *f, const optics_gfx_target *t) {
-    if (!f || !t || !t->image)
+    if (!f || f->state != OPTICS_GFX_FRAME_STATE_RECORDING || f->target_error != OPTICS_GFX_OK)
         return;
+    if (!t || !t->image || t->device != optics_gfx_frame_device(f)) {
+        f->target_error = OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+        OPTICS_GFX_FAIL(f->target_error, "attachment must belong to the recording device");
+        return;
+    }
+    if (optics_gfx_frame_has_active_pass(f)) {
+        f->target_error = OPTICS_GFX_ERROR_INVALID_STATE;
+        OPTICS_GFX_FAIL(f->target_error, "prepare attachment outside the pass");
+        return;
+    }
+
+    /* The next submission on this device may belong to another surface.
+     * Pin the attachment to the actual slot that records the barrier. */
+    if (!optics_gfx_frame_track_resource(f, (void *)t, retain_attachment, release_attachment)) {
+        f->target_error = OPTICS_GFX_ERROR_OUT_OF_MEMORY;
+        OPTICS_GFX_FAIL(f->target_error, "failed to retain the frame attachment");
+        return;
+    }
     VkCommandBuffer cmd = optics_gfx_frame_vk_command_buffer(f);
-    if (!cmd)
-        return;
 
     bool depth = (t->usage & OPTICS_GFX_TARGET_DEPTH) != 0;
     VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT;

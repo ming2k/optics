@@ -1,6 +1,7 @@
 /* Buffer and image transfers, including queue-family handoffs and recording
  * into an open upload batch. Submission and retirement live in oneshot.c. */
 #include "frame.h"
+#include "result.h"
 
 #include <string.h>
 
@@ -272,7 +273,7 @@ fail:
     optics_gfx_vk_recycle_transient_cmd(
         d, xfer_pool, use_xfer ? d->transfer_family : d->graphics_family, xfer_cmd);
     optics_gfx_vk_staging_release(d, staging);
-    return optics_gfx_vk_submit_result(vr);
+    return optics_gfx_vk_result(vr);
 }
 
 /* ------------------------------------------------------------------ */
@@ -678,7 +679,7 @@ fail:
     optics_gfx_vk_recycle_transient_cmd(
         d, xfer_pool, use_xfer ? d->transfer_family : d->graphics_family, xfer_cmd);
     optics_gfx_vk_staging_release(d, staging);
-    return optics_gfx_vk_submit_result(vr);
+    return optics_gfx_vk_result(vr);
 }
 
 /* ------------------------------------------------------------------ */
@@ -732,7 +733,7 @@ optics_gfx_result optics_gfx_vk_transition_image_layout(optics_gfx_device *d, Vk
             record_layout_transition(d->upload_batch_cmd, img, old_layout, new_layout);
         }
         optics_gfx_platform_mutex_unlock(&d->upload_lock);
-        return optics_gfx_vk_submit_result(vr);
+        return optics_gfx_vk_result(vr);
     }
     optics_gfx_platform_mutex_unlock(&d->upload_lock);
 
@@ -769,7 +770,7 @@ fail:
      * it goes straight back to the transient pool cache. */
     optics_gfx_vk_recycle_transient_cmd(d, pool, d->graphics_family, cmd);
     if (vr != VK_SUCCESS) {
-        optics_gfx_result r = optics_gfx_vk_submit_result(vr);
+        optics_gfx_result r = optics_gfx_vk_result(vr);
         OPTICS_GFX_FAIL_VK(r, "image layout transition failed", vr);
         return r;
     }

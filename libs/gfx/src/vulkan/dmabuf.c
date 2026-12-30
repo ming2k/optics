@@ -565,7 +565,7 @@ static optics_gfx_result dmabuf_plane_view(optics_gfx_device *d, VkImage image, 
         .format = format,
         .subresourceRange = {.aspectMask = aspect, .levelCount = 1, .layerCount = 1},
     };
-    VkResult vr = vkCreateImageView(d->device, &ivci, nullptr, out_view);
+    VkResult vr = optics_gfx_vk_create_image_view(d->device, &ivci, out_view);
     if (vr != VK_SUCCESS) {
         OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "dma-buf vkCreateImageView failed",
                            vr);
@@ -798,7 +798,7 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
         .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
     };
-    vr = vkCreateImage(d->device, &ici, nullptr, &im->image);
+    vr = optics_gfx_vk_create_image(d->device, &ici, &im->image);
     if (vr != VK_SUCCESS) {
         OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "dma-buf vkCreateImage failed", vr);
         r = OPTICS_GFX_ERROR_BACKEND_FAILURE;

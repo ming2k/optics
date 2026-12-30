@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
+import evidence
 from evidence import validate_release
 import release_gate as gate
 
@@ -33,6 +34,23 @@ def archive(data, name="matrix.json", extra=False):
         if extra:
             package.writestr("other.json", "{}")
     return buf.getvalue()
+
+
+class NativeEvidence(unittest.TestCase):
+    def test_required_native_checks_cannot_be_omitted(self):
+        for name in sorted(evidence.CORE_TESTS | evidence.UPPER_TESTS):
+            passed = sorted((evidence.CORE_TESTS | evidence.UPPER_TESTS) - {name})
+            native = {"passed": passed, "libraries": dict.fromkeys(evidence.SDK_LIBRARIES, "a" * 64)}
+            with self.subTest(test=name), self.assertRaisesRegex(SystemExit, "incomplete native suite"):
+                evidence.check_device({"native": native}, evidence.Policy("nightly"))
+
+    def test_missing_or_extra_sdk_artifacts_fail_before_performance_checks(self):
+        native = {"passed": sorted(evidence.CORE_TESTS | evidence.UPPER_TESTS)}
+        for artifact in ("audio", "gamepad", "render", "unexpected"):
+            files = evidence.SDK_LIBRARIES ^ {f"libportico_{artifact}.so"}
+            native["libraries"] = dict.fromkeys(files, "a" * 64)
+            with self.subTest(artifact=artifact), self.assertRaisesRegex(SystemExit, "incomplete shared SDK"):
+                evidence.check_device({"native": native}, evidence.Policy("nightly"))
 
 
 class ReleaseGate(unittest.TestCase):

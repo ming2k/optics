@@ -114,8 +114,9 @@ struct optics_gfx_frame {
     optics_gfx_surface *surface; /* not retained — surface owns the frame slot */
     uint32_t slot;               /* 0..frames_in_flight-1; matches per_frame[] */
     optics_gfx_frame_state state;
-    bool pass_active;        /* true between hardware begin_pass and end_pass */
-    bool canvas_pass_active; /* true between deferred canvas begin and end */
+    optics_gfx_result target_error; /* First failure of the void prepare_target command. */
+    bool pass_active;               /* true between hardware begin_pass and end_pass */
+    bool canvas_pass_active;        /* true between deferred canvas begin and end */
     bool readback_requested;
     bool completion_requested;
     /* Exact physical-pixel source region copied when readback_requested is

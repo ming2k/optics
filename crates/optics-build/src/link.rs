@@ -28,7 +28,7 @@ pub fn relay_rpaths(dep_vars: &[&str], republish: bool) {
     // scan. Upstream `DEP_*` metadata changes are tracked by Cargo itself.
     println!("cargo:rerun-if-changed=build.rs");
     let os = target_os();
-    if os == "windows" {
+    if matches!(os.as_str(), "windows" | "android") {
         if republish {
             println!("cargo:rpaths=");
         }
@@ -146,19 +146,31 @@ fn is_system_libdir(path: &Path, os: &str) -> bool {
     if os == "windows" {
         return false;
     }
-    let resolved = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    let text = resolved.to_string_lossy();
-    let parts: Vec<&str> = text.split('/').filter(|s| !s.is_empty()).collect();
-    if parts.len() >= 2
-        && (parts[0] == "usr" || parts[0] == "lib")
-        && (parts[1] == "lib" || parts[1] == "lib64" || parts[1] == "lib32")
-    {
-        return true;
-    }
-    if parts.len() == 1 && parts[0].starts_with("lib") {
-        return true;
-    }
-    false
+    // A Windows host would resolve a target /usr/lib against its current
+    // drive. Only follow symlinks when the host also uses Unix paths.
+    let resolved = if cfg!(unix) && path.is_absolute() {
+        path.canonicalize().ok()
+    } else {
+        None
+    };
+    let path = resolved.as_deref().unwrap_or(path);
+    [
+        "/lib",
+        "/lib32",
+        "/lib64",
+        "/usr/lib",
+        "/usr/lib32",
+        "/usr/lib64",
+    ]
+    .iter()
+    .any(|base| {
+        path == Path::new(base)
+            || path.parent() == Some(Path::new(base))
+                && path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .is_some_and(|s| s.contains("-linux-"))
+    })
 }
 
 fn dedup_rpaths(raw_lists: &[String]) -> Vec<String> {
@@ -589,7 +601,9 @@ pub(super) fn probe_and_emit_link(
     println!("cargo:link_paths={}", non_system_dirs.join(";"));
 
     match linkage {
-        // Nothing has to be found at runtime.
+        // Android resolves packaged libraries through its loader namespace.
+        // The build machine's library directories are never device paths.
+        Linkage::Dynamic if os == "android" => println!("cargo:rpaths="),
         Linkage::Static => println!("cargo:rpaths="),
         Linkage::Dynamic => {
             if os == "windows" {

@@ -379,10 +379,8 @@ void optics_gfx_device_retire_image(optics_gfx_device *d, const optics_gfx_vk_im
             vkDestroyImageView(d->device, parts->view, nullptr);
         if (parts->view_chroma)
             vkDestroyImageView(d->device, parts->view_chroma, nullptr);
-        if (parts->image) {
+        if (parts->image)
             vkDestroyImage(d->device, parts->image, nullptr);
-            OPTICS_GFX_OBSERVE_RELEASE(d, OPTICS_GFX_SCOPE_DEVICE, "vk_image", "gfx/core", 0);
-        }
         if (parts->alloc.memory) {
             optics_gfx_vk_alloc copy = parts->alloc;
             optics_gfx_vk_deallocate(d, &copy); /* releases its own ledger row */
@@ -438,10 +436,8 @@ void optics_gfx_device_retire_sampler(optics_gfx_device *d, VkSampler sampler, u
         (void)optics_gfx_vk_wait_idle(d, nullptr);
         if (bindless != OPTICS_GFX_BINDLESS_INVALID)
             optics_gfx_vk_bindless_reclaim(d, bindless);
-        if (sampler) {
+        if (sampler)
             vkDestroySampler(d->device, sampler, nullptr);
-            OPTICS_GFX_OBSERVE_RELEASE(d, OPTICS_GFX_SCOPE_DEVICE, "vk_sampler", "gfx/core", 0);
-        }
         return;
     }
     z->sampler = sampler;

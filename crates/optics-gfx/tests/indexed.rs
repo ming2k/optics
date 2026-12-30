@@ -1,5 +1,7 @@
 //! The safe API must reject foreign resources and leave a reusable frame slot.
-#![cfg(target_os = "linux")]
+#![cfg(optics_vulkan)]
+
+mod common;
 
 use optics_gfx::{
     ColorVertex, Device, IndexedDraw, IndexedGeometry, IndexedPipeline, IndexedTexture, Surface,
@@ -7,8 +9,7 @@ use optics_gfx::{
 
 #[test]
 fn rejected_recordings_release_the_slot_and_keep_device_ownership() {
-    let Ok(d) = Device::new(true, &[], &[], 1) else {
-        eprintln!("skipping: no Vulkan device");
+    let Some(d) = common::headless_device(1) else {
         return;
     };
     let surface = Surface::offscreen_readback(&d, 32, 32).unwrap();

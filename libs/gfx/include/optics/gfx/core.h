@@ -1114,7 +1114,10 @@ OPTICS_GFX_API const uint8_t *optics_gfx_target_cpu_pixels(const optics_gfx_targ
 /* Record the layout transition that makes `target` usable as the attachment
  * selected by its usage. The target's previous contents are discarded, so
  * the following pass must clear or otherwise fully overwrite it. Call once
- * per frame before optics_gfx_frame_begin_pass. A target reused across frames must
+ * per frame before optics_gfx_frame_begin_pass. The frame retains the GPU
+ * target until its slot retires. An invalid target, an active pass or a
+ * failure to retain the target prevents further passes and causes submit
+ * to reject this recording. A target reused across frames must
  * be dedicated to that frame-in-flight slot (or otherwise externally
  * synchronized). */
 OPTICS_GFX_API void optics_gfx_frame_prepare_target(optics_gfx_frame *f,
@@ -1366,7 +1369,10 @@ OPTICS_GFX_API void optics_gfx_surface_release(optics_gfx_surface *s);
  * (ADR-0021). Drops and rebuilds swapchain images and per-image views;
  * in-flight optics_gfx_frame handles obtained from this surface become invalid
  * and the next optics_gfx_surface_begin_frame returns the first frame of the
- * new chain. Safe to call from the window resize callback. Returns
+ * new chain. A Vulkan offscreen resize keeps the current images and
+ * readback snapshot if allocation of the replacement fails. An outstanding
+ * dma-buf lease blocks resize with OPTICS_GFX_ERROR_BUSY.
+ * Safe to call from the window resize callback. Returns
  * OPTICS_GFX_ERROR_INVALID_ARGUMENT if w or h is 0. */
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result
 optics_gfx_surface_resize(optics_gfx_surface *s, uint32_t w, uint32_t h);
@@ -1438,19 +1444,17 @@ OPTICS_GFX_API void optics_gfx_readback_release(optics_gfx_readback *readback);
  * Export releases the selected image from the graphics queue family to
  * VK_QUEUE_FAMILY_FOREIGN_EXT. Before that frame slot is reused, the host must
  * wait until the external consumer has released the buffer (for Wayland,
- * wl_buffer.release or a signalled explicit-sync release fence). Calling
- * begin_frame early is a caller error the library cannot observe. Likewise,
- * resize/release requires every exported buffer to be back from its consumer.
- * The v1 export contract is one plane, offset 0, BGRA8, with the returned
- * modifier and stride; surfaces that cannot meet it are not exportable.
+ * wl_buffer.release or a signalled explicit-sync release fence). Retain the
+ * lease until then. With pooled exports the host manages reuse and resize
+ * directly. Each export describes one plane at offset zero. Use the negotiated
+ * optics_gfx_surface_info.format together with the returned modifier and stride.
  *
  * Returns OPTICS_GFX_ERROR_UNSUPPORTED on a windowed or non-exportable surface,
  * OPTICS_GFX_ERROR_INVALID_STATE before the first submitted frame. */
 /* An exported offscreen image lease. The surface's frame ring will not reuse
  * the leased image slot until `optics_gfx_surface_dmabuf_lease_release` is called.
- * A lease retains its surface; callers may release it from their page-flip
- * completion path. Release is idempotent only in the sense that the pointer
- * becomes invalid: call it exactly once. */
+ * A lease retains its surface. Release it exactly once after the consumer
+ * finishes with the image. */
 typedef struct optics_gfx_surface_dmabuf_lease optics_gfx_surface_dmabuf_lease;
 
 OPTICS_GFX_API bool optics_gfx_surface_exportable(const optics_gfx_surface *s);
@@ -1460,7 +1464,9 @@ OPTICS_GFX_API uint32_t optics_gfx_surface_dmabuf_stride(const optics_gfx_surfac
 /* Export the most recently submitted frame. The returned fd is owned by the
  * caller and must be closed. The returned lease owns the image lifetime:
  * until it is released, optics_gfx_surface_begin_frame for that slot returns
- * OPTICS_GFX_ERROR_BUSY. One lease may be held per submitted image. */
+ * OPTICS_GFX_ERROR_BUSY. Both export functions also return BUSY if the
+ * submitted slot is leased or already being recorded again. Recording
+ * another slot does not prevent export. */
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_surface_export_dmabuf(
     optics_gfx_surface *s, int *out_fd, optics_gfx_surface_dmabuf_lease **out_lease);
 
@@ -1468,7 +1474,9 @@ OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_surface_export_
  * dma-buf fd plus a Linux sync_file fd signalled by the same Vulkan submission
  * that released image ownership to VK_QUEUE_FAMILY_FOREIGN_EXT. Unlike
  * optics_gfx_surface_export_dmabuf, this does not wait for the GPU on the CPU.
- * Both descriptors and the image lease belong to the caller on success.
+ * Use distinct output locations for the two descriptors. Both descriptors
+ * and the image lease belong to the caller on success. If allocating the
+ * lease fails, the submission's sync payload remains available for retry.
  * Requires OPTICS_GFX_DEVICE_FEATURE_DMABUF_SYNC_FILE and may be called
  * once per submitted slot. */
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result

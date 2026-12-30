@@ -237,9 +237,8 @@ optics_gfx_result optics_gfx_surface_create_swapchain(optics_gfx_surface *s, uin
                     .layerCount = 1,
                 },
         };
-        vr = vkCreateImageView(s->device->device, &ivci, nullptr, &storage.views[i]);
+        vr = optics_gfx_vk_create_image_view(s->device->device, &ivci, &storage.views[i]);
         if (vr != VK_SUCCESS) {
-            storage.views[i] = VK_NULL_HANDLE;
             r = wsi_result(vr);
             OPTICS_GFX_FAIL_VK(r, "vkCreateImageView failed", vr);
             goto new_swapchain_fail;
@@ -388,9 +387,8 @@ static optics_gfx_result content_image_create(optics_gfx_surface *s, uint32_t w,
                 .layerCount = 1,
             },
     };
-    VkResult vr = vkCreateImageView(d->device, &ivci, nullptr, &s->content.view);
+    VkResult vr = optics_gfx_vk_create_image_view(d->device, &ivci, &s->content.view);
     if (vr != VK_SUCCESS) {
-        s->content.view = VK_NULL_HANDLE;
         r = wsi_result(vr);
         OPTICS_GFX_FAIL_VK(r, "content vkCreateImageView failed", vr);
         content_image_destroy(s);

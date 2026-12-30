@@ -2,11 +2,21 @@
 
 **Graphics infrastructure for interactive software.**
 
-Optics provides a C23 rendering foundation and text engine with Rust bindings.
-Use it for offscreen rendering, a game with its own window loop or an interactive
-application. Scene traversal, asset decoding and application policy belong to
-the caller. The sibling project [Portico](https://github.com/ming2k/portico)
-provides native windows, widgets and an application host.
+Optics renders geometry, images and text through C23 libraries with Rust
+bindings. Draw to an offscreen image, present to a window you already own,
+or combine a depth-tested scene with a Canvas overlay.
+
+## Choosing an integration
+
+| What you need | Start with |
+| --- | --- |
+| Render an image or shape text without opening a window | [CPU Canvas](docs/how-to/render-on-cpu.md), [offscreen rendering](docs/how-to/render-offscreen.md) or `optics-text` |
+| Render in your own game engine or application host | [Optics frame and surface APIs](docs/explanation/application-architecture.md) |
+| Open native windows, process input, play audio or read controllers | [Portico](https://github.com/ming2k/portico), which can run independently of Optics |
+| Build a native application with Optics drawing and widgets | Portico's optional render adapter, UI toolkit and application shell |
+
+Optics and Portico are sibling projects. Optics builds independently.
+The application owns its scene, assets, navigation and persistent data.
 
 ## Libraries
 
@@ -41,11 +51,12 @@ covers direct crate dependencies. For a build without Slang use a
 
 ## Migration
 
-Windowing, UI, motion and application hosting have moved to the separate
-Portico repository. Replace the old app, ui and window packages and imports
-with `portico-app`, `portico-ui` and `portico-window`. Use
-`<portico/portico.h>` for a native application. Graphics and text retain
-their Optics names. Rebuild all generated bindings when changing versions.
+Graphics and text retain their Optics names. For code that previously
+used Optics window, UI or app packages, follow the
+[Portico migration guide](https://github.com/ming2k/portico#migrate-an-existing-client).
+Choose `portico-window` for a custom renderer, `portico-render` for an
+Optics Canvas, or `portico-app` for the widget application shell. Rebuild
+consumers and generated bindings against matching headers and libraries.
 
 ## Platforms
 

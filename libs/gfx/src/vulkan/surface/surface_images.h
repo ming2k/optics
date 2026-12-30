@@ -29,7 +29,16 @@ void optics_gfx_image_storage_free(optics_gfx_device *d, optics_gfx_surface_imag
 void optics_gfx_surface_take_image_storage(optics_gfx_surface *s,
                                            optics_gfx_surface_image_storage *storage,
                                            uint32_t count);
+[[nodiscard]] optics_gfx_surface_image_storage
+optics_gfx_surface_detach_image_storage(optics_gfx_surface *s);
 void optics_gfx_surface_free_image_storage(optics_gfx_surface *s);
+
+static inline void optics_gfx_surface_discard_frame(optics_gfx_surface *s) {
+    if (s->frame_slot.state == OPTICS_GFX_FRAME_STATE_RECORDING)
+        optics_gfx_frame_leave_recording(&s->frame_slot, false);
+    s->frame_active = false;
+    s->frame_slot.state = OPTICS_GFX_FRAME_STATE_INVALID;
+}
 
 /* Windowed and offscreen negotiation use the same nonempty preference list. */
 static inline const optics_gfx_color_space *surface_color_spaces(const optics_gfx_surface *s,
@@ -66,5 +75,9 @@ optics_gfx_result optics_gfx_surface_create_swapchain(optics_gfx_surface *s, uin
 void optics_gfx_surface_destroy_swapchain(optics_gfx_surface *s);
 /* The old image ring is quiescent before its staging buffer is returned. */
 void optics_gfx_surface_release_readback(optics_gfx_surface *s);
+/* Also accepts a candidate extent and format before the ring is published. */
+[[nodiscard]] optics_gfx_result optics_gfx_surface_reserve_readback(optics_gfx_surface *s,
+                                                                    uint32_t width, uint32_t height,
+                                                                    VkFormat format);
 
 #endif /* OPTICS_GFX_VULKAN_SURFACE_IMAGES_H */

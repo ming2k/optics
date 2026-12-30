@@ -1,17 +1,19 @@
 //! Safe Rust bindings to **gfx** for CPU, native GPU and WebGPU rendering.
 //!
-//! This crate wraps the raw FFI in [`optics_gfx_sys`] with RAII handles and a
-//! Rust-native error type.
+//! This crate wraps [`optics_gfx_sys`] with RAII handles and a Rust error type.
+//! The host owns the native window and schedules frames. Optics manages
+//! the rendering device, surfaces, GPU synchronization and presentation.
+//! [`IndexedPipeline`] draws depth-tested triangles on supported backends.
+//! The application supplies geometry, transforms and scene logic.
 //!
-//! [`Canvas`] is backend-agnostic: create it on the GPU from a [`Surface`]
-//! ([`Canvas::new`]) or headless on the **software (CPU)** backend
-//! ([`Canvas::new_cpu`]) — no GPU or window needed — then drive both with the
-//! same drawing calls between [`Canvas::begin_session`] and [`CanvasSession::end`].
+//! For 2D drawing, create a [`Canvas`] on a GPU [`Surface`] with [`Canvas::new`]
+//! or use [`Canvas::new_cpu`] without a GPU or window. Both accept the same
+//! drawing calls between [`Canvas::begin_session`] and [`CanvasSession::end`].
 //! Borrow CPU pixels with [`Canvas::pixels`] or copy them with [`Canvas::read_pixels`].
 //!
 //! Modules mirror the C headers: devices and surfaces, frames and render
 //! targets, the canvas and its display lists, paints and paths, images,
-//! samplers and, on Linux, blur/shadow effects and dma-buf interop. Everything is
+//! samplers, Vulkan effects on Linux and Android, and Linux dma-buf interop. Everything is
 //! re-exported at the crate root.
 
 #![deny(rust_2018_idioms)]
@@ -60,7 +62,7 @@ mod corner_radii;
 mod device;
 mod display_list;
 mod dmabuf;
-#[cfg(target_os = "linux")]
+#[cfg(optics_vulkan)]
 mod effect;
 mod error;
 mod format;
@@ -81,7 +83,7 @@ pub use corner_radii::*;
 pub use device::*;
 pub use display_list::*;
 pub use dmabuf::*;
-#[cfg(target_os = "linux")]
+#[cfg(optics_vulkan)]
 pub use effect::*;
 pub use error::*;
 pub use format::*;
@@ -101,7 +103,7 @@ pub(crate) fn vec3(v: [f32; 3]) -> sys::optics_gfx_vec3 {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(optics_vulkan)]
 pub(crate) fn vec4(v: [f32; 4]) -> sys::optics_gfx_vec4 {
     sys::optics_gfx_vec4 {
         x: v[0],

@@ -50,6 +50,35 @@ static optics_gfx_result make_depth(optics_gfx_device *d, optics_gfx_format form
     return optics_gfx_target_create(d, &desc, out);
 }
 
+/* A second surface may consume the next submission serial while the first
+ * command buffer is still recording. Waiting for that submission must not
+ * free the first command buffer's attachment. */
+static void interleaved_target(optics_gfx_device *d, optics_gfx_surface *other,
+                               optics_gfx_format format) {
+    optics_gfx_surface_desc desc = OPTICS_GFX_SURFACE_DESC_INIT;
+    desc.width = SURF_W;
+    desc.height = SURF_H;
+    optics_gfx_surface *s = nullptr;
+    OT_REQUIRE(optics_gfx_surface_create(d, &desc, &s) == OPTICS_GFX_OK);
+    optics_gfx_frame *first = nullptr, *second = nullptr;
+    OT_REQUIRE(optics_gfx_surface_begin_frame(s, nullptr, &first) == OPTICS_GFX_OK);
+    OT_REQUIRE(optics_gfx_surface_begin_frame(other, nullptr, &second) == OPTICS_GFX_OK);
+    optics_gfx_memory_stats baseline, pending;
+    optics_gfx_device_memory_stats(d, &baseline);
+    optics_gfx_target *depth = nullptr;
+    OT_REQUIRE(make_depth(d, format, &depth) == OPTICS_GFX_OK);
+    optics_gfx_frame_prepare_target(first, depth);
+    optics_gfx_target_release(depth);
+    OT_REQUIRE(optics_gfx_frame_submit(second) == OPTICS_GFX_OK);
+    OT_REQUIRE(optics_gfx_frame_present(second) == OPTICS_GFX_OK);
+    OT_REQUIRE(optics_gfx_device_wait_idle(d) == OPTICS_GFX_OK);
+    optics_gfx_device_memory_stats(d, &pending);
+    OT_REQUIRE(pending.live_allocations == baseline.live_allocations + 1);
+    OT_REQUIRE(optics_gfx_frame_submit(first) == OPTICS_GFX_OK);
+    OT_REQUIRE(optics_gfx_frame_present(first) == OPTICS_GFX_OK);
+    optics_gfx_surface_release(s);
+}
+
 int main(void) {
     optics_gfx_device *d = optics_gfx_test_make_headless_device();
     if (!d) {
@@ -117,6 +146,7 @@ int main(void) {
     OT_EXPECT(make_depth(d, OPTICS_GFX_FORMAT_RGBA8_UNORM, &invalid) ==
               OPTICS_GFX_ERROR_UNSUPPORTED);
     OT_EXPECT(invalid == nullptr);
+    interleaved_target(d, surface, targets[0].format);
 
     /* Churn: each frame draws from a fresh vertex buffer into a pass
      * with a fresh depth target, then releases both immediately after

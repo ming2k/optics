@@ -112,6 +112,9 @@ fn system_libdir_filters_standard_unix_dirs_only() {
         "linux"
     ));
     assert!(is_system_libdir(Path::new("/lib"), "linux"));
+    assert!(!is_system_libdir(Path::new("/library"), "linux"));
+    assert!(!is_system_libdir(Path::new("usr/lib"), "linux"));
+    assert!(!is_system_libdir(Path::new("/usr/lib/optics"), "linux"));
     assert!(!is_system_libdir(Path::new("/usr/local/lib"), "linux"));
     assert!(!is_system_libdir(Path::new("/opt/optics/lib"), "macos"));
     assert!(!is_system_libdir(Path::new("/usr/lib"), "windows"));

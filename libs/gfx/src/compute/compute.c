@@ -7,6 +7,7 @@
  * caller asked, so the SPIR-V matches.
  */
 #include "../vulkan/device.h"
+#include "../vulkan/result.h"
 #include "../vulkan/spirv.h"
 #include "internal.h"
 #include <optics/gfx/compute.h>
@@ -255,7 +256,7 @@ optics_gfx_result optics_gfx_compute_submit(const optics_gfx_compute_dispatch_op
             return OPTICS_GFX_OK;
         optics_gfx_vk_recycle_transient_cmd(d, pool, d->graphics_family, cmd);
     }
-    optics_gfx_result r = optics_gfx_vk_submit_result(vr);
+    optics_gfx_result r = optics_gfx_vk_result(vr);
     OPTICS_GFX_FAIL_VK(r, "compute batch submission failed", vr);
     return r;
 }

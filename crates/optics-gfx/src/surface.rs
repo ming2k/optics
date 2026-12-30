@@ -319,7 +319,7 @@ impl Surface {
     /// `vk_surface_khr` must be a live `VkSurfaceKHR` created from the same
     /// `VkInstance` as `device` ([`Device::vk_instance`]), and must outlive the
     /// returned `Surface`.
-    #[cfg(target_os = "linux")]
+    #[cfg(optics_vulkan)]
     pub unsafe fn from_vk(
         device: &Device,
         vk_surface_khr: *mut std::os::raw::c_void,
@@ -346,7 +346,7 @@ impl Surface {
     ///
     /// # Safety
     /// Same contract as [`Surface::from_vk`].
-    #[cfg(target_os = "linux")]
+    #[cfg(optics_vulkan)]
     pub unsafe fn from_vk_with_color_options(
         device: &Device,
         vk_surface_khr: *mut std::os::raw::c_void,

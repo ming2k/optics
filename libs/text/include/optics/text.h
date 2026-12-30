@@ -1,9 +1,9 @@
 /*
  * optics/text.h — text shaping, layout, and glyph-run rendering (ADR-0016, ADR-0106).
  *
- * Sibling library of liboptics_gfx: shapes UTF-8 plus style (size, weight, colour)
- * into positioned glyph quads against a device-uploaded coverage atlas, then
- * batches them through optics_gfx_canvas_draw_glyph_run.
+ * The optional text library measures styled UTF-8 and renders positioned
+ * glyphs through liboptics_gfx. The host supplies text, style and layout
+ * constraints and handles editing commands and input methods.
  */
 
 #ifndef OPTICS_TEXT_H

@@ -1,6 +1,7 @@
 # Tutorials
 
-Step-by-step lessons taking you from a clean checkout to building and running your first 2D graphics applications with Optics. Start here if you are new to the project.
+Build the graphics SDK and run an offscreen example. To integrate a
+window or a game engine, read [Application architecture](../explanation/application-architecture.md).
 
 ---
 

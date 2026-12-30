@@ -137,7 +137,7 @@ pub enum IndexedViews {
 
 /// One two-sided opaque triangle list. The column-major transform maps
 /// positions to clip space (+Y up, 0 <= Z <= W). Tint multiplies vertex
-/// color in linear sRGB. All color channels are in [0,1] with alpha 1.
+/// color in linear sRGB. All color channels are in `[0, 1]` with alpha 1.
 #[derive(Clone, Copy)]
 pub struct IndexedDraw<'a> {
     pub geometry: &'a IndexedGeometry,

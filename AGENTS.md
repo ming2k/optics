@@ -7,7 +7,7 @@
 - **macOS CI** stays disabled by default. Obtain explicit permission from the repository owner before restoring, enabling, dispatching or retrying any macOS CI job. A general request to push or run CI does not grant this permission.
 
 ## 2. Core Mental Model & Subsystem Boundaries
-- **Topology**: Optics provides graphics infrastructure for interactive software. Its two C23 libraries use `<optics/...>` and `optics_<mod>_` (ADR-0235). Portico owns UI, windowing and application hosting in its separate repository. No reverse dependency.
+- **Topology**: Optics provides graphics infrastructure for interactive software. Its two C23 libraries use `<optics/...>` and `optics_<mod>_` (ADR-0235). Native windows, events, services, UI and application hosting belong to the separate Portico project. Only its optional graphics packages use Optics. Keep Optics independent of Portico.
   - `gfx` (`liboptics_gfx`, compile-time native GPU backend per OS — Linux: Vulkan 1.3+, Windows: Direct3D 12, macOS: Metal 4, ADR-0212): RHI, 2D vector canvas (GPU & CPU backend `<optics/gfx/canvas_cpu.h>`), compute pipelines, image effects, analytic curve kernel, analytic SDF, color management. One library, one ABI, no optional modules. Libraries above `gfx` must never include graphics-API headers (`<vulkan/vulkan.h>`, `<optics/gfx/vulkan.h>`, `<d3d12.h>`, `<Metal/Metal.h>`).
   - `text` (`liboptics_text`, → gfx): HarfBuzz-backed text shaping, layout metrics, and dynamic texture atlas caching.
 - **Pure C23 Baseline**: Idiomatic modern C (`-std=c23`) across all modules:

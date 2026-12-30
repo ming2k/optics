@@ -546,10 +546,8 @@ optics_gfx_result optics_gfx_surface_begin_frame(optics_gfx_surface *s,
      * abandoned external flip), recreate the semaphore now that pf->in_flight
      * has retired so the upcoming vkQueueSubmit2 starts from an unsignalled
      * binary semaphore. */
-    if (s->offscreen && pf->submitted_serial > 0 && s->render_finished[slot] != VK_NULL_HANDLE &&
+    if (s->offscreen && s->render_finished[slot] != VK_NULL_HANDLE &&
         !s->image_sync_exported[slot]) {
-        optics_gfx_vk_semaphore_object_destroyed(s->device, s->render_finished[slot]);
-        s->render_finished[slot] = VK_NULL_HANDLE;
         VkExportSemaphoreCreateInfo export_info = {
             .sType = VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO,
             .handleTypes = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT,
@@ -558,9 +556,12 @@ optics_gfx_result optics_gfx_surface_begin_frame(optics_gfx_surface *s,
             .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
             .pNext = &export_info,
         };
-        vr = optics_gfx_vk_create_semaphore(s->device, &semaphore_info, &s->render_finished[slot]);
+        VkSemaphore replacement = VK_NULL_HANDLE;
+        vr = optics_gfx_vk_create_semaphore(s->device, &semaphore_info, &replacement);
         if (vr != VK_SUCCESS)
             return frame_vk_failure(s, vr, false, "offscreen export semaphore reset failed");
+        optics_gfx_vk_semaphore_object_destroyed(s->device, s->render_finished[slot]);
+        s->render_finished[slot] = replacement;
         s->image_sync_exported[slot] = true;
     }
 
@@ -872,6 +873,9 @@ optics_gfx_result optics_gfx_frame_submit(optics_gfx_frame *f) {
         optics_gfx_frame_end_pass(f);
     }
     f->canvas_pass_active = false;
+
+    if (f->target_error != OPTICS_GFX_OK)
+        return frame_reject_submission(f, f->target_error);
 
     bool copy_readback = s->offscreen_require_readback || f->readback_requested;
     optics_gfx_readback_region readback_region = s->offscreen_require_readback

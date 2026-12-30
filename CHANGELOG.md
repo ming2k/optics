@@ -20,6 +20,29 @@ silently reading a different descriptor layout.
   Activity have moved to Portico with new headers, C symbols, package names
   and Rust crates. Rebuild from a clean directory and follow the
   [migration notes](README.md#migration).
+- Run the Rust Vulkan integration tests on Android arm64. Cross-compiled
+  test binaries no longer embed host library search paths. The Android
+  release verifier checks both projects' native test coverage and the
+  eight installed SDK libraries.
+
+### Fixed
+
+- Retain Vulkan depth targets through frame retirement when multiple
+  surfaces share a device. Rust pass recording rejects incompatible depth
+  attachments before changing the frame.
+- Fail Vulkan image creation cleanly when allocation or view creation fails.
+  Leave the output empty and keep live resource counts accurate on retirement.
+- Preserve the Vulkan offscreen image ring and readback snapshot when a
+  resize allocation fails. Reject dma-buf exports of a slot being recorded
+  and keep explicit synchronization retryable after allocation failure.
+- Honor explicit offscreen format and color preferences on fixed-format
+  native drivers when the list includes the supported format and sRGB.
+  Validate the full list and retain the selected values across resizes.
+- Resolve Rust source include paths and target library paths consistently
+  when the build host uses Windows path separators.
+- Preserve D3D12 device loss across subsequent operations. Waiting for
+  an idle device now reports removal even when no further GPU work was
+  submitted. A failed resize leaves the last valid dimensions intact.
 
 ## [0.0.137] - 2026-12-29
 

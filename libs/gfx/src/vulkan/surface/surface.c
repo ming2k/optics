@@ -88,7 +88,7 @@ void optics_gfx_surface_take_image_storage(optics_gfx_surface *s,
     *storage = (optics_gfx_surface_image_storage){};
 }
 
-void optics_gfx_surface_free_image_storage(optics_gfx_surface *s) {
+optics_gfx_surface_image_storage optics_gfx_surface_detach_image_storage(optics_gfx_surface *s) {
     optics_gfx_surface_image_storage storage = {
         .capacity = s->image_capacity,
         .images = s->images,
@@ -102,19 +102,14 @@ void optics_gfx_surface_free_image_storage(optics_gfx_surface *s) {
         .allocs = s->image_allocs,
         .bindless = s->image_bindless,
     };
+    optics_gfx_surface_image_storage empty = {};
+    optics_gfx_surface_take_image_storage(s, &empty, 0);
+    return storage;
+}
+
+void optics_gfx_surface_free_image_storage(optics_gfx_surface *s) {
+    optics_gfx_surface_image_storage storage = optics_gfx_surface_detach_image_storage(s);
     optics_gfx_image_storage_free(s->device, &storage);
-    s->image_count = 0;
-    s->image_capacity = 0;
-    s->images = nullptr;
-    s->image_views = nullptr;
-    s->image_layouts = nullptr;
-    s->image_foreign_owned = nullptr;
-    s->image_export_leases = nullptr;
-    s->image_epoch = nullptr;
-    s->image_sync_exported = nullptr;
-    s->render_finished = nullptr;
-    s->image_allocs = nullptr;
-    s->image_bindless = nullptr;
 }
 
 bool optics_gfx_surface_map_color_space(optics_gfx_color_space cs, surface_space_mapping *out) {
@@ -561,13 +556,7 @@ optics_gfx_result optics_gfx_surface_create(optics_gfx_device *device,
                     goto fail;
                 }
                 for (uint32_t i = 0; i < fmt->format_count; ++i) {
-                    switch (fmt->formats[i]) {
-                    case OPTICS_GFX_FORMAT_RGBA8_UNORM:
-                    case OPTICS_GFX_FORMAT_BGRA8_UNORM:
-                    case OPTICS_GFX_FORMAT_RGB10A2_UNORM:
-                    case OPTICS_GFX_FORMAT_RGBA16_SFLOAT:
-                        break;
-                    default:
+                    if (!optics_gfx_is_offscreen_format(fmt->formats[i])) {
                         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
                                         "offscreen-format extension holds an unsuitable format");
                         r = OPTICS_GFX_ERROR_INVALID_ARGUMENT;
@@ -731,10 +720,7 @@ void optics_gfx_surface_release(optics_gfx_surface *s) {
         return;
 
     (void)surface_wait_quiescent(s);
-    if (s->frame_slot.state == OPTICS_GFX_FRAME_STATE_RECORDING) {
-        optics_gfx_frame_leave_recording(&s->frame_slot, false);
-        s->frame_slot.state = OPTICS_GFX_FRAME_STATE_INVALID;
-    }
+    optics_gfx_surface_discard_frame(s);
     optics_gfx_transient_ring_destroy(&s->transient, s->device);
     for (uint32_t i = 0; i < s->frames_in_flight; ++i)
         destroy_per_frame(s, i);
@@ -779,19 +765,13 @@ optics_gfx_result optics_gfx_surface_resize(optics_gfx_surface *s, uint32_t w, u
             s->wsi_error = r;
         return r;
     }
-    if (s->frame_slot.state == OPTICS_GFX_FRAME_STATE_RECORDING) {
-        optics_gfx_frame_leave_recording(&s->frame_slot, false);
-    }
-    s->frame_active = false;
-    s->frame_slot.state = OPTICS_GFX_FRAME_STATE_INVALID;
     if (s->offscreen) {
-        s->current_frame = 0;
-        s->last_submitted_slot = UINT32_MAX; /* old contents are gone */
-        s->last_readback_slot = UINT32_MAX;
-        s->last_readback_completed = false;
-        s->last_readback_region = (optics_gfx_readback_region){};
-        return optics_gfx_surface_create_offscreen(s, w, h);
+        const optics_gfx_result r = optics_gfx_surface_create_offscreen(s, w, h);
+        if (r == OPTICS_GFX_ERROR_DEVICE_LOST)
+            s->wsi_error = r;
+        return r;
     }
+    optics_gfx_surface_discard_frame(s);
     /* Discard any acquire signal left by a frame that never submitted.
      * Block acquisition until both the semaphores and ring are ready. */
     s->wsi_error = OPTICS_GFX_ERROR_SURFACE_LOST;

@@ -16,12 +16,15 @@ pub(crate) fn cpu_rgba_len(width: u32, height: u32, stride: u32) -> Option<usize
 /// surface extent, with one target per frame-in-flight slot.
 pub struct Target {
     pub(crate) raw: *mut sys::optics_gfx_target,
-    #[cfg(target_os = "linux")]
+    // The C depth target retains its device. CPU targets have no device.
+    #[cfg(optics_vulkan)]
+    pub(crate) device: *mut sys::optics_gfx_device,
+    #[cfg(optics_vulkan)]
     pub(crate) format: Format,
 }
 
 impl Target {
-    #[cfg(target_os = "linux")]
+    #[cfg(optics_vulkan)]
     pub fn depth(
         device: &Device,
         width: u32,
@@ -38,7 +41,11 @@ impl Target {
         };
         let mut raw = std::ptr::null_mut();
         Error::check(unsafe { sys::optics_gfx_target_create(device.raw, &desc, &mut raw) })?;
-        Ok(Target { raw, format })
+        Ok(Target {
+            raw,
+            device: device.raw,
+            format,
+        })
     }
 
     pub fn size(&self) -> (u32, u32) {
@@ -70,7 +77,9 @@ impl Target {
         Error::check(unsafe { sys::optics_gfx_target_create_cpu(&desc, &mut raw) })?;
         Ok(Target {
             raw,
-            #[cfg(target_os = "linux")]
+            #[cfg(optics_vulkan)]
+            device: std::ptr::null_mut(),
+            #[cfg(optics_vulkan)]
             format: Format::Rgba8Unorm,
         })
     }

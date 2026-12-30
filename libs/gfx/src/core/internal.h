@@ -3,6 +3,12 @@
 
 #include <optics/gfx/core.h>
 
+/* A valid presentation format can still be unavailable on a given driver. */
+[[nodiscard]] static inline bool optics_gfx_is_offscreen_format(optics_gfx_format format) {
+    return format == OPTICS_GFX_FORMAT_RGBA8_UNORM || format == OPTICS_GFX_FORMAT_BGRA8_UNORM ||
+           format == OPTICS_GFX_FORMAT_RGB10A2_UNORM || format == OPTICS_GFX_FORMAT_RGBA16_SFLOAT;
+}
+
 /* Set the structured error info for this thread. Pass __func__ /
  * __FILE__ / __LINE__ at the call site. message and backend_code may
  * be NULL / 0.

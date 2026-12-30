@@ -1,4 +1,8 @@
-//! Safe Rust bindings for **text** — HarfBuzz text shaping, layout metrics, and dynamic glyph atlas runtime (ADR-0016, ADR-0170).
+//! Rust bindings for Optics text shaping, layout and glyph rendering.
+//!
+//! Use [`Text::measure_only`] for layout without a graphics device or
+//! [`Text::new`] to render glyphs on an Optics device. The host handles
+//! text input, editing commands and selection state.
 
 #![deny(rust_2018_idioms)]
 

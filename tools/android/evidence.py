@@ -8,18 +8,26 @@ PACKAGE = "org.portico.demo"
 NATIVE_ACTIVITY = "android.app.NativeActivity"
 ACTIVITY = "org.portico.window.PorticoActivity"
 
-CORE_TESTS = {"device", "wsi", "graphics_pipeline", "compute_golden", "buffer_retire",
-              "canvas_render", "canvas_consistency", "android_recovery", "platform_input"}
-UPPER_TESTS = {"text_render_pipeline", "textedit", "a11y_activate", "app_headless_gpu"}
+# Minimum coverage for an independently submitted nightly. The runner also
+# compares against every test in both Meson plans, including any newer cases.
+CORE_TESTS = {
+    "format", "wsi", "device", "bindless", "buffer", "buffer_retire", "sampler",
+    "image_update", "image_update_strided", "image_retire", "upload_batch",
+    "compute", "compute_golden", "graphics_pipeline", "canvas_render", "canvas_consistency",
+    "canvas_damage_replay", "native_headless", "capability", "android_recovery",
+    "platform_input", "a11y_util", "audio_api", "audio_queue", "audio_aaudio",
+    "gamepad_connections", "sdk_versions",
+}
+UPPER_TESTS = {
+    "text_caret", "text_layout_contracts", "text_render_pipeline", "text_atlas_leak",
+    "textedit", "clipboard", "a11y_activate", "app_driver", "app_headless_gpu",
+}
 
-# Allowed SDK dependencies, including transitive dependencies which can
-# appear directly in DT_NEEDED when the linker retains them.
-MODULES = {"gfx": (), "window": ("gfx",), "text": ("gfx",), "ui": ("gfx", "text"),
-           "app": ("window", "ui", "text", "gfx")}
-
-
-def library(module):
-    return ("optics_" if module in {"gfx", "text"} else "portico_") + module
+# Exact artifact inventory in a paired SDK qualification report. Portico
+# validates DT_NEEDED edges at packaging time before collecting these hashes.
+SDK_LIBRARIES = {"liboptics_gfx.so", "liboptics_text.so",
+                 "libportico_window.so", "libportico_audio.so", "libportico_gamepad.so",
+                 "libportico_render.so", "libportico_ui.so", "libportico_app.so"}
 
 
 def require(condition, message):
@@ -159,15 +167,20 @@ def _digest(value):
     return value
 
 
-def check_device(device, policy):
-    native = device["native"]
+def check_native(native):
+    """Validate the paired SDK before Activity testing and again on release."""
     names = native["passed"]
     require(names == sorted(set(names)) and CORE_TESTS | UPPER_TESTS <= set(names),
             "incomplete native suite")
     libs = native["libraries"]
-    require(set(libs) == {f"lib{library(module)}.so" for module in MODULES}, "incomplete shared SDK")
+    require(set(libs) == SDK_LIBRARIES, "incomplete shared SDK")
     for value in libs.values():
         _digest(value)
+
+
+def check_device(device, policy):
+    native = device["native"]
+    check_native(native)
     runs = device["runs"]
     require(set(runs) == {"canvas_validation", "ui_validation", "canvas_release", "ui_release"},
             "incomplete Activity coverage")

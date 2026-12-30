@@ -34,6 +34,7 @@
  *     once their live allocations all return.
  */
 #include "device.h"
+#include "result.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -149,16 +150,6 @@ static bool block_try_alloc(optics_gfx_vk_block *b, VkDeviceSize size, VkDeviceS
 /*  Block lifecycle                                                   */
 /* ------------------------------------------------------------------ */
 
-/* Map a vkAllocateMemory / vkMapMemory failure to a optics_gfx_result. GPU
- * and host OOM both surface as OPTICS_GFX_ERROR_OUT_OF_MEMORY so callers can
- * react (reclaim, retry, evict) instead of seeing a generic backend
- * fault; anything else stays BACKEND_FAILURE. */
-static optics_gfx_result result_from_vk_memory_failure(VkResult vr) {
-    if (vr == VK_ERROR_OUT_OF_DEVICE_MEMORY || vr == VK_ERROR_OUT_OF_HOST_MEMORY)
-        return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
-    return OPTICS_GFX_ERROR_BACKEND_FAILURE;
-}
-
 static optics_gfx_vk_block *block_create(optics_gfx_device *d, uint32_t memory_type,
                                          VkDeviceSize size, bool is_image_pool, bool has_dev_addr,
                                          bool host_visible, optics_gfx_result *err) {
@@ -184,7 +175,7 @@ static optics_gfx_vk_block *block_create(optics_gfx_device *d, uint32_t memory_t
     };
     VkResult vr = vkAllocateMemory(d->device, &mai, nullptr, &b->memory);
     if (vr != VK_SUCCESS) {
-        *err = result_from_vk_memory_failure(vr);
+        *err = optics_gfx_vk_result(vr);
         OPTICS_GFX_FAIL_VK(*err, "vkAllocateMemory (pool block) failed", vr);
         free(b);
         return nullptr;
@@ -193,7 +184,7 @@ static optics_gfx_vk_block *block_create(optics_gfx_device *d, uint32_t memory_t
     if (host_visible) {
         vr = vkMapMemory(d->device, b->memory, 0, VK_WHOLE_SIZE, 0, &b->mapped);
         if (vr != VK_SUCCESS) {
-            *err = result_from_vk_memory_failure(vr);
+            *err = optics_gfx_vk_result(vr);
             OPTICS_GFX_FAIL_VK(*err, "vkMapMemory (pool block) failed", vr);
             vkFreeMemory(d->device, b->memory, nullptr);
             free(b);
@@ -354,7 +345,7 @@ static optics_gfx_result do_dedicated(optics_gfx_device *d, VkDeviceSize size, u
     VkDeviceMemory mem = VK_NULL_HANDLE;
     VkResult vr = vkAllocateMemory(d->device, &mai, nullptr, &mem);
     if (vr != VK_SUCCESS) {
-        optics_gfx_result err = result_from_vk_memory_failure(vr);
+        optics_gfx_result err = optics_gfx_vk_result(vr);
         OPTICS_GFX_FAIL_VK(err, "vkAllocateMemory (dedicated) failed", vr);
         return err;
     }
@@ -362,7 +353,7 @@ static optics_gfx_result do_dedicated(optics_gfx_device *d, VkDeviceSize size, u
     if (host_visible) {
         vr = vkMapMemory(d->device, mem, 0, VK_WHOLE_SIZE, 0, &mapped);
         if (vr != VK_SUCCESS) {
-            optics_gfx_result err = result_from_vk_memory_failure(vr);
+            optics_gfx_result err = optics_gfx_vk_result(vr);
             OPTICS_GFX_FAIL_VK(err, "vkMapMemory (dedicated) failed", vr);
             vkFreeMemory(d->device, mem, nullptr);
             return err;

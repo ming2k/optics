@@ -76,6 +76,26 @@ typedef struct optics_gfx_vk_image_parts {
  * when the imported memory is freed. Thread-safe. */
 void optics_gfx_device_retire_image(optics_gfx_device *d, const optics_gfx_vk_image_parts *parts);
 
+/* Images and views can belong to wrappers, swapchains or imported storage.
+ * Publish only successful handles so all partial cleanup paths are safe.
+ * The owner accounts for the resource independently of its raw handles. */
+[[nodiscard]] static inline VkResult
+optics_gfx_vk_create_image(VkDevice device, const VkImageCreateInfo *info, VkImage *out) {
+    VkImage handle;
+    VkResult result = vkCreateImage(device, info, nullptr, &handle);
+    *out = result == VK_SUCCESS ? handle : VK_NULL_HANDLE;
+    return result;
+}
+
+[[nodiscard]] static inline VkResult
+optics_gfx_vk_create_image_view(VkDevice device, const VkImageViewCreateInfo *info,
+                                VkImageView *out) {
+    VkImageView handle;
+    VkResult result = vkCreateImageView(device, info, nullptr, &handle);
+    *out = result == VK_SUCCESS ? handle : VK_NULL_HANDLE;
+    return result;
+}
+
 /* ------------------------------------------------------------------ */
 /*  Vulkan object ledger (ADR-0129, ADR-0197 §6c)                      */
 /* ------------------------------------------------------------------ */

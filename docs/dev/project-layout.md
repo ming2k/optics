@@ -11,7 +11,7 @@
 ├── examples/           Standalone graphics examples
 ├── include/            Canonical umbrella C23 header <optics/optics.h> (ADR-0160)
 ├── libs/
-│   ├── gfx/            Native GPU RHI, 2D canvas, compute, effects
+│   ├── gfx/            Devices, surfaces, Canvas, indexed geometry, compute, effects
 │   └── text/           Text shaping, layout metrics, glyph atlas
 ├── tools/              Tree-level checks, CI helpers and cross-compilation tools
 ├── tests/              Public stack tests, project checks and shared fixtures

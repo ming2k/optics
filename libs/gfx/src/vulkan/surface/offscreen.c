@@ -1,3 +1,4 @@
+#include "../result.h"
 #include "surface_images.h"
 
 #include <optics/gfx/dmabuf.h>
@@ -12,40 +13,45 @@
 /*  Offscreen images (ADR-0013)                                       */
 /* ------------------------------------------------------------------ */
 
-void optics_gfx_surface_destroy_offscreen(optics_gfx_surface *s) {
-    optics_gfx_surface_release_readback(s);
-    for (uint32_t i = 0; i < s->image_count; ++i) {
+/* Unpublished slots are zero-initialised, with invalid bindless handles.
+ * The same teardown covers an incomplete candidate and a retired ring. */
+static void destroy_offscreen_storage(optics_gfx_device *d,
+                                      optics_gfx_surface_image_storage *storage) {
+    for (uint32_t i = 0; i < storage->capacity; ++i) {
+        if (storage->bindless[i] != OPTICS_GFX_BINDLESS_INVALID)
+            optics_gfx_bindless_release(d, storage->bindless[i]);
+        if (storage->views[i])
+            vkDestroyImageView(d->device, storage->views[i], nullptr);
+        if (storage->images[i])
+            vkDestroyImage(d->device, storage->images[i], nullptr);
+        if (storage->allocs[i].memory)
+            optics_gfx_vk_deallocate(d, &storage->allocs[i]);
+        if (storage->render_finished[i])
+            optics_gfx_vk_semaphore_object_destroyed(d, storage->render_finished[i]);
+    }
+    optics_gfx_image_storage_free(d, storage);
+}
+
+static void retire_offscreen_images(optics_gfx_surface *s) {
 #ifdef OPTICS_GFX_HAVE_DMABUF
+    for (uint32_t i = 0; i < s->image_count; ++i) {
         if (s->image_memory_fd[i] >= 0) {
             close(s->image_memory_fd[i]);
             s->image_memory_fd[i] = -1;
         }
-#endif
-        if (s->image_bindless[i] != OPTICS_GFX_BINDLESS_INVALID)
-            optics_gfx_bindless_release(s->device, s->image_bindless[i]);
-        if (s->image_views[i])
-            vkDestroyImageView(s->device->device, s->image_views[i], nullptr);
-        if (s->images[i])
-            vkDestroyImage(s->device->device, s->images[i], nullptr);
-        if (s->image_allocs[i].memory)
-            optics_gfx_vk_deallocate(s->device, &s->image_allocs[i]);
-        if (s->render_finished[i])
-            optics_gfx_vk_semaphore_object_destroyed(s->device, s->render_finished[i]);
-        s->image_views[i] = VK_NULL_HANDLE;
-        s->images[i] = VK_NULL_HANDLE;
-        s->image_layouts[i] = VK_IMAGE_LAYOUT_UNDEFINED;
-        s->image_foreign_owned[i] = false;
-        s->image_export_leases[i] = 0;
-        s->image_sync_exported[i] = false;
-        s->render_finished[i] = VK_NULL_HANDLE;
-        s->image_allocs[i] = (optics_gfx_vk_alloc){};
-        s->image_bindless[i] = OPTICS_GFX_BINDLESS_INVALID;
     }
-    optics_gfx_surface_free_image_storage(s);
+#endif
+    optics_gfx_surface_image_storage storage = optics_gfx_surface_detach_image_storage(s);
+    destroy_offscreen_storage(s->device, &storage);
 }
 
-static bool offscreen_modifier_exportable(optics_gfx_device *d, VkFormat format,
-                                          uint64_t modifier) {
+void optics_gfx_surface_destroy_offscreen(optics_gfx_surface *s) {
+    optics_gfx_surface_release_readback(s);
+    retire_offscreen_images(s);
+}
+
+static optics_gfx_result offscreen_check_modifier(optics_gfx_device *d, VkFormat format,
+                                                  uint64_t modifier) {
     VkPhysicalDeviceExternalImageFormatInfo eifi = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_IMAGE_FORMAT_INFO,
         .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,
@@ -73,8 +79,17 @@ static bool offscreen_modifier_exportable(optics_gfx_device *d, VkFormat format,
         .pNext = &efp,
     };
     VkResult vr = vkGetPhysicalDeviceImageFormatProperties2(d->physical_device, &ifi, &ifp);
-    return vr == VK_SUCCESS && (efp.externalMemoryProperties.externalMemoryFeatures &
-                                VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT) != 0;
+    if (vr == VK_ERROR_FORMAT_NOT_SUPPORTED)
+        return OPTICS_GFX_ERROR_UNSUPPORTED;
+    if (vr != VK_SUCCESS) {
+        const optics_gfx_result r = optics_gfx_vk_result(vr);
+        OPTICS_GFX_FAIL_VK(r, "offscreen modifier query failed", vr);
+        return r;
+    }
+    return (efp.externalMemoryProperties.externalMemoryFeatures &
+            VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT)
+               ? OPTICS_GFX_OK
+               : OPTICS_GFX_ERROR_UNSUPPORTED;
 }
 
 /* Container suitability for the written space's transfer function (the
@@ -136,10 +151,11 @@ static bool offscreen_format_optimal_renderable(optics_gfx_device *d, VkFormat f
  * frame into an uncompressed full-image memory write. Without an
  * explicit order, prefer any native layout and keep LINEAR as the
  * compatibility fallback. */
-static bool offscreen_pick_modifier(optics_gfx_surface *s, VkFormat format,
-                                    const uint64_t *allowed_modifiers,
-                                    uint32_t allowed_modifier_count, uint64_t *out) {
+static optics_gfx_result offscreen_pick_modifier(optics_gfx_surface *s, VkFormat format,
+                                                 uint64_t *out) {
     optics_gfx_device *d = s->device;
+    const uint64_t *allowed_modifiers = s->offscreen_allowed_modifiers;
+    const uint32_t allowed_modifier_count = s->offscreen_allowed_modifier_count;
     VkDrmFormatModifierPropertiesListEXT list = {
         .sType = VK_STRUCTURE_TYPE_DRM_FORMAT_MODIFIER_PROPERTIES_LIST_EXT,
     };
@@ -149,55 +165,42 @@ static bool offscreen_pick_modifier(optics_gfx_surface *s, VkFormat format,
     };
     vkGetPhysicalDeviceFormatProperties2(d->physical_device, format, &fprops);
     if (list.drmFormatModifierCount == 0)
-        return false;
+        return OPTICS_GFX_ERROR_UNSUPPORTED;
     VkDrmFormatModifierPropertiesEXT *mods =
         optics_gfx_internal_alloc(d, sizeof(*mods) * list.drmFormatModifierCount);
-    if (!mods)
-        return false;
+    if (!mods) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_OUT_OF_MEMORY, "offscreen modifier allocation failed");
+        return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
+    }
     list.pDrmFormatModifierProperties = mods;
     vkGetPhysicalDeviceFormatProperties2(d->physical_device, format, &fprops);
-    const uint32_t need = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT |
-                          VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
-    uint64_t chosen = 0;
-    bool found = false;
-    if (allowed_modifiers && allowed_modifier_count > 0) {
-        for (uint32_t preferred = 0; preferred < allowed_modifier_count && !found; ++preferred) {
-            for (uint32_t i = 0; i < list.drmFormatModifierCount; ++i) {
-                if (mods[i].drmFormatModifier != allowed_modifiers[preferred])
+    const VkFormatFeatureFlags need =
+        VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_TRANSFER_SRC_BIT |
+        VK_FORMAT_FEATURE_TRANSFER_DST_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+    const uint32_t passes = allowed_modifiers ? allowed_modifier_count : 2;
+    optics_gfx_result result = OPTICS_GFX_ERROR_UNSUPPORTED;
+    for (uint32_t pass = 0; pass < passes && result == OPTICS_GFX_ERROR_UNSUPPORTED; ++pass) {
+        for (uint32_t i = 0; i < list.drmFormatModifierCount; ++i) {
+            const uint64_t modifier = mods[i].drmFormatModifier;
+            if (allowed_modifiers) {
+                if (modifier != allowed_modifiers[pass])
                     continue;
-                if ((mods[i].drmFormatModifierTilingFeatures & need) != need ||
-                    mods[i].drmFormatModifierPlaneCount != 1)
-                    continue;
-                if (!offscreen_modifier_exportable(d, format, mods[i].drmFormatModifier))
-                    continue;
-                chosen = mods[i].drmFormatModifier;
-                found = true;
-                break;
+            } else if ((modifier == OPTICS_GFX_DRM_FORMAT_MOD_LINEAR) != (pass == 1)) {
+                continue;
             }
-        }
-    } else {
-        /* Two passes: native/tiled first, LINEAR only if no native
-         * exportable modifier is available. */
-        for (uint32_t fallback = 0; fallback < 2 && !found; ++fallback) {
-            for (uint32_t i = 0; i < list.drmFormatModifierCount; ++i) {
-                bool linear = mods[i].drmFormatModifier == OPTICS_GFX_DRM_FORMAT_MOD_LINEAR;
-                if (linear != (fallback == 1))
-                    continue;
-                if ((mods[i].drmFormatModifierTilingFeatures & need) != need ||
-                    mods[i].drmFormatModifierPlaneCount != 1)
-                    continue;
-                if (!offscreen_modifier_exportable(d, format, mods[i].drmFormatModifier))
-                    continue;
-                chosen = mods[i].drmFormatModifier;
-                found = true;
-                break;
-            }
+            if ((mods[i].drmFormatModifierTilingFeatures & need) != need ||
+                mods[i].drmFormatModifierPlaneCount != 1)
+                continue;
+            result = offscreen_check_modifier(d, format, modifier);
+            if (result == OPTICS_GFX_ERROR_UNSUPPORTED)
+                continue;
+            if (result == OPTICS_GFX_OK)
+                *out = modifier;
+            break;
         }
     }
     optics_gfx_internal_free(d, mods);
-    if (found)
-        *out = chosen;
-    return found;
+    return result;
 }
 
 /* One color image per frame slot; image index == frame slot, so the
@@ -214,29 +217,17 @@ optics_gfx_result optics_gfx_surface_create_offscreen(optics_gfx_surface *s, uin
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
 
-    optics_gfx_surface_destroy_offscreen(s);
-
-    optics_gfx_surface_image_storage storage = {};
-    if (!optics_gfx_image_storage_alloc(s->device, s->frames_in_flight, &storage)) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_OUT_OF_MEMORY,
-                        "offscreen image metadata allocation failed");
-        return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
+    const VkPhysicalDeviceLimits *limits = &s->device->props.limits;
+    if (w > limits->maxImageDimension2D || h > limits->maxImageDimension2D ||
+        w > limits->maxFramebufferWidth || h > limits->maxFramebufferHeight) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_OUT_OF_RANGE, "offscreen extent exceeds device limits");
+        return OPTICS_GFX_ERROR_OUT_OF_RANGE;
     }
-    optics_gfx_surface_take_image_storage(s, &storage, 0);
-#ifdef OPTICS_GFX_HAVE_DMABUF
-    for (uint32_t i = 0; i < s->frames_in_flight; ++i)
-        s->image_memory_fd[i] = -1;
-#endif
-
-    s->extent = (VkExtent2D){w, h};
 
     /* Only devices with dma-buf enabled may negotiate exportable images.
      * Explicit readback always uses an ordinary optimal-tiling image. */
     optics_gfx_device *d = s->device;
     bool want_export = optics_gfx_dmabuf_supported(d) && !s->offscreen_require_readback;
-    s->offscreen_exportable = false;
-    s->offscreen_modifier = 0;
-    s->offscreen_stride = 0;
 
     /* Negotiate the (space, container) pair. Spaces are walked in
      * caller-preference order (default sRGB); the container follows the
@@ -271,14 +262,16 @@ optics_gfx_result optics_gfx_surface_create_offscreen(optics_gfx_surface *s, uin
         if (want_export) {
             for (uint32_t fi = 0; fi < candidate_count; ++fi) {
                 uint64_t mod;
-                if (offscreen_pick_modifier(s, candidates[fi], allowed_modifiers,
-                                            allowed_modifier_count, &mod)) {
-                    picked_format = candidates[fi];
-                    picked_space = space;
-                    chosen_modifier = mod;
-                    use_modifier = true;
-                    break;
-                }
+                const optics_gfx_result r = offscreen_pick_modifier(s, candidates[fi], &mod);
+                if (r == OPTICS_GFX_ERROR_UNSUPPORTED)
+                    continue;
+                if (r != OPTICS_GFX_OK)
+                    return r;
+                picked_format = candidates[fi];
+                picked_space = space;
+                chosen_modifier = mod;
+                use_modifier = true;
+                break;
             }
             /* With an explicit consumer modifier list exportability is a
              * hard requirement: try the next space instead of falling
@@ -295,33 +288,27 @@ optics_gfx_result optics_gfx_surface_create_offscreen(optics_gfx_surface *s, uin
     }
 
     if (allowed_modifiers && !use_modifier) {
-        optics_gfx_surface_destroy_offscreen(s);
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
                         "no shared renderable/exportable dma-buf modifier");
         return OPTICS_GFX_ERROR_UNSUPPORTED;
     }
     if (picked_format == VK_FORMAT_UNDEFINED) {
-        optics_gfx_surface_destroy_offscreen(s);
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
                         "no device-supported offscreen format suits the requested color space");
         return OPTICS_GFX_ERROR_UNSUPPORTED;
     }
 
-    s->format = picked_format;
-    {
-        surface_space_mapping map;
-        s->color_space = optics_gfx_surface_map_color_space(picked_space, &map)
-                             ? map.vk
-                             : VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+    /* Keep the old ring, its descriptor cache and its readback snapshot live
+     * until all allocations for the new generation have succeeded. */
+    optics_gfx_surface_image_storage storage = {};
+    if (!optics_gfx_image_storage_alloc(d, s->frames_in_flight, &storage)) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_OUT_OF_MEMORY,
+                        "offscreen image metadata allocation failed");
+        return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
     }
-    s->output_color_space = picked_space;
-    s->content_space = s->has_output_override ? s->output_override : picked_space;
-    s->hdr_actual = s->content_space.transfer == OPTICS_GFX_TRANSFER_PQ ||
-                    s->content_space.transfer == OPTICS_GFX_TRANSFER_HLG ||
-                    s->content_space.transfer == OPTICS_GFX_TRANSFER_LINEAR;
-    s->offscreen_exportable = use_modifier;
-    if (use_modifier)
-        s->offscreen_modifier = chosen_modifier;
+    bool exportable = use_modifier;
+    uint32_t stride = 0;
+    optics_gfx_result result;
 
     /* Image create-info. The modifier path chains an external-memory + DRM-
      * modifier pair; the fallback path uses plain OPTIMAL tiling. */
@@ -340,7 +327,7 @@ optics_gfx_result optics_gfx_surface_create_offscreen(optics_gfx_surface *s, uin
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
         .pNext = use_modifier ? &mod_list : nullptr,
         .imageType = VK_IMAGE_TYPE_2D,
-        .format = s->format,
+        .format = picked_format,
         .extent = {w, h, 1},
         .mipLevels = 1,
         .arrayLayers = 1,
@@ -356,14 +343,12 @@ optics_gfx_result optics_gfx_surface_create_offscreen(optics_gfx_surface *s, uin
         if (use_modifier) {
             /* Exportable path: create image, then dedicated-allocate memory
              * bound to it so the VkDeviceMemory can be exported as a dma-buf. */
-            VkResult vr = vkCreateImage(d->device, &ici, nullptr, &s->images[i]);
+            VkResult vr = optics_gfx_vk_create_image(d->device, &ici, &storage.images[i]);
             if (vr != VK_SUCCESS) {
-                OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "exportable vkCreateImage",
-                                   vr);
-                optics_gfx_surface_destroy_offscreen(s);
-                return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+                result = optics_gfx_vk_result(vr);
+                OPTICS_GFX_FAIL_VK(result, "exportable vkCreateImage", vr);
+                goto fail;
             }
-            s->image_count = i + 1;
 
             VkExportMemoryAllocateInfo export_info = {
                 .sType = VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO,
@@ -372,12 +357,12 @@ optics_gfx_result optics_gfx_surface_create_offscreen(optics_gfx_surface *s, uin
             VkMemoryDedicatedAllocateInfo dedicated = {
                 .sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO,
                 .pNext = &export_info,
-                .image = s->images[i],
+                .image = storage.images[i],
             };
             VkMemoryRequirements2 mreq = {.sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2};
             VkImageMemoryRequirementsInfo2 mri = {
                 .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_REQUIREMENTS_INFO_2,
-                .image = s->images[i],
+                .image = storage.images[i],
             };
             vkGetImageMemoryRequirements2(d->device, &mri, &mreq);
             uint32_t mt = optics_gfx_vk_find_memory_type(d, mreq.memoryRequirements.memoryTypeBits,
@@ -385,10 +370,9 @@ optics_gfx_result optics_gfx_surface_create_offscreen(optics_gfx_surface *s, uin
             if (mt == UINT32_MAX)
                 mt = optics_gfx_vk_find_memory_type(d, mreq.memoryRequirements.memoryTypeBits, 0);
             if (mt == UINT32_MAX) {
-                optics_gfx_surface_destroy_offscreen(s);
-                OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
-                                "no memory type for exportable image");
-                return OPTICS_GFX_ERROR_UNSUPPORTED;
+                result = OPTICS_GFX_ERROR_UNSUPPORTED;
+                OPTICS_GFX_FAIL(result, "no memory type for exportable image");
+                goto fail;
             }
             VkMemoryAllocateInfo mai = {
                 .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
@@ -399,24 +383,22 @@ optics_gfx_result optics_gfx_surface_create_offscreen(optics_gfx_surface *s, uin
             VkDeviceMemory mem = VK_NULL_HANDLE;
             vr = vkAllocateMemory(d->device, &mai, nullptr, &mem);
             if (vr != VK_SUCCESS) {
-                optics_gfx_surface_destroy_offscreen(s);
-                OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "exportable vkAllocateMemory",
-                                   vr);
-                return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+                result = optics_gfx_vk_result(vr);
+                OPTICS_GFX_FAIL_VK(result, "exportable vkAllocateMemory", vr);
+                goto fail;
             }
-            vr = vkBindImageMemory(d->device, s->images[i], mem, 0);
+            vr = vkBindImageMemory(d->device, storage.images[i], mem, 0);
             if (vr != VK_SUCCESS) {
                 vkFreeMemory(d->device, mem, nullptr);
-                optics_gfx_surface_destroy_offscreen(s);
-                OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "exportable vkBindImageMemory",
-                                   vr);
-                return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+                result = optics_gfx_vk_result(vr);
+                OPTICS_GFX_FAIL_VK(result, "exportable vkBindImageMemory", vr);
+                goto fail;
             }
-            s->image_allocs[i].memory = mem;
-            s->image_allocs[i].offset = 0;
-            s->image_allocs[i].size = mreq.memoryRequirements.size;
-            s->image_allocs[i].mapped = nullptr;
-            s->image_allocs[i].block = nullptr;
+            storage.allocs[i].memory = mem;
+            storage.allocs[i].offset = 0;
+            storage.allocs[i].size = mreq.memoryRequirements.size;
+            storage.allocs[i].mapped = nullptr;
+            storage.allocs[i].block = nullptr;
             /* The export bypasses the slab; count it like an import. */
             optics_gfx_vk_allocator_note_external(d, mreq.memoryRequirements.size);
 
@@ -428,32 +410,29 @@ optics_gfx_result optics_gfx_surface_create_offscreen(optics_gfx_surface *s, uin
                 .aspectMask = VK_IMAGE_ASPECT_MEMORY_PLANE_0_BIT_EXT,
             };
             VkSubresourceLayout layout;
-            vkGetImageSubresourceLayout(d->device, s->images[i], &plane0, &layout);
+            vkGetImageSubresourceLayout(d->device, storage.images[i], &plane0, &layout);
             if (layout.offset != 0 || layout.rowPitch > UINT32_MAX ||
-                (s->offscreen_stride != 0 && s->offscreen_stride != layout.rowPitch)) {
+                (stride != 0 && stride != layout.rowPitch)) {
                 /* The v1 public API can describe only one plane at offset 0
                  * with one common 32-bit stride. Keep the image usable but do
                  * not advertise an export contract it cannot express. */
-                s->offscreen_exportable = false;
+                exportable = false;
             } else {
-                s->offscreen_stride = (uint32_t)layout.rowPitch;
+                stride = (uint32_t)layout.rowPitch;
             }
         } else {
             /* Non-exportable path: slab-allocated OPTIMAL-tiling image. */
-            optics_gfx_result r = optics_gfx_vk_alloc_image(
-                d, &ici, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &s->images[i], &s->image_allocs[i]);
-            if (r != OPTICS_GFX_OK) {
-                optics_gfx_surface_destroy_offscreen(s);
-                return r;
-            }
-            s->image_count = i + 1;
+            result = optics_gfx_vk_alloc_image(d, &ici, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                                               &storage.images[i], &storage.allocs[i]);
+            if (result != OPTICS_GFX_OK)
+                goto fail;
         }
 
         VkImageViewCreateInfo ivci = {
             .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-            .image = s->images[i],
+            .image = storage.images[i],
             .viewType = VK_IMAGE_VIEW_TYPE_2D,
-            .format = s->format,
+            .format = picked_format,
             .subresourceRange =
                 {
                     .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
@@ -461,19 +440,16 @@ optics_gfx_result optics_gfx_surface_create_offscreen(optics_gfx_surface *s, uin
                     .layerCount = 1,
                 },
         };
-        VkResult vr = vkCreateImageView(d->device, &ivci, nullptr, &s->image_views[i]);
+        VkResult vr = optics_gfx_vk_create_image_view(d->device, &ivci, &storage.views[i]);
         if (vr != VK_SUCCESS) {
-            OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE,
-                               "offscreen vkCreateImageView failed", vr);
-            optics_gfx_surface_destroy_offscreen(s);
-            return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+            result = optics_gfx_vk_result(vr);
+            OPTICS_GFX_FAIL_VK(result, "offscreen vkCreateImageView failed", vr);
+            goto fail;
         }
-        if (optics_gfx_bindless_register_image(d, s->image_views[i],
-                                               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                                               &s->image_bindless[i]) != OPTICS_GFX_OK) {
-            optics_gfx_surface_destroy_offscreen(s);
-            return OPTICS_GFX_ERROR_BACKEND_FAILURE;
-        }
+        result = optics_gfx_bindless_register_image(
+            d, storage.views[i], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, &storage.bindless[i]);
+        if (result != OPTICS_GFX_OK)
+            goto fail;
         if (use_modifier && optics_gfx_dmabuf_sync_supported(d)) {
             VkExportSemaphoreCreateInfo export_info = {
                 .sType = VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO,
@@ -483,29 +459,59 @@ optics_gfx_result optics_gfx_surface_create_offscreen(optics_gfx_surface *s, uin
                 .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
                 .pNext = &export_info,
             };
-            vr = optics_gfx_vk_create_semaphore(d, &semaphore_info, &s->render_finished[i]);
+            vr = optics_gfx_vk_create_semaphore(d, &semaphore_info, &storage.render_finished[i]);
             if (vr != VK_SUCCESS) {
-                OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE,
-                                   "offscreen export semaphore creation failed", vr);
-                optics_gfx_surface_destroy_offscreen(s);
-                return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+                result = optics_gfx_vk_result(vr);
+                OPTICS_GFX_FAIL_VK(result, "offscreen export semaphore creation failed", vr);
+                goto fail;
             }
         }
-        s->image_layouts[i] = VK_IMAGE_LAYOUT_UNDEFINED;
-        s->image_foreign_owned[i] = false;
-        s->image_export_leases[i] = 0;
-        s->image_sync_exported[i] = false;
+        /* There is no pending signal until this image's first submission. */
+        storage.sync_exported[i] = true;
     }
-    /* A new image ring has no content to preserve: every acquired image is
-     * unsynchronised, and the display is about to receive a fresh surface. */
-    optics_gfx_surface_invalidate_damage(s);
 
+    /* Grow staging last and reuse a sufficiently large allocation. This
+     * step preserves the previous snapshot on failure. */
     if (s->offscreen_require_readback) {
-        optics_gfx_result r = optics_gfx_surface_prepare_readback(s);
-        if (r != OPTICS_GFX_OK) {
-            optics_gfx_surface_destroy_offscreen(s);
-            return r;
-        }
+        result = optics_gfx_surface_reserve_readback(s, w, h, picked_format);
+        if (result != OPTICS_GFX_OK)
+            goto fail;
     }
+
+    optics_gfx_surface_discard_frame(s);
+    retire_offscreen_images(s);
+    if (!s->offscreen_require_readback)
+        optics_gfx_surface_release_readback(s);
+    optics_gfx_surface_take_image_storage(s, &storage, s->frames_in_flight);
+#ifdef OPTICS_GFX_HAVE_DMABUF
+    for (uint32_t i = 0; i < s->image_count; ++i)
+        s->image_memory_fd[i] = -1;
+#endif
+    s->current_frame = 0;
+    s->last_submitted_slot = UINT32_MAX;
+    s->last_readback_slot = UINT32_MAX;
+    s->last_readback_completed = false;
+    s->last_readback_region = (optics_gfx_readback_region){};
+    s->extent = (VkExtent2D){w, h};
+    s->offscreen_exportable = exportable;
+    s->offscreen_modifier = chosen_modifier;
+    s->offscreen_stride = stride;
+    s->format = picked_format;
+    {
+        surface_space_mapping map;
+        s->color_space = optics_gfx_surface_map_color_space(picked_space, &map)
+                             ? map.vk
+                             : VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+    }
+    s->output_color_space = picked_space;
+    s->content_space = s->has_output_override ? s->output_override : picked_space;
+    s->hdr_actual = s->content_space.transfer == OPTICS_GFX_TRANSFER_PQ ||
+                    s->content_space.transfer == OPTICS_GFX_TRANSFER_HLG ||
+                    s->content_space.transfer == OPTICS_GFX_TRANSFER_LINEAR;
+    optics_gfx_surface_invalidate_damage(s);
     return OPTICS_GFX_OK;
+
+fail:
+    destroy_offscreen_storage(d, &storage);
+    return result;
 }

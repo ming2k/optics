@@ -7,9 +7,14 @@ frame. It manages its own attachments and begins and ends its own passes.
 
 ## Prerequisites
 
-You have a `optics_gfx_device *d` and a `optics_gfx_surface *s` (for an offscreen
-surface see [How to render offscreen](render-offscreen.md); for a native window
-managed by `portico_window` see [`examples/getting_started/canvas_window.c`](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/examples/getting_started/canvas_window.c)).
+You have an `optics_gfx_device *d` and an `optics_gfx_surface *s`. The
+[host](../explanation/application-architecture.md#the-host-owns-the-window)
+keeps the native handles alive. You can also
+[render offscreen](render-offscreen.md).
+
+If you use Portico's render adapter, it already acquires and presents the
+frame. Record drawing commands in the callback as shown in
+[Portico's Canvas example](https://github.com/ming2k/portico/blob/main/examples/getting_started/canvas_window.c).
 
 ## The pattern
 
@@ -138,4 +143,4 @@ See [ADR-0207](../adr/0207-upload-batch-timestamps.md) for batch lifetimes and
 - [Vulkan backend explanation](../explanation/vulkan-backend.md) — the
   same lifecycle in prose, with diagrams.
 - [How to render offscreen](render-offscreen.md) — headless device/surface/frame loop.
-- [examples/getting_started/shader_window.c](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/examples/getting_started/shader_window.c) — caller-owned Vulkan pipeline inside a managed window frame.
+- [Portico's windowed shader example](https://github.com/ming2k/portico/blob/main/examples/getting_started/shader_window.c) — caller-owned Vulkan pipeline inside a managed window frame.

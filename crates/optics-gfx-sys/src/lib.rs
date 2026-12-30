@@ -1,9 +1,8 @@
 //! Raw FFI bindings to `liboptics_gfx`.
 //!
-//! Generated at build time by bindgen from the gfx public headers
-//! (`canvas.h`, `canvas_cpu.h`, `compute.h`, `core.h`, `curve.h`, `dmabuf.h`,
-//! `effect.h`, `math.h`, `observe.h`, `profile.h`, `sdf.h`, `shader_abi.h`,
-//! `vulkan.h`). Native builds resolve headers through pkg-config and support
+//! Bindgen reads the target's public Optics graphics headers at build time,
+//! including device and surface management, indexed geometry and 2D Canvas.
+//! Native builds resolve headers through pkg-config and support
 //! `OPTICS_GFX_SOURCE_DIR` for an explicit checkout.
 //!
 //! For `wasm32-wasip1`, set `WASI_SDK_PATH` to the WASI SDK installation.

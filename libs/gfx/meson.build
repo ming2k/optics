@@ -287,7 +287,7 @@ pkg.generate(
   libraries   : gfx_lib,
   name        : 'optics-gfx',
   filebase    : 'optics-gfx',
-  description  : 'C23 native 2D graphics library',
+  description  : 'Optics rendering devices, surfaces, indexed geometry and 2D Canvas',
   version      : meson.project_version(),
   extra_cflags : gfx_public_defines,
   variables    : gfx_pkg_variables,

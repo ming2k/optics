@@ -25,7 +25,7 @@
 | RHI                 | Render Hardware Interface. Optics compiles one native GPU backend per target OS (Vulkan 1.3+, D3D12, Metal 4, or WASI WebGPU; [ADR-0212](../adr/0212-native-platform-gpu-backends-and-cross-native-shader-abi.md)) and deliberately avoids a runtime virtual-dispatch RHI ([ADR-0006](../adr/0006-no-runtime-rhi.md)). |
 | Stencil             | An auxiliary buffer for masking; retired from `optics_gfx_canvas` in favour of tiled analytic coverage ([ADR-0116](../adr/0116-coverage-contract-canvas-rasterization.md)). |
 | Stroker             | Algorithm expanding a centreline path into filled geometry following a stroke width.  |
-| Surface             | A `gfx` presentation target wrapping a native window handle (`VkSurfaceKHR`, DXGI swapchain, `CAMetalLayer`, or browser WebGPU canvas) plus per-frame state. |
+| Surface             | A graphics target with per-frame state. A windowed target borrows handles from the [native host](../explanation/application-architecture.md#the-host-owns-the-window). Offscreen targets require no window. |
 | Swapchain           | Ring of presentable images backing a windowed `optics_gfx_surface`.                   |
 | Tessellator         | Legacy algorithm converting a path into triangles for the GPU; retired in favour of analytic SDFs and tiled analytic coverage ([ADR-0173](../adr/0173-retire-vault-and-compat-scaffolding-strokes-as-contours.md)). |
 | Tone mapping        | Compressing scene-referred luminance into a display's range (e.g. HDR → SDR), applied in the output transform ([ADR-0069](../adr/0069-color-management.md)). |
@@ -49,4 +49,4 @@ ADR-0089 through ADR-0094.
 | RenderPlan | Target-specific validated execution structure containing passes, resource accesses, dependencies, and allocation requirements ([ADR-0089](../adr/0089-rendering-program-and-execution-plan.md)). |
 | Submission | In-flight execution owner retaining dependencies until completion or terminal failure with safe retirement ([ADR-0092](../adr/0092-resource-planning-and-retirement.md)). |
 | Execution session | Scoped exclusive recording access to execution state and a target; transfers in-flight obligations on submission ([ADR-0093](../adr/0093-c-state-contracts-and-rust-sessions.md)). |
-| SceneSnapshot | Owned immutable UI publication containing visuals, placement, stable identities, hit-test data, accessibility semantics, and generation ([ADR-0094](../adr/0094-lens-scene-snapshots-and-invalidation.md)). |
+| SceneSnapshot | A [Portico UI snapshot](https://github.com/ming2k/portico/blob/main/docs/explanation/scene-snapshots.md) combines an Optics display list with layout, hit testing and accessibility data. [ADR-0094](../adr/0094-lens-scene-snapshots-and-invalidation.md) records its origin. |

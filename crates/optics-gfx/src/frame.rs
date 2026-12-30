@@ -173,22 +173,17 @@ impl<'surface> Frame<'surface> {
 
     /// Begin a depth-tested render pass targeting this frame's surface.
     ///
-    /// `depth` must match the surface extent. The target's previous contents
+    /// `depth` must be a depth target on the frame's device and match the
+    /// surface extent. The target's previous contents
     /// are discarded and depth is cleared to 1.0. The returned guard ends the
     /// pass on drop.
-    #[cfg(target_os = "linux")]
+    #[cfg(optics_vulkan)]
     pub fn begin_render_pass<'frame>(
         &'frame mut self,
         depth: &'frame Target,
         color: ColorLoad,
     ) -> Result<RenderPass<'frame, 'surface>, Error> {
         let (width, height) = self.surface.size();
-        if depth.size() != (width, height) {
-            return Err(Error(
-                sys::optics_gfx_result::OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-            ));
-        }
-
         self.begin_render_pass_raw(
             std::ptr::null_mut(),
             self.surface.format(),
@@ -200,28 +195,22 @@ impl<'surface> Frame<'surface> {
 
     /// Begin a depth-tested render pass targeting a sampleable offscreen image.
     ///
-    /// The color image and depth target must have the same extent. The image
+    /// The color image and depth target must belong to the frame's device
+    /// and have the same extent. The image
     /// is transitioned from sampleable to color-attachment layout for the
     /// pass and restored when the returned guard ends, so Canvas and image
     /// effects can consume it immediately afterward.
-    #[cfg(target_os = "linux")]
+    #[cfg(optics_vulkan)]
     pub fn begin_image_render_pass<'frame>(
         &'frame mut self,
         target: &'frame Image,
         depth: &'frame Target,
         color: ColorLoad,
     ) -> Result<RenderPass<'frame, 'surface>, Error> {
-        let size = target.size();
-        if depth.size() != size {
-            return Err(Error(
-                sys::optics_gfx_result::OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-            ));
-        }
-        Error::check(unsafe { sys::optics_gfx_frame_prepare_image_target(self.raw, target.raw) })?;
-        self.begin_render_pass_raw(target.raw, target.format(), size, depth, color)
+        self.begin_render_pass_raw(target.raw, target.format(), target.size(), depth, color)
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(optics_vulkan)]
     fn begin_render_pass_raw<'frame>(
         &'frame mut self,
         target: *mut sys::optics_gfx_image,
@@ -230,6 +219,23 @@ impl<'surface> Frame<'surface> {
         depth: &'frame Target,
         color: ColorLoad,
     ) -> Result<RenderPass<'frame, 'surface>, Error> {
+        // Validate both attachments before changing the color image layout.
+        // A CPU target has no VkImageView and would silently disable depth.
+        if depth.device != unsafe { sys::optics_gfx_frame_device(self.raw) }
+            || depth.size() != (width, height)
+        {
+            return Err(Error(
+                sys::optics_gfx_result::OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+            ));
+        }
+        if unsafe { sys::optics_gfx_frame_has_active_pass(self.raw) } {
+            return Err(Error(
+                sys::optics_gfx_result::OPTICS_GFX_ERROR_INVALID_STATE,
+            ));
+        }
+        if !target.is_null() {
+            Error::check(unsafe { sys::optics_gfx_frame_prepare_image_target(self.raw, target) })?;
+        }
         let (load_op, clear_color) = match color {
             ColorLoad::Load => (
                 sys::optics_gfx_load_op::OPTICS_GFX_LOAD_LOAD,
@@ -283,6 +289,13 @@ impl<'surface> Frame<'surface> {
         unsafe {
             sys::optics_gfx_frame_prepare_target(self.raw, depth.raw);
             sys::optics_gfx_frame_begin_pass(self.raw, &pass);
+            // With valid attachments at a pass boundary, the remaining
+            // failure is allocation of the frame's resource tracking list.
+            if !sys::optics_gfx_frame_has_active_pass(self.raw) {
+                return Err(Error(
+                    sys::optics_gfx_result::OPTICS_GFX_ERROR_OUT_OF_MEMORY,
+                ));
+            }
             sys::optics_gfx_frame_set_viewport(self.raw, &vp);
             sys::optics_gfx_frame_set_scissor(self.raw, &sc);
         }
@@ -322,14 +335,14 @@ pub enum ColorLoad {
 }
 
 /// Active depth-tested render pass. Dropping the guard ends the pass.
-#[cfg(target_os = "linux")]
+#[cfg(optics_vulkan)]
 pub struct RenderPass<'frame, 'surface> {
     pub(crate) frame: &'frame mut Frame<'surface>,
     pub(crate) active: bool,
     pub(crate) target: *mut sys::optics_gfx_image,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(optics_vulkan)]
 impl RenderPass<'_, '_> {
     /// Raw frame pointer for custom Vulkan/RHI drawing inside this pass.
     pub fn as_raw(&self) -> *mut sys::optics_gfx_frame {
@@ -355,7 +368,7 @@ impl RenderPass<'_, '_> {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(optics_vulkan)]
 impl Drop for RenderPass<'_, '_> {
     fn drop(&mut self) {
         self.finish();

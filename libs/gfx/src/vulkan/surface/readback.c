@@ -139,8 +139,13 @@ static optics_gfx_result ensure_readback_staging(optics_gfx_surface *s, uint32_t
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_OUT_OF_RANGE, "readback extent exceeds surface extent");
         return OPTICS_GFX_ERROR_OUT_OF_RANGE;
     }
+    return optics_gfx_surface_reserve_readback(s, width, height, s->format);
+}
+
+optics_gfx_result optics_gfx_surface_reserve_readback(optics_gfx_surface *s, uint32_t width,
+                                                      uint32_t height, VkFormat format) {
     size_t needed;
-    optics_gfx_result r = readback_staging_size(width, height, s->format, &needed);
+    optics_gfx_result r = readback_staging_size(width, height, format, &needed);
     if (r != OPTICS_GFX_OK)
         return r;
     if (s->readback_staging && s->readback_staging->capacity >= needed)

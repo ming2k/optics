@@ -11,5 +11,7 @@ python3 -B tests/project/test_install_plan.py build-android-sdk
 ```
 
 Use `-Dtext=false` for graphics only. The host supplies the native window
-and manages its lifetime. For full application packaging, development
-APKs and device qualification use the sibling Portico Android guide.
+and manages its lifetime. Optics manages the Vulkan surface and swapchain.
+For NativeActivity startup, application directories, APK packaging and
+device qualification see the
+[Portico Android guide](https://github.com/ming2k/portico/blob/main/docs/how-to/run-on-android.md).

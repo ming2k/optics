@@ -79,6 +79,17 @@ foreach name, deps : {
   test(name, exe, suite : 'unit')
 endforeach
 
+if gfx_system == 'windows'
+  removal = executable('test_d3d12_removal', 'core/test_d3d12_removal.c',
+    dependencies : [gfx_dep, optics_test_dep] + gfx_platform_deps,
+  )
+  test('d3d12_removal', removal, suite : 'integration', env : ['OPTICS_GFX_D3D12_WARP=1'])
+  swapchain = executable('test_d3d12_swapchain', 'core/test_d3d12_swapchain.c',
+    dependencies : [gfx_dep, optics_test_dep, cc.find_library('user32')],
+  )
+  test('d3d12_swapchain', swapchain, suite : 'integration', env : ['OPTICS_GFX_D3D12_WARP=1'])
+endif
+
 subdir('canvas')
 if get_option('fuzz')
   subdir('fuzz')

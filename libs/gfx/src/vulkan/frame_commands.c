@@ -11,7 +11,8 @@
 /* ------------------------------------------------------------------ */
 
 void optics_gfx_frame_begin_pass(optics_gfx_frame *f, const optics_gfx_pass_desc *desc) {
-    if (!f || !f->surface || f->state != OPTICS_GFX_FRAME_STATE_RECORDING)
+    if (!f || !f->surface || f->state != OPTICS_GFX_FRAME_STATE_RECORDING ||
+        f->target_error != OPTICS_GFX_OK)
         return;
     optics_gfx_surface *s = f->surface;
     optics_gfx_per_frame *pf = &s->frames[f->slot];

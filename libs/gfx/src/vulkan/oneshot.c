@@ -1,6 +1,7 @@
 /* Transient command pools and staging buffers are recycled only when
  * the associated fence has signalled. The transfer commands live in upload.c. */
 #include "frame.h"
+#include "result.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -78,18 +79,6 @@ VkResult optics_gfx_vk_submit_and_wait(optics_gfx_device *d, VkQueue queue, VkCo
 VkResult optics_gfx_vk_submit_one_shot_and_wait(optics_gfx_device *d, VkCommandBuffer cmd) {
     return optics_gfx_vk_submit_and_wait(d, d->graphics_queue, cmd, VK_NULL_HANDLE, 0,
                                          VK_NULL_HANDLE, 0);
-}
-
-optics_gfx_result optics_gfx_vk_submit_result(VkResult vr) {
-    if (vr == VK_SUCCESS)
-        return OPTICS_GFX_OK;
-    if (vr == VK_TIMEOUT)
-        return OPTICS_GFX_ERROR_TIMEOUT;
-    if (vr == VK_ERROR_DEVICE_LOST)
-        return OPTICS_GFX_ERROR_DEVICE_LOST;
-    if (vr == VK_ERROR_OUT_OF_HOST_MEMORY || vr == VK_ERROR_OUT_OF_DEVICE_MEMORY)
-        return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
-    return OPTICS_GFX_ERROR_BACKEND_FAILURE;
 }
 
 /* ------------------------------------------------------------------ */
@@ -918,7 +907,7 @@ optics_gfx_result optics_gfx_uploads_flush(optics_gfx_device *d) {
      * resources are safe to recycle inline. */
     upload_pending_recycle(d, VK_NULL_HANDLE, pool, d->graphics_family, cmd, VK_NULL_HANDLE, 0,
                            VK_NULL_HANDLE, VK_NULL_HANDLE, stagings);
-    optics_gfx_result r = optics_gfx_vk_submit_result(vr);
+    optics_gfx_result r = optics_gfx_vk_result(vr);
     OPTICS_GFX_FAIL_VK(r, "upload batch submit failed", vr);
     return r;
 }
@@ -943,7 +932,7 @@ OPTICS_GFX_API optics_gfx_result optics_gfx_oneshot_begin(optics_gfx_device *d,
     VkCommandBuffer cmd = VK_NULL_HANDLE;
     VkResult vr = optics_gfx_vk_new_transient_cmd(d, d->graphics_family, &pool, &cmd);
     if (vr != VK_SUCCESS) {
-        optics_gfx_result r = optics_gfx_vk_submit_result(vr);
+        optics_gfx_result r = optics_gfx_vk_result(vr);
         OPTICS_GFX_FAIL_VK(r, "optics_gfx_oneshot_begin: transient command buffer failed", vr);
         return r;
     }
@@ -1029,7 +1018,7 @@ OPTICS_GFX_API optics_gfx_result optics_gfx_oneshot_submit_and_end(optics_gfx_de
     VkResult vr = vkEndCommandBuffer(cmd);
     if (vr != VK_SUCCESS) {
         optics_gfx_vk_recycle_transient_cmd(d, pool, d->graphics_family, cmd);
-        optics_gfx_result r = optics_gfx_vk_submit_result(vr);
+        optics_gfx_result r = optics_gfx_vk_result(vr);
         OPTICS_GFX_FAIL_VK(r, "optics_gfx_oneshot_submit_and_end: vkEndCommandBuffer failed", vr);
         return r;
     }
@@ -1040,7 +1029,7 @@ OPTICS_GFX_API optics_gfx_result optics_gfx_oneshot_submit_and_end(optics_gfx_de
      * queue-idle fallback), so the pool is safe to recycle either way. */
     optics_gfx_vk_recycle_transient_cmd(d, pool, d->graphics_family, cmd);
     if (vr != VK_SUCCESS) {
-        optics_gfx_result r = optics_gfx_vk_submit_result(vr);
+        optics_gfx_result r = optics_gfx_vk_result(vr);
         OPTICS_GFX_FAIL_VK(r, "optics_gfx_oneshot_submit_and_end: submit/wait failed", vr);
         return r;
     }

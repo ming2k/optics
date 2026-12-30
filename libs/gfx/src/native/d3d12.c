@@ -5,6 +5,7 @@
 #include <d3d12.h>
 #include <d3d12sdklayers.h>
 #include <dxgi1_6.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <windows.h>
@@ -20,7 +21,7 @@ struct native_device {
     ID3D12PipelineState *pipeline;
     ID3D12Fence *fence;
     uint64_t serial;
-    bool lost;
+    atomic_bool lost;
 };
 struct native_surface {
     native_device *d;
@@ -41,9 +42,27 @@ struct native_surface {
     } while (0)
 #define TRY(call)                                                                                  \
     do {                                                                                           \
-        if (FAILED(call))                                                                          \
+        hr = (call);                                                                               \
+        if (FAILED(hr))                                                                            \
             goto fail;                                                                             \
     } while (0)
+
+/* Removal can occur even when no commands are pending. Check at idle as
+ * well as on failed calls and preserve that terminal state across threads. */
+optics_gfx_result native_device_status(native_device *d) {
+    if (!d->lost && d->device && FAILED(ID3D12Device_GetDeviceRemovedReason(d->device)))
+        d->lost = true;
+    return d->lost ? OPTICS_GFX_ERROR_DEVICE_LOST : OPTICS_GFX_OK;
+}
+
+static optics_gfx_result failure(native_device *d, HRESULT hr, optics_gfx_result fallback) {
+    if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET ||
+        hr == DXGI_ERROR_DEVICE_HUNG || hr == DXGI_ERROR_DRIVER_INTERNAL_ERROR)
+        d->lost = true;
+    if (native_device_status(d) != OPTICS_GFX_OK)
+        return OPTICS_GFX_ERROR_DEVICE_LOST;
+    return hr == E_OUTOFMEMORY ? OPTICS_GFX_ERROR_OUT_OF_MEMORY : fallback;
+}
 
 void native_close(native_device *d) {
     if (!d)
@@ -89,6 +108,8 @@ optics_gfx_result native_open(const optics_gfx_device_desc *o, native_device **o
     native_device *d = calloc(1, sizeof *d);
     if (!d)
         return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
+    atomic_init(&d->lost, false);
+    HRESULT hr;
     ID3DBlob *blob = nullptr, *errors = nullptr;
     TRY(CreateDXGIFactory2(0, &IID_IDXGIFactory6, (void **)&d->factory));
     const char *warp = getenv("OPTICS_GFX_D3D12_WARP");
@@ -139,11 +160,15 @@ optics_gfx_result native_open(const optics_gfx_device_desc *o, native_device **o
 fail:
     DROP(blob);
     DROP(errors);
+    const optics_gfx_result result = failure(d, hr, OPTICS_GFX_ERROR_BACKEND_FAILURE);
     native_close(d);
-    return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+    return result;
 }
 
-static ID3D12Resource *buffer(native_device *d, size_t bytes, D3D12_HEAP_TYPE heap) {
+static optics_gfx_result buffer(native_device *d, size_t bytes, D3D12_HEAP_TYPE heap,
+                                ID3D12Resource **out) {
+    if (d->lost)
+        return OPTICS_GFX_ERROR_DEVICE_LOST;
     D3D12_HEAP_PROPERTIES props = {.Type = heap, .CreationNodeMask = 1, .VisibleNodeMask = 1};
     D3D12_RESOURCE_DESC desc = {.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER,
                                 .Width = bytes,
@@ -159,12 +184,14 @@ static ID3D12Resource *buffer(native_device *d, size_t bytes, D3D12_HEAP_TYPE he
         state = D3D12_RESOURCE_STATE_COPY_DEST;
     if (heap == D3D12_HEAP_TYPE_DEFAULT)
         desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-    ID3D12Resource *b = nullptr;
-    if (FAILED(ID3D12Device_CreateCommittedResource(d->device, &props, D3D12_HEAP_FLAG_NONE, &desc,
-                                                    state, nullptr, &IID_ID3D12Resource,
-                                                    (void **)&b)))
-        return nullptr;
-    return b;
+    ID3D12Resource *resource = nullptr;
+    HRESULT hr =
+        ID3D12Device_CreateCommittedResource(d->device, &props, D3D12_HEAP_FLAG_NONE, &desc, state,
+                                             nullptr, &IID_ID3D12Resource, (void **)&resource);
+    if (FAILED(hr))
+        return failure(d, hr, OPTICS_GFX_ERROR_BACKEND_FAILURE);
+    *out = resource;
+    return OPTICS_GFX_OK;
 }
 void native_destroy(native_surface *s) {
     if (!s)
@@ -179,13 +206,17 @@ void native_destroy(native_surface *s) {
 }
 optics_gfx_result native_resize(native_surface *s, native_extent e) {
     size_t n = e.pitch * e.height;
-    ID3D12Resource *p = buffer(s->d, n, D3D12_HEAP_TYPE_DEFAULT);
-    if (!p)
-        return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
-    if (s->swap && FAILED(IDXGISwapChain3_ResizeBuffers(s->swap, 2, e.width, e.height,
-                                                        DXGI_FORMAT_B8G8R8A8_UNORM, 0))) {
-        DROP(p);
-        return OPTICS_GFX_ERROR_SURFACE_LOST;
+    ID3D12Resource *p = nullptr;
+    const optics_gfx_result result = buffer(s->d, n, D3D12_HEAP_TYPE_DEFAULT, &p);
+    if (result != OPTICS_GFX_OK)
+        return result;
+    if (s->swap) {
+        HRESULT hr = IDXGISwapChain3_ResizeBuffers(s->swap, 2, e.width, e.height,
+                                                   DXGI_FORMAT_B8G8R8A8_UNORM, 0);
+        if (FAILED(hr)) {
+            DROP(p);
+            return failure(s->d, hr, OPTICS_GFX_ERROR_SURFACE_LOST);
+        }
     }
     DROP(s->pixels);
     DROP(s->readback);
@@ -195,6 +226,8 @@ optics_gfx_result native_resize(native_surface *s, native_extent e) {
 }
 optics_gfx_result native_create(native_device *d, const native_surface_config *config,
                                 native_surface **out) {
+    if (d->lost)
+        return OPTICS_GFX_ERROR_DEVICE_LOST;
     const optics_gfx_surface_native_desc *w = config->window;
     native_extent e = config->extent;
     if (w && (w->kind != OPTICS_GFX_NATIVE_SURFACE_WIN32 || !w->handle_b))
@@ -204,6 +237,7 @@ optics_gfx_result native_create(native_device *d, const native_surface_config *c
         return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
     s->d = d;
     s->sync_interval = config->vsync ? 1 : 0;
+    HRESULT hr;
     IDXGISwapChain1 *swap = nullptr;
     TRY(ID3D12Device_CreateCommandAllocator(d->device, D3D12_COMMAND_LIST_TYPE_DIRECT,
                                             &IID_ID3D12CommandAllocator, (void **)&s->allocator));
@@ -211,8 +245,11 @@ optics_gfx_result native_create(native_device *d, const native_surface_config *c
                                        d->pipeline, &IID_ID3D12GraphicsCommandList7,
                                        (void **)&s->list));
     TRY(ID3D12GraphicsCommandList7_Close(s->list));
-    if (native_resize(s, e) != OPTICS_GFX_OK)
-        goto fail;
+    const optics_gfx_result result = native_resize(s, e);
+    if (result != OPTICS_GFX_OK) {
+        native_destroy(s);
+        return result;
+    }
     if (w) {
         DXGI_SWAP_CHAIN_DESC1 desc = {.Width = e.width,
                                       .Height = e.height,
@@ -231,7 +268,7 @@ optics_gfx_result native_create(native_device *d, const native_surface_config *c
 fail:
     DROP(swap);
     native_destroy(s);
-    return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+    return failure(d, hr, OPTICS_GFX_ERROR_BACKEND_FAILURE);
 }
 static void transition(native_surface *s, ID3D12Resource *back, bool copy) {
     D3D12_TEXTURE_BARRIER b = {
@@ -251,15 +288,17 @@ optics_gfx_result native_submit(native_surface *s, uint32_t *data, size_t bytes,
     native_device *d = s->d;
     if (d->lost)
         return OPTICS_GFX_ERROR_DEVICE_LOST;
+    HRESULT hr;
     ID3D12GraphicsCommandList7 *l = s->list;
     ID3D12Resource *back = nullptr;
     size_t n = s->e.pitch * s->e.height;
     if (read && !s->readback)
         return OPTICS_GFX_ERROR_INVALID_STATE;
     if (bytes > s->capacity) {
-        ID3D12Resource *up = buffer(d, bytes, D3D12_HEAP_TYPE_UPLOAD);
-        if (!up)
-            return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
+        ID3D12Resource *up = nullptr;
+        const optics_gfx_result result = buffer(d, bytes, D3D12_HEAP_TYPE_UPLOAD, &up);
+        if (result != OPTICS_GFX_OK)
+            return result;
         DROP(s->upload);
         s->upload = up;
         s->capacity = bytes;
@@ -319,17 +358,23 @@ optics_gfx_result native_submit(native_surface *s, uint32_t *data, size_t bytes,
     return OPTICS_GFX_OK;
 fail:
     DROP(back);
-    return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+    return failure(d, hr, OPTICS_GFX_ERROR_BACKEND_FAILURE);
 }
 optics_gfx_result native_present(native_surface *s) {
-    return SUCCEEDED(IDXGISwapChain3_Present(s->swap, s->sync_interval, 0))
-               ? OPTICS_GFX_OK
-               : OPTICS_GFX_ERROR_SURFACE_LOST;
+    if (s->d->lost)
+        return OPTICS_GFX_ERROR_DEVICE_LOST;
+    HRESULT hr = IDXGISwapChain3_Present(s->swap, s->sync_interval, 0);
+    return FAILED(hr) ? failure(s->d, hr, OPTICS_GFX_ERROR_SURFACE_LOST) : OPTICS_GFX_OK;
 }
 optics_gfx_result native_read(native_surface *s, optics_gfx_readback_region r, void *out) {
+    if (s->d->lost)
+        return OPTICS_GFX_ERROR_DEVICE_LOST;
+    if (!s->readback)
+        return OPTICS_GFX_ERROR_INVALID_STATE;
     void *p = nullptr;
-    if (!s->readback || FAILED(ID3D12Resource_Map(s->readback, 0, nullptr, &p)))
-        return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+    HRESULT hr = ID3D12Resource_Map(s->readback, 0, nullptr, &p);
+    if (FAILED(hr))
+        return failure(s->d, hr, OPTICS_GFX_ERROR_BACKEND_FAILURE);
     native_unpack(p, s->e, r, out);
     D3D12_RANGE empty = {};
     ID3D12Resource_Unmap(s->readback, 0, &empty);
@@ -337,25 +382,29 @@ optics_gfx_result native_read(native_surface *s, optics_gfx_readback_region r, v
 }
 
 optics_gfx_result native_prepare_readback(native_surface *s) {
-    if (!s->readback)
-        s->readback = buffer(s->d, (size_t)s->e.pitch * s->e.height, D3D12_HEAP_TYPE_READBACK);
-    return s->readback ? OPTICS_GFX_OK : OPTICS_GFX_ERROR_OUT_OF_MEMORY;
+    if (s->d->lost)
+        return OPTICS_GFX_ERROR_DEVICE_LOST;
+    if (s->readback)
+        return OPTICS_GFX_OK;
+    return buffer(s->d, (size_t)s->e.pitch * s->e.height, D3D12_HEAP_TYPE_READBACK, &s->readback);
 }
 optics_gfx_result native_allocate(native_device *d, const optics_gfx_buffer_desc *o,
                                   native_buffer *out) {
     bool host = o->location == OPTICS_GFX_BUFFER_HOST_VISIBLE;
     /* An initialized read-only resource can stay on an upload heap. */
     bool upload = host || o->initial_data;
-    ID3D12Resource *b =
-        buffer(d, o->size, upload ? D3D12_HEAP_TYPE_UPLOAD : D3D12_HEAP_TYPE_DEFAULT);
-    if (!b)
-        return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
+    ID3D12Resource *b = nullptr;
+    const optics_gfx_result result =
+        buffer(d, o->size, upload ? D3D12_HEAP_TYPE_UPLOAD : D3D12_HEAP_TYPE_DEFAULT, &b);
+    if (result != OPTICS_GFX_OK)
+        return result;
     if (upload) {
         D3D12_RANGE empty = {};
         void *ptr = nullptr;
-        if (FAILED(ID3D12Resource_Map(b, 0, &empty, &ptr))) {
+        HRESULT hr = ID3D12Resource_Map(b, 0, &empty, &ptr);
+        if (FAILED(hr)) {
             DROP(b);
-            return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+            return failure(d, hr, OPTICS_GFX_ERROR_BACKEND_FAILURE);
         }
         if (o->initial_data)
             memcpy(ptr, o->initial_data, o->size);

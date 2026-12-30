@@ -298,6 +298,7 @@ jobs:
         run: |
           cargo fmt --all -- --check
           cargo clippy --workspace --all-targets --locked -- -D warnings
+          RUSTDOCFLAGS="-D warnings" cargo doc --workspace --locked --no-deps
           cargo test --workspace --locked
           OPTICS_STATIC=1 cargo test --workspace --locked
 

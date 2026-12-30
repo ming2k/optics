@@ -162,7 +162,7 @@ pkg.generate(
   libraries    : optics_dep,
   name         : 'optics',
   filebase     : 'optics',
-  description  : 'Graphics infrastructure for interactive software',
+  description  : 'Graphics infrastructure for interactive software.',
   version      : meson.project_version(),
   requires     : optics_requires,
   extra_cflags : optics_compile_args,

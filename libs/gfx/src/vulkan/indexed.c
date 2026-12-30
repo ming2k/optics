@@ -2,7 +2,7 @@
  * The frame holds the public objects until the submission fence retires. */
 #include "../core/indexed.h"
 #include "../math/colorspace_internal.h"
-#include "device.h"
+#include "frame.h"
 #include "indexed_depth.h"
 #include "indexed_texture.h"
 #include "spirv.h"
@@ -401,6 +401,8 @@ optics_gfx_result optics_gfx_backend_draw_indexed(optics_gfx_frame *f,
         .label = "indexed",
     };
     optics_gfx_frame_prepare_target(f, s->depth);
+    if (f->target_error != OPTICS_GFX_OK)
+        return f->target_error;
     optics_gfx_frame_begin_pass(f, &desc);
     record_draws(f, pass, false, &instances);
     optics_gfx_frame_end_pass(f);

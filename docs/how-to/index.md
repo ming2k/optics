@@ -1,6 +1,6 @@
 # How-To Guides
 
-Task-oriented problem-solving recipes for common rendering, layout, and visual computing workflows in Optics. Each guide assumes you have built the repository and completed [Getting Started](../tutorials/index.md).
+Use these guides to build the SDK, render to a target and integrate with a host. Start with [Getting Started](../tutorials/index.md) for the toolchain.
 
 ---
 
@@ -9,7 +9,8 @@ Task-oriented problem-solving recipes for common rendering, layout, and visual c
 | Guide | Solves |
 | :--- | :--- |
 | **[Build from a release archive](use-release-archive.md)** | Verify the download and use Meson, Cargo or Flatpak without Slang. |
-| **[Build and Run from Source](build-and-run.md)** | Configure a build, run the headless example, read the startup handshake, and report a run result. |
+| **[Build and Run from Source](build-and-run.md)** | Configure, test and install the graphics and text libraries. |
+| **[Cross-compile for Android](run-on-android.md)** | Build the Android graphics SDK for use by a native host. |
 | **[Record and Present a Frame](record-and-present-a-frame.md)** | Execute the standard 5-call Vulkan frame lifecycle: acquire, begin, draw, end, present. |
 | **[Use Optics from a Rust Project](use-optics-from-rust.md)** | Add an `optics-*` crate to an external Cargo project: build the C libraries at the matching version, point the build at them, and run the result. |
 | **[Choose a Static or Shared Link](choose-a-static-or-shared-link.md)** | Link the shared objects (the default) or embed the archives with the `static` feature: precedence, how the probe decides, and link-failure triage. |
@@ -22,6 +23,3 @@ Task-oriented problem-solving recipes for common rendering, layout, and visual c
 
 For deep architectural rationale and design principles, consult the [Explanation Articles](../explanation/index.md).
 For technical API and symbol signatures, consult the [Reference Specifications](../reference/index.md).
-
-
-[Cross-compile for Android](run-on-android.md).

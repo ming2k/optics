@@ -90,7 +90,7 @@ pkg.generate(
   libraries    : text_lib,
   name         : 'optics-text',
   filebase     : 'optics-text',
-  description  : 'HarfBuzz shaping and dynamic glyph atlas runtime over gfx',
+  description  : 'Text shaping, layout and glyph rendering for Optics',
   version      : meson.project_version(),
   requires     : ['optics-gfx' + optics_pkg_version],
 )

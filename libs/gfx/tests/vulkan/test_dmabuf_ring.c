@@ -29,6 +29,45 @@ static int export_frame(optics_gfx_surface *surface) {
     return memory;
 }
 
+static void export_previous_slot(void) {
+    optics_gfx_device_features_desc features = OPTICS_GFX_DEVICE_FEATURES_DESC_INIT;
+    features.required =
+        OPTICS_GFX_DEVICE_FEATURE_DMABUF | OPTICS_GFX_DEVICE_FEATURE_DMABUF_SYNC_FILE;
+    optics_gfx_device_desc dd = OPTICS_GFX_DEVICE_DESC_INIT;
+    dd.next = &features;
+    dd.frames_in_flight = 2;
+    dd.headless = true;
+    optics_gfx_device *d = nullptr;
+    OT_REQUIRE(optics_gfx_device_create(&dd, &d) == OPTICS_GFX_OK);
+    optics_gfx_surface_desc sd = OPTICS_GFX_SURFACE_DESC_INIT;
+    sd.width = sd.height = 32;
+    optics_gfx_surface *s = nullptr;
+    OT_REQUIRE(optics_gfx_surface_create(d, &sd, &s) == OPTICS_GFX_OK);
+    optics_gfx_frame *frame = nullptr;
+    OT_REQUIRE(optics_gfx_surface_begin_frame(s, nullptr, &frame) == OPTICS_GFX_OK);
+    OT_REQUIRE(optics_gfx_frame_submit(frame) == OPTICS_GFX_OK);
+    OT_REQUIRE(optics_gfx_frame_present(frame) == OPTICS_GFX_OK);
+
+    /* Recording slot 1 must still allow export of slot 0. The lease
+     * becomes a barrier only when the ring wraps back to slot 0. */
+    OT_REQUIRE(optics_gfx_surface_begin_frame(s, nullptr, &frame) == OPTICS_GFX_OK);
+    int memory = -1, sync_fd = -1;
+    optics_gfx_surface_dmabuf_lease *lease = nullptr;
+    OT_REQUIRE(optics_gfx_surface_export_dmabuf_explicit(s, &memory, &sync_fd, &lease) ==
+               OPTICS_GFX_OK);
+    OT_REQUIRE(optics_gfx_frame_submit(frame) == OPTICS_GFX_OK);
+    OT_REQUIRE(optics_gfx_frame_present(frame) == OPTICS_GFX_OK);
+    OT_REQUIRE(optics_gfx_surface_begin_frame(s, nullptr, &frame) == OPTICS_GFX_ERROR_BUSY);
+    OT_EXPECT(close(memory) == 0);
+    if (sync_fd >= 0)
+        OT_EXPECT(close(sync_fd) == 0);
+    optics_gfx_surface_dmabuf_lease_release(lease);
+    OT_REQUIRE(optics_gfx_surface_begin_frame(s, nullptr, &frame) == OPTICS_GFX_OK);
+    optics_gfx_frame_cancel(frame);
+    optics_gfx_surface_release(s);
+    optics_gfx_device_release(d);
+}
+
 int main(void) {
     optics_gfx_device *d = optics_gfx_test_make_dmabuf_device();
     if (!d || !optics_gfx_dmabuf_sync_supported(d)) {
@@ -72,6 +111,25 @@ int main(void) {
     OT_REQUIRE(next >= 0);
     struct stat resized = {};
     OT_EXPECT(fstat(next, &resized) == 0);
+
+    /* With a single frame in flight the most recently submitted image is
+     * also the current render target. Granting a new lease after acquisition
+     * would allow this recording to overwrite an external consumer's image. */
+    OT_REQUIRE(info.image_count == 1);
+    optics_gfx_frame *frame = nullptr;
+    OT_REQUIRE(optics_gfx_surface_begin_frame(s, nullptr, &frame) == OPTICS_GFX_OK);
+    int memory = -1, sync_fd = -1;
+    optics_gfx_surface_dmabuf_lease *lease = nullptr;
+    OT_REQUIRE(optics_gfx_surface_export_dmabuf(s, &memory, &lease) == OPTICS_GFX_ERROR_BUSY);
+    OT_EXPECT(memory == -1 && !lease);
+    OT_REQUIRE(optics_gfx_surface_export_dmabuf_explicit(s, &memory, &sync_fd, &lease) ==
+               OPTICS_GFX_ERROR_BUSY);
+    OT_EXPECT(memory == -1 && sync_fd == -1 && !lease);
+    OT_REQUIRE(optics_gfx_frame_submit(frame) == OPTICS_GFX_OK);
+    OT_REQUIRE(optics_gfx_frame_present(frame) == OPTICS_GFX_OK);
+    OT_REQUIRE(optics_gfx_surface_export_dmabuf(s, &memory, &lease) == OPTICS_GFX_OK);
+    OT_EXPECT(close(memory) == 0);
+    optics_gfx_surface_dmabuf_lease_release(lease);
     optics_gfx_surface_release(s);
     for (uint32_t i = 0; i < info.image_count; ++i) {
         OT_EXPECT(resized.st_ino != original[i].st_ino);
@@ -79,5 +137,6 @@ int main(void) {
     }
     OT_EXPECT(close(next) == 0);
     optics_gfx_device_release(d);
+    export_previous_slot();
     return OT_REPORT();
 }

@@ -1,5 +1,6 @@
 #include "frame.h"
 #include "image_internal.h"
+#include "result.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -59,11 +60,6 @@ static optics_gfx_result image_create_lut(optics_gfx_device *d, optics_gfx_image
                                   &color->lut_alloc);
     if (r != OPTICS_GFX_OK)
         goto out_free;
-    r = optics_gfx_vk_upload_to_image(
-        d, nullptr, color->lut_image, 0, 0, w, h, VK_IMAGE_LAYOUT_UNDEFINED,
-        &(optics_gfx_vk_upload_src){.data = rgba, .bytes = texel_count * 4 * sizeof(float)});
-    if (r != OPTICS_GFX_OK)
-        goto out_free;
     VkImageViewCreateInfo ivci = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
         .image = color->lut_image,
@@ -76,13 +72,18 @@ static optics_gfx_result image_create_lut(optics_gfx_device *d, optics_gfx_image
                 .layerCount = 1,
             },
     };
-    if (vkCreateImageView(d->device, &ivci, nullptr, &color->lut_view) != VK_SUCCESS) {
+    if (optics_gfx_vk_create_image_view(d->device, &ivci, &color->lut_view) != VK_SUCCESS) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_BACKEND_FAILURE, "ICC LUT view failed");
         r = OPTICS_GFX_ERROR_BACKEND_FAILURE;
         goto out_free;
     }
     r = optics_gfx_bindless_register_image(
         d, color->lut_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, &color->lut_bindless);
+    if (r != OPTICS_GFX_OK)
+        goto out_free;
+    r = optics_gfx_vk_upload_to_image(
+        d, nullptr, color->lut_image, 0, 0, w, h, VK_IMAGE_LAYOUT_UNDEFINED,
+        &(optics_gfx_vk_upload_src){.data = rgba, .bytes = texel_count * 4 * sizeof(float)});
 
 out_free:
     optics_gfx_internal_free(d, rgba);
@@ -369,6 +370,36 @@ optics_gfx_result optics_gfx_image_create(optics_gfx_device *d, const optics_gfx
                                        OPTICS_GFX_SCOPE_DEVICE, "vk_image", "gfx/core");
     VkResult vr;
 
+    VkImageViewCreateInfo ivci = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+        .image = im->image,
+        .viewType = VK_IMAGE_VIEW_TYPE_2D,
+        .format = vfmt,
+        .subresourceRange =
+            {
+                .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                .levelCount = 1,
+                .layerCount = 1,
+            },
+    };
+    vr = optics_gfx_vk_create_image_view(d->device, &ivci, &im->view);
+    if (vr != VK_SUCCESS) {
+        r = optics_gfx_vk_result(vr);
+        OPTICS_GFX_FAIL_VK(r, "vkCreateImageView failed", vr);
+        goto fail;
+    }
+
+    r = optics_gfx_bindless_register_image(d, im->view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                                           &im->bindless);
+    if (r != OPTICS_GFX_OK)
+        goto fail;
+
+    r = optics_gfx_image_init_color(d, im, desc->next);
+    if (r != OPTICS_GFX_OK)
+        goto fail;
+
+    /* Upload and transition may enqueue work immediately or in an open
+     * batch. Finish all fallible setup first so failure can unwind inline. */
     if (desc->initial_data) {
         size_t bytes = (size_t)desc->width * desc->height * bpp;
         r = optics_gfx_vk_upload_to_image(
@@ -385,33 +416,6 @@ optics_gfx_result optics_gfx_image_create(optics_gfx_device *d, const optics_gfx
             goto fail;
     }
     im->current_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-
-    VkImageViewCreateInfo ivci = {
-        .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-        .image = im->image,
-        .viewType = VK_IMAGE_VIEW_TYPE_2D,
-        .format = vfmt,
-        .subresourceRange =
-            {
-                .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-                .levelCount = 1,
-                .layerCount = 1,
-            },
-    };
-    vr = vkCreateImageView(d->device, &ivci, nullptr, &im->view);
-    if (vr != VK_SUCCESS) {
-        OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkCreateImageView failed", vr);
-        goto fail;
-    }
-
-    r = optics_gfx_bindless_register_image(d, im->view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                                           &im->bindless);
-    if (r != OPTICS_GFX_OK)
-        goto fail;
-
-    r = optics_gfx_image_init_color(d, im, desc->next);
-    if (r != OPTICS_GFX_OK)
-        goto fail;
 
     *out = im;
     OPTICS_GFX_OBSERVE_ACQUIRE(d, OPTICS_GFX_SCOPE_DEVICE, OPTICS_GFX_LIFETIME_CONTEXT, "vk_image",
@@ -597,7 +601,7 @@ static optics_gfx_result image_copy_owned(optics_gfx_image *im, VkImage *out_ima
         .format = optics_gfx_format_to_vk(im->format),
         .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1},
     };
-    if (vkCreateImageView(im->device->device, &ivci, nullptr, &view) != VK_SUCCESS) {
+    if (optics_gfx_vk_create_image_view(im->device->device, &ivci, &view) != VK_SUCCESS) {
         vkDestroyImage(im->device->device, *out_image, nullptr);
         *out_image = VK_NULL_HANDLE;
         optics_gfx_vk_deallocate(im->device, out_alloc);
@@ -950,16 +954,6 @@ static optics_gfx_result image_create_compute_writable(optics_gfx_device *d, uin
     if (r != OPTICS_GFX_OK)
         goto fail;
 
-    /* Compute writes happen in GENERAL; sampling also works from
-     * GENERAL (at the cost of some driver-side optimisations the
-     * SAMPLED_OPTIMAL layout enables). The transient target is
-     * short-lived and re-used; GENERAL is the simpler choice. */
-    r = optics_gfx_vk_transition_image_layout(d, im->image, VK_IMAGE_LAYOUT_UNDEFINED,
-                                              VK_IMAGE_LAYOUT_GENERAL);
-    if (r != OPTICS_GFX_OK)
-        goto fail;
-    im->current_layout = VK_IMAGE_LAYOUT_GENERAL;
-
     VkImageViewCreateInfo ivci = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
         .image = im->image,
@@ -972,7 +966,7 @@ static optics_gfx_result image_create_compute_writable(optics_gfx_device *d, uin
                 .layerCount = 1,
             },
     };
-    VkResult vr = vkCreateImageView(d->device, &ivci, nullptr, &im->view);
+    VkResult vr = optics_gfx_vk_create_image_view(d->device, &ivci, &im->view);
     if (vr != VK_SUCCESS) {
         OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkCreateImageView failed", vr);
         r = OPTICS_GFX_ERROR_BACKEND_FAILURE;
@@ -987,6 +981,16 @@ static optics_gfx_result image_create_compute_writable(optics_gfx_device *d, uin
                                                    &im->bindless_storage);
     if (r != OPTICS_GFX_OK)
         goto fail;
+
+    /* Compute writes happen in GENERAL; sampling also works from
+     * GENERAL (at the cost of some driver-side optimisations the
+     * SAMPLED_OPTIMAL layout enables). The transient target is
+     * short-lived and re-used; GENERAL is the simpler choice. */
+    r = optics_gfx_vk_transition_image_layout(d, im->image, VK_IMAGE_LAYOUT_UNDEFINED,
+                                              VK_IMAGE_LAYOUT_GENERAL);
+    if (r != OPTICS_GFX_OK)
+        goto fail;
+    im->current_layout = VK_IMAGE_LAYOUT_GENERAL;
 
     *out = im;
     OPTICS_GFX_OBSERVE_ACQUIRE(d, OPTICS_GFX_SCOPE_DEVICE, OPTICS_GFX_LIFETIME_CONTEXT, "vk_image",
@@ -1187,7 +1191,7 @@ static optics_gfx_result image_create_render_target(optics_gfx_device *d, uint32
                 .layerCount = 1,
             },
     };
-    VkResult vr = vkCreateImageView(d->device, &ivci, nullptr, &im->view);
+    VkResult vr = optics_gfx_vk_create_image_view(d->device, &ivci, &im->view);
     if (vr != VK_SUCCESS) {
         OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "vkCreateImageView failed", vr);
         r = OPTICS_GFX_ERROR_BACKEND_FAILURE;

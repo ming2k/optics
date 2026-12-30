@@ -60,19 +60,6 @@ static optics_gfx_result export_surface_memory_fd(optics_gfx_surface *s, uint32_
 
 static optics_gfx_result export_surface_sync_fd(optics_gfx_surface *s, uint32_t slot, int *out_fd) {
     optics_gfx_device *d = s->device;
-    *out_fd = -1;
-    if (!optics_gfx_dmabuf_sync_supported(d) || s->render_finished[slot] == VK_NULL_HANDLE) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED, "explicit dma-buf sync is unavailable");
-        return OPTICS_GFX_ERROR_UNSUPPORTED;
-    }
-    if (s->image_sync_exported[slot]) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_STATE, "frame sync fd was already exported");
-        return OPTICS_GFX_ERROR_INVALID_STATE;
-    }
-    if (!d->pfn_get_semaphore_fd) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED, "vkGetSemaphoreFdKHR entry point missing");
-        return OPTICS_GFX_ERROR_UNSUPPORTED;
-    }
     VkSemaphoreGetFdInfoKHR info = {
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_GET_FD_INFO_KHR,
         .semaphore = s->render_finished[slot],
@@ -102,12 +89,6 @@ static optics_gfx_result export_lease_acquire(optics_gfx_surface *s, uint32_t sl
     return OPTICS_GFX_OK;
 }
 
-/* Export the most recently submitted frame's image memory as a dma-buf fd.
- * The caller owns the returned fd and must close() it. Waits for the frame's
- * GPU work to complete first (same fence as optics_gfx_surface_read_pixels), so the
- * written pixels are visible. No GPU->CPU pixel copy occurs — this is a zero-
- * copy handle export. Returns OPTICS_GFX_ERROR_UNSUPPORTED if the surface was not
- * created exportable. */
 void optics_gfx_surface_dmabuf_lease_release(optics_gfx_surface_dmabuf_lease *lease) {
     if (!lease)
         return;
@@ -121,28 +102,83 @@ void optics_gfx_surface_dmabuf_lease_release(optics_gfx_surface_dmabuf_lease *le
     optics_gfx_surface_release(s);
 }
 
+static optics_gfx_result check_export_slot(const optics_gfx_surface *s, uint32_t slot) {
+    if (!optics_gfx_surface_exportable(s)) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
+                        "dma-buf export needs an exportable offscreen surface");
+        return OPTICS_GFX_ERROR_UNSUPPORTED;
+    }
+    if (slot == UINT32_MAX) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_STATE, "no frame has been submitted to export");
+        return OPTICS_GFX_ERROR_INVALID_STATE;
+    }
+    /* begin_frame has already checked for outstanding leases. Granting
+     * another one now would let the recording overwrite a leased image. */
+    if (s->image_export_leases[slot] > 0 ||
+        (s->frame_slot.state == OPTICS_GFX_FRAME_STATE_RECORDING && s->frame_slot.slot == slot)) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_BUSY, "frame image is leased or being recorded");
+        return OPTICS_GFX_ERROR_BUSY;
+    }
+    return OPTICS_GFX_OK;
+}
+
+/* A SYNC_FD export consumes a one-shot payload. Reserve both the memory
+ * descriptor and lease first so a failed export can be retried. */
+static optics_gfx_result finish_export(optics_gfx_surface *s, uint32_t slot, int *out_fd,
+                                       int *out_sync_fd,
+                                       optics_gfx_surface_dmabuf_lease **out_lease) {
+    optics_gfx_device *d = s->device;
+    const bool consume_sync =
+        out_sync_fd || (s->render_finished[slot] && !s->image_sync_exported[slot]);
+    if (consume_sync) {
+        if (!optics_gfx_dmabuf_sync_supported(d) || s->render_finished[slot] == VK_NULL_HANDLE) {
+            OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED, "explicit dma-buf sync is unavailable");
+            return OPTICS_GFX_ERROR_UNSUPPORTED;
+        }
+        if (s->image_sync_exported[slot]) {
+            OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_STATE, "frame sync fd was already exported");
+            return OPTICS_GFX_ERROR_INVALID_STATE;
+        }
+        if (!d->pfn_get_semaphore_fd) {
+            OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
+                            "vkGetSemaphoreFdKHR entry point missing");
+            return OPTICS_GFX_ERROR_UNSUPPORTED;
+        }
+    }
+    int memory_fd = -1;
+    optics_gfx_result r = export_surface_memory_fd(s, slot, &memory_fd);
+    if (r != OPTICS_GFX_OK)
+        return r;
+    optics_gfx_surface_dmabuf_lease *lease = nullptr;
+    r = export_lease_acquire(s, slot, &lease);
+    int sync_fd = -1;
+    if (r == OPTICS_GFX_OK && consume_sync)
+        r = export_surface_sync_fd(s, slot, &sync_fd);
+    if (r != OPTICS_GFX_OK) {
+        optics_gfx_surface_dmabuf_lease_release(lease);
+        close(memory_fd);
+        return r;
+    }
+    *out_fd = memory_fd;
+    *out_lease = lease;
+    if (out_sync_fd)
+        *out_sync_fd = sync_fd;
+    else if (sync_fd >= 0)
+        close(sync_fd); /* Synchronous callers already waited on the slot fence. */
+    return OPTICS_GFX_OK;
+}
+
 optics_gfx_result optics_gfx_surface_export_dmabuf(optics_gfx_surface *s, int *out_fd,
                                                    optics_gfx_surface_dmabuf_lease **out_lease) {
     if (!s || !out_fd || !out_lease)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     *out_fd = -1;
     *out_lease = nullptr;
-    if (!s->offscreen || !s->offscreen_exportable) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
-                        "optics_gfx_surface_export_dmabuf needs an exportable offscreen surface");
-        return OPTICS_GFX_ERROR_UNSUPPORTED;
-    }
-    if (s->last_submitted_slot == UINT32_MAX) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_STATE, "no frame has been submitted to export");
-        return OPTICS_GFX_ERROR_INVALID_STATE;
-    }
-
+    const uint32_t slot = s->last_submitted_slot;
+    const optics_gfx_result check = check_export_slot(s, slot);
+    if (check != OPTICS_GFX_OK)
+        return check;
     optics_gfx_device *d = s->device;
-    uint32_t slot = s->last_submitted_slot;
-    if (s->image_export_leases[slot] > 0) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_BUSY, "frame image already has an export lease");
-        return OPTICS_GFX_ERROR_BUSY;
-    }
     optics_gfx_per_frame *pf = &s->frames[slot];
 
     /* Wait for the frame's GPU work to finish before handing the memory to a
@@ -204,80 +240,29 @@ optics_gfx_result optics_gfx_surface_export_dmabuf(optics_gfx_surface *s, int *o
         s->image_foreign_owned[slot] = true;
     }
 
-    optics_gfx_result result = export_surface_memory_fd(s, slot, out_fd);
-    if (result != OPTICS_GFX_OK)
-        return result;
-
-    /* A SYNC_FD export transfers the temporary semaphore payload. Synchronous
-     * callers already waited the fence, so consume and close that payload to
-     * leave the binary semaphore reusable on this frame slot. */
-    if (optics_gfx_dmabuf_sync_supported(d) && s->render_finished[slot] != VK_NULL_HANDLE &&
-        !s->image_sync_exported[slot]) {
-        int sync_fd = -1;
-        result = export_surface_sync_fd(s, slot, &sync_fd);
-        if (result != OPTICS_GFX_OK) {
-            close(*out_fd);
-            *out_fd = -1;
-            return result;
-        }
-        close(sync_fd);
-    }
-    optics_gfx_result lease_result = export_lease_acquire(s, slot, out_lease);
-    if (lease_result != OPTICS_GFX_OK) {
-        close(*out_fd);
-        *out_fd = -1;
-        return lease_result;
-    }
-    return OPTICS_GFX_OK;
+    return finish_export(s, slot, out_fd, nullptr, out_lease);
 }
 
 optics_gfx_result
 optics_gfx_surface_export_dmabuf_explicit(optics_gfx_surface *s, int *out_fd, int *out_sync_fd,
                                           optics_gfx_surface_dmabuf_lease **out_lease) {
-    if (!s || !out_fd || !out_sync_fd || !out_lease)
+    if (!s || !out_fd || !out_sync_fd || out_fd == out_sync_fd || !out_lease)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     *out_fd = -1;
     *out_sync_fd = -1;
     *out_lease = nullptr;
-    if (!s->offscreen || !s->offscreen_exportable) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
-                        "explicit dma-buf export needs an exportable offscreen surface");
-        return OPTICS_GFX_ERROR_UNSUPPORTED;
-    }
-    if (s->last_submitted_slot == UINT32_MAX) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_STATE, "no frame has been submitted to export");
-        return OPTICS_GFX_ERROR_INVALID_STATE;
-    }
-    uint32_t slot = s->last_submitted_slot;
-    if (s->image_export_leases[slot] > 0) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_BUSY, "frame image already has an export lease");
-        return OPTICS_GFX_ERROR_BUSY;
-    }
+    const uint32_t slot = s->last_submitted_slot;
+    const optics_gfx_result check = check_export_slot(s, slot);
+    if (check != OPTICS_GFX_OK)
+        return check;
     if (!s->image_foreign_owned[slot]) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_STATE,
                         "submitted image was not released to FOREIGN");
         return OPTICS_GFX_ERROR_INVALID_STATE;
     }
-
-    optics_gfx_result result = export_surface_sync_fd(s, slot, out_sync_fd);
-    if (result != OPTICS_GFX_OK)
-        return result;
-    result = export_surface_memory_fd(s, slot, out_fd);
-    if (result != OPTICS_GFX_OK) {
-        close(*out_sync_fd);
-        *out_sync_fd = -1;
-        return result;
-    }
-    optics_gfx_result lease_result = export_lease_acquire(s, slot, out_lease);
-    if (lease_result != OPTICS_GFX_OK) {
-        close(*out_fd);
-        close(*out_sync_fd);
-        *out_fd = -1;
-        *out_sync_fd = -1;
-        return lease_result;
-    }
-    return OPTICS_GFX_OK;
+    return finish_export(s, slot, out_fd, out_sync_fd, out_lease);
 }
+
 optics_gfx_result optics_gfx_surface_export_dmabuf_pooled(optics_gfx_surface *s, int *out_fd) {
     if (!s || !out_fd)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;

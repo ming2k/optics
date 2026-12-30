@@ -1,24 +1,20 @@
 #ifndef OPTICS_GFX_VULKAN_WSI_H
 #define OPTICS_GFX_VULKAN_WSI_H
 
-#include <optics/gfx/core.h>
+#include "../result.h"
+
 #include <stdlib.h>
-#include <vulkan/vulkan.h>
 
 /* SUBOPTIMAL is a successful acquisition or presentation. Consume the image
  * and its semaphore before deciding whether a new swapchain is useful. */
 static inline optics_gfx_result wsi_result(VkResult result) {
-    if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR)
+    if (result == VK_SUBOPTIMAL_KHR)
         return OPTICS_GFX_OK;
     if (result == VK_ERROR_OUT_OF_DATE_KHR)
         return OPTICS_GFX_ERROR_SURFACE_LOST;
     if (result == VK_ERROR_SURFACE_LOST_KHR)
         return OPTICS_GFX_ERROR_NATIVE_SURFACE_LOST;
-    if (result == VK_ERROR_DEVICE_LOST)
-        return OPTICS_GFX_ERROR_DEVICE_LOST;
-    if (result == VK_ERROR_OUT_OF_HOST_MEMORY || result == VK_ERROR_OUT_OF_DEVICE_MEMORY)
-        return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
-    return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+    return optics_gfx_vk_result(result);
 }
 
 static inline optics_gfx_surface_rotation wsi_rotation(VkSurfaceTransformFlagBitsKHR transform) {

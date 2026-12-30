@@ -437,6 +437,23 @@ device scoring. Missing extension support or no exact match returns
 `optics_gfx_device_get_drm_identity` returns the selected device's available primary
 and render identities without requiring raw Vulkan access.
 
+## Vulkan offscreen resize and dma-buf export
+
+An offscreen resize builds the replacement images before retiring the
+current ones. Budget for both sets during the transition. If allocation
+fails, the old extent, images and completed readback remain usable. A
+successful resize starts a fresh ring. Submit a new frame before reading
+or exporting it. Device loss still requires device recovery.
+
+On Linux, a dma-buf lease protects one submitted slot from reuse and
+blocks resize until release. Both export functions return
+`OPTICS_GFX_ERROR_BUSY` if that slot is already being recorded or leased.
+Recording into a different slot is allowed. Use separate output locations
+for the image and sync descriptors when exporting with explicit sync.
+An allocation failure while reserving the lease leaves the same submission
+available for retry. Release the lease once the consumer has finished using
+the image and close both owned descriptors.
+
 ## dma-buf Import
 
 `<optics/gfx/dmabuf.h>` ships with core (unconditionally installed; ADR-0052

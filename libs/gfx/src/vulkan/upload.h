@@ -191,7 +191,6 @@ optics_gfx_result optics_gfx_vk_transition_image_layout(optics_gfx_device *d, Vk
                                                         VkImageLayout new_layout);
 
 /* Shared command-pool lifecycle. Never recycle an in-flight submission. */
-[[nodiscard]] optics_gfx_result optics_gfx_vk_submit_result(VkResult vr);
 void optics_gfx_vk_recycle_transient_cmd(optics_gfx_device *d, VkCommandPool pool, uint32_t family,
                                          VkCommandBuffer cmd);
 VkResult optics_gfx_vk_new_transient_cmd(optics_gfx_device *d, uint32_t family,
