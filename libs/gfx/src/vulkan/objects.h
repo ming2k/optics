@@ -17,6 +17,7 @@ typedef struct optics_gfx_retire_zombie {
     VkImageView view;
     VkImageView view_chroma;
     VkImage image;
+    VkImage image_chroma;
     VkBuffer buffer;
     VkSampler sampler;
     VkPipeline pipeline; /* a released pipeline parked by optics_gfx_vk_retire_pipeline */
@@ -55,6 +56,7 @@ void optics_gfx_vk_note_graphics_completed(optics_gfx_device *d, uint64_t serial
  * OPTICS_GFX_VK_IMAGE_PARTS_INIT. */
 typedef struct optics_gfx_vk_image_parts {
     VkImage image;
+    VkImage image_chroma;
     VkImageView view;
     VkImageView view_chroma;
     optics_gfx_vk_alloc alloc;

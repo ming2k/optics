@@ -296,7 +296,10 @@ allocation/property failures, pre-submit view/bindless/colour failures, and
 acquire-submit failures (`DEVICE_LOST`, `TIMEOUT`, `BACKEND_FAILURE`), asserting
 exact-once teardown, zero leaked descriptors, and caller FD preservation.
 It checks both plane view formats and the acquire semaphore and stage passed
-to submission, independent of producer timing.
+to submission, independent of producer timing. The independent-image
+cases check NV12 and P010 with different row pitches, nonzero chroma
+offsets, rejection of odd extents, missing capabilities, an unknown modifier, auxiliary
+planes, and failures through the second image and queue submission.
 
 The Linux `dmabuf_ycbcr` integration test honors `OPTICS_TEST_REQUIRE_LAVAPIPE=1`
 (verifying `VK_DRIVER_ID_MESA_LLVMPIPE` and exercising the Lavapipe disjoint

@@ -948,8 +948,9 @@ OPTICS_GFX_API void optics_gfx_device_memory_budget(const optics_gfx_device *d,
  * what live resources (pooled sub-allocations, dedicated and external
  * dma-buf memory) actually occupy; bytes_reserved is what the allocator
  * holds from the driver in total, including empty pool blocks kept for
- * reuse. All counters return to zero once every resource is released
- * and the retire queue has drained (see optics_gfx_device_wait_idle). */
+ * reuse. Device-owned caches can retain blocks and staging allocations
+ * after optics_gfx_device_wait_idle. Compare like workloads after warm-up
+ * and retirement when checking for growth. */
 typedef struct optics_gfx_memory_stats {
     uint64_t bytes_in_use;
     uint64_t bytes_reserved;

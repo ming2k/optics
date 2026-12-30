@@ -58,6 +58,9 @@ OPTICS_GFX_API VkCommandBuffer optics_gfx_frame_vk_command_buffer(const optics_g
 OPTICS_GFX_API VkImage optics_gfx_frame_vk_image(const optics_gfx_frame *f);
 OPTICS_GFX_API VkImageView optics_gfx_frame_vk_image_view(const optics_gfx_frame *f);
 
+/* These accessors expose the primary image and sampled view. For NV12
+ * and P010 the view samples luma. The underlying image may hold just that
+ * plane. Use the canvas to sample both planes with the import's matrix. */
 OPTICS_GFX_API VkImage optics_gfx_image_vk_image(const optics_gfx_image *im);
 OPTICS_GFX_API VkImageView optics_gfx_image_vk_image_view(const optics_gfx_image *im);
 /* optics_gfx_image_bindless_handle is declared in the bindless section below

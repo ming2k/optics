@@ -464,6 +464,12 @@ optics_gfx_result optics_gfx_image_snapshot(optics_gfx_image *im, optics_gfx_ima
                         "borrowed dma-buf images cannot be snapshotted; bind a dynamic input slot");
         return OPTICS_GFX_ERROR_INVALID_STATE;
     }
+    /* Exclusive imports are immutable. Retain the original so snapshots
+     * participate in the same producer handoff and per-frame wait. */
+    if (im->imported) {
+        *out = optics_gfx_image_retain(im);
+        return OPTICS_GFX_OK;
+    }
     optics_gfx_device *d = im->device;
     optics_gfx_platform_mutex_lock(&d->image_version_lock);
     if (!im->shared) {
@@ -858,6 +864,7 @@ static void image_retire_resources(optics_gfx_device *d, optics_gfx_image *im) {
     optics_gfx_vk_image_parts parts = {
         .image = im->image,
         .view = im->view,
+        .image_chroma = im->image_chroma,
         .view_chroma = im->view_chroma,
         .alloc = im->alloc,
         .imported_size = im->imported_size,

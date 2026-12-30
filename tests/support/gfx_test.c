@@ -85,20 +85,25 @@ static void validation_log(optics_gfx_log_level level, const char *file, int lin
     }
 }
 
+bool optics_gfx_test_configure_validation(optics_gfx_device_desc *desc, optics_gfx_log_fn log) {
+    const char *required = getenv("OPTICS_TEST_REQUIRE_VALIDATION");
+    const bool strict = required && *required && strcmp(required, "0") != 0;
+    desc->validation = log || strict ? OPTICS_GFX_VALIDATION_ON : OPTICS_GFX_VALIDATION_OFF;
+    desc->log = log ? log : strict ? validation_log : nullptr;
+    return strict;
+}
+
 /* One fixture policy for ordinary and external-memory devices. Tests that
  * count diagnostics supply their own callback and always require validation. */
 static optics_gfx_device *make_device(uint32_t frames, bool dmabuf, optics_gfx_log_fn log) {
     optics_gfx_device_features_desc features = OPTICS_GFX_DEVICE_FEATURES_DESC_INIT;
     features.required =
         OPTICS_GFX_DEVICE_FEATURE_DMABUF | OPTICS_GFX_DEVICE_FEATURE_DMABUF_SYNC_FILE;
-    const char *required = getenv("OPTICS_TEST_REQUIRE_VALIDATION");
-    const bool strict = required && *required && strcmp(required, "0") != 0;
     optics_gfx_device_desc desc = OPTICS_GFX_DEVICE_DESC_INIT;
     desc.next = dmabuf ? &features : nullptr;
     desc.headless = true;
     desc.frames_in_flight = frames;
-    desc.validation = log || strict ? OPTICS_GFX_VALIDATION_ON : OPTICS_GFX_VALIDATION_OFF;
-    desc.log = log ? log : strict ? validation_log : nullptr;
+    const bool strict = optics_gfx_test_configure_validation(&desc, log);
     optics_gfx_device *out = nullptr;
     if (optics_gfx_device_create(&desc, &out) != OPTICS_GFX_OK) {
         if (!dmabuf && strict) {

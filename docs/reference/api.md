@@ -487,13 +487,22 @@ planes of a sampled colour format, a multi-plane modifier, or 2-plane 4:2:0
 YCbCr (`OPTICS_GFX_FORMAT_NV12`, `OPTICS_GFX_FORMAT_P010`). It
 validates the exact DRM format modifier against the selected physical device,
 verifies that the format/modifier is externally importable with the creation
-flags the import will use, and acquires image ownership from
-`VK_QUEUE_FAMILY_FOREIGN_EXT` before creating the bindless view(s) (ADR-0201).
+flags the import will use, and creates the sampled views before submitting
+the ownership transfer from `VK_QUEUE_FAMILY_FOREIGN_EXT`.
 
-- Planes that name one dma-buf (the same fd, or fds of the same buffer) share
-  one allocation. Planes in distinct buffers import as a disjoint image when
-  the modifier supports `DISJOINT`; otherwise the call returns
-  `OPTICS_GFX_ERROR_UNSUPPORTED` and the caller keeps its fds.
+- NV12 and P010 require even width and height.
+- Planes naming one dma-buf share one allocation, even with different file
+  descriptors. Distinct buffers use a native disjoint image when supported.
+  If that representation is unavailable, exactly two independent NV12 or
+  P010 colour planes can use two ordinary images on DRM linear, Intel X-tiled
+  and Intel 4-tiled layouts. Both formats must support single-plane sampling
+  and external import with the supplied modifier. The Lavapipe guard remains.
+  Unsupported layouts return `OPTICS_GFX_ERROR_UNSUPPORTED`. The caller retains
+  all descriptors on error.
+- One producer fence covers both planes. Before reusing the buffers, wait
+  until the consumer has finished reading them. The canvas treats both
+  planes as one image. The raw Vulkan accessors expose only the primary
+  image and its luma view. No pixel copy is performed.
 - Chain one `optics_gfx_image_ycbcr_desc` through `next` to select BT.601,
   BT.709 or BT.2020 NCL and set `full_range`. The initializer selects
   limited-range BT.709. Omitting the descriptor selects limited range and

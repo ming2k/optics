@@ -2,7 +2,9 @@
  * own the frame state transitions in frame.c. */
 #include "format.h"
 #include "frame.h"
+#include "image_internal.h"
 
+#include <stdckdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -316,9 +318,18 @@ void optics_gfx_frame_pipeline_barrier(optics_gfx_frame *f,
     if (!cmd)
         return;
 
+    /* One logical barrier may cover two independently imported images. */
+    uint32_t capacity = count;
+    for (uint32_t i = 0; i < count; ++i) {
+        const optics_gfx_image *im = image_barriers[i].image;
+        if (im && im->image_chroma && ckd_add(&capacity, capacity, 1u))
+            return;
+    }
     VkImageMemoryBarrier2 stack_barriers[16];
-    VkImageMemoryBarrier2 *vk_barriers =
-        (count <= 16) ? stack_barriers : malloc(count * sizeof(*vk_barriers));
+    size_t bytes;
+    if (ckd_mul(&bytes, capacity, sizeof(*stack_barriers)))
+        return;
+    VkImageMemoryBarrier2 *vk_barriers = capacity <= 16 ? stack_barriers : malloc(bytes);
     if (!vk_barriers)
         return;
 
@@ -327,7 +338,7 @@ void optics_gfx_frame_pipeline_barrier(optics_gfx_frame *f,
         const optics_gfx_image_barrier *b = &image_barriers[i];
         if (!b->image)
             continue;
-        VkImage img = optics_gfx_image_vk_image(b->image);
+        VkImage img = b->image->image;
         if (!img)
             continue;
 
@@ -356,6 +367,10 @@ void optics_gfx_frame_pipeline_barrier(optics_gfx_frame *f,
                     .layerCount = 1,
                 },
         };
+        if (b->image->image_chroma) {
+            vk_barriers[valid_count] = vk_barriers[valid_count - 1];
+            vk_barriers[valid_count++].image = b->image->image_chroma;
+        }
     }
 
     if (valid_count > 0) {

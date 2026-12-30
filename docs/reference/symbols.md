@@ -423,7 +423,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_frame_vk_command_buffer` |  |
 | `optics_gfx_frame_vk_image` |  |
 | `optics_gfx_frame_vk_image_view` |  |
-| `optics_gfx_image_vk_image` |  |
+| `optics_gfx_image_vk_image` | These accessors expose the primary image and sampled view. |
 | `optics_gfx_image_vk_image_view` |  |
 | `optics_gfx_target_vk_view` | Render-target image view: hand this to optics_gfx_pass_attachment.view / optics_gfx_pass_depth_attachment.view. |
 | `optics_gfx_target_vk_image` |  |

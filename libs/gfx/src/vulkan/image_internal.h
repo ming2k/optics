@@ -54,6 +54,7 @@ struct optics_gfx_image {
     uint32_t height;
     optics_gfx_format format;
     VkImage image;
+    VkImage image_chroma; /* separate CbCr image only for independently sampled planes */
     optics_gfx_vk_alloc alloc;
     /* dma-buf memory: [0] alone for a single allocation, one per memory plane
      * for a disjoint import; VK_NULL_HANDLE elsewhere. */
@@ -82,6 +83,41 @@ struct optics_gfx_image {
      * 16F). Shared with every pixel version derived from this image. */
     optics_gfx_image_color *color;
 };
+
+/* The two views of a planar import share one ownership state. A single
+ * barrier covers all planes of a multi-planar VkImage. Two ordinary images
+ * need identical transitions in the same submission, with one fence wait. */
+static inline void optics_gfx_vk_foreign_transfer(VkCommandBuffer cmd,
+                                                  const optics_gfx_image *image, bool acquire) {
+    const uint32_t graphics = image->device->graphics_family;
+    const VkPipelineStageFlags2 shaders =
+        VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+    VkImageMemoryBarrier2 barriers[2] = {{
+        .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+        .srcStageMask = acquire ? VK_PIPELINE_STAGE_2_NONE : shaders,
+        .srcAccessMask = acquire ? 0 : VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+        .dstStageMask = acquire ? shaders : VK_PIPELINE_STAGE_2_NONE,
+        .dstAccessMask = acquire ? VK_ACCESS_2_SHADER_SAMPLED_READ_BIT : 0,
+        .oldLayout = acquire ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+        .newLayout = acquire ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL,
+        .srcQueueFamilyIndex = acquire ? VK_QUEUE_FAMILY_FOREIGN_EXT : graphics,
+        .dstQueueFamilyIndex = acquire ? graphics : VK_QUEUE_FAMILY_FOREIGN_EXT,
+        .image = image->image,
+        .subresourceRange = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                             .levelCount = 1,
+                             .layerCount = 1},
+    }};
+    if (image->image_chroma) {
+        barriers[1] = barriers[0];
+        barriers[1].image = image->image_chroma;
+    }
+    VkDependencyInfo dependency = {
+        .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+        .imageMemoryBarrierCount = image->image_chroma ? 2u : 1u,
+        .pImageMemoryBarriers = barriers,
+    };
+    vkCmdPipelineBarrier2(cmd, &dependency);
+}
 
 /* Resolve an image's content color space from a creation desc's `next`
  * chain (ADR-0069/0070 optics_gfx_image_color_space_desc) and build the

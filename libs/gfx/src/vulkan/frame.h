@@ -27,10 +27,9 @@ typedef void *(*optics_gfx_frame_resource_retain_fn)(void *resource);
 typedef void (*optics_gfx_frame_resource_release_fn)(void *resource);
 
 typedef struct optics_gfx_frame_foreign_image {
-    VkImage image;
+    optics_gfx_image *imported_image;
     void *resource;
     optics_gfx_frame_resource_release_fn release;
-    bool *foreign_owned;
     bool acquired;
     /* On cancellation a retained target returns to its pre-recording layout. */
     VkImageLayout *target_layout;

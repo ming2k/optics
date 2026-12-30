@@ -890,9 +890,9 @@ optics_gfx_result optics_gfx_frame_submit(optics_gfx_frame *f) {
     optics_gfx_result plan_result = optics_gfx_plan_finalize(&f->plan, pf->cmd);
     if (plan_result != OPTICS_GFX_OK)
         return frame_reject_submission(f, plan_result);
-    optics_gfx_foreign_images_record_release(s, pf);
+    optics_gfx_foreign_images_record_release(pf);
     bool foreign_acquire_recorded = false;
-    VkResult vr = optics_gfx_foreign_images_record_acquire(s, pf, &foreign_acquire_recorded);
+    VkResult vr = optics_gfx_foreign_images_record_acquire(pf, &foreign_acquire_recorded);
     if (vr != VK_SUCCESS) {
         return frame_reject_submission(
             f, frame_vk_failure(s, vr, true, "foreign image acquire recording failed"));

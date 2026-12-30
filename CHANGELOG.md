@@ -33,6 +33,9 @@ silently reading a different descriptor layout.
 
 ### Fixed
 
+- Import independently allocated NV12 and P010 planes without a pixel copy
+  on supported Linux layouts even when native disjoint binding is unavailable.
+  Exclusive image snapshots share the original GPU ownership state.
 - Keep Vulkan pass images and reusable filter intermediates alive through
   frame retirement. Report command recording failures before executing
   dependent work. Rust callers can materialize blur and shadow outputs

@@ -195,7 +195,9 @@ Use a known test frame with visibly different luma and chroma regions. Keep
 the exported frame alive and prevent buffer reuse until the child is done.
 
 ```bash
-build-release/libs/gfx/tests/vulkan/test_dmabuf_ycbcr --producer \
+OPTICS_TEST_REQUIRE_VALIDATION=1 \
+  VK_LAYER_SETTINGS_PATH="$PWD/tools/config/vk_layer_settings.txt" \
+  build-release/libs/gfx/tests/vulkan/test_dmabuf_ycbcr --producer \
   "$target_drm_node" "$width" "$height" "$modifier" \
   "$y_fd" "$y_offset" "$y_stride" "$uv_fd" "$uv_offset" "$uv_stride" \
   "$expected_rgba" ${sync_fd:+"$sync_fd"}
@@ -226,6 +228,15 @@ Record the two release results separately:
 - **Target-hardware disjoint zero-copy passed**: `--producer` run with a real
   producer on each supported target GPU, driver, and modifier combination. A
   green Lavapipe run does not satisfy this gate.
+
+For the [independent colour plane path](../../adr/0237-independent-dmabuf-planes.md),
+also inspect the Vulkan trace. Require two single-plane image bindings to
+the original DMA-BUF allocations and one GPU wait per producer fence.
+Change luma and chroma on consecutive reuses and check the readback against
+the new reference. Check both ownership transfers for each image and
+retirement after the final submission. Compare file descriptors and live
+device memory against a warmed-up idle baseline. Record P010 checks separately
+from the NV12 producer command.
 
 When the product allows a copy fallback, exercise it separately and report
 it as a separate result.
