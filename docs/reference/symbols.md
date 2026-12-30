@@ -110,7 +110,7 @@ For the shape of the API (object model, lifecycle, error model), see
 |--------|-------------|
 | `optics_gfx_version` |  |
 | `optics_gfx_version_number` |  |
-| `optics_gfx_version_check` | Requires the same major and at least the requested (minor, patch). |
+| `optics_gfx_version_check` | Return true only for an exact match with the loaded library version. |
 | `optics_gfx_version_string` |  |
 | `optics_gfx_result_string` |  |
 | `optics_gfx_get_last_error` | Copies the most recent thread-local diagnostic into *out. |
@@ -466,12 +466,12 @@ For the shape of the API (object model, lifecycle, error model), see
 |--------|-------------|
 | `optics_text_version` |  |
 | `optics_text_version_number` |  |
-| `optics_text_version_check` | Requires the same major and at least the requested (minor, patch). |
+| `optics_text_version_check` | Return true only for an exact match with the loaded library version. |
 | `optics_text_version_string` |  |
 | `optics_text_create` |  |
 | `optics_text_retain` |  |
 | `optics_text_release` |  |
-| `optics_text_has_pending_uploads` | Atlas synchronization contract. |
+| `optics_text_has_pending_uploads` | A failed upload remains pending and does not advance the atlas epoch. |
 | `optics_text_flush_atlas` |  |
 | `optics_text_get_atlas_epoch` |  |
 | `optics_text_begin_batch` | Scoped atlas upload batching (ADR-0193). |

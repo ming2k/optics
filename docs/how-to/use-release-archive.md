@@ -4,7 +4,9 @@ Choose the maintainer's `optics-VERSION.tar.xz` asset from
 [Optics releases](https://github.com/formastack/optics/releases).
 Git checkouts, Cargo Git tags and GitHub's automatic snapshots omit the
 built-in shaders. The asset includes the original sources, generated shaders
-and matching Rust workspace. Keep these files together.
+and matching Rust workspace. Keep these files together. The v0.0.137 tag
+predates the Portico split. Use the archive for the exact revision you
+target. For unreleased changes, build [from source](build-and-run.md).
 
 ## Verify and extract
 
@@ -15,7 +17,7 @@ transfer errors but cannot establish publisher identity on its own.
 
 ```bash
 set -eu
-version=0.0.137
+version=${OPTICS_VERSION:?Set the published version without the v prefix}
 file="optics-$version.tar.xz"
 url="https://github.com/formastack/optics/releases/download/v$version/$file"
 curl -fL --retry 3 -o "$file" "$url"
@@ -62,9 +64,12 @@ the Git source directly from the extracted workspace. Check for
 `crates/optics-text/.cargo-checksum.json` first. The published 0.0.130
 archive and earlier versions lack these files.
 
-Use the same Git URL and tag as the application manifest and an existing
-lockfile for that tag. In the application's `.cargo/config.toml`, add the
-following, substituting the pinned version and extraction directory.
+Match the Git URL and selector in the application's existing lockfile.
+For a tag dependency use the following entry in `.cargo/config.toml`,
+substituting the pinned version and extraction directory. For a revision
+dependency such as Portico's graphics workspace, replace the `tag` line
+with `rev = "FULL_COMMIT_ID"`. The archive must come from that same
+commit. Cargo distinguishes a tag and a revision even at the same commit.
 
 ```toml
 [source.optics]
@@ -88,12 +93,12 @@ separately because Cargo's file checksums only cover the crate directories.
 
 For a Rust application with a path dependency on `../optics/crates/optics-text`,
 place the application sources under `app/` and build from that subdirectory.
-Add one Optics entry to the module's `sources` list. Replace the digest
+Add one Optics entry to the module's `sources` list. Replace VERSION and the digest
 placeholder before building.
 
 ```yaml
 - type: archive
-  url: https://github.com/formastack/optics/releases/download/v0.0.137/optics-0.0.137.tar.xz
+  url: https://github.com/formastack/optics/releases/download/vVERSION/optics-VERSION.tar.xz
   sha256: REPLACE_WITH_VERIFIED_SHA256
   dest: optics
   strip-components: 1

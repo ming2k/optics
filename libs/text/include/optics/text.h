@@ -38,8 +38,8 @@ extern "C" {
 #endif
 
 #define OPTICS_TEXT_VERSION_MAJOR 0
-#define OPTICS_TEXT_VERSION_MINOR 0
-#define OPTICS_TEXT_VERSION_PATCH 137
+#define OPTICS_TEXT_VERSION_MINOR 1
+#define OPTICS_TEXT_VERSION_PATCH 0
 
 /* Packed integer version, monotonic — identical layout to OPTICS_GFX_VERSION_NUMBER. */
 #define OPTICS_TEXT_VERSION_NUMBER                                                                 \
@@ -48,8 +48,7 @@ extern "C" {
 
 OPTICS_TEXT_API void optics_text_version(int *major, int *minor, int *patch);
 OPTICS_TEXT_API uint32_t optics_text_version_number(void);
-/* Requires the same major and at least the requested (minor, patch).
- * Pre-1.0 ABI compatibility requires an exact version match. */
+/* Return true only for an exact match with the loaded library version. */
 OPTICS_TEXT_API bool optics_text_version_check(int major, int minor, int patch);
 OPTICS_TEXT_API const char *optics_text_version_string(void);
 
@@ -117,7 +116,7 @@ typedef struct optics_text_xrange {
 
 /* Construction parameters. */
 typedef struct optics_text_desc {
-    optics_gfx_device *device; /* uploads the glyph atlas; nullptr = measure-only */
+    optics_gfx_device *device; /* nullptr for CPU rendering or measurement */
     float scale;               /* initial device-pixel scale; 0 => 1.0        */
 } optics_text_desc;
 
@@ -130,7 +129,8 @@ optics_text_create(const optics_text_desc *desc, optics_text_ctx **out);
 OPTICS_GFX_NODISCARD OPTICS_TEXT_API optics_text_ctx *optics_text_retain(optics_text_ctx *t);
 OPTICS_TEXT_API void optics_text_release(optics_text_ctx *t);
 
-/* Atlas synchronization contract. */
+/* A failed upload remains pending and does not advance the atlas epoch.
+ * Retry with optics_text_flush_atlas before replaying affected runs. */
 OPTICS_GFX_NODISCARD OPTICS_TEXT_API bool optics_text_has_pending_uploads(const optics_text_ctx *t);
 
 typedef struct optics_text_flush_atlas_opts {
@@ -145,7 +145,8 @@ optics_text_get_atlas_epoch(const optics_text_ctx *t, const optics_gfx_frame *f)
 /* Scoped atlas upload batching (ADR-0193). Bracketing a frame's sequence of
  * optics_text_record calls defers per-run GPU atlas uploads into a single
  * per-page region upload when the outermost batch ends. Page rollovers and
- * atlas clears still flush the outgoing page immediately (ADR-0179). */
+ * atlas clears still flush the outgoing page immediately (ADR-0179).
+ * The outermost end closes the batch even if its upload fails. */
 OPTICS_TEXT_API void optics_text_begin_batch(optics_text_ctx *t);
 OPTICS_GFX_NODISCARD OPTICS_TEXT_API optics_gfx_result optics_text_end_batch(optics_text_ctx *t);
 

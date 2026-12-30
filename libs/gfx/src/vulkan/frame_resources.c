@@ -104,19 +104,21 @@ static optics_gfx_frame_foreign_image *track_resource(optics_gfx_frame *f, VkIma
     return entry;
 }
 
-bool optics_gfx_frame_track_foreign_image(optics_gfx_frame *f, VkImage image, void *resource,
-                                          optics_gfx_frame_resource_retain_fn retain,
-                                          optics_gfx_frame_resource_release_fn release,
-                                          bool *foreign_owned) {
-    return track_resource(f, image, resource, retain, release, foreign_owned) != nullptr;
-}
-
-static void *retain_target(void *object) {
+static void *retain_image(void *object) {
     return optics_gfx_image_retain(object);
 }
 
-static void release_target(void *object) {
+static void release_image(void *object) {
     optics_gfx_image_release(object);
+}
+
+optics_gfx_result optics_gfx_frame_track_image(optics_gfx_frame *f, optics_gfx_image *image) {
+    if (!image || image->device != optics_gfx_frame_device(f))
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    bool *foreign_owned = image->imported ? &image->foreign_owned : nullptr;
+    if (!track_resource(f, image->image, image, retain_image, release_image, foreign_owned))
+        return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
+    return OPTICS_GFX_OK;
 }
 
 optics_gfx_result optics_gfx_frame_track_image_target(optics_gfx_frame *f,
@@ -124,7 +126,7 @@ optics_gfx_result optics_gfx_frame_track_image_target(optics_gfx_frame *f,
     if (!target || !target->render_target || target->device != optics_gfx_frame_device(f))
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     optics_gfx_frame_foreign_image *entry =
-        track_resource(f, target->image, target, retain_target, release_target, nullptr);
+        track_resource(f, target->image, target, retain_image, release_image, nullptr);
     if (!entry)
         return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
     /* A later pass in the same frame may consume the first pass's result. */
@@ -138,8 +140,7 @@ optics_gfx_result optics_gfx_frame_track_image_target(optics_gfx_frame *f,
 bool optics_gfx_frame_track_resource(optics_gfx_frame *frame, void *resource,
                                      optics_gfx_frame_resource_retain_fn retain,
                                      optics_gfx_frame_resource_release_fn release) {
-    return optics_gfx_frame_track_foreign_image(frame, VK_NULL_HANDLE, resource, retain, release,
-                                                nullptr);
+    return track_resource(frame, VK_NULL_HANDLE, resource, retain, release, nullptr) != nullptr;
 }
 
 bool optics_gfx_frame_set_foreign_image_acquire(optics_gfx_frame *f, void *resource,
@@ -205,7 +206,8 @@ VkResult optics_gfx_foreign_images_record_acquire(optics_gfx_surface *s, optics_
             .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
             .srcStageMask = VK_PIPELINE_STAGE_2_NONE,
             .srcAccessMask = 0,
-            .dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+            .dstStageMask =
+                VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
             .dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
             .oldLayout = VK_IMAGE_LAYOUT_GENERAL,
             .newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
@@ -236,7 +238,8 @@ void optics_gfx_foreign_images_record_release(optics_gfx_surface *s, optics_gfx_
             continue;
         VkImageMemoryBarrier2 barrier = {
             .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-            .srcStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+            .srcStageMask =
+                VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
             .srcAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
             .dstStageMask = VK_PIPELINE_STAGE_2_NONE,
             .dstAccessMask = 0,

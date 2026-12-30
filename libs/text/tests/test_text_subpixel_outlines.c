@@ -37,8 +37,8 @@ static void test_strike_coverage(void) {
     }
 }
 
-static void render(optics_text_ctx *text, optics_gfx_canvas *canvas, float size, float x,
-                   uint8_t pixels[bytes]) {
+static void render_run(optics_text_ctx *text, optics_gfx_canvas *canvas, const char *utf8,
+                       float size, float x, uint8_t pixels[bytes]) {
     optics_gfx_color black = optics_gfx_color_rgba(0, 0, 0, 255);
     OT_REQUIRE(optics_gfx_canvas_begin(canvas, &(optics_gfx_canvas_pass_desc){
                                                    .type = OPTICS_GFX_TYPE_CANVAS_PASS_DESC,
@@ -48,8 +48,8 @@ static void render(optics_text_ctx *text, optics_gfx_canvas *canvas, float size,
     optics_text_draw(text, &(optics_text_draw_opts){
                                .canvas = canvas,
                                .style = &style,
-                               .utf8 = "R",
-                               .len = 1,
+                               .utf8 = utf8,
+                               .len = strlen(utf8),
                                .x = x,
                                .y = 8,
                            });
@@ -57,6 +57,11 @@ static void render(optics_text_ctx *text, optics_gfx_canvas *canvas, float size,
     const uint8_t *rendered = optics_gfx_canvas_cpu_pixels(canvas, nullptr, nullptr, nullptr);
     OT_REQUIRE(rendered != nullptr);
     memcpy(pixels, rendered, bytes);
+}
+
+static void render(optics_text_ctx *text, optics_gfx_canvas *canvas, float size, float x,
+                   uint8_t pixels[bytes]) {
+    render_run(text, canvas, "R", size, x, pixels);
 }
 
 int main(void) {
@@ -81,6 +86,15 @@ int main(void) {
                    &canvas) == OPTICS_GFX_OK);
 
     uint8_t actual[bytes], expected[bytes], first[bytes];
+    /* Keep the first glyph cached at (0,0), then force the second one to
+     * recycle its storage. Both must render as if there had been no clear. */
+    render_run(text, canvas, "H", 24, 8, first);
+    text->atlas_cursor_y = ATLAS_H;
+    render_run(text, canvas, "HW", 24, 8, actual);
+    render_run(reference, canvas, "HW", 24, 8, expected);
+    OT_EXPECT(text->atlas_clears == 1);
+    OT_EXPECT(memcmp(actual, expected, bytes) == 0);
+
     for (int size = 18; size <= 27; size += 9) {
         render(text, canvas, size, 8, first);
         const txt_hinted_outline *entry = nullptr;

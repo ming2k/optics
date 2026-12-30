@@ -35,31 +35,27 @@ fn last_error_carries_structured_context() {
 
 #[test]
 fn stale_diagnostic_is_not_attached_to_unrelated_code() {
-    // Record one failure…
-    let _ = failing_call();
-    // …then build an Error with a DIFFERENT code by hand: last_if must
-    // refuse to attach the stale slot.
-    let unrelated = Error(unsafe { std::mem::zeroed() });
-    let unrelated = Error::from_raw(unrelated.0);
-    let _ = unrelated;
+    let first = failing_call().unwrap_err();
+    assert!(first.last_info().is_some());
+    let unrelated =
+        Error::from_raw(optics_gfx::sys::optics_gfx_result::OPTICS_GFX_ERROR_OUT_OF_MEMORY);
+    assert_ne!(unrelated.0, first.0);
+    assert!(unrelated.last_info().is_none());
 }
 
 #[test]
 fn version_wrappers_agree_with_linked_library() {
-    let v = optics_gfx::version();
-    assert_eq!(v.split('.').count(), 3, "malformed: {v}");
-    assert!(v.chars().all(|c| c.is_ascii_digit() || c == '.'), "{v}");
-    // The packed number and the string describe the same library.
-    let n = optics_gfx::version_number();
-    let major = n >> 22;
-    let minor = (n >> 12) & 0x3FF;
-    let patch = n & 0xFFF;
-    let from_string: Vec<u32> = v.split('.').map(|p| p.parse().unwrap()).collect();
+    assert_eq!(optics_gfx::version(), env!("CARGO_PKG_VERSION"));
+    let major: u32 = env!("CARGO_PKG_VERSION_MAJOR").parse().unwrap();
+    let minor: u32 = env!("CARGO_PKG_VERSION_MINOR").parse().unwrap();
+    let patch: u32 = env!("CARGO_PKG_VERSION_PATCH").parse().unwrap();
     assert_eq!(
-        (major, minor, patch),
-        (from_string[0], from_string[1], from_string[2]),
-        "packed number must match version string"
+        optics_gfx::version_number(),
+        major << 16 | minor << 8 | patch
     );
     assert!(optics_gfx::version_check(major, minor, patch));
     assert!(!optics_gfx::version_check(major, minor, patch + 1));
+    if minor > 0 {
+        assert!(!optics_gfx::version_check(major, minor - 1, 255));
+    }
 }

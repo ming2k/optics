@@ -498,18 +498,6 @@ static bool txt_engine_init(optics_text_ctx *t) {
         return false;
     }
 
-    {
-        optics_gfx_sampler_desc sd = OPTICS_GFX_SAMPLER_DESC_INIT;
-        sd.mag_filter = OPTICS_GFX_FILTER_NEAREST;
-        sd.min_filter = OPTICS_GFX_FILTER_NEAREST;
-        sd.mipmap_mode = OPTICS_GFX_FILTER_NEAREST;
-        sd.address_u = OPTICS_GFX_ADDRESS_CLAMP_TO_EDGE;
-        sd.address_v = OPTICS_GFX_ADDRESS_CLAMP_TO_EDGE;
-        sd.address_w = OPTICS_GFX_ADDRESS_CLAMP_TO_EDGE;
-        if (optics_gfx_sampler_create(t->dev, &sd, &t->nearest_sampler) != OPTICS_GFX_OK)
-            t->nearest_sampler = nullptr;
-    }
-
     if (!txt_atlas_init(t)) {
         txt_logf(t, OPTICS_GFX_LOG_ERROR, "atlas init failed");
         return false;
@@ -541,16 +529,10 @@ static void txt_engine_shutdown(optics_text_ctx *t) {
     t->cache = nullptr;
     txt_layout_cache_reset(t);
     txt_paragraph_release_all(t);
-    /* Already freed by the callees above on most paths; these are the belt-and-
-     * braces frees for a context that never reached them. Routed through the
-     * funnel so they match the allocation. */
     txt_free(t, t->layout_buf, "layout");
-    txt_free(t, t->atlas_upload_scratch, "atlas_scratch");
     txt_free(t, t->runs_buf, "run_buf");
     txt_free(t, t->run_levels_buf, "run_levels_buf");
     txt_itemize_release_scratch(t);
-    if (t->nearest_sampler)
-        optics_gfx_sampler_release(t->nearest_sampler);
     if (t->hb_buf)
         hb_buffer_destroy(t->hb_buf);
     for (int s = 0; s < OPTICS_GFX_TEXT_NUM_FAMILIES * TXT_STYLE_SLOTS; s++)

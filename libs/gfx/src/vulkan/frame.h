@@ -155,15 +155,10 @@ struct optics_gfx_frame {
     optics_gfx_render_plan render_plan;
 };
 
-/* Recorders call this before sampling an image. The first use in a frame
- * retains resource until the frame slot's fence retires. `foreign_owned` is
- * NULL for ordinary images; for imported dma-bufs, optics_gfx_frame_submit prepends
- * a FOREIGN -> graphics acquire when necessary and records the matching
- * graphics -> FOREIGN release after all sampling. */
-bool optics_gfx_frame_track_foreign_image(optics_gfx_frame *frame, VkImage image, void *resource,
-                                          optics_gfx_frame_resource_retain_fn retain,
-                                          optics_gfx_frame_resource_release_fn release,
-                                          bool *foreign_owned);
+/* Keep the image alive through the slot fence. Imported dma-bufs also
+ * need ownership transfers around the frame's graphics and compute work. */
+[[nodiscard]] optics_gfx_result optics_gfx_frame_track_image(optics_gfx_frame *frame,
+                                                             optics_gfx_image *image);
 [[nodiscard]] optics_gfx_result optics_gfx_frame_track_image_target(optics_gfx_frame *frame,
                                                                     optics_gfx_image *target);
 bool optics_gfx_frame_track_resource(optics_gfx_frame *frame, void *resource,

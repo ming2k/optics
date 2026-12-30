@@ -70,8 +70,8 @@ typedef struct optics_gfx_rect {
 /* ================================================================== */
 
 #define OPTICS_GFX_VERSION_MAJOR 0
-#define OPTICS_GFX_VERSION_MINOR 0
-#define OPTICS_GFX_VERSION_PATCH 137
+#define OPTICS_GFX_VERSION_MINOR 1
+#define OPTICS_GFX_VERSION_PATCH 0
 
 /* Packed integer version, monotonic: bits 16..23 major, 8..15 minor,
  * 0..7 patch. 0.0.1 == 0x00000001; 1.2.3 == 0x00010203. */
@@ -81,8 +81,7 @@ typedef struct optics_gfx_rect {
 
 OPTICS_GFX_API void optics_gfx_version(int *major, int *minor, int *patch);
 OPTICS_GFX_API uint32_t optics_gfx_version_number(void);
-/* Requires the same major and at least the requested (minor, patch).
- * Pre-1.0 ABI compatibility requires an exact version match. */
+/* Return true only for an exact match with the loaded library version. */
 OPTICS_GFX_API bool optics_gfx_version_check(int major, int minor, int patch);
 OPTICS_GFX_API const char *optics_gfx_version_string(void);
 
@@ -1738,9 +1737,11 @@ OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_frame_alloc_tra
  * output), so callers need no special case.
  *
  * Errors:
- *   OPTICS_GFX_ERROR_INVALID_ARGUMENT — null frame or image.
- *   OPTICS_GFX_ERROR_INVALID_STATE    — a canvas pass is active, or the frame is
- *                                 not recording. */
+ *   OPTICS_GFX_ERROR_INVALID_ARGUMENT — null frame or image, or mismatched device.
+ *   OPTICS_GFX_ERROR_INVALID_STATE    — active pass, inactive frame, or a pending
+ *     producer in another recording.
+ *   A secondary command buffer failure leaves the required work pending and
+ *   returns the corresponding graphics error. */
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result
 optics_gfx_frame_materialize_image(optics_gfx_frame *f, optics_gfx_image *image);
 

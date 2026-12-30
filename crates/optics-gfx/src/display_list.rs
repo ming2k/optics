@@ -104,14 +104,13 @@ impl Encoder {
     pub fn as_raw(&self) -> *mut sys::optics_gfx_encoder {
         self.raw
     }
-}
 
-impl Encoder {
     /// Create a borrowed view over a raw `optics_gfx_encoder` pointer.
     ///
     /// # Safety
-    /// `raw` must point to a live `optics_gfx_encoder`. The returned view does not
-    /// destroy the encoder on drop.
+    /// Keep `raw` live and exclusively borrowed for every use of the returned
+    /// handle. Dropping the handle leaves destruction to the owner. Call
+    /// [`Self::finish`] only when the owner delegates finalization.
     pub unsafe fn borrow_raw(raw: *mut sys::optics_gfx_encoder) -> Encoder {
         Encoder { raw, owned: false }
     }
@@ -153,37 +152,13 @@ impl Encoder {
 
     /// Fill an axis-aligned rectangle with a packed straight sRGB colour.
     pub fn fill_rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: u32) {
-        let geom = sys::optics_gfx_geometry {
-            kind: sys::optics_gfx_geom_kind::OPTICS_GFX_GEOM_RECT,
-            _pad: [0; 3],
-            stroke: sys::optics_gfx_stroke_style {
-                width: 0.0,
-                ..Default::default()
-            },
-            __bindgen_anon_1: sys::optics_gfx_geometry__bindgen_ty_1 {
-                rect: sys::optics_gfx_geom_rect_data {
-                    rect: sys::optics_gfx_rect { x, y, w, h },
-                },
-            },
-        };
+        let geom = rect_geometry((x, y, w, h), None, 0.0);
         self.draw_geometry(&geom, &Brush::solid(color));
     }
 
     /// Stroke an axis-aligned rectangle with a packed straight sRGB colour.
     pub fn stroke_rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: u32, width: f32) {
-        let geom = sys::optics_gfx_geometry {
-            kind: sys::optics_gfx_geom_kind::OPTICS_GFX_GEOM_RECT,
-            _pad: [0; 3],
-            stroke: sys::optics_gfx_stroke_style {
-                width,
-                ..Default::default()
-            },
-            __bindgen_anon_1: sys::optics_gfx_geometry__bindgen_ty_1 {
-                rect: sys::optics_gfx_geom_rect_data {
-                    rect: sys::optics_gfx_rect { x, y, w, h },
-                },
-            },
-        };
+        let geom = rect_geometry((x, y, w, h), None, width);
         self.draw_geometry(&geom, &Brush::solid(color));
     }
 
@@ -199,7 +174,7 @@ impl Encoder {
         curvature: f32,
         color: u32,
     ) {
-        let geom = Self::rrect_geom(x, y, w, h, radii.into(), curvature, 0.0);
+        let geom = rect_geometry((x, y, w, h), Some((radii.into(), curvature)), 0.0);
         self.draw_geometry(&geom, &Brush::solid(color));
     }
 
@@ -246,38 +221,8 @@ impl Encoder {
         color: u32,
         width: f32,
     ) {
-        let geom = Self::rrect_geom(x, y, w, h, radii.into(), curvature, width);
+        let geom = rect_geometry((x, y, w, h), Some((radii.into(), curvature)), width);
         self.draw_geometry(&geom, &Brush::solid(color));
-    }
-
-    fn rrect_geom(
-        x: f32,
-        y: f32,
-        w: f32,
-        h: f32,
-        radii: CornerRadii,
-        curvature: f32,
-        stroke_width: f32,
-    ) -> sys::optics_gfx_geometry {
-        sys::optics_gfx_geometry {
-            kind: sys::optics_gfx_geom_kind::OPTICS_GFX_GEOM_RRECT,
-            _pad: [0; 3],
-            stroke: sys::optics_gfx_stroke_style {
-                width: stroke_width,
-                ..Default::default()
-            },
-            __bindgen_anon_1: sys::optics_gfx_geometry__bindgen_ty_1 {
-                rrect: sys::optics_gfx_geom_rrect_data {
-                    rect: sys::optics_gfx_rect { x, y, w, h },
-                    radii: radii.to_raw(),
-                    curvature: if curvature.is_finite() {
-                        curvature.clamp(0.0, 1.0)
-                    } else {
-                        0.0
-                    },
-                },
-            },
-        }
     }
 
     /// Record a path fill. The encoder copies the segments and brush before
@@ -313,19 +258,7 @@ impl Encoder {
         slot: u32,
         style: ImageStyle,
     ) {
-        let geom = sys::optics_gfx_geometry {
-            kind: sys::optics_gfx_geom_kind::OPTICS_GFX_GEOM_RECT,
-            _pad: [0; 3],
-            stroke: sys::optics_gfx_stroke_style {
-                width: 0.0,
-                ..Default::default()
-            },
-            __bindgen_anon_1: sys::optics_gfx_geometry__bindgen_ty_1 {
-                rect: sys::optics_gfx_geom_rect_data {
-                    rect: sys::optics_gfx_rect { x, y, w, h },
-                },
-            },
-        };
+        let geom = rect_geometry((x, y, w, h), None, 0.0);
         let brush = sys::optics_gfx_brush {
             kind: sys::optics_gfx_brush_kind::OPTICS_GFX_BRUSH_IMAGE_PATTERN,
             blend: style.blend.raw(),
@@ -374,18 +307,12 @@ impl Encoder {
 
     /// Push a rectangular clip region.
     pub fn clip_rect(&mut self, rect: (f32, f32, f32, f32)) {
-        let r = sys::optics_gfx_rect {
-            x: rect.0,
-            y: rect.1,
-            w: rect.2,
-            h: rect.3,
-        };
-        unsafe { sys::optics_gfx_encoder_clip_rect(self.raw, r) };
+        unsafe { sys::optics_gfx_encoder_clip_rect(self.raw, raw_rect(rect)) };
     }
 
     /// Push an isolated opacity layer (ADR-0091).
     pub fn save_layer(&mut self, bounds: Option<(f32, f32, f32, f32)>, opacity: f32) {
-        let b = bounds.map(|(x, y, w, h)| sys::optics_gfx_rect { x, y, w, h });
+        let b = bounds.map(raw_rect);
         let b_ptr = b
             .as_ref()
             .map(|r| r as *const _)
@@ -413,12 +340,7 @@ impl Encoder {
         corner_radii: impl Into<crate::CornerRadii>,
         corner_curvature: f32,
     ) {
-        let b = sys::optics_gfx_rect {
-            x: bounds.0,
-            y: bounds.1,
-            w: bounds.2,
-            h: bounds.3,
-        };
+        let b = raw_rect(bounds);
         let cr = corner_radii.into();
         let opts = sys::optics_gfx_encoder_save_layer_opts {
             bounds: &b,
@@ -461,14 +383,10 @@ impl Encoder {
     /// encoder.save();
     /// let _ = dl;
     /// ```
-    pub fn finish(mut self) -> Result<DisplayList, Error> {
+    pub fn finish(self) -> Result<DisplayList, Error> {
         let mut dl = std::ptr::null_mut();
-        let res = Error::check(unsafe { sys::optics_gfx_encoder_finish(self.raw, &mut dl) });
-        if self.owned {
-            unsafe { sys::optics_gfx_encoder_destroy(self.raw) };
-        }
-        self.raw = std::ptr::null_mut();
-        res?;
+        // The list owns its payloads. Drop cleans up the recorder on either result.
+        Error::check(unsafe { sys::optics_gfx_encoder_finish(self.raw, &mut dl) })?;
         Ok(unsafe { DisplayList::from_raw(dl) })
     }
 }

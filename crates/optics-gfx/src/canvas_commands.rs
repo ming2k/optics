@@ -54,12 +54,7 @@ impl Default for ImageDrawOpts<'_> {
 impl CanvasCommands<'_> {
     /// Submit a compiled DisplayList for hardware execution (ADR-0088 / ADR-0090).
     pub fn submit_display_list(&self, list: &DisplayList) -> Result<(), Error> {
-        let opts = sys::optics_gfx_canvas_submit_display_list_opts {
-            list: list.as_raw(),
-            bindings: std::ptr::null(),
-            binding_count: 0,
-        };
-        Error::check(unsafe { sys::optics_gfx_canvas_submit_display_list(self.raw, &opts) })
+        self.submit_display_list_bound(list, &[])
     }
 
     /// Submit a DisplayList after binding every dynamic image input slot.
@@ -68,6 +63,8 @@ impl CanvasCommands<'_> {
         list: &DisplayList,
         bindings: &[DisplayListBinding<'_>],
     ) -> Result<(), Error> {
+        let binding_count = u32::try_from(bindings.len())
+            .map_err(|_| Error(sys::optics_gfx_result::OPTICS_GFX_ERROR_OUT_OF_RANGE))?;
         let raw: Vec<sys::optics_gfx_display_list_binding> = bindings
             .iter()
             .map(|binding| sys::optics_gfx_display_list_binding {
@@ -82,76 +79,9 @@ impl CanvasCommands<'_> {
         let opts = sys::optics_gfx_canvas_submit_display_list_opts {
             list: list.as_raw(),
             bindings: raw.as_ptr(),
-            binding_count: raw.len() as u32,
+            binding_count,
         };
         Error::check(unsafe { sys::optics_gfx_canvas_submit_display_list(self.raw, &opts) })
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn draw_image_rect_internal(
-        &self,
-        image: *mut sys::optics_gfx_image,
-        sampler: *mut sys::optics_gfx_sampler,
-        dst: sys::optics_gfx_rect,
-        src: sys::optics_gfx_rect,
-        clip: sys::optics_gfx_rect,
-        clip_radii: CornerRadii,
-        clip_curvature: f32,
-        rrect_radii: CornerRadii,
-        rrect_curvature: f32,
-        tint: u32,
-        opacity: f32,
-        blend: sys::optics_gfx_blend_mode,
-        opaque_only: bool,
-    ) {
-        let is_rrect = !rrect_radii.is_zero();
-        let geom = sys::optics_gfx_geometry {
-            kind: if is_rrect {
-                sys::optics_gfx_geom_kind::OPTICS_GFX_GEOM_RRECT
-            } else {
-                sys::optics_gfx_geom_kind::OPTICS_GFX_GEOM_RECT
-            },
-            _pad: [0; 3],
-            stroke: sys::optics_gfx_stroke_style {
-                width: 0.0,
-                ..Default::default()
-            },
-            __bindgen_anon_1: if is_rrect {
-                sys::optics_gfx_geometry__bindgen_ty_1 {
-                    rrect: sys::optics_gfx_geom_rrect_data {
-                        rect: dst,
-                        radii: rrect_radii.to_raw(),
-                        curvature: clamp_curvature(rrect_curvature),
-                    },
-                }
-            } else {
-                sys::optics_gfx_geometry__bindgen_ty_1 {
-                    rect: sys::optics_gfx_geom_rect_data { rect: dst },
-                }
-            },
-        };
-        let brush = sys::optics_gfx_brush {
-            kind: sys::optics_gfx_brush_kind::OPTICS_GFX_BRUSH_IMAGE_PATTERN,
-            blend,
-            opacity: opacity.clamp(0.0, 1.0),
-            __bindgen_anon_1: sys::optics_gfx_brush__bindgen_ty_1 {
-                image: sys::optics_gfx_brush_image_data {
-                    image,
-                    sampler,
-                    src_rect: src,
-                    opaque_only,
-                    tint,
-                    clip_rect: clip,
-                    clip_radii: clip_radii.to_raw(),
-                    clip_curvature: clamp_curvature(clip_curvature),
-                },
-            },
-        };
-        let opts = sys::optics_gfx_canvas_draw_geometry_opts {
-            geom: &geom,
-            brush: &brush,
-        };
-        unsafe { sys::optics_gfx_canvas_draw_geometry(self.raw, &opts) };
     }
 
     /// Save the current transform/clip state onto the stack.
@@ -194,21 +124,8 @@ impl CanvasCommands<'_> {
         self.fill_rect_brush((x, y, w, h), &Brush::solid(color));
     }
 
-    fn fill_rect_brush(&self, (x, y, w, h): (f32, f32, f32, f32), brush: &Brush) {
-        let geom = sys::optics_gfx_geometry {
-            kind: sys::optics_gfx_geom_kind::OPTICS_GFX_GEOM_RECT,
-            _pad: [0; 3],
-            stroke: sys::optics_gfx_stroke_style {
-                width: 0.0,
-                ..Default::default()
-            },
-            __bindgen_anon_1: sys::optics_gfx_geometry__bindgen_ty_1 {
-                rect: sys::optics_gfx_geom_rect_data {
-                    rect: sys::optics_gfx_rect { x, y, w, h },
-                },
-            },
-        };
-        self.draw_geometry(&geom, brush);
+    fn fill_rect_brush(&self, bounds: (f32, f32, f32, f32), brush: &Brush) {
+        self.draw_geometry(&rect_geometry(bounds, None, 0.0), brush);
     }
 
     fn draw_geometry(&self, geom: &sys::optics_gfx_geometry, brush: &Brush) {
@@ -235,34 +152,8 @@ impl CanvasCommands<'_> {
         curvature: f32,
         color: u32,
     ) {
-        let geom = sys::optics_gfx_geometry {
-            kind: sys::optics_gfx_geom_kind::OPTICS_GFX_GEOM_RRECT,
-            _pad: [0; 3],
-            stroke: sys::optics_gfx_stroke_style {
-                width: 0.0,
-                ..Default::default()
-            },
-            __bindgen_anon_1: sys::optics_gfx_geometry__bindgen_ty_1 {
-                rrect: sys::optics_gfx_geom_rrect_data {
-                    rect: sys::optics_gfx_rect { x, y, w, h },
-                    radii: radii.into().to_raw(),
-                    curvature: clamp_curvature(curvature),
-                },
-            },
-        };
-        let brush = sys::optics_gfx_brush {
-            kind: sys::optics_gfx_brush_kind::OPTICS_GFX_BRUSH_SOLID,
-            blend: sys::optics_gfx_blend_mode::OPTICS_GFX_BLEND_SRC_OVER,
-            opacity: 1.0,
-            __bindgen_anon_1: sys::optics_gfx_brush__bindgen_ty_1 {
-                solid: sys::optics_gfx_brush_solid_data { color },
-            },
-        };
-        let opts = sys::optics_gfx_canvas_draw_geometry_opts {
-            geom: &geom,
-            brush: &brush,
-        };
-        unsafe { sys::optics_gfx_canvas_draw_geometry(self.raw, &opts) };
+        let geom = rect_geometry((x, y, w, h), Some((radii.into(), curvature)), 0.0);
+        self.draw_geometry(&geom, &Brush::solid(color));
     }
 
     /// Draw an analytic outer-only Gaussian drop shadow for a rounded rectangle
@@ -310,34 +201,8 @@ impl CanvasCommands<'_> {
         color: u32,
         width: f32,
     ) {
-        let geom = sys::optics_gfx_geometry {
-            kind: sys::optics_gfx_geom_kind::OPTICS_GFX_GEOM_RRECT,
-            _pad: [0; 3],
-            stroke: sys::optics_gfx_stroke_style {
-                width,
-                ..Default::default()
-            },
-            __bindgen_anon_1: sys::optics_gfx_geometry__bindgen_ty_1 {
-                rrect: sys::optics_gfx_geom_rrect_data {
-                    rect: sys::optics_gfx_rect { x, y, w, h },
-                    radii: radii.into().to_raw(),
-                    curvature: clamp_curvature(curvature),
-                },
-            },
-        };
-        let brush = sys::optics_gfx_brush {
-            kind: sys::optics_gfx_brush_kind::OPTICS_GFX_BRUSH_SOLID,
-            blend: sys::optics_gfx_blend_mode::OPTICS_GFX_BLEND_SRC_OVER,
-            opacity: 1.0,
-            __bindgen_anon_1: sys::optics_gfx_brush__bindgen_ty_1 {
-                solid: sys::optics_gfx_brush_solid_data { color },
-            },
-        };
-        let opts = sys::optics_gfx_canvas_draw_geometry_opts {
-            geom: &geom,
-            brush: &brush,
-        };
-        unsafe { sys::optics_gfx_canvas_draw_geometry(self.raw, &opts) };
+        let geom = rect_geometry((x, y, w, h), Some((radii.into(), curvature)), width);
+        self.draw_geometry(&geom, &Brush::solid(color));
     }
 
     /// Fill `path` using the supplied fill rule and brush.
@@ -403,43 +268,30 @@ impl CanvasCommands<'_> {
         dst: (f32, f32, f32, f32),
         opts: &ImageDrawOpts<'_>,
     ) {
-        let src = opts.src.unwrap_or((0.0, 0.0, 0.0, 0.0));
-        let clip = opts.clip.unwrap_or((0.0, 0.0, 0.0, 0.0));
-        let blend = if opts.opaque_only {
-            sys::optics_gfx_blend_mode::OPTICS_GFX_BLEND_SRC
-        } else {
-            opts.blend.raw()
+        let corners = (!opts.radii.is_zero()).then_some((opts.radii, opts.curvature));
+        let geom = rect_geometry(dst, corners, 0.0);
+        let image = sys::optics_gfx_brush_image_data {
+            image: raw,
+            sampler: opts.sampler.map_or(std::ptr::null_mut(), |s| s.raw),
+            src_rect: raw_rect(opts.src.unwrap_or_default()),
+            opaque_only: opts.opaque_only,
+            tint: opts.tint,
+            clip_rect: raw_rect(opts.clip.unwrap_or_default()),
+            clip_radii: opts.clip_radii.to_raw(),
+            clip_curvature: clamp_curvature(opts.clip_curvature),
         };
-        self.draw_image_rect_internal(
-            raw,
-            opts.sampler.map(|s| s.raw).unwrap_or(std::ptr::null_mut()),
-            sys::optics_gfx_rect {
-                x: dst.0,
-                y: dst.1,
-                w: dst.2,
-                h: dst.3,
-            },
-            sys::optics_gfx_rect {
-                x: src.0,
-                y: src.1,
-                w: src.2,
-                h: src.3,
-            },
-            sys::optics_gfx_rect {
-                x: clip.0,
-                y: clip.1,
-                w: clip.2,
-                h: clip.3,
-            },
-            opts.clip_radii,
-            opts.clip_curvature,
-            opts.radii,
-            opts.curvature,
-            opts.tint,
-            opts.opacity,
-            blend,
-            opts.opaque_only,
-        );
+        let brush = sys::optics_gfx_brush {
+            kind: sys::optics_gfx_brush_kind::OPTICS_GFX_BRUSH_IMAGE_PATTERN,
+            blend: if opts.opaque_only {
+                BlendMode::Src
+            } else {
+                opts.blend
+            }
+            .raw(),
+            opacity: opts.opacity.clamp(0.0, 1.0),
+            __bindgen_anon_1: sys::optics_gfx_brush__bindgen_ty_1 { image },
+        };
+        self.draw_geometry(&geom, &Brush { raw: brush });
     }
 
     /// The underlying raw `optics_gfx_canvas` pointer. Borrowed; the `Canvas`

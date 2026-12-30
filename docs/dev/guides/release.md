@@ -5,7 +5,14 @@ automatically when a maintainer pushes a new stable version tag and the
 release checks pass. Complete the review before tagging.
 Record user-visible changes in the root
 [`CHANGELOG.md`](../../../CHANGELOG.md) under `## [Unreleased]`. Promote that
-section to a version heading in the release commit.
+section to the newest dated version heading in the release commit.
+The release check rejects a populated Unreleased section and stale entries.
+Reserve a new version before a change that breaks compatibility with a
+released SDK. An installed package with the same version can satisfy
+pkg-config even when the application pins a different Git revision.
+The first independent graphics SDK uses 0.1.0. Never reuse a released
+version for the split. Distribute the exact Optics commit before advancing
+the Portico graphics dependency. Portico owns that integration.
 
 ## Version Domains
 
@@ -17,7 +24,8 @@ The release version is recorded in several places.
 | C API compile-time/runtime version helpers | `*_VERSION_MAJOR`, `*_MINOR`, and `*_PATCH` in public headers |
 | Rust crates | `[workspace.package].version` in the repository-root `Cargo.toml` |
 
-Run `meson test -C build version_lockstep_tree` to check Cargo versions
+Run `meson test -C build version_lockstep_tree` to check Cargo manifests,
+exact workspace dependency requirements and lockfile versions
 and compile the public header assertions against Meson's project version.
 The C compiler also checks the shader ABI version and push-constant budget.
 The default desktop build runs `version_lockstep` and
@@ -61,7 +69,7 @@ Set `export OPTICS_BUILD_DIR="$PWD/build-release"` before running the
 bash tools/ci/check-installed-prefix.sh build-release
 ```
 
-It stages a temporary installation, checks all three package versions,
+It stages a temporary installation, checks the versions of all configured packages,
 rejects mismatched dependencies and runs C23 and C++23 consumers. Select compilers with `CC` and `CXX`. Then run the
 manual smoke sequence below.
 

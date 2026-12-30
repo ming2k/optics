@@ -29,7 +29,7 @@ pub fn version_number() -> u32 {
     unsafe { sys::optics_text_version_number() }
 }
 
-/// Returns `true` when the linked `liboptics_text` is at least `major.minor.patch`.
+/// Return true only when the linked library matches all three version components.
 pub fn version_check(major: u32, minor: u32, patch: u32) -> bool {
     // SAFETY: pure query; the C signature takes int32s.
     unsafe { sys::optics_text_version_check(major as i32, minor as i32, patch as i32) }

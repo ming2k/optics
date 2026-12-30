@@ -151,7 +151,7 @@ typedef struct blur_filter_slot {
 
 struct optics_gfx_blur_filter {
     atomic_uint ref_count;
-    optics_gfx_device *device; /* retained; slot images hold weak device refs */
+    optics_gfx_device *device; /* retained */
     optics_gfx_image *half;
     optics_gfx_image *quarter;
     uint32_t scratch_width;
@@ -171,8 +171,6 @@ typedef struct blur_plan_params {
     optics_gfx_image *quarter;
     optics_gfx_image *output;
     float sigma;
-    uint32_t root_width;
-    uint32_t root_height;
     bool is16f;
     uint32_t region_count;
     optics_gfx_effect_region regions[];
@@ -230,7 +228,7 @@ static void shadow_pass_record(void *raw, VkCommandBuffer cmd) {
 
 struct optics_gfx_shadow_filter {
     atomic_uint ref_count;
-    optics_gfx_device *device; /* retained; slot images hold weak device refs */
+    optics_gfx_device *device; /* retained */
     optics_gfx_image *ping;
     optics_gfx_image *pong;
     uint32_t scratch_width;
@@ -1011,6 +1009,20 @@ static void record_backdrop_filter(effect_state *st, optics_gfx_device *device, 
                          regions, region_count, is16f);
 }
 
+/* Keep the actual images, not the filter. A subsequent apply can replace
+ * any of them before the deferred pass is built or the slot retires. */
+static optics_gfx_result track_filter_images(optics_gfx_frame *frame, optics_gfx_image *input,
+                                             optics_gfx_image *first, optics_gfx_image *second,
+                                             optics_gfx_image *output) {
+    optics_gfx_image *images[] = {input, first, second, output};
+    for (size_t i = 0; i < sizeof images / sizeof images[0]; i++) {
+        optics_gfx_result result = optics_gfx_frame_track_image(frame, images[i]);
+        if (result != OPTICS_GFX_OK)
+            return result;
+    }
+    return OPTICS_GFX_OK;
+}
+
 optics_gfx_result optics_gfx_blur_filter_apply(optics_gfx_blur_filter *filter,
                                                const optics_gfx_blur_filter_apply_opts *opts) {
     if (!filter || !opts || !opts->frame || !opts->desc || !opts->out)
@@ -1094,6 +1106,9 @@ optics_gfx_result optics_gfx_blur_filter_apply(optics_gfx_blur_filter *filter,
         return r;
 
     blur_filter_slot *slot = &filter->slots[index];
+    r = track_filter_images(frame, input, filter->half, filter->quarter, slot->output);
+    if (r != OPTICS_GFX_OK)
+        return r;
 
     /* Register the blur as a deferred pass instead of recording it
      * (ADR-0147). The output handle is valid immediately; the four
@@ -1115,8 +1130,6 @@ optics_gfx_result optics_gfx_blur_filter_apply(optics_gfx_blur_filter *filter,
         params->quarter = filter->quarter;
         params->output = slot->output;
         params->sigma = desc->sigma;
-        params->root_width = input->width;
-        params->root_height = input->height;
         params->is16f = is16f;
         params->region_count = region_count;
         if (region_count > 0)
@@ -1136,6 +1149,9 @@ optics_gfx_result optics_gfx_blur_filter_apply(optics_gfx_blur_filter *filter,
     }
     if (pass_index == UINT32_MAX) {
         frame->plan.fallback_total++;
+        r = optics_gfx_frame_materialize_image(frame, input);
+        if (r != OPTICS_GFX_OK)
+            return r;
         record_backdrop_filter(st, filter->device, optics_gfx_frame_vk_command_buffer(frame), input,
                                filter->half, filter->quarter, slot->output, desc->sigma, regions,
                                region_count, is16f);
@@ -1364,6 +1380,9 @@ optics_gfx_result optics_gfx_shadow_filter_apply(optics_gfx_shadow_filter *filte
         return r;
 
     shadow_filter_slot *slot = &filter->slots[index];
+    r = track_filter_images(frame, input, filter->ping, filter->pong, slot->output);
+    if (r != OPTICS_GFX_OK)
+        return r;
 
     /* Register the shadow as a deferred pass, exactly as the blur does
      * (ADR-0147). A shadow whose output nothing samples costs nothing; the
@@ -1392,6 +1411,9 @@ optics_gfx_result optics_gfx_shadow_filter_apply(optics_gfx_shadow_filter *filte
     }
     if (pass_index == UINT32_MAX) {
         frame->plan.fallback_total++;
+        r = optics_gfx_frame_materialize_image(frame, input);
+        if (r != OPTICS_GFX_OK)
+            return r;
         r = record_shadow_dispatch(st, filter->device, optics_gfx_frame_vk_command_buffer(frame),
                                    input, filter->ping, filter->pong, slot->output, desc, is16f);
         if (r != OPTICS_GFX_OK)

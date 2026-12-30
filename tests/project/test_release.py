@@ -101,6 +101,16 @@ class Release(unittest.TestCase):
             else:
                 self.assertNotEqual(result.returncode, 0)
 
+    def test_previous_version_cannot_publish_unreleased_changes(self):
+        for prefix, allowed in [("## [Unreleased]\n\n", True),
+                                ("## [Unreleased]\n- Pending migration\n", False),
+                                ("## [1.2.4] - 2026-12-28\n- Updated\n", False)]:
+            with self.subTest(prefix=prefix):
+                result = subprocess.run(
+                    [sys.executable, ROOT / "tools/ci/release-notes.py", TAG, "https://example.invalid"],
+                    input=prefix + NOTES, text=True, capture_output=True, timeout=10)
+                self.assertEqual(result.returncode == 0, allowed, result.stderr)
+
     def test_publication(self):
         script = JOBS["qualify"]["steps"][0]["run"] + "\n" + JOBS["publish"]["steps"][-1]["run"]
         for fault in ["", "permission", "lightweight", "ci", "duplicate", "corrupt",

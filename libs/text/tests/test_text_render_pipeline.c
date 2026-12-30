@@ -14,6 +14,7 @@
  *   - mixed LTR/RTL multi-span selection rects and RTL byte_for_x bounds.
  */
 
+#include "../src/text_internal.h"
 #include "gfx_test.h"
 #include "optics_test.h"
 
@@ -310,6 +311,42 @@ int main(void) {
         OT_REQUIRE(optics_gfx_surface_read_pixels(surface, px_record, BYTES) == OPTICS_GFX_OK);
         OT_EXPECT(count_lit_pixels(px_record, W, H) > 300);
         optics_gfx_display_list_release(blist);
+    }
+
+    /* Substitute an immutable snapshot to force a deterministic upload error.
+     * The batch closes even on failure. Neither an explicit flush nor a cache
+     * hit may publish the missing coverage until the upload succeeds. */
+    {
+        optics_gfx_encoder *recovery = nullptr;
+        OT_REQUIRE(optics_gfx_encoder_create(nullptr, &recovery) == OPTICS_GFX_OK);
+        optics_text_record_opts opts = {.encoder = recovery, .utf8 = "W", .len = 1, .style = STYLE};
+        opts.style.size_px = 37.0f;
+        optics_text_begin_batch(text);
+        OT_REQUIRE(optics_text_record(text, &opts) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_text_has_pending_uploads(text));
+        const uint64_t epoch = optics_text_get_atlas_epoch(text, nullptr);
+        const uint64_t uploads = text->atlas_uploads;
+        optics_gfx_image **page = &text->atlas_pages[text->atlas_page];
+        optics_gfx_image *writable = *page;
+        OT_REQUIRE(optics_gfx_image_snapshot(writable, page) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_text_end_batch(text) == OPTICS_GFX_ERROR_INVALID_STATE);
+        OT_EXPECT(optics_text_has_pending_uploads(text));
+        const optics_text_flush_atlas_opts flush = {};
+        OT_EXPECT(optics_text_flush_atlas(text, &flush) == OPTICS_GFX_ERROR_INVALID_STATE);
+        OT_EXPECT(optics_text_get_atlas_epoch(text, nullptr) == epoch);
+        OT_EXPECT(optics_text_record(text, &opts) == OPTICS_GFX_ERROR_INVALID_STATE);
+        OT_EXPECT(optics_gfx_encoder_status(recovery) == OPTICS_GFX_ERROR_INVALID_STATE);
+        OT_EXPECT(optics_text_has_pending_uploads(text));
+        OT_EXPECT(text->atlas_uploads == uploads);
+        optics_gfx_encoder_destroy(recovery);
+        optics_gfx_image_release(*page);
+        *page = writable;
+        OT_EXPECT(optics_text_flush_atlas(text, &flush) == OPTICS_GFX_OK);
+        OT_EXPECT(!optics_text_has_pending_uploads(text));
+        OT_EXPECT(optics_text_get_atlas_epoch(text, nullptr) == epoch + 1);
+        OT_EXPECT(text->atlas_uploads == uploads + 1);
+        render_gpu_text_draw(surface, canvas, text, "W", 1, &opts.style, 0.0f, px_record);
+        OT_EXPECT(count_lit_pixels(px_record, W, H) > 0);
     }
 
     /* A missing family slot used to leave serif and monospace runs blank. */

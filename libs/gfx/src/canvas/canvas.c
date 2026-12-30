@@ -473,7 +473,10 @@ optics_gfx_result optics_gfx_canvas_begin(optics_gfx_canvas *c,
         optics_gfx_plan_require_readers(&desc->frame->plan,
                                         image ? optics_gfx_image_plan_handle(image)
                                               : (const void *)desc->frame->surface);
-        optics_gfx_plan_flush(&desc->frame->plan, optics_gfx_frame_vk_command_buffer(desc->frame));
+        optics_gfx_result result = optics_gfx_plan_flush(
+            &desc->frame->plan, optics_gfx_frame_vk_command_buffer(desc->frame));
+        if (result != OPTICS_GFX_OK)
+            return result;
     }
 #endif
     /* ADR-0089 1B-1: compile the Canvas pass into the frame's RenderPlan and

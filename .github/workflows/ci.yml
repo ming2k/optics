@@ -186,6 +186,9 @@ jobs:
             -Dtext=false -Dobserve_attribution=true
           meson compile -C build
 
+      - name: Verify installed static SDK without text
+        run: bash tools/ci/check-installed-prefix.sh build
+
       - name: Test the reduced stack on Lavapipe
         env:
           VK_LOADER_DRIVERS_SELECT: 'lvp_icd.*'

@@ -46,10 +46,7 @@ pub fn version_number() -> u32 {
     unsafe { sys::optics_gfx_version_number() }
 }
 
-/// True when the linked library is at least `major.minor.patch`. Bindings
-/// crates enforce the floor at build time (`atleast_version` in every
-/// build.rs); this is the runtime check for a dynamically-loaded liboptics_gfx
-/// (e.g. an app embedding gfx through a plugin host).
+/// Return true only when the linked library matches all three version components.
 pub fn version_check(major: u32, minor: u32, patch: u32) -> bool {
     // SAFETY: pure query; the C signature takes int32s.
     unsafe { sys::optics_gfx_version_check(major as i32, minor as i32, patch as i32) }

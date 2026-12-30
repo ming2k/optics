@@ -9,9 +9,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def check_pins(label: str, deps: dict, version: str) -> list[str]:
     return [
-        f"{label}: {name} pins {spec['version']}, expected {version}"
+        f"{label}: {name} pins {spec.get('version')!r}, expected ={version}"
         for name, spec in deps.items()
-        if isinstance(spec, dict) and "path" in spec and "version" in spec and spec["version"] not in {version, "=" + version}
+        if isinstance(spec, dict) and "path" in spec and spec.get("version") != "=" + version
     ]
 
 
@@ -20,6 +20,14 @@ def check_workspace(version: str, manifest: dict) -> list[str]:
     shared = workspace.get("dependencies", {})
     errors = check_pins("Cargo.toml", shared, version)
     members = {path for pattern in workspace["members"] for path in ROOT.glob(pattern)}
+    # Cargo validates the graph separately. Check the published workspace
+    # identities even on native-only builders without the Rust toolchain.
+    with (ROOT / "Cargo.lock").open("rb") as stream:
+        packages = tomllib.load(stream)["package"]
+    locked = sorted((pkg["name"], pkg["version"]) for pkg in packages
+                    if pkg["name"].startswith("optics-") and "source" not in pkg)
+    if locked != sorted((p.name, version) for p in members if (p / "Cargo.toml").is_file()):
+        errors.append(f"Cargo.lock: expected one local package per workspace member at {version}")
     for mod in ("gfx", "text"):
         for suffix in ("", "-sys"):
             path = ROOT / "crates" / f"optics-{mod}{suffix}"

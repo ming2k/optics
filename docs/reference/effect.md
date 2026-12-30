@@ -1,8 +1,11 @@
 # Effect Module Reference
 
-Image-domain effects: read one or more `optics_gfx_image` inputs, write an
-`optics_gfx_image` output, record into any `VkCommandBuffer`. Header:
-`<optics/gfx/effect.h>`, always part of `liboptics_gfx` and pulled in by `<optics/gfx.h>`. Design rationale: [ADR-0008](../adr/0008-image-effect-pipeline.md).
+On Linux and Android, include [`<optics/gfx/effect.h>`](../../libs/gfx/include/optics/gfx/effect.h)
+for Vulkan blur and shadow operators. Both exact operators take a single
+options pointer. Set `cmd` to a recording command buffer outside a render
+pass, `desc` to the effect descriptor and `out` to the address of an image
+pointer. Use the command buffer from the input's device. Keep the input
+alive through submission. See the [blur guide](../how-to/apply-a-blur-effect.md).
 
 ## Output ownership
 
@@ -17,8 +20,7 @@ To take a long-lived copy, use [`optics_gfx_effect_promote`](#optics_gfx_effect_
 below.
 
 For an effect that updates every frame, use
-[`optics_gfx_blur_filter_apply`](#reusable-frame-slot-blur) instead. It owns one
-two-level pyramid and output per frame-in-flight slot and does not use
+[`optics_gfx_blur_filter_apply`](#reusable-frame-slot-blur) instead. It reuses a two-level pyramid and keeps an output per frame-in-flight slot and does not use
 transient lease epochs.
 
 ## `optics_gfx_effect_blur`
@@ -27,9 +29,7 @@ Separable two-pass Gaussian blur.
 
 ```c
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_effect_blur(
-    VkCommandBuffer cmd,
-    const optics_gfx_effect_blur_desc *desc,
-    optics_gfx_image **out);
+    const optics_gfx_effect_blur_opts *opts);
 ```
 
 ### `optics_gfx_effect_blur_desc`
@@ -37,7 +37,7 @@ OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_effect_blur(
 | Field    | Type             | Required | Notes                                                              |
 |----------|------------------|----------|--------------------------------------------------------------------|
 | `type`   | `optics_gfx_struct_type` | yes    | Must be `OPTICS_GFX_TYPE_EFFECT_BLUR_DESC`. `OPTICS_GFX_EFFECT_BLUR_DESC_INIT` sets it. |
-| `next`   | `const void *`   | no       | Reserved for future chained extensions.                            |
+| `next`   | `const void *`   | no       | Use `nullptr` for exact blur. Only the reusable filter accepts `optics_gfx_effect_blur_regions_desc`.                            |
 | `input`  | `optics_gfx_image *`   | yes      | Must be RGBA8_UNORM, BGRA8_UNORM, or RGBA16_SFLOAT (ADR-0069 working space; requires rgba16f storage support). Sampled bindless handle required. |
 | `sigma`  | `float`          | yes      | Gaussian sigma in pixels. Clamped silently to `[0, OPTICS_GFX_EFFECT_BLUR_SIGMA_MAX]`. |
 
@@ -52,7 +52,8 @@ light.
 | Code                          | Meaning                                                                          |
 |-------------------------------|----------------------------------------------------------------------------------|
 | `OPTICS_GFX_OK`                     | Output image written to `*out`. Two dispatches recorded into `cmd`.              |
-| `OPTICS_GFX_ERROR_INVALID_ARGUMENT` | Null `cmd` / `desc` / `out`, wrong `desc->type`, null `desc->input`, or input lacks a sampled bindless handle. |
+| `OPTICS_GFX_ERROR_INVALID_ARGUMENT` | Null `cmd` / `desc` / `out`, wrong `desc->type`, non-null `next`, null `desc->input`, or input lacks a sampled bindless handle. |
+| `OPTICS_GFX_ERROR_INVALID_STATE` | The input still has a pending producer. Materialize it at a pass boundary first. |
 | `OPTICS_GFX_ERROR_UNSUPPORTED`      | Input format is not RGBA8/BGRA8_UNORM or RGBA16_SFLOAT, or the device lacks rgba16f storage for a 16F input. |
 | `OPTICS_GFX_ERROR_OUT_OF_MEMORY`    | Transient image allocation failed.                                               |
 | `OPTICS_GFX_ERROR_BACKEND_FAILURE`  | Compute pipeline or image creation rejected by the driver. See `optics_gfx_get_last_error` for the VkResult. |
@@ -67,13 +68,13 @@ light.
 
 | `sigma` | Effect                                                                |
 |---------|-----------------------------------------------------------------------|
-| `0.0`   | Output is bit-exact copy of input (kernel collapses to a single sample). |
+| `0.0`   | Each pass uses a single sample. The output format rules still apply. |
 | `> 0`   | Two-pass separable Gaussian with kernel radius `ceil(3 * sigma)`, capped at 64 texels. |
 | `NaN`, negative, or `> OPTICS_GFX_EFFECT_BLUR_SIGMA_MAX` | Silently clamped to the valid range. |
 
 ### Synchronisation
 
-- The effect emits a `COMPUTE_SHADER STORAGE_WRITE → COMPUTE_SHADER | FRAGMENT_SHADER SAMPLED_READ | STORAGE_READ` image barrier on the output before returning. Callers can sample the output in any subsequent shader stage without additional synchronisation.
+- The effect emits a `COMPUTE_SHADER STORAGE_WRITE → COMPUTE_SHADER | FRAGMENT_SHADER SAMPLED_READ | STORAGE_READ` image barrier on the output before returning. Callers can sample the output in a subsequent compute or fragment stage without additional synchronisation.
 - The effect does **not** transition the input image. The input must already be in `SHADER_READ_ONLY_OPTIMAL` or `GENERAL` and its prior writes must be visible to compute reads.
 
 ## `optics_gfx_effect_shadow`
@@ -86,9 +87,7 @@ SDF path).
 
 ```c
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_effect_shadow(
-    VkCommandBuffer cmd,
-    const optics_gfx_effect_shadow_desc *desc,
-    optics_gfx_image **out);
+    const optics_gfx_effect_shadow_opts *opts);
 ```
 
 ### `optics_gfx_effect_shadow_desc`
@@ -96,7 +95,7 @@ OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_effect_shadow(
 | Field       | Type             | Required | Notes                                                                 |
 |-------------|------------------|----------|-----------------------------------------------------------------------|
 | `type`      | `optics_gfx_struct_type` | yes    | Must be `OPTICS_GFX_TYPE_EFFECT_SHADOW_DESC`. `OPTICS_GFX_EFFECT_SHADOW_DESC_INIT` sets it. |
-| `next`      | `const void *`   | no       | Must be `NULL` (no chained extensions yet).                           |
+| `next`      | `const void *`   | no       | Must be `nullptr` (no chained extensions yet).                           |
 | `input`     | `optics_gfx_image *`   | yes      | Mask image; same format rules as blur. Only the alpha channel is read. |
 | `blur`      | `float`          | yes      | Gaussian sigma in pixels, clamped to `[0, OPTICS_GFX_EFFECT_SHADOW_BLUR_MAX]`. |
 | `offset_x`  | `float`          | yes      | Shadow offset in pixels; `+x` right. Sampled at `p - offset`.        |
@@ -113,6 +112,7 @@ All float parameters must be finite; non-finite values are
 |-------------------------------|----------------------------------------------------------------------------------|
 | `OPTICS_GFX_OK`                     | Output image written to `*out`. Three dispatches recorded into `cmd`.            |
 | `OPTICS_GFX_ERROR_INVALID_ARGUMENT` | Null `cmd` / `desc` / `out`, wrong `desc->type`, non-null `next`, null `desc->input`, non-finite parameters, or input lacks a sampled bindless handle. |
+| `OPTICS_GFX_ERROR_INVALID_STATE` | The input still has a pending producer. Materialize it at a pass boundary first. |
 | `OPTICS_GFX_ERROR_UNSUPPORTED`      | Input format is not RGBA8/BGRA8_UNORM or RGBA16_SFLOAT, or the device lacks rgba16f storage for a 16F input. |
 | `OPTICS_GFX_ERROR_OUT_OF_MEMORY`    | Transient image allocation failed.                                               |
 | `OPTICS_GFX_ERROR_BACKEND_FAILURE`  | Compute pipeline or image creation rejected by the driver.                        |
@@ -129,7 +129,7 @@ All float parameters must be finite; non-finite values are
 | `blur` | Effect                                                                 |
 |--------|------------------------------------------------------------------------|
 | `0.0`  | Hard offset copy of the mask alpha, tinted and premultiplied.           |
-| `> 0`  | Separable two-pass Gaussian over the mask (radius `ceil(3 * blur)`), then a combine pass that samples the blurred mask at `p - offset`, tints, and premultiplies. |
+| `> 0`  | Separable two-pass Gaussian over the mask (radius `min(64, ceil(3 * blur))`), then a combine pass that samples the blurred mask at `p - offset`, tints, and premultiplies. |
 
 Three passes of one shader (`mode` 0/1/2) over two leased intermediates and
 one leased output. Dispatch shape is fixed per extent: sigma, offset, tint,
@@ -162,7 +162,7 @@ instead owns its two intermediates and output per frame-in-flight slot:
 reused, so driving it every frame grows nothing and never needs a
 device-wide wait.
 
-Accepts the same descriptor as `optics_gfx_effect_shadow` (`next` must be NULL).
+Accepts the same descriptor as `optics_gfx_effect_shadow` (`next` must be `nullptr`).
 Requires a recording frame at a pass boundary
 (`OPTICS_GFX_ERROR_INVALID_STATE` otherwise). The returned image is borrowed from
 the filter: valid until the same slot is applied again, the filter is
@@ -182,15 +182,21 @@ at a frame pass boundary:
 
 ```c
 optics_gfx_blur_filter *filter = nullptr;
-optics_gfx_blur_filter_create(device, &filter);
+optics_gfx_result result = optics_gfx_blur_filter_create(device, &filter);
+if (result != OPTICS_GFX_OK)
+    return result;
 
 optics_gfx_effect_blur_desc blur = OPTICS_GFX_EFFECT_BLUR_DESC_INIT;
 blur.input = captured_scene;
 blur.sigma = 5.0f;
 
 optics_gfx_image *output = nullptr; /* borrowed; do not release */
-optics_gfx_blur_filter_apply(filter, &(optics_gfx_blur_filter_apply_opts){
-                                         .frame = frame, .desc = &blur, .out = &output});
+result = optics_gfx_blur_filter_apply(filter, &(optics_gfx_blur_filter_apply_opts){
+    .frame = frame, .desc = &blur, .out = &output});
+if (result != OPTICS_GFX_OK) {
+    optics_gfx_blur_filter_release(filter);
+    return result;
+}
 ```
 
 The filter selects storage by `optics_gfx_frame_index(frame)`. Since
@@ -236,11 +242,15 @@ The output image handle is valid the moment the call returns, but the
 dispatches are only built and submitted when something requires the pixels, and
 a pass nothing requires is pruned at submit without touching the GPU.
 
-Two consequences a caller must know:
+If a filter cannot register its work, it can record directly. The same
+materialization call works in both cases. In Rust, call
+`BlurredImage::materialize` or `ShadowedImage::materialize` on the recording
+frame before opening Canvas.
 
 | Situation | What to do |
 |-----------|------------|
-| Another effect consumes the output (another effect or custom compute pass) | Nothing. The downstream effect materializes its input itself. |
+| A reusable filter or registered pass consumes the output | Declare the image as an input so the frame can order its producer. |
+| An exact operator or raw dispatch reads the output | Materialize the image first. Raw commands bypass the plan. |
 | A canvas pass draws the output | Call `optics_gfx_frame_materialize_image(frame, image)` **before** `optics_gfx_canvas_begin`. Sampling a still-deferred output inside a pass is rejected with `OPTICS_GFX_ERROR_INVALID_STATE`. |
 
 `optics_gfx_frame_materialize_image` requires a pass boundary (no canvas pass active)
@@ -264,7 +274,7 @@ OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_effect_promote(
 
 | Parameter   | Type             | Notes                                                                |
 |-------------|------------------|----------------------------------------------------------------------|
-| `transient` | `optics_gfx_image *`   | Must be an image returned by a optics_gfx_effect_* operator (has a storage bindless handle). |
+| `transient` | `optics_gfx_image *`   | Must be an image returned by an `optics_gfx_effect_*` operator (has a storage bindless handle). |
 | `out`       | `optics_gfx_image **`  | Receives a fresh image at refcount 1, registered into the sampled bindless slot, in `SHADER_READ_ONLY_OPTIMAL`. |
 
 ### Returns

@@ -376,7 +376,7 @@ differently:
 | Major (`N.0 → N+1.0`)        | May break                  | May break                  |
 
 Before 1.0 the SONAME carries the **full version string**, such as
-`liboptics_gfx.so.0.0.137`. A patch update can change descriptor layouts.
+`liboptics_gfx.so.0.1.0`. A patch update can change descriptor layouts.
 Rebuild consumers and generated bindings against matching headers and
 libraries whenever you upgrade.
 
@@ -707,7 +707,7 @@ macros:
 | `<prefix>_version(&major, &minor, &patch)` | Writes the runtime version components. |
 | `<prefix>_version_number()`     | Runtime equivalent.                                         |
 | `<prefix>_version_string()`     | `"M.m.p"` string for logging.                               |
-| `<prefix>_version_check(M, m, p)` | Same major and at least the requested (minor, patch).                |
+| `<prefix>_version_check(M, m, p)` | Exact equality with the three runtime components.                |
 
 `version_lockstep` compares compile-time macros and runtime accessors with
 Meson's project version. With `-Ddefault_library=both`, it exercises the

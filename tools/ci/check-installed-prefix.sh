@@ -13,6 +13,12 @@ INCDIR="$(dirname "$(find "$STAGE/root" -path '*/include/optics/optics.h' | head
 INCDIR="$(dirname "$INCDIR")"
 version=$(meson introspect --projectinfo "$build_dir" | python3 -c 'import json, sys; print(json.load(sys.stdin)["version"])')
 root="$(cd "$(dirname "$0")/../.." && pwd)"
+with_text=$(PYTHONPATH="$root/tests/project" python3 -B -c '
+from pathlib import Path
+from meson_info import Build
+import sys
+print(int(Build(Path(sys.argv[1])).text))
+' "$build_dir")
 cd "$STAGE"
 export PKG_CONFIG_PATH="$PCDIR"
 pc_args=()
@@ -27,7 +33,15 @@ else
   export LD_LIBRARY_PATH="$LIBDIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
   link_args+=("-Wl,-rpath,$LIBDIR")
 fi
-packages=(optics optics-gfx optics-text)
+packages=(optics optics-gfx)
+edges=(optics:optics-gfx)
+if (( with_text )); then
+  packages+=(optics-text)
+  edges+=(optics-text:optics-gfx optics:optics-text)
+elif [[ -f "$PCDIR/optics-text.pc" ]]; then
+  echo "Unexpected optics-text.pc in a graphics-only install" >&2
+  exit 1
+fi
 for package in "${packages[@]}"; do
     [[ -f "$PCDIR/$package.pc" ]] || { echo "Missing staged $package.pc" >&2; exit 1; }
     pkg-config --print-errors --exact-version="$version" "$package"
@@ -35,7 +49,7 @@ done
 pkg-config --validate "${packages[@]}"
 
 # Each component must reject a newer dependency even without the umbrella.
-for edge in optics-text:optics-gfx optics:optics-gfx optics:optics-text; do
+for edge in "${edges[@]}"; do
   consumer="${edge%:*}"
   dependency="${edge#*:}"
   sed 's/^Version:.*/Version: 999.0.0/' "$PCDIR/$dependency.pc" > "$dependency.pc"

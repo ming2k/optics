@@ -13,7 +13,13 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-30
+
 ### Changed
+
+- **Breaking version check.** Each `*_version_check` now compares all
+  three components exactly. Pass the version macros of the headers used
+  to compile the caller. Use `*_version_number` for ordering.
 
 - **Breaking distribution split.** The Optics umbrella exposes graphics
   and optional text. Window, UI, motion, application hosting and the Android
@@ -27,6 +33,12 @@ silently reading a different descriptor layout.
 
 ### Fixed
 
+- Keep Vulkan pass images and reusable filter intermediates alive through
+  frame retirement. Report command recording failures before executing
+  dependent work. Rust callers can materialize blur and shadow outputs
+  before drawing them. Shadow leases retain the device.
+- Preserve pending glyph atlas uploads on failure and advance the upload
+  epoch only on success. Keep CPU glyph runs intact across page rollover.
 - Retain Vulkan depth targets through frame retirement when multiple
   surfaces share a device. Rust pass recording rejects incompatible depth
   attachments before changing the frame.

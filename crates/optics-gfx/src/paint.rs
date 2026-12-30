@@ -2,9 +2,46 @@
 
 use super::*;
 
-// =====================================================================
-//  Paint + Path
-// =====================================================================
+pub(crate) fn raw_rect((x, y, w, h): (f32, f32, f32, f32)) -> sys::optics_gfx_rect {
+    sys::optics_gfx_rect { x, y, w, h }
+}
+
+// Immediate drawing and display-list recording share the same C geometry.
+pub(crate) fn rect_geometry(
+    bounds: (f32, f32, f32, f32),
+    corners: Option<(CornerRadii, f32)>,
+    stroke_width: f32,
+) -> sys::optics_gfx_geometry {
+    use sys::optics_gfx_geom_kind::*;
+    let rect = raw_rect(bounds);
+    let (kind, data) = match corners {
+        Some((radii, curvature)) => (
+            OPTICS_GFX_GEOM_RRECT,
+            sys::optics_gfx_geometry__bindgen_ty_1 {
+                rrect: sys::optics_gfx_geom_rrect_data {
+                    rect,
+                    radii: radii.to_raw(),
+                    curvature: clamp_curvature(curvature),
+                },
+            },
+        ),
+        None => (
+            OPTICS_GFX_GEOM_RECT,
+            sys::optics_gfx_geometry__bindgen_ty_1 {
+                rect: sys::optics_gfx_geom_rect_data { rect },
+            },
+        ),
+    };
+    sys::optics_gfx_geometry {
+        kind,
+        _pad: [0; 3],
+        stroke: sys::optics_gfx_stroke_style {
+            width: stroke_width,
+            ..Default::default()
+        },
+        __bindgen_anon_1: data,
+    }
+}
 
 /// Fixed-function blend mode used by Canvas paints.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]

@@ -78,17 +78,8 @@ void txt_logf(optics_text_ctx *t, optics_gfx_log_level level, const char *fmt, .
 #define ATLAS_W 4096
 #define ATLAS_H 4096
 #define ATLAS_PAD 1 /* transparent gutter between glyphs */
-/* Multi-page atlas ceiling. When the shelf packer exhausts a page the
- * allocator first opens a fresh page (a new R8 image with its own cursor
- * and dirty box) instead of clearing the atlas wholesale; a working set
- * that transiently exceeds one page therefore keeps every cached glyph
- * alive instead of forcing the next frame to re-rasterise everything
- * visible. The ceiling bounds device memory (pages x 16 MiB); reaching it
- * falls back to the legacy O(1) full reclaim. The CPU (device-less)
- * canvas keeps the single shared host buffer, so paging applies to the
- * GPU path only. */
+/* Bound GPU coverage to four R8 pages. CPU canvases use one host page. */
 #define TXT_ATLAS_MAX_PAGES 4
-#define TXT_ATLAS_ALL_PAGES 0xFF /* sentinel: flush every page */
 #define OPTICS_TEXT_HASH_CAP 16384
 #define OPTICS_TEXT_HASH_INIT 256
 #define TXT_STYLE_SLOTS 10 /* 5 CSS weight tiers (400/300/500/600/700) x 2 italic */
@@ -292,30 +283,16 @@ struct optics_text_ctx {
     glyph_cache *cache;
     txt_hinted_outline outlines[TXT_OUTLINE_SLOTS];
 
-    /* Multi-page GPU atlas. Page 0 is created lazily on first use exactly
-     * as the single image was; pages 1..n appear only when page n-1 is
-     * full and the cap allows another. The host coverage buffer
-     * (`atlas_pixels`) is shared by all pages: only one page's dirty box is
-     * ever pending at a time because the rasteriser always blits into the
-     * current page. */
+    /* Pages are append-only. Only the current page can gain new cells or
+     * carry a pending upload. Its shelf cursor and dirty box travel with
+     * the shared staging buffer, not with the sealed GPU images. */
     optics_gfx_image *atlas_pages[TXT_ATLAS_MAX_PAGES];
-    uint8_t atlas_page_count; /* pages in use; 0 until first allocation */
-    uint8_t atlas_page;       /* current packing page index */
-    uint32_t atlas_page_cursor_x[TXT_ATLAS_MAX_PAGES];
-    uint32_t atlas_page_cursor_y[TXT_ATLAS_MAX_PAGES];
-    uint32_t atlas_page_row_height[TXT_ATLAS_MAX_PAGES];
-    /* Per-page dirty boxes (exclusive max); TXT_ATLAS_ALL_PAGES flushes
-     * them all. Only the current page accumulates new marks. */
-    bool atlas_page_dirty[TXT_ATLAS_MAX_PAGES];
-    uint16_t atlas_page_dirty_x0[TXT_ATLAS_MAX_PAGES];
-    uint16_t atlas_page_dirty_y0[TXT_ATLAS_MAX_PAGES];
-    uint16_t atlas_page_dirty_x1[TXT_ATLAS_MAX_PAGES];
-    uint16_t atlas_page_dirty_y1[TXT_ATLAS_MAX_PAGES];
+    uint8_t atlas_page_count;
+    uint8_t atlas_page;
+    uint32_t atlas_cursor_x, atlas_cursor_y, atlas_row_height;
+    bool atlas_dirty;
+    uint16_t atlas_dirty_x0, atlas_dirty_y0, atlas_dirty_x1, atlas_dirty_y1;
     uint8_t *atlas_pixels;
-    /* Count of atlas_clear() calls (full-texture reclaims). Climbs when
-     * the working set exceeds every page; each clear forces the next
-     * frame to re-rasterise every visible glyph. Exposed via
-     * optics_text_get_stats for long-session diagnostics. */
     uint64_t atlas_clears;
     uint64_t atlas_uploads;     /* GPU region uploads issued (ADR-0193) */
     uint32_t atlas_batch_depth; /* >0: defer per-run encoder flushes until end_batch */
@@ -324,17 +301,9 @@ struct optics_text_ctx {
     uint64_t current_atlas_epoch;
     uint64_t frame_atlas_epoch[OPTICS_GFX_MAX_FRAMES_IN_FLIGHT];
 
-    optics_gfx_sampler *nearest_sampler;
-
     /* Reused per-call scratch for the placed-glyph list (grows, never per
      * call alloc). Not reentrant — the UI runs single-threaded. */
     txt_placed_glyph *layout_buf;
-    /* Tight-row staging for non-full-width atlas uploads (see
-     * atlas_upload_rect): retained so the hot flush path does not pay a
-     * malloc/free pair per flush. Not reentrant, same contract as
-     * layout_buf. */
-    uint8_t *atlas_upload_scratch;
-    size_t atlas_upload_scratch_cap;
     int layout_cap;
 
     /* Reused per-call scratch for the itemised run list + BiDi levels.
@@ -727,21 +696,16 @@ static inline uint8_t txt_bitmap_coverage(const uint8_t *row, unsigned x, unsign
 bool txt_atlas_init(optics_text_ctx *t);
 void txt_atlas_destroy(optics_text_ctx *t);
 void txt_clear_hinted_outlines(optics_text_ctx *t);
-glyph_entry *txt_glyph_get(optics_text_ctx *t, int face_id, uint32_t gid, uint32_t rpx,
-                           uint8_t phase, bool subpixel);
+/* A full page requires submitting pending quads before recycling the
+ * backing store. A failed advance leaves the old pages and cache intact. */
+[[nodiscard]] optics_gfx_result txt_atlas_advance_page(optics_text_ctx *t);
+[[nodiscard]] optics_gfx_result txt_atlas_flush(optics_text_ctx *t);
+glyph_entry *txt_glyph_rasterize(optics_text_ctx *t, int face_id, uint32_t gid, uint32_t rpx,
+                                 uint8_t phase, bool subpixel, bool *page_full);
 /* Signed [left, right) in device pixels from the snapped glyph origin.
  * An ink query never populates the atlas or affects glyph cache accounting. */
 bool txt_glyph_ink(optics_text_ctx *t, int face_id, uint32_t gid, uint32_t rpx, uint8_t phase,
                    bool subpixel, int *left, int *right);
-/* Mark a region of the CPU-side atlas pixels as modified (cache-miss
- * blit path). The region is uploaded to the GPU atlas image in one
- * batch by txt_atlas_flush(), avoiding a per-glyph GPU submit. */
-void txt_atlas_mark_dirty(optics_text_ctx *t, uint16_t x, uint16_t y, uint16_t w, uint16_t h);
-/* Upload the dirty bounding box to the GPU atlas image in a single
- * optics_gfx_image_update_region call, then clear the dirty box. No-op if
- * nothing is dirty. Called by optics_text_draw before each
- * optics_gfx_canvas_draw_glyph_run so quads never sample un-uploaded texels. */
-void txt_atlas_flush(optics_text_ctx *t);
 
 /* itemize.c — grows t->runs_buf / t->run_levels_buf to fit, fills them in
  * visual (left-to-right) order and returns the run count. Returns 0 on

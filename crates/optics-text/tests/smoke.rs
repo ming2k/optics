@@ -4,7 +4,12 @@
 
 #[test]
 fn reexported_gfx_is_reachable() {
-    assert!(!optics_text::gfx::version().is_empty());
+    assert_eq!(optics_text::version(), env!("CARGO_PKG_VERSION"));
+    assert_eq!(optics_text::version(), optics_text::gfx::version());
+    assert_eq!(
+        optics_text::version_number(),
+        optics_text::gfx::version_number()
+    );
 }
 
 #[test]

@@ -91,6 +91,60 @@ int main(void) {
     optics_gfx_blur_filter *blur = nullptr;
     OT_EXPECT(optics_gfx_blur_filter_create(d, &blur) == OPTICS_GFX_OK);
 
+    /* The frame owns deferred work even after the caller releases its
+     * source, filters and scratch. Keep only the final image for the query. */
+    {
+        optics_gfx_frame *frame = nullptr;
+        optics_gfx_image *source = nullptr, *intermediate = nullptr, *output = nullptr;
+        optics_gfx_blur_filter *first = nullptr;
+        optics_gfx_shadow_filter *second = nullptr;
+        OT_REQUIRE(optics_gfx_image_create(d, &idesc, &source) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_blur_filter_create(d, &first) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_shadow_filter_create(d, &second) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_surface_begin_frame(s, nullptr, &frame) == OPTICS_GFX_OK);
+        optics_gfx_effect_blur_desc bd = OPTICS_GFX_EFFECT_BLUR_DESC_INIT;
+        bd.input = source;
+        bd.sigma = 4;
+        OT_REQUIRE(
+            optics_gfx_blur_filter_apply(
+                first, &(optics_gfx_blur_filter_apply_opts){
+                           .frame = frame, .desc = &bd, .out = &intermediate}) == OPTICS_GFX_OK);
+        optics_gfx_image_release(source);
+        optics_gfx_effect_shadow_desc shadow = OPTICS_GFX_EFFECT_SHADOW_DESC_INIT;
+        shadow.input = intermediate;
+        shadow.blur = 4;
+        shadow.alpha = 1;
+        OT_REQUIRE(
+            optics_gfx_shadow_filter_apply(
+                second, &(optics_gfx_shadow_filter_apply_opts){
+                            .frame = frame, .desc = &shadow, .out = &output}) == OPTICS_GFX_OK);
+        output = optics_gfx_image_retain(output);
+        optics_gfx_blur_filter_release(first);
+        optics_gfx_shadow_filter_release(second);
+        OT_EXPECT(optics_gfx_frame_materialize_image(frame, output) == OPTICS_GFX_OK);
+        optics_gfx_image_release(output);
+        optics_gfx_frame_plan_counters stats = {};
+        OT_EXPECT(optics_gfx_frame_plan_stats(frame, &stats) == OPTICS_GFX_OK);
+        OT_EXPECT(stats.executed == 2);
+        OT_EXPECT(optics_gfx_frame_submit(frame) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_frame_present(frame) == OPTICS_GFX_OK);
+    }
+
+    /* A cancelled pass still clears its output's pending flag. */
+    {
+        optics_gfx_frame *frame = nullptr;
+        optics_gfx_image *output = nullptr;
+        OT_REQUIRE(optics_gfx_image_create(d, &idesc, &output) == OPTICS_GFX_OK);
+        OT_REQUIRE(optics_gfx_surface_begin_frame(s, nullptr, &frame) == OPTICS_GFX_OK);
+        optics_gfx_deferred_pass_desc desc = OPTICS_GFX_DEFERRED_PASS_DESC_INIT;
+        desc.record = dummy_pass_record;
+        desc.output_count = 1;
+        desc.outputs[0] = output;
+        OT_REQUIRE(optics_gfx_frame_register_pass(frame, &desc, nullptr) == OPTICS_GFX_OK);
+        optics_gfx_image_release(output);
+        optics_gfx_frame_cancel(frame);
+    }
+
     /* ---- 1. A deferred blur nothing samples is pruned ---- */
     {
         optics_gfx_frame *frame = nullptr;
