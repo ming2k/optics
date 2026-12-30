@@ -1,7 +1,7 @@
 # Rust Bindings
 
-The Rust crates live under repository-root `crates/`, symmetric 1:1 with the C23
-libraries under `libs/`. They are organized as a single Cargo workspace whose
+Each C23 library in `libs/` has a raw binding and a safe wrapper under
+`crates/`. They are organized as a single Cargo workspace whose
 manifest is at the repository root
 ([ADR-0159](../adr/0159-unified-cargo-workspace-and-optics-facade-bindings.md),
 [ADR-0163](../adr/0163-repository-root-cargo-workspace.md),
@@ -14,29 +14,13 @@ need a Rust toolchain.
 
 ## Direct Orthogonal Crates
 
-External consumers depend directly on the `optics-*` crate that matches the
-layer they need; upper crates re-export the safe crates whose types appear in
-their public API (`optics_app::{gfx, ui, window}`, `optics_ui::gfx`,
-`optics_text::gfx`):
+Use `optics-gfx` for GPU work, Canvas or software rendering. The
+`optics-text` crate provides text shaping and re-exports the graphics API as
+`optics_text::gfx`. Neither package owns a window or event loop. The caller
+selects a presentation surface or uses an offscreen target.
 
-```toml
-[dependencies]
-# Full desktop application (window + UI + canvas recording)
-optics-app = { git = "https://github.com/ming2k/optics" }
-
-# Headless rendering foundation only (zero Wayland/windowing/UI dependencies)
-optics-gfx = { git = "https://github.com/ming2k/optics" }
-
-# Headless UI layout and state machine (no OS window system)
-optics-ui = { git = "https://github.com/ming2k/optics" }
-```
-
-The Git form works because the Cargo workspace manifest is at the repository
-root. [Use Optics from a Rust Project](../how-to/use-optics-from-rust.md) walks
-through the full setup: building the C libraries, pointing the build at them,
-and running the result. A registry version will be documented once the publication gate below is
-met; do not assume a crates.io release exists because a version number appears
-in the workspace manifest.
+[Use Optics from a Rust Project](../how-to/use-optics-from-rust.md)
+covers native builds, path dependencies and runtime library discovery.
 
 ### Crate & Subsystem Mapping
 
@@ -44,9 +28,6 @@ in the workspace manifest.
 | :--- | :--- | :--- | :--- |
 | `optics-gfx` | Rendering & RHI | `sys` | `liboptics_gfx` |
 | `optics-text` | HarfBuzz Text Shaping | `gfx`, `sys` | `liboptics_text` |
-| `optics-ui` | Headless Immediate UI & Motion (`optics_ui::motion`) | `gfx`, `sys` | `liboptics_ui` |
-| `optics-window` | Native OS Window Shell | `sys` | `liboptics_window` |
-| `optics-app` | Application Shell | `gfx`, `ui`, `window`, `sys` | `liboptics_app` |
 
 ## Workspace Structure
 
@@ -62,9 +43,6 @@ and mirrors the one-way dependency graph of `libs/`:
   [Choose a Static or Shared Link](../how-to/choose-a-static-or-shared-link.md).
 - `optics-gfx-sys` / `optics-gfx`: Compile-time native GPU RHI (Vulkan 1.3+ / D3D12 / Metal 4), 2D vector canvas and CPU rendering. WASI builds select CPU or WebGPU.
 - `optics-text-sys` / `optics-text`: HarfBuzz text layout and glyph atlas.
-- `optics-ui-sys` / `optics-ui`: Declarative immediate-mode UI, Flex/Grid layout, retained state machine, and pure Safe Rust closed-form motion (`optics_ui::motion`, [ADR-0177](../adr/0177-absorb-motion-into-ui.md)).
-- `optics-window-sys` / `optics-window`: Native Wayland, Win32, Cocoa, and Android (`optics_window::android`, [ADR-0230](../adr/0230-touch-modality-scroll-physics-and-android-host-integration.md)) windowing and display pacing.
-- `optics-app-sys` / `optics-app`: Application shell joining `window` and `ui`.
 
 ## Version Lockstep
 
@@ -79,7 +57,7 @@ checks the public header versions against the same Meson project version.
 Build the C stack first:
 
 ```bash
-meson setup build -Dexamples=true -Dtests=true
+meson setup build -Dtests=true
 meson compile -C build
 ```
 

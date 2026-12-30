@@ -28,8 +28,8 @@ use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
 pub use optics_gfx_sys as sys;
 
 /// Library version string, from the linked library — the same value C's `OPTICS_GFX_VERSION_NUMBER` macros
-/// describe. Sibling crates (`ui`, `window`, `text`, `app`) carry matching
-/// wrappers, so a mixed-version process can be detected at startup.
+/// describe. Compare this with the text library version at startup to
+/// detect a mixed-version process.
 pub fn version() -> &'static str {
     // SAFETY: optics_gfx_version_string returns a static NUL-terminated string.
     unsafe { std::ffi::CStr::from_ptr(sys::optics_gfx_version_string()) }

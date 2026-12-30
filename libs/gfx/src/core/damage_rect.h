@@ -7,7 +7,7 @@
  * One frame can name at most this many disjoint device-pixel rectangles; a frame
  * that needs more degrades to one rectangle covering the whole extent, never to a
  * truncated list (ADR-0149 decision 3). Sized to the producer (ui reports at
- * most OPTICS_UI_DAMAGE_RECTS_CAPACITY = 64 regions). */
+ * most 64 regions). */
 #define OPTICS_GFX_FRAME_DAMAGE_CAPACITY OPTICS_GFX_DAMAGE_CAPACITY
 
 /* Integer rectangle in physical pixels. Backend-neutral (the Vulkan backend

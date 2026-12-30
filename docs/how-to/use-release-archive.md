@@ -42,8 +42,8 @@ PKG_CONFIG_PATH="$PWD/prefix/lib/pkgconfig" pkg-config --modversion optics
 
 The version should match the archive. If validation fails, extract a
 fresh verified copy. To rebuild shaders after editing sources, install Slang
-and configure a separate directory with `-Dshader_mode=source`. Tests and
-examples may compile additional shaders.
+and configure a separate directory with `-Dshader_mode=source`. Tests may
+compile additional shaders.
 
 ## Use Cargo offline
 
@@ -59,7 +59,7 @@ Optics sources. Cargo registry dependencies still need to be staged.
 
 In archives containing `crates/*/.cargo-checksum.json`, Cargo can resolve
 the Git source directly from the extracted workspace. Check for
-`crates/optics-app/.cargo-checksum.json` first. The published 0.0.130
+`crates/optics-text/.cargo-checksum.json` first. The published 0.0.130
 archive and earlier versions lack these files.
 
 Use the same Git URL and tag as the application manifest and an existing
@@ -86,7 +86,7 @@ separately because Cargo's file checksums only cover the crate directories.
 
 ## Package with Flatpak
 
-For a Rust application with a path dependency on `../optics/crates/optics-app`,
+For a Rust application with a path dependency on `../optics/crates/optics-text`,
 place the application sources under `app/` and build from that subdirectory.
 Add one Optics entry to the module's `sources` list. Replace the digest
 placeholder before building.

@@ -24,9 +24,9 @@ tagged descriptors, including `OPTICS_GFX_CANVAS_DESC_INIT`. Use a compound
 literal when omitted fields accept zero initialization.
 
 ```c
-optics_ui_response response = optics_ui_button(ui, &(optics_ui_button_opts){
+portico_ui_response response = portico_ui_button(ui, &(portico_ui_button_opts){
     .label = "Save",
-    .variant = OPTICS_UI_BUTTON_PRIMARY,
+    .variant = PORTICO_UI_BUTTON_PRIMARY,
 });
 ```
 
@@ -49,8 +49,7 @@ Specify the lifetime of referenced data separately from the descriptor.
 For example, [timestamp labels](../../../libs/gfx/include/optics/gfx/core.h)
 must survive collection on slot reuse. Stack storage is safe only if it
 outlives the entire borrow. Manage persistent state through explicit
-objects, stores or handles. Follow the [UI allocation contract](architecture.md#steady-state-ui-allocation)
-within the frame loop.
+objects, stores or handles.
 
 ## Review
 

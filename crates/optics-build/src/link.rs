@@ -7,13 +7,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const OPTICS_LIBS: &[&str] = &[
-    "optics_app",
-    "optics_window",
-    "optics_ui",
-    "optics_text",
-    "optics_gfx",
-];
+// A consumer project may use the same build helpers to link its own
+// native libraries on top of Optics. Only those two namespaces use the
+// archive and DLL conventions here. System dependencies pass through.
+fn is_native_component(package: &str, stem: &str) -> bool {
+    let project = package.split_once('-').map(|(prefix, _)| prefix);
+    stem.split_once('_')
+        .is_some_and(|(prefix, _)| prefix == "optics" || Some(prefix) == project)
+}
 
 /// Relay `rpath` link arguments published by upstream `-sys` or wrapper crates
 /// so this crate's binaries (tests and examples) find locally built shared
@@ -301,7 +302,7 @@ fn select_link_mode(
 /// Read the linkage the upstream Optics `-sys` crates already emitted.
 ///
 /// Every Optics `-sys` crate in one build must link the same way. A static
-/// `liboptics_gfx.a` next to a shared `liboptics_ui.so` (which itself needs
+/// `liboptics_gfx.a` next to a shared `liboptics_text.so` (which itself needs
 /// `liboptics_gfx.so`) puts two copies of gfx — two sets of globals — into one
 /// process. The upstream decision is therefore binding on dependents.
 fn upstream_linkage(dep_env_prefixes: &[&str]) -> Option<(String, Linkage)> {
@@ -363,9 +364,9 @@ fn resolve_linkage(
                 "{origin} asks for a {wanted} link of `{pkg_name}`, but {dep} \
                  already linked Optics {got}; one build must link every Optics \
                  module the same way.\n\
-                 Enable the `static` feature on every top-level `optics-*` \
-                 dependency (or on `optics-app`, which forwards it to `window`, \
-                 `ui`, and `gfx`), or set OPTICS_STATIC=1 / OPTICS_DYNAMIC=1 \
+                 Enable the `static` feature on every top-level native \
+                 dependency (or on a crate that forwards it to all native \
+                 dependencies), or set OPTICS_STATIC=1 / OPTICS_DYNAMIC=1 \
                  for the whole build."
             ));
         }
@@ -427,11 +428,7 @@ fn closure_archives(
 ) -> Result<Vec<(String, PathBuf)>, String> {
     let mut dirs = archive_search_dirs(pkg_name, &lib.link_paths);
     let mut archives = Vec::new();
-    for name in lib
-        .libs
-        .iter()
-        .filter(|n| OPTICS_LIBS.contains(&n.as_str()))
-    {
+    for name in lib.libs.iter().filter(|n| is_native_component(pkg_name, n)) {
         if let Ok(libdir) = pkg_config::get_variable(&name.replace('_', "-"), "libdir") {
             let dir = PathBuf::from(libdir);
             if !dirs.contains(&dir) {
@@ -458,7 +455,7 @@ fn closure_archives(
 /// occurrence carries link modifiers ("overriding linking modifiers from
 /// command line is not supported"), and some `pkg-config` implementations
 /// (pkgconf 1.8 on Ubuntu 24.04) repeat a module's closure, e.g. `optics_gfx`
-/// for `optics-window`. pkg-config lists a library after everything that
+/// for `optics-text`. pkg-config lists a library after everything that
 /// needs it, so the last occurrence preserves static link order. Libraries
 /// without an Optics archive are passed through unchanged: unmodified repeats
 /// are accepted, and their position can matter to a static link.
@@ -513,8 +510,9 @@ pub(super) fn probe_and_emit_link(
              Either:\n  \
              - build Optics (`meson setup build -Dtests=false && meson compile -C build`),\n  \
              - install {pkg_name} (`meson install` into a prefix on PKG_CONFIG_PATH),\n  \
-             - set OPTICS_BUILD_DIR=<optics>/build to link a meson build tree, or\n  \
+             - set {}_BUILD_DIR to link a Meson build tree, or\n  \
              - set {use_installed_var}=1 to skip the build-tree probe.",
+            use_installed_var.trim_end_matches("_USE_INSTALLED"),
         )
     });
 
@@ -595,12 +593,13 @@ pub(super) fn probe_and_emit_link(
         Linkage::Static => println!("cargo:rpaths="),
         Linkage::Dynamic => {
             if os == "windows" {
-                let optics_present: Vec<&str> = lib
+                let components: Vec<&str> = lib
                     .libs
                     .iter()
-                    .filter_map(|l| OPTICS_LIBS.iter().copied().find(|&o| o == l.as_str()))
+                    .map(String::as_str)
+                    .filter(|stem| is_native_component(pkg_name, stem))
                     .collect();
-                stage_windows_dlls(&lib.link_paths, &optics_present);
+                stage_windows_dlls(&lib.link_paths, &components, &pkg_version);
             } else {
                 for dir in &non_system_dirs {
                     println!("cargo:rustc-link-arg=-Wl,-rpath,{dir}");
@@ -622,22 +621,35 @@ fn emit_search_paths(lib: &pkg_config::Library) {
     }
 }
 
-fn stage_windows_dlls(link_dirs: &[PathBuf], stems: &[&str]) {
+fn profile_dir(out_dir: &Path) -> Option<&Path> {
+    out_dir
+        .ancestors()
+        .find(|path| path.ends_with("build"))?
+        .parent()
+}
+
+fn component_version<'a>(stem: &str, project_version: &'a str) -> &'a str {
+    // The build helper and the Optics DLLs share a version. Downstream
+    // bindings have an independent manifest and native package version.
+    if stem.starts_with("optics_") {
+        env!("CARGO_PKG_VERSION")
+    } else {
+        project_version
+    }
+}
+
+fn stage_windows_dlls(link_dirs: &[PathBuf], stems: &[&str], project_version: &str) {
     let Ok(out_dir) = env::var("OUT_DIR") else {
         return;
     };
-    let Some(profile_dir) = PathBuf::from(&out_dir)
-        .ancestors()
-        .nth(3)
-        .map(PathBuf::from)
-    else {
+    let Some(profile_dir) = profile_dir(Path::new(&out_dir)) else {
         println!(
             "cargo:warning=cannot derive the cargo profile dir from OUT_DIR={out_dir}; \
              DLLs not staged — add the meson library dir to PATH"
         );
         return;
     };
-    let mut destinations = vec![profile_dir.clone()];
+    let mut destinations = vec![profile_dir.to_path_buf()];
     for sub in ["deps", "examples"] {
         let dir = profile_dir.join(sub);
         if dir.is_dir() || std::fs::create_dir_all(&dir).is_ok() {
@@ -647,10 +659,11 @@ fn stage_windows_dlls(link_dirs: &[PathBuf], stems: &[&str]) {
     for link_dir in link_dirs {
         let search_dirs = [link_dir.clone(), link_dir.join("../bin")];
         for stem in stems {
+            let version = component_version(stem, project_version);
             let mut dll = search_dirs.iter().flat_map(|dir| {
                 [
-                    dir.join(format!("lib{stem}-{}.dll", env!("CARGO_PKG_VERSION"))),
-                    dir.join(format!("{stem}-{}.dll", env!("CARGO_PKG_VERSION"))),
+                    dir.join(format!("lib{stem}-{version}.dll")),
+                    dir.join(format!("{stem}-{version}.dll")),
                     dir.join(format!("{stem}.dll")),
                     dir.join(format!("lib{stem}.dll")),
                 ]

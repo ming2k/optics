@@ -32,7 +32,3 @@ test('doc_links_selftest', py, args : ['-B', doc_links, 'LinkChecker'], suite : 
 
 test('symbol_reference', py, args : ['-B', files('../../tools/gen_symbols.py'), '--check'], suite : 'lint')
 test('c_source_selftest', py, args : ['-B', files('test_c_source.py')], suite : 'tooling')
-test('android_tooling', py,
-  args : ['-B', '-m', 'unittest', 'discover', '-s', meson.project_source_root() / 'tools/android'],
-  suite : 'tooling', timeout : 60,
-)

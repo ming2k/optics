@@ -1,4 +1,4 @@
-/* Private context storage shared by text and UI. The device owns allocator
+/* Private text context storage. The device owns allocator
  * selection and accounts for each successful allocation exactly once. */
 #ifndef OPTICS_CONTEXT_ALLOC_H
 #define OPTICS_CONTEXT_ALLOC_H

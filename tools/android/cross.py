@@ -96,9 +96,6 @@ pkg_config_libdir = '{libdir.as_posix()}/pkgconfig'
 default_library = 'shared'
 libdir = 'lib'
 
-[project options]
-text = false
-
 [freetype2:project options]
 harfbuzz = 'disabled'
 png = 'disabled'

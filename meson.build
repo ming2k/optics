@@ -108,19 +108,13 @@ else
   tracy_dep = declare_dependency()
 endif
 
-# Runtime DevTools compile-time gate (ADR-0195).
-# auto = enabled when debug is true, compiled out in release builds.
-opt_devtools = get_option('devtools').enable_auto_if(get_option('debug')).enabled()
-devtools_cflag = '-DOPTICS_DEVTOOLS_ENABLED=' + (opt_devtools ? '1' : '0')
-add_project_arguments(devtools_cflag, language : 'c')
-
 # Component packages and the umbrella must agree on the exact ABI.
 optics_pkg_version = ' = ' + meson.project_version()
 
 # Windows archives and their consumers must reference symbols directly.
 optics_static_args = []
 if host_machine.system() == 'windows'
-  foreach mod : ['GFX', 'WINDOW', 'TEXT', 'UI', 'APP']
+  foreach mod : ['GFX', 'TEXT']
     optics_static_args += '-DOPTICS_' + mod + '_STATIC=1'
   endforeach
 endif
@@ -132,10 +126,9 @@ if optics_wasi
 endif
 
 # Enabling examples never changes the set of installed libraries.
-enabled_libraries = ['gfx', 'window']
-opt_ui = get_option('text')
-if opt_ui
-  enabled_libraries += ['text', 'ui', 'app']
+enabled_libraries = ['gfx']
+if get_option('text')
+  enabled_libraries += ['text']
 endif
 
 optics_requires = []
@@ -149,12 +142,12 @@ endforeach
 # ====================================================================
 optics_inc = include_directories('include')
 
-optics_deps = [gfx_dep, window_dep]
+optics_deps = [gfx_dep]
 optics_compile_args = []
 
-if opt_ui
-  optics_deps += [text_dep, ui_dep, app_dep]
-  optics_compile_args = ['-DOPTICS_HAVE_TEXT=1', '-DOPTICS_HAVE_UI=1', '-DOPTICS_HAVE_APP=1']
+if get_option('text')
+  optics_deps += [text_dep]
+  optics_compile_args = ['-DOPTICS_HAVE_TEXT=1']
 endif
 
 install_headers('include/optics/optics.h', subdir : 'optics')
@@ -169,30 +162,24 @@ pkg.generate(
   libraries    : optics_dep,
   name         : 'optics',
   filebase     : 'optics',
-  description  : 'High-performance C23 graphics and UI stack (umbrella facade)',
+  description  : 'Graphics infrastructure for interactive software',
   version      : meson.project_version(),
   requires     : optics_requires,
   extra_cflags : optics_compile_args,
 )
 
-if get_option('examples')
-  if optics_android
-    subdir('examples/android')
-  else
-    subdir('examples/getting_started')
-    subdir('examples/showcase')
-    subdir('tools/probes')
-  endif
+if get_option('examples') and not optics_android
+  subdir('examples/getting_started')
 endif
 
 # Default test setup contract (FIRST + Silent):
 # `meson test -C build` runs only the fast, headless correctness layers and
-# tree gates (unit, integration, e2e, lint, tooling). Slow benchmarks, fuzz
-# harnesses, and real-window compositor conformance tests are excluded by
+# tree gates (unit, integration, e2e, lint, tooling). Slow benchmarks and fuzz
+# harnesses are excluded by
 # default and run only when explicitly requested via `--suite <name>`.
 # When any sanitizer is enabled, the same exclusions are combined with the
 # sanitizer environment (LSan suppressions, abort-on-error, 4x timeout).
-default_excluded_suites = ['bench', 'fuzz', 'conformance']
+default_excluded_suites = ['bench', 'fuzz']
 
 san_opts = get_option('b_sanitize')
 if san_opts != 'none' and san_opts != ''

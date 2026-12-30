@@ -107,7 +107,7 @@ mechanisms across `libs/text`, `libs/ui`, and `crates/optics-ui`:
 - Verified by deterministic synthetic-TTF proofs in
   [the text lifecycle tests](../../libs/text/tests/test_text_lifecycle.c),
   [the `optics-text` Rust bindings](../../crates/optics-text/src/lib.rs), and
-  [the `optics-ui` custom font integration tests](../../crates/optics-ui/tests/custom_fonts.rs).
+  [the `optics-ui` custom font integration tests](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/crates/optics-ui/tests/custom_fonts.rs).
 
 ## References
 

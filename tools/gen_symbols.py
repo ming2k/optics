@@ -3,7 +3,7 @@
 
 The symbol reference used to be maintained by hand and drifted until every row
 named a function that no longer existed. It is now derived: every exported
-function of every library (`OPTICS_<MOD>_API` or `OPTICS_<MOD>_INLINE`),
+function of every library (`_API` or `_INLINE` in the library namespace),
 grouped by library and header, with the first sentence of the comment directly
 above its declaration.
 
@@ -26,9 +26,6 @@ OUT = ROOT / "docs" / "reference" / "symbols.md"
 LIBRARIES = [
     ("gfx", "rendering foundation, 2D canvas and platform-specific GPU APIs"),
     ("text", "text shaping, layout and glyph runs"),
-    ("window", "native window, event pump and platform services"),
-    ("ui", "immediate-mode UI engine"),
-    ("app", "application shell"),
 ]
 
 HEADER = """# Symbol Reference
@@ -85,8 +82,9 @@ def doc_before(text: str, pos: int) -> str:
 def symbols(mod: str, header: Path) -> list[tuple[str, str]]:
     text = header.read_text(encoding="utf-8")
     code = strip_comments(text)
+    prefix = f"optics_{mod}"
     decl = re.compile(
-        rf"\bOPTICS_{mod.upper()}_(?:API|INLINE)\b[^;{{]*?\b(optics_{mod}_(?!_)[a-z0-9_]+)\s*\("
+        rf"\b{prefix.upper()}_(?:API|INLINE)\b[^;{{]*?\b({prefix}_(?!_)[a-z0-9_]+)\s*\("
     )
     out, seen = [], set()
     for m in decl.finditer(code):
@@ -105,7 +103,7 @@ def render() -> str:
     for mod, title in LIBRARIES:
         inc = ROOT / "libs" / mod / "include" / "optics"
         if not inc.is_dir():
-            continue
+            raise FileNotFoundError(inc)
         entry = inc / f"{mod}.h"
         headers = [entry] if entry.is_file() else []
         headers += sorted(p for p in (inc / mod).rglob("*.h")) if (inc / mod).is_dir() else []
@@ -114,7 +112,7 @@ def render() -> str:
             rows = symbols(mod, h)
             if not rows:
                 continue
-            rel = h.relative_to(ROOT / "libs" / mod / "include").as_posix()
+            rel = h.relative_to(inc.parent).as_posix()
             lines = [f"### `<{rel}>`", "", "| Symbol | Description |", "|--------|-------------|"]
             lines += [f"| `{name}` | {doc} |" for name, doc in rows]
             sections.append("\n".join(lines))

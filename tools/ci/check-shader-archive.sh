@@ -36,7 +36,7 @@ PY
 
 # A fresh cache forces Cargo to configure the unpacked C libraries in auto mode.
 export OPTICS_CACHE_DIR="$work/cache" CARGO_TARGET_DIR="$work/target"
-cargo build --locked --offline -p optics-app --example hello --features static
+cargo build --locked --offline -p optics-text --lib --features static
 
 # Resolve a real path dependency outside the distributed workspace. Seed resolution
 # with the fetched versions, then require the resulting application lockfile.
@@ -49,11 +49,11 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-optics-app = { path = "optics/crates/optics-app", features = ["static"] }
+optics-text = { path = "optics/crates/optics-text", features = ["static"] }
 TOML
 cat > "$work/app/src/main.rs" <<'RS'
 fn main() {
-    assert_eq!(optics_app::window::version(), env!("OPTICS_EXPECTED_VERSION"));
+    assert_eq!(optics_text::gfx::version(), env!("OPTICS_EXPECTED_VERSION"));
 }
 RS
 version=$(meson introspect --projectinfo meson.build | jq -er .version)
@@ -65,7 +65,7 @@ version=$(meson introspect --projectinfo meson.build | jq -er .version)
     # Model a consumer with a Git lockfile before the release tag exists.
     # The reserved domain and synthetic revision cannot be fetched.
     url=https://optics.invalid/optics
-    sed -i "s|path = \"optics/crates/optics-app\"|git = \"$url\", tag = \"v$version\"|" Cargo.toml
+    sed -i "s|path = \"optics/crates/optics-text\"|git = \"$url\", tag = \"v$version\"|" Cargo.toml
     sed -i "/^name = \"optics-/a source = \"git+$url?tag=v$version#0000000000000000000000000000000000000000\"" Cargo.lock
     # The enclosing workspace must not capture Optics workspace inheritance.
     echo '[workspace]' >> Cargo.toml

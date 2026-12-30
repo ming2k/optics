@@ -59,11 +59,11 @@ the join, selection replacement or line breaks. Mutating the edit buffer
 during composition would expose provisional bytes to undo and the IME.
 A single bounding box would underline unrelated text between visual runs.
 
-[Widget tests](../../libs/ui/tests/widgets/test_textedit.c) compare the
+[Widget tests](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/libs/ui/tests/widgets/test_textedit.c) compare the
 platform caret before and after an identical commit and inspect the marks
 across hard breaks, soft wraps and scrolling. They also exercise reversed
 selection, cancellation and offsets within a scalar. The
-[allocation test](../../libs/ui/tests/test_zero_alloc.c) exercises repeated
+[allocation test](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/libs/ui/tests/test_zero_alloc.c) exercises repeated
 composition under the frame heap counter.
 
 ## Consequences

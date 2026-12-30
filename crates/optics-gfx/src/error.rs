@@ -17,7 +17,7 @@ impl Error {
     }
 
     /// Wrap a raw `optics_gfx_result` as this crate's error. Public so sibling
-    /// crates in the stack (`optics-text`, `optics-ui`, …) reuse the one
+    /// crates such as `optics-text` can reuse the same
     /// error type instead of declaring structurally identical copies.
     pub fn from_raw(rc: sys::optics_gfx_result) -> Error {
         Error(rc)

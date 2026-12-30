@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check library boundaries, public headers and window surface ownership.
+"""Check Optics library boundaries and public headers.
 
 Run --self-test to exercise the same checks on synthetic source snippets.
 Meson separately verifies the configured header installation plan.
@@ -25,7 +25,7 @@ STDOUT_RE = re.compile(
 
 # Match identifier fragments such as optics_gfx_effect_liquid_glass (ADR-0183).
 MATERIAL_RE = re.compile(
-    r"optics_material"
+    r"(?:optics|portico)_material"
     r"|prism_"
     r"|liquid_glass"
     r"|frosted_glass"
@@ -34,7 +34,7 @@ MATERIAL_RE = re.compile(
     r"|\bmica\b"
     r"|mica_[a-z0-9_]"
     r"|_mica\b"
-    r"|OPTICS_(?:UI|GFX)_[A-Z0-9_]*"
+    r"|(?:OPTICS|PORTICO)_(?:UI|GFX)_[A-Z0-9_]*"
     r"(?:LIQUID_GLASS|FROSTED|ACRYLIC|MICA)[A-Z0-9_]*",
     re.IGNORECASE,
 )
@@ -47,21 +47,12 @@ LIBC_ALLOC_RE = re.compile(
     r"(?<![\w.>])(?:malloc|calloc|realloc|aligned_alloc|strdup|strndup|free)\s*\)*\s*\("
 )
 
-# Match whole identifiers, including address-taking and parenthesized calls.
-# Comments and literals have already been stripped when these run.
-WINDOW_BEGIN_FRAME_RE = re.compile(r"\boptics_gfx_surface_begin_frame\b")
-WINDOW_BEGIN_FRAME_OWNER = Path("libs/window/src/frame/frame_mailbox.c")
-SURFACE_WRITE_RE = re.compile(r"\bwl_surface_(?:attach|damage(?:_buffer)?)\b")
-CURSOR_SURFACE_OWNER = Path("libs/window/src/wayland/cursor.c")
-CURSOR_TARGET_RE = re.compile(r"\s*\(\s*target\s*->\s*cursor_surface\s*,")
-CURSOR_MEMBER_RE = re.compile(r"(?:->|\.)\s*cursor_surface\b")
-WINDOW_SURFACE_MEMBER_RE = re.compile(r"(?:->|\.)\s*surface\b")
 SOURCE_SUFFIXES = {".c", ".h", ".m", ".mm"}
 
 PUBLIC_SYMBOL_DECL_RE = re.compile(
-    r"\bOPTICS_[A-Z]+_(?:API|INLINE)\b[^;{]*?\boptics_[a-z]+_[a-z0-9_]+\s*\("
+    r"\b(?:OPTICS|PORTICO)_[A-Z]+_(?:API|INLINE)\b[^;{]*?\b(?:optics|portico)_[a-z]+_[a-z0-9_]+\s*\("
 )
-FORBIDDEN_LIB_DIRS = ("svg", "scene", "material", "motion")
+FORBIDDEN_LIB_DIRS = ("svg", "scene", "material", "motion", "window", "ui", "app")
 SHADER_SUFFIXES = {".slang", ".glsl", ".comp", ".frag", ".vert"}
 BOUNDARY_SUFFIXES = SOURCE_SUFFIXES | SHADER_SUFFIXES
 
@@ -73,11 +64,9 @@ GPU_HEADER_RE = re.compile(
 LIBRARY_DEPENDENCIES = {
     "gfx": set(),
     "text": {"gfx"},
-    "window": {"gfx"},
-    "ui": {"gfx", "text"},
-    "app": {"gfx", "text", "window", "ui"},
 }
-MODULE_HEADER_RE = re.compile(r"optics/([a-z]+)(?:\.h$|/)")
+MODULE_HEADER_RE = re.compile(r"(optics|portico)/([a-z]+)(?:\.h$|/)")
+RETIRED_PREFIX_RE = re.compile(r"\boptics_(?:ui|window|app)(?:_|\b)", re.IGNORECASE)
 
 
 def line_of(text: str, offset: int) -> int:
@@ -85,7 +74,7 @@ def line_of(text: str, offset: int) -> int:
 
 
 def check_source(rel: Path, raw: str) -> list[str]:
-    """Check a repository-relative path under libs/ or the umbrella include/."""
+    """Check a repository-relative source."""
     errors: list[str] = []
     umbrella = rel.parts[0] == "include"
     public = umbrella or (len(rel.parts) > 3 and rel.parts[2] == "include")
@@ -96,42 +85,28 @@ def check_source(rel: Path, raw: str) -> list[str]:
     if public and rel.suffix == ".h" and PUBLIC_SYMBOL_DECL_RE.search(code):
         if 'extern "C"' not in strip_comments(raw, keep_strings=True):
             errors.append(f'{rel}: declares public symbols without an extern "C" guard')
-    if umbrella:
-        return errors
-
-    mod = rel.parts[1]
+    mod = "optics" if umbrella else rel.parts[1]
 
     def reject(pattern: re.Pattern[str], message: str) -> None:
         for match in pattern.finditer(code):
             errors.append(f"{rel}:{line_of(code, match.start())}: {message}")
 
-    reject(RETIRED_MOTION_RE, "use <optics/ui/motion.h> instead of the retired motion library")
+    reject(RETIRED_PREFIX_RE, "retired window, UI or app namespace")
+    reject(RETIRED_MOTION_RE, "retired motion namespace")
     reject(MATERIAL_RE, f"{mod} references a branded OS material")
     # Tests follow their library's include boundaries. Only production
-    # sources implement the shared library's I/O and presenter contracts.
+    # sources implement the shared library's I/O and allocation contracts.
     production = rel.suffix in SOURCE_SUFFIXES and not is_library_test(rel)
     if production:
         reject(STDOUT_RE, "shared library writes to stdout")
         # Platform font matches are created and destroyed by the same adapter.
-        if (mod in {"text", "ui"} or rel == Path("libs/context_alloc.h")) and rel not in FONT_ADAPTERS:
+        if (mod == "text" or rel == Path("libs/context_alloc.h")) and rel not in FONT_ADAPTERS:
             reject(LIBC_ALLOC_RE, "route context storage through the device allocator (ADR-0135)")
-    if mod == "window" and production:
-        if rel != WINDOW_BEGIN_FRAME_OWNER:
-            reject(WINDOW_BEGIN_FRAME_RE, "use optics_window_frame_begin to record damage (ADR-0205)")
-        if rel == CURSOR_SURFACE_OWNER:
-            reject(WINDOW_SURFACE_MEMBER_RE, "keep the window surface out of cursor.c (ADR-0217)")
-        else:
-            reject(CURSOR_MEMBER_RE, "cursor.c owns the cursor surface (ADR-0217)")
-        for match in SURFACE_WRITE_RE.finditer(code):
-            if rel == CURSOR_SURFACE_OWNER and CURSOR_TARGET_RE.match(code, match.end()):
-                continue
-            errors.append(
-                f"{rel}:{line_of(code, match.start())}: "
-                "WSI owns swapchain buffers and damage (ADR-0205, ADR-0217)"
-            )
-
     # Shared private headers may use only the base library.
-    allowed = {"gfx"} if rel.parent == Path("libs") else LIBRARY_DEPENDENCIES.get(mod, ())
+    if umbrella:
+        allowed = set(LIBRARY_DEPENDENCIES)
+    else:
+        allowed = {"gfx"} if rel.parent == Path("libs") else LIBRARY_DEPENDENCIES.get(mod, ())
     # Read quoted paths from raw text, but ignore directives inside comments.
     for match in INCLUDE_RE.finditer(raw):
         if code[match.start(1)] != "#":
@@ -140,6 +115,10 @@ def check_source(rel: Path, raw: str) -> list[str]:
         # Resolve relative includes from the including file. A sibling's
         # private headers must not bypass the public dependency graph.
         target = Path(posixpath.normpath((rel.parent / header).as_posix()))
+        if target.is_absolute() or target.parts[:1] == ("..",):
+            errors.append(f"{rel}:{line_of(raw, match.start())}: "
+                          f"use installed headers between projects: {header}")
+            continue
         if len(target.parts) >= 4 and target.parts[0] == "libs" and target.parts[1] != mod:
             sibling = target.parts[1]
             if sibling in LIBRARY_DEPENDENCIES:
@@ -149,9 +128,11 @@ def check_source(rel: Path, raw: str) -> list[str]:
                     continue
                 header = "/".join(target.parts[3:])
         module = MODULE_HEADER_RE.match(header)
-        owner = module.group(1) if module else None
+        owner = module.group(2) if module else None
         if mod != "gfx" and GPU_HEADER_RE.fullmatch(header):
             reason = "graphics-API header forbidden above gfx (ADR-0212)"
+        elif header.startswith("portico/"):
+            reason = "Optics cannot depend on Portico"
         elif owner in FORBIDDEN_LIB_DIRS:
             reason = "retired library header"
         elif header == "optics/optics.h":
@@ -172,12 +153,16 @@ def check_tree() -> list[str]:
                 raw = path.read_text(encoding="utf-8", errors="replace")
                 errors += check_source(path.relative_to(ROOT), raw)
 
+    for mod in LIBRARY_DEPENDENCIES:
+        headers = ROOT / "libs" / mod / "include"
+        if not (headers / "optics" / (mod + ".h")).is_file():
+            errors.append(f"{headers.relative_to(ROOT)}: missing <optics/{mod}.h>")
+        for header in headers.rglob("*.h"):
+            if not header.is_relative_to(headers / "optics"):
+                errors.append(f"{header.relative_to(ROOT)}: wrong public header namespace")
     for mod in FORBIDDEN_LIB_DIRS:
         if (ROOT / "libs" / mod).exists():
             errors.append(f"libs/{mod}: retired top-level library must not exist in the core stack")
-    for owner in (CURSOR_SURFACE_OWNER, WINDOW_BEGIN_FRAME_OWNER):
-        if not (ROOT / owner).is_file():
-            errors.append(f"{owner}: expected window backend source does not exist")
     return errors
 
 
@@ -196,13 +181,13 @@ MUST_MATCH = (
     "mica.comp.slang",
     "optics_gfx_effect_liquid_glass",
     "optics_gfx_effect_frosted_glass",
-    "optics_ui_style_liquid_glass_apply",
+    "portico_ui_style_liquid_glass_apply",
     "liquid_glass_apply",
     "acrylic_warmth",
     "mica_surface",
     "mica_blur",
-    "OPTICS_UI_MATERIAL_MICA",
-    "OPTICS_UI_MATERIAL_LIQUID_GLASS",
+    "PORTICO_UI_MATERIAL_MICA",
+    "PORTICO_UI_MATERIAL_LIQUID_GLASS",
     "OPTICS_GFX_EFFECT_LIQUID_GLASS",
     "OPTICS_GFX_MICA_STRENGTH",
 )
@@ -210,7 +195,6 @@ MUST_MATCH = (
 MUST_NOT_MATCH = (
     "optics_gfx_effect_blur",
     "optics_gfx_effect_shadow",
-    "optics_ui_layout_opts",
     "critical_section",
     "medical_imaging",
     "metrics",
@@ -229,19 +213,16 @@ def self_test() -> list[str]:
 
     gfx = Path("libs/gfx/src/test.c")
     errors += check_source(Path("libs/context_alloc.h"), "#include <optics/gfx/core.h>")
-    expect_rejected(Path("libs/context_alloc.h"), "#include <optics/ui.h>")
+    expect_rejected(Path("libs/context_alloc.h"), "#include <portico/ui.h>")
     expect_rejected(Path("libs/context_alloc.h"), "malloc(size);")
     expect_rejected(Path("libs/text/src/txt_platform_font_other.c"), "free(ptr);")
-    expect_rejected(Path("libs/ui/src/store.c"), "return calloc(1, n);")
     expect_rejected(Path("libs/text/src/cache.h"), "(free)(p);")
-    errors += check_source(Path("libs/ui/src/layout.c"), "float free = width - used;")
     errors += check_source(Path("libs/text/src/txt_platform_font_fontconfig.c"), "free(path);")
-    errors += check_source(Path("libs/ui/tests/allocator.c"), "free(buffer);")
     errors += check_source(Path("libs/gfx/tests/bench/bench.c"), 'puts("report");')
     expect_rejected(Path("libs/gfx/src/tests/helper.c"), 'puts("report");')
     expect_rejected(Path("libs/gfx/tests/test.c"), "#include <optics/text.h>")
-    expect_rejected(Path("libs/ui/tests/test.c"), "#include <optics/optics.h>")
     expect_rejected(Path("libs/text/tests/test.c"), "#include <optics/gfx/vulkan.h>")
+    expect_rejected(Path("include/optics/optics.h"), "#include <portico/window.h>")
     for text in MUST_MATCH:
         expect_rejected(gfx, text)
     for text in MUST_NOT_MATCH:
@@ -259,73 +240,30 @@ def self_test() -> list[str]:
         expect_rejected(header, '/* extern "C" */ ' + declaration)
         errors += check_source(header, 'extern "C" { ' + declaration + ' }')
 
-    cursor = CURSOR_SURFACE_OWNER
-    presenter = Path("libs/window/src/wayland/presenter.c")
-    begin = "optics_gfx_surface_begin_frame(surface, nullptr, &frame);"
-    errors += check_source(WINDOW_BEGIN_FRAME_OWNER, begin)
-    expect_rejected(presenter, begin)
-    expect_rejected(presenter, "r = optics_gfx_surface_begin_frame (s, &desc, &f);")
-    errors += check_source(presenter, "optics_window_frame_begin(surface, &dmg, &frame);")
-    errors += check_source(presenter, "my_optics_gfx_surface_begin_frame(s);")
-    errors += check_source(presenter, "wl_surface_commit(pl->surface); wl_surface_damage_count = 0;")
-    errors += check_source(presenter, '/* wl_surface_damage */ const char *s = "wl_surface_attach";')
-    for name in ("wl_surface_attach", "wl_surface_damage", "wl_surface_damage_buffer"):
-        allowed = f"{name} /* cursor */ (target -> cursor_surface, 0, 0, w, h);"
-        errors += check_source(cursor, allowed)
-        for file, code in (
-            (presenter, allowed),
-            (presenter, f"{name}(pl->surface, 0, 0, w, h);"),
-            (cursor, f"{name}(pl->surface, 0, 0, w, h);"),
-            (cursor, f"{name}(surface, 0, 0, w, h);"),
-            (cursor, f"{name}(target->cursor_surface_other, 0, 0, w, h);"),
-            (cursor, f"auto indirect = &{name};"),
-            (cursor, f"({name})(pl->surface, 0, 0, w, h);"),
-        ):
-            expect_rejected(file, code)
-    expect_rejected(presenter, "pl->mouse.cursor_surface = pl->surface;")
-    expect_rejected(cursor, "target->cursor_surface = pl->surface;")
-
-    for mod, directive in (
-        ("gfx", "#include <optics/text.h>"),
-        ("text", '#include "optics/ui/motion.h"'),
-        ("window", "#include <optics/text.h>"),
-        ("ui", "#include <optics/app.h>"),
-        ("gfx", "#include <optics/optics.h>"),
-        ("text", "#include <vulkan/vulkan.h>"),
-        ("app", "#include <vulkan/vulkan_wayland.h>"),
-        ("ui", "#include <optics/gfx/vulkan.h>"),
-        ("ui", '#include "d3d12.h"'),
-        ("ui", '#include <dxgi1_6.h>'),
-        ("ui", '#include <webgpu/webgpu.h>'),
-        ("window", "#import <Metal/Metal.h>"),
-        ("window", '#include "optics/ui.h"'),
-        ("ui", "#include <optics/window/host.h>"),
-        ("ui", '#include "../../window/include/optics/window/host.h"'),
-        ("window", '#include "../../ui/src/internal.h"'),
-        ("text", '#include "../../gfx/src/core/platform.h"'),
-        ("text", '#include "../../gfx/include/optics/gfx/vulkan.h"'),
-        ("ui", "#include <optics/gfx/../window/host.h>"),
-        ("gfx", '#include "optics/motion.h"'),
-        ("ui", '#include "optics/material/surface.h"'),
-        ("window", 'puts("debug");'),
-        ("window", "int optics_motion_frame;"),
-        ("app", "int optics_app_mica;"),
+    for directive in (
+        "#include <optics/text.h>",
+        "#include <portico/window.h>",
+        "#include <optics/optics.h>",
+        "#include <optics/motion.h>",
+        '#include "../../../../portico/libs/ui/src/internal.h"',
+        "void optics_ui_old_name(void);",
+        "int optics_motion_frame;",
+        'puts("debug");',
     ):
-        path = Path("libs") / mod / "src" / "test.m"
-        expect_rejected(path, directive)
-        errors += check_source(path, f"/*\n{directive}\n*/")
-    for mod, directive in (
-        ("gfx", "#include <vulkan/vulkan.h>"),
-        ("window", "#include <optics/gfx/core.h>"),
-        ("ui", "#include <optics/text.h>"),
-        ("ui", '#include "../text/include/optics/text.h"'),
-        ("ui", '#include "src/text/seam.h"'),
-        ("app", "#include <optics/gfx/core.h>"),
-        ("ui", "#include <optics/ui/motion.h>"),
-        ("app", '#include "optics/window.h"\n#include <optics/ui.h>'),
+        expect_rejected(gfx, directive)
+        errors += check_source(gfx, f"/*\n{directive}\n*/")
+    text = Path("libs/text/src/shape.c")
+    for directive in (
+        "#include <portico/portico.h>",
+        "#include <optics/window.h>",
+        "#include <portico/ui/motion.h>",
+        "#include <vulkan/vulkan.h>",
+        '#include "../../gfx/src/core/platform.h"',
+        '#include "../../gfx/include/optics/gfx/vulkan.h"',
     ):
-        errors += check_source(Path("libs") / mod / "test.h", directive)
-
+        expect_rejected(text, directive)
+    errors += check_source(gfx, "#include <vulkan/vulkan.h>")
+    errors += check_source(text, '#include "../../gfx/include/optics/gfx/core.h"')
     return errors
 
 

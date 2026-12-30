@@ -156,7 +156,7 @@ typedef struct optics_gfx_canvas_attachment {
  * the consumer has seen the set destroys the localisation irrecoverably — the
  * union of a top strip and a bottom dock is the whole output — so this type
  * carries the whole list and the backend scissors each rectangle independently
- * rather than collapsing. See `optics_ui_damage_rects` for the producer side.
+ * rather than collapsing.
  *
  * Rectangles are expected disjoint but overlap is harmless: a scissored repaint
  * is idempotent. */

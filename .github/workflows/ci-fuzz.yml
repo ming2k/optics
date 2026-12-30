@@ -28,6 +28,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 env:
   DEBIAN_FRONTEND: noninteractive
 
@@ -43,8 +46,6 @@ jobs:
           - {module: text, name: text_shape}
           - {module: gfx, name: coverage_raster}
           - {module: gfx, name: display_list_deserialize}
-          - {module: ui, name: ui_store}
-          - {module: ui, name: ui_store_model}
     steps:
       - uses: actions/checkout@v4
 

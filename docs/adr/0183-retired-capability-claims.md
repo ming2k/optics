@@ -174,7 +174,7 @@ untouched, because the snapshot is history.
 
 The live inventory and the live option set each have exactly one home — the
 `meson.build` files and `meson_options.txt` — with the quick start, the tutorial
-and [Run and Explore Examples](../how-to/run-and-explore-examples.md) pointing at
+and [Run and Explore Examples](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/docs/how-to/run-and-explore-examples.md) pointing at
 them rather than restating them in a second list that can drift.
 
 ## Consequences

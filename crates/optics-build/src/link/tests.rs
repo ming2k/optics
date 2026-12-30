@@ -47,26 +47,26 @@ fn archives(names: &[&str]) -> Vec<(String, PathBuf)> {
 #[test]
 fn static_closure_names_each_archive_once_at_its_last_position() {
     // pkgconf 1.8 (Ubuntu 24.04) repeats optics-gfx's closure ahead of
-    // optics-window's own libraries.
+    // optics-text's own libraries.
     let libs = libs(&[
         "m",
         "vulkan",
         "optics_gfx",
         "m",
-        "optics_window",
+        "optics_text",
         "m",
         "optics_gfx",
         "vulkan",
         "xkbcommon",
     ]);
-    let archives = archives(&["optics_window", "optics_gfx"]);
+    let archives = archives(&["optics_text", "optics_gfx"]);
     assert_eq!(
         static_link_lib_directives(&libs, &archives, "linux"),
         [
             "m",
             "vulkan",
             "m",
-            "static:-bundle=optics_window",
+            "static:-bundle=optics_text",
             "m",
             "static:-bundle=optics_gfx",
             "vulkan",
@@ -77,12 +77,12 @@ fn static_closure_names_each_archive_once_at_its_last_position() {
 
 #[test]
 fn static_closure_without_repeats_is_unchanged() {
-    let libs = libs(&["optics_window", "m", "optics_gfx", "vulkan"]);
-    let archives = archives(&["optics_window", "optics_gfx"]);
+    let libs = libs(&["optics_text", "m", "optics_gfx", "vulkan"]);
+    let archives = archives(&["optics_text", "optics_gfx"]);
     assert_eq!(
         static_link_lib_directives(&libs, &archives, "linux"),
         [
-            "static:-bundle=optics_window",
+            "static:-bundle=optics_text",
             "m",
             "static:-bundle=optics_gfx",
             "vulkan",
@@ -92,12 +92,12 @@ fn static_closure_without_repeats_is_unchanged() {
 
 #[test]
 fn static_closure_on_windows_names_archives_verbatim_once() {
-    let libs = libs(&["optics_gfx", "optics_window", "optics_gfx"]);
-    let archives = archives(&["optics_window", "optics_gfx"]);
+    let libs = libs(&["optics_gfx", "optics_text", "optics_gfx"]);
+    let archives = archives(&["optics_text", "optics_gfx"]);
     assert_eq!(
         static_link_lib_directives(&libs, &archives, "windows"),
         [
-            "static:-bundle,+verbatim=liboptics_window.a",
+            "static:-bundle,+verbatim=liboptics_text.a",
             "static:-bundle,+verbatim=liboptics_gfx.a",
         ]
     );
@@ -211,7 +211,7 @@ fn resolve(
 ) -> Result<Linkage, String> {
     let upstream = upstream.map(|l| ("optics-gfx-sys".to_owned(), l));
     resolve_linkage(
-        "optics-ui",
+        "optics-text",
         "[dirs]",
         &request(mode),
         upstream.as_ref(),
@@ -302,4 +302,26 @@ fn explicit_mode_contradicting_upstream_is_rejected() {
     );
     let err = resolve(LinkMode::Dynamic, Some(Linkage::Static), true, ready).unwrap_err();
     assert!(err.contains("already linked Optics static"), "{err}");
+}
+
+#[test]
+fn consumer_archives_include_their_optics_dependencies() {
+    assert!(is_native_component("client-host", "client_host"));
+    assert!(is_native_component("client-host", "client_widget"));
+    assert!(is_native_component("client-host", "optics_gfx"));
+    assert!(!is_native_component("client-host", "wayland_client"));
+    assert!(!is_native_component("client-host", "harfbuzz"));
+}
+
+#[test]
+fn windows_dlls_follow_each_projects_abi_and_cargo_profile() {
+    assert_eq!(component_version("client_host", "2.1.0"), "2.1.0");
+    assert_eq!(
+        component_version("optics_gfx", "2.1.0"),
+        env!("CARGO_PKG_VERSION")
+    );
+    let dir = Path::new("target/x86_64-pc-windows-msvc/debug");
+    for relative in ["build/client-sys-abc/out", "build/client-sys/abc/out"] {
+        assert_eq!(profile_dir(&dir.join(relative)), Some(dir));
+    }
 }

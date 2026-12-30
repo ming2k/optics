@@ -11,7 +11,8 @@ class Build:
         self.directory = directory.resolve()
         self.info = self.directory / "meson-info"
         metadata = json.loads((self.info / "meson-info.json").read_bytes())
-        if metadata["error"] or Path(metadata["directories"]["source"]).resolve() != ROOT:
+        source = Path(metadata["directories"]["source"]).resolve()
+        if metadata["error"] or source != ROOT:
             raise ValueError(f"{directory}: reconfigure this checkout with Meson")
         self.options = {o["name"]: o["value"] for o in self.read("buildoptions")
                         if not o.get("subproject")}
@@ -19,6 +20,7 @@ class Build:
         self.vulkan = self.system in {"linux", "android"}
         self.text = self.options["text"] and self.system != "wasi"
         self.gfx_only = self.system == "wasi"
+        self.modules = {"gfx", "text"} if self.text else {"gfx"}
 
     def read(self, name: str):
         return json.loads((self.info / f"intro-{name}.json").read_bytes())

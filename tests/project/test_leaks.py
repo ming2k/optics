@@ -125,12 +125,12 @@ class LeakCoverage(unittest.TestCase):
         table = """\
                  U optics_gfx_image_create
                  U _optics_gfx_image_release
-                 U __imp_optics_ui_create
-0000000000000000 T optics_ui_destroy
+                 U __imp_optics_text_create
+0000000000000000 T optics_text_destroy
 0000000000000010 t optics_gfx_buffer_create
 """
         self.assertEqual(references(table), {
-            "optics_gfx_image_create", "optics_gfx_image_release", "optics_ui_create",
+            "optics_gfx_image_create", "optics_gfx_image_release", "optics_text_create",
         })
 
     def test_only_test_sources_count(self):

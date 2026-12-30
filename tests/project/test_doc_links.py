@@ -137,7 +137,8 @@ def check_links(root: Path, routes: Iterable[tuple[str, str]] = ()) -> list[str]
     missing = set(routes)
     errors = []
     anchors = {}
-    patterns = (*ROOT_DOCS, "docs/**/*.md", "examples/**/*.md", "tools/**/*.md")
+    patterns = (*ROOT_DOCS, "docs/**/*.md", "examples/**/*.md", "tools/**/*.md",
+                "crates/*/README.md")
     for source in sorted(path for pattern in patterns for path in root.glob(pattern)):
         name = source.relative_to(root).as_posix()
         text = CODE.sub("", prose(source))

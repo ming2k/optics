@@ -53,10 +53,6 @@ meson compile -C build-release-asan
 meson test -C build-release-asan
 ```
 
-On Linux, run the separate Wayland conformance suite in an isolated
-compositor with `python3 -B tools/ci/wayland.py conformance build-release`. Keep
-the native desktop smoke checks below for compositor and hardware coverage.
-
 Set `export OPTICS_BUILD_DIR="$PWD/build-release"` before running the
 [Cargo workspace checks](testing.md#rust-workspace). On Linux, run the same
 [installed-prefix check](../../../tools/ci/check-installed-prefix.sh) as CI.
@@ -65,9 +61,8 @@ Set `export OPTICS_BUILD_DIR="$PWD/build-release"` before running the
 bash tools/ci/check-installed-prefix.sh build-release
 ```
 
-It stages a temporary installation, checks all six package versions,
-rejects mismatched dependencies and runs C23, C++23 and standalone motion
-header consumers. Select compilers with `CC` and `CXX`. Then run the
+It stages a temporary installation, checks all three package versions,
+rejects mismatched dependencies and runs C23 and C++23 consumers. Select compilers with `CC` and `CXX`. Then run the
 manual smoke sequence below.
 
 ### Linux Vulkan hardware
@@ -95,13 +90,13 @@ features or limits for each rejected device.
 
 Save the board model, CPU architecture, GPU, driver version, commit and
 test log with the result. For windowed deployments, also run
-[Wayland hardware qualification](#wayland-hardware-qualification).
+the Portico Wayland hardware checks.
 
 ### Android device qualification
 
 Android remains experimental. Record coverage per release revision and
 device family. The [cross build](../../../.github/workflows/ci.yml)
-verifies packaging. Run [device qualification](android-qualification.md)
+verifies the SDK. Run device qualification from Portico
 with `--require-clean` and save its report for each target. A skipped
 hardware job supplies no evidence. Verify the distributor-signed package
 separately. Before making a production support claim, evaluate the
@@ -127,8 +122,7 @@ Leave the source repository variable `OPTICS_ANDROID_RELEASE_GATE` unset
 or set to `false` while the lab is unavailable. Once maintainers require
 hardware evidence for every source release, complete these steps.
 
-1. Qualify the [private controller](android-qualification.md#run-the-device-matrix)
-   and its [nightly budgets](android-qualification.md#calibrate-and-enable-nightly-checks).
+1. Qualify the Portico private controller and its nightly budgets.
    Protect the source repository's release tags and the controller's
    default branch. Restrict changes to both workflows.
 2. Create the [GitHub environment](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
@@ -140,7 +134,7 @@ hardware evidence for every source release, complete these steps.
    Keep these secrets out of the writer and the lab runner.
 3. Set the source **repository variable** `OPTICS_ANDROID_RELEASE_GATE` to
    `true`. For each candidate, hold Optics main at the release commit and
-   run `nightly` before tagging. Confirm the report's `source.commit`.
+   run `nightly` before tagging. Confirm `source.commit` (Optics) and `source.portico_commit` (Portico) in the `optics-android-matrix-v2` report.
    Leave the revision in place until publication so a newer run cannot
    supersede it with results for a different commit.
 
@@ -230,41 +224,9 @@ it as a separate result.
 
 ## Manual Pre-Release Smoke Run
 
-Use the full Linux release build from the [build and test gates](#build-and-test-gates).
-On other desktop platforms run the corresponding windowed examples that
-Meson builds. The two Vulkan starters and validation layer checks are Linux-only.
-
-```bash
-# 1. Headless run
-./build-release/examples/getting_started/custom_effect /tmp/custom_effect.ppm
-
-# 2. Windowed runs
-./build-release/examples/getting_started/hello_app            # ~10s: click, Esc
-./build-release/examples/getting_started/canvas_window        # ~30s: resize, move the pointer, Esc
-./build-release/examples/getting_started/shader_window        # ~10s: move the pointer (the field follows), Esc
-./build-release/examples/showcase/widget_gallery              # pages 1-5, drag-and-drop, Esc
-./build-release/examples/showcase/default_theme               # Dark/Light stock theme audit, Esc
-
-# 3. Repeat 1-2 from a debugoptimized tree to run them under validation layers
-meson setup build-vk --buildtype=debugoptimized -Dexamples=true
-meson compile -C build-vk
-./build-vk/examples/getting_started/custom_effect /tmp/ce.ppm   # expect validation=on
-```
-
-The release tree proves the shipped configuration; steps 1-2 alone would never
-exercise the debug-utils messenger, because `--buildtype=release` sets `NDEBUG`
-and `OPTICS_GFX_VALIDATION_AUTO` therefore resolves to off.
-
-Acceptance checklist:
-
-- [ ] Every binary starts within one second on a cold launch.
-- [ ] `custom_effect` prints the `wrote ... (480x320)` line, exits 0, and produces a
-      blurred, tinted PPM.
-- [ ] No debug-utils message, GPU validation error, or leak report reaches `stderr`
-      from the `build-vk` (`debugoptimized`) runs of the same binaries.
-- [ ] Window resize produces no black frame flash or tearing.
-- [ ] Keyboard navigation, pointer clicks, text input, and clipboard round-trip work.
-- [ ] Each program exits cleanly on its close button and on `Esc`.
+Run `./build-release/examples/getting_started/custom_effect /tmp/optics.ppm`
+on Linux. Require exit status 0, the reported 480 × 320 dimensions and
+a readable PPM. Repeat with validation. Windowed smoke tests live in Portico.
 
 ## Create the Source Artifact
 
@@ -352,50 +314,13 @@ the publication gate in [Rust Bindings](../../explanation/rust-bindings.md#publi
 is met; do not publish a `-sys` crate that still requires `libclang` on the
 consumer's build host.
 
-## Wayland stability in CI
-
-The [Wayland soak workflow](../../../.github/workflows/ci-wayland-soak.yml)
-runs two 30-minute workloads in parallel on isolated Ubuntu runners.
-Both run `default_theme --pace-label` with Sway, Lavapipe and synchronization
-validation. One continuously updates a small label. The other also resizes
-the window and moves the pointer. The 60-second option checks the harness.
-
-The workflow runs independently of push and pull request checks. Keep the
-run URL and downloaded reports with the release evidence. Each artifact
-includes the workload, revision, client logs and pacing data. A failed
-build may produce only a summary. Headless timings describe software
-rendering. They cannot qualify a physical display.
-
-## Wayland Hardware Qualification
-
-Use the candidate build and one real downstream application on each
-compositor, GPU, and driver combination in the supported deployment. On
-fixed-refresh outputs, run 30 minutes each of visible continuous small-region
-updates and the application's normal interaction workload. Record the exact
-builds, output refresh, scale, power mode, workload, window visibility,
-presented intervals, and callback timeouts. Track actual display flips
-separately when the compositor reports estimated presentation timestamps.
-
-For a workload expected to update every refresh period `T`, require a P99
-interval at or below `1.5T`, a P99.9 at or below `2.5T`, and zero
-application-caused stalls above 50 ms. Exercise resize, display scale changes,
-occlusion and resume separately so their intervals remain visible in the
-results. Verify recovery from acquire timeouts and that permanent frame
-errors return a failure to the host. Run the same workload with the Khronos
-validation layer and synchronization validation enabled in a separate run.
-
-Use `OPTICS_TRACE_PACE=1` for a bounded [pacing capture](local-dev.md#capturing-frames)
-when investigating a missed threshold. Keep baseline results from a run with
-diagnostics off, and use a reference client on the same compositor and output
-to reproduce compositor-owned timing failures.
-
 ## Post-release Checks
 
 - The release notes record the [Metal 4 status](#metal-4-status).
 - The tag resolves to the tested commit.
 - A fresh checkout of the tag passes the release build.
 - The source archive checksum matches the published artifact.
-- `pkg-config --modversion optics optics-gfx optics-text optics-window optics-ui optics-app`
+- `pkg-config --modversion optics optics-gfx optics-text`
   reports the intended installed metadata after installing into a temporary prefix.
 - Runtime C version helpers and published Rust crate versions match the release
   notes.

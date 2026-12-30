@@ -152,10 +152,14 @@ pub(super) fn watch_meson_inputs(root: &Path, libraries: &[&str], extra: &str) {
         "meson.build",
         "meson_options.txt",
         "libs/version.h",
+        "libs/meson.build",
         "libs/context_alloc.h",
         extra,
     ] {
-        watch(root.join(input));
+        let path = root.join(input);
+        if path.exists() {
+            watch(path);
+        }
     }
     for library in libraries {
         let dir = root.join("libs").join(library);
@@ -175,9 +179,9 @@ pub(super) fn watch_meson_inputs(root: &Path, libraries: &[&str], extra: &str) {
     }
 }
 
-/// Builds the Optics C libraries from the Cargo-fetched checkout into a
+/// Builds each native project from the Cargo-fetched checkout into a
 /// version-isolated cache directory, serialized with a cross-process lock file
-/// so parallel `optics-*-sys` build scripts share one build cleanly.
+/// so parallel `-sys` build scripts share one build cleanly.
 pub(super) fn ensure_auto_build(
     checkout_root: &Path,
     pkg_name: &str,
@@ -188,7 +192,17 @@ pub(super) fn ensure_auto_build(
 ) -> PathBuf {
     let pkg_version = env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "0.0.0".to_string());
     let target = env::var("TARGET").unwrap_or_else(|_| "host".to_string());
-    let build_dir = auto_build_cache_dir(checkout_root, &pkg_version, &target);
+    // A dependent project must discover the same native Optics build as
+    // its upstream gfx bindings. Within Optics, the project builds as one.
+    if !pkg_name.starts_with("optics-") {
+        if let Some(pc) = non_empty_env_path("DEP_OPTICS_GFX_PKG_DIR") {
+            crate::set_pkg_config_path(&[pc]);
+        }
+    }
+    // A Meson build caches the location of its dependencies at setup time.
+    let search_path = env::var_os("PKG_CONFIG_PATH").unwrap_or_default();
+    let variant = format!("{target}-{:016x}", fnv1a_64(search_path.as_encoded_bytes()));
+    let build_dir = auto_build_cache_dir(checkout_root, &pkg_version, &variant);
 
     let parent = build_dir.parent().unwrap_or(&build_dir);
     fs::create_dir_all(parent).unwrap_or_else(|e| {
@@ -198,13 +212,16 @@ pub(super) fn ensure_auto_build(
         )
     });
 
-    let _lock = LockGuard::acquire(parent.join(format!("{target}.lock")));
+    let _lock = LockGuard::acquire(parent.join(format!("{variant}.lock")));
 
-    watch_meson_inputs(
-        checkout_root,
-        &["gfx", "window", "text", "ui", "app"],
-        "include",
-    );
+    let libraries: Vec<_> = fs::read_dir(checkout_root.join("libs"))
+        .expect("missing native library directory")
+        .flatten()
+        .filter(|entry| entry.path().join("meson.build").is_file())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    let names: Vec<_> = libraries.iter().map(String::as_str).collect();
+    watch_meson_inputs(checkout_root, &names, "include");
 
     if !build_dir.join("build.ninja").exists() {
         let output = Command::new("meson")
@@ -213,8 +230,6 @@ pub(super) fn ensure_auto_build(
             .arg(checkout_root)
             .arg("--buildtype=release")
             .arg("-Ddefault_library=both")
-            .arg("-Dtests=false")
-            .arg("-Dexamples=false")
             .stdin(Stdio::null())
             .output()
             .unwrap_or_else(|e| {

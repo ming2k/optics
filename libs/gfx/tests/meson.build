@@ -21,22 +21,9 @@ if gfx_vulkan
     )
   endforeach
 
-  test_shader_spv = []
-
-  # Exercise the starter's own shaders even with examples disabled (ADR-0200).
-  starter_dir = meson.project_source_root() / 'examples/getting_started/shaders'
-  foreach name, stage : {'shader_window.vert': 'vertex', 'shader_window.frag': 'fragment'}
-    test_shader_spv += custom_target('test_' + name.underscorify() + '_spv',
-      input : starter_dir / (name + '.slang'),
-      output : name + '.spv',
-      command : test_shader_command + [stage, '-o', '@OUTPUT@'],
-    )
-  endforeach
-
   # Only gfx tests need the test shaders and C23 #embed search paths.
   test_shader_dir = fs.relative_to(meson.current_build_dir(), meson.global_build_root())
   optics_gfx_test_support_dep = declare_dependency(
-    sources : test_shader_spv,
     include_directories : include_directories('.', '..'),
     compile_args : [
       '--embed-dir=' + test_shader_dir,
@@ -108,7 +95,6 @@ foreach area, names : {
            'frame_target_info', 'frame_damage'],
   'color': ['color_management'],
   'effect': ['blur_filter_current', 'effect_blur', 'effect_pool', 'effect_shadow'],
-  'shaders': ['shader_window_pixels'],
 }
   foreach name : names
     exe = executable('test_' + name, area / ('test_' + name + '.c'),

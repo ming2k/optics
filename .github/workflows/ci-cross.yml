@@ -103,4 +103,4 @@ jobs:
           grep -qi 'dxgi.dll' <<< "$imports"
           if grep -qi vulkan <<< "$imports"; then exit 1; fi
           # WARP uses the entire CPU pool for each software device.
-          meson test -C build --no-rebuild -j 1 --print-errorlogs --suite integration --suite conformance
+          meson test -C build --no-rebuild -j 1 --print-errorlogs --suite integration

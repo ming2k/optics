@@ -126,7 +126,7 @@ pub struct Device {
     pub(crate) raw: *mut sys::optics_gfx_device,
     /// When `true`, this handle does **not** own a reference and must not
     /// release it on drop. Set by [`Device::borrow_raw`] for views over a
-    /// device another owner created (e.g. window's `StartHost::optics_gfx_device`).
+    /// device another owner created.
     borrowed: bool,
 }
 
@@ -262,23 +262,14 @@ impl Device {
         })
     }
 
-    /// Wrap a raw `optics_gfx_device*` as a non-owning view. Use this to obtain a
-    /// `&Device` for a device another owner created and retains — the
-    /// canonical case being window's `StartHost::optics_gfx_device()`, which hands the
-    /// app the device window owns for its window. Opening a second device is
-    /// unsupported and crashes, so a host that needs a `optics_text::Text`
-    /// context (or any `&Device` consumer) inside window's lifecycle callbacks
-    /// **must** borrow window's device rather than creating its own.
-    ///
-    /// The returned `Device` does not release on drop: the borrow is valid
-    /// only as long as the real owner keeps the device alive (for window, the
-    /// app's lifetime).
+    /// Borrow an existing GPU device from a host. The returned view releases
+    /// no reference on drop. Use it when sharing a device with other consumers
+    /// such as a text context.
     ///
     /// # Safety
-    /// `raw` must be a live `optics_gfx_device*` obtained from the gfx C API (or
-    /// from another binding's ABI-identical opaque pointer, such as window's
-    /// `StartHost::optics_gfx_device()`), and must remain valid for as long as the
-    /// returned `Device` (or any `&Device` derived from it) is used.
+    /// `raw` must point to a live `optics_gfx_device` created by the gfx API.
+    /// Its owner must keep it alive throughout every use of the returned
+    /// `Device` and every reference derived from it.
     pub unsafe fn borrow_raw(raw: *mut sys::optics_gfx_device) -> Device {
         Device {
             raw,
@@ -287,9 +278,7 @@ impl Device {
     }
 
     /// The underlying raw `optics_gfx_device` pointer. Borrowed; the `Device` retains
-    /// ownership. Use this to hand the device to `optics-ui` (`Ui::with_device`),
-    /// whose bindings declare a distinct-but-ABI-identical `optics_gfx_device` type —
-    /// cast the pointer at that seam.
+    /// ownership. Pass this handle to clients that borrow the same device.
     pub fn as_raw(&self) -> *mut sys::optics_gfx_device {
         self.raw
     }

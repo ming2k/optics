@@ -107,7 +107,7 @@ optics_gfx_corner_radii_normalize(optics_gfx_corner_radii radii, float width, fl
  * rectangle (Win32 `DwmFlush`-style regions, most Vulkan `renderArea`s). A
  * producer that can describe a set must never union before the consumer has had
  * the chance to use the set — the union of a top strip and a bottom dock is the
- * whole output. Use `optics_ui_damage_rects` for the set, and this only at the point
+ * whole output. Use a list of damage rectangles for the set, and this only at the point
  * where a single-rect API forces the collapse. */
 static inline optics_gfx_rect optics_gfx_rect_union(optics_gfx_rect a, optics_gfx_rect b) {
     if (a.w <= 0.0f || a.h <= 0.0f)

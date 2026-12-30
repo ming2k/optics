@@ -144,7 +144,7 @@ impl Image {
     }
 
     /// Raw `optics_gfx_image` pointer. For passing the texture to a consumer that
-    /// lives in a separate binding crate (e.g. ui's `optics_ui_image`) where the
+    /// lives in a separate binding crate where the
     /// `optics_gfx_image` typedef is bindgen-generated independently.
     pub fn as_raw(&self) -> *mut sys::optics_gfx_image {
         self.raw

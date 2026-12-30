@@ -8,8 +8,7 @@ if [[ $compiler != cross ]]; then
   major=${compiler##*-}
   [[ $major =~ ^[0-9]+$ ]] || exit 2
   packages+=(build-essential libvulkan-dev vulkan-validationlayers mesa-vulkan-drivers spirv-tools
-             libfreetype-dev libharfbuzz-dev libfontconfig1-dev libfribidi-dev
-             libwayland-dev wayland-protocols libxkbcommon-dev libsystemd-dev dbus-daemon)
+             libfreetype-dev libharfbuzz-dev libfontconfig1-dev libfribidi-dev)
   case "$compiler" in
     clang-"$major")
       cxx=clang++-$major

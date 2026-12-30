@@ -1,6 +1,6 @@
 # Setup
 
-Use this guide to prepare a checkout for changes across the Optics monorepo.
+Use this guide to prepare a checkout for changes to Optics graphics and text.
 For library builds without Slang, use the [release archive](../../how-to/use-release-archive.md).
 
 ## Prerequisites
@@ -15,19 +15,10 @@ For library builds without Slang, use the [release archive](../../how-to/use-rel
 | `slangc` | Slang 2026.17+ (CI pins 2026.21; recent Vulkan SDKs bundle it) | Compiles bundled shaders to SPIR-V, DXIL, and Metal MSL ([ADR-0156](../../adr/0156-slang-first-shader-architecture.md), [ADR-0212](../../adr/0212-native-platform-gpu-backends-and-cross-native-shader-abi.md)). |
 | DXIL support in Slang | Required for Windows shader checks or explicit DXIL checks | The Linux shader check uses SPIR-V and `spirv-val`. Installing `dxc` does not change test selection. |
 
-**Linux**: the default feature set requires Vulkan headers and loader plus FreeType,
-HarfBuzz, Fontconfig, and FriBidi. `slangc` is provided by recent LunarG Vulkan
-SDKs or the standalone Slang release. The `window` Wayland backend additionally
-requires `wayland-client`, `wayland-cursor`, XKB Common and Wayland protocol
-definitions. If any of the first three libraries is missing, Meson builds a
-linkable window library with no native event loop. Install `wayland-server`
-for the in-process cursor, input method and toplevel tests. The Linux
-conformance suite also needs Sway and Lavapipe.
-
-Install `libsystemd` for portal file dialogs, live theme and accessibility
-preferences, and AT-SPI. With `dbus-run-session`, the integration suite
-checks portal file selection and the AT-SPI bridge on private buses.
-Neither test requires a desktop session.
+**Linux** requires the Vulkan loader and headers. The default build adds
+FreeType, HarfBuzz, Fontconfig and FriBidi for text. Tests that exercise
+Vulkan can use Mesa's Lavapipe software driver. No compositor or desktop
+session is required.
 
 **Windows** requires Direct3D 12 with enhanced barriers, Shader Model 6.6,
 DXGI, standalone Slang with DXIL support and modern MinGW-w64 headers.
@@ -38,14 +29,12 @@ directory for each environment. FreeType/HarfBuzz/FriBidi resolve through the
 bundled `subprojects/*.wrap` fallbacks; font discovery uses DirectWrite, so
 fontconfig is not needed. When forcing the fallbacks, disable two optional
 dependency cycles: `-Dfreetype2:harfbuzz=disabled -Dharfbuzz:cairo=disabled`.
-The window backend is Win32 (`win32/run.c`).
 
 **macOS** requires macOS 26+, a Metal 4 GPU, Xcode with the macOS 26 SDK,
 standalone Slang and the same three text libraries. Use Homebrew LLVM for
 both C and Objective-C (`export CC="$(brew --prefix llvm)/bin/clang"` followed
 by `export OBJC="$CC"`) before Meson setup. Font discovery uses CoreText.
-The window backend is Cocoa (`cocoa/run.m`); Objective-C is enabled
-automatically by the root `meson.build`. See
+The root `meson.build` enables Objective-C automatically. See
 [Cross-platform](../cross-platform.md) for the full matrix and invariants.
 
 On Debian or Ubuntu, install the development packages with:
@@ -54,18 +43,13 @@ On Debian or Ubuntu, install the development packages with:
 sudo apt-get install -y --no-install-recommends \
   build-essential meson ninja-build pkg-config vulkan-tools \
   libvulkan-dev vulkan-validationlayers mesa-vulkan-drivers \
-  libfreetype-dev libharfbuzz-dev libfontconfig1-dev libfribidi-dev \
-  libwayland-dev wayland-protocols libxkbcommon-dev \
-  libsystemd-dev dbus-daemon spirv-tools sway
+  libfreetype-dev libharfbuzz-dev libfontconfig1-dev libfribidi-dev spirv-tools fonts-noto-cjk
 ```
 
 Check the Meson and compiler versions against the prerequisites above.
 For the Ubuntu 24.04 CI toolchain, install `clang-19`, `lld-19` and
 `libclang-rt-19-dev`, and put `/usr/lib/llvm-19/bin` first on `PATH`.
 Install a newer Meson separately if needed.
-
-Runtime file dialogs use an xdg-desktop-portal implementation. It is not a
-build dependency.
 
 ## Configure
 
@@ -93,9 +77,9 @@ meson compile -C build-gcc
 meson test -C build-gcc
 ```
 
-The default desktop build includes `gfx`, `window`, `text`, `ui` and `app` in
-one Meson project. Configure them together without installing intermediate
-libraries or configuring nested Meson subprojects.
+The default desktop build produces `optics-gfx` and `optics-text`. Set
+`-Dtext=false` for graphics alone. Portico consumes the SDK separately.
+An application can also provide its own window or render entirely offscreen.
 
 Useful feature options are defined in `meson_options.txt`:
 
@@ -108,7 +92,6 @@ Useful feature options are defined in `meson_options.txt`:
 | `examples` | `false` | Build all available C examples. |
 | `tests` | `false` | Build C tests and benchmarks. |
 | `fuzz` | `false` | Build fuzz harnesses (libFuzzer when available). |
-| `devtools` | `auto` | Compile in-process runtime DevTools (`auto` = debug builds only). |
 | `observe_attribution` | `false` | Compile object-name and creation-site attribution into the observation ledger. |
 | `tracy` | `false` | Compile Tracy profiler instrumentation into the libraries. |
 
@@ -118,14 +101,9 @@ shader debug information or after editing shader inputs. A corrupt or
 incomplete bundle stops configuration in auto and precompiled modes.
 The WASI CPU profile skips shader selection entirely.
 
-`gfx` itself has no module switches: every `liboptics_gfx` carries the canvas,
-compute and effect modules, so its ABI is identified by its version alone. The
-shader options preserve this ABI. The `ui`/`app`
-stack is built only when `text` is enabled, so a `gfx`+`window`-only build is
-`-Dtext=false`.
-
-The header-only motion vocabulary is `<optics/ui/motion.h>`, part of `ui`; it has
-no build option of its own (ADR-0177).
+Each native backend has one `liboptics_gfx` ABI. The shader options control
+where the build obtains the backend's built-in shaders. For available headers
+and rendering features, see the [platform requirements](../cross-platform.md#platform-requirements).
 
 After changing options or installing a missing dependency, reconfigure:
 
@@ -138,30 +116,22 @@ meson setup --reconfigure build -Dexamples=true -Dtests=true
 For daily checks, `meson test -C build` builds the selected tests and their
 dependencies. See [Testing](testing.md#running-tests) for focused selections.
 
-To build the examples and all other default targets, run
-`meson compile -C build`. Try the examples from their module directories.
+Compile the current configuration with `meson compile -C build`. On Linux,
+a build with `-Dexamples=true` and Slang supplies a headless Vulkan example.
 
 ```bash
-./build/examples/showcase/widget_gallery
 ./build/examples/getting_started/custom_effect /tmp/out.ppm
 ```
 
-The interactive examples need a Wayland session; the headless starter needs no
-display. Most `gfx` integration tests can use either a physical Vulkan device or
-Lavapipe. For a complete catalog of visual effect demos and UI examples,
-see [Run and Explore the Examples](../../how-to/run-and-explore-examples.md); for
-per-binary run instructions see [Build and Run from Source](../../how-to/build-and-run.md),
-and for the daily edit/debug loop see [Local Development](local-dev.md).
+The example captures an image, applies a blur and a custom shader, then
+writes the composited result. See [Build and Run from Source](../../how-to/build-and-run.md)
+and [Local Development](local-dev.md).
 
 ## Build Directory Conventions & Hygiene
 
-Meson enforces out-of-tree builds. Adhere to these conventions to keep the repository root orderly:
-
-- `build/`: The **canonical local development directory** (Debug + tests + examples). Rust crates under `crates/` probe this directory automatically via `optics-build`; the Cargo workspace manifest is at the repository root.
-- **Ephemeral matrix builds (`build-fuzz*`, `build-release*`, `build-api*`, etc.)**: Temporary directories created when reproducing CI matrices locally. Treat them as disposable and clean them up after testing:
-  ```bash
-  rm -rf build-*
-  ```
+Use `build/` for development. Rust packages in the root Cargo workspace
+probe it through `optics-build`. Give each matrix or sanitizer build a
+separate directory and remove only directories created for that experiment.
 
 ## Editor Setup
 
@@ -207,8 +177,7 @@ staging with `clang-format --dry-run --Werror -- path/to/new.c`.
 |---------|-------------|
 | Compiler rejects `#embed` | C23 `#embed` is mandatory; upgrade to GCC >= 15 or Clang >= 19 and select it with `CC=` on the initial `meson setup`. |
 | `slangc` not found | Install Vulkan SDK 1.4+ or the pinned Slang release from the official tarball, then ensure `slangc` is in PATH. |
-| FreeType, HarfBuzz, Fontconfig, or FriBidi missing | Install the text development packages for a UI build. A deliberately gfx-only build passes `-Dtext=false`, which also disables `ui` and `app`; `window` needs only `gfx`. |
-| `window` reports that its backend was skipped | Install Wayland, XKB Common, and Vulkan development files, then reconfigure. |
+| FreeType, HarfBuzz, Fontconfig, or FriBidi missing | Install the relevant text development packages, or pass `-Dtext=false` to build graphics alone. |
 | Vulkan integration tests skip | Confirm `vulkaninfo --summary` finds a Vulkan 1.3 device or install Lavapipe. |
 
 ## See Also

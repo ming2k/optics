@@ -40,7 +40,7 @@ across `window`, `ui`, `app`, and the Rust bindings:
    inner-to-outer nested scroll claiming, suppression of right-edge scrollbar
    track page-jumps on touch taps, and smooth post-release momentum decay
    within the zero-allocation steady-state contract
-   ([`[INV-ARCH-ARENA]`](../dev/standards/architecture.md#steady-state-ui-allocation)).
+   ([`[INV-ARCH-ARENA]`](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/docs/dev/standards/architecture.md#steady-state-ui-allocation)).
 3. **Android lacked an `a11y_prefs` backend**:
    Android linked the Linux/stub `a11y_prefs` files, ignoring Android's
    `Configuration.fontScale` (`sp` text scaling),

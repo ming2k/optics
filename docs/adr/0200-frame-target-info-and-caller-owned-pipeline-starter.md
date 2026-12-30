@@ -262,5 +262,5 @@ not a public composition).
 - Amends: none (extends [ADR-0149](0149-damage-scoped-windowed-frames.md)'s
   frame model with one accessor)
 - Guide: [Write a custom image effect](../how-to/write-a-custom-effect.md)
-- Starter: [`examples/getting_started/shader_window.c`](../../examples/getting_started/shader_window.c)
+- Starter: [`examples/getting_started/shader_window.c`](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/examples/getting_started/shader_window.c)
 - ADR Index: [ADR Index](index.md)

@@ -1,7 +1,7 @@
 [package]
 workspace = "../.."
 name = "optics-gfx"
-description = "Safe Rust bindings for Optics 2D graphics on CPU, native GPUs and WebGPU"
+description = "Safe Rust bindings for Optics rendering on CPU, native GPUs and WebGPU"
 publish = false
 links = "optics_gfx_rs"
 version.workspace = true

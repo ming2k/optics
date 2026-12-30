@@ -4,12 +4,64 @@ from dataclasses import dataclass
 import re
 from statistics import median
 
-from check_sdk import MODULES
-from qualify import check_evidence
-from smoke import FRAME_WINDOW_SECONDS, SOAK_TIMEOUT_MARGIN_SECONDS, presentation_window_count
-from verify import CORE_TESTS, UPPER_TESTS, require
+PACKAGE = "org.portico.demo"
+NATIVE_ACTIVITY = "android.app.NativeActivity"
+ACTIVITY = "org.portico.window.PorticoActivity"
 
-SCHEMA = "optics-android-matrix-v1"
+CORE_TESTS = {"device", "wsi", "graphics_pipeline", "compute_golden", "buffer_retire",
+              "canvas_render", "canvas_consistency", "android_recovery", "platform_input"}
+UPPER_TESTS = {"text_render_pipeline", "textedit", "a11y_activate", "app_headless_gpu"}
+
+# Allowed SDK dependencies, including transitive dependencies which can
+# appear directly in DT_NEEDED when the linker retains them.
+MODULES = {"gfx": (), "window": ("gfx",), "text": ("gfx",), "ui": ("gfx", "text"),
+           "app": ("window", "ui", "text", "gfx")}
+
+
+def library(module):
+    return ("optics_" if module in {"gfx", "text"} else "portico_") + module
+
+
+def require(condition, message):
+    if not condition:
+        raise SystemExit(f"Android verification failed: {message}")
+
+
+FRAME_WINDOW_SECONDS = 4
+SOAK_TIMEOUT_MARGIN_SECONDS = 30
+
+
+def presentation_window_count(seconds):
+    """Schedule at least three windows across a soak, about a minute apart at most."""
+    return max(3, 1 + (seconds + 59) // 60) if seconds else 0
+
+
+def check_evidence(report, profile, release, args):
+    expected = ACTIVITY if profile == "ui" else NATIVE_ACTIVITY
+    require(report["component"] == PACKAGE + "/" + expected, "wrong activity")
+    require(("validation=off" if release else "validation=on") in report["gpu"],
+            "unexpected validation mode")
+    require(report["services_and_injected_loss"] is (not release and profile == "ui"),
+            "unexpected instrumentation coverage")
+    require(all(report[k] is True for k in ("pixels", "keyboard", "process_restart")),
+            "missing pixel, key or process restoration checks")
+    require(len(report["transitions"]) == args.cycles and report["detachments"] >= args.cycles,
+            "incomplete lifecycle coverage")
+    last = 1
+    for turn in report["transitions"]:
+        require((turn["to"] - turn["from"]) % 180 == 90 and turn["generation"] >= last + 2,
+                "missing rotation or resumed presentation")
+        last = turn["generation"]
+    require(last <= report["configurations"] <= 3 + 4 * args.cycles, "unexpected surface history")
+    if profile == "ui" and not release:
+        samples = report["animation_samples"]
+        require(len(samples) >= 2 and samples[-1]["seconds"] >= args.soak_seconds,
+                "animation sampling ended early")
+    if profile == "ui" and release and args.frame_times:
+        require(report["presentation"], "missing presentation timings")
+
+
+SCHEMA = "optics-android-matrix-v2"
 MODES = ("check", "calibrate", "nightly")
 IDENTITY = ("model", "sdk", "page_size")
 LIMITS = {"p95_ns", "p99_ns", "peak_pss_kib", "growth_pss_kib"}
@@ -113,7 +165,7 @@ def check_device(device, policy):
     require(names == sorted(set(names)) and CORE_TESTS | UPPER_TESTS <= set(names),
             "incomplete native suite")
     libs = native["libraries"]
-    require(set(libs) == {f"liboptics_{module}.so" for module in MODULES}, "incomplete shared SDK")
+    require(set(libs) == {f"lib{library(module)}.so" for module in MODULES}, "incomplete shared SDK")
     for value in libs.values():
         _digest(value)
     runs = device["runs"]
@@ -174,6 +226,7 @@ def validate_release(report, sha):
     policy = Policy("nightly")
     require(report["schema"] == SCHEMA and report["mode"] == policy.mode
             and re.fullmatch(r"[a-f0-9]{40}", sha)
+            and re.fullmatch(r"[a-f0-9]{40}", report["source"]["portico_commit"])
             and report["source"]["commit"] == sha and report["source"]["dirty"] is False,
             "require a clean nightly run for the exact source revision")
     _digest(report["layer_sha256"])

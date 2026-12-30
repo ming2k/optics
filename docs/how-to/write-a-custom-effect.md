@@ -123,7 +123,7 @@ optics_gfx_compute_pipeline_create(
 
 For graphics pipelines, obtain the target format from
 `optics_gfx_frame_get_target_info` (ADR-0200). See
-[`examples/getting_started/shader_window.c`](../../examples/getting_started/shader_window.c).
+[`examples/getting_started/shader_window.c`](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/examples/getting_started/shader_window.c).
 
 ## 4. Join the deferred frame plan
 
@@ -177,6 +177,6 @@ meson setup build -Dexamples=true && meson compile -C build
 
 - [ADR-0210](../adr/0210-retire-optics-sc-and-pure-spirv-shader-boundary.md) — pure SPIR-V shader boundary
 - [`examples/getting_started/custom_effect.c`](../../examples/getting_started/custom_effect.c)
-- [`examples/getting_started/shader_window.c`](../../examples/getting_started/shader_window.c)
+- [`examples/getting_started/shader_window.c`](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/examples/getting_started/shader_window.c)
 - [ADR-0182](../adr/0182-published-bindless-contract-and-custom-effect-seam.md)
 - [ADR-0147](../adr/0147-deferred-effect-passes.md)

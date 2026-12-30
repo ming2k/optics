@@ -26,28 +26,6 @@ int main() {
     if (geometry.kind != OPTICS_GFX_GEOM_RRECT)
         return 1;
 
-#if defined(OPTICS_HAVE_UI)
-    optics_ui_version(&major, &minor, &patch);
-    if (major != OPTICS_UI_VERSION_MAJOR || minor != OPTICS_UI_VERSION_MINOR ||
-        patch != OPTICS_UI_VERSION_PATCH)
-        return 1;
-    auto spring = optics_ui_spring_at(0.0f);
-    if (optics_ui_spring_advance(&spring, 1.0f, optics_ui_spring_snappy(), 1.0f / 60.0f, true) !=
-        1.0f)
-        return 1;
-
-    const optics_ui_style empty_style = optics_ui_style_init();
-    if (empty_style.fields != 0) {
-        std::fprintf(stderr, "optics_ui_style_init did not zero fields\n");
-        return 1;
-    }
-    const optics_ui_insets ins = optics_ui_insets_all(4.0f);
-    if (ins.top != 4.0f || ins.left != 4.0f) {
-        std::fprintf(stderr, "optics_ui_insets_all mismatch\n");
-        return 1;
-    }
-#endif
-
     const optics_gfx_bindless_handle h =
         optics_gfx_bindless_handle_pack(OPTICS_GFX_BINDLESS_BINDING_STORAGE_BUFFER, 7u);
     if (optics_gfx_bindless_handle_binding(h) != OPTICS_GFX_BINDLESS_BINDING_STORAGE_BUFFER ||

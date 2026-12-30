@@ -153,7 +153,7 @@ OPTICS_GFX_API void optics_gfx_get_last_error(optics_gfx_error_info *out);
  * at the rejecting site.
  *
  * `function` is the *entry point the caller invoked*, not this helper — e.g.
- * "optics_ui_snapshot_activate" — because that is what the caller's log needs to name.
+ * "submit_overlay" — because that is what the caller's log needs to name.
  * The slot is thread-local, matching gfx's own failures: one thread's
  * diagnostic never affects another's. */
 OPTICS_GFX_API void optics_gfx_set_diagnostic(const optics_gfx_error_info *info);
@@ -1145,7 +1145,7 @@ typedef struct optics_gfx_surface_desc {
 /* WebGPU requires a registered canvas and vsync. Synchronous readback
  * requests are unsupported. The browser bridge offers async readPixels().
  * Optional optics_gfx_surface_desc extension passing a platform-native window
- * handle so callers (including liboptics_window) remain graphics-API-agnostic
+ * handle so callers remain graphics-API-agnostic
  * (ADR-0212). When chained on optics_gfx_surface_desc.next, liboptics_gfx
  * creates and owns the underlying native surface/swapchain (VkSurfaceKHR on
  * Linux and Android Vulkan, IDXGISwapChain3 on Windows D3D12, CAMetalLayer on macOS Metal). */

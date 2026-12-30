@@ -376,7 +376,7 @@ struct optics_text_ctx {
 
     /* Paragraph layout scratch & cache (ADR-0186, paragraph.c). High-water
      * scratch avoids per-call allocation; the cache keeps steady-state UI
-     * frames allocation-free (libs/ui/tests/test_zero_alloc.c). */
+     * frames allocation-free. */
     uint32_t *para_cp_buf;
     uint32_t *para_bo_buf;
     uint8_t *para_lb_buf;

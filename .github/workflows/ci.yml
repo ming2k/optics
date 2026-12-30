@@ -42,16 +42,11 @@ jobs:
         with:
           args: -color -shellcheck= -pyflakes=
 
-      - name: Lint the private Android controller template
-        uses: docker://rhysd/actionlint:1.7.12
-        with:
-          args: -color -shellcheck= -pyflakes= tools/android/ci-android-device.yml
-
       - name: Check tracked shell scripts
         shell: bash
         run: git ls-files -z -- '*.sh' | xargs -0 -r shellcheck --
 
-      - name: Test release authorization and device runner isolation without credentials
+      - name: Test release authorization and runner isolation without credentials
         run: |
           sudo apt-get install -y --no-install-recommends python3-yaml
           /usr/bin/python3 -B tests/project/test_release.py
@@ -88,7 +83,7 @@ jobs:
       - name: Prepare the native toolchain and stage Slang
         run: |
           bash tools/ci/setup-linux.sh ${{ matrix.compiler }} --stage-slang
-          sudo apt-get install -y --no-install-recommends fonts-noto-cjk sway
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
 
       - name: Verify the release source archive without Slang on the consumer PATH
         if: matrix.config == 'release' && matrix.runner == 'ubuntu-24.04'
@@ -157,23 +152,6 @@ jobs:
           # software GPUs while retaining the normal frame fence deadline.
           meson test -C build --suite integration --no-rebuild -j 1 --print-errorlogs --max-lines 500
 
-      # Conforms tier (ADR-0202): real Wayland window on headless sway +
-      # lavapipe, injecting real wl_pointer motion/click via a virtual pointer and
-      # checking both optics_window_event delivery and OPTICS_WINDOW_CAPTURE pixels.
-      - name: "Test (conformance: headless sway + native input)"
-        run: |
-          export VK_LAYER_SETTINGS_PATH="$PWD/tools/config/vk_layer_settings.txt"
-          if [ "${{ matrix.config }}" = release ]; then
-            export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
-          fi
-          python3 -B tools/ci/wayland.py conformance build --no-rebuild --logbase conformance
-          if [ "${{ matrix.config }}" = asan-ubsan ]; then
-            grep -q 'validation=on, headless=no' build/meson-logs/conformance.txt
-          fi
-          if grep -E 'vulkan-validation:0:|VUID-|Validation Error|SYNC-HAZARD' build/meson-logs/conformance.txt; then
-            exit 1
-          fi
-
       - name: "Verify installed prefix (pkg-config + C23 & C++23 consumer smoke)"
         if: matrix.config == 'release'
         run: bash tools/ci/check-installed-prefix.sh build
@@ -190,37 +168,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends "$package"
           bash tools/ci/check-installed-prefix.sh build
 
-      - name: Record release performance on Lavapipe
-        if: matrix.config == 'release'
-        shell: bash
-        env:
-          OPTICS_GFX_ALLOW_SOFTWARE_DEVICE: 1
-          VK_LOADER_DRIVERS_SELECT: 'lvp_icd.*'
-          OPTICS_PERF_SAMPLES: 20
-          OPTICS_PERF_REPORT_JSON: ${{ github.workspace }}/build/optics-perf-report.json
-        run: |
-          meson test -C build --suite bench --no-rebuild -v bench_suite | tee build/optics-perf-summary.txt
-          jq -e '.hardware.gpu_available and (.gpu_scenarios | length > 0)' "$OPTICS_PERF_REPORT_JSON"
-          {
-            echo "## Optics performance ($CC, $(uname -m))"
-            echo '```text'
-            cat build/optics-perf-summary.txt
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload performance report artifact
-        if: matrix.config == 'release'
-        uses: actions/upload-artifact@v4
-        with:
-          name: optics-perf-report-${{ matrix.compiler }}-${{ runner.arch }}
-          path: |
-            build/optics-perf-report.json
-            build/meson-info/intro-compilers.json
-            build/meson-info/intro-machines.json
-          if-no-files-found: error
-
   feature-matrix:
-    name: feature matrix (no-ui)
+    name: graphics-only static build
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -230,7 +179,6 @@ jobs:
       - name: Prepare the native toolchain
         run: |
           bash tools/ci/setup-linux.sh clang-19
-          sudo apt-get install -y --no-install-recommends sway
 
       - name: Build the reduced static stack with attribution
         run: |
@@ -246,53 +194,30 @@ jobs:
           OPTICS_TEST_REQUIRE_LAVAPIPE: 1
         run: meson test -C build --no-rebuild -j 1 --print-errorlogs
 
-      - name: Exercise Wayland failure injection with static linking
-        run: python3 -B tools/ci/wayland.py conformance build --no-rebuild 'wayland_frame_failure_*'
-
   android:
-    name: Android arm64-v8a (Vulkan SDK and NativeActivity APKs)
+    name: Android arm64-v8a (graphics and text SDK)
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       NDK_VERSION: '29.0.14206865'
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Prepare NDK, SDK build tools and Slang
+      - name: Prepare NDK and Slang
         run: |
           bash tools/ci/setup-linux.sh cross
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
-            "ndk;$NDK_VERSION" 'platforms;android-36' 'build-tools;36.0.0'
+            "ndk;$NDK_VERSION"
           echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
 
       - name: Build the native libraries without an APK
         run: |
           python3 tools/android/cross.py > "$RUNNER_TEMP/android.ini"
-          meson setup build-sdk --cross-file "$RUNNER_TEMP/android.ini" --buildtype=release -Dtests=true
+          meson setup build-sdk --cross-file "$RUNNER_TEMP/android.ini" --buildtype=release -Dtext=false -Dtests=true
           meson compile -C build-sdk
           python3 -B tests/project/test_install_plan.py build-sdk
           meson configure build-sdk -Dtext=true
           meson compile -C build-sdk
           python3 -B tests/project/test_install_plan.py build-sdk
-          python3 -B tools/android/check_sdk.py build-sdk
-
-      - name: Check unsigned release APKs before creating any debug key
-        run: |
-          python3 -B -m unittest discover -s tools/android
-          python3 -B tools/android/build.py build-android --release
-          python3 -B tools/android/build.py build-android --release --canvas
-          test -s build-android/release/ui/optics-unsigned.apk
-          test -s build-android/release/canvas/optics-unsigned.apk
-          test -z "$(find build-android -name '*.keystore' -print -quit)"
-
-      - name: Check signed debug APKs with and without Java
-        run: |
-          python3 -B tools/android/build.py build-android
-          python3 -B tools/android/build.py build-android --canvas
-          python3 -B tests/project/test_install_plan.py build-android/ui
 
   wasi:
     name: wasm32-wasip1 (CPU, WebGPU, Rust)

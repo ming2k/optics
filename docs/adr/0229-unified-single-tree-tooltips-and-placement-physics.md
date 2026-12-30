@@ -71,7 +71,7 @@ tooltip damage):
      corner radius, hairline border, and scaled `shadow_overlay`. Both nodes
      are decorative (`OPTICS_UI_ROLE_NONE`) and `pinned` in `ui->store` so
      hover/unhover sweeps preserve the zero-allocation steady-state contract
-     ([`[INV-ARCH-ARENA]`](../dev/standards/architecture.md#steady-state-ui-allocation)).
+     ([`[INV-ARCH-ARENA]`](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/docs/dev/standards/architecture.md#steady-state-ui-allocation)).
    - The realized tooltip sits in `OPTICS_UI_BAND_TOOLTIP` (above `MODAL`,
      below `NOTIFY`). If its anchor itself belongs to a band above
      `OPTICS_UI_BAND_TOOLTIP` (such as `OPTICS_UI_BAND_NOTIFY` for toasts or
@@ -137,12 +137,12 @@ tooltip damage):
 - Tooltips flow through the single placement tree, band order, paint-bounds
   predictor, and regional damage walk with zero special-case replay or snapshot
   plumbing.
-- Verified by [the tooltip tests](../../libs/ui/tests/widgets/test_tooltip.c),
-  [the placement tests](../../libs/ui/tests/layout/test_place.c),
-  [the band tests](../../libs/ui/tests/layout/test_place_bands.c),
-  [the repaint tests](../../libs/ui/tests/render/test_repaint.c),
-  [the zero-allocation test](../../libs/ui/tests/test_zero_alloc.c), and
-  [the Rust `optics-ui` smoke tests](../../crates/optics-ui/tests/smoke.rs).
+- Verified by [the tooltip tests](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/libs/ui/tests/widgets/test_tooltip.c),
+  [the placement tests](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/libs/ui/tests/layout/test_place.c),
+  [the band tests](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/libs/ui/tests/layout/test_place_bands.c),
+  [the repaint tests](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/libs/ui/tests/render/test_repaint.c),
+  [the zero-allocation test](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/libs/ui/tests/test_zero_alloc.c), and
+  [the Rust `optics-ui` smoke tests](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/crates/optics-ui/tests/smoke.rs).
 
 ## References
 

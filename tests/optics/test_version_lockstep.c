@@ -11,7 +11,7 @@
  *   - version_check() accepts the current version and rejects any newer
  *     major/minor/patch combination.
  *
- * Check every public version macro even in reduced builds. Only call the
+ * Check the installed surface of each build configuration. Only call the
  * runtime accessors of libraries enabled in this configuration.
  */
 
@@ -20,10 +20,6 @@
 #endif
 
 #include <optics/optics.h>
-#if !defined(OPTICS_HAVE_TEXT)
-#include <optics/text.h>
-#include <optics/ui.h>
-#endif
 
 #include "optics_test.h"
 
@@ -38,11 +34,8 @@
 static_assert(OPTICS_GFX_SHADER_ABI > 0, "shader ABI must have a positive version");
 CHECK_PROJECT_VERSION(OPTICS_GFX);
 CHECK_PROJECT_VERSION(OPTICS);
-CHECK_PROJECT_VERSION(OPTICS_WINDOW);
-CHECK_PROJECT_VERSION(OPTICS_UI);
+#ifdef OPTICS_HAVE_TEXT
 CHECK_PROJECT_VERSION(OPTICS_TEXT);
-#if defined(OPTICS_HAVE_APP)
-CHECK_PROJECT_VERSION(OPTICS_APP);
 #endif
 static_assert(OPTICS_VERSION_NUMBER == OPTICS_GFX_VERSION_NUMBER,
               "umbrella and gfx packed versions diverge");
@@ -86,22 +79,9 @@ int main(void) {
                (uint32_t)OPTICS_VERSION_PATCH));
     OT_EXPECT(OPTICS_GFX_VERSION_NUMBER == OPTICS_VERSION_NUMBER);
 
-    CHECK_VERSION_SUITE(optics_window, OPTICS_WINDOW);
-    OT_EXPECT(OPTICS_WINDOW_VERSION_NUMBER == OPTICS_VERSION_NUMBER);
-
-#if defined(OPTICS_HAVE_UI)
-    CHECK_VERSION_SUITE(optics_ui, OPTICS_UI);
-    OT_EXPECT(OPTICS_UI_VERSION_NUMBER == OPTICS_VERSION_NUMBER);
-#endif
-
 #if defined(OPTICS_HAVE_TEXT)
     CHECK_VERSION_SUITE(optics_text, OPTICS_TEXT);
     OT_EXPECT(OPTICS_TEXT_VERSION_NUMBER == OPTICS_VERSION_NUMBER);
-#endif
-
-#if defined(OPTICS_HAVE_APP)
-    CHECK_VERSION_SUITE(optics_app, OPTICS_APP);
-    OT_EXPECT(OPTICS_APP_VERSION_NUMBER == OPTICS_VERSION_NUMBER);
 #endif
 
     return OT_REPORT();

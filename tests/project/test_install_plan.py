@@ -1,5 +1,6 @@
 """Check the installed headers and library inputs in this Meson build."""
 
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -7,7 +8,6 @@ from pathlib import Path
 from meson_info import ROOT, Build
 
 sys.path.insert(0, str(ROOT / "tools"))
-from android.verify import CORE_TESTS, UPPER_TESTS
 from c_source import is_library_test
 from check_library_purity import LIBRARY_DEPENDENCIES
 
@@ -16,16 +16,13 @@ VULKAN_ONLY = {"optics/gfx/vulkan.h", "optics/gfx/compute.h", "optics/gfx/effect
 
 def expected_headers(root: Path, build: Build) -> dict[Path, Path]:
     expected = {}
-    for directory in [root / "include", *sorted((root / "libs").glob("*/include"))]:
-        if build.gfx_only and directory != root / "libs/gfx/include":
-            continue
-        if not build.text and directory.parent.name in {"text", "ui", "app"}:
-            continue
+    directories = [root / "libs" / mod / "include" for mod in build.modules]
+    if not build.gfx_only:
+        directories.append(root / "include")
+    for directory in directories:
         for header in directory.rglob("*.h"):
             relative = header.relative_to(directory)
             if not build.vulkan and relative.as_posix() in VULKAN_ONLY:
-                continue
-            if build.system != "android" and relative.as_posix() == "optics/window/android.h":
                 continue
             expected[header.resolve()] = Path("{includedir}") / relative
     return expected
@@ -34,13 +31,16 @@ def expected_headers(root: Path, build: Build) -> dict[Path, Path]:
 class InstallPlan(unittest.TestCase):
     def test_android_device_suite(self):
         build = Build(build_dir)
-        if build.system != "android" or not build.options["tests"]:
+        if build.system != "android" or not build.options.get("tests"):
             return
         cases = [t for t in build.read("tests") if "optics:android" in t["suite"]]
         names = {case["name"] for case in cases}
         self.assertEqual(len(names), len(cases))
-        self.assertFalse(CORE_TESTS - names, CORE_TESTS - names)
-        self.assertEqual(UPPER_TESTS & names, UPPER_TESTS if build.text else set())
+        gfx = {"device", "wsi", "graphics_pipeline", "compute_golden", "buffer_retire",
+               "canvas_render", "canvas_consistency"}
+        text = {"text_render_pipeline", "text_caret", "text_layout_contracts", "text_atlas_leak"}
+        self.assertFalse(gfx - names, gfx - names)
+        self.assertEqual(text & names, text if build.text else set())
         for case in cases:
             with self.subTest(test=case["name"]):
                 self.assertFalse(case["is_parallel"])
@@ -53,18 +53,37 @@ class InstallPlan(unittest.TestCase):
             return
         # Meson expands declare_dependency transitively on the linker line.
         # Compare its inputs before --as-needed can hide an unwanted edge.
-        targets = {t["name"].removeprefix("optics_"): t for t in build.read("targets")
+        targets = {t["name"]: t for t in build.read("targets")
                    if not t.get("subproject") and t["type"] == "shared library"
-                   and t["installed"] and t["name"].startswith("optics_")}
-        expected = set(LIBRARY_DEPENDENCIES) if build.text else {"gfx", "window"}
-        self.assertEqual(set(targets), expected)
-        outputs = {Path(t["filename"][0]).name: name for name, t in targets.items()}
+                   and t["installed"]}
+        expected = {f"optics_{mod}": mod for mod in build.modules}
+        self.assertEqual(set(targets), expected.keys())
+        outputs = {Path(t["filename"][0]).name: expected[name] for name, t in targets.items()}
         for name, target in targets.items():
             inputs = {Path(arg).name for group in target["target_sources"] if "linker" in group
                       for arg in group["parameters"]}
             with self.subTest(library=name):
+                self.assertFalse(any(arg.startswith(("libportico_", "-lportico_")) for arg in inputs))
                 self.assertEqual({outputs[path] for path in inputs & outputs.keys()},
-                                 LIBRARY_DEPENDENCIES[name])
+                                 LIBRARY_DEPENDENCIES[expected[name]] & build.modules)
+
+    def test_package_boundaries(self):
+        build = Build(build_dir)
+        packages = {f"optics-{mod}" for mod in build.modules}
+        if not build.gfx_only:
+            packages.add("optics")
+        installed = {Path(source).stem: Path(source)
+                     for source, item in build.read("install_plan").get("data", {}).items()
+                     if source.endswith(".pc") and not item.get("subproject")}
+        self.assertEqual(set(installed), packages)
+        for name, pc in installed.items():
+            with self.subTest(package=name):
+                flags = [line for line in pc.read_text(encoding="utf-8").splitlines()
+                         if line.startswith(("Requires", "Libs", "Cflags"))]
+                self.assertNotRegex(" ".join(flags), r"(?i)\s(?:portico\b|portico_|-lportico_|-DPORTICO_)")
+                if name == "optics":
+                    requires = next(line for line in flags if line.startswith("Requires:"))
+                    self.assertEqual(set(re.findall(r"optics-[a-z]+", requires)), packages - {"optics"})
 
     def test_installed_libraries_exclude_tests(self):
         for target in Build(build_dir).read("targets"):
@@ -77,19 +96,6 @@ class InstallPlan(unittest.TestCase):
                         relative = path.relative_to(ROOT)
                         with self.subTest(library=target["name"], source=relative):
                             self.assertFalse(relative.parts[0] == "tests" or is_library_test(relative))
-
-    def test_android_framework_sources(self):
-        build = Build(build_dir)
-        plan = build.read("install_plan")
-        for category, relative in [("install_subdirs", "java"), ("data", "consumer-rules.pro")]:
-            source = ROOT / "libs/window/android" / relative
-            entry = plan.get(category, {}).get(str(source))
-            with self.subTest(source=source):
-                if build.system == "android":
-                    self.assertIsNotNone(entry)
-                    self.assertEqual(entry["destination"], "{datadir}/optics/android/" + relative)
-                else:
-                    self.assertIsNone(entry)
 
     def test_public_headers(self):
         build = Build(build_dir)

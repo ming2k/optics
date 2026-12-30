@@ -27,7 +27,7 @@ else
   export LD_LIBRARY_PATH="$LIBDIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
   link_args+=("-Wl,-rpath,$LIBDIR")
 fi
-packages=(optics optics-gfx optics-text optics-window optics-ui optics-app)
+packages=(optics optics-gfx optics-text)
 for package in "${packages[@]}"; do
     [[ -f "$PCDIR/$package.pc" ]] || { echo "Missing staged $package.pc" >&2; exit 1; }
     pkg-config --print-errors --exact-version="$version" "$package"
@@ -35,9 +35,9 @@ done
 pkg-config --validate "${packages[@]}"
 
 # Each component must reject a newer dependency even without the umbrella.
-for edge in text:gfx window:gfx ui:gfx ui:text app:window app:ui; do
-  consumer="optics-${edge%:*}"
-  dependency="optics-${edge#*:}"
+for edge in optics-text:optics-gfx optics:optics-gfx optics:optics-text; do
+  consumer="${edge%:*}"
+  dependency="${edge#*:}"
   sed 's/^Version:.*/Version: 999.0.0/' "$PCDIR/$dependency.pc" > "$dependency.pc"
   if PKG_CONFIG_PATH=".:$PCDIR" pkg-config --exists "$consumer"; then
     echo "$consumer accepted a mismatched $dependency" >&2
@@ -48,8 +48,16 @@ done
 
 # Compile the in-tree consumers with only the flags from the installed package.
 pkg-config "${pc_args[@]}" --cflags --libs optics > ./optics.rsp
+if grep -Eq '(^|[[:space:]])(-lportico_|-DPORTICO_)' ./optics.rsp; then
+  echo "Optics must remain usable without Portico" >&2
+  exit 1
+fi
 c_args=(-std=c23 -Wall -Wextra -Werror -I"$root/tests/support")
 "$CC" "${c_args[@]}" -D_POSIX_C_SOURCE=200809L -c "$root/tests/support/optics_test.c" -o ./harness.o
+
+"$CXX" -std=c++23 -Wall -Wextra -Wno-missing-field-initializers -Wpedantic -Werror \
+  "$root/tests/optics/test_optics_cpp23.cpp" @optics.rsp "${link_args[@]}" -o ./core
+./core
 
 IFS=. read -r major minor patch <<< "$version"
 "$CC" "${c_args[@]}" -DOPTICS_PROJECT_VERSION_MAJOR="$major" \
@@ -57,15 +65,3 @@ IFS=. read -r major minor patch <<< "$version"
   "$root/tests/optics/test_version_lockstep.c" ./harness.o @optics.rsp \
   "${link_args[@]}" -o ./version
 ./version
-
-"$CC" "${c_args[@]}" "$root/tests/optics/test_optics_facade.c" ./harness.o \
-  @optics.rsp "${link_args[@]}" -o ./facade
-./facade
-
-"$CXX" -std=c++23 -Wall -Wextra -Wno-missing-field-initializers -Wpedantic -Werror \
-  "$root/tests/optics/test_optics_cpp23.cpp" @optics.rsp "${link_args[@]}" -o ./cpp23
-./cpp23
-
-# Motion must remain usable without linking any Optics library.
-"$CC" "${c_args[@]}" -I"$INCDIR" "$root/libs/ui/tests/test_motion.c" ./harness.o -lm -o ./motion
-./motion

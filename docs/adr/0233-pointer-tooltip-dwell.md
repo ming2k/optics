@@ -67,10 +67,10 @@ No public descriptor or ABI changes. Hosts that build only on input must
 honor `optics_ui_anim_pending` even when repaint is unnecessary. A host
 that supplies no elapsed time cannot advance the delay.
 
-Check [widget behavior](../../libs/ui/tests/widgets/test_tooltip.c),
-[damage across skipped frames](../../libs/ui/tests/render/test_repaint.c),
-[allocation](../../libs/ui/tests/test_zero_alloc.c) and
-[Rust scheduling and placement](../../crates/optics-ui/tests/smoke.rs).
+Check [widget behavior](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/libs/ui/tests/widgets/test_tooltip.c),
+[damage across skipped frames](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/libs/ui/tests/render/test_repaint.c),
+[allocation](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/libs/ui/tests/test_zero_alloc.c) and
+[Rust scheduling and placement](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/crates/optics-ui/tests/smoke.rs).
 
 ## References
 

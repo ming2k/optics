@@ -26,21 +26,18 @@ fn pkg_to_lib_stem(pkg_name: &str) -> String {
     pkg_name.replace('-', "_")
 }
 
-fn pkg_to_dir_name(pkg_name: &str) -> &str {
-    pkg_name.strip_prefix("optics-").unwrap_or(pkg_name)
-}
-
 /// Declarative configuration for probing and generating bindings for one
-/// Optics C library.
+/// native C library. The package name uses `project-component` and public
+/// headers live under `libs/component/include/project` in that project.
 pub struct SysLibConfig<'a> {
-    /// `pkg-config` package and library stem (e.g. `"optics-gfx"`, `"optics-ui"`).
+    /// `pkg-config` package and library stem (e.g. `"optics-gfx"`, `"optics-text"`).
     pub pkg_name: &'a str,
-    /// Uppercase env-var prefix (e.g. `"OPTICS_GFX"`, `"OPTICS_UI"`).
+    /// Uppercase env-var prefix (e.g. `"OPTICS_GFX"`, `"OPTICS_TEXT"`).
     pub env_prefix: &'a str,
     /// Upstream `<PREFIX>_BUILD_DIR` env prefixes whose `meson-uninstalled/`
     /// directories should also be prepended to `PKG_CONFIG_PATH` in dev mode.
     pub dep_env_prefixes: &'a [&'a str],
-    /// Optics library names whose `libs/<name>/include` directories should be
+    /// Project library names whose `libs/<name>/include` directories should be
     /// prepended to `bindgen`'s include search path when building against a
     /// source checkout, in priority order.
     pub include_libs: &'a [&'a str],
@@ -55,7 +52,7 @@ pub struct ProbedLib {
     pub lib: pkg_config::Library,
     /// `-I...` arguments from the selected package and explicit overrides.
     pub clang_args: Vec<String>,
-    /// Discovered Optics monorepo root, if building inside or pointed at one.
+    /// Discovered project root, if building inside or pointed at one.
     pub checkout_root: Option<PathBuf>,
 }
 
@@ -107,18 +104,27 @@ fn prebuilt_pkg_config_dir(root: &Path, package: &str) -> PathBuf {
         if let Some(dir) = matches.next() {
             assert!(
                 matches.next().is_none(),
-                "OPTICS_PREBUILT_DIR={} has multiple targets for {pc}. Unset it and select the target with PKG_CONFIG_PATH and OPTICS_USE_INSTALLED=1.",
+                "Prebuilt prefix {} has multiple targets for {pc}. Select the target using PKG_CONFIG_PATH.",
                 root.display()
             );
             return dir;
         }
     }
-    panic!("OPTICS_PREBUILT_DIR={} is missing {pc}", root.display())
+    panic!("Prebuilt prefix {} is missing {pc}", root.display())
 }
 
 /// Probe and emit Cargo link directives for an Optics C library, then return
 /// include paths and metadata for `bindgen`.
 pub fn probe_and_link(cfg: &SysLibConfig<'_>) -> ProbedLib {
+    let (project, dir_name) = cfg
+        .pkg_name
+        .split_once('-')
+        .expect("expected project-component package");
+    let prefix = project.to_ascii_uppercase();
+    let project_build = format!("{prefix}_BUILD_DIR");
+    let project_source = format!("{prefix}_SOURCE_DIR");
+    let project_prebuilt = format!("{prefix}_PREBUILT_DIR");
+    let project_installed = format!("{prefix}_USE_INSTALLED");
     let use_installed_var = format!("{}_USE_INSTALLED", cfg.env_prefix);
     let build_dir_var = format!("{}_BUILD_DIR", cfg.env_prefix);
     let source_dir_var = format!("{}_SOURCE_DIR", cfg.env_prefix);
@@ -129,10 +135,10 @@ pub fn probe_and_link(cfg: &SysLibConfig<'_>) -> ProbedLib {
     for dep in cfg.dep_env_prefixes {
         println!("cargo:rerun-if-env-changed={dep}_BUILD_DIR");
     }
-    println!("cargo:rerun-if-env-changed=OPTICS_SOURCE_DIR");
-    println!("cargo:rerun-if-env-changed=OPTICS_BUILD_DIR");
-    println!("cargo:rerun-if-env-changed=OPTICS_PREBUILT_DIR");
-    println!("cargo:rerun-if-env-changed=OPTICS_USE_INSTALLED");
+    println!("cargo:rerun-if-env-changed={project_source}");
+    println!("cargo:rerun-if-env-changed={project_build}");
+    println!("cargo:rerun-if-env-changed={project_prebuilt}");
+    println!("cargo:rerun-if-env-changed={project_installed}");
     println!("cargo:rerun-if-env-changed=OPTICS_NO_AUTO_BUILD");
     println!("cargo:rerun-if-env-changed=OPTICS_CACHE_DIR");
     println!("cargo:rerun-if-env-changed=OPTICS_STATIC");
@@ -142,27 +148,27 @@ pub fn probe_and_link(cfg: &SysLibConfig<'_>) -> ProbedLib {
     println!("cargo:rerun-if-env-changed=PKG_CONFIG_PATH");
 
     let os = target_os();
-    let prebuilt_dir = non_empty_env_path("OPTICS_PREBUILT_DIR");
+    let prebuilt_dir = non_empty_env_path(&project_prebuilt);
     if let Some(dir) = &prebuilt_dir {
         let pc_dir = prebuilt_pkg_config_dir(dir, cfg.pkg_name);
         let pc = pc_dir.join(format!("{}.pc", cfg.pkg_name));
         println!("cargo:rerun-if-changed={}", pc.display());
+        println!("cargo:pkg_dir={}", pc_dir.display());
         set_pkg_config_path(&[pc_dir]);
     }
 
     let use_installed = prebuilt_dir.is_some()
         || env_flag_set(&use_installed_var)
-        || env_flag_set("OPTICS_USE_INSTALLED");
+        || env_flag_set(&project_installed);
     let no_auto_build = env_flag_set("OPTICS_NO_AUTO_BUILD");
-    let dir_name = pkg_to_dir_name(cfg.pkg_name);
     let lib_stem = pkg_to_lib_stem(cfg.pkg_name);
-    let checkout_root = discover_optics_checkout(dir_name);
+    let checkout_root = discover_checkout(project, dir_name);
 
     let pc_rel = format!("meson-uninstalled/{}-uninstalled.pc", cfg.pkg_name);
     let dev_build_dir = if use_installed {
         None
     } else {
-        let selected = [build_dir_var.as_str(), "OPTICS_BUILD_DIR"]
+        let selected = [build_dir_var.as_str(), &project_build]
             .into_iter()
             .find_map(|var| non_empty_env_path(var).map(|dir| (var, dir)));
         let local = checkout_root.as_ref().map(|root| root.join("build"));
@@ -191,21 +197,25 @@ pub fn probe_and_link(cfg: &SysLibConfig<'_>) -> ProbedLib {
         })
     };
 
+    // Direct dependencies publish their exact selected pkg-config directory.
+    // Preserve that selection across separate source trees and SDK prefixes.
+    let mut dirs = Vec::new();
     if let Some(dir) = &dev_build_dir {
         println!("cargo:rerun-if-changed={}", dir.join(&pc_rel).display());
-        let mut dirs = vec![dir.join("meson-uninstalled")];
-        for dep in cfg.dep_env_prefixes {
-            let var = format!("{dep}_BUILD_DIR");
-            let other = non_empty_env_path(&var)
-                .or_else(|| non_empty_env_path("OPTICS_BUILD_DIR"))
-                .or_else(|| checkout_root.as_ref().map(|root| root.join("build")));
-            if let Some(other) = other {
-                let uninstalled = other.join("meson-uninstalled");
-                if uninstalled.exists() && !dirs.contains(&uninstalled) {
-                    dirs.push(uninstalled);
-                }
+        let pc = dir.join("meson-uninstalled");
+        println!("cargo:pkg_dir={}", pc.display());
+        dirs.push(pc);
+    }
+    for dep in cfg.dep_env_prefixes {
+        if let Some(path) = non_empty_env_path(&format!("DEP_{dep}_PKG_DIR")).or_else(|| {
+            non_empty_env_path(&format!("{dep}_BUILD_DIR")).map(|d| d.join("meson-uninstalled"))
+        }) {
+            if !dirs.contains(&path) {
+                dirs.push(path);
             }
         }
+    }
+    if !dirs.is_empty() {
         set_pkg_config_path(&dirs);
     }
 
@@ -223,12 +233,13 @@ pub fn probe_and_link(cfg: &SysLibConfig<'_>) -> ProbedLib {
         if use_installed {
             None
         } else {
-            non_empty_env_path("OPTICS_SOURCE_DIR")
+            non_empty_env_path(&project_source)
         }
     });
     let mut clang_args = resolve_header_includes(
         &lib.include_paths,
         source.as_deref(),
+        project,
         dir_name,
         cfg.include_libs,
     );
@@ -284,9 +295,10 @@ fn non_empty_env_path(var: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-fn discover_optics_checkout(component: &str) -> Option<PathBuf> {
-    let marker = format!("libs/{component}/include/optics");
-    if let Some(root) = non_empty_env_path("OPTICS_SOURCE_DIR") {
+fn discover_checkout(project: &str, component: &str) -> Option<PathBuf> {
+    let marker = format!("libs/{component}/include/{project}");
+    if let Some(root) = non_empty_env_path(&format!("{}_SOURCE_DIR", project.to_ascii_uppercase()))
+    {
         if root.join(&marker).exists() {
             return Some(root);
         }
@@ -323,6 +335,7 @@ fn select_build_dir(
 fn resolve_header_includes(
     pkg_includes: &[PathBuf],
     source: Option<&Path>,
+    project: &str,
     component: &str,
     include_libs: &[&str],
 ) -> Vec<String> {
@@ -330,7 +343,7 @@ fn resolve_header_includes(
     if let Some(src) = source {
         // Both the repository and each component have an include/ directory.
         if src
-            .join(format!("libs/{component}/include/optics"))
+            .join(format!("libs/{component}/include/{project}"))
             .is_dir()
         {
             for name in include_libs {
@@ -339,7 +352,7 @@ fn resolve_header_includes(
         } else {
             let include = src.join("include");
             assert!(
-                include.join(format!("optics/{component}.h")).is_file(),
+                include.join(format!("{project}/{component}.h")).is_file(),
                 "missing {component} headers under {}",
                 include.display()
             );
@@ -401,7 +414,7 @@ mod tests {
     fn default_headers_come_from_the_selected_package() {
         let pkg = [PathBuf::from("/selected/include")];
         assert_eq!(
-            resolve_header_includes(&pkg, None, "gfx", &["gfx"]),
+            resolve_header_includes(&pkg, None, "optics", "gfx", &["gfx"]),
             ["-I/selected/include"]
         );
     }
@@ -409,21 +422,23 @@ mod tests {
     #[test]
     fn explicit_source_distinguishes_umbrella_and_component_directories() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let ui = root.join("libs/ui");
+        let text = root.join("libs/text");
         let pkg = [PathBuf::from("/selected/include")];
-        let args = |src: &Path| resolve_header_includes(&pkg, Some(src), "ui", &["ui", "gfx"]);
+        let args = |src: &Path| {
+            resolve_header_includes(&pkg, Some(src), "optics", "text", &["text", "gfx"])
+        };
         assert_eq!(
             args(&root),
             vec![
-                format!("-I{}", ui.join("include").display()),
+                format!("-I{}", text.join("include").display()),
                 format!("-I{}", root.join("libs/gfx/include").display()),
                 "-I/selected/include".into(),
             ]
         );
         assert_eq!(
-            args(&ui),
+            args(&text),
             vec![
-                format!("-I{}", ui.join("include").display()),
+                format!("-I{}", text.join("include").display()),
                 "-I/selected/include".into()
             ]
         );
