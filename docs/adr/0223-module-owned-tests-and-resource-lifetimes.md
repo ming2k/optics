@@ -44,13 +44,13 @@ This proposal accompanies an implementation for review.
    [documentation link tests](../../tests/project/test_doc_links.py).
    Cargo owns Rust tests. CI provisions external environments, selects
    Meson suites and verifies installed packages and release archives.
-   Conformance and sustained workloads share the [private Sway runner](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/tools/ci/wayland.py).
+   Conformance and sustained workloads share the [private Sway runner](https://github.com/formastack/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/tools/ci/wayland.py).
    Each workload controls its display geometry, input and driver requirements.
 2. Amend [ADR-0162, decisions 1, 3, 4 and 5](0162-layered-test-architecture-one-harness-three-layers-public-api-e2e.md#decision).
    Organize tests by the contract they exercise. Each library owns
    `libs/<module>/tests/` alongside `src/` and `include/`. Keep small
    groups flat. Use feature directories when needed. Reserve
-   [optics](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/tests/optics/) for the umbrella and whole-stack
+   [optics](https://github.com/formastack/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/tests/optics/) for the umbrella and whole-stack
    contracts, [project](../../tests/project/) for repository checks and
    [support](../../tests/support/) for fixtures shared by multiple owners.
 
@@ -81,7 +81,7 @@ This proposal accompanies an implementation for review.
    [Runtime assertions](../../libs/gfx/tests/core/test_resource_leak.c)
    exercise creation, retirement, reporting and teardown.
 5. Amend [ADR-0145, decisions 1 and 2](0145-wayland-listener-slot-contract.md#architectural-decisions).
-   Keep the [event list](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/libs/window/protocol/listeners.toml) with
+   Keep the [event list](https://github.com/formastack/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/libs/window/protocol/listeners.toml) with
    the window protocols. Check listener slots on every host without
    reading system XML. On a Wayland build, the explicit
    `update-wayland-listeners` target reads the client protocol and
@@ -94,7 +94,7 @@ This proposal accompanies an implementation for review.
 7. Change the checker named in [ADR-0169, decisions 1 and 3](0169-root-crates-layout-optics-namespace-and-shared-build.md#architectural-decisions),
    [ADR-0176, decision 1](0176-retire-rust-optics-facade-crate.md#architectural-decisions)
    and [ADR-0177, decisions 3 and 4](0177-absorb-motion-into-ui.md#decision).
-   The [standalone motion test](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/libs/ui/tests/test_motion.c)
+   The [standalone motion test](https://github.com/formastack/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/libs/ui/tests/test_motion.c)
    belongs to UI and also checks the installed header without linking a library.
    Keep the crate layout and retirement rules in the
    [workspace test](../../tests/project/test_workspace.py). Check Cargo
@@ -112,7 +112,7 @@ This proposal accompanies an implementation for review.
    Ordinary development runs retain Meson's skip status.
 
 10. Amend [ADR-0171, decision 2](0171-curated-examples-taxonomy-and-showcase-design-system.md#architectural-decisions).
-    Use one [frame pacing probe](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/tools/probes/frame_pacing.c) with
+    Use one [frame pacing probe](https://github.com/formastack/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/tools/probes/frame_pacing.c) with
     separate skip and static scenarios. Sample the same counters with
     the window clock and stop after eight seconds. Record callbacks
     measure host work. Presentation timing requires compositor evidence.
@@ -132,7 +132,7 @@ This proposal accompanies an implementation for review.
   when it needs different flags, as in the [rasterizer fuzzer](../../libs/gfx/tests/fuzz/meson.build).
 - One combined performance executable made the first fatal failure
   suppress later checks. Independent targets let Meson select the
-  available scenarios. The [benchmark](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/tests/optics/bench_suite.c)
+  available scenarios. The [benchmark](https://github.com/formastack/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/tests/optics/bench_suite.c)
   stays together because its report compares several libraries.
 - Directory scans require a discovery step for newly added files.
   Linker-based discovery would require platform-specific registration
@@ -168,7 +168,7 @@ their owner's header boundaries. Only production code implements the
 shared library's stdout and presenter contracts. Cargo watches native
 build inputs so a fixture change alone leaves a cached library fresh.
 The [graphics replay](../../libs/gfx/tests/canvas/test_canvas_damage_replay.c)
-and [window lifecycle](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/libs/window/tests/test_window_headless_lifecycle.c)
+and [window lifecycle](https://github.com/formastack/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/libs/window/tests/test_window_headless_lifecycle.c)
 still run without text, UI or app.
 
 After configuration, `meson test -C build` builds and runs the default

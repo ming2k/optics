@@ -56,4 +56,4 @@ Flat menus keep their zero-initialized defaults. Rebuild bindings and native
 consumers together because both menu descriptors change size. Keep item
 ordering stable during a session. Test hover, click, diagonal travel, edge
 flipping, long lists, repeated actions and dismissal in
-[the menu tests](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/libs/ui/tests/patterns/test_menu.c).
+[the menu tests](https://github.com/formastack/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/libs/ui/tests/patterns/test_menu.c).

@@ -59,7 +59,7 @@ release notes use these names; a platform moves up only when its gate is green.
 A passing graphics build alone establishes no window-system conformance.
 Portico owns the Wayland and Win32 integration tests.
 
-The [macOS 26 run for c90ff63b](https://github.com/ming2k/optics/actions/runs/52071524110)
+The [macOS 26 run for c90ff63b](https://github.com/formastack/optics/actions/runs/52071524110)
 verified ARM64 compilation, Metal linkage and headless tests for that
 revision only. [Metal 4 hardware coverage](guides/release.md#metal-4-status)
 remains unavailable.

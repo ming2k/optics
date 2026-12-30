@@ -285,7 +285,7 @@ on the same commit. Push one new annotated tag from the clean release checkout.
 ```bash
 set -euo pipefail
 version=$(meson introspect --projectinfo meson.build | jq -er .version)
-python3 tools/ci/release-notes.py "v$version" https://github.com/ming2k/optics < CHANGELOG.md
+python3 tools/ci/release-notes.py "v$version" https://github.com/formastack/optics < CHANGELOG.md
 git tag -a "v$version" -m "Optics $version"
 git push origin "refs/tags/v$version"
 ```

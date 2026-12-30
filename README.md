@@ -12,7 +12,7 @@ or combine a depth-tested scene with a Canvas overlay.
 | --- | --- |
 | Render an image or shape text without opening a window | [CPU Canvas](docs/how-to/render-on-cpu.md), [offscreen rendering](docs/how-to/render-offscreen.md) or `optics-text` |
 | Render in your own game engine or application host | [Optics frame and surface APIs](docs/explanation/application-architecture.md) |
-| Open native windows, process input, play audio or read controllers | [Portico](https://github.com/ming2k/portico), which can run independently of Optics |
+| Open native windows, process input, play audio or read controllers | [Portico](https://github.com/formastack/portico), which can run independently of Optics |
 | Build a native application with Optics drawing and widgets | Portico's optional render adapter, UI toolkit and application shell |
 
 Optics and Portico are sibling projects. Optics builds independently.
@@ -53,7 +53,7 @@ covers direct crate dependencies. For a build without Slang use a
 
 Graphics and text retain their Optics names. For code that previously
 used Optics window, UI or app packages, follow the
-[Portico migration guide](https://github.com/ming2k/portico#migrate-an-existing-client).
+[Portico migration guide](https://github.com/formastack/portico#migrate-an-existing-client).
 Choose `portico-window` for a custom renderer, `portico-render` for an
 Optics Canvas, or `portico-app` for the widget application shell. Rebuild
 consumers and generated bindings against matching headers and libraries.

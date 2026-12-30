@@ -32,7 +32,7 @@ to assign buffer attachment and damage by surface role. The WSI alone
 attaches swapchain buffers and submits their damage from the gfx ledger.
 The single frame entry point and bufferless pacing commits are unchanged.
 
-Only [the cursor backend](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/libs/window/src/wayland/cursor.c) may
+Only [the cursor backend](https://github.com/formastack/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/libs/window/src/wayland/cursor.c) may
 attach and damage a dedicated shared-memory cursor surface. These calls
 use `target->cursor_surface` directly. The cursor backend creates that
 surface and commits the new image with damage covering its logical extent.

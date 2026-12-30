@@ -87,4 +87,4 @@ the one-way library graph and keeps build capabilities independent of per-window
 
 - [XDG decoration](https://wayland.app/protocols/xdg-decoration-unstable-v1)
 - [XDG shell](https://wayland.app/protocols/xdg-shell)
-- [Host integration](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/docs/how-to/window-decorations.md)
+- [Host integration](https://github.com/formastack/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/docs/how-to/window-decorations.md)

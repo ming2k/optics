@@ -6,7 +6,7 @@ members = ["crates/*"]
 version = "0.0.137"
 edition = "2024"
 license = "MIT"
-repository = "https://github.com/ming2k/optics"
+repository = "https://github.com/formastack/optics"
 rust-version = "1.85"
 
 [workspace.dependencies]

@@ -23,7 +23,7 @@ negative_knowledge: true
 > versus showcases — is binding and current. The **inventory** in decision 1 is
 > the 2026-11-20 snapshot; it is kept verbatim for history and annotated where a
 > later ADR changed it. The current inventory lives in
-> [Run and Explore Examples](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/docs/how-to/run-and-explore-examples.md) and in each
+> [Run and Explore Examples](https://github.com/formastack/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/docs/how-to/run-and-explore-examples.md) and in each
 > `meson.build`.
 
 ---
@@ -99,5 +99,5 @@ The `examples/` tree accumulated 24 standalone binaries across 10 directories mi
 ## Links
 
 - Amends: [ADR-0170](0170-semantic-module-naming-and-optics-namespace.md)
-- Examples Guide: [How to Run and Explore Examples](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/docs/how-to/run-and-explore-examples.md)
+- Examples Guide: [How to Run and Explore Examples](https://github.com/formastack/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/docs/how-to/run-and-explore-examples.md)
 - ADR Index: [ADR Index](index.md)

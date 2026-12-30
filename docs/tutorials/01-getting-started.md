@@ -36,7 +36,7 @@ in the shell where you run examples and tests.
 ## Step 2 — Get and Build Optics
 
 ```bash
-git clone https://github.com/ming2k/optics.git optics
+git clone https://github.com/formastack/optics.git optics
 cd optics
 meson setup build -Dexamples=true -Dtests=true
 meson compile -C build

@@ -14,4 +14,4 @@ Use `-Dtext=false` for graphics only. The host supplies the native window
 and manages its lifetime. Optics manages the Vulkan surface and swapchain.
 For NativeActivity startup, application directories, APK packaging and
 device qualification see the
-[Portico Android guide](https://github.com/ming2k/portico/blob/main/docs/how-to/run-on-android.md).
+[Portico Android guide](https://github.com/formastack/portico/blob/main/docs/how-to/run-on-android.md).

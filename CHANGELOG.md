@@ -255,7 +255,7 @@ silently reading a different descriptor layout.
 
 ### Added
 
-- [Popup menus](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/docs/reference/api.md#popup-menus) support submenus, checked
+- [Popup menus](https://github.com/formastack/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/docs/reference/api.md#popup-menus) support submenus, checked
   accessibility state and repeated leaf actions in C and Rust.
 
 ### Changed
@@ -290,7 +290,7 @@ silently reading a different descriptor layout.
   AFontMatcher inside apps and the NDK font iterator in standalone processes.
   The packager verifies signed debug and unsigned release APKs. Run the
   Android Meson suite over ADB to compare Vulkan and CPU pixels on hardware.
-  The [device runner](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/docs/how-to/run-on-android.md#test-both-examples-together)
+  The [device runner](https://github.com/formastack/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/docs/how-to/run-on-android.md#test-both-examples-together)
   checks both Activities and records the installed package hashes.
 
 ### Changed
@@ -397,7 +397,7 @@ silently reading a different descriptor layout.
 
 ### Added
 
-- The [Meson release archive](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/README.md#building-the-libraries-without-slang)
+- The [Meson release archive](https://github.com/formastack/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/README.md#building-the-libraries-without-slang)
   includes verified built-in shaders for Vulkan, D3D12, Metal and WebGPU.
   Download `optics-0.0.129.tar.xz` from the release assets to build the
   libraries without Slang using Meson or Cargo path dependencies. Git
@@ -429,7 +429,7 @@ silently reading a different descriptor layout.
 
 ### Fixed
 
-- On Wayland, dragging a [client-side title bar or resize edge](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/docs/how-to/window-decorations.md)
+- On Wayland, dragging a [client-side title bar or resize edge](https://github.com/formastack/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/docs/how-to/window-decorations.md)
   with a finger now starts a native move or resize using the first touch
   contact's serial. Mouse and tablet input no longer interfere with the drag.
 
@@ -445,7 +445,7 @@ silently reading a different descriptor layout.
 - Wayland negotiates xdg-shell up to v7. C hosts can read
   `optics_window_get_frame_hints` and Rust hosts can read `WindowState`
   for tiled and constrained edges, suspension, fullscreen availability
-  and system menu support. [Client-side frames](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/docs/how-to/window-decorations.md)
+  and system menu support. [Client-side frames](https://github.com/formastack/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/docs/how-to/window-decorations.md)
   can request the system menu during a secondary pointer press.
 - Single-line text fields support a trailing accessory inset. Password
   fields can reveal text for one frame while retaining clipboard, undo,
@@ -504,11 +504,11 @@ silently reading a different descriptor layout.
 
 - Applications can query the configured frame owner, window state and
   available controls with `optics_window_get_state` or Rust `window_state`.
-  Wayland hosts can [provide client-side decorations](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/docs/how-to/window-decorations.md)
+  Wayland hosts can [provide client-side decorations](https://github.com/formastack/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/docs/how-to/window-decorations.md)
   and start interactive resizing during a primary pointer press. Apps with
   integrated controls can opt in with `Config::client_side_decorations()`.
 
-- [Pointer cursors](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/docs/how-to/set-pointer-cursors.md) support static shape
+- [Pointer cursors](https://github.com/formastack/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/docs/how-to/set-pointer-cursors.md) support static shape
   overrides and independent tool images at up to four densities on Wayland,
   Win32 and Cocoa. C callers use `optics_window_cursor_create` for tools.
   Rust callers keep a `window::CustomCursor` until the tool is retired.
@@ -1562,7 +1562,7 @@ silently reading a different descriptor layout.
   Meson `-Ddevtools=enabled|disabled|auto` (`auto` = debug builds only) — so a
   release build contains none of their UI code, overlays, or key bindings; the
   introspection accessors in `<optics/ui.h>` stay in every build. See
-  [Inspect and Debug a UI](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/docs/how-to/inspect-ui.md) and
+  [Inspect and Debug a UI](https://github.com/formastack/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/docs/how-to/inspect-ui.md) and
   `tests/ui/test_devtools.c`.
 - **`liboptics_ui`: `optics_ui_split_handle_v` is now `optics_ui_split_handle`**
   (breaking) with an `axis` field on `optics_ui_split_opts` for stacked panes.

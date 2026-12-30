@@ -48,7 +48,7 @@ Split policies when ownership, review or retrieval needs diverge.
   under §4 and replace the retired commands.
 - Amend [ADR-0126](0126-developer-tooling-domain-modularization-and-unified-optics-cli.md)
   §§1–2 and 4 for documentation checks. Run standalone Python checks in
-  the [Meson suites](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/tests/optics/meson.build) used by CI.
+  the [Meson suites](https://github.com/formastack/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/tests/optics/meson.build) used by CI.
 - Amend [ADR-0183](0183-retired-capability-claims.md) §1 to permit
   corrections to lifecycle metadata, displayed status and navigation.
   Preserve historical decisions and reasoning. Generate the register

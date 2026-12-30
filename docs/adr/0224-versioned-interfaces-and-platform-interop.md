@@ -63,11 +63,11 @@ the application. Removing protocol negotiation would break those peers.
 
 - **Keep size tags for old applications.** A working cross-version ABI
   would also need stable calling conventions and layouts. The
-  [context tests](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/libs/ui/tests/test_context.c) exercise copying,
+  [context tests](https://github.com/formastack/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/libs/ui/tests/test_context.c) exercise copying,
   transparent palettes, defaults and input bounds with current types.
   A size reported after a full write cannot protect a short output buffer.
   Device limits and UI statistics therefore return complete values. DevTools
-  accepts a [complete metrics value or no metrics](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/libs/ui/tests/test_devtools.c).
+  accepts a [complete metrics value or no metrics](https://github.com/formastack/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/libs/ui/tests/test_devtools.c).
   The app and the inspector ship with the same version as the UI engine.
 - **Accept both forms of each graphics request.** A second control needs
   precedence rules. The [selector tests](../../libs/gfx/tests/vulkan/test_vulkan_selection.c)
@@ -75,7 +75,7 @@ the application. Removing protocol negotiation would break those peers.
   [Surface tests](../../libs/gfx/tests/canvas/test_offscreen.c) cover
   invalid duplicate lists and cleanup.
 - **Keep allocation exemptions at call sites.** A comment cannot establish
-  which allocator owns memory. The [allocator test](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/tests/optics/test_hostile_allocator.c)
+  which allocator owns memory. The [allocator test](https://github.com/formastack/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/tests/optics/test_hostile_allocator.c)
   injects failures during creation. It separates the lifetime of a context
   from the lifetime of device upload caches and checks both at teardown.
 - **Require the newest platform peer.** Keep the
@@ -83,12 +83,12 @@ the application. Removing protocol negotiation would break those peers.
   on servers without capability events. Preserve
   [AT-SPI activation](0103-platform-agnostic-accessibility-bridge-and-lazy-activation.md#decision)
   through an explicit address or desktop status. The
-  [private bus test](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/libs/window/tests/test_a11y_atspi.c) exercises a
+  [private bus test](https://github.com/formastack/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/libs/window/tests/test_a11y_atspi.c) exercises a
   broker exposing only `IsEnabled` and checks the client-visible protocol.
   It cannot establish screen reader usability.
 - **Require a UI clipboard request before every paste.** An app-owned
   editor can receive text directly from its host. Preserve that route.
-  [Clipboard tests](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/libs/ui/tests/input/test_clipboard.c) check that
+  [Clipboard tests](https://github.com/formastack/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/libs/ui/tests/input/test_clipboard.c) check that
   pending requests and queued replies retain independent focus targets.
 
 ## Consequences

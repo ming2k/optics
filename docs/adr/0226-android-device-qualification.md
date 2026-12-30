@@ -28,7 +28,7 @@ from a tested revision and from a revision that meets product budgets.
 
 Keep cross-compilation, package inspection, workflow lint and offline tests
 on hosted runners for every change. Run the
-[device workflow](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/tools/android/ci-android-device.yml) in a separate
+[device workflow](https://github.com/formastack/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/tools/android/ci-android-device.yml) in a separate
 private repository with restricted write access. Its dedicated runner checks
 out the protected Optics main branch. The lab owner controls the inventory,
 disposable key, validation layer and performance limits outside the checkout.
@@ -61,13 +61,13 @@ is operational and budgets have been reviewed.
   regressions late in a session. Use repeated presentation samples and PSS
   measurements against a reviewed budget for each device.
 - [Workflow tests](../../tests/project/test_android_ci.py),
-  [matrix tests](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/tools/android/test_matrix.py) and
-  [release tests](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/tools/android/test_release_gate.py) cover isolation,
+  [matrix tests](https://github.com/formastack/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/tools/android/test_matrix.py) and
+  [release tests](https://github.com/formastack/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/tools/android/test_release_gate.py) cover isolation,
   incomplete coverage and rejection of stale or inconsistent reports.
 
 ## Consequences
 
-The [lab operator](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/docs/dev/guides/android-qualification.md#provision-a-dedicated-runner)
+The [lab operator](https://github.com/formastack/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/docs/dev/guides/android-qualification.md#provision-a-dedicated-runner)
 must keep the controller template and the protected source branch in sync.
 Evidence depends on the integrity of the controller, its runner and its
 configuration. Artifact hashes identify the downloaded bytes. They cannot

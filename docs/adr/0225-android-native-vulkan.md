@@ -199,7 +199,7 @@ CPU reference images and unchanged tolerances. A missing device or a
 skipped binary fails that suite. CI cross-compiles the tests separately.
 Record the OS, driver, layer status, actual presentation and window
 transitions separately from the build result. The
-[device procedure](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/docs/how-to/run-on-android.md#verify-presentation-and-recovery)
+[device procedure](https://github.com/formastack/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/docs/how-to/run-on-android.md#verify-presentation-and-recovery)
 checks a running Activity with and without the UI stack.
 
 ## References

@@ -14,7 +14,7 @@ keeps the native handles alive. You can also
 
 If you use Portico's render adapter, it already acquires and presents the
 frame. Record drawing commands in the callback as shown in
-[Portico's Canvas example](https://github.com/ming2k/portico/blob/main/examples/getting_started/canvas_window.c).
+[Portico's Canvas example](https://github.com/formastack/portico/blob/main/examples/getting_started/canvas_window.c).
 
 ## The pattern
 
@@ -143,4 +143,4 @@ See [ADR-0207](../adr/0207-upload-batch-timestamps.md) for batch lifetimes and
 - [Vulkan backend explanation](../explanation/vulkan-backend.md) — the
   same lifecycle in prose, with diagrams.
 - [How to render offscreen](render-offscreen.md) — headless device/surface/frame loop.
-- [Portico's windowed shader example](https://github.com/ming2k/portico/blob/main/examples/getting_started/shader_window.c) — caller-owned Vulkan pipeline inside a managed window frame.
+- [Portico's windowed shader example](https://github.com/formastack/portico/blob/main/examples/getting_started/shader_window.c) — caller-owned Vulkan pipeline inside a managed window frame.

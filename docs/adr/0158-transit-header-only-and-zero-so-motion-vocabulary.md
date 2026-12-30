@@ -39,7 +39,7 @@ However, packaging ~490 lines of stateless scalar math as an independent dynamic
 Transform `libs/transit` from a dynamic shared library into a **pure C23 single-header vocabulary** with zero backward-compatibility shims:
 
 1. **Header-Only Inlining**:
-   All public functions in `include/transit/transit.h` (later renamed to `<optics/motion.h>` and subsequently absorbed into [`<optics/ui/motion.h>`](https://github.com/ming2k/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/libs/ui/include/optics/ui/motion.h) by [ADR-0177](0177-absorb-motion-into-ui.md)) are declared and defined `static inline` via `TRANSIT_API`. Calling translation units compile the closed-form math directly into their own binary.
+   All public functions in `include/transit/transit.h` (later renamed to `<optics/motion.h>` and subsequently absorbed into [`<optics/ui/motion.h>`](https://github.com/formastack/optics/blob/574a5c7b81741469616a08570c0f8fc5b3ff444b/libs/ui/include/optics/ui/motion.h) by [ADR-0177](0177-absorb-motion-into-ui.md)) are declared and defined `static inline` via `TRANSIT_API`. Calling translation units compile the closed-form math directly into their own binary.
 2. **Elimination of `libtransit.so`**:
    Excise `libs/transit/src/transit.c` and remove `library('transit', ...)` from `libs/transit/meson.build`. `transit_dep` is re-declared as a pure header-only interface dependency (`declare_dependency(include_directories: transit_inc, dependencies: [m_dep])`). The build graph produces no `libtransit.so`.
 3. **Rust Motion Implementation**:

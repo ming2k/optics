@@ -57,7 +57,7 @@ investigation because the release is already visible.
 
 - Manual rebuilding requires another comparison after the last verification.
   Reusing the checked file removes that handoff.
-- The initial [0.0.130 workflow](https://github.com/ming2k/optics/actions/runs/52118865916)
+- The initial [0.0.130 workflow](https://github.com/formastack/optics/actions/runs/52118865916)
   stopped at a draft. Reviewing the [release evidence](../dev/guides/release.md)
   before tagging keeps the human decision and eliminates a second approval.
   Check publication failures with the [workflow tests](../../tests/project/test_release.py).

@@ -40,7 +40,7 @@ See the [frame lifecycle](../how-to/record-and-present-a-frame.md) and
 
 ## Using Portico as the host
 
-[Portico](https://github.com/ming2k/portico) provides native windows and
+[Portico](https://github.com/formastack/portico) provides native windows and
 independent services such as audio and controller input. Its optional
 `portico-render` adapter manages Optics device and surface references for
 the window loop. The `portico-ui` toolkit builds widget layouts and

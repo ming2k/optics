@@ -1,7 +1,7 @@
 # Build from a source release without Slang
 
 Choose the maintainer's `optics-VERSION.tar.xz` asset from
-[Optics releases](https://github.com/ming2k/optics/releases).
+[Optics releases](https://github.com/formastack/optics/releases).
 Git checkouts, Cargo Git tags and GitHub's automatic snapshots omit the
 built-in shaders. The asset includes the original sources, generated shaders
 and matching Rust workspace. Keep these files together.
@@ -17,7 +17,7 @@ transfer errors but cannot establish publisher identity on its own.
 set -eu
 version=0.0.137
 file="optics-$version.tar.xz"
-url="https://github.com/ming2k/optics/releases/download/v$version/$file"
+url="https://github.com/formastack/optics/releases/download/v$version/$file"
 curl -fL --retry 3 -o "$file" "$url"
 printf '%s  %s\n' "${OPTICS_SHA256:?Set the trusted digest}" "$file" | sha256sum -c -
 mkdir optics
@@ -68,7 +68,7 @@ following, substituting the pinned version and extraction directory.
 
 ```toml
 [source.optics]
-git = "https://github.com/ming2k/optics"
+git = "https://github.com/formastack/optics"
 tag = "vVERSION"
 replace-with = "optics-archive"
 
@@ -93,7 +93,7 @@ placeholder before building.
 
 ```yaml
 - type: archive
-  url: https://github.com/ming2k/optics/releases/download/v0.0.137/optics-0.0.137.tar.xz
+  url: https://github.com/formastack/optics/releases/download/v0.0.137/optics-0.0.137.tar.xz
   sha256: REPLACE_WITH_VERIFIED_SHA256
   dest: optics
   strip-components: 1
