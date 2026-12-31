@@ -131,6 +131,7 @@ static bool image_quad_intersects_scissor(const optics_gfx_canvas *c,
     return max_x > (float)scissor.x && min_x < right && max_y > (float)scissor.y && min_y < bottom;
 }
 
+#ifdef OPTICS_GFX_NATIVE
 static void *frame_retain_image(void *resource) {
     return optics_gfx_image_retain(resource);
 }
@@ -138,6 +139,7 @@ static void *frame_retain_image(void *resource) {
 static void frame_release_image(void *resource) {
     optics_gfx_image_release(resource);
 }
+#endif
 
 /* ADR-0089 1B-2B: a Canvas draw that samples an image produced inside this
  * plan (an UPLOAD node, an earlier Canvas target, an EFFECT output) must name
@@ -192,9 +194,7 @@ bool canvas_track_foreign_image(optics_gfx_canvas *c, optics_gfx_image *img) {
             "call optics_gfx_frame_materialize_image before optics_gfx_canvas_begin (ADR-0147)");
         return false;
     }
-    bool *foreign_owned = img->imported ? &img->foreign_owned : nullptr;
-    bool tracked = optics_gfx_frame_track_foreign_image(
-        c->frame, img->image, img, frame_retain_image, frame_release_image, foreign_owned);
+    bool tracked = optics_gfx_frame_track_image(c->frame, img) == OPTICS_GFX_OK;
 #else
     bool tracked =
         optics_gfx_frame_track_resource(c->frame, img, frame_retain_image, frame_release_image);

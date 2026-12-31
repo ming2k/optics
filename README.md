@@ -63,7 +63,7 @@ consumers and generated bindings against matching headers and libraries.
 Linux and Android use Vulkan, Windows uses Direct3D 12 and macOS targets
 Metal 4. The [browser profile](docs/how-to/render-in-browser.md) supports
 CPU Canvas or WebGPU. See [verification limits](docs/dev/cross-platform.md).
-macOS CI remains disabled.
+macOS CI requires a manual run with explicit repository owner approval.
 
 ## Documentation
 

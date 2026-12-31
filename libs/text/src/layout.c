@@ -769,6 +769,24 @@ static float glyph_origin(const txt_placed_glyph *g, float x, float scale, uint8
     return origin;
 }
 
+static optics_gfx_result submit_glyphs(optics_text_ctx *t, optics_gfx_canvas *canvas,
+                                       optics_gfx_encoder *encoder,
+                                       optics_gfx_glyph_run_desc *run) {
+    if (!run->quad_count)
+        return encoder ? optics_gfx_encoder_status(encoder) : OPTICS_GFX_OK;
+    if (canvas || !t->atlas_batch_depth) {
+        optics_gfx_result result = txt_atlas_flush(t);
+        if (result != OPTICS_GFX_OK)
+            return result;
+    }
+    if (canvas)
+        optics_gfx_canvas_draw_glyph_run(canvas, run);
+    else
+        optics_gfx_encoder_draw_glyph_run(encoder, run);
+    run->quad_count = 0;
+    return encoder ? optics_gfx_encoder_status(encoder) : OPTICS_GFX_OK;
+}
+
 /* Emit one already-shaped layout pass. Keeping the offset outside glyph
  * rasterisation means every contour sample reuses the exact same cache entry
  * and subpixel phase as the foreground; only destination vertices move. */
@@ -793,128 +811,60 @@ static optics_gfx_result draw_layout_pass(optics_text_ctx *t, optics_gfx_canvas 
      * content generation so the canvas can refuse a recorded segment whose
      * baked UVs predate a later atlas_clear (rearranged texels). */
     optics_gfx_glyph_run_host_atlas_desc host_atlas_gen = OPTICS_GFX_GLYPH_RUN_HOST_ATLAS_DESC_INIT;
-    run.atlas = t->atlas_pages[t->atlas_page];
-    /* Hold a reference on the batch's atlas for the duration of the walk:
-     * txt_glyph_get below can trigger atlas_clear (page cap reached),
-     * which optics_gfx_image_release()s every page — and release frees the
-     * optics_gfx_image struct inline once the last reference drops. Without
-     * this retain, the pending flush's raw run.atlas would dangle and
-     * the clears-change flush would read freed memory. (Batches already
-     * handed to the canvas hold their own retains via the frame's
-     * foreign-image tracking; this covers the not-yet-recorded batch.) */
-    optics_gfx_image *batch_atlas = run.atlas ? optics_gfx_image_retain(run.atlas) : nullptr;
-    run.atlas = batch_atlas;
-    if (!t->atlas_pages[t->atlas_page]) {
-        /* Device-less CPU canvas (ADR-0019): feed the host R8 coverage buffer
-         * straight to the CPU rasteriser instead of a GPU image. */
+    if (!t->dev) {
         run.host_coverage = t->atlas_pixels;
         run.host_atlas_w = ATLAS_W;
         run.host_atlas_h = ATLAS_H;
         host_atlas_gen.generation = t->atlas_clears;
         run.next = &host_atlas_gen;
+    } else if (!t->atlas_page_count) {
+        result = txt_atlas_advance_page(t);
+        if (result != OPTICS_GFX_OK)
+            return result;
     }
     run.quads = quads;
-
-    uint32_t n = 0;
-    uint64_t clears = t->atlas_clears;
+    /* A recorded host run owns the cropped bounding box. Capture one glyph
+     * at a time so two distant cells cannot pull in the entire atlas. */
+    const uint32_t batch_size = encoder && !t->dev ? 1 : TEXT_RUN_BATCH;
     for (int i = 0; i < L->count; i++) {
         const txt_placed_glyph *g = &L->glyphs[i];
-
         uint8_t phase;
         const float origin = glyph_origin(g, x, scale, &phase);
-
-        /* Capture pending host texels before fetching a glyph can recycle
-         * their atlas storage. Recorder capture owns the cropped coverage. */
-        if (encoder && !t->atlas_pages[t->atlas_page] && n > 0) {
-            run.quad_count = n;
-            optics_gfx_encoder_draw_glyph_run(encoder, &run);
-            result = optics_gfx_encoder_status(encoder);
-            if (result != OPTICS_GFX_OK)
-                goto done;
-            n = 0;
-        }
-
-        glyph_entry *e = txt_glyph_get(t, g->face_id, g->gid, L->rpx, phase, g->subpixel);
-
-        /* txt_glyph_get may have triggered atlas_clear, which rearranges
-         * the atlas wholesale; the quads pending in this batch carry
-         * pre-clear UVs and must be flushed before post-clear blits spread
-         * further. GPU path: the clear swapped the page images after
-         * completing the old pages' uploads, so flush against the retired
-         * images and follow the fresh page 0. Host path: texels are
-         * rearranged in place, so flush immediately — at most the single
-         * cell the triggering glyph just re-blitted can mis-sample for
-         * this frame. */
-        if (t->atlas_clears != clears) {
-            clears = t->atlas_clears;
-            if (n > 0) {
-                run.quad_count = n;
-                if (canvas)
-                    optics_gfx_canvas_draw_glyph_run(canvas, &run);
-                else if (encoder) {
-                    optics_gfx_encoder_draw_glyph_run(encoder, &run);
-                    result = optics_gfx_encoder_status(encoder);
-                    if (result != OPTICS_GFX_OK)
-                        goto done;
-                }
-                n = 0;
-            }
-            if (batch_atlas) {
-                /* Follow the fresh page 0; swap the batch's own retain. */
-                optics_gfx_image *fresh = t->atlas_pages[t->atlas_page];
-                if (fresh)
-                    (void)optics_gfx_image_retain(fresh);
-                optics_gfx_image_release(batch_atlas);
-                batch_atlas = fresh;
-                run.atlas = batch_atlas;
-            } else
-                /* Post-clear quads carry new-era UVs: tag them with the new
-                 * generation so recorded segments validate against the
-                 * rearranged buffer, not its pre-clear contents. */
-                host_atlas_gen.generation = t->atlas_clears;
-        }
+        glyph_entry *e = glyph_cache_lookup(t->cache, g->face_id, g->gid, L->rpx, phase);
         if (!e) {
-            result = OPTICS_GFX_ERROR_BACKEND_FAILURE;
-            goto done;
-        }
-        if (e->w <= 0 || e->h <= 0)
-            continue;
-
-        const bool defer_flush = (!canvas && t->atlas_batch_depth > 0);
-
-        /* Multi-page atlas: a batch's quads must all reference one page's
-         * image, so a page change mid-run flushes the pending batch first
-         * and retargets the run at the entry's page. Cache hits keep the
-         * run on one page for whole spans; page changes cluster where the
-         * packer rolled over. The batch retain swaps with the page. */
-        if (t->atlas_pages[e->atlas_page] != batch_atlas) {
-            if (n > 0) {
-                if (!defer_flush)
-                    txt_atlas_flush(t);
-                run.quad_count = n;
-                if (canvas)
-                    optics_gfx_canvas_draw_glyph_run(canvas, &run);
-                else if (encoder) {
-                    optics_gfx_encoder_draw_glyph_run(encoder, &run);
-                    result = optics_gfx_encoder_status(encoder);
-                    if (result != OPTICS_GFX_OK)
-                        goto done;
-                }
-                n = 0;
+            bool full;
+            e = txt_glyph_rasterize(t, g->face_id, g->gid, L->rpx, phase, g->subpixel, &full);
+            if (full) {
+                /* Submit while the old GPU page is still owned and the host
+                 * cells still match the queued UVs. Only the glyph straddling
+                 * a page boundary needs a second raster attempt. */
+                result = submit_glyphs(t, canvas, encoder, &run);
+                if (result != OPTICS_GFX_OK)
+                    return result;
+                run.atlas = nullptr;
+                result = txt_atlas_advance_page(t);
+                if (result != OPTICS_GFX_OK)
+                    return result;
+                host_atlas_gen.generation = t->atlas_clears;
+                e = txt_glyph_rasterize(t, g->face_id, g->gid, L->rpx, phase, g->subpixel, &full);
             }
-            optics_gfx_image *page_img = t->atlas_pages[e->atlas_page];
-            if (page_img)
-                (void)optics_gfx_image_retain(page_img);
-            if (batch_atlas)
-                optics_gfx_image_release(batch_atlas);
-            batch_atlas = page_img;
-            run.atlas = batch_atlas;
+            if (!e)
+                return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+        }
+        if (!e->w || !e->h)
+            continue;
+        optics_gfx_image *page = t->atlas_pages[e->atlas_page];
+        if (run.atlas != page) {
+            result = submit_glyphs(t, canvas, encoder, &run);
+            if (result != OPTICS_GFX_OK)
+                return result;
+            run.atlas = page;
         }
 
         float dst_x_dev = origin + (float)e->left;
         float dst_y_dev = baseline_dev - roundf(g->y_off * scale) - (float)e->top;
 
-        quads[n++] = (optics_gfx_glyph_quad){
+        quads[run.quad_count++] = (optics_gfx_glyph_quad){
             .sx = dst_x_dev * inv_scale + offset_x,
             .sy = dst_y_dev * inv_scale + offset_y,
             .sw = (float)e->w * inv_scale,
@@ -925,35 +875,13 @@ static optics_gfx_result draw_layout_pass(optics_text_ctx *t, optics_gfx_canvas 
             .ah = (uint16_t)e->h,
             .color = color,
         };
-        if (n == TEXT_RUN_BATCH) {
-            if (!defer_flush)
-                txt_atlas_flush(t);
-            run.quad_count = n;
-            if (canvas)
-                optics_gfx_canvas_draw_glyph_run(canvas, &run);
-            else if (encoder)
-                optics_gfx_encoder_draw_glyph_run(encoder, &run);
-            n = 0;
+        if (run.quad_count == batch_size) {
+            result = submit_glyphs(t, canvas, encoder, &run);
+            if (result != OPTICS_GFX_OK)
+                return result;
         }
     }
-    if (n > 0) {
-        if (canvas || t->atlas_batch_depth == 0)
-            txt_atlas_flush(t);
-        run.quad_count = n;
-        if (canvas)
-            optics_gfx_canvas_draw_glyph_run(canvas, &run);
-        else if (encoder)
-            optics_gfx_encoder_draw_glyph_run(encoder, &run);
-    }
-done:
-    /* The batch's atlas retain was handed over to every flush via the
-     * frame's foreign-image tracking (canvas_record_retain_image), so one
-     * release here drops the walk's own reference. */
-    if (batch_atlas)
-        optics_gfx_image_release(batch_atlas);
-    if (result == OPTICS_GFX_OK && encoder)
-        result = optics_gfx_encoder_status(encoder);
-    return result;
+    return submit_glyphs(t, canvas, encoder, &run);
 }
 
 static optics_gfx_result text_draw_impl(optics_text_ctx *t, optics_gfx_canvas *canvas,

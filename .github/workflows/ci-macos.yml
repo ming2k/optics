@@ -1,0 +1,45 @@
+name: ci-macos
+
+on:
+  workflow_dispatch:
+    inputs:
+      owner_approved:
+        description: The repository owner explicitly approved this macOS run
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: macOS 26 arm64 (LLVM, headless)
+    # Require a new, explicitly approved dispatch for each run, including retries.
+    if: github.event_name == 'workflow_dispatch' && inputs.owner_approved && github.run_attempt == '1'
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: ./.github/actions/setup-macos
+
+      - name: Build native libraries and check Metal linkage
+        run: |
+          meson setup build --buildtype=release -Dtests=true -Dshader_mode=source
+          meson compile -C build
+          gfx=build/libs/gfx/liboptics_gfx.dylib
+          test "$(lipo -archs "$gfx")" = arm64
+          otool -L "$gfx" | grep -F 'Metal.framework/'
+
+      - name: Run headless suites including Metal shader translation
+        run: |
+          meson test -C build --no-rebuild --print-errorlogs \
+            --suite unit --suite e2e --suite lint --suite tooling

@@ -41,8 +41,12 @@ if get_option('text')
   endif
   text_tests = '../../libs/text/tests'
   foreach name : ['text_caret', 'text_layout_contracts', 'text_render_pipeline', 'text_atlas_leak']
+    deps = [text_dep, gfx_test_dep, threads_dep]
+    if name == 'text_render_pipeline'
+      deps += text_backend_headers
+    endif
     native_test = executable('test_' + name, text_tests / ('test_' + name + '.c'),
-      dependencies : [text_dep, gfx_test_dep, threads_dep],
+      dependencies : deps,
     )
     test(name, py,
       args : [android_runner, native_test] + android_libs,

@@ -13,7 +13,13 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.138] - 2026-12-31
+
 ### Changed
+
+- **Breaking version check.** Each `*_version_check` now compares all
+  three components exactly. Pass the version macros of the headers used
+  to compile the caller. Use `*_version_number` for ordering.
 
 - **Breaking distribution split.** The Optics umbrella exposes graphics
   and optional text. Window, UI, motion, application hosting and the Android
@@ -27,6 +33,17 @@ silently reading a different descriptor layout.
 
 ### Fixed
 
+- Keep Android SDK linker flags relative to the consumer’s NDK sysroot
+  when Meson prefers static libraries.
+- Import independently allocated NV12 and P010 planes without a pixel copy
+  on supported Linux layouts even when native disjoint binding is unavailable.
+  Exclusive image snapshots share the original GPU ownership state.
+- Keep Vulkan pass images and reusable filter intermediates alive through
+  frame retirement. Report command recording failures before executing
+  dependent work. Rust callers can materialize blur and shadow outputs
+  before drawing them. Shadow leases retain the device.
+- Preserve pending glyph atlas uploads on failure and advance the upload
+  epoch only on success. Keep CPU glyph runs intact across page rollover.
 - Retain Vulkan depth targets through frame retirement when multiple
   surfaces share a device. Rust pass recording rejects incompatible depth
   attachments before changing the frame.
@@ -43,6 +60,12 @@ silently reading a different descriptor layout.
 - Preserve D3D12 device loss across subsequent operations. Waiting for
   an idle device now reports removal even when no further GPU work was
   submitted. A failed resize leaves the last valid dimensions intact.
+
+### Platform coverage
+
+- This source release includes precompiled shaders. Android device
+  coverage remains experimental. Windows CI uses WARP. Physical display
+  timing and macOS Metal 4 hardware remain unverified for this release.
 
 ## [0.0.137] - 2026-12-29
 

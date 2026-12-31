@@ -5,7 +5,14 @@ automatically when a maintainer pushes a new stable version tag and the
 release checks pass. Complete the review before tagging.
 Record user-visible changes in the root
 [`CHANGELOG.md`](../../../CHANGELOG.md) under `## [Unreleased]`. Promote that
-section to a version heading in the release commit.
+section to the newest dated version heading in the release commit.
+The release check rejects a populated Unreleased section and stale entries.
+Reserve a new version before a change that breaks compatibility with a
+released SDK. An installed package with the same version can satisfy
+pkg-config even when the application pins a different Git revision.
+The first independent graphics SDK uses 0.0.138. Never reuse a released
+version for the split. Distribute the exact Optics commit before advancing
+the Portico graphics dependency. Portico owns that integration.
 
 ## Version Domains
 
@@ -17,7 +24,8 @@ The release version is recorded in several places.
 | C API compile-time/runtime version helpers | `*_VERSION_MAJOR`, `*_MINOR`, and `*_PATCH` in public headers |
 | Rust crates | `[workspace.package].version` in the repository-root `Cargo.toml` |
 
-Run `meson test -C build version_lockstep_tree` to check Cargo versions
+Run `meson test -C build version_lockstep_tree` to check Cargo manifests,
+exact workspace dependency requirements and lockfile versions
 and compile the public header assertions against Meson's project version.
 The C compiler also checks the shader ABI version and push-constant budget.
 The default desktop build runs `version_lockstep` and
@@ -61,7 +69,7 @@ Set `export OPTICS_BUILD_DIR="$PWD/build-release"` before running the
 bash tools/ci/check-installed-prefix.sh build-release
 ```
 
-It stages a temporary installation, checks all three package versions,
+It stages a temporary installation, checks the versions of all configured packages,
 rejects mismatched dependencies and runs C23 and C++23 consumers. Select compilers with `CC` and `CXX`. Then run the
 manual smoke sequence below.
 
@@ -153,7 +161,7 @@ Record the decision and coverage gap if maintainers disable this gate.
 ### Metal 4 status
 
 **No resources available** for Metal GPU qualification.
-[macOS CI is disabled](testing.md#macos-verification-status). Report only
+[macOS CI requires manual approval](testing.md#macos-verification-status). Report only
 checks performed on the release revision and disclose missing coverage in
 the release notes. Rendering and presentation require hardware verification.
 There is no Metal hardware gate for tagging.
@@ -187,7 +195,9 @@ Use a known test frame with visibly different luma and chroma regions. Keep
 the exported frame alive and prevent buffer reuse until the child is done.
 
 ```bash
-build-release/libs/gfx/tests/vulkan/test_dmabuf_ycbcr --producer \
+OPTICS_TEST_REQUIRE_VALIDATION=1 \
+  VK_LAYER_SETTINGS_PATH="$PWD/tools/config/vk_layer_settings.txt" \
+  build-release/libs/gfx/tests/vulkan/test_dmabuf_ycbcr --producer \
   "$target_drm_node" "$width" "$height" "$modifier" \
   "$y_fd" "$y_offset" "$y_stride" "$uv_fd" "$uv_offset" "$uv_stride" \
   "$expected_rgba" ${sync_fd:+"$sync_fd"}
@@ -218,6 +228,15 @@ Record the two release results separately:
 - **Target-hardware disjoint zero-copy passed**: `--producer` run with a real
   producer on each supported target GPU, driver, and modifier combination. A
   green Lavapipe run does not satisfy this gate.
+
+For the [independent colour plane path](../../adr/0237-independent-dmabuf-planes.md),
+also inspect the Vulkan trace. Require two single-plane image bindings to
+the original DMA-BUF allocations and one GPU wait per producer fence.
+Change luma and chroma on consecutive reuses and check the readback against
+the new reference. Check both ownership transfers for each image and
+retirement after the final submission. Compare file descriptors and live
+device memory against a warmed-up idle baseline. Record P010 checks separately
+from the NV12 producer command.
 
 When the product allows a copy fallback, exercise it separately and report
 it as a separate result.

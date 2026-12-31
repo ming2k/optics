@@ -74,9 +74,6 @@ impl BlurFilter {
             region_count,
             ..Default::default()
         };
-        // Keep the struct update even though all current fields are set:
-        // it future-proofs against optics_gfx_effect_blur_desc growing fields.
-        #[allow(clippy::needless_update)]
         let desc = sys::optics_gfx_effect_blur_desc {
             type_: sys::optics_gfx_struct_type::OPTICS_GFX_TYPE_EFFECT_BLUR_DESC,
             next: if raw_regions.is_empty() {
@@ -86,7 +83,6 @@ impl BlurFilter {
             },
             input: input.raw,
             sigma,
-            ..Default::default()
         };
         let mut raw = std::ptr::null_mut();
         let opts = sys::optics_gfx_blur_filter_apply_opts {
@@ -130,13 +126,34 @@ impl Drop for BlurFilter {
     }
 }
 
-/// Borrowed output of a [`BlurFilter`] application.
+// A consumer must require the deferred pass before it starts recording
+// Canvas commands. This preserves pruning for unconsumed filter outputs.
+fn materialize(frame: &mut Frame<'_>, image: *mut sys::optics_gfx_image) -> Result<(), Error> {
+    // SAFETY: callers borrow a live filter slot and an exclusive recording frame.
+    unsafe {
+        if sys::optics_gfx_image_device(image) != sys::optics_gfx_frame_device(frame.raw) {
+            return Err(Error(
+                sys::optics_gfx_result::OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+            ));
+        }
+        Error::check(sys::optics_gfx_frame_materialize_image(frame.raw, image))
+    }
+}
+
+/// Borrowed output of a [`BlurFilter`] application. Call
+/// [`Self::materialize`] before opening the Canvas session that draws it.
 pub struct BlurredImage<'filter> {
     raw: *mut sys::optics_gfx_image,
     _filter: PhantomData<&'filter mut BlurFilter>,
 }
 
 impl BlurredImage<'_> {
+    /// Record the deferred work in the same frame passed to the filter.
+    /// Call at a pass boundary before sampling the result.
+    pub fn materialize(&self, frame: &mut Frame<'_>) -> Result<(), Error> {
+        materialize(frame, self.raw)
+    }
+
     /// Draw the blurred output through the Canvas image pipeline.
     pub fn draw(&self, canvas: &CanvasCommands<'_>, x: f32, y: f32, width: f32, height: f32) {
         self.draw_with(canvas, (x, y, width, height), &ImageDrawOpts::default());
@@ -199,10 +216,7 @@ impl Default for ShadowParams {
 
 impl ShadowParams {
     pub(crate) fn into_desc(self, input: &Image) -> sys::optics_gfx_effect_shadow_desc {
-        // Keep the struct update even though all current fields are set:
-        // it future-proofs against optics_gfx_effect_shadow_desc growing fields.
-        #[allow(clippy::needless_update)]
-        let desc = sys::optics_gfx_effect_shadow_desc {
+        sys::optics_gfx_effect_shadow_desc {
             type_: sys::optics_gfx_struct_type::OPTICS_GFX_TYPE_EFFECT_SHADOW_DESC,
             next: std::ptr::null(),
             input: input.raw,
@@ -213,9 +227,7 @@ impl ShadowParams {
             tint_green: self.tint_green,
             tint_blue: self.tint_blue,
             alpha: self.alpha,
-            ..Default::default()
-        };
-        desc
+        }
     }
 }
 
@@ -227,7 +239,9 @@ impl ShadowParams {
 /// # Safety
 ///
 /// `cmd` must be a valid, recording `VkCommandBuffer` on the device that
-/// created `input`. The caller must serialize effect calls per device.
+/// created `input`. Keep the input alive until GPU completion and serialize
+/// effect calls per device. Do not reset the effect pool until the returned
+/// lease is dropped and the GPU has finished reading its pixels.
 pub unsafe fn effect_shadow(
     cmd: sys::VkCommandBuffer,
     input: &Image,
@@ -243,14 +257,21 @@ pub unsafe fn effect_shadow(
     // SAFETY: caller guarantees `cmd` is a valid recording command buffer on
     // input's device and effect calls are serialized per device.
     Error::check(unsafe { sys::optics_gfx_effect_shadow(&opts) })?;
-    Ok(EffectImage { raw })
+    // SAFETY: the input owns a strong device reference through this call.
+    // Pool images refer back to that device weakly to avoid a reference cycle.
+    let device = unsafe { Device::borrow_raw(sys::optics_gfx_image_device(input.raw)) };
+    Ok(EffectImage {
+        raw,
+        _device: device.retain(),
+    })
 }
 
 /// Transient effect output (from [`effect_shadow`]). Borrowed from the
-/// per-device pool: valid until `effect_reset` on that device. It is not
-/// released on drop — the pool owns it for the whole lease epoch.
+/// per-device pool. The lease keeps its device alive. Dropping the lease
+/// releases this device reference. The pool recycles images on reset.
 pub struct EffectImage {
     raw: *mut sys::optics_gfx_image,
+    _device: Device,
 }
 
 impl EffectImage {
@@ -343,13 +364,20 @@ impl Drop for ShadowFilter {
 
 /// Borrowed output of a [`ShadowFilter`] application: a premultiplied,
 /// tinted shadow image valid until the same slot is applied again or the
-/// filter is released.
+/// filter is released. Call [`Self::materialize`] before opening
+/// the Canvas session that draws it.
 pub struct ShadowedImage<'filter> {
     raw: *mut sys::optics_gfx_image,
     _filter: PhantomData<&'filter mut ShadowFilter>,
 }
 
 impl ShadowedImage<'_> {
+    /// Record the deferred work in the same frame passed to the filter.
+    /// Call at a pass boundary before sampling the result.
+    pub fn materialize(&self, frame: &mut Frame<'_>) -> Result<(), Error> {
+        materialize(frame, self.raw)
+    }
+
     /// Draw the shadow output through the Canvas image pipeline. Draw it
     /// beneath the window/chrome it belongs to; the image is premultiplied
     /// (rgb = tint * a), so straight `draw_image` blending composites

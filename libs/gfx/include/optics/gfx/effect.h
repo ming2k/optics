@@ -93,9 +93,8 @@ typedef struct optics_gfx_effect_region {
 typedef struct optics_gfx_effect_blur_desc {
     optics_gfx_struct_type type; /* OPTICS_GFX_TYPE_EFFECT_BLUR_DESC */
     const void *next;
-    optics_gfx_image *input; /* borrowed, not retained; safe to release right
-                              * after the call — destruction defers through the
-                              * device retire queue past the recorded dispatch */
+    optics_gfx_image *input; /* Borrowed during the call. Reusable filters
+                              * retain the input through the frame slot fence. */
     float sigma;             /* Gaussian sigma in pixels */
 } optics_gfx_effect_blur_desc;
 
@@ -138,7 +137,7 @@ optics_gfx_effect_blur(const optics_gfx_effect_blur_opts *opts);
  * downsample and two upsample passes with a fixed sample count. Requested
  * sigma controls sample offsets instead of loop length, so an animated
  * compositor cannot accidentally create an unbounded full-screen dispatch.
- * A filter owns its pyramid/output images per frame-in-flight slot and needs
+ * A filter owns one pyramid and an output per frame-in-flight slot. It needs
  * no transient-pool growth or whole-device wait. Use one filter with one
  * surface/frame stream; begin_frame has already waited for the selected slot
  * before that slot is reused. Output follows the input: RGBA8_UNORM for
@@ -180,10 +179,8 @@ OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_blur_filter_app
 /* Borrow the slot's current valid blurred output without re-registering the
  * Dual-Kawase pyramid dispatch.
  *
- * ADR-0147: the returned image may belong to a deferred pass that has not
- * been executed yet. Materialize it (`optics_gfx_frame_materialize_image`) before
- * anything samples it; a draw inside a canvas pass that reaches a pending
- * output is rejected.
+ * The query rejects a pending output. Call optics_gfx_frame_materialize_image
+ * on the image returned by apply before querying it (ADR-0147).
  *
  * Errors:
  *   OPTICS_GFX_ERROR_INVALID_ARGUMENT — null filter/opts/frame/out.
@@ -232,9 +229,8 @@ OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_blur_filter_cur
 typedef struct optics_gfx_effect_shadow_desc {
     optics_gfx_struct_type type; /* OPTICS_GFX_TYPE_EFFECT_SHADOW_DESC */
     const void *next;            /* must be nullptr (no extensions yet) */
-    optics_gfx_image *input;     /* borrowed, not retained; safe to release right
-                                  * after the call — destruction defers through the
-                                  * device retire queue past the recorded dispatch */
+    optics_gfx_image *input;     /* Borrowed during the call. Reusable filters
+                                  * retain the input through the frame slot fence. */
     float blur;                  /* Gaussian sigma in pixels, [0,
                                   * OPTICS_GFX_EFFECT_SHADOW_BLUR_MAX] */
     float offset_x;              /* shadow offset, pixels, +x right */
@@ -265,7 +261,7 @@ optics_gfx_effect_shadow(const optics_gfx_effect_shadow_opts *opts);
  * leases its intermediates from the per-device transient pool, so a caller
  * driving it every frame would hold one lease per dispatch until
  * optics_gfx_effect_reset — wrong for a live compositor that never resets. This
- * filter instead owns its two intermediates and output per frame-in-flight
+ * filter instead owns two intermediates and one output per frame-in-flight
  * slot (the same ownership model as optics_gfx_blur_filter): begin_frame has
  * already waited for the selected slot before that slot is reused, so no
  * transient-pool growth, lease accumulation, or device-wide wait occurs.

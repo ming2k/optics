@@ -296,7 +296,10 @@ allocation/property failures, pre-submit view/bindless/colour failures, and
 acquire-submit failures (`DEVICE_LOST`, `TIMEOUT`, `BACKEND_FAILURE`), asserting
 exact-once teardown, zero leaked descriptors, and caller FD preservation.
 It checks both plane view formats and the acquire semaphore and stage passed
-to submission, independent of producer timing.
+to submission, independent of producer timing. The independent-image
+cases check NV12 and P010 with different row pitches, nonzero chroma
+offsets, rejection of odd extents, missing capabilities, an unknown modifier, auxiliary
+planes, and failures through the second image and queue submission.
 
 The Linux `dmabuf_ycbcr` integration test honors `OPTICS_TEST_REQUIRE_LAVAPIPE=1`
 (verifying `VK_DRIVER_ID_MESA_LLVMPIPE` and exercising the Lavapipe disjoint
@@ -394,10 +397,15 @@ APK checks run in the Portico project.
 
 #### macOS verification status
 
-macOS CI is disabled. The [archived workflow](../../../.github/disabled/ci-macos.yml.disabled)
-records the ARM64 build, Metal linkage check and headless suites.
-Restoring or running macOS CI requires the repository owner's explicit
-permission as specified in `AGENTS.md`.
+[ci-macos](../../../.github/workflows/ci-macos.yml) runs only by manual
+dispatch. Obtain the repository owner's explicit permission for each run
+as required by `AGENTS.md`, then select the revision and confirm
+`owner_approved` (off by default). Retries require a new dispatch.
+Pushes, pull requests and tags never schedule a macOS runner.
+
+The macOS 26 arm64 job builds with LLVM, checks Metal linkage and runs
+the headless suites, including shader translation. Record the revision
+and workflow run when reporting a result.
 
 Native GPU results require a macOS 26+ host with a Metal 4 device and
 the matching SDK. Record the host, GPU, SDK and test logs with the result.

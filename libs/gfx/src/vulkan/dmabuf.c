@@ -9,7 +9,7 @@
  * registered in the bindless heap, so the canvas samples it like any other
  * optics_gfx_image.
  *
- * RGB and planar YCbCr imports support shared and disjoint memory planes.
+ * Shared, native disjoint and independent-plane imports all publish one image.
  * The producer supplies an acquire fence or completes its writes before import.
  *
  * This is a core-level facility: device.c / surface.c / frame.c call the
@@ -25,6 +25,7 @@
 #include <optics/gfx/dmabuf.h>
 
 #include <errno.h>
+#include <fcntl.h>
 #include <stdatomic.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -119,9 +120,8 @@ static uint32_t dmabuf_min_bytes_per_pixel(optics_gfx_format f) {
     }
 }
 
-static bool format_modifier_supports_sampling(optics_gfx_device *d, VkFormat format,
-                                              uint64_t modifier, uint32_t plane_count,
-                                              bool disjoint) {
+static VkFormatFeatureFlags dmabuf_modifier_features(optics_gfx_device *d, VkFormat format,
+                                                     uint64_t modifier, uint32_t plane_count) {
     VkDrmFormatModifierPropertiesListEXT list = {
         .sType = VK_STRUCTURE_TYPE_DRM_FORMAT_MODIFIER_PROPERTIES_LIST_EXT,
     };
@@ -131,7 +131,7 @@ static bool format_modifier_supports_sampling(optics_gfx_device *d, VkFormat for
     };
     vkGetPhysicalDeviceFormatProperties2(d->physical_device, format, &props);
     if (list.drmFormatModifierCount == 0)
-        return false;
+        return 0;
 
     VkDrmFormatModifierPropertiesEXT stack_mods[64] = {};
     VkDrmFormatModifierPropertiesEXT *mods = stack_mods;
@@ -143,7 +143,7 @@ static bool format_modifier_supports_sampling(optics_gfx_device *d, VkFormat for
     if (capacity > 64u) {
         mods = optics_gfx_internal_alloc(d, sizeof(*mods) * capacity);
         if (!mods)
-            return false;
+            return 0;
     }
 
     list.pDrmFormatModifierProperties = mods;
@@ -152,25 +152,18 @@ static bool format_modifier_supports_sampling(optics_gfx_device *d, VkFormat for
     if (list.drmFormatModifierCount > capacity)
         list.drmFormatModifierCount = capacity;
 
-    bool supported = false;
+    VkFormatFeatureFlags features = 0;
     for (uint32_t i = 0; i < list.drmFormatModifierCount; ++i) {
         const VkDrmFormatModifierPropertiesEXT *m = &mods[i];
-        if (m->drmFormatModifier != modifier)
-            continue;
-        if (m->drmFormatModifierPlaneCount != plane_count)
-            continue;
-        if ((m->drmFormatModifierTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) == 0) {
-            continue;
+        if (m->drmFormatModifier == modifier && m->drmFormatModifierPlaneCount == plane_count) {
+            features = m->drmFormatModifierTilingFeatures;
+            break;
         }
-        if (disjoint && (m->drmFormatModifierTilingFeatures & VK_FORMAT_FEATURE_DISJOINT_BIT) == 0)
-            continue;
-        supported = true;
-        break;
     }
 
     if (mods != stack_mods)
         optics_gfx_internal_free(d, mods);
-    return supported;
+    return features;
 }
 
 static bool external_image_importable(optics_gfx_device *d, VkFormat format,
@@ -372,7 +365,7 @@ void optics_gfx_dmabuf_acquire_semaphore_pool_destroy(optics_gfx_device *d) {
 
 static optics_gfx_result import_sync_fd_payload(optics_gfx_device *d, int acquire_sync_fd,
                                                 VkSemaphore semaphore) {
-    int import_fd = dup(acquire_sync_fd);
+    int import_fd = fcntl(acquire_sync_fd, F_DUPFD_CLOEXEC, 0);
     if (import_fd < 0) {
         optics_gfx_result dr =
             (errno == EBADF) ? OPTICS_GFX_ERROR_INVALID_ARGUMENT : OPTICS_GFX_ERROR_BACKEND_FAILURE;
@@ -453,7 +446,8 @@ void optics_gfx_dmabuf_close_fd(int fd) {
  * transition by queue submission order alone. On success the parked
  * pending entry owns both the command pool and acquire_sem, recycled
  * once the batch's fence signals. */
-static optics_gfx_result dmabuf_transition_image_layout(optics_gfx_device *d, VkImage img,
+static optics_gfx_result dmabuf_transition_image_layout(optics_gfx_device *d,
+                                                        const optics_gfx_image *im,
                                                         VkSemaphore acquire_sem) {
     VkCommandPool pool = VK_NULL_HANDLE;
     VkCommandBuffer cmd = VK_NULL_HANDLE;
@@ -463,30 +457,7 @@ static optics_gfx_result dmabuf_transition_image_layout(optics_gfx_device *d, Vk
         goto fail;
     }
 
-    VkImageMemoryBarrier2 b = {
-        .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-        .srcStageMask = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
-        .srcAccessMask = 0,
-        .dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-        .dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
-        .oldLayout = VK_IMAGE_LAYOUT_GENERAL,
-        .newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_FOREIGN_EXT,
-        .dstQueueFamilyIndex = d->graphics_family,
-        .image = img,
-        .subresourceRange =
-            {
-                .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-                .levelCount = 1,
-                .layerCount = 1,
-            },
-    };
-    VkDependencyInfo di = {
-        .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-        .imageMemoryBarrierCount = 1,
-        .pImageMemoryBarriers = &b,
-    };
-    vkCmdPipelineBarrier2(cmd, &di);
+    optics_gfx_vk_foreign_transfer(cmd, im, true);
 
     vr = vkEndCommandBuffer(cmd);
     if (vr != VK_SUCCESS) {
@@ -575,12 +546,82 @@ static optics_gfx_result dmabuf_plane_view(optics_gfx_device *d, VkImage image, 
         d, *out_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, out_bindless);
 }
 
+/* One allocation may hold every DRM plane. A native disjoint VkImage
+ * binds several allocations. Only two independent colour planes can be
+ * represented by a pair of ordinary images (ADR-0237). */
+typedef struct {
+    VkFormat format;
+    VkImageCreateFlags flags;
+    uint32_t width, height;
+    uint32_t plane_count;
+    const VkSubresourceLayout *layouts;
+} dmabuf_image_spec;
+
+static bool can_import_image(optics_gfx_device *d, const dmabuf_image_spec *spec,
+                             uint64_t modifier) {
+    const VkFormatFeatureFlags features =
+        dmabuf_modifier_features(d, spec->format, modifier, spec->plane_count);
+    if (!(features & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT))
+        return false;
+    if ((spec->flags & VK_IMAGE_CREATE_DISJOINT_BIT) &&
+        !(features & VK_FORMAT_FEATURE_DISJOINT_BIT))
+        return false;
+    return external_image_importable(d, spec->format, spec->flags, modifier, spec->width,
+                                     spec->height);
+}
+
+/* A modifier is opaque in general: support for the same number on three
+ * formats does not imply identical plane layouts. These Linux drm_fourcc.h
+ * layouts define independent, uncompressed planes. Reject unknown layouts
+ * and auxiliary memory planes rather than guessing at their addressing. */
+static bool independent_plane_layout(uint64_t modifier) {
+    constexpr uint64_t linear = 0;
+    constexpr uint64_t intel_x_tiled = UINT64_C(0x0100000000000001);
+    constexpr uint64_t intel_4_tiled = UINT64_C(0x0100000000000009);
+    return modifier == linear || modifier == intel_x_tiled || modifier == intel_4_tiled;
+}
+
+static VkResult create_import_image(optics_gfx_device *d, const dmabuf_image_spec *spec,
+                                    uint64_t modifier, VkImage *out) {
+    const VkImageFormatListCreateInfo views = dmabuf_view_formats(spec->format);
+    VkImageDrmFormatModifierExplicitCreateInfoEXT mod_info = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_EXPLICIT_CREATE_INFO_EXT,
+        .pNext = views.viewFormatCount ? &views : nullptr,
+        .drmFormatModifier = modifier,
+        .drmFormatModifierPlaneCount = spec->plane_count,
+        .pPlaneLayouts = spec->layouts,
+    };
+    VkExternalMemoryImageCreateInfo ext_info = {
+        .sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO,
+        .pNext = &mod_info,
+        .handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,
+    };
+    VkImageCreateInfo ici = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+        .pNext = &ext_info,
+        .flags = spec->flags,
+        .imageType = VK_IMAGE_TYPE_2D,
+        .format = spec->format,
+        .extent = {spec->width, spec->height, 1},
+        .mipLevels = 1,
+        .arrayLayers = 1,
+        .samples = VK_SAMPLE_COUNT_1_BIT,
+        .tiling = VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
+        .usage = VK_IMAGE_USAGE_SAMPLED_BIT,
+        .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+        .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+    };
+    return optics_gfx_vk_create_image(d->device, &ici, out);
+}
+
 optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
                                                  const optics_gfx_dmabuf_image_desc *desc,
                                                  optics_gfx_image **out) {
-    if (!d || !desc || !out)
+    if (!out)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     *out = nullptr;
+    if (!d || !desc)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     if (desc->type != OPTICS_GFX_TYPE_DMABUF_IMAGE_DESC) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
                         "desc->type != OPTICS_GFX_TYPE_DMABUF_IMAGE_DESC");
@@ -630,6 +671,12 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
                         "a 2-plane YCbCr dma-buf needs at least 2 planes");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
+    /* Keep the native 4:2:0 extent contract for every storage topology. */
+    if (ycbcr && (desc->width % 2 || desc->height % 2)) {
+        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                        "NV12 and P010 dma-buf dimensions must both be even");
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    }
     uint32_t min_bpp = dmabuf_min_bytes_per_pixel(desc->format);
     if (min_bpp == 0) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED, "unsupported dma-buf sampled format");
@@ -640,8 +687,10 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
                         "dma-buf stride is smaller than width * pixel size");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }
-    /* 4:2:0 chroma: half the luma width, two components per texel. */
-    if (ycbcr && desc->planes[1].stride / (min_bpp * 2u) < (desc->width + 1u) / 2u) {
+    /* 4:2:0 chroma: half the luma extent, two components per texel. */
+    const uint32_t uv_width = desc->width / 2;
+    const uint32_t uv_height = desc->height / 2;
+    if (ycbcr && desc->planes[1].stride / (min_bpp * 2u) < uv_width) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_ARGUMENT,
                         "dma-buf chroma stride is smaller than the subsampled width");
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
@@ -649,9 +698,9 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
 
     /* Planes in one buffer (the usual VA-API / Mesa export, often the same
      * fd repeated) share one allocation; planes in distinct buffers are a
-     * disjoint image with one allocation per plane. Distinct fd numbers can
+     * separate allocation per plane. Distinct fd numbers can
      * still name one buffer, so identity is the dma-buf inode. */
-    bool disjoint = false;
+    bool separate = false;
     struct stat first = {};
     for (uint32_t i = 0; i < desc->plane_count; ++i) {
         if (i != 0 && desc->planes[i].fd == desc->planes[0].fd)
@@ -666,9 +715,9 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
         if (i == 0)
             first = st;
         else if (st.st_dev != first.st_dev || st.st_ino != first.st_ino)
-            disjoint = true;
+            separate = true;
     }
-    if (disjoint && disjoint_dmabuf_binding_is_broken(d)) {
+    if (separate && disjoint_dmabuf_binding_is_broken(d)) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
                         "Lavapipe cannot safely bind disjoint DMA-BUF memory planes");
         return OPTICS_GFX_ERROR_UNSUPPORTED;
@@ -685,19 +734,43 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
                         "acquire_sync_fd requires OPTICS_GFX_DEVICE_FEATURE_DMABUF_SYNC_FILE");
         return OPTICS_GFX_ERROR_UNSUPPORTED;
     }
-    const VkImageCreateFlags create_flags = dmabuf_create_flags(desc->format, disjoint);
-
-    if (!format_modifier_supports_sampling(d, vfmt, desc->modifier, desc->plane_count, disjoint)) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
-                        "dma-buf format/modifier is not sampleable on this device");
-        return OPTICS_GFX_ERROR_UNSUPPORTED;
+    VkSubresourceLayout layouts[OPTICS_GFX_DMABUF_MAX_PLANES] = {};
+    for (uint32_t i = 0; i < desc->plane_count; ++i) {
+        layouts[i].offset = desc->planes[i].offset;
+        layouts[i].rowPitch = desc->planes[i].stride;
     }
-    if (!external_image_importable(d, vfmt, create_flags, desc->modifier, desc->width,
-                                   desc->height)) {
-        OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
-                        "dma-buf format/modifier is not externally importable");
-        return OPTICS_GFX_ERROR_UNSUPPORTED;
+    const VkImageFormatListCreateInfo views = dmabuf_view_formats(vfmt);
+    dmabuf_image_spec primary = {.format = vfmt,
+                                 .flags = dmabuf_create_flags(desc->format, separate),
+                                 .width = desc->width,
+                                 .height = desc->height,
+                                 .plane_count = desc->plane_count,
+                                 .layouts = layouts};
+    dmabuf_image_spec chroma = {};
+    if (!can_import_image(d, &primary, desc->modifier)) {
+        if (!separate || !ycbcr || desc->plane_count != 2 ||
+            !independent_plane_layout(desc->modifier)) {
+            OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED, "unsupported dma-buf format or modifier");
+            return OPTICS_GFX_ERROR_UNSUPPORTED;
+        }
+        primary = (dmabuf_image_spec){.format = views.pViewFormats[0],
+                                      .width = desc->width,
+                                      .height = desc->height,
+                                      .plane_count = 1,
+                                      .layouts = &layouts[0]};
+        chroma = (dmabuf_image_spec){.format = views.pViewFormats[1],
+                                     .width = uv_width,
+                                     .height = uv_height,
+                                     .plane_count = 1,
+                                     .layouts = &layouts[1]};
+        if (!can_import_image(d, &primary, desc->modifier) ||
+            !can_import_image(d, &chroma, desc->modifier)) {
+            OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED, "unsupported dma-buf plane layout");
+            return OPTICS_GFX_ERROR_UNSUPPORTED;
+        }
     }
+    const bool split = chroma.plane_count != 0;
+    const bool disjoint = separate && !split;
 
     optics_gfx_result r = OPTICS_GFX_OK;
     VkSemaphore acquire_sem = VK_NULL_HANDLE;
@@ -707,31 +780,12 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
             return r;
     }
 
-    const uint32_t mem_count = disjoint ? desc->plane_count : 1u;
-    int import_fds[OPTICS_GFX_DMABUF_MAX_PLANES] = {-1, -1, -1, -1};
-    bool import_fd_transferred[OPTICS_GFX_DMABUF_MAX_PLANES] = {};
-    for (uint32_t i = 0; i < mem_count; ++i) {
-        import_fds[i] = dup(desc->planes[i].fd);
-        if (import_fds[i] < 0) {
-            optics_gfx_result dr = (errno == EBADF) ? OPTICS_GFX_ERROR_INVALID_ARGUMENT
-                                                    : OPTICS_GFX_ERROR_BACKEND_FAILURE;
-            OPTICS_GFX_FAIL(dr, "failed to duplicate dma-buf fd for Vulkan import");
-            for (uint32_t j = 0; j < i; ++j) {
-                if (import_fds[j] >= 0)
-                    close(import_fds[j]);
-            }
-            if (acquire_sem)
-                optics_gfx_vk_semaphore_object_destroyed(d, acquire_sem);
-            return dr;
-        }
-    }
-
+    const uint32_t mem_count = separate ? desc->plane_count : 1u;
+    int import_fd = -1;
     PFN_vkGetMemoryFdPropertiesKHR pGetMemoryFdProperties =
         (PFN_vkGetMemoryFdPropertiesKHR)vkGetDeviceProcAddr(d->device,
                                                             "vkGetMemoryFdPropertiesKHR");
     if (!pGetMemoryFdProperties) {
-        for (uint32_t i = 0; i < mem_count; ++i)
-            close(import_fds[i]);
         if (acquire_sem)
             optics_gfx_vk_semaphore_object_destroyed(d, acquire_sem);
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_UNSUPPORTED,
@@ -741,8 +795,6 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
 
     optics_gfx_image *im = optics_gfx_internal_alloc(d, sizeof(*im));
     if (!im) {
-        for (uint32_t i = 0; i < mem_count; ++i)
-            close(import_fds[i]);
         if (acquire_sem)
             optics_gfx_vk_semaphore_object_destroyed(d, acquire_sem);
         return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
@@ -762,43 +814,9 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
     im->bindless_storage = OPTICS_GFX_BINDLESS_INVALID;
     im->current_layout = VK_IMAGE_LAYOUT_UNDEFINED;
 
-    VkResult vr;
-
-    /* Image with an explicit DRM modifier and external-memory provenance. */
-    VkSubresourceLayout plane_layouts[OPTICS_GFX_DMABUF_MAX_PLANES] = {};
-    for (uint32_t i = 0; i < desc->plane_count; ++i) {
-        plane_layouts[i].offset = desc->planes[i].offset;
-        plane_layouts[i].rowPitch = desc->planes[i].stride;
-    }
-    const VkImageFormatListCreateInfo views = dmabuf_view_formats(vfmt);
-    VkImageDrmFormatModifierExplicitCreateInfoEXT mod_info = {
-        .sType = VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_EXPLICIT_CREATE_INFO_EXT,
-        .pNext = views.viewFormatCount ? &views : nullptr,
-        .drmFormatModifier = desc->modifier,
-        .drmFormatModifierPlaneCount = desc->plane_count,
-        .pPlaneLayouts = plane_layouts,
-    };
-    VkExternalMemoryImageCreateInfo ext_info = {
-        .sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO,
-        .pNext = &mod_info,
-        .handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,
-    };
-    VkImageCreateInfo ici = {
-        .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
-        .pNext = &ext_info,
-        .flags = create_flags,
-        .imageType = VK_IMAGE_TYPE_2D,
-        .format = vfmt,
-        .extent = {desc->width, desc->height, 1},
-        .mipLevels = 1,
-        .arrayLayers = 1,
-        .samples = VK_SAMPLE_COUNT_1_BIT,
-        .tiling = VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
-        .usage = VK_IMAGE_USAGE_SAMPLED_BIT,
-        .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
-        .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
-    };
-    vr = optics_gfx_vk_create_image(d->device, &ici, &im->image);
+    VkResult vr = create_import_image(d, &primary, desc->modifier, &im->image);
+    if (vr == VK_SUCCESS && split)
+        vr = create_import_image(d, &chroma, desc->modifier, &im->image_chroma);
     if (vr != VK_SUCCESS) {
         OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE, "dma-buf vkCreateImage failed", vr);
         r = OPTICS_GFX_ERROR_BACKEND_FAILURE;
@@ -817,9 +835,18 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
     VkBindImagePlaneMemoryInfo plane_binds[OPTICS_GFX_DMABUF_MAX_PLANES] = {};
 
     for (uint32_t i = 0; i < mem_count; ++i) {
+        /* Only the current duplicate can still belong to us. Vulkan owns
+         * every previous one, and the caller keeps the originals until success. */
+        import_fd = fcntl(desc->planes[i].fd, F_DUPFD_CLOEXEC, 0);
+        if (import_fd < 0) {
+            r = errno == EBADF ? OPTICS_GFX_ERROR_INVALID_ARGUMENT
+                               : OPTICS_GFX_ERROR_BACKEND_FAILURE;
+            OPTICS_GFX_FAIL(r, "failed to duplicate dma-buf fd for Vulkan import");
+            goto fail;
+        }
         VkMemoryFdPropertiesKHR fd_props = {.sType = VK_STRUCTURE_TYPE_MEMORY_FD_PROPERTIES_KHR};
         vr = pGetMemoryFdProperties(d->device, VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,
-                                    import_fds[i], &fd_props);
+                                    import_fd, &fd_props);
         if (vr != VK_SUCCESS) {
             OPTICS_GFX_FAIL_VK(OPTICS_GFX_ERROR_BACKEND_FAILURE,
                                "vkGetMemoryFdPropertiesKHR failed", vr);
@@ -827,6 +854,7 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
             goto fail;
         }
 
+        const VkImage target = split && i == 1 ? im->image_chroma : im->image;
         VkImagePlaneMemoryRequirementsInfo plane_mri = {
             .sType = VK_STRUCTURE_TYPE_IMAGE_PLANE_MEMORY_REQUIREMENTS_INFO,
             .planeAspect = mem_plane_aspects[i],
@@ -834,7 +862,7 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
         VkImageMemoryRequirementsInfo2 mri = {
             .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_REQUIREMENTS_INFO_2,
             .pNext = disjoint ? &plane_mri : nullptr,
-            .image = im->image,
+            .image = target,
         };
         VkMemoryRequirements2 mreq = {.sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2};
         vkGetImageMemoryRequirements2(d->device, &mri, &mreq);
@@ -854,13 +882,13 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
 
         VkMemoryDedicatedAllocateInfo dedicated = {
             .sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO,
-            .image = im->image,
+            .image = target,
         };
         VkImportMemoryFdInfoKHR import_info = {
             .sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR,
             .pNext = disjoint ? nullptr : &dedicated,
             .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,
-            .fd = import_fds[i],
+            .fd = import_fd,
         };
         VkMemoryAllocateInfo mai = {
             .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
@@ -870,8 +898,6 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
         };
         VkDeviceMemory mem = VK_NULL_HANDLE;
         vr = vkAllocateMemory(d->device, &mai, nullptr, &mem);
-        if (vr == VK_SUCCESS)
-            import_fd_transferred[i] = true;
         if (vr != VK_SUCCESS) {
             if (vr == VK_ERROR_INVALID_EXTERNAL_HANDLE) {
                 r = OPTICS_GFX_ERROR_UNSUPPORTED;
@@ -882,6 +908,7 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
             }
             goto fail;
         }
+        import_fd = -1;
         im->imported_memory[i] = mem;
         total_imported_size += mreq.memoryRequirements.size;
 
@@ -892,7 +919,7 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
         binds[i] = (VkBindImageMemoryInfo){
             .sType = VK_STRUCTURE_TYPE_BIND_IMAGE_MEMORY_INFO,
             .pNext = disjoint ? &plane_binds[i] : nullptr,
-            .image = im->image,
+            .image = target,
             .memory = mem,
             .memoryOffset = 0,
         };
@@ -909,16 +936,13 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
     /* A YCbCr image is sampled through one view per plane: luma as R, CbCr as
      * RG (16-bit UNORM for P010, whose ten bits sit in the high bits), and
      * the canvas image shader converts them (OPTICS_GFX_CANVAS_PUSH_YCBCR). */
-    if (views.viewFormatCount) {
-        r = dmabuf_plane_view(d, im->image, views.pViewFormats[0], VK_IMAGE_ASPECT_PLANE_0_BIT,
-                              &im->view, &im->bindless);
-        if (r == OPTICS_GFX_OK)
-            r = dmabuf_plane_view(d, im->image, views.pViewFormats[1], VK_IMAGE_ASPECT_PLANE_1_BIT,
-                                  &im->view_chroma, &im->bindless_chroma);
-    } else {
-        r = dmabuf_plane_view(d, im->image, vfmt, VK_IMAGE_ASPECT_COLOR_BIT, &im->view,
-                              &im->bindless);
-    }
+    r = dmabuf_plane_view(d, im->image, ycbcr ? views.pViewFormats[0] : vfmt,
+                          ycbcr && !split ? VK_IMAGE_ASPECT_PLANE_0_BIT : VK_IMAGE_ASPECT_COLOR_BIT,
+                          &im->view, &im->bindless);
+    if (r == OPTICS_GFX_OK && ycbcr)
+        r = dmabuf_plane_view(d, split ? im->image_chroma : im->image, views.pViewFormats[1],
+                              split ? VK_IMAGE_ASPECT_COLOR_BIT : VK_IMAGE_ASPECT_PLANE_1_BIT,
+                              &im->view_chroma, &im->bindless_chroma);
     if (r != OPTICS_GFX_OK)
         goto fail;
 
@@ -930,7 +954,7 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
 
     /* Queue the acquire only after every fallible setup step. Once it is
      * submitted, the pending batch owns the semaphore and uses the image. */
-    r = dmabuf_transition_image_layout(d, im->image, acquire_sem);
+    r = dmabuf_transition_image_layout(d, im, acquire_sem);
     if (r != OPTICS_GFX_OK)
         goto fail;
     im->current_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
@@ -961,10 +985,8 @@ optics_gfx_result optics_gfx_image_import_dmabuf(optics_gfx_device *d,
 fail:
     if (acquire_sem)
         optics_gfx_vk_semaphore_object_destroyed(d, acquire_sem);
-    for (uint32_t i = 0; i < mem_count; ++i) {
-        if (!import_fd_transferred[i] && import_fds[i] >= 0)
-            close(import_fds[i]);
-    }
+    if (import_fd >= 0)
+        close(import_fd);
     if (im->bindless != OPTICS_GFX_BINDLESS_INVALID)
         optics_gfx_bindless_release(d, im->bindless);
     if (im->bindless_chroma != OPTICS_GFX_BINDLESS_INVALID)
@@ -977,6 +999,8 @@ fail:
         vkDestroyImageView(d->device, im->view_chroma, nullptr);
     if (im->image)
         vkDestroyImage(d->device, im->image, nullptr);
+    if (im->image_chroma)
+        vkDestroyImage(d->device, im->image_chroma, nullptr);
     for (uint32_t i = 0; i < OPTICS_GFX_VK_MAX_MEMORY_PLANES; ++i) {
         if (im->imported_memory[i])
             vkFreeMemory(d->device, im->imported_memory[i], nullptr);

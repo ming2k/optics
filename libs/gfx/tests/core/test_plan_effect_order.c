@@ -177,6 +177,42 @@ int main(void) {
         OT_EXPECT(present_centre(s, canvas, frame, capture, px) == 128);
     }
 
+    /* A failed secondary allocation must not publish either a producer
+     * or its dependent pass. A fresh attempt can still execute both. */
+    {
+        optics_gfx_frame *frame = nullptr;
+        OT_REQUIRE(optics_gfx_surface_begin_frame(s, nullptr, &frame) == OPTICS_GFX_OK);
+        optics_gfx_image *first = blur(filter_a, frame, capture);
+        optics_gfx_image *second = blur(filter_b, frame, first);
+        OT_REQUIRE(first && second);
+        frame->plan.segments_used = OPTICS_GFX_PLAN_MAX_PASSES;
+        OT_EXPECT(optics_gfx_frame_materialize_image(frame, second) ==
+                  OPTICS_GFX_ERROR_OUT_OF_RANGE);
+        OT_EXPECT(first->deferred_pending && second->deferred_pending);
+        OT_EXPECT(frame->plan.executed_total == 0);
+        frame->plan.segments_used = 0;
+        OT_EXPECT(optics_gfx_frame_materialize_image(frame, second) == OPTICS_GFX_OK);
+        OT_EXPECT(!first->deferred_pending && !second->deferred_pending);
+        OT_EXPECT(frame->plan.executed_total == 2);
+        OT_EXPECT(optics_gfx_frame_submit(frame) == OPTICS_GFX_OK);
+        OT_EXPECT(optics_gfx_frame_present(frame) == OPTICS_GFX_OK);
+    }
+
+    /* An eager fallback must consume the deferred input first. */
+    {
+        optics_gfx_frame *frame = nullptr;
+        OT_REQUIRE(optics_gfx_surface_begin_frame(s, nullptr, &frame) == OPTICS_GFX_OK);
+        optics_gfx_image *first = blur(filter_a, frame, capture);
+        OT_REQUIRE(first && first->deferred_pending);
+        frame->plan.arena_used = OPTICS_GFX_PLAN_ARENA_BYTES;
+        optics_gfx_image *second = blur(filter_b, frame, first);
+        OT_REQUIRE(second != nullptr);
+        OT_EXPECT(!first->deferred_pending && !second->deferred_pending);
+        OT_EXPECT(frame->plan.executed_total == 1);
+        OT_EXPECT(frame->plan.fallback_total == 1);
+        OT_EXPECT(present_centre(s, canvas, frame, second, px) == 128);
+    }
+
     /* ---- 1. Two writers, then an effect: it binds to the last one ---- */
     {
         optics_gfx_frame *frame = nullptr;

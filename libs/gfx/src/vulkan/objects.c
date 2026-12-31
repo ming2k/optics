@@ -381,6 +381,8 @@ void optics_gfx_device_retire_image(optics_gfx_device *d, const optics_gfx_vk_im
             vkDestroyImageView(d->device, parts->view_chroma, nullptr);
         if (parts->image)
             vkDestroyImage(d->device, parts->image, nullptr);
+        if (parts->image_chroma)
+            vkDestroyImage(d->device, parts->image_chroma, nullptr);
         if (parts->alloc.memory) {
             optics_gfx_vk_alloc copy = parts->alloc;
             optics_gfx_vk_deallocate(d, &copy); /* releases its own ledger row */
@@ -396,6 +398,7 @@ void optics_gfx_device_retire_image(optics_gfx_device *d, const optics_gfx_vk_im
     z->view = parts->view;
     z->view_chroma = parts->view_chroma;
     z->image = parts->image;
+    z->image_chroma = parts->image_chroma;
     z->alloc = parts->alloc;
     memcpy(z->imported_memory, parts->imported_memory, sizeof z->imported_memory);
     z->imported_size = parts->imported_size;
@@ -465,6 +468,8 @@ static void zombie_destroy(optics_gfx_device *d, optics_gfx_retire_zombie *z) {
         vkDestroyImageView(d->device, z->view_chroma, nullptr);
     if (z->image)
         vkDestroyImage(d->device, z->image, nullptr);
+    if (z->image_chroma)
+        vkDestroyImage(d->device, z->image_chroma, nullptr);
     if (z->buffer)
         vkDestroyBuffer(d->device, z->buffer, nullptr);
     if (z->sampler)

@@ -265,3 +265,5 @@ module names. Earlier decisions keep their original vocabulary.
 | 0233 | [Delayed pointer hints and explicit rectangle placement](0233-pointer-tooltip-dwell.md) | Draft |  |
 | 0234 | [Resolve IME geometry from the displayed lines](0234-composed-text-geometry.md) | Accepted |  |
 | 0235 | [Separate Optics graphics infrastructure from the Portico application framework](0235-optics-and-portico.md) | Accepted |  |
+| 0236 | [Exact SDK version identity across C and Rust](0236-sdk-version-identity.md) | Draft |  |
+| 0237 | [Sample independent DMA-BUF colour planes as one logical image](0237-independent-dmabuf-planes.md) | Draft |  |

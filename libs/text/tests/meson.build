@@ -28,7 +28,7 @@ exe = executable('test_text_caret', 'test_text_caret.c', dependencies : text_tes
 test('text_caret', exe, suite : 'integration')
 
 exe = executable('test_text_render_pipeline', 'test_text_render_pipeline.c',
-  dependencies : [gfx_test_dep, text_dep],
+  dependencies : [gfx_test_dep, text_dep] + text_backend_headers,
 )
 test('text_render_pipeline', exe, suite : 'integration')
 

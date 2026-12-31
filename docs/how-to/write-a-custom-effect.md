@@ -110,7 +110,7 @@ static_assert(sizeof(my_push) <= OPTICS_GFX_PUSH_CONSTANT_BYTES,
               "push block exceeds OPTICS_GFX_PUSH_CONSTANT_BYTES");
 
 optics_gfx_compute_pipeline *pipeline = nullptr;
-optics_gfx_compute_pipeline_create(
+optics_gfx_result result = optics_gfx_compute_pipeline_create(
     d,
     &(optics_gfx_compute_pipeline_desc){
         .type = OPTICS_GFX_TYPE_COMPUTE_PIPELINE_DESC,
@@ -119,6 +119,8 @@ optics_gfx_compute_pipeline_create(
         .push_constant_bytes = sizeof(my_push),
     },
     &pipeline);
+if (result != OPTICS_GFX_OK)
+    return result;
 ```
 
 For graphics pipelines, obtain the target format from
@@ -162,8 +164,10 @@ pass.outputs[0]   = output;
 pass.output_count = 1u;
 
 optics_gfx_deferred_token *token = nullptr;
-optics_gfx_frame_register_pass(frame, &pass, &token);
-optics_gfx_frame_require_pass(frame, token);
+result = optics_gfx_frame_register_pass(frame, &pass, &token);
+if (result != OPTICS_GFX_OK)
+    return result;
+return optics_gfx_frame_require_pass(frame, token);
 ```
 
 ## 5. Verify it

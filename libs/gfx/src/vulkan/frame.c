@@ -885,9 +885,14 @@ optics_gfx_result optics_gfx_frame_submit(optics_gfx_frame *f) {
                                                 }
                                               : f->readback_region;
 
-    optics_gfx_foreign_images_record_release(s, pf);
+    /* Deferred compute can sample imported images. Finish it before
+     * returning ownership to the foreign queue family. */
+    optics_gfx_result plan_result = optics_gfx_plan_finalize(&f->plan, pf->cmd);
+    if (plan_result != OPTICS_GFX_OK)
+        return frame_reject_submission(f, plan_result);
+    optics_gfx_foreign_images_record_release(pf);
     bool foreign_acquire_recorded = false;
-    VkResult vr = optics_gfx_foreign_images_record_acquire(s, pf, &foreign_acquire_recorded);
+    VkResult vr = optics_gfx_foreign_images_record_acquire(pf, &foreign_acquire_recorded);
     if (vr != VK_SUCCESS) {
         return frame_reject_submission(
             f, frame_vk_failure(s, vr, true, "foreign image acquire recording failed"));
@@ -975,11 +980,6 @@ optics_gfx_result optics_gfx_frame_submit(optics_gfx_frame *f) {
                      s->device->graphics_family, swapchain_old_layout);
 
     pf->ts_was_submitted = pf->ts_scope_count > 0 || (pf->upload_timer && pf->upload_timer->label);
-
-    /* ADR-0147: close the plan before the command buffer is sealed. Passes
-     * nothing required and that are not terminal were never built, so they
-     * contribute nothing to the command stream. */
-    (void)optics_gfx_plan_finalize(&f->plan, pf->cmd);
 
     vr = vkEndCommandBuffer(pf->cmd);
     if (vr != VK_SUCCESS)
@@ -1337,10 +1337,9 @@ optics_gfx_result optics_gfx_frame_materialize_image(optics_gfx_frame *f, optics
      * the caller's boundary. Executing now — rather than at some later
      * flush — is what guarantees the pixels exist before the dispatches the
      * caller is about to record: it is the caller who needs them. */
-    (void)optics_gfx_plan_require_image(&f->plan, image);
-    VkCommandBuffer cmd = optics_gfx_frame_vk_command_buffer(f);
-    optics_gfx_plan_flush(&f->plan, cmd);
-    return OPTICS_GFX_OK;
+    if (optics_gfx_image_device(image) != f->surface->device)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    return optics_gfx_plan_materialize(&f->plan, image, optics_gfx_frame_vk_command_buffer(f));
 }
 
 optics_gfx_result optics_gfx_frame_plan_stats(const optics_gfx_frame *f,

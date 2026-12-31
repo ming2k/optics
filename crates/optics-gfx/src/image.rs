@@ -72,24 +72,14 @@ impl Image {
         format: Format,
         data: &[u8],
     ) -> Result<Image, Error> {
-        let expected = image_data_len(width, height, format)?;
-        if data.len() != expected {
-            return Err(Error(
-                sys::optics_gfx_result::OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-            ));
-        }
-
-        let desc = sys::optics_gfx_image_desc {
-            type_: sys::optics_gfx_struct_type::OPTICS_GFX_TYPE_IMAGE_DESC,
+        Self::from_bytes_with_color_space(
+            device,
             width,
             height,
-            format: format.raw(),
-            initial_data: data.as_ptr() as *const std::os::raw::c_void,
-            ..unsafe { std::mem::zeroed() }
-        };
-        let mut out: *mut sys::optics_gfx_image = std::ptr::null_mut();
-        Error::check(unsafe { sys::optics_gfx_image_create(device.raw, &desc, &mut out) })?;
-        Ok(Image { raw: out })
+            format,
+            data,
+            ImageColorSpace::default(),
+        )
     }
 
     /// Like [`Image::from_bytes`], but tags the content's color space
@@ -292,23 +282,13 @@ impl Image {
 
     /// Replace a sub-rectangle of this image's contents with `data`.
     ///
-    /// `data` must hold exactly `w * h * bytes_per_pixel` bytes in the
+    /// `data` must hold at least `w * h * bytes_per_pixel` bytes in the
     /// image's native format (typically BGRA8 = 4 bytes/pixel). The
     /// sub-rect `(x, y, w, h)` must be inside the image's bounds. Used by
     /// compositors that track per-commit damage and want to avoid
     /// re-uploading the whole texture on small updates.
     pub fn update_region(&self, x: u32, y: u32, w: u32, h: u32, data: &[u8]) -> Result<(), Error> {
-        let opts = sys::optics_gfx_image_update_region_opts {
-            x,
-            y,
-            width: w,
-            height: h,
-            data: data.as_ptr() as *const _,
-            row_bytes: 0,
-            bytes: data.len(),
-            premultiply: false,
-        };
-        Error::check(unsafe { sys::optics_gfx_image_update_region(self.raw, &opts) })
+        self.update_region_strided(x, y, w, h, 0, data)
     }
 
     /// [`Image::update_region`] for source rows wider than the region:
@@ -326,17 +306,7 @@ impl Image {
         row_bytes: usize,
         data: &[u8],
     ) -> Result<(), Error> {
-        let opts = sys::optics_gfx_image_update_region_opts {
-            x,
-            y,
-            width: w,
-            height: h,
-            data: data.as_ptr() as *const _,
-            row_bytes,
-            bytes: data.len(),
-            premultiply: false,
-        };
-        Error::check(unsafe { sys::optics_gfx_image_update_region(self.raw, &opts) })
+        self.update((x, y, w, h), row_bytes, data, false)
     }
 
     /// Upload straight (non-premultiplied) RGBA8 pixels, premultiplying
@@ -350,7 +320,6 @@ impl Image {
     /// premultiply convention themselves. Row `i` of `data` starts at
     /// `i * row_bytes` (pass `w * 4` for a packed buffer, or `0` — both
     /// mean packed).
-    #[allow(clippy::too_many_arguments)]
     pub fn update_region_premultiply(
         &self,
         x: u32,
@@ -360,16 +329,27 @@ impl Image {
         row_bytes: usize,
         data: &[u8],
     ) -> Result<(), Error> {
+        self.update((x, y, w, h), row_bytes, data, true)
+    }
+
+    fn update(
+        &self,
+        (x, y, width, height): (u32, u32, u32, u32),
+        row_bytes: usize,
+        data: &[u8],
+        premultiply: bool,
+    ) -> Result<(), Error> {
         let opts = sys::optics_gfx_image_update_region_opts {
             x,
             y,
-            width: w,
-            height: h,
-            data: data.as_ptr() as *const _,
+            width,
+            height,
+            data: data.as_ptr().cast(),
             row_bytes,
             bytes: data.len(),
-            premultiply: true,
+            premultiply,
         };
+        // SAFETY: C checks the byte count and copies from this live slice.
         Error::check(unsafe { sys::optics_gfx_image_update_region(self.raw, &opts) })
     }
 }

@@ -10,6 +10,14 @@ def render(changelog, tag, repository):
         raise ValueError(f"Invalid stable release tag: {tag}")
     heading = f"## [{tag[1:]}]"
     sections = re.split(r"(?m)(?=^## )", changelog)
+    # A pre-release checkout can still carry the previous package version.
+    # Never qualify that old entry while newer changes await promotion.
+    entries = [s for s in sections if s.startswith("## [")]
+    if entries and entries[0].partition("\n")[0] == "## [Unreleased]":
+        if entries.pop(0).partition("\n")[2].strip():
+            raise ValueError("Promote all unreleased changes before tagging")
+    if not entries or not entries[0].startswith(heading):
+        raise ValueError(f"Expected {tag} to be the newest changelog entry")
     matches = [section for section in sections if section.startswith(heading)]
     if len(matches) != 1:
         raise ValueError(f"Expected one changelog entry for {tag}")

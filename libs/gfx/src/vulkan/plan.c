@@ -2,14 +2,12 @@
 
 #include "frame.h"
 #include "image_internal.h"
+#include "result.h"
 
 #include <stdio.h>
 #include <string.h>
 
-void optics_gfx_plan_reset(optics_gfx_plan *p, struct optics_gfx_render_plan *render_plan,
-                           struct optics_gfx_device *device, struct optics_gfx_per_frame *slot) {
-    if (!p)
-        return;
+static void clear_pending_outputs(optics_gfx_plan *p) {
     if (p->render_plan) {
         for (uint32_t i = 0; i < p->render_plan->node_count; ++i) {
             optics_gfx_render_node *n = &p->render_plan->nodes[i];
@@ -20,6 +18,13 @@ void optics_gfx_plan_reset(optics_gfx_plan *p, struct optics_gfx_render_plan *re
                     optics_gfx_image_set_deferred_pending(n->effect_outputs[j], false);
         }
     }
+}
+
+void optics_gfx_plan_reset(optics_gfx_plan *p, struct optics_gfx_render_plan *render_plan,
+                           struct optics_gfx_device *device, struct optics_gfx_per_frame *slot) {
+    if (!p)
+        return;
+    clear_pending_outputs(p);
     p->epoch++;
     if (p->epoch == 0)
         p->epoch = 1;
@@ -38,16 +43,7 @@ void optics_gfx_plan_reset(optics_gfx_plan *p, struct optics_gfx_render_plan *re
 void optics_gfx_plan_destroy(optics_gfx_plan *p) {
     if (!p)
         return;
-    if (p->render_plan) {
-        for (uint32_t i = 0; i < p->render_plan->node_count; ++i) {
-            optics_gfx_render_node *n = &p->render_plan->nodes[i];
-            if (n->kind != OPTICS_GFX_RENDER_NODE_EFFECT)
-                continue;
-            for (uint32_t j = 0; j < n->effect_output_count; ++j)
-                if (n->effect_outputs[j])
-                    optics_gfx_image_set_deferred_pending(n->effect_outputs[j], false);
-        }
-    }
+    clear_pending_outputs(p);
     memset(p, 0, sizeof(*p));
 }
 
@@ -209,12 +205,12 @@ uint32_t optics_gfx_plan_token_index(const optics_gfx_plan *p,
     return token->pass_index;
 }
 
-static bool plan_build_pass(optics_gfx_plan *p, uint32_t index) {
+static optics_gfx_result plan_build_pass(optics_gfx_plan *p, uint32_t index) {
     if (!p || !p->render_plan || index >= p->render_plan->node_count)
-        return false;
+        return OPTICS_GFX_ERROR_INVALID_STATE;
     optics_gfx_render_node *pass = &p->render_plan->nodes[index];
     if (pass->kind != OPTICS_GFX_RENDER_NODE_EFFECT || pass->effect_built)
-        return true;
+        return OPTICS_GFX_OK;
 
     for (uint32_t i = 0; i < pass->dependency_count; ++i) {
         uint32_t dep = pass->dependencies[i];
@@ -222,14 +218,16 @@ static bool plan_build_pass(optics_gfx_plan *p, uint32_t index) {
             p->render_plan->nodes[dep].kind != OPTICS_GFX_RENDER_NODE_EFFECT)
             continue;
         p->render_plan->nodes[dep].effect_required = true;
-        (void)plan_build_pass(p, dep);
+        optics_gfx_result result = plan_build_pass(p, dep);
+        if (result != OPTICS_GFX_OK)
+            return result;
     }
 
     if (!p->slot || !p->slot->pool || !p->vk_device)
-        return false;
+        return OPTICS_GFX_ERROR_INVALID_STATE;
     if (pass->effect_segment == VK_NULL_HANDLE) {
         if (p->segments_used >= OPTICS_GFX_PLAN_MAX_PASSES)
-            return false;
+            return OPTICS_GFX_ERROR_OUT_OF_RANGE;
         VkCommandBuffer *segment = &p->slot->effect_segments[p->segments_used];
         if (!*segment) {
             VkCommandBufferAllocateInfo cbai = {
@@ -238,8 +236,9 @@ static bool plan_build_pass(optics_gfx_plan *p, uint32_t index) {
                 .level = VK_COMMAND_BUFFER_LEVEL_SECONDARY,
                 .commandBufferCount = 1,
             };
-            if (vkAllocateCommandBuffers(p->vk_device, &cbai, segment) != VK_SUCCESS)
-                return false;
+            VkResult vr = vkAllocateCommandBuffers(p->vk_device, &cbai, segment);
+            if (vr != VK_SUCCESS)
+                return optics_gfx_vk_result(vr);
         }
         pass->effect_segment = *segment;
         p->segments_used++;
@@ -253,8 +252,9 @@ static bool plan_build_pass(optics_gfx_plan *p, uint32_t index) {
         .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
         .pInheritanceInfo = &inherit,
     };
-    if (vkBeginCommandBuffer(pass->effect_segment, &bi) != VK_SUCCESS)
-        return false;
+    VkResult vr = vkBeginCommandBuffer(pass->effect_segment, &bi);
+    if (vr != VK_SUCCESS)
+        return optics_gfx_vk_result(vr);
 
     if (pass->effect_record) {
         optics_gfx_vk_cmd_begin_label(p->device, pass->effect_segment,
@@ -264,14 +264,12 @@ static bool plan_build_pass(optics_gfx_plan *p, uint32_t index) {
         OPTICS_GFX_PROFILE_ZONE_END(z_pass);
         optics_gfx_vk_cmd_end_label(p->device, pass->effect_segment);
     }
-    if (vkEndCommandBuffer(pass->effect_segment) != VK_SUCCESS)
-        return false;
+    vr = vkEndCommandBuffer(pass->effect_segment);
+    if (vr != VK_SUCCESS)
+        return optics_gfx_vk_result(vr);
 
     pass->effect_built = true;
-    for (uint32_t i = 0; i < pass->effect_output_count; ++i)
-        if (pass->effect_outputs[i])
-            optics_gfx_image_set_deferred_pending(pass->effect_outputs[i], false);
-    return true;
+    return OPTICS_GFX_OK;
 }
 
 uint32_t optics_gfx_plan_register(optics_gfx_plan *p, const optics_gfx_plan_pass_desc *desc) {
@@ -402,21 +400,23 @@ void optics_gfx_plan_require_index(optics_gfx_plan *p, uint32_t index) {
     p->render_plan->nodes[index].effect_required = true;
 }
 
-bool optics_gfx_plan_require_image(optics_gfx_plan *p, struct optics_gfx_image *image) {
-    if (!p || !p->render_plan || !image)
-        return true;
+optics_gfx_result optics_gfx_plan_materialize(optics_gfx_plan *p, optics_gfx_image *image,
+                                              VkCommandBuffer cmd) {
+    if (!optics_gfx_image_is_deferred_pending(image))
+        return OPTICS_GFX_OK;
     const void *target = optics_gfx_image_plan_handle(image);
-    for (uint32_t i = 0; i < p->render_plan->node_count; ++i) {
+    for (uint32_t i = p->render_plan->node_count; i-- > 0;) {
         optics_gfx_render_node *n = &p->render_plan->nodes[i];
         if (n->kind != OPTICS_GFX_RENDER_NODE_EFFECT)
             continue;
         for (uint32_t j = 0; j < n->effect_output_count; ++j)
             if (optics_gfx_image_plan_handle(n->effect_outputs[j]) == target) {
                 n->effect_required = true;
-                return true;
+                return optics_gfx_plan_flush(p, cmd);
             }
     }
-    return true;
+    /* The pending producer belongs to a different recording. */
+    return OPTICS_GFX_ERROR_INVALID_STATE;
 }
 
 bool optics_gfx_plan_image_pending(const optics_gfx_plan *p, const struct optics_gfx_image *image) {
@@ -424,41 +424,37 @@ bool optics_gfx_plan_image_pending(const optics_gfx_plan *p, const struct optics
     return optics_gfx_image_is_deferred_pending(image);
 }
 
-void optics_gfx_plan_flush(optics_gfx_plan *p, VkCommandBuffer cmd) {
+optics_gfx_result optics_gfx_plan_flush(optics_gfx_plan *p, VkCommandBuffer cmd) {
     if (!p || !p->render_plan || cmd == VK_NULL_HANDLE)
-        return;
+        return OPTICS_GFX_ERROR_INVALID_STATE;
+    /* Build the whole required dependency chain before executing any of it.
+     * A failed producer must neither publish its output nor run a consumer. */
     for (uint32_t i = 0; i < p->render_plan->node_count; ++i) {
         optics_gfx_render_node *n = &p->render_plan->nodes[i];
-        if (n->kind == OPTICS_GFX_RENDER_NODE_EFFECT && n->effect_required)
-            (void)plan_build_pass(p, i);
+        if (n->kind == OPTICS_GFX_RENDER_NODE_EFFECT && n->effect_required) {
+            optics_gfx_result result = plan_build_pass(p, i);
+            if (result != OPTICS_GFX_OK)
+                return result;
+        }
     }
     for (uint32_t i = 0; i < p->render_plan->node_count; ++i) {
         optics_gfx_render_node *n = &p->render_plan->nodes[i];
         if (n->kind != OPTICS_GFX_RENDER_NODE_EFFECT || !n->effect_required || n->effect_executed)
             continue;
-        if (!plan_build_pass(p, i))
-            continue;
         vkCmdExecuteCommands(cmd, 1, &n->effect_segment);
         n->effect_executed = true;
+        for (uint32_t j = 0; j < n->effect_output_count; ++j)
+            optics_gfx_image_set_deferred_pending(n->effect_outputs[j], false);
         p->executed_total++;
     }
+    return OPTICS_GFX_OK;
 }
 
-uint32_t optics_gfx_plan_finalize(optics_gfx_plan *p, VkCommandBuffer cmd) {
-    if (!p || !p->render_plan)
-        return 0;
-    optics_gfx_plan_flush(p, cmd);
-    uint32_t pruned = 0;
-    for (uint32_t i = 0; i < p->render_plan->node_count; ++i) {
-        optics_gfx_render_node *n = &p->render_plan->nodes[i];
-        if (n->kind != OPTICS_GFX_RENDER_NODE_EFFECT || n->effect_executed)
-            continue;
-        pruned++;
-        for (uint32_t j = 0; j < n->effect_output_count; ++j)
-            if (n->effect_outputs[j])
-                optics_gfx_image_set_deferred_pending(n->effect_outputs[j], false);
-    }
-    return pruned;
+optics_gfx_result optics_gfx_plan_finalize(optics_gfx_plan *p, VkCommandBuffer cmd) {
+    optics_gfx_result result = optics_gfx_plan_flush(p, cmd);
+    if (result == OPTICS_GFX_OK)
+        clear_pending_outputs(p);
+    return result;
 }
 
 /* ------------------------------------------------------------------ */
@@ -520,6 +516,22 @@ optics_gfx_result optics_gfx_frame_register_pass(optics_gfx_frame *f,
             return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
         }
         memcpy(params, desc->params, desc->params_size);
+    }
+
+    /* Callback parameters are copied by value, including any declared
+     * image pointers. The slot holds those resources through execution,
+     * pruning or cancellation, independently of the caller's handles. */
+    for (uint32_t i = 0; i < desc->input_count; ++i) {
+        if (!desc->inputs[i])
+            continue;
+        optics_gfx_result r = optics_gfx_frame_track_image(f, desc->inputs[i]);
+        if (r != OPTICS_GFX_OK)
+            return r;
+    }
+    for (uint32_t i = 0; i < desc->output_count; ++i) {
+        optics_gfx_result r = optics_gfx_frame_track_image(f, desc->outputs[i]);
+        if (r != OPTICS_GFX_OK)
+            return r;
     }
 
     optics_gfx_plan_pass_desc internal = {

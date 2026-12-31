@@ -8,8 +8,7 @@
  *   - version(), version_number(), and version_string() agree with the macros;
  *   - version_string() is derived from the macros, not a stale literal;
  *   - the packed integer has major in bits 16..23, minor 8..15, patch 0..7;
- *   - version_check() accepts the current version and rejects any newer
- *     major/minor/patch combination.
+ *   - version_check() accepts only the exact header version.
  *
  * Check the installed surface of each build configuration. Only call the
  * runtime accessors of libraries enabled in this configuration.
@@ -46,12 +45,10 @@ static_assert(OPTICS_VERSION_NUMBER == OPTICS_GFX_VERSION_NUMBER,
         prefix##_version(&M, &m, &p);                                                              \
         OT_EXPECT(M == PREFIX##_VERSION_MAJOR);                                                    \
         prefix##_version(nullptr, nullptr, nullptr);                                               \
-        if (p > 0)                                                                                 \
-            OT_EXPECT(prefix##_version_check(M, m, p - 1));                                        \
-        if (m > 0)                                                                                 \
-            OT_EXPECT(prefix##_version_check(M, m - 1, 255));                                      \
-        if (M > 0)                                                                                 \
-            OT_EXPECT(!prefix##_version_check(M - 1, m, p));                                       \
+        OT_EXPECT(!prefix##_version_check(M, m, p - 1));                                           \
+        OT_EXPECT(!prefix##_version_check(M, m - 1, 255));                                         \
+        OT_EXPECT(!prefix##_version_check(M - 1, m, p));                                           \
+        OT_EXPECT(!prefix##_version_check(M, -1, p));                                              \
         OT_EXPECT(m == PREFIX##_VERSION_MINOR);                                                    \
         OT_EXPECT(p == PREFIX##_VERSION_PATCH);                                                    \
         OT_EXPECT(prefix##_version_number() == PREFIX##_VERSION_NUMBER);                           \

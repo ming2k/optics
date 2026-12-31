@@ -155,10 +155,10 @@ struct optics_gfx_deferred_token *optics_gfx_plan_token(optics_gfx_plan *p, uint
 uint32_t optics_gfx_plan_token_index(const optics_gfx_plan *p,
                                      const struct optics_gfx_deferred_token *token);
 
-/* Mark every producer `image` depends on as required and build their bodies.
- * Idempotent. Returns false only when a required pass could not be built.
- * Does not execute: execution belongs to optics_gfx_plan_flush, at a boundary. */
-bool optics_gfx_plan_require_image(optics_gfx_plan *p, struct optics_gfx_image *image);
+/* Execute the image producer and its dependencies at a pass boundary. */
+[[nodiscard]] optics_gfx_result optics_gfx_plan_materialize(optics_gfx_plan *p,
+                                                            struct optics_gfx_image *image,
+                                                            VkCommandBuffer cmd);
 
 /* True when `image` is a registered pass output that has not been executed
  * yet. Draw paths use it to reject sampling an unwritten image rather than
@@ -168,10 +168,9 @@ bool optics_gfx_plan_image_pending(const optics_gfx_plan *p, const struct optics
 /* Execute every required, built, not-yet-executed pass in registration order
  * at the given boundary. Idempotent, so repeated flushes cost one array
  * scan. Must be called with no render pass active. */
-void optics_gfx_plan_flush(optics_gfx_plan *p, VkCommandBuffer cmd);
+[[nodiscard]] optics_gfx_result optics_gfx_plan_flush(optics_gfx_plan *p, VkCommandBuffer cmd);
 
-/* Flush, then count the passes that never reached a consumer. Returns the
- * number pruned this frame. Called at submit, after the last boundary. */
-uint32_t optics_gfx_plan_finalize(optics_gfx_plan *p, VkCommandBuffer cmd);
+/* Flush required work and retire pending writes from pruned passes. */
+[[nodiscard]] optics_gfx_result optics_gfx_plan_finalize(optics_gfx_plan *p, VkCommandBuffer cmd);
 
 #endif /* OPTICS_GFX_CORE_PLAN_H */

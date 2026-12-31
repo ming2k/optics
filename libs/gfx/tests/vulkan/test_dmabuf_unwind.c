@@ -28,6 +28,13 @@ typedef struct mock_state {
     VkDriverId driver_id;
     bool disjoint_supported;
     bool importable;
+    bool auxiliary_chroma;
+    VkFormat unsupported;
+    uint64_t modifier;
+    VkFormat formats[2];
+    uint32_t fail_image_on_call;
+    VkImage images[2];
+    uint32_t transfers;
 
     uint32_t fail_fd_props_on_call;
     uint32_t fail_alloc_on_call;
@@ -340,7 +347,8 @@ VKAPI_ATTR void VKAPI_CALL vkGetPhysicalDeviceFormatProperties2(VkPhysicalDevice
                                                                 VkFormat format,
                                                                 VkFormatProperties2 *pProps) {
     (void)physicalDevice;
-    (void)format;
+    const bool uv = format == VK_FORMAT_R8G8_UNORM || format == VK_FORMAT_R16G16_UNORM;
+    const bool single = uv || format == VK_FORMAT_R8_UNORM || format == VK_FORMAT_R16_UNORM;
     for (VkBaseOutStructure *s = (VkBaseOutStructure *)pProps->pNext; s; s = s->pNext) {
         if (s->sType == VK_STRUCTURE_TYPE_DRM_FORMAT_MODIFIER_PROPERTIES_LIST_EXT) {
             VkDrmFormatModifierPropertiesListEXT *list = (VkDrmFormatModifierPropertiesListEXT *)s;
@@ -349,8 +357,9 @@ VKAPI_ATTR void VKAPI_CALL vkGetPhysicalDeviceFormatProperties2(VkPhysicalDevice
             } else if (list->drmFormatModifierCount >= 1u) {
                 list->drmFormatModifierCount = 1u;
                 list->pDrmFormatModifierProperties[0] = (VkDrmFormatModifierPropertiesEXT){
-                    .drmFormatModifier = DRM_FORMAT_MOD_LINEAR,
-                    .drmFormatModifierPlaneCount = 2u,
+                    .drmFormatModifier = g_mock.modifier,
+                    .drmFormatModifierPlaneCount =
+                        single && !(uv && g_mock.auxiliary_chroma) ? 1u : 2u,
                     .drmFormatModifierTilingFeatures =
                         VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
                         (g_mock.disjoint_supported ? VK_FORMAT_FEATURE_DISJOINT_BIT : 0u),
@@ -377,8 +386,11 @@ VKAPI_ATTR VkResult VKAPI_CALL vkGetPhysicalDeviceImageFormatProperties2(
     VkPhysicalDevice physicalDevice, const VkPhysicalDeviceImageFormatInfo2 *pInfo,
     VkImageFormatProperties2 *pProps) {
     (void)physicalDevice;
-    expect_nv12_views(pInfo->pNext);
-    if (!g_mock.importable)
+    if (pInfo->format == VK_FORMAT_G8_B8R8_2PLANE_420_UNORM)
+        expect_nv12_views(pInfo->pNext);
+    else
+        OT_EXPECT(pInfo->flags == 0);
+    if (!g_mock.importable || pInfo->format == g_mock.unsupported)
         return VK_ERROR_FORMAT_NOT_SUPPORTED;
     pProps->imageFormatProperties.maxExtent = (VkExtent3D){4096u, 4096u, 1u};
     for (VkBaseOutStructure *s = (VkBaseOutStructure *)pProps->pNext; s; s = s->pNext) {
@@ -429,11 +441,28 @@ VKAPI_ATTR VkResult VKAPI_CALL vkCreateImage(VkDevice device, const VkImageCreat
                                              const VkAllocationCallbacks *pAllocator,
                                              VkImage *pImage) {
     (void)device;
-    expect_nv12_views(pCreateInfo->pNext);
     (void)pAllocator;
-    ++g_mock.create_image_calls;
+    const uint32_t index = g_mock.create_image_calls++;
+    if (pCreateInfo->format == VK_FORMAT_G8_B8R8_2PLANE_420_UNORM) {
+        expect_nv12_views(pCreateInfo->pNext);
+    } else {
+        OT_EXPECT(index < 2 && pCreateInfo->flags == 0);
+        const VkExternalMemoryImageCreateInfo *ext = pCreateInfo->pNext;
+        const VkImageDrmFormatModifierExplicitCreateInfoEXT *mod = ext->pNext;
+        OT_EXPECT(mod->drmFormatModifierPlaneCount == 1 && !mod->pNext);
+        OT_EXPECT(mod->pPlaneLayouts->offset == (index ? 4096u : 0u));
+        OT_EXPECT(mod->pPlaneLayouts->rowPitch == (index ? 192u : 128u));
+        OT_EXPECT(pCreateInfo->extent.width == (index ? 32u : 64u));
+        OT_EXPECT(pCreateInfo->extent.height == (index ? 31u : 62u));
+    }
+    if (g_mock.create_image_calls == g_mock.fail_image_on_call)
+        return VK_ERROR_OUT_OF_DEVICE_MEMORY;
     ++g_mock.live_images;
     *pImage = (VkImage)(uintptr_t)next_handle();
+    if (index < 2) {
+        g_mock.images[index] = *pImage;
+        g_mock.formats[index] = pCreateInfo->format;
+    }
     return VK_SUCCESS;
 }
 
@@ -453,7 +482,10 @@ VKAPI_ATTR void VKAPI_CALL vkGetImageMemoryRequirements2(VkDevice device,
                                                          const VkImageMemoryRequirementsInfo2 *pInf,
                                                          VkMemoryRequirements2 *pReq) {
     (void)device;
-    (void)pInf;
+    if (g_mock.images[1]) {
+        OT_EXPECT(!pInf->pNext);
+        OT_EXPECT(pInf->image == g_mock.images[g_mock.fd_props_calls - 1u]);
+    }
     pReq->memoryRequirements = (VkMemoryRequirements){
         .size = 4096u,
         .alignment = 4096u,
@@ -475,6 +507,11 @@ VKAPI_ATTR VkResult VKAPI_CALL vkAllocateMemory(VkDevice device,
          s = s->pNext) {
         if (s->sType == VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR) {
             const VkImportMemoryFdInfoKHR *imp = (const VkImportMemoryFdInfoKHR *)s;
+            if (g_mock.images[1]) {
+                const VkMemoryDedicatedAllocateInfo *dedicated = imp->pNext;
+                OT_EXPECT(dedicated &&
+                          dedicated->image == g_mock.images[g_mock.alloc_mem_calls - 1]);
+            }
             if (imp->fd >= 0)
                 close(imp->fd);
         }
@@ -502,6 +539,8 @@ VKAPI_ATTR VkResult VKAPI_CALL vkBindImageMemory2(VkDevice device, uint32_t bind
     ++g_mock.bind_calls;
     g_mock.last_bind_count = bindInfoCount;
     for (uint32_t i = 0; i < bindInfoCount && i < OPTICS_GFX_DMABUF_MAX_PLANES; ++i) {
+        if (g_mock.images[1])
+            OT_EXPECT(i < 2 && !pBindInfos[i].pNext && pBindInfos[i].image == g_mock.images[i]);
         g_mock.last_bind_aspects[i] = 0u;
         for (const VkBaseInStructure *s = (const VkBaseInStructure *)pBindInfos[i].pNext; s;
              s = s->pNext) {
@@ -519,8 +558,13 @@ VKAPI_ATTR VkResult VKAPI_CALL vkCreateImageView(VkDevice device,
                                                  const VkAllocationCallbacks *pAllocator,
                                                  VkImageView *pView) {
     (void)device;
-    (void)pCreateInfo;
     (void)pAllocator;
+    if (g_mock.images[1]) {
+        const uint32_t index = g_mock.create_view_calls;
+        OT_EXPECT(index < 2 && pCreateInfo->image == g_mock.images[index]);
+        OT_EXPECT(index < 2 && pCreateInfo->format == g_mock.formats[index]);
+        OT_EXPECT(pCreateInfo->subresourceRange.aspectMask == VK_IMAGE_ASPECT_COLOR_BIT);
+    }
     ++g_mock.create_view_calls;
     if (g_mock.fail_view_on_call != 0 && g_mock.create_view_calls == g_mock.fail_view_on_call)
         return VK_ERROR_OUT_OF_DEVICE_MEMORY;
@@ -544,7 +588,16 @@ VKAPI_ATTR void VKAPI_CALL vkDestroyImageView(VkDevice device, VkImageView image
 VKAPI_ATTR void VKAPI_CALL vkCmdPipelineBarrier2(VkCommandBuffer commandBuffer,
                                                  const VkDependencyInfo *pDependencyInfo) {
     (void)commandBuffer;
-    (void)pDependencyInfo;
+    ++g_mock.transfers;
+    const uint32_t n = g_mock.images[1] ? 2 : 1;
+    OT_EXPECT(pDependencyInfo->imageMemoryBarrierCount == n);
+    for (uint32_t i = 0; i < pDependencyInfo->imageMemoryBarrierCount && i < n; ++i) {
+        const VkImageMemoryBarrier2 *barrier = &pDependencyInfo->pImageMemoryBarriers[i];
+        OT_EXPECT(barrier->image == g_mock.images[i]);
+        OT_EXPECT(barrier->subresourceRange.aspectMask == VK_IMAGE_ASPECT_COLOR_BIT);
+        OT_EXPECT(barrier->srcQueueFamilyIndex == VK_QUEUE_FAMILY_FOREIGN_EXT);
+        OT_EXPECT(barrier->newLayout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    }
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL vkEndCommandBuffer(VkCommandBuffer commandBuffer) {
@@ -595,6 +648,7 @@ static void release_mock_import(optics_gfx_device *d, optics_gfx_image *im) {
     vkDestroyImageView(d->device, im->view, nullptr);
     vkDestroyImageView(d->device, im->view_chroma, nullptr);
     vkDestroyImage(d->device, im->image, nullptr);
+    vkDestroyImage(d->device, im->image_chroma, nullptr);
     for (uint32_t i = 0; i < OPTICS_GFX_VK_MAX_MEMORY_PLANES; ++i)
         vkFreeMemory(d->device, im->imported_memory[i], nullptr);
     optics_gfx_device_release(d);
@@ -730,6 +784,113 @@ static void test_non_lavapipe_disjoint_succeeds(void) {
     release_mock_import(&d, img);
     expect_all_resources_freed();
     OT_EXPECT(count_open_fds() == fds_before);
+}
+
+/* Split colour planes use two complete images but one caller transaction.
+ * Check both resource exhaustion and refusal before any GPU work. */
+static void test_independent_images(void) {
+    optics_gfx_device d = make_fake_device();
+    const int fds_before = count_open_fds();
+    typedef enum : uint32_t {
+        NV12,
+        P010,
+        ODD_WIDTH,
+        ODD_HEIGHT,
+        AUXILIARY,
+        UNKNOWN_LAYOUT,
+        SHARED,
+        MISSING_CHROMA,
+        CREATE,
+        ALLOCATE,
+        BIND,
+        VIEW,
+        SUBMIT
+    } scenario;
+    for (scenario step = NV12; step <= SUBMIT; ++step) {
+        mock_reset(VK_DRIVER_ID_INTEL_OPEN_SOURCE_MESA);
+        g_mock.disjoint_supported = false;
+        int y = make_memfd(), uv = step == SHARED ? dup(y) : make_memfd(), sync = make_memfd();
+        optics_gfx_dmabuf_image_desc desc = make_nv12_desc(y, uv, sync);
+        desc.height = 62;
+        desc.planes[0].stride = 128;
+        desc.planes[1].stride = 192;
+        optics_gfx_result expected = OPTICS_GFX_ERROR_BACKEND_FAILURE;
+        switch (step) {
+        case NV12:
+            expected = OPTICS_GFX_OK;
+            break;
+        case P010:
+            desc.format = OPTICS_GFX_FORMAT_P010;
+            expected = OPTICS_GFX_OK;
+            break;
+        case ODD_WIDTH:
+            desc.width--;
+            expected = OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+            break;
+        case ODD_HEIGHT:
+            desc.format = OPTICS_GFX_FORMAT_P010;
+            desc.height--;
+            expected = OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+            break;
+        case AUXILIARY:
+            g_mock.auxiliary_chroma = true;
+            expected = OPTICS_GFX_ERROR_UNSUPPORTED;
+            break;
+        case UNKNOWN_LAYOUT:
+            desc.modifier = g_mock.modifier = UINT64_MAX;
+            expected = OPTICS_GFX_ERROR_UNSUPPORTED;
+            break;
+        case SHARED:
+            g_mock.unsupported = VK_FORMAT_G8_B8R8_2PLANE_420_UNORM;
+            expected = OPTICS_GFX_ERROR_UNSUPPORTED;
+            break;
+        case MISSING_CHROMA:
+            g_mock.unsupported = VK_FORMAT_R8G8_UNORM;
+            expected = OPTICS_GFX_ERROR_UNSUPPORTED;
+            break;
+        case CREATE:
+            g_mock.fail_image_on_call = 2;
+            break;
+        case ALLOCATE:
+            g_mock.fail_alloc_on_call = 2;
+            break;
+        case BIND:
+            g_mock.fail_bind = true;
+            break;
+        case VIEW:
+            g_mock.fail_view_on_call = 2;
+            break;
+        case SUBMIT:
+            g_mock.fail_submit_result = VK_TIMEOUT;
+            expected = OPTICS_GFX_ERROR_TIMEOUT;
+            break;
+        }
+        optics_gfx_image *im = nullptr;
+        OT_EXPECT(optics_gfx_image_import_dmabuf(&d, &desc, &im) == expected);
+        if (expected == OPTICS_GFX_OK) {
+            OT_EXPECT(im && im->image && im->image_chroma && im->image != im->image_chroma);
+            OT_EXPECT(g_mock.formats[0] ==
+                      (step == NV12 ? VK_FORMAT_R8_UNORM : VK_FORMAT_R16_UNORM));
+            OT_EXPECT(g_mock.formats[1] ==
+                      (step == NV12 ? VK_FORMAT_R8G8_UNORM : VK_FORMAT_R16G16_UNORM));
+            OT_EXPECT(!fd_is_open(y) && !fd_is_open(uv) && !fd_is_open(sync));
+            OT_EXPECT(g_mock.last_bind_count == 2 && g_mock.bind_calls == 1);
+            OT_EXPECT(g_mock.transfers == 1 && g_mock.submit_calls == 1 && g_mock.park_calls == 1);
+            OT_EXPECT(g_mock.live_mems == 2 && g_mock.external_bytes_noted == 8192u);
+            release_mock_import(&d, im);
+        } else {
+            OT_EXPECT(!im && fd_is_open(y) && fd_is_open(uv) && fd_is_open(sync));
+            OT_EXPECT(g_mock.submit_calls == (step == SUBMIT) && !g_mock.park_calls);
+            if (expected == OPTICS_GFX_ERROR_UNSUPPORTED ||
+                expected == OPTICS_GFX_ERROR_INVALID_ARGUMENT)
+                OT_EXPECT(!g_mock.create_image_calls && !g_mock.sem_create_calls);
+            close(y);
+            close(uv);
+            close(sync);
+        }
+        expect_all_resources_freed();
+        OT_EXPECT(count_open_fds() == fds_before);
+    }
 }
 
 static void test_second_plane_failures(void) {
@@ -1023,6 +1184,7 @@ int main(void) {
     test_lavapipe_same_and_dup_fd_allowed();
     test_lavapipe_disjoint_rejected_before_vulkan();
     test_non_lavapipe_disjoint_succeeds();
+    test_independent_images();
     test_second_plane_failures();
     test_post_alloc_pre_submit_failures();
     test_acquire_submit_failures();

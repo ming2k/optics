@@ -58,6 +58,9 @@ OPTICS_GFX_API VkCommandBuffer optics_gfx_frame_vk_command_buffer(const optics_g
 OPTICS_GFX_API VkImage optics_gfx_frame_vk_image(const optics_gfx_frame *f);
 OPTICS_GFX_API VkImageView optics_gfx_frame_vk_image_view(const optics_gfx_frame *f);
 
+/* These accessors expose the primary image and sampled view. For NV12
+ * and P010 the view samples luma. The underlying image may hold just that
+ * plane. Use the canvas to sample both planes with the import's matrix. */
 OPTICS_GFX_API VkImage optics_gfx_image_vk_image(const optics_gfx_image *im);
 OPTICS_GFX_API VkImageView optics_gfx_image_vk_image_view(const optics_gfx_image *im);
 /* optics_gfx_image_bindless_handle is declared in the bindless section below
@@ -582,16 +585,20 @@ typedef struct optics_gfx_deferred_pass_desc {
  * token as an input, or an explicit optics_gfx_frame_require_pass. A pass nothing
  * requires is pruned at submit and its dispatches never reach the GPU.
  *
+ * The frame retains declared input and output images through its slot fence.
+ * The caller keeps the label and any other pointers in the copied parameters
+ * valid through recording. Images must belong to the frame's device.
+ *
  * `out_token` may be nullptr when the caller has no downstream pass to link.
  * A returned token stays valid until the frame is presented.
  *
  * Errors:
  *   OPTICS_GFX_ERROR_INVALID_ARGUMENT — null frame/desc, wrong `type`, non-null
  *     `next`, no record callback, counts above OPTICS_GFX_DEFERRED_MAX_*, no output,
- *     or a null output image.
+ *     a null output image, or an image from another device.
  *   OPTICS_GFX_ERROR_INVALID_STATE    — frame not recording, or a canvas pass is
  *     active (compute cannot be recorded inside a render pass).
- *   OPTICS_GFX_ERROR_OUT_OF_MEMORY    — the plan arena cannot hold `params_size`.
+ *   OPTICS_GFX_ERROR_OUT_OF_MEMORY    — insufficient parameter or image tracking storage.
  *   OPTICS_GFX_ERROR_OUT_OF_RANGE     — the frame's plan is full. */
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result
 optics_gfx_frame_register_pass(optics_gfx_frame *f, const optics_gfx_deferred_pass_desc *desc,

@@ -186,6 +186,9 @@ jobs:
             -Dtext=false -Dobserve_attribution=true
           meson compile -C build
 
+      - name: Verify installed static SDK without text
+        run: bash tools/ci/check-installed-prefix.sh build
+
       - name: Test the reduced stack on Lavapipe
         env:
           VK_LOADER_DRIVERS_SELECT: 'lvp_icd.*'
@@ -215,7 +218,7 @@ jobs:
           meson setup build-sdk --cross-file "$RUNNER_TEMP/android.ini" --buildtype=release -Dtext=false -Dtests=true
           meson compile -C build-sdk
           python3 -B tests/project/test_install_plan.py build-sdk
-          meson configure build-sdk -Dtext=true
+          meson configure build-sdk -Dtext=true -Dprefer_static=true
           meson compile -C build-sdk
           python3 -B tests/project/test_install_plan.py build-sdk
 

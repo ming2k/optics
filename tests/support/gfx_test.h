@@ -5,7 +5,7 @@
  * the one assertion harness from <optics_test.h>; a device fixture is not a
  * second harness.
  *
- * Every function returns nullptr when the host cannot satisfy the request.
+ * Device factories return nullptr when the host cannot satisfy the request.
  * Tests turn that into OT_SKIP with a reason, never into a silent pass.
  */
 
@@ -27,6 +27,10 @@ optics_gfx_device *optics_gfx_test_make_headless_device(void);
 optics_gfx_device *optics_gfx_test_make_headless_device_in_flight(uint32_t frames_in_flight);
 
 #ifndef OPTICS_GFX_NATIVE
+/* Apply the shared Vulkan logging policy to a custom device descriptor.
+ * Returns true if the environment requires strict validation. */
+bool optics_gfx_test_configure_validation(optics_gfx_device_desc *desc, optics_gfx_log_fn log);
+
 /* Device requiring the dma-buf external-memory feature set. */
 optics_gfx_device *optics_gfx_test_make_dmabuf_device(void);
 

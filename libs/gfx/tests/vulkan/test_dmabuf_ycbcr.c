@@ -10,7 +10,7 @@
  * away: decoding with the wrong matrix, the wrong plane, or a missing chroma
  * handle fails the comparison.
  *
- * Also asserted: planes in two distinct buffers import as a disjoint image (or
+ * Also asserted: planes in two distinct buffers import without copying (or
  * are refused as UNSUPPORTED with the caller's fds intact), and the planar
  * formats are unusable anywhere except import.
  *
@@ -326,6 +326,7 @@ static int test_producer_frame(int argc, char **argv) {
     device_desc.next = &features;
     device_desc.headless = true;
     device_desc.frames_in_flight = 1;
+    optics_gfx_test_configure_validation(&device_desc, nullptr);
     uint8_t *expected = load_producer_reference(argv[12], bytes);
     OT_REQUIRE(expected != nullptr);
     optics_gfx_device *device = nullptr;
@@ -364,7 +365,7 @@ static int test_producer_frame(int argc, char **argv) {
 
     result = optics_gfx_image_import_dmabuf(device, &frame, &imported);
     if (result != OPTICS_GFX_OK)
-        report_gfx_failure("producer's disjoint NV12 import failed", result);
+        report_gfx_failure("producer's separate-buffer NV12 import failed", result);
     const bool imported_ok = result == OPTICS_GFX_OK;
     OT_EXPECT(imported_ok);
     OT_EXPECT(fd_is_open(frame.planes[0].fd) != imported_ok);
@@ -956,8 +957,8 @@ int main(int argc, char **argv) {
 
     test_acquire_fence(d, surf, canvas, nearest, expect, sizeof expect);
 
-    /* Planes in two buffers: a disjoint image, or UNSUPPORTED with both fds
-     * left with the caller when the modifier cannot be bound per plane. */
+    /* Separate allocations may use a native disjoint image or independent
+     * images. Either way an exclusive snapshot keeps the same ownership. */
     /* Back each plane with room for the whole image. Small allocations can
      * force an early rejection and hide bugs in per-plane binding or sampling. */
     int luma = make_udmabuf(LUMA_BYTES + CHROMA_BYTES, fill_luma);
@@ -965,6 +966,7 @@ int main(int argc, char **argv) {
     OT_EXPECT(luma >= 0 && chroma >= 0);
     desc.planes[0] = (optics_gfx_dmabuf_plane){.fd = luma, .offset = 0, .stride = W};
     desc.planes[1] = (optics_gfx_dmabuf_plane){.fd = chroma, .offset = 0, .stride = W};
+    desc.ownership = OPTICS_GFX_DMABUF_OWNERSHIP_EXCLUSIVE;
     optics_gfx_image *split = nullptr;
     optics_gfx_result sr = optics_gfx_image_import_dmabuf(d, &desc, &split);
     if (sr == OPTICS_GFX_OK) {
@@ -972,7 +974,14 @@ int main(int argc, char **argv) {
         OT_EXPECT(!fd_is_open(luma) && !fd_is_open(chroma));
         OT_EXPECT(draw_and_read(surf, canvas, split, nearest, got, sizeof got, nullptr));
         OT_EXPECT(same_image(got, expect, sizeof got));
+        optics_gfx_image *snapshot = nullptr;
+        OT_EXPECT(optics_gfx_image_snapshot(split, &snapshot) == OPTICS_GFX_OK);
         optics_gfx_image_release(split);
+        if (snapshot) {
+            OT_EXPECT(draw_and_read(surf, canvas, snapshot, nearest, got, sizeof got, nullptr));
+            OT_EXPECT(same_image(got, expect, sizeof got));
+            optics_gfx_image_release(snapshot);
+        }
     } else {
         report_gfx_failure("disjoint NV12 refused", sr);
         OT_EXPECT(sr == OPTICS_GFX_ERROR_UNSUPPORTED);

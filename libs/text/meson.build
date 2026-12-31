@@ -14,6 +14,11 @@ hb_dep = dependency('harfbuzz', required : true, default_options : font_options)
 fb_dep = dependency('fribidi', required : true,
   default_options : font_options + ['bin=false', 'docs=false', 'tests=false'])
 text_backend_deps = [ft_dep, hb_dep, fb_dep]
+# Fault-injection tests inspect the atlas without linking private font libraries.
+text_backend_headers = []
+foreach dep : text_backend_deps
+  text_backend_headers += dep.partial_dependency(compile_args : true, includes : true)
+endforeach
 
 text_host_system = host_machine.system()
 if text_host_system == 'linux'
@@ -21,7 +26,7 @@ if text_host_system == 'linux'
   text_backend_deps += fc_dep
   text_platform_sources = files('src/txt_platform_font_fontconfig.c')
 elif text_host_system == 'android'
-  text_backend_deps += cc.find_library('android')
+  text_backend_deps += declare_dependency(link_args : '-landroid')
   text_platform_sources = files('src/txt_platform_font_android.c')
 elif text_host_system == 'windows'
   text_cc = meson.get_compiler('c')

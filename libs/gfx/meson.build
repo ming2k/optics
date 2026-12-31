@@ -7,8 +7,9 @@ gfx_platform_deps = []
 gfx_public_deps = []
 gfx_objc_args = []
 if optics_android
-  # The Vulkan loader and headers are part of the target NDK sysroot.
-  vulkan_dep = cc.find_library('vulkan')
+  # Resolve NDK system libraries in the consumer's sysroot. find_library
+  # can embed the build host's absolute .so path in pkg-config metadata.
+  vulkan_dep = declare_dependency(link_args : '-lvulkan')
   gfx_public_deps += vulkan_dep
 elif gfx_vulkan
   vulkan_dep = dependency('vulkan', version : '>=1.3')

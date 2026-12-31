@@ -20,8 +20,11 @@
  *   - 1..=OPTICS_GFX_DMABUF_MAX_PLANES planes: multi-plane modifiers (e.g.
  *     compression metadata planes) and the 2-plane YCbCr formats (NV12,
  *     P010). Planes that live in one buffer — the same fd, or fds naming the
- *     same dma-buf — share one allocation; planes in distinct buffers import
- *     as a disjoint image, which the modifier must support.
+ *     same dma-buf — share one allocation. Distinct buffers use native
+ *     disjoint binding when available. Two independent NV12 or P010
+ *     allocations can also use separate sampled images on supported layouts.
+ *     NV12 and P010 require even width and height.
+ *     Both planes share one acquire fence and one logical image lifetime.
  *   - Set has_acquire_sync_fd + acquire_sync_fd to wait a producer sync_file
  *     fence before gfx samples the image. If no acquire fence is supplied,
  *     the caller must ensure the producer is finished.
@@ -47,9 +50,10 @@ typedef struct optics_gfx_canvas optics_gfx_canvas;
 /* What the producer transferred with the dma-buf.
  *
  * BORROWED is the safe default: the buffer may be sampled for the current
- * frame/render pass, but the producer may reuse it after the acquire fence
- * retires. Such an image cannot be snapshotted into a retained DisplayList;
- * bind it through a dynamic display-list input slot instead.
+ * frame/render pass. The producer must wait for completion of the consumer's
+ * reads before writing again. The acquire fence orders earlier producer writes.
+ * A borrowed image cannot be snapshotted into a retained DisplayList. Bind it
+ * through a dynamic display-list input slot instead.
  *
  * EXCLUSIVE means the producer has transferred ownership for the image's
  * lifetime. The image may be snapshotted and retained across frames, but it is
