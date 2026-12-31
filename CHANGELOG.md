@@ -13,6 +13,8 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.139] - 2026-12-31
+
 ### Added
 
 - Stage the Optics source release matching a Cargo lockfile with
@@ -42,6 +44,11 @@ silently reading a different descriptor layout.
 - Canvas stack overflow messages now include the depth limit at compile time.
   Saving canvas state in a Rust WASI reactor no longer links the C formatted
   output routines and their file descriptor imports.
+
+### Platform coverage
+
+- Metal 4 rendering, Android devices and physical GPU presentation remain
+  unverified for this release.
 
 ## [0.0.138] - 2026-12-31
 
