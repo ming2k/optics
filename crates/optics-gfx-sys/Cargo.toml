@@ -14,6 +14,10 @@ rust-version.workspace = true
 optics-build = { workspace = true }
 
 [features]
+# Existing raw consumers also use the native text SDK through pkg-config.
+# The safe gfx wrapper opts out. Text users enable it additively.
+default = ["native-text"]
+native-text = []
 # Force a static link of the Optics archives; the default links the shared
 # objects (docs/how-to/choose-a-static-or-shared-link.md). OPTICS_STATIC /
 # OPTICS_DYNAMIC in the environment override it.

@@ -7,7 +7,6 @@
 
 #include <math.h>
 #include <optics/gfx/canvas_cpu.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -639,6 +638,13 @@ const uint8_t *optics_gfx_canvas_read_pixels(optics_gfx_canvas *c, uint32_t *wid
 /*  State stack                                                       */
 /* ------------------------------------------------------------------ */
 
+/* Keep the constant in the diagnostic without pulling printf and its
+ * descriptor imports into WASI modules that save canvas transforms. */
+#define CANVAS_STRING_LITERAL(x) #x
+#define CANVAS_STRING(x) CANVAS_STRING_LITERAL(x)
+#define CANVAS_OVERFLOW                                                                            \
+    "state stack overflow (depth > " CANVAS_STRING(OPTICS_GFX_CANVAS_MAX_STATES) "); "
+
 void optics_gfx_canvas_save(optics_gfx_canvas *c) {
     if (!c || !c->recording) {
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_INVALID_STATE, "Canvas command requires an active pass");
@@ -654,12 +660,9 @@ void optics_gfx_canvas_save(optics_gfx_canvas *c) {
          * in any gfx-log-equipped app) and the thread-local error
          * slot, so the caller can detect via optics_gfx_get_last_error. */
         if (c->device && c->device->log) {
-            char buf[160];
-            snprintf(buf, sizeof(buf),
-                     "optics_gfx_canvas_save: state stack overflow (depth > %d); "
-                     "save was a no-op — check for unbalanced save/restore",
-                     OPTICS_GFX_CANVAS_MAX_STATES);
-            c->device->log(OPTICS_GFX_LOG_ERROR, "optics_gfx_canvas_save", 0, "%s", buf,
+            c->device->log(OPTICS_GFX_LOG_ERROR, "optics_gfx_canvas_save", 0, "%s",
+                           "optics_gfx_canvas_save: " CANVAS_OVERFLOW
+                           "save was a no-op — check for unbalanced save/restore",
                            c->device->log_user);
         }
         canvas_fail(c, OPTICS_GFX_ERROR_OUT_OF_RANGE, "Canvas state stack overflow");
@@ -702,12 +705,9 @@ void optics_gfx_canvas_save_layer(optics_gfx_canvas *c,
     }
     if (c->state_top + 1 >= OPTICS_GFX_CANVAS_MAX_STATES) {
         if (c->device && c->device->log) {
-            char buf[160];
-            snprintf(buf, sizeof(buf),
-                     "optics_gfx_canvas_save_layer: state stack overflow (depth > %d); "
-                     "save_layer was a no-op — check for unbalanced save/restore",
-                     OPTICS_GFX_CANVAS_MAX_STATES);
-            c->device->log(OPTICS_GFX_LOG_ERROR, "optics_gfx_canvas_save_layer", 0, "%s", buf,
+            c->device->log(OPTICS_GFX_LOG_ERROR, "optics_gfx_canvas_save_layer", 0, "%s",
+                           "optics_gfx_canvas_save_layer: " CANVAS_OVERFLOW
+                           "save_layer was a no-op — check for unbalanced save/restore",
                            c->device->log_user);
         }
         OPTICS_GFX_FAIL(OPTICS_GFX_ERROR_OUT_OF_RANGE,

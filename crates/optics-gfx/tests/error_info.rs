@@ -53,6 +53,8 @@ fn version_wrappers_agree_with_linked_library() {
         optics_gfx::version_number(),
         major << 16 | minor << 8 | patch
     );
+    assert_eq!(optics_gfx::HEADER_VERSION, (major, minor, patch));
+    assert!(optics_gfx::version_matches_headers());
     assert!(optics_gfx::version_check(major, minor, patch));
     assert!(!optics_gfx::version_check(major, minor, patch + 1));
     if minor > 0 {

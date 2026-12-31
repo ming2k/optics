@@ -270,7 +270,8 @@ bash tools/ci/check-shader-archive.sh build-archive/*.tar.xz
 ```
 
 The [builder](../../../tools/ci/build-shader-archive.sh) runs the Meson
-dist hook twice. It compares all generated files, normalizes archive order,
+dist hook twice and records the source commit in each tree's `REVISION`.
+It compares all generated files, normalizes archive order,
 timestamps and ownership, and compares the complete compressed archives.
 It tests source mode with the bundle present and compares Vulkan outputs.
 This establishes repeatability on that host. Keep the platform and hardware
@@ -282,9 +283,11 @@ target, builds the workspace example, runs an independent Rust application
 with both path and Git dependencies and tests installed C and C++ consumers.
 The [Cargo dist script](../../../tools/ci/cargo-directory.py) records hashes
 of the staged crate files for directory source replacement. The gate checks
-every crate and resolves a frozen Git lockfile from this directory without
-access to a Git server. It also rejects stale, corrupt
-and incomplete inputs. See the [downstream guide](../../how-to/use-release-archive.md)
+every crate and uses [the consumer tool](../../../tools/prepare-source.py)
+to resolve frozen Git tag and revision lockfiles without access to a Git
+server. It verifies offline cache reuse and rejects mismatched revisions,
+modified cache files, stale sources and corrupt or incomplete shader
+inputs. See the [downstream guide](../../how-to/use-release-archive.md)
 for the supported archive layout.
 
 ## Tag and Publish

@@ -40,8 +40,12 @@ uint32_t test_cpu(void) {
     for (unsigned frame = 0; frame < 2; ++frame) {
         CHECK(optics_gfx_canvas_begin(canvas, &pass) == OPTICS_GFX_OK);
         unsigned left = 37 * frame;
-        optics_gfx_canvas_fill_rect_color(canvas, (optics_gfx_rect){left, 7, 455, 176},
+        /* Include the transform stack in the import-free reactor. */
+        optics_gfx_canvas_save(canvas);
+        optics_gfx_canvas_translate(canvas, &(optics_gfx_canvas_translate_opts){.x = left});
+        optics_gfx_canvas_fill_rect_color(canvas, (optics_gfx_rect){0, 7, 455, 176},
                                           optics_gfx_color_rgba(64, 160, 240, 255));
+        optics_gfx_canvas_restore(canvas);
         CHECK(optics_gfx_canvas_end(canvas) == OPTICS_GFX_OK);
 
         uint32_t w, h, stride;

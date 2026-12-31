@@ -57,6 +57,43 @@ run `cargo fetch --locked` while online, then `cargo build --frozen` with
 the same Cargo cache or a configured vendor directory. The archive supplies
 Optics sources. Cargo registry dependencies still need to be staged.
 
+### Prepare a locked Rust application
+
+For a Git dependency on Optics 0.0.138 or later, use
+[`tools/prepare-source.py`](../../tools/prepare-source.py) from a trusted
+Optics checkout. The standalone script requires Python 3.11 or newer.
+It reads the application's `Cargo.lock`, including indirect dependencies,
+and requires one Optics release tag or full revision across the SDK.
+
+Run this from the application directory with the trusted archive digest.
+The preparation step downloads the matching release using curl. To start
+from an existing archive offline, add `--archive /path/to/optics-VERSION.tar.xz`
+and omit the fetch if the other packages are already cached.
+
+```bash
+set -eu
+config=$(python3 ../optics/tools/prepare-source.py target/optics-"$OPTICS_SHA256" \
+  --sha256 "$OPTICS_SHA256")
+cargo --config "$config" fetch --locked
+cargo --config "$config" build --release --frozen
+```
+
+Preparation verifies the archive before extracting into a temporary
+directory and publishing the completed tree. It checks the workspace
+and shader versions. Releases with a `REVISION` file also have to match
+the commit in the lockfile. For 0.0.138, independently verify that the
+archive digest and locked commit belong to the same release.
+
+You can pin the digest in `[workspace.metadata.optics]` as `sha256` in
+the `Cargo.toml` next to the lockfile and omit `--sha256`. Pass `--offline`
+to require an existing cache or a local archive even on first use.
+
+Reusing the directory verifies the saved archive and extracted files
+offline. Keep native build outputs elsewhere. A changed or incomplete
+directory fails validation. Choose a fresh directory to recover. The
+printed config uses an absolute path and leaves local Cargo settings
+unchanged. Neither a Cargo build script nor Meson fetches shaders.
+
 ### Keep a Git dependency and lockfile
 
 In archives containing `crates/*/.cargo-checksum.json`, Cargo can resolve

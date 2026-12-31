@@ -138,7 +138,20 @@ static inline float clampf(float x, float lo, float hi) {
 /*  Fragment shaders (host ports)                                     */
 /* ------------------------------------------------------------------ */
 
-static vec4f frag_gradient(const optics_gfx_canvas_push *pc, float px, float py) {
+/* Decode the immutable stops once per submission. Both triangle workers
+ * and analytic path covers interpolate in premultiplied linear light. */
+typedef struct cpu_gradient {
+    vec4f colors[OPTICS_GFX_GRADIENT_MAX_STOPS];
+} cpu_gradient;
+
+static void decode_gradient(cpu_gradient *gradient, const optics_gfx_canvas_push *pc) {
+    /* build_push clamps num_stops to the capacity of the push block. */
+    for (uint32_t i = 0; i < pc->num_stops; ++i)
+        gradient->colors[i] = unpack_color(pc->stops[i].color);
+}
+
+static vec4f frag_gradient(const optics_gfx_canvas_push *pc, const cpu_gradient *gradient, float px,
+                           float py) {
     float t = 0.0f;
     if (pc->kind == 1u) { /* linear */
         float ax = pc->grad_to[0] - pc->grad_from[0];
@@ -158,24 +171,33 @@ static vec4f frag_gradient(const optics_gfx_canvas_push *pc, float px, float py)
     if (n == 0u)
         return (vec4f){0, 0, 0, 0};
     if (t <= pc->stops[0].t)
-        return unpack_color(pc->stops[0].color);
+        return gradient->colors[0];
     if (t >= pc->stops[n - 1u].t)
-        return unpack_color(pc->stops[n - 1u].color);
+        return gradient->colors[n - 1u];
     for (uint32_t i = 1u; i < n; ++i) {
         float t1 = pc->stops[i].t;
         if (t <= t1) {
             float t0 = pc->stops[i - 1u].t;
             float u = (t1 > t0) ? (t - t0) / (t1 - t0) : 0.0f;
-            vec4f c0 = unpack_color(pc->stops[i - 1u].color);
-            vec4f c1 = unpack_color(pc->stops[i].color);
+            vec4f c0 = gradient->colors[i - 1u];
+            vec4f c1 = gradient->colors[i];
             return (vec4f){c0.r + (c1.r - c0.r) * u, c0.g + (c1.g - c0.g) * u,
                            c0.b + (c1.b - c0.b) * u, c0.a + (c1.a - c0.a) * u};
         }
     }
-    return unpack_color(pc->stops[n - 1u].color);
+    return gradient->colors[n - 1u];
 }
 
-static vec4f frag_sdf(const optics_gfx_canvas_push *pc, vec4f vcol, float px, float py) {
+/* A square with four circular corners of radius half the side has one
+ * common arc centre. Use the same analytic circle for fills and rings. */
+static bool sdf_is_circle(const optics_gfx_canvas_push *pc) {
+    float r = pc->sdf.box[2];
+    return r > 0.0f && r == pc->sdf.box[3] && pc->sdf.curvature == 0.0f && pc->sdf.radii[0] == r &&
+           pc->sdf.radii[1] == r && pc->sdf.radii[2] == r && pc->sdf.radii[3] == r;
+}
+
+static vec4f frag_sdf(const optics_gfx_canvas_push *pc, bool circle, vec4f vcol, float px,
+                      float py) {
     float cx = pc->sdf.box[0], cy = pc->sdf.box[1];
     float hx = pc->sdf.box[2], hy = pc->sdf.box[3];
     optics_gfx_corner_radii radii = {pc->sdf.radii[0], pc->sdf.radii[1], pc->sdf.radii[2],
@@ -190,7 +212,8 @@ static vec4f frag_sdf(const optics_gfx_canvas_push *pc, vec4f vcol, float px, fl
 
     /* The *same* primitives the canvas_sdf.frag pipeline evaluates, so host and
      * device coverage agree by construction rather than by tolerance. */
-    float d_caster = optics_gfx_sdf_rrect(p, hx, hy, radii, pc->sdf.curvature);
+    float d_caster = circle ? optics_gfx_sdf_circle(p, hx)
+                            : optics_gfx_sdf_rrect(p, hx, hy, radii, pc->sdf.curvature);
     float aa = pc->sdf.aa > 1e-4f ? pc->sdf.aa : 1e-4f;
     float cov;
     if (pc->sdf.shadow[0] > 0.0f) {
@@ -419,6 +442,8 @@ typedef struct raster_tri_ctx {
     optics_gfx_cpu_canvas *v;
     canvas_pipe_id id;
     const optics_gfx_canvas_push *pc;
+    const cpu_gradient *gradient;
+    bool circle;
     optics_gfx_blend_mode blend;
     float ax, ay, bx, by, cx, cy;
     float inv_area;
@@ -448,14 +473,14 @@ static void raster_tri_strip(void *raw, int y0, int y1) {
             vec4f frag;
             switch (t->id) {
             case CANVAS_PIPE_GRADIENT:
-                frag = frag_gradient(t->pc, fx, fy);
+                frag = frag_gradient(t->pc, t->gradient, fx, fy);
                 break;
             case CANVAS_PIPE_SDF: {
                 vec4f vc = {w0 * t->ca.r + w1 * t->cb.r + w2 * t->cc.r,
                             w0 * t->ca.g + w1 * t->cb.g + w2 * t->cc.g,
                             w0 * t->ca.b + w1 * t->cb.b + w2 * t->cc.b,
                             w0 * t->ca.a + w1 * t->cb.a + w2 * t->cc.a};
-                frag = frag_sdf(t->pc, vc, fx, fy);
+                frag = frag_sdf(t->pc, t->circle, vc, fx, fy);
                 break;
             }
             case CANVAS_PIPE_IMAGE:
@@ -475,9 +500,9 @@ static void raster_tri_strip(void *raw, int y0, int y1) {
 }
 
 static void raster_tri(optics_gfx_cpu_canvas *v, optics_gfx_recti clip, canvas_pipe_id id,
-                       const optics_gfx_canvas_push *pc, optics_gfx_blend_mode blend,
-                       const optics_gfx_canvas_vertex *a, const optics_gfx_canvas_vertex *b,
-                       const optics_gfx_canvas_vertex *c) {
+                       const optics_gfx_canvas_push *pc, const cpu_gradient *gradient,
+                       optics_gfx_blend_mode blend, const optics_gfx_canvas_vertex *a,
+                       const optics_gfx_canvas_vertex *b, const optics_gfx_canvas_vertex *c) {
     const optics_gfx_canvas_vertex *va = a;
     const optics_gfx_canvas_vertex *vb = b;
     const optics_gfx_canvas_vertex *vc = c;
@@ -536,6 +561,8 @@ static void raster_tri(optics_gfx_cpu_canvas *v, optics_gfx_recti clip, canvas_p
         .v = v,
         .id = id,
         .pc = pc,
+        .gradient = gradient,
+        .circle = id == CANVAS_PIPE_SDF && sdf_is_circle(pc),
         .blend = blend,
         .ax = ax,
         .ay = ay,
@@ -1058,6 +1085,9 @@ static void cpu_submit(const optics_gfx_canvas_backend *self, optics_gfx_canvas 
 
     optics_gfx_cpu_canvas *v = cpu(c);
     const optics_gfx_recti scissor = c->states[c->state_top].scissor;
+    cpu_gradient gradient;
+    if (id == CANVAS_PIPE_GRADIENT)
+        decode_gradient(&gradient, push);
     bool submitted = false;
     for (uint32_t a = 0; a < v->pass_area_count; ++a) {
         optics_gfx_recti clip;
@@ -1074,7 +1104,7 @@ static void cpu_submit(const optics_gfx_canvas_backend *self, optics_gfx_canvas 
                 raster_glyph_quad(v, clip, &verts[i], atlas, aw, ah);
         } else {
             for (uint32_t i = 0; i + 3 <= vertex_count; i += 3)
-                raster_tri(v, clip, id, push, c->pending_blend, &verts[i], &verts[i + 1],
+                raster_tri(v, clip, id, push, &gradient, c->pending_blend, &verts[i], &verts[i + 1],
                            &verts[i + 2]);
         }
     }
@@ -1250,6 +1280,9 @@ static optics_gfx_result cpu_submit_cover(const optics_gfx_canvas_backend *self,
 
     optics_gfx_canvas_push pc;
     build_push(c, paint, &pc);
+    cpu_gradient gradient;
+    if (paint->kind != CANVAS_PAINT_SOLID)
+        decode_gradient(&gradient, &pc);
     vec4f solid_col = unpack_color(paint->color);
 
     /* Keep a single analytic mask so damage edges cannot change coverage.
@@ -1266,8 +1299,9 @@ static optics_gfx_result cpu_submit_cover(const optics_gfx_canvas_backend *self,
                     continue;
                 float px_c = (float)px + 0.5f;
                 float py_c = (float)py + 0.5f;
-                vec4f src = (paint->kind == CANVAS_PAINT_SOLID) ? solid_col
-                                                                : frag_gradient(&pc, px_c, py_c);
+                vec4f src = (paint->kind == CANVAS_PAINT_SOLID)
+                                ? solid_col
+                                : frag_gradient(&pc, &gradient, px_c, py_c);
                 vec4f frag = {src.r * a, src.g * a, src.b * a, src.a * a};
                 float *dst = &v->fb[((size_t)py * v->width + px) * 4];
                 cpu_blend_pixel(dst, frag, paint->blend);

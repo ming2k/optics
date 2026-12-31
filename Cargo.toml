@@ -21,7 +21,7 @@ unicode-segmentation = "1"
 optics-build = { path = "crates/optics-build", version = "=0.0.138" }
 
 # Raw FFI (-sys) crates
-optics-gfx-sys = { path = "crates/optics-gfx-sys", version = "=0.0.138" }
+optics-gfx-sys = { default-features = false, path = "crates/optics-gfx-sys", version = "=0.0.138" }
 optics-text-sys = { path = "crates/optics-text-sys", version = "=0.0.138" }
 
 # Safe wrapper crates consumed by higher-layer workspace crates

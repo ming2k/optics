@@ -24,6 +24,9 @@ For an explicit check of SPIR-V, DXIL and MSL together, run
 | Public declaration or its documentation | `python3 tools/gen_symbols.py` |
 ## Responsibilities
 
+- [`prepare-source.py`](prepare-source.py) stages a verified
+  [Cargo directory source](../docs/how-to/use-release-archive.md#prepare-a-locked-rust-application)
+  for applications building without Slang.
 - `check_adrs.py` and `gen_symbols.py` maintain generated documentation.
   The [link tests](../tests/project/test_doc_links.py) run through Meson.
 - `check_library_purity.py` enforces boundaries across libraries.

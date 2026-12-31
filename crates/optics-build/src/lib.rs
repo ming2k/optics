@@ -165,6 +165,10 @@ pub fn probe_and_link(cfg: &SysLibConfig<'_>) -> ProbedLib {
     let checkout_root = discover_checkout(project, dir_name);
 
     let pc_rel = format!("meson-uninstalled/{}-uninstalled.pc", cfg.pkg_name);
+    // Auto-builds watch the C and Meson inputs. Watching their own outputs
+    // would dirty the next Cargo invocation because the script wrote them
+    // after its start time. Downstream builders can also supply an OUT_DIR tree.
+    let mut generated = non_empty_env_path("OUT_DIR");
     let dev_build_dir = if use_installed {
         None
     } else {
@@ -192,7 +196,9 @@ pub fn probe_and_link(cfg: &SysLibConfig<'_>) -> ProbedLib {
                 .as_deref()
                 .filter(|root| root.join("meson.build").is_file())
                 .map(|root| {
-                    ensure_auto_build(root, cfg.pkg_name, &pc_rel, &lib_stem, dir_name, &os)
+                    let dir = ensure_auto_build(root, cfg, &pc_rel, &lib_stem, dir_name, &os);
+                    generated = Some(dir.clone());
+                    dir
                 })
         })
     };
@@ -201,7 +207,7 @@ pub fn probe_and_link(cfg: &SysLibConfig<'_>) -> ProbedLib {
     // Preserve that selection across separate source trees and SDK prefixes.
     let mut dirs = Vec::new();
     if let Some(dir) = &dev_build_dir {
-        println!("cargo:rerun-if-changed={}", dir.join(&pc_rel).display());
+        watch_external_input(&dir.join(&pc_rel), generated.as_deref());
         let pc = dir.join("meson-uninstalled");
         println!("cargo:pkg_dir={}", pc.display());
         dirs.push(pc);
@@ -225,6 +231,7 @@ pub fn probe_and_link(cfg: &SysLibConfig<'_>) -> ProbedLib {
         &os,
         &use_installed_var,
         cfg.dep_env_prefixes,
+        generated.as_deref(),
     );
 
     // Meson's .pc files name the headers that produced the linked library.
@@ -263,6 +270,12 @@ pub fn probe_and_link(cfg: &SysLibConfig<'_>) -> ProbedLib {
         lib,
         clang_args,
         checkout_root,
+    }
+}
+
+fn watch_external_input(path: &Path, generated: Option<&Path>) {
+    if !generated.is_some_and(|dir| path.starts_with(dir)) {
+        println!("cargo:rerun-if-changed={}", path.display());
     }
 }
 
@@ -377,22 +390,73 @@ fn include_paths_from_clang_args(clang_args: &[String]) -> Vec<String> {
     out
 }
 
+// Match the pkg-config crate's precedence. A scoped path replaces the plain
+// path, so changing PKG_CONFIG_PATH alone can silently select a different SDK.
+fn scoped_pkg_config_path(
+    host: &str,
+    target: &str,
+    is_set: impl Fn(&str) -> bool,
+) -> Option<String> {
+    let kind = if host == target { "HOST" } else { "TARGET" };
+    [
+        format!("PKG_CONFIG_PATH_{target}"),
+        format!("PKG_CONFIG_PATH_{}", target.replace('-', "_")),
+        format!("{kind}_PKG_CONFIG_PATH"),
+    ]
+    .into_iter()
+    .find(|key| is_set(key))
+}
+
 fn set_pkg_config_path(dirs: &[PathBuf]) {
-    // pkg-config executes on the build host even for a foreign target.
+    let scoped = match (env::var("HOST"), env::var("TARGET")) {
+        (Ok(host), Ok(target)) => {
+            scoped_pkg_config_path(&host, &target, |key| env::var_os(key).is_some())
+        }
+        _ => None,
+    };
+    if dirs.is_empty() && scoped.is_none() {
+        return;
+    }
     let mut paths = dirs.to_vec();
-    if let Some(existing) = env::var_os("PKG_CONFIG_PATH") {
+    if let Some(existing) = env::var_os(scoped.as_deref().unwrap_or("PKG_CONFIG_PATH")) {
         paths.extend(env::split_paths(&existing));
     }
     let search = env::join_paths(paths).expect("invalid pkg-config search directory");
+    // Meson reads the plain variable when auto-building a dependent project.
     // SAFETY: build scripts run single-threaded before invoking pkg-config or
     // bindgen.
-    unsafe { env::set_var("PKG_CONFIG_PATH", search) };
+    unsafe {
+        env::set_var("PKG_CONFIG_PATH", &search);
+        if let Some(key) = scoped {
+            env::set_var(key, search);
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn selected_packages_precede_the_active_pkg_config_search_path() {
+        let select = |target, keys: &[&str]| {
+            scoped_pkg_config_path("host-os", target, |key| keys.contains(&key))
+        };
+        let keys = [
+            "PKG_CONFIG_PATH_foreign-os",
+            "PKG_CONFIG_PATH_foreign_os",
+            "TARGET_PKG_CONFIG_PATH",
+            "HOST_PKG_CONFIG_PATH",
+        ];
+        for i in 0..3 {
+            assert_eq!(select("foreign-os", &keys[i..]).as_deref(), Some(keys[i]));
+        }
+        assert_eq!(select("host-os", &keys).as_deref(), Some(keys[3]));
+        assert_eq!(select("foreign-os", &keys[3..]), None);
+        assert_eq!(select("host-os", &[]), None);
+    }
+
     #[test]
     fn include_paths_from_clang_args_dedups_and_preserves_order() {
         let args = vec![

@@ -106,7 +106,7 @@ pub(super) fn static_lib_file_name(stem: &str, _os: &str) -> String {
 /// Files that let the linker resolve `-l<stem>` against the shared library:
 /// the shared object itself on Unix, the import library on Windows (installed
 /// DLLs live in `bin/`, not in the pkg-config `libdir`).
-fn shared_link_file_names(stem: &str, os: &str) -> Vec<String> {
+pub(super) fn shared_link_file_names(stem: &str, os: &str) -> Vec<String> {
     match os {
         "windows" => vec![format!("{stem}.lib"), format!("lib{stem}.dll.a")],
         _ => vec![shared_lib_file_name(stem, os)],
@@ -254,6 +254,21 @@ fn is_env_enabled(value: Option<&OsStr>) -> bool {
 
 pub(super) fn requires_dynamic_link() -> bool {
     requested_link_mode().mode == LinkMode::Dynamic
+}
+
+/// For an SDK we build ourselves both choices are available. Apply the
+/// same precedence and upstream consistency checks as the final probe.
+pub(super) fn auto_build_static(pkg_name: &str, deps: &[&str]) -> bool {
+    let selected = resolve_linkage(
+        pkg_name,
+        "Meson auto-build",
+        &requested_link_mode(),
+        upstream_linkage(deps).as_ref(),
+        true,
+        || Ok(()),
+    )
+    .unwrap_or_else(|message| panic!("{message}"));
+    selected == Linkage::Static
 }
 
 /// Read the link-mode switches.
@@ -500,6 +515,7 @@ pub(super) fn probe_and_emit_link(
     os: &str,
     use_installed_var: &str,
     dep_env_prefixes: &[&str],
+    generated: Option<&Path>,
 ) -> pkg_config::Library {
     let request = requested_link_mode();
     let upstream = upstream_linkage(dep_env_prefixes);
@@ -572,7 +588,7 @@ pub(super) fn probe_and_emit_link(
             let (lib, archives) = static_link.expect("static linkage implies a static probe");
             emit_search_paths(&lib);
             for (_, archive) in &archives {
-                println!("cargo:rerun-if-changed={}", archive.display());
+                crate::watch_external_input(archive, generated);
             }
             for directive in static_link_lib_directives(&lib.libs, &archives, os) {
                 println!("cargo:rustc-link-lib={directive}");

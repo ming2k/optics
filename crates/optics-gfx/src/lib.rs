@@ -29,6 +29,21 @@ use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
 /// every such use is inherently `unsafe`.
 pub use optics_gfx_sys as sys;
 
+/// Version of the native headers used to generate these bindings.
+/// Each native library must match its own headers, including the patch level.
+pub const HEADER_VERSION: (u32, u32, u32) = (
+    sys::OPTICS_GFX_VERSION_MAJOR,
+    sys::OPTICS_GFX_VERSION_MINOR,
+    sys::OPTICS_GFX_VERSION_PATCH,
+);
+
+/// Check the loaded library before passing it any version-sensitive descriptors.
+#[must_use]
+pub fn version_matches_headers() -> bool {
+    let (major, minor, patch) = HEADER_VERSION;
+    version_check(major, minor, patch)
+}
+
 /// Library version string, from the linked library — the same value C's `OPTICS_GFX_VERSION_NUMBER` macros
 /// describe. Compare this with the text library version at startup to
 /// detect a mixed-version process.

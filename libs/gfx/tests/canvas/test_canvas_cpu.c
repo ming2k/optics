@@ -170,7 +170,63 @@ static void test_pass_failures(void) {
     optics_gfx_canvas_release(c);
 }
 
+/* Compare both gradient pipelines, including the first and last stops,
+ * a translucent interior stop and the region beyond the radius. */
+static void test_radial_gradient_and_ring(void) {
+    optics_gfx_canvas_desc desc = OPTICS_GFX_CANVAS_DESC_INIT;
+    desc.backend = OPTICS_GFX_CANVAS_BACKEND_CPU;
+    desc.width = 64;
+    desc.height = 64;
+    optics_gfx_canvas *c = nullptr;
+    OT_REQUIRE(optics_gfx_canvas_create(&desc, &c) == OPTICS_GFX_OK);
+    optics_gfx_arena arena;
+    OT_REQUIRE(optics_gfx_arena_init(&arena, 4096, nullptr) == OPTICS_GFX_OK);
+    optics_gfx_path *path = nullptr;
+    OT_REQUIRE(optics_gfx_path_create(&path, &arena) == OPTICS_GFX_OK);
+    optics_gfx_path_add_rect(path, (optics_gfx_rect){32, 0, 32, 32});
+    const optics_gfx_gradient_stop stops[] = {
+        {0.0f, 0xffff8020u}, {0.5f, 0x8000ff00u}, {1.0f, 0x000000ffu}};
+    optics_gfx_brush left =
+        optics_gfx_brush_radial_gradient((optics_gfx_point){16.5f, 16.5f}, 12.0f, stops, 3);
+    optics_gfx_brush right =
+        optics_gfx_brush_radial_gradient((optics_gfx_point){48.5f, 16.5f}, 12.0f, stops, 3);
+    optics_gfx_canvas_pass_desc pass = OPTICS_GFX_CANVAS_PASS_DESC_INIT;
+    const optics_gfx_color transparent = {};
+    pass.clear_color = &transparent;
+    OT_REQUIRE(optics_gfx_canvas_begin(c, &pass) == OPTICS_GFX_OK);
+    optics_gfx_canvas_fill_rect(c, (optics_gfx_rect){0, 0, 32, 32}, &left);
+    optics_gfx_canvas_fill_path(c, path, OPTICS_GFX_FILL_NON_ZERO, &right);
+    optics_gfx_canvas_stroke_rrect(c, (optics_gfx_rect){6.5f, 38.5f, 20, 20},
+                                   optics_gfx_corner_radii_uniform(10), 0.0f, 0xffffffffu, 2.0f);
+    OT_REQUIRE(optics_gfx_canvas_end(c) == OPTICS_GFX_OK);
+    uint32_t stride = 0;
+    const uint8_t *fb = optics_gfx_canvas_cpu_pixels(c, nullptr, nullptr, &stride);
+    OT_REQUIRE(fb != nullptr);
+    for (uint32_t y = 0; y < 32; ++y) {
+        const uint8_t *row = fb + y * stride;
+        OT_EXPECT(memcmp(row, row + 32 * 4, 32 * 4) == 0);
+    }
+    uint8_t p[4];
+    px(fb, stride, 16, 16, p);
+    OT_EXPECT(p[0] == 255 && p[1] == 128 && p[2] == 32 && p[3] == 255);
+    px(fb, stride, 22, 16, p);
+    OT_EXPECT(p[0] == 0 && p[1] == 128 && p[2] == 0 && p[3] == 128);
+    px(fb, stride, 29, 16, p);
+    OT_EXPECT(p[3] == 0);
+    px(fb, stride, 16, 48, p);
+    OT_EXPECT(p[3] == 0);
+    px(fb, stride, 26, 48, p);
+    OT_EXPECT(p[3] == 255);
+    px(fb, stride, 22, 56, p);
+    OT_EXPECT(p[3] == 255);
+    px(fb, stride, 26, 58, p);
+    OT_EXPECT(p[3] == 0);
+    optics_gfx_arena_deinit(&arena);
+    optics_gfx_canvas_release(c);
+}
+
 int main(void) {
+    test_radial_gradient_and_ring();
     test_pass_failures();
     test_disjoint_damage();
     test_snapshot_damage();

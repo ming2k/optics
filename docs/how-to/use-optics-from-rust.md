@@ -12,8 +12,9 @@ the directory containing libclang if bindgen cannot locate it.
 
 Use a complete source checkout or a
 [verified source release](use-release-archive.md). Only the release archive
-includes compiled shaders. Git dependencies require Slang when Cargo builds
-the native libraries from source.
+includes compiled shaders. To build a Git dependency without Slang,
+[prepare the matching release](use-release-archive.md#prepare-a-locked-rust-application)
+before invoking Cargo.
 
 ## 2. Build the Optics C libraries
 
@@ -84,6 +85,21 @@ contains C sources, the scripts run Meson and Ninja in a separate cache.
 Set `OPTICS_CACHE_DIR` to relocate it or `OPTICS_NO_AUTO_BUILD=1` to require
 an existing build or installation. An explicit build tree must already
 contain the matching package metadata and compiled libraries.
+
+Automatic builds compile only the selected link mode. An application using
+only `optics-gfx` skips the native text library and its font dependencies.
+`optics-text` enables the shared graphics and text build. Raw
+`optics-gfx-sys` clients keep text support by default and can set
+`default-features = false` for graphics alone. Cargo combines these
+requests across the dependency graph.
+
+Automatic builds use Meson's `--wrap-mode=nodownload`. Install the required
+development packages first or prepare the native SDK separately.
+
+The cache separates source trees, targets, link modes, components and
+compiler settings. Supply a target SDK or Meson build for cross-compilation.
+After manually removing a cached SDK, run `cargo clean -p optics-gfx-sys`
+to trigger a fresh build.
 
 To share configuration across Cargo and Rust Analyzer, put the paths in
 the application's `.cargo/config.toml`.

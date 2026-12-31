@@ -11,7 +11,7 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-optics-gfx-sys = { workspace = true }
+optics-gfx-sys = { workspace = true, features = ["native-text"] }
 
 [build-dependencies]
 optics-build = { workspace = true }

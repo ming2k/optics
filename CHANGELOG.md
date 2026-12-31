@@ -13,6 +13,36 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+### Added
+
+- Stage the Optics source release matching a Cargo lockfile with
+  [`tools/prepare-source.py`](tools/prepare-source.py). The verified tree
+  can be reused offline without Slang. Release archives now record the
+  source commit in `REVISION`.
+- Rust clients can check the loaded graphics library against the bindings
+  with `optics_gfx::version_matches_headers()` and report the expected
+  version using `optics_gfx::HEADER_VERSION`.
+- Rust callers can use `ReadbackRegion::full` for full-frame captures and
+  `ReadbackRegion::row_bytes` to check the packed RGBA8 row size against a
+  destination buffer's stride.
+
+### Changed
+
+- Rust source builds now compile only the selected link mode and omit
+  text and font dependencies for graphics-only applications. Cargo reuses
+  matching native builds across invocations.
+- The CPU canvas decodes gradient stops once per draw and uses the analytic
+  circle distance for circular fills and strokes.
+
+### Fixed
+
+- Rust builds now keep selected Meson trees and SDK prefixes ahead of
+  host- and target-specific pkg-config search paths, including when
+  resolving native dependencies from a second project.
+- Canvas stack overflow messages now include the depth limit at compile time.
+  Saving canvas state in a Rust WASI reactor no longer links the C formatted
+  output routines and their file descriptor imports.
+
 ## [0.0.138] - 2026-12-31
 
 ### Changed

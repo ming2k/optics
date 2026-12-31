@@ -2,12 +2,23 @@
 # Exercise a trusted Meson release archive on a Linux builder without Slang.
 set -euo pipefail
 archive=$(realpath "${1:?Pass the source archive}")
+prepare=$(realpath tools/prepare-source.py)
 if command -v slangc >/dev/null; then
     echo "Remove slangc from PATH for the consumer check" >&2
     exit 1
 fi
 work=$(mktemp -d)
 trap 'rm -r -- "$work"' EXIT
+expect_failure() {
+    local reason=$1
+    shift
+    if "$@" >"$work/log" 2>&1 || ! grep -F "$reason" "$work/log"; then
+        cat "$work/log" >&2
+        echo "Expected rejection for $reason" >&2
+        exit 1
+    fi
+}
+
 mkdir -p "$work/app/optics"
 tar xf "$archive" -C "$work/app/optics" --strip-components=1
 cd "$work/app/optics"
@@ -36,13 +47,30 @@ PY
 
 # A fresh cache forces Cargo to configure the unpacked C libraries in auto mode.
 export OPTICS_CACHE_DIR="$work/cache" CARGO_TARGET_DIR="$work/target"
-cargo build --locked --offline -p optics-text --lib --features static
+# A graphics-only consumer should need neither text nor shared libraries.
+# Repeat the identical build to catch scripts watching their own outputs.
+check_static_build() {
+    local package=$1
+    cargo build --frozen -p "$package" --lib --features static
+    cargo build --frozen -p "$package" --lib --features static --message-format=json |
+        jq -es '[.[] | select(.reason == "compiler-artifact") | .fresh] | length > 0 and all'
+}
+native_outputs() {
+    find "$OPTICS_CACHE_DIR" -type f -name 'liboptics_*' -printf '%f\n' | LC_ALL=C sort
+}
+check_static_build optics-gfx
+test "$(native_outputs)" = liboptics_gfx.a
+check_static_build optics-text
+diff -u <(printf '%s\n' liboptics_gfx.a liboptics_gfx.a liboptics_text.a) <(native_outputs)
 
 # Resolve a real path dependency outside the distributed workspace. Seed resolution
 # with the fetched versions, then require the resulting application lockfile.
 mkdir -p "$work/app/src"
 cp Cargo.lock "$work/app/"
 cat > "$work/app/Cargo.toml" <<'TOML'
+[workspace]
+exclude = ["optics"]
+
 [package]
 name = "consumer"
 version = "0.1.0"
@@ -56,47 +84,42 @@ fn main() {
     assert_eq!(optics_text::gfx::version(), env!("OPTICS_EXPECTED_VERSION"));
 }
 RS
-version=$(meson introspect --projectinfo meson.build | jq -er .version)
+meson setup "$work/build" -Dshader_mode=precompiled --buildtype=release
+version=$(meson introspect --projectinfo "$work/build" | jq -er .version)
 (
     cd "$work/app"
     export OPTICS_CACHE_DIR="$work/external-cache" CARGO_TARGET_DIR="$work/external-target"
     cargo metadata --offline --format-version=1 >/dev/null
     OPTICS_EXPECTED_VERSION="$version" cargo run --frozen
     # Model a consumer with a Git lockfile before the release tag exists.
-    # The reserved domain and synthetic revision cannot be fetched.
-    url=https://optics.invalid/optics
+    url=https://github.com/formastack/optics
+    commit=$(cat optics/REVISION)
+    digest=$(sha256sum "$archive" | cut -d ' ' -f1)
     sed -i "s|path = \"optics/crates/optics-text\"|git = \"$url\", tag = \"v$version\"|" Cargo.toml
-    sed -i "/^name = \"optics-/a source = \"git+$url?tag=v$version#0000000000000000000000000000000000000000\"" Cargo.lock
+    sed -i "/^name = \"optics-/a source = \"git+$url?tag=v$version#$commit\"" Cargo.lock
     # The enclosing workspace must not capture Optics workspace inheritance.
-    echo '[workspace]' >> Cargo.toml
-    mkdir .cargo
-    cat > .cargo/config.toml <<TOML
-[source.optics]
-git = "$url"
-tag = "v$version"
-replace-with = "archive"
-
-[source.archive]
-directory = "$work/app/optics/crates"
-TOML
-    cargo metadata --format-version=1 --frozen | jq -e --arg dir "$work/app/optics/crates/" '
+    printf '\n[workspace.metadata.optics]\nsha256 = "%s"\n' "$digest" >> Cargo.toml
+    expect_failure 'No staged Optics source' python3 "$prepare" "$work/release" --offline
+    config=$(python3 "$prepare" "$work/release" --sha256 "$digest" --archive "$archive")
+    # No --archive. The pinned cache must suffice on a disconnected builder.
+    test "$(python3 "$prepare" "$work/release" --offline)" = "$config"
+    cargo --config "$config" metadata --format-version=1 --frozen | jq -e --arg dir "$work/release/crates/" '
       [.packages[] | select(.name | startswith("optics-"))] |
       length > 0 and all(.[]; .manifest_path | startswith($dir))'
-    OPTICS_EXPECTED_VERSION="$version" cargo run --frozen
+    OPTICS_EXPECTED_VERSION="$version" cargo --config "$config" run --frozen
     grep -rF --include=meson-log.txt 'Using verified spirv shaders' "$OPTICS_CACHE_DIR"
+    printf 'modification' >> "$work/release/libs/gfx/meson.build"
+    expect_failure 'Modified Optics source' python3 "$prepare" "$work/release" --sha256 "$digest"
+    sed -i "s/tag=v$version/rev=$commit/" Cargo.lock
+    sed -i "s/tag = \"v$version\"/rev = \"$commit\"/" Cargo.toml
+    config=$(python3 "$prepare" "$work/revision" --sha256 "$digest" --archive "$archive")
+    cargo --config "$config" metadata --format-version=1 --frozen >/dev/null
+    sed -i "s/$commit/0000000000000000000000000000000000000000/g" Cargo.lock
+    expect_failure 'revision differs' python3 "$prepare" "$work/wrong" --sha256 "$digest" --archive "$archive"
+    test ! -e "$work/wrong"
 )
 
-meson setup "$work/build" -Dshader_mode=precompiled --buildtype=release
 bash tools/ci/check-installed-prefix.sh "$work/build"
-expect_failure() {
-    local reason=$1
-    shift
-    if "$@" >"$work/log" 2>&1 || ! grep -F "$reason" "$work/log"; then
-        cat "$work/log" >&2
-        echo "Expected rejection for $reason" >&2
-        exit 1
-    fi
-}
 
 # Source mode must bypass even a complete bundle.
 expect_failure 'Source shaders require slangc' meson setup "$work/source" -Dshader_mode=source

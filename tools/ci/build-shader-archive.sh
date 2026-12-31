@@ -26,6 +26,7 @@ assemble() {
     meson setup "$dir/build" --buildtype=release -Dshader_mode=source -Dbundle_shaders=true
     meson dist -C "$dir/build" --formats gztar --no-tests
     tar xf "$dir/build/meson-dist/$name.tar.gz" -C "$dir"
+    git rev-parse HEAD > "$dir/$name/REVISION"
     # Meson stages generated files with wall-clock timestamps and host ownership.
     tar -C "$dir" --sort=name --format=gnu --mtime="@$epoch" --owner=0 --group=0 \
         --numeric-owner --mode='u+rwX,go+rX,go-w' -cf - "$name" |

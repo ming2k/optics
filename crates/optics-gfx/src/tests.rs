@@ -149,37 +149,48 @@ fn cpu_pixels_require_packed_rows_and_a_valid_slice_length() {
 }
 
 #[test]
-fn readback_region_byte_len_is_checked() {
-    assert_eq!(
-        ReadbackRegion {
-            x: 0,
-            y: 0,
-            width: 0,
-            height: 7,
-        }
-        .byte_len(),
-        None
-    );
-    assert_eq!(
+fn readback_region_packed_size_is_independent_of_origin() {
+    let full = ReadbackRegion::full(12, 7);
+    assert_eq!((full.x, full.y), (0, 0));
+    for region in [
+        full,
         ReadbackRegion {
             x: 17,
             y: 9,
-            width: 12,
-            height: 7,
-        }
-        .byte_len(),
-        Some(12 * 7 * 4)
-    );
+            ..full
+        },
+    ] {
+        assert_eq!(region.row_bytes(), Some(12 * 4));
+        assert_eq!(region.byte_len(), Some(12 * 7 * 4));
+    }
+}
+
+#[test]
+fn readback_region_rejects_empty_extents() {
+    for region in [ReadbackRegion::full(0, 7), ReadbackRegion::full(12, 0)] {
+        assert_eq!(region.row_bytes(), None);
+        assert_eq!(region.byte_len(), None);
+    }
+}
+
+#[test]
+fn readback_region_checks_row_and_total_overflow_separately() {
+    // A 4 GiB row or frame fits only on targets with a wide enough usize.
+    let four_gib = usize::try_from(1_u64 << 32).ok();
+    let wide = ReadbackRegion::full(1 << 30, 1);
+    assert_eq!(wide.row_bytes(), four_gib);
+    assert_eq!(wide.byte_len(), four_gib);
+
+    let square = ReadbackRegion::full(1 << 15, 1 << 15);
+    assert_eq!(square.row_bytes(), Some(1 << 17));
+    assert_eq!(square.byte_len(), four_gib);
+
+    let largest = ReadbackRegion::full(u32::MAX, u32::MAX);
     assert_eq!(
-        ReadbackRegion {
-            x: 0,
-            y: 0,
-            width: u32::MAX,
-            height: u32::MAX,
-        }
-        .byte_len(),
-        None
+        largest.row_bytes(),
+        usize::try_from(u64::from(u32::MAX) * 4).ok()
     );
+    assert_eq!(largest.byte_len(), None);
 }
 
 /* -------------------------------------------------------------- */

@@ -1,6 +1,6 @@
 //! Serialize Meson builds of a checkout and reuse complete artifacts for the same target.
 
-use crate::{link::static_lib_file_name, non_empty_env_path};
+use crate::{SysLibConfig, link, non_empty_env_path};
 use std::env;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -57,21 +57,60 @@ fn auto_build_cache_dir(checkout_root: &Path, pkg_version: &str, target: &str) -
     base.join(key).join(target)
 }
 
+// Meson captures these settings during setup. A changed compiler, SDK
+// search path or set of flags must never pick up another build's objects.
+const SETUP_ENV: &[&str] = &[
+    "CC",
+    "CC_LD",
+    "CFLAGS",
+    "CPPFLAGS",
+    "LDFLAGS",
+    "AR",
+    "OBJC",
+    "OBJCFLAGS",
+    "PKG_CONFIG",
+    "PKG_CONFIG_PATH",
+    "PKG_CONFIG_LIBDIR",
+    "PKG_CONFIG_SYSROOT_DIR",
+    "SDKROOT",
+    "MACOSX_DEPLOYMENT_TARGET",
+];
+
+fn setup_key(get: impl Fn(&str) -> Option<std::ffi::OsString>) -> u64 {
+    let mut bytes = Vec::new();
+    for name in SETUP_ENV {
+        if let Some(value) = get(name) {
+            bytes.extend(name.as_bytes());
+            bytes.push(b'=');
+            bytes.extend(value.as_encoded_bytes());
+            bytes.push(0);
+        }
+    }
+    fnv1a_64(&bytes)
+}
+
 fn auto_build_is_ready(
     build_dir: &Path,
     pc_rel: &str,
     lib_stem: &str,
     dir_name: &str,
     os: &str,
+    static_link: bool,
 ) -> bool {
     if !build_dir.join(pc_rel).is_file() {
         return false;
     }
-    let archive = build_dir
-        .join("libs")
-        .join(dir_name)
-        .join(static_lib_file_name(lib_stem, os));
-    fs::metadata(&archive).is_ok_and(|meta| meta.is_file() && meta.len() > 0)
+    let dir = build_dir.join("libs").join(dir_name);
+    let complete = |name: &str| {
+        fs::metadata(dir.join(name)).is_ok_and(|meta| meta.is_file() && meta.len() > 0)
+    };
+    if static_link {
+        complete(&link::static_lib_file_name(lib_stem, os))
+    } else {
+        link::shared_link_file_names(lib_stem, os)
+            .iter()
+            .any(|name| complete(name))
+    }
 }
 
 fn lock_holder_is_dead(lock_path: &Path, age: Duration) -> bool {
@@ -184,24 +223,34 @@ pub(super) fn watch_meson_inputs(root: &Path, libraries: &[&str], extra: &str) {
 /// so parallel `-sys` build scripts share one build cleanly.
 pub(super) fn ensure_auto_build(
     checkout_root: &Path,
-    pkg_name: &str,
+    cfg: &SysLibConfig<'_>,
     pc_rel: &str,
     lib_stem: &str,
     dir_name: &str,
     os: &str,
 ) -> PathBuf {
+    let pkg_name = cfg.pkg_name;
     let pkg_version = env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "0.0.0".to_string());
     let target = env::var("TARGET").unwrap_or_else(|_| "host".to_string());
     // A dependent project must discover the same native Optics build as
     // its upstream gfx bindings. Within Optics, the project builds as one.
-    if !pkg_name.starts_with("optics-") {
-        if let Some(pc) = non_empty_env_path("DEP_OPTICS_GFX_PKG_DIR") {
-            crate::set_pkg_config_path(&[pc]);
-        }
+    let upstream =
+        non_empty_env_path("DEP_OPTICS_GFX_PKG_DIR").filter(|_| !pkg_name.starts_with("optics-"));
+    crate::set_pkg_config_path(upstream.as_slice());
+    assert_eq!(
+        env::var_os("HOST"),
+        env::var_os("TARGET"),
+        "cross compiling {pkg_name} requires a target SDK or Meson build directory"
+    );
+    let static_link = link::auto_build_static(pkg_name, cfg.dep_env_prefixes);
+    let kind = if static_link { "static" } else { "shared" };
+    let gfx_only = pkg_name == "optics-gfx" && env::var_os("CARGO_FEATURE_NATIVE_TEXT").is_none();
+    let components = if gfx_only { "gfx" } else { "sdk" };
+    for name in SETUP_ENV {
+        println!("cargo:rerun-if-env-changed={name}");
     }
-    // A Meson build caches the location of its dependencies at setup time.
-    let search_path = env::var_os("PKG_CONFIG_PATH").unwrap_or_default();
-    let variant = format!("{target}-{:016x}", fnv1a_64(search_path.as_encoded_bytes()));
+    let key = setup_key(|name| env::var_os(name));
+    let variant = format!("{target}-{kind}-{components}-{key:016x}");
     let build_dir = auto_build_cache_dir(checkout_root, &pkg_version, &variant);
 
     let parent = build_dir.parent().unwrap_or(&build_dir);
@@ -217,6 +266,7 @@ pub(super) fn ensure_auto_build(
     let libraries: Vec<_> = fs::read_dir(checkout_root.join("libs"))
         .expect("missing native library directory")
         .flatten()
+        .filter(|entry| !gfx_only || entry.file_name() == "gfx")
         .filter(|entry| entry.path().join("meson.build").is_file())
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .collect();
@@ -229,7 +279,9 @@ pub(super) fn ensure_auto_build(
             .arg(&build_dir)
             .arg(checkout_root)
             .arg("--buildtype=release")
-            .arg("-Ddefault_library=both")
+            .arg("--wrap-mode=nodownload")
+            .arg(format!("-Ddefault_library={kind}"))
+            .args(gfx_only.then_some("-Dtext=false"))
             .stdin(Stdio::null())
             .output()
             .unwrap_or_else(|e| {
@@ -256,6 +308,8 @@ pub(super) fn ensure_auto_build(
 
     let output = Command::new("meson")
         .arg("compile")
+        .arg("-j")
+        .arg(env::var("NUM_JOBS").unwrap_or_else(|_| "1".into()))
         .arg("-C")
         .arg(&build_dir)
         .stdin(Stdio::null())
@@ -276,11 +330,10 @@ pub(super) fn ensure_auto_build(
         );
     }
 
-    if !auto_build_is_ready(&build_dir, pc_rel, lib_stem, dir_name, os) {
+    if !auto_build_is_ready(&build_dir, pc_rel, lib_stem, dir_name, os, static_link) {
         panic!(
-            "optics-build: auto-build in {} completed but expected artifacts (`{pc_rel}` and `{}`) are still missing",
+            "optics-build: auto-build in {} completed but expected `{pc_rel}` and a {kind} {lib_stem} library",
             build_dir.display(),
-            static_lib_file_name(lib_stem, os),
         );
     }
 
@@ -290,6 +343,15 @@ pub(super) fn ensure_auto_build(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn setup_key_distinguishes_compilers_flags_and_library_paths() {
+        let key = |name: &str, value: &str| setup_key(|var| (name == var).then(|| value.into()));
+        assert_ne!(key("CC", "clang"), key("CC", "gcc"));
+        assert_ne!(key("CFLAGS", "-g"), key("LDFLAGS", "-g"));
+        assert_ne!(key("PKG_CONFIG_PATH", "one"), key("PKG_CONFIG_PATH", "two"));
+        assert_ne!(key("CC", ""), setup_key(|_| None));
+    }
+
     #[test]
     fn auto_build_cache_dir_isolates_version_checkout_and_target() {
         let a = auto_build_cache_dir(Path::new("/tmp/optics-rev-a"), "0.0.108", "x86_64-linux");
@@ -320,7 +382,8 @@ mod tests {
             pc_rel,
             "optics_gfx",
             "gfx",
-            "linux"
+            "linux",
+            true
         ));
 
         // An empty archive is incomplete.
@@ -330,7 +393,8 @@ mod tests {
             pc_rel,
             "optics_gfx",
             "gfx",
-            "linux"
+            "linux",
+            true
         ));
 
         // Non-empty archive and package metadata.
@@ -340,7 +404,26 @@ mod tests {
             pc_rel,
             "optics_gfx",
             "gfx",
-            "linux"
+            "linux",
+            true
+        ));
+
+        assert!(!auto_build_is_ready(
+            &dir,
+            pc_rel,
+            "optics_gfx",
+            "gfx",
+            "linux",
+            false
+        ));
+        fs::write(dir.join("libs/gfx/liboptics_gfx.so"), b"shared").unwrap();
+        assert!(auto_build_is_ready(
+            &dir,
+            pc_rel,
+            "optics_gfx",
+            "gfx",
+            "linux",
+            false
         ));
 
         let _ = fs::remove_dir_all(&dir);

@@ -221,6 +221,16 @@ pub struct ReadbackRegion {
 }
 
 impl ReadbackRegion {
+    /// Cover a surface of the given pixel dimensions from its top-left corner.
+    pub const fn full(width: u32, height: u32) -> Self {
+        Self {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        }
+    }
+
     pub(crate) fn raw(self) -> sys::optics_gfx_readback_region {
         sys::optics_gfx_readback_region {
             x: self.x,
@@ -230,15 +240,21 @@ impl ReadbackRegion {
         }
     }
 
-    /// Number of tightly packed RGBA8 bytes in this region.
-    pub fn byte_len(self) -> Option<usize> {
+    /// Number of bytes in one tightly packed RGBA8 row, excluding any
+    /// destination padding. Returns `None` for an empty region or if the
+    /// row size overflows `usize`.
+    pub fn row_bytes(self) -> Option<usize> {
         if self.width == 0 || self.height == 0 {
             return None;
         }
-        let pixels = usize::try_from(self.width)
-            .ok()?
-            .checked_mul(usize::try_from(self.height).ok()?)?;
-        pixels.checked_mul(4)
+        usize::try_from(self.width).ok()?.checked_mul(4)
+    }
+
+    /// Number of tightly packed RGBA8 bytes in this region. Returns `None`
+    /// for an empty region or if the total size overflows `usize`.
+    pub fn byte_len(self) -> Option<usize> {
+        self.row_bytes()?
+            .checked_mul(usize::try_from(self.height).ok()?)
     }
 }
 
@@ -573,9 +589,9 @@ impl Surface {
     }
 
     /// Read back an immutable frame snapshot as tightly packed RGBA8,
-    /// row-major, top-left origin. `dst` must be at least the captured extent's
-    /// `width * height * 4` bytes. A full-frame request uses the surface extent;
-    /// a region request uses [`ReadbackRegion::byte_len`]. Windowed and
+    /// row-major, top-left origin. Size `dst` with [`ReadbackRegion::byte_len`]
+    /// using the requested region or [`ReadbackRegion::full`] with the
+    /// surface dimensions at capture time. Windowed and
     /// exportable surfaces must first request a snapshot through
     /// [`Frame::request_readback`] or [`Frame::request_readback_region`].
     pub fn read_pixels(&self, dst: &mut [u8]) -> Result<(), Error> {
