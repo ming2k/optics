@@ -70,8 +70,8 @@ typedef struct optics_gfx_rect {
 /* ================================================================== */
 
 #define OPTICS_GFX_VERSION_MAJOR 0
-#define OPTICS_GFX_VERSION_MINOR 1
-#define OPTICS_GFX_VERSION_PATCH 0
+#define OPTICS_GFX_VERSION_MINOR 0
+#define OPTICS_GFX_VERSION_PATCH 138
 
 /* Packed integer version, monotonic: bits 16..23 major, 8..15 minor,
  * 0..7 patch. 0.0.1 == 0x00000001; 1.2.3 == 0x00010203. */

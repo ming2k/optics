@@ -28,7 +28,9 @@ earlier descriptors despite the [pre-1.0 ABI policy](../reference/api.md#descrip
 ## Decision
 
 Give an incompatible SDK a fresh distribution version before downstream
-integration. The split targets 0.1.0. Meson owns the distribution version,
+integration. The split continues the pre-1.0 patch sequence at 0.0.138,
+immediately after the last combined release. The patch increment does
+not imply ABI compatibility. Meson owns the distribution version,
 including the shared library name and pkg-config packages. Each public
 header carries its component version so separately installed headers can
 be compared. Cargo workspace members inherit a single package version

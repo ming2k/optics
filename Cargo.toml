@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.0.138"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/formastack/optics"
@@ -18,14 +18,14 @@ pkg-config = "0.3"
 unicode-segmentation = "1"
 
 # Internal build helper
-optics-build = { path = "crates/optics-build", version = "=0.1.0" }
+optics-build = { path = "crates/optics-build", version = "=0.0.138" }
 
 # Raw FFI (-sys) crates
-optics-gfx-sys = { path = "crates/optics-gfx-sys", version = "=0.1.0" }
-optics-text-sys = { path = "crates/optics-text-sys", version = "=0.1.0" }
+optics-gfx-sys = { path = "crates/optics-gfx-sys", version = "=0.0.138" }
+optics-text-sys = { path = "crates/optics-text-sys", version = "=0.0.138" }
 
 # Safe wrapper crates consumed by higher-layer workspace crates
-optics-gfx = { path = "crates/optics-gfx", version = "=0.1.0" }
+optics-gfx = { path = "crates/optics-gfx", version = "=0.0.138" }
 
 [profile.dev]
 opt-level = 0

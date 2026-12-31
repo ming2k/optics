@@ -38,8 +38,8 @@ extern "C" {
 #endif
 
 #define OPTICS_TEXT_VERSION_MAJOR 0
-#define OPTICS_TEXT_VERSION_MINOR 1
-#define OPTICS_TEXT_VERSION_PATCH 0
+#define OPTICS_TEXT_VERSION_MINOR 0
+#define OPTICS_TEXT_VERSION_PATCH 138
 
 /* Packed integer version, monotonic — identical layout to OPTICS_GFX_VERSION_NUMBER. */
 #define OPTICS_TEXT_VERSION_NUMBER                                                                 \

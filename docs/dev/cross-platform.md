@@ -52,7 +52,7 @@ release notes use these names; a platform moves up only when its gate is green.
 
 | Tier | Gate (CI) | Linux | Windows | macOS |
 |---|---|---|---|---|
-| **Builds** | native compile and `unit`, `e2e`, `lint` suites | `ci.yml` | `ci-cross.yml` on CLANG64 and UCRT64 | [CI disabled](guides/testing.md#macos-verification-status) |
+| **Builds** | native compile and `unit`, `e2e`, `lint` suites | `ci.yml` | `ci-cross.yml` on CLANG64 and UCRT64 | [Manual approval required](guides/testing.md#macos-verification-status) |
 | **Renders** | Required GPU integration including CPU pixel comparison | Lavapipe | D3D12 WARP | No resources available |
 | **Conforms** | A host exercises presentation and native input together | Portico | Portico | No automated checks |
 

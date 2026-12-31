@@ -13,7 +13,7 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-12-30
+## [0.0.138] - 2026-12-31
 
 ### Changed
 
@@ -60,6 +60,12 @@ silently reading a different descriptor layout.
 - Preserve D3D12 device loss across subsequent operations. Waiting for
   an idle device now reports removal even when no further GPU work was
   submitted. A failed resize leaves the last valid dimensions intact.
+
+### Platform coverage
+
+- This source release includes precompiled shaders. Android device
+  coverage remains experimental. Windows CI uses WARP. Physical display
+  timing and macOS Metal 4 hardware remain unverified for this release.
 
 ## [0.0.137] - 2026-12-29
 

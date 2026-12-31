@@ -15,10 +15,29 @@ def load(path):
 
 
 class AndroidDeviceCI(unittest.TestCase):
+    def test_macos_requires_fresh_manual_approval(self):
+        workflow = load(WORKFLOWS / "ci-macos.yml")
+        self.assertEqual(set(workflow["on"]), {"workflow_dispatch"})
+        approval = workflow["on"]["workflow_dispatch"]["inputs"]["owner_approved"]
+        self.assertEqual(approval["type"], "boolean")
+        self.assertEqual(approval["required"], "true")
+        self.assertEqual(approval["default"], "false")
+        self.assertEqual(workflow["permissions"], {"contents": "read"})
+        self.assertEqual(set(workflow["jobs"]), {"macos"})
+        job = workflow["jobs"]["macos"]
+        self.assertNotIn("permissions", job)
+        self.assertEqual(job["runs-on"], "macos-26")
+        self.assertEqual(" ".join(job["if"].split()),
+                         "github.event_name == 'workflow_dispatch' && inputs.owner_approved && "
+                         "github.run_attempt == '1'")
+
     def test_public_workflows_use_only_hosted_runners(self):
         self.assertFalse((WORKFLOWS / "ci-android-device.yml").exists())
         for path in WORKFLOWS.iterdir():
             if path.suffix not in (".yml", ".yaml"):
+                continue
+            if path.name == "ci-macos.yml":
+                # Strictly checked by test_macos_requires_fresh_manual_approval.
                 continue
             for name, job in load(path)["jobs"].items():
                 with self.subTest(workflow=path.name, job=name):

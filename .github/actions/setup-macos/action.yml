@@ -1,0 +1,33 @@
+name: Set up macOS for Optics
+description: Prepare LLVM, the macOS SDK, text dependencies and Slang for Apple Silicon.
+runs:
+  using: composite
+  steps:
+    - name: Prepare LLVM and the macOS SDK
+      shell: bash
+      run: |
+        test "$(uname -m)" = arm64
+        brew install llvm@20 meson ninja pkgconf freetype harfbuzz fribidi
+        llvm="$(brew --prefix llvm@20)/bin"
+        "$llvm/clang" --version
+        sdk="$(xcrun --sdk macosx --show-sdk-path)"
+        xcrun --sdk macosx --show-sdk-version
+        test -r "$sdk/System/Library/Frameworks/Metal.framework/Headers/Metal.h"
+        {
+          echo "CC=$llvm/clang"
+          echo "CXX=$llvm/clang++"
+          echo "OBJC=$llvm/clang"
+          echo "SDKROOT=$sdk"
+        } >> "$GITHUB_ENV"
+
+    - name: Install Slang for Apple Silicon
+      working-directory: ${{ runner.temp }}
+      shell: bash
+      run: |
+        version=2026.21
+        curl -fsSL --retry 3 --max-time 120 -o slang.tar.gz \
+          "https://github.com/shader-slang/slang/releases/download/v$version/slang-$version-macos-aarch64.tar.gz"
+        echo 'c3d3c959ba3e0c8fdb6c2a5cf6a471ed097ed19c41820af9fb21625779794fb2  slang.tar.gz' | shasum -a 256 -c -
+        mkdir slang
+        tar -xzf slang.tar.gz -C slang
+        echo "$RUNNER_TEMP/slang/bin" >> "$GITHUB_PATH"

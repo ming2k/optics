@@ -10,7 +10,7 @@ The release check rejects a populated Unreleased section and stale entries.
 Reserve a new version before a change that breaks compatibility with a
 released SDK. An installed package with the same version can satisfy
 pkg-config even when the application pins a different Git revision.
-The first independent graphics SDK uses 0.1.0. Never reuse a released
+The first independent graphics SDK uses 0.0.138. Never reuse a released
 version for the split. Distribute the exact Optics commit before advancing
 the Portico graphics dependency. Portico owns that integration.
 
@@ -161,7 +161,7 @@ Record the decision and coverage gap if maintainers disable this gate.
 ### Metal 4 status
 
 **No resources available** for Metal GPU qualification.
-[macOS CI is disabled](testing.md#macos-verification-status). Report only
+[macOS CI requires manual approval](testing.md#macos-verification-status). Report only
 checks performed on the release revision and disclose missing coverage in
 the release notes. Rendering and presentation require hardware verification.
 There is no Metal hardware gate for tagging.
