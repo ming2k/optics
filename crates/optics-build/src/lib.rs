@@ -134,6 +134,9 @@ pub fn probe_and_link(cfg: &SysLibConfig<'_>) -> ProbedLib {
     println!("cargo:rerun-if-env-changed={source_dir_var}");
     for dep in cfg.dep_env_prefixes {
         println!("cargo:rerun-if-env-changed={dep}_BUILD_DIR");
+        if let Some((project, _)) = dep.split_once('_') {
+            println!("cargo:rerun-if-env-changed={project}_BUILD_DIR");
+        }
     }
     println!("cargo:rerun-if-env-changed={project_source}");
     println!("cargo:rerun-if-env-changed={project_build}");
@@ -213,9 +216,7 @@ pub fn probe_and_link(cfg: &SysLibConfig<'_>) -> ProbedLib {
         dirs.push(pc);
     }
     for dep in cfg.dep_env_prefixes {
-        if let Some(path) = non_empty_env_path(&format!("DEP_{dep}_PKG_DIR")).or_else(|| {
-            non_empty_env_path(&format!("{dep}_BUILD_DIR")).map(|d| d.join("meson-uninstalled"))
-        }) {
+        if let Some(path) = dependency_pkg_dir(dep, non_empty_env_path) {
             if !dirs.contains(&path) {
                 dirs.push(path);
             }
@@ -300,6 +301,19 @@ fn system_pkg_config_has_exact_version(pkg_name: &str) -> bool {
         .exactly_version(&pkg_version)
         .probe(pkg_name)
         .is_ok()
+}
+
+// Native-only dependencies may have no Cargo links metadata. Apply the
+// same component-over-project precedence as the primary package probe.
+fn dependency_pkg_dir(dep: &str, lookup: impl Fn(&str) -> Option<PathBuf>) -> Option<PathBuf> {
+    lookup(&format!("DEP_{dep}_PKG_DIR")).or_else(|| {
+        lookup(&format!("{dep}_BUILD_DIR"))
+            .or_else(|| {
+                let (project, _) = dep.split_once('_')?;
+                lookup(&format!("{project}_BUILD_DIR"))
+            })
+            .map(|dir| dir.join("meson-uninstalled"))
+    })
 }
 
 fn non_empty_env_path(var: &str) -> Option<PathBuf> {
@@ -437,6 +451,31 @@ fn set_pkg_config_path(dirs: &[PathBuf]) {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn native_dependencies_fall_back_to_their_own_project_build() {
+        let vars = [
+            ("DEP_OPTICS_TEXT_PKG_DIR", "published"),
+            ("OPTICS_TEXT_BUILD_DIR", "component"),
+            ("OPTICS_BUILD_DIR", "project"),
+            ("OTHER_BUILD_DIR", "other"),
+        ];
+        let select = |start: usize| {
+            dependency_pkg_dir("OPTICS_TEXT", |key| {
+                vars[start..]
+                    .iter()
+                    .find(|(k, _)| *k == key)
+                    .map(|(_, v)| PathBuf::from(v))
+            })
+        };
+        assert_eq!(select(0), Some(PathBuf::from("published")));
+        assert_eq!(
+            select(1),
+            Some(PathBuf::from("component/meson-uninstalled"))
+        );
+        assert_eq!(select(2), Some(PathBuf::from("project/meson-uninstalled")));
+        assert_eq!(select(3), None);
+    }
 
     #[test]
     fn selected_packages_precede_the_active_pkg_config_search_path() {

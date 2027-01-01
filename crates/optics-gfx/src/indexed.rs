@@ -1,6 +1,7 @@
 //! Portable indexed triangle lists. Device resources are immutable and
 //! retained by recording frames through completion.
 use super::*;
+use std::num::NonZeroUsize;
 
 /// Maximum number of caller programs in an indexed pipeline.
 pub const INDEXED_MAX_FRAGMENTS: usize = sys::OPTICS_GFX_INDEXED_MAX_FRAGMENTS as usize;
@@ -77,7 +78,7 @@ impl Drop for IndexedTexture {
 }
 
 /// An offline-compiled fragment program for the portable indexed pass.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct IndexedFragment {
     srgb: &'static [u32],
     unorm: &'static [u32],
@@ -268,5 +269,85 @@ impl Drop for IndexedPipeline {
     fn drop(&mut self) {
         // SAFETY: each successful creation yields one owned reference.
         unsafe { sys::optics_gfx_indexed_pipeline_release(self.raw) };
+    }
+}
+
+struct Variant {
+    fragments: Box<[IndexedFragment]>,
+    depth_size: u32,
+    pipeline: IndexedPipeline,
+}
+
+/// Lazily creates indexed pipelines on one retained device for a fixed
+/// target extent and format. Create a new cache when the target changes.
+///
+/// At most `capacity` pipelines remain resident after a selection. A miss
+/// creates the replacement before dropping the least recently used entry.
+/// Recorded frames independently retain resources until completion.
+pub struct IndexedPipelineCache {
+    variants: Vec<Variant>,
+    capacity: NonZeroUsize,
+    device: Device,
+    target: TargetInfo,
+}
+
+impl IndexedPipelineCache {
+    /// Start empty. The first successful [selection](Self::select) sets the
+    /// pipeline for subsequent draws.
+    pub fn new(device: &Device, target: TargetInfo, capacity: NonZeroUsize) -> Self {
+        Self {
+            variants: Vec::new(),
+            capacity,
+            device: device.retain(),
+            target,
+        }
+    }
+
+    /// Select by ordered program contents and projection size. Copies the
+    /// fragment descriptors on a miss. Returns `true` for a new pipeline and
+    /// `false` for reuse. Failure leaves the selection and eviction order intact.
+    pub fn select(
+        &mut self,
+        fragments: &[IndexedFragment],
+        depth_size: u32,
+    ) -> Result<bool, Error> {
+        if let Some(i) = self.variants.iter().rposition(|variant| {
+            variant.depth_size == depth_size && variant.fragments.as_ref() == fragments
+        }) {
+            // Most recent last. A repeated selection moves no other entries.
+            self.variants[i..].rotate_left(1);
+            return Ok(false);
+        }
+        let pipeline =
+            IndexedPipeline::with_programs(&self.device, self.target, fragments, depth_size)?;
+        if self.variants.len() == self.capacity.get() {
+            self.variants.remove(0);
+        }
+        self.variants.push(Variant {
+            fragments: fragments.into(),
+            depth_size,
+            pipeline,
+        });
+        Ok(true)
+    }
+
+    /// Number of pipelines currently held by this cache.
+    pub fn resident_count(&self) -> usize {
+        self.variants.len()
+    }
+
+    /// Record with the last successfully selected [pipeline](IndexedPipeline::draw).
+    /// Returns an invalid state error if no selection has succeeded.
+    pub fn draw<'a>(
+        &mut self,
+        frame: &mut Frame<'_>,
+        clear: [f32; 4],
+        depth_from_clip: [f32; 16],
+        draws: impl IntoIterator<Item = IndexedDraw<'a>>,
+    ) -> Result<(), Error> {
+        let active = self.variants.last_mut().ok_or(Error(
+            sys::optics_gfx_result::OPTICS_GFX_ERROR_INVALID_STATE,
+        ))?;
+        active.pipeline.draw(frame, clear, depth_from_clip, draws)
     }
 }

@@ -380,6 +380,23 @@ impl<'arena> Path<'arena> {
         self
     }
 
+    /// Append a closed clockwise ellipse in screen coordinates using four
+    /// cubic arcs. Non-positive or non-finite radii leave the path unchanged.
+    pub fn add_ellipse(&self, cx: f32, cy: f32, rx: f32, ry: f32) -> &Self {
+        if ![cx, cy, rx, ry].into_iter().all(f32::is_finite) || rx <= 0.0 || ry <= 0.0 {
+            return self;
+        }
+        // 4/3 tan(pi/8) places each arc midpoint on the ellipse.
+        const K: f32 = 0.552_284_8;
+        let (dx, dy) = (rx * K, ry * K);
+        self.move_to(cx + rx, cy)
+            .cubic_to(cx + rx, cy + dy, cx + dx, cy + ry, cx, cy + ry)
+            .cubic_to(cx - dx, cy + ry, cx - rx, cy + dy, cx - rx, cy)
+            .cubic_to(cx - rx, cy - dy, cx - dx, cy - ry, cx, cy - ry)
+            .cubic_to(cx + dx, cy - ry, cx + rx, cy - dy, cx + rx, cy)
+            .close()
+    }
+
     /// Segments rejected due to arena exhaustion; non-zero means draws
     /// with this path silently dropped data (grow the arena).
     pub fn dropped_count(&self) -> u32 {

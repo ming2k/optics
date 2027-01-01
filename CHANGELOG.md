@@ -13,6 +13,21 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+### Added
+
+- Rust renderers can use `IndexedPipelineCache` to reuse a bounded set of
+  [indexed pipelines](docs/reference/api.md#indexed-pass) when switching
+  fragment programs or projected depth sizes. A failed selection keeps the
+  previous pipeline active.
+- `Path::add_ellipse` appends a closed clockwise ellipse with independent
+  horizontal and vertical radii to a Rust Canvas path.
+
+### Fixed
+
+- `optics-build` now checks each native dependency's project build directory
+  when Cargo supplies no package path and no component override is set.
+  Changing that directory also triggers a new probe.
+
 ## [0.0.139] - 2026-12-31
 
 ### Added

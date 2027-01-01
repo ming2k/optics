@@ -4,8 +4,64 @@
 mod common;
 
 use optics_gfx::{
-    ColorVertex, Device, IndexedDraw, IndexedGeometry, IndexedPipeline, IndexedTexture, Surface,
+    ColorVertex, Device, INDEXED_MAX_DEPTH_SIZE, IndexedDraw, IndexedGeometry, IndexedPipeline,
+    IndexedPipelineCache, IndexedTexture, Surface,
 };
+use std::num::NonZeroUsize;
+
+#[test]
+fn indexed_cache_keeps_the_active_variant_on_failure_and_evicts_by_recency() {
+    let Some(device) = common::headless_device(1) else {
+        return;
+    };
+    let surface = Surface::offscreen_readback(&device, 16, 16).unwrap();
+    let vertices =
+        [[-1., -1., 0., 1.], [1., -1., 0., 1.], [0., 1., 0., 1.]].map(|position| ColorVertex {
+            position,
+            color: [1.; 4],
+            ..Default::default()
+        });
+    let geometry = IndexedGeometry::new(&device, &vertices, &[0, 1, 2]).unwrap();
+    let mut frame = surface.begin_frame().unwrap();
+    let mut cache =
+        IndexedPipelineCache::new(&device, frame.target_info(), NonZeroUsize::new(2).unwrap());
+    drop(device);
+    let clear = [0., 0., 0., 1.];
+    let identity = [
+        1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.,
+    ];
+    assert_eq!(cache.resident_count(), 0);
+    assert!(cache.draw(&mut frame, clear, identity, []).is_err());
+    assert!(cache.select(&[], 0).unwrap());
+    assert!(cache.select(&[], 32).unwrap());
+    assert!(cache.select(&[], INDEXED_MAX_DEPTH_SIZE + 1).is_err());
+
+    // This draw requires the 32px projection still to be selected.
+    let draw = IndexedDraw {
+        geometry: &geometry,
+        texture: None,
+        transform: identity,
+        tint: [0., 1., 0., 1.],
+        uv_rect: [0., 0., 1., 1.],
+        normal_transform: [0.; 12],
+        parameters: [0.; 8],
+        fragment_index: 0,
+        views: optics_gfx::IndexedViews::Both,
+    };
+    cache.draw(&mut frame, clear, identity, [draw]).unwrap();
+    assert!(!cache.select(&[], 0).unwrap());
+    assert!(cache.select(&[], 64).unwrap());
+    assert_eq!(cache.resident_count(), 2);
+    assert!(!cache.select(&[], 0).unwrap());
+    assert!(cache.select(&[], 32).unwrap());
+    // The recorded frame must outlive the evicted pipeline and its cache.
+    drop(cache);
+    frame.submit().unwrap().present().unwrap();
+    let mut pixels = [0; 16 * 16 * 4];
+    surface.read_pixels(&mut pixels).unwrap();
+    let center = (8 * 16 + 8) * 4;
+    assert_eq!(&pixels[center..][..4], &[0, 255, 0, 255]);
+}
 
 #[test]
 fn rejected_recordings_release_the_slot_and_keep_device_ownership() {

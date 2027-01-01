@@ -126,6 +126,15 @@ only in the UNORM variant. In Rust, create an `IndexedPipeline` with
 `IndexedFragment::from_compiled` constructor requires matching validated
 programs and an accurate `reads_depth` flag.
 
+When switching between variants, create an `IndexedPipelineCache` with
+the device, target and a nonzero capacity. Call `select(fragments, depth_size)`
+before the first `draw` and whenever either input changes. The cache compares
+fragment contents in order. A successful selection returns `true` for a
+new pipeline or `false` for reuse. At capacity a successful miss evicts
+the least recently used pipeline. A failed selection preserves the active
+pipeline and eviction order. Recorded frames retain their pipelines through
+completion. Create a new cache when the device, target size or format changes.
+
 #### Projected depth
 
 Set `depth_size` to 1–4096 to create a square depth texture. Zero disables

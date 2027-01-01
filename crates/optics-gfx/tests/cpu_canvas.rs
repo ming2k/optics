@@ -488,3 +488,41 @@ fn save_layer_rrect_clips_asymmetric_squircle_at_hidpi() {
     bad_curv.save_layer_rrect((0.0, 0.0, 32.0, 32.0), 1.0, 8.0, 1.5);
     assert!(bad_curv.finish().is_err(), "curvature > 1 must fail");
 }
+
+#[test]
+fn clipped_ellipse_keeps_independent_radii_during_replay() {
+    let mut enc = Encoder::new().unwrap();
+    {
+        let arena = Arena::with_capacity(8192).unwrap();
+        let path = Path::new(&arena).unwrap();
+        path.add_ellipse(16., 16., 12., 6.)
+            .add_ellipse(2., 2., -1., 3.);
+        assert_eq!(path.dropped_count(), 0);
+        enc.clip_rect((0., 0., 32., 16.));
+        enc.fill_path(
+            &path,
+            FillRule::NonZero,
+            &Brush::solid(rgba(255, 0, 0, 255)),
+        );
+    }
+    let list = enc.finish().unwrap();
+    let mut canvas = Canvas::new_cpu(32, 32, 1.).unwrap();
+    let pass = canvas
+        .begin_session(
+            (),
+            CanvasPassOptions {
+                clear: Some(rgba(0, 0, 0, 255)),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    pass.submit_display_list(&list).unwrap();
+    pass.end().unwrap();
+    let (_, _, stride, pixels) = canvas.read_pixels().unwrap();
+    let red = |x: usize, y: usize| pixels[y * stride as usize + x * 4];
+    assert_eq!(red(7, 14), 255);
+    assert_eq!(red(16, 11), 255);
+    assert_eq!(red(16, 8), 0);
+    assert_eq!(red(16, 18), 0);
+    assert_eq!(red(2, 2), 0);
+}
