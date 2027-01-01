@@ -263,10 +263,20 @@ fn indexed_blend_overlay_and_linear_repeat_sampling_work() {
         overlay,
     };
     // Close blue wall at z=0.1, then alpha-blended red overlay at z=0.9 (clears depth).
-    let wall = make(0.1, [0., 0., 1., 1.], optics_gfx::IndexedBlend::Opaque, false);
+    let wall = make(
+        0.1,
+        [0., 0., 1., 1.],
+        optics_gfx::IndexedBlend::Opaque,
+        false,
+    );
     let hud_3d = IndexedDraw {
         texture: Some(&tex),
-        ..make(0.9, [1., 1., 1., 0.5], optics_gfx::IndexedBlend::Alpha, true)
+        ..make(
+            0.9,
+            [1., 1., 1., 0.5],
+            optics_gfx::IndexedBlend::Alpha,
+            true,
+        )
     };
     pipeline
         .draw(&mut frame, [0., 0., 0., 1.], [0.; 16], [wall, hud_3d])
