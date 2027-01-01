@@ -15,19 +15,28 @@ concurrency:
 
 jobs:
   windows:
-    name: Build and test x86_64 (D3D12, ${{ matrix.msystem }})
-    runs-on: windows-2025
+    name: Build and test ${{ matrix.arch }} (D3D12, ${{ matrix.msystem }})
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
         include:
-          - msystem: CLANG64
+          - arch: x86_64
+            runner: windows-2025
+            msystem: CLANG64
             cc: clang
             cxx: clang++
-          - msystem: UCRT64
+          - arch: x86_64
+            runner: windows-2025
+            msystem: UCRT64
             cc: gcc
             cxx: g++
+          - arch: aarch64
+            runner: windows-11-arm
+            msystem: CLANGARM64
+            cc: clang
+            cxx: clang++
     env:
       CC: ${{ matrix.cc }}
       CXX: ${{ matrix.cxx }}
@@ -58,17 +67,20 @@ jobs:
             Copy-Item "$env:RUNNER_TEMP/dxc/bin/x64/$dll" "C:/slang/bin/" -Force
           }
 
-      - uses: msys2/setup-msys2@v2
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
         with:
           msystem: ${{ matrix.msystem }}
           pacboy: >-
-            ${{ matrix.cc }}:p meson:p ninja:p pkgconf:p
+            ${{ matrix.cc }}:p binutils:p meson:p ninja:p pkgconf:p
             freetype:p harfbuzz:p fribidi:p
 
       - name: Configure
         shell: msys2 {0}
         run: |
           export PATH="/c/slang/bin:$PATH"
+          triple="$("$CC" -dumpmachine)"
+          echo "Target: $triple"
+          [[ $triple == "${{ matrix.arch }}"-* ]] || exit 1
           meson setup build -Dexamples=false -Dtests=true \
             --buildtype=debugoptimized
 

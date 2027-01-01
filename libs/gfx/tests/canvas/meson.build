@@ -77,6 +77,13 @@ test('canvas_damage_replay', canvas_damage_replay, suite : 'e2e')
 lifecycle_tests += canvas_damage_replay
 
 # Canvas tests shared by all native backends.
+offscreen_composite = executable('test_offscreen_composite', 'test_offscreen_composite.c',
+  dependencies : optics_gfx_test_support_dep,
+)
+foreach scenario : ['clear', 'image', 'rounded']
+  test('offscreen_' + scenario, offscreen_composite, args : [scenario], suite : 'integration')
+endforeach
+
 test_canvas_render = executable('test_canvas_render', 'test_canvas_render.c',
   dependencies : [optics_gfx_test_support_dep, threads_dep],
 )
