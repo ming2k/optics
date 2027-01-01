@@ -5,30 +5,38 @@ import sys
 import tempfile
 
 def variants(shader):
-    yield "reciprocal", shader
-    shader = shader.replace("e*=rcp(det);", "e/=det;")
-    a = shader.index("            float2 a=pairAt(v)")
-    b = shader.index("            e/=det;")
-    c = shader.index("            if(op==1)src=gradient", b)
-    end = shader.index("        dst=blend(src,dst,mode)", c)
-    def solid(expr):
-        return shader[:b] + "            src=" + expr + ";\n        }\n" + shader[end:]
-    yield "edges-as-color", solid("float4(e,1)")
-    yield "weights-as-color", solid("float4(e/det,1)")
-    yield "first-vertex", solid("optics_gfx_unpack_color(word(v+2))")
-    yield "first-weight", solid("optics_gfx_unpack_color(word(v+2))*e.x/det")
-    yield "only-colors", shader[:c] + "        }\n" + shader[end:]
-    yield "no-division", shader.replace("e/=det;", "")
-    yield "constant-weights", shader.replace("e/=det;", "e=float3(0.2,0.3,0.5);")
-    yield "only-gradient", solid("gradient(pc,p)")
-    yield "no-attributes", shader[:a] + "            src=gradient(pc,p);\n        }\n" + shader[end:]
-    yield "precise-det", shader.replace("float det=", "precise float det=")
-    yield "precise-edges", shader.replace("float3 e=", "precise float3 e=")
-    yield "dot-edges", shader.replace("d.x*(p.y-a.y)-d.y*(p.x-a.x)", "dot(float2(-d.y,d.x),p-a)")
-    yield "absolute-det", shader.replace("e/=det;", "e/=abs(edge(a,b,c));")
-    yield "sum-weights", shader.replace("e/=det;", "e/=e.x+e.y+e.z;")
-    yield "offset-pixel", shader.replace("float2 p=float2(id.xy)+0.5;", "float2 p=float2(id.xy)+0.50001;")
-    yield "no-swap", shader.replace("if(det<0){float2 t=b;b=c;c=t;vb=v+8;vc=v+4;det=-det;}", "if(det<0)continue;")
+    yield "baseline", shader
+    start = shader.index("    if(mode==1)")
+    stop = shader.index("\n}", start)
+    fast = shader[:start] + """
+    float4 over=src+(1-src.a)*dst;
+    float4 multiply=src*dst+(1-src.a)*dst;
+    return select(mode==1,src,select(mode==2,src+dst,select(mode==3,multiply,over)));""" + shader[stop:]
+    yield "blend", fast
+    def bounds(s):
+        return s.replace("id.x<word(base)||id.y<word(base+1)||id.x>=word(base+2)||id.y>=word(base+3)",
+                         "any(id.xy<commands.Load2(4*base)) | any(id.xy>=commands.Load2(4*(base+2)))")
+    def coverage(s):
+        return s.replace("if(abs(det)<1e-10)continue;", "").replace(
+            "if(!inside(e.x,b,c)||!inside(e.y,c,a)||!inside(e.z,a,b))continue;",
+            "if(!((det>=1e-10) & inside(e.x,b,c) & inside(e.y,c,a) & inside(e.z,a,b)))continue;").replace(
+            "e>0 || (e==0 && (a.y>b.y || (a.y==b.y && a.x<b.x)))",
+            "(e>0) | ((e==0) & ((a.y>b.y) | ((a.y==b.y) & (a.x<b.x))))")
+    yield "bounds", bounds(shader)
+    yield "coverage", coverage(shader)
+    yield "all", coverage(bounds(fast))
+    yield "blend-coverage", coverage(fast)
+    yield "bounds-coverage", coverage(bounds(shader))
+    def simplify(s):
+        return s.replace("if(abs(det)<1e-10)continue;", "").replace(
+            "if(!inside(e.x,b,c)||!inside(e.y,c,a)||!inside(e.z,a,b))continue;", "")
+    yield "no-coverage", simplify(shader)
+    yield "no-coverage-blend", simplify(fast)
+    yield "no-blend", shader[:start] + "return src;" + shader[stop:]
+    yield "no-bounds", shader.replace("if(id.x<word(base)||id.y<word(base+1)||id.x>=word(base+2)||id.y>=word(base+3))continue;", "")
+    yield "no-triangle-or-mask", shader[:shader.index("        float4 src;")] + "        continue;\n" + shader[shader.index("    }\n    pixels.Store"):]
+    yield "no-rect-branch", shader.replace("if(op==NATIVE_RECT){dst=blend(optics_gfx_unpack_color(word(base+6)),dst,mode);continue;}", "if(op==NATIVE_RECT){dst=optics_gfx_unpack_color(word(base+6));continue;}")
+    yield "triangle-first", shader.replace("if(mask!=0){", "if(mask==0){")[:shader.index("            uint kind=word(pc+6);")] + shader[shader.index("            float2 a=pairAt(v)"):shader.index("        }\n        dst=blend(src")] + "        }else{\n" + shader[shader.index("            uint kind=word(pc+6);"):shader.index("        }else{\n            float2 a=pairAt(v)")] + shader[shader.index("        }\n        dst=blend(src"):]
 
 def main():
     native = Path("libs/gfx/src/native")

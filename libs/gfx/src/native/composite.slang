@@ -151,7 +151,7 @@ void opticsComposite(uint3 id:SV_DispatchThreadID){
             if(det<0){float2 t=b;b=c;c=t;vb=v+8;vc=v+4;det=-det;}
             float3 e=float3(edge(b,c,p),edge(c,a,p),edge(a,b,p));
             if(!inside(e.x,b,c)||!inside(e.y,c,a)||!inside(e.z,a,b))continue;
-            e*=rcp(det);
+            e/=det;
             src=optics_gfx_unpack_color(word(v+2))*e.x+optics_gfx_unpack_color(word(vb+2))*e.y+optics_gfx_unpack_color(word(vc+2))*e.z;
             if(op==1)src=gradient(pc,p);
             if(image!=0){
