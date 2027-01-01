@@ -318,10 +318,13 @@ Each software device can use the full CPU pool, so run one process at a time.
 bash tools/ci/check-installed-prefix.sh build
 OPTICS_GFX_D3D12_WARP=1 OPTICS_TEST_REQUIRE_GPU=1 \
   meson test -C build -j 1 --print-errorlogs --suite integration
-meson test -C build -j 1 --print-errorlogs d3d12_removal d3d12_swapchain
+meson test -C build -j 1 --print-errorlogs d3d12_removal d3d12_swapchain d3d12_swapchain_auto
 ```
 
-Meson forces WARP for both named regressions. The removal test uses a
+Meson forces WARP for `d3d12_removal` and `d3d12_swapchain`.
+The same swapchain executable runs under the hardware-first policy in
+`d3d12_swapchain_auto`. Run it on a Windows guest without a compatible GPU
+to exercise the fallback. The removal test uses a
 disposable device inside the test process and checks idle waits, resize,
 surface dimensions and allocation after removal. The swapchain test uses
 a hidden HWND. It checks offscreen format selection, frame abandonment,

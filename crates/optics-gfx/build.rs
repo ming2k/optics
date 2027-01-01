@@ -2,6 +2,7 @@
 
 fn main() {
     println!("cargo::metadata=ycbcr=1");
+    println!("cargo::metadata=storage_kernel=1");
     // Keep the Vulkan wrappers, their tests and downstream feature metadata
     // in sync with the two native Vulkan backends built by Meson.
     println!("cargo::rustc-check-cfg=cfg(optics_vulkan)");

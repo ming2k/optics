@@ -13,6 +13,16 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+### Added
+
+- Add capability queries and Rust bindings for synchronous, single-buffer
+  compute on Direct3D 12. Applications supply trusted, precompiled DXIL.
+  A dispatch blocks presentation until the GPU finishes or the device is
+  removed. See [the API contract](docs/reference/api.md).
+- Set `OPTICS_GFX_D3D12_WARP=auto` to try hardware first and fall back to
+  software rendering if no compatible adapter is available. Hardware
+  remains the default. Set the variable to `1` to force WARP.
+
 ## [0.0.142] - 2027-01-01
 
 ### Changed

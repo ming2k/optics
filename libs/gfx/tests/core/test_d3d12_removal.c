@@ -1,10 +1,5 @@
 /* Inject removal only on this process's disposable WARP device. */
-#define WIN32_LEAN_AND_MEAN
-#define COBJMACROS
-#define INITGUID
-#include "optics_test.h"
-#include <d3d12.h>
-#include <dxgi1_6.h>
+#include "warp_removal.h"
 #include <optics/gfx.h>
 
 int main(void) {
@@ -25,18 +20,7 @@ int main(void) {
     optics_gfx_surface *surface = nullptr;
     OT_REQUIRE(optics_gfx_surface_create(device, &sd, &surface) == OPTICS_GFX_OK);
 
-    /* D3D12 shares one device per adapter per process. Obtain the extended
-     * interface without exposing a raw device through the public Optics API. */
-    IDXGIFactory6 *factory = nullptr;
-    IDXGIAdapter1 *adapter = nullptr;
-    ID3D12Device5 *warp_device = nullptr;
-    OT_REQUIRE(SUCCEEDED(CreateDXGIFactory2(0, &IID_IDXGIFactory6, (void **)&factory)));
-    OT_REQUIRE(
-        SUCCEEDED(IDXGIFactory6_EnumWarpAdapter(factory, &IID_IDXGIAdapter1, (void **)&adapter)));
-    OT_REQUIRE(SUCCEEDED(D3D12CreateDevice((IUnknown *)adapter, D3D_FEATURE_LEVEL_12_0,
-                                           &IID_ID3D12Device5, (void **)&warp_device)));
-    ID3D12Device5_RemoveDevice(warp_device);
-    OT_EXPECT(FAILED(ID3D12Device5_GetDeviceRemovedReason(warp_device)));
+    remove_test_warp_device();
     OT_EXPECT(optics_gfx_device_wait_idle(observer) == OPTICS_GFX_ERROR_DEVICE_LOST);
     OT_EXPECT(optics_gfx_surface_resize(surface, 96, 80) == OPTICS_GFX_ERROR_DEVICE_LOST);
     OT_EXPECT(optics_gfx_device_wait_idle(device) == OPTICS_GFX_ERROR_DEVICE_LOST);
@@ -53,8 +37,5 @@ int main(void) {
     optics_gfx_surface_release(surface);
     optics_gfx_device_release(device);
     optics_gfx_device_release(observer);
-    ID3D12Device5_Release(warp_device);
-    IDXGIAdapter1_Release(adapter);
-    IDXGIFactory6_Release(factory);
     return OT_REPORT();
 }

@@ -2,6 +2,7 @@
 #include "optics_test.h"
 #include <math.h>
 #include <optics/gfx/canvas_cpu.h>
+#include <optics/gfx/storage_kernel.h>
 #include <string.h>
 
 static optics_gfx_result begin_target(optics_gfx_canvas *c, optics_gfx_target *target,
@@ -14,6 +15,15 @@ static optics_gfx_result begin_target(optics_gfx_canvas *c, optics_gfx_target *t
 }
 
 int main(void) {
+    OT_EXPECT(!optics_gfx_storage_kernel_supported(nullptr, OPTICS_GFX_KERNEL_DXIL));
+    optics_gfx_storage_kernel *kernel = nullptr;
+    OT_EXPECT(optics_gfx_storage_kernel_create(nullptr, nullptr, &kernel) ==
+              OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+    OT_EXPECT(kernel == nullptr);
+    OT_EXPECT(optics_gfx_storage_kernel_dispatch(nullptr, nullptr) ==
+              OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+    optics_gfx_storage_kernel_release(nullptr);
+
     optics_gfx_canvas *c = nullptr;
     OT_EXPECT(
         optics_gfx_canvas_create(&(optics_gfx_canvas_desc){.type = OPTICS_GFX_TYPE_CANVAS_DESC,

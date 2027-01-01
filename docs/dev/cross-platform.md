@@ -80,8 +80,9 @@ between shared text shaping and native font matching.
 
 - Linux uses Vulkan 1.3+. Tests use `spirv-val`.
 - Windows requires D3D12 feature level 12.0, Shader Model 6.6 and enhanced
-  barriers. DXGI prefers hardware. Only an explicit `OPTICS_GFX_D3D12_WARP=1`
-  requests Microsoft's D3D12 software adapter for testing.
+  barriers. DXGI requires hardware by default. Set `OPTICS_GFX_D3D12_WARP=1`
+  to force WARP or `auto` to allow software fallback only when no compatible
+  hardware exists. See [adapter selection](../reference/api.md#windows-adapter-selection).
 - macOS requires macOS 26+, the corresponding SDK, Objective-C with ARC
   and a device reporting `MTLGPUFamilyMetal4`.
 - Native builds require C23 `#embed`. A checkout also requires Slang,

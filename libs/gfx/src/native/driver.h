@@ -22,6 +22,12 @@ optics_gfx_result native_open(const optics_gfx_device_desc *, native_device **);
 void native_close(native_device *);
 #ifdef _WIN32
 optics_gfx_result native_device_status(native_device *);
+typedef struct native_kernel native_kernel;
+optics_gfx_result native_kernel_create(native_device *, const uint8_t *code, size_t code_bytes,
+                                       size_t bytes, native_kernel **);
+optics_gfx_result native_kernel_dispatch(native_kernel *, uint32_t *words,
+                                         const uint32_t groups[3]);
+void native_kernel_destroy(native_kernel *);
 #else
 static inline optics_gfx_result native_device_status(native_device *) {
     return OPTICS_GFX_OK;

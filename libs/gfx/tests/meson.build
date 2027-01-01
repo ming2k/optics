@@ -79,6 +79,22 @@ foreach name, deps : {
   test(name, exe, suite : 'unit')
 endforeach
 
+if gfx_system == 'windows' and not bundled
+  kernel_shader = custom_target('storage_test_dxil',
+    input : 'core/storage_test.slang', output : 'storage_test.dxil',
+    command : [slangc, '@INPUT@', '-entry', 'main', '-stage', 'compute',
+               '-target', 'dxil', '-profile', 'sm_6_6', '-o', '@OUTPUT@'],
+  )
+  storage = executable('test_d3d12_storage', 'core/test_d3d12_storage.c', kernel_shader,
+    dependencies : [gfx_dep, optics_test_dep] + gfx_platform_deps,
+    c_args : ['--embed-dir=' + fs.relative_to(meson.current_build_dir(), meson.global_build_root())],
+  )
+  test('d3d12_storage', storage, suite : 'integration', env : ['OPTICS_GFX_D3D12_WARP=1'])
+  lifecycle_tests += storage
+else
+  lifecycle_unbuilt += files('core/test_d3d12_storage.c')
+endif
+
 if gfx_system == 'windows'
   removal = executable('test_d3d12_removal', 'core/test_d3d12_removal.c',
     dependencies : [gfx_dep, optics_test_dep] + gfx_platform_deps,
@@ -88,6 +104,7 @@ if gfx_system == 'windows'
     dependencies : [gfx_dep, optics_test_dep, cc.find_library('user32')],
   )
   test('d3d12_swapchain', swapchain, suite : 'integration', env : ['OPTICS_GFX_D3D12_WARP=1'])
+  test('d3d12_swapchain_auto', swapchain, suite : 'integration', env : ['OPTICS_GFX_D3D12_WARP=auto'])
 endif
 
 subdir('canvas')

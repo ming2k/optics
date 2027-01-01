@@ -351,6 +351,8 @@ typedef enum optics_gfx_struct_type : uint32_t {
     OPTICS_GFX_TYPE_INDEXED_GEOMETRY_DESC = 60,
     OPTICS_GFX_TYPE_INDEXED_TEXTURE_DESC = 61,
     OPTICS_GFX_TYPE_INDEXED_PIPELINE_DESC = 62,
+    OPTICS_GFX_TYPE_STORAGE_KERNEL_DESC = 63,
+    OPTICS_GFX_TYPE_STORAGE_DISPATCH_OPTS = 64,
     /* Append only. Never repurpose. */
 } optics_gfx_struct_type;
 

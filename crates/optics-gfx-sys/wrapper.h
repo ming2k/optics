@@ -21,6 +21,7 @@
 #include <optics/gfx/profile.h>
 #include <optics/gfx/sdf.h>
 #include <optics/gfx/shader_abi.h>
+#include <optics/gfx/storage_kernel.h>
 #ifdef __linux__
 #include <optics/gfx/compute.h>
 #include <optics/gfx/effect.h>

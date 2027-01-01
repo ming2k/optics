@@ -17,7 +17,8 @@
  *   <optics/gfx/vulkan.h>   raw Vulkan handle accessors
  *   <optics/gfx/dmabuf.h>   iff built on Linux (OPTICS_GFX_HAVE_DMABUF)
  *   <optics/gfx/canvas.h>   2D canvas (GPU and CPU backends)
- *   <optics/gfx/compute.h>  compute pipelines
+ *   <optics/gfx/storage_kernel.h> synchronous storage-buffer compute
+ *   <optics/gfx/compute.h>  Vulkan compute pipelines
  *   <optics/gfx/effect.h>   image effects
  *
  * The optional <optics/text.h> library shapes text and submits glyph runs
@@ -34,6 +35,7 @@
 #include <optics/gfx/observe.h>
 #include <optics/gfx/profile.h>
 #include <optics/gfx/sdf.h>
+#include <optics/gfx/storage_kernel.h>
 
 #if defined(OPTICS_GFX_HAVE_DMABUF)
 #include <optics/gfx/dmabuf.h>

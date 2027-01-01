@@ -400,6 +400,15 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_sdf_smooth_union_gradient` | Unit gradient of optics_gfx_sdf_smooth_union with respect to position, from the two fields' unit gradients and their values. |
 | `optics_gfx_sdf_coverage` | Analytic coverage from a signed distance and the screen-space gradient magnitude of the field (`aa`, i.e. how many caller units one pixel spans; pass the result of the transform's scale extraction). |
 
+### `<optics/gfx/storage_kernel.h>`
+
+| Symbol | Description |
+|--------|-------------|
+| `optics_gfx_storage_kernel_supported` | Check that the device supports this binary format and binding model. |
+| `optics_gfx_storage_kernel_create` | Create a reusable pipeline, storage and staging buffers. |
+| `optics_gfx_storage_kernel_dispatch` | Upload the exact creation word count, dispatch 1..65535 groups per axis and replace the caller's words after completion. |
+| `optics_gfx_storage_kernel_release` |  |
+
 ### `<optics/gfx/vulkan.h>`
 
 | Symbol | Description |

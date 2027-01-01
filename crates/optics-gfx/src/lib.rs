@@ -83,6 +83,7 @@ mod image;
 mod indexed;
 mod paint;
 mod sampler;
+mod storage_kernel;
 mod surface;
 mod target;
 #[cfg(test)]
@@ -104,6 +105,7 @@ pub use image::*;
 pub use indexed::*;
 pub use paint::*;
 pub use sampler::*;
+pub use storage_kernel::*;
 pub use surface::*;
 pub use target::*;
 

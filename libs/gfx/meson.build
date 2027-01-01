@@ -33,6 +33,7 @@ have_dmabuf = host_machine.system() == 'linux'
 gfx_sources = files(
   'src/core/damage_history.c',
   'src/core/indexed.c',
+  'src/compute/storage.c',
   'src/core/damage_scope.c',
   'src/core/render_plan.c',
   'src/core/result.c',
@@ -258,6 +259,7 @@ install_headers('include/optics/gfx.h', subdir : 'optics')
 install_headers(
   'include/optics/gfx/core.h',
   'include/optics/gfx/indexed.h',
+  'include/optics/gfx/storage_kernel.h',
   'include/optics/gfx/math.h',
   'include/optics/gfx/curve.h',
   'include/optics/gfx/sdf.h',

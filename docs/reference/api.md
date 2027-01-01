@@ -19,6 +19,7 @@ lookup surfaces for this checkout.
 | `<optics/gfx/canvas_cpu.h>` | Yes              | Headless software (CPU) canvas: `optics_gfx_canvas_create (CPU backend)`, pixel readback. No Vulkan. |
 | `<optics/gfx/dmabuf.h>`     | Linux | Linux dma-buf import into sampled `optics_gfx_image` objects.            |
 | `<optics/gfx/shader_abi.h>` | Yes (preprocessor-only) | The shader-visible bindless and push-constant ABI: `OPTICS_GFX_SHADER_ABI`, the four set-0 binding numbers, the handle mask/shift, and `OPTICS_GFX_SHADER_PUSH_CONSTANT_BYTES` (160). Usable from C, C++, GLSL, HLSL, or Slang (ADR-0210). |
+| `<optics/gfx/storage_kernel.h>` | All | Synchronous storage-buffer compute, DXIL on D3D12. |
 | `<optics/gfx/compute.h>` | Linux, Android | Compute pipeline + dispatch (consumes Vulkan 1.3 SPIR-V directly). |
 | `<optics/gfx/effect.h>` | Linux, Android | Image-domain effects (blur, shadow). See [effect reference](effect.md). |
 | `<optics/text.h>`     | Iff `-Dtext=true`   | Sibling library: shaping, glyph atlas, text measure/draw.          |
@@ -54,6 +55,56 @@ Heavy resources are refcounted with atomic counters. The conventions:
   discarded.
 - `_release(handle)` decrements and destroys when the count hits zero.
   Null-safe.
+
+### Windows adapter selection
+
+Optics reads `OPTICS_GFX_D3D12_WARP` from the Windows process environment
+when creating a device. Set the policy before startup or before the first
+device request. The library never changes the environment.
+
+| Value | Direct3D 12 selection |
+| --- | --- |
+| Unset, `0`, or any unrecognized value | Require a compatible hardware adapter. |
+| `1` | Request Microsoft's WARP software adapter directly. |
+| `auto` | Try hardware first, then request WARP only if no compatible hardware adapter exists. |
+
+All choices require feature level 12.0, Shader Model 6.6 and enhanced
+barriers. In `auto` mode, enumeration errors, device failures such as
+out-of-memory or removal, and queue or pipeline initialization failures
+are returned to the caller. WARP uses the CPU, so a successful `auto`
+run alone does not verify hardware acceleration.
+
+### Storage kernels
+
+Query `optics_gfx_storage_kernel_supported(device, OPTICS_GFX_KERNEL_DXIL)`
+or Rust `StorageKernel::supports_dxil(&device)` before creating a kernel.
+Unsupported formats return `OPTICS_GFX_ERROR_UNSUPPORTED`. Vulkan users
+can continue using the separate SPIR-V compute interface.
+
+Compile trusted code offline, with a single `RWByteAddressBuffer` bound to
+`u0, space0`. No other resources or push constants are available.
+`optics_gfx_storage_kernel_create` borrows DXIL only during creation.
+The returned kernel holds a reference to its device. Reuse the kernel and
+staging buffers while the word count is unchanged. Release the kernel
+exactly once on its owning thread.
+
+`optics_gfx_storage_kernel_dispatch` takes a mutable array of exactly the
+declared word count and three group counts between 1 and 65535. Check
+the last group's bounds in the shader. On success the GPU result replaces
+the input after the fence completes, and on failure the input is unchanged.
+The operation synchronizes with the device's presentation queue. Account
+for both copies and the queue wait in the frame budget.
+
+Direct3D 12 dispatch has no wall-clock deadline. The device queue remains
+locked until completion or removal. A stalled driver or persistent system
+memory pressure can block the caller and presentation. Skip dispatch while
+the application is suspended. On `OPTICS_GFX_ERROR_DEVICE_LOST`, release the
+old kernel and create a new one against a replacement device.
+
+In Rust, use `unsafe { StorageKernel::from_dxil(&device, dxil, words.len()) }`
+only with validated shaders satisfying this binding and bounds contract.
+Call `kernel.dispatch(&mut words, [x, y, z])` with the group counts. Dropping
+the wrapper releases its resources.
 
 ### Indexed pass
 

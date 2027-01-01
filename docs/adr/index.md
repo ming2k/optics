@@ -269,3 +269,4 @@ module names. Earlier decisions keep their original vocabulary.
 | 0237 | [Sample independent DMA-BUF colour planes as one logical image](0237-independent-dmabuf-planes.md) | Draft |  |
 | 0238 | [Indexed pass blending, overlay depth layering and texture sampling](0238-indexed-pass-blending-layering-and-sampling.md) | Accepted |  |
 | 0239 | [Memory-only platform font discovery option for optics-text](0239-memory-only-text-font-discovery.md) | Accepted |  |
+| 0240 | [Synchronous storage kernels with explicit device capabilities](0240-synchronous-storage-kernels.md) | Accepted |  |
