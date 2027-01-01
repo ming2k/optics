@@ -46,13 +46,17 @@ class AndroidDeviceCI(unittest.TestCase):
                     runner = job["runs-on"]
                     if runner == "${{ matrix.runner }}":
                         matrix = job["strategy"]["matrix"]
-                        runners = matrix["runner"] + [row["runner"] for row in matrix.get("include", [])
-                                                        if "runner" in row]
+                        if "runner" in matrix:
+                            runners = matrix["runner"] + [row["runner"] for row in matrix.get("include", [])
+                                                          if "runner" in row]
+                        else:
+                            runners = [row["runner"] for row in matrix["include"]]
+                        self.assertTrue(runners)
                     else:
                         runners = [runner]
                     for target in runners:
                         self.assertIsInstance(target, str)
-                        self.assertRegex(target, r"^(?:ubuntu-\d\d\.\d\d(?:-arm)?|windows-\d{4})$")
+                        self.assertRegex(target, r"^(?:ubuntu-\d\d\.\d\d(?:-arm)?|windows-\d{4}|windows-11-arm)$")
 
     def test_lint_covers_workflows(self):
         steps = load(WORKFLOWS / "checks.yml")["jobs"]["workflow-lint"]["steps"]
