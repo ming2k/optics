@@ -13,6 +13,8 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.143] - 2027-01-01
+
 ### Added
 
 - Add capability queries and Rust bindings for synchronous, single-buffer
