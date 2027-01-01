@@ -5,36 +5,50 @@ import sys
 import tempfile
 
 def variants(shader):
-    yield "original", shader, 8
-    yield "smaller-group", shader.replace("numthreads(8,8,1)", "numthreads(4,4,1)"), 4
-    lazy = shader.replace("[NATIVE_DEPTH] = {};", "[NATIVE_DEPTH];")
-    yield "lazy-layers", lazy, 8
-    # Keep 32 full-precision layers per lane within 20 KiB of shared memory.
-    shared = lazy.replace("    float4 stack[NATIVE_DEPTH];", "").replace("    float opacity[NATIVE_DEPTH];", "")
-    shared = shared.replace('[shader("compute")]', '''groupshared float4 stack[NATIVE_DEPTH*32];
-groupshared float opacity[NATIVE_DEPTH*32];
-[shader("compute")]''').replace("numthreads(8,8,1)", "numthreads(8,4,1)")
-    shared = shared.replace("id:SV_DispatchThreadID)", "id:SV_DispatchThreadID, uint lane:SV_GroupIndex)")
-    shared = shared.replace("[depth]", "[depth*32+lane]").replace("[depth++]", "[(depth++)*32+lane]")
-    yield "shared-layers", shared, 4
-    # Only clear packets are exercised by this control. Keep both root descriptors.
-    clear = shader[:shader.index("    float4 stack[")] + """
-    while(link!=0){
-        uint base=word(link+1);
-        link=word(link);
-        if(word(base+4)==NATIVE_RECT)dst=optics_gfx_unpack_color(word(base+6));
+    def replace_body(src, signature, body):
+        i = src.index("{", src.index(signature)) + 1
+        return src[:i] + "\n" + body + src[src.index("\n}", i):]
+
+    # Each reduction preserves the full clear path. These isolated builds
+    # never provide test results or artifacts for the actual release.
+    yield "original", shader
+    yield "no-sample", replace_body(shader, "float4 sampleImage(", "return 1;")
+    yield "no-gradient", replace_body(shader, "float4 gradient(", "return 1;")
+    yield "no-sdf", shader.replace("optics_gfx_sdf_rrect(", "probeSdf(").replace(
+        "float shape(", "float probeSdf(float2 p,float2 h,float4 r,float c){return 0;}\nfloat shape(")
+    yield "no-layer", shader[:shader.index("        if(op==NATIVE_SAVE)")] + shader[shader.index("        float4 src;"):]
+    yield "no-vector-mask", shader[:shader.index("        if(mask!=0)")] + "        {\n" + shader[shader.index("            float2 a=pairAt(v)"):]
+    yield "no-triangle", shader[:shader.index("        }else{\n            float2 a=pairAt(v)")] + "        }else continue;\n" + shader[shader.index("        dst=blend(src,dst,mode)"):]
+    yield "nearest", replace_body(shader, "float4 sampleImage(", """
+    return texel(image,int2(floor(coord*float2(word(image),word(image+1)))),flags);""")
+    yield "scalar-loads", shader.replace("asfloat(commands.Load4(4*i))", "float4(scalar(i),scalar(i+1),scalar(i+2),scalar(i+3))").replace("asfloat(commands.Load2(4*i))", "float2(scalar(i),scalar(i+1))")
+    yield "rolled-sampling", replace_body(shader, "float4 sampleImage(", """
+    bool linear=(flags&1)!=0;
+    float2 p=coord*float2(word(image),word(image+1))-(linear?0.5:0.0);
+    int2 a=int2(floor(p));
+    float2 f=frac(p);
+    float4 left=0,top=0,result=0;
+    [loop]
+    for(int i=0;i<(linear?4:1);++i){
+        float4 tap=texel(image,a+int2(i&1,i>>1),flags);
+        if(!linear)return tap;
+        if((i&1)==0)left=tap;
+        else{
+            float4 row=lerp(left,tap,f.x);
+            if(i==1)top=row;
+            else result=lerp(top,row,f.y);
+        }
     }
-    pixels.Store(index,encode(rgba?dst.bgra:dst));
-}
-"""
-    yield "clear-only-control", clear, 8
+    return result;""")
+    yield "bounded-links", shader.replace("while(link!=0)", "for(uint n=0;link!=0 && n<65536;++n)")
+    yield "uniform-layer-index", shader.replace("stack[depth]", "stack[0]").replace("opacity[depth++]", "opacity[0]").replace("opacity[depth]", "opacity[0]")
 
 def main():
     native = Path("libs/gfx/src/native")
     path = native / "composite.slang"
     driver = native / "d3d12.c"
     original = driver.read_text()
-    for name, shader, height in variants(path.read_text()):
+    for name, shader in variants(path.read_text()):
         print("Probing", name, flush=True)
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "probe.slang"
@@ -46,14 +60,10 @@ def main():
             continue
         if not Path(".isolated-probe").exists():
             raise RuntimeError("Run only in the disposable source copy")
-        width = 4 if name == "smaller-group" else 8
         path.write_text(shader)
-        driver.write_text(original.replace("(s->e.width + 7) / 8", f"(s->e.width + {width-1}) / {width}")
-                          .replace("(s->e.height + 7) / 8", f"(s->e.height + {height-1}) / {height}"))
+        driver.write_text(original)
         subprocess.run(["meson", "compile", "-C", "probe-build", "test_offscreen_composite"], check=True, timeout=240)
         cases = ["offscreen_clear"]
-        if name != "clear-only-control":
-            cases.extend(["offscreen_image", "offscreen_rounded"])
         result = subprocess.run(["meson", "test", "-C", "probe-build", "--no-rebuild", "-j", "1", *cases], timeout=150)
         print(f"Probe {name} status {result.returncode}", flush=True)
 
