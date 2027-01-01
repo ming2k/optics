@@ -1,4 +1,4 @@
-name: ci-cross
+name: Windows
 
 permissions:
   contents: read
@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   windows:
-    name: build & test (windows-2025, D3D12, ${{ matrix.msystem }})
+    name: Build and test x86_64 (D3D12, ${{ matrix.msystem }})
     runs-on: windows-2025
     timeout-minutes: 35
     strategy:

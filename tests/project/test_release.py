@@ -32,7 +32,7 @@ gh() {
             fi ;;
         *git/tags*) echo '{"tag":"v1.2.3","object":{"type":"commit","sha":"tested"}}' ;;
         *actions/workflows*)
-            if [[ $FAULT == ci && $* == *ci-cross* ]]; then echo '{"workflow_runs":[]}'; else
+            if [[ $FAULT == *.yml && $* == *"/workflows/$FAULT/runs?"* ]]; then echo '{"workflow_runs":[]}'; else
                 echo '{"workflow_runs":[{"head_sha":"tested","status":"completed","conclusion":"success"}]}'
             fi ;;
         *--paginate*)
@@ -113,7 +113,10 @@ class Release(unittest.TestCase):
 
     def test_publication(self):
         script = JOBS["qualify"]["steps"][0]["run"] + "\n" + JOBS["publish"]["steps"][-1]["run"]
-        for fault in ["", "permission", "lightweight", "ci", "duplicate", "corrupt",
+        required = ["checks.yml", "linux.yml", "windows.yml", "android.yml", "wasi.yml", "rust.yml"]
+        for workflow in required:
+            self.assertTrue((ROOT / ".github/workflows" / workflow).is_file())
+        for fault in ["", "permission", "lightweight", *required, "duplicate", "corrupt",
                       "replaced", "upload", "moved", "digest", "notes", "public"]:
             with self.subTest(fault=fault), tempfile.TemporaryDirectory() as directory:
                 candidate = Path(directory, "candidate")

@@ -1,0 +1,71 @@
+name: Rust
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust-crates:
+    name: Test workspace with shared and static libraries
+    runs-on: ubuntu-24.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare the native toolchain
+        run: bash tools/ci/setup-linux.sh clang-19
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Build the C libraries for Cargo
+        run: |
+          meson setup build --buildtype=release
+          meson compile -C build
+
+      - name: cargo fmt + clippy + test (dynamic & static)
+        env:
+          VK_LOADER_DRIVERS_SELECT: 'lvp_icd.*'
+          OPTICS_GFX_ALLOW_SOFTWARE_DEVICE: 1
+          OPTICS_TEST_REQUIRE_GPU: 1
+          OPTICS_BUILD_DIR: ${{ github.workspace }}/build
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          RUSTDOCFLAGS="-D warnings" cargo doc --workspace --locked --no-deps
+          cargo test --workspace --locked
+          OPTICS_STATIC=1 cargo test --workspace --locked
+
+  rust-crates-msrv:
+    name: Check minimum Rust version (1.85.0)
+    runs-on: ubuntu-24.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare the native toolchain
+        run: bash tools/ci/setup-linux.sh clang-19
+
+      - name: Install Rust 1.85.0
+        run: rustup toolchain install 1.85.0 --profile minimal
+
+      - name: Install C libraries into a private prefix
+        run: |
+          meson setup build --buildtype=release --prefix "$RUNNER_TEMP/optics" --libdir lib
+          meson install -C build
+
+      - name: Check workspace on MSRV
+        env:
+          OPTICS_USE_INSTALLED: 1
+          PKG_CONFIG_PATH: ${{ runner.temp }}/optics/lib/pkgconfig
+        run: cargo +1.85.0 check --workspace --all-targets --locked

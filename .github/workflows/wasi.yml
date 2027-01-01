@@ -1,0 +1,66 @@
+name: WASI
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  wasi:
+    name: Test CPU and WebGPU consumers (wasm32-wasip1)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip1
+
+      - name: Prepare WASI build tools and Slang
+        run: bash tools/ci/setup-linux.sh cross
+
+      - name: Install the verified WASI SDK
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 --max-time 180 -o wasi.tar.gz \
+            https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-35/wasi-sdk-35.0-x86_64-linux.tar.gz
+          echo '92848e3c1e3ba924d88489232ab916af7e7ff143ae9dd5f0e437ee0ba4e88d72  wasi.tar.gz' | sha256sum -c -
+          mkdir wasi-sdk
+          tar -xzf wasi.tar.gz --strip-components=1 -C wasi-sdk
+          echo "WASI_SDK_PATH=$PWD/wasi-sdk" >> "$GITHUB_ENV"
+
+      - name: Test installed CPU SDK in Node
+        run: |
+          tools/wasm/build.sh "$RUNNER_TEMP/cpu" cpu
+          libs/gfx/tests/wasm/run.sh "$RUNNER_TEMP/cpu" cpu
+
+      - name: Install Playwright and matching Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-save --no-audit --no-fund playwright-core@1.64.1
+          modules="$RUNNER_TEMP/browser/node_modules"
+          "$modules/.bin/playwright-core" install --with-deps chromium
+          echo "PLAYWRIGHT_CORE_PATH=$modules/playwright-core" >> "$GITHUB_ENV"
+
+      - name: Run Rust CPU tests and exercise C and Rust WebGPU consumers in Chromium
+        run: |
+          tools/wasm/build.sh "$RUNNER_TEMP/webgpu" webgpu
+          export LIBCLANG_PATH="$WASI_SDK_PATH/lib" CLANG_PATH="$WASI_SDK_PATH/bin/clang"
+          export LD_LIBRARY_PATH="$LIBCLANG_PATH${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          export CARGO_TARGET_WASM32_WASIP1_RUNNER="node $PWD/libs/gfx/tests/wasm/run-rust.mjs"
+          cargo test --locked --release --target wasm32-wasip1 -p optics-gfx --tests -- --test-threads=1
+          export OPTICS_WEBGPU=1 OPTICS_PREBUILT_DIR="$RUNNER_TEMP/webgpu"
+          cargo build --locked --release --target wasm32-wasip1 -p optics-gfx --example wasi_browser
+          libs/gfx/tests/wasm/run.sh "$RUNNER_TEMP/webgpu" webgpu target/wasm32-wasip1/release/examples/wasi_browser.wasm

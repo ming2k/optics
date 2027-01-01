@@ -1,0 +1,166 @@
+name: Linux
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build and test ${{ matrix.arch }} (${{ matrix.compiler }}, ${{ matrix.config }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Exercise the Clang floor on both native architectures. Compare the
+        # newer Clang and the GCC floor under the same Ubuntu release.
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        config: [release, asan-ubsan]
+        compiler: [clang-19]
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+          - runner: ubuntu-26.04
+            arch: x86_64
+            compiler: clang-22
+            config: release
+            consumer_cc: gcc-15
+            consumer_cxx: g++-15
+          - runner: ubuntu-26.04
+            arch: x86_64
+            compiler: gcc-15
+            config: release
+            consumer_cc: clang-22
+            consumer_cxx: clang++-22
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare the native toolchain and stage Slang
+        run: |
+          bash tools/ci/setup-linux.sh ${{ matrix.compiler }} --stage-slang
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+
+      - name: Verify the release source archive without Slang on the consumer PATH
+        if: matrix.config == 'release' && matrix.runner == 'ubuntu-24.04'
+        run: |
+          sudo apt-get install -y --no-install-recommends libclang-19-dev
+          bash tools/ci/qualify-release.sh
+
+      - name: Enable Slang for development checks
+        run: echo "$RUNNER_TEMP/slang/bin" >> "$GITHUB_PATH"
+
+      - name: Configure (release)
+        if: matrix.config == 'release'
+        run: |
+          meson setup build -Dexamples=true -Dtests=true -Dshader_mode=source --buildtype=release \
+            -Dfuzz=${{ startsWith(matrix.compiler, 'gcc-') }}
+
+      - name: Configure (asan+ubsan)
+        if: matrix.config == 'asan-ubsan'
+        run: |
+          meson setup build -Dexamples=true -Dtests=true \
+            --buildtype=debugoptimized \
+            -Db_sanitize=address,undefined \
+            -Db_lundef=false
+
+      - name: Verify Meson selected the requested C and C++ toolchains
+        run: |
+          jq -e --arg compiler "${{ matrix.compiler }}" '
+            [.host.c, .host.cpp] | all(
+              (.id + "-" + ((.version // "") | split(".")[0])) == $compiler and
+              (.id != "clang" or .linker_id == "ld.lld")
+            )' build/meson-info/intro-compilers.json || {
+              meson introspect --compilers build
+              exit 1
+            }
+
+      - name: Compile
+        run: meson compile -C build
+
+      - name: "Test (headless: unit + e2e + lint + tooling)"
+        run: |
+          meson test -C build --no-rebuild --print-errorlogs \
+            --suite unit --suite e2e --suite lint --suite tooling
+
+      - name: Replay all committed seeds with the standalone driver
+        if: startsWith(matrix.compiler, 'gcc-')
+        run: meson test -C build --suite fuzz --no-rebuild --print-errorlogs
+
+      # Let the loader select the native manifest. Check the actual driver ID in device_hardware.
+      - name: "Test (integration: Lavapipe)"
+        env:
+          VK_LOADER_DRIVERS_SELECT: 'lvp_icd.*'
+          OPTICS_TEST_REQUIRE_CJK: 1
+          OPTICS_TEST_REQUIRE_GPU: 1
+          OPTICS_TEST_REQUIRE_LAVAPIPE: 1
+          OPTICS_TEST_REQUIRE_VALIDATION: 1
+          # The runner has no GPU; Phase B0's device_hardware gate otherwise
+          # deliberately fails on llvmpipe. The software lane reports the
+          # device and still asserts the compute prerequisites.
+          OPTICS_GFX_ALLOW_SOFTWARE_DEVICE: 1
+          # Leak detection & diagnostic hardening are ON: the root meson.build
+          # registers the default 'sanitizer' test setup (active under any b_sanitize)
+          # that binds LSAN_OPTIONS (tools/config/lsan.supp), abort behaviors, and timeouts.
+        run: |
+          export VK_LAYER_SETTINGS_PATH="$PWD/tools/config/vk_layer_settings.txt"
+          # Each Lavapipe process uses all runner cores. Avoid competing
+          # software GPUs while retaining the normal frame fence deadline.
+          meson test -C build --suite integration --no-rebuild -j 1 --print-errorlogs --max-lines 500
+
+      - name: "Verify installed prefix (pkg-config + C23 & C++23 consumer smoke)"
+        if: matrix.config == 'release'
+        run: bash tools/ci/check-installed-prefix.sh build
+
+      - name: Verify installed libraries with the other compiler
+        if: matrix.consumer_cc
+        env:
+          CC: ${{ matrix.consumer_cc }}
+          CXX: ${{ matrix.consumer_cxx }}
+        run: |
+          # Ubuntu packages the C++ driver in g++-N or clang-N.
+          package=$CC
+          if [[ $CC == gcc-* ]]; then package=$CXX; fi
+          sudo apt-get install -y --no-install-recommends "$package"
+          bash tools/ci/check-installed-prefix.sh build
+
+  feature-matrix:
+    name: Verify static graphics SDK without text
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare the native toolchain
+        run: |
+          bash tools/ci/setup-linux.sh clang-19
+
+      - name: Build the reduced static stack with attribution
+        run: |
+          meson setup build --buildtype=release -Dtests=true -Ddefault_library=static \
+            -Dtext=false -Dobserve_attribution=true
+          meson compile -C build
+
+      - name: Verify installed static SDK without text
+        run: bash tools/ci/check-installed-prefix.sh build
+
+      - name: Test the reduced stack on Lavapipe
+        env:
+          VK_LOADER_DRIVERS_SELECT: 'lvp_icd.*'
+          OPTICS_GFX_ALLOW_SOFTWARE_DEVICE: 1
+          OPTICS_TEST_REQUIRE_GPU: 1
+          OPTICS_TEST_REQUIRE_LAVAPIPE: 1
+        run: meson test -C build --no-rebuild -j 1 --print-errorlogs

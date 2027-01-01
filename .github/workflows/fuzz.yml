@@ -1,4 +1,4 @@
-name: ci-fuzz
+name: Fuzz
 
 # Fuzzing gate. Two modes:
 #
@@ -36,7 +36,7 @@ env:
 
 jobs:
   libfuzzer:
-    name: libFuzzer (fuzz_${{ matrix.name }}, clang)
+    name: Run libFuzzer (${{ matrix.name }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false

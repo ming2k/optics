@@ -242,7 +242,7 @@ meson test -C build leak_coverage canvas_damage_replay
 On Vulkan builds, run `meson test -C build resource_leak` to check GPU
 handle lifetimes as well.
 
-The [Linux workflow](../../../.github/workflows/ci.yml) checks both attribution
+The [Linux workflow](../../../.github/workflows/linux.yml) checks both attribution
 settings. The reduced Release build uses `-Dtext=false -Ddefault_library=static`
 with attribution enabled. It runs all available headless suites including
 `canvas_damage_replay` and GPU integration on Lavapipe.
@@ -264,7 +264,7 @@ Run the default correctness suites with `meson test -C build`. Select one test
 with `meson test -C build -v canvas_cpu`. Benchmarks and fuzz harnesses
 require explicit suite selection. Logs go to `build/meson-logs/testlog.txt`.
 
-The Linux [build and test matrix](../../../.github/workflows/ci.yml) runs
+The Linux [build and test matrix](../../../.github/workflows/linux.yml) runs
 Clang 19 with LLD on native x86_64 and ARM64 in release and ASan + UBSan
 configurations. Clang 22 with LLD and GCC 15 also run the full release
 checks on x86_64. Each job verifies Meson's C and C++ compiler selection.
@@ -311,7 +311,7 @@ failure cannot mask a plane-binding regression on Lavapipe. The
 producer and requires successful import on the specified DRM device.
 
 On Windows, use MSYS2 CLANG64 for Clang or UCRT64 for GCC. Run the same
-installed-package and WARP checks as [CI](../../../.github/workflows/ci-cross.yml).
+installed-package and WARP checks as [CI](../../../.github/workflows/windows.yml).
 Each software device can use the full CPU pool, so run one process at a time.
 
 ```sh
@@ -400,7 +400,7 @@ APK checks run in the Portico project.
 
 #### macOS verification status
 
-[ci-macos](../../../.github/workflows/ci-macos.yml) runs only by manual
+[macOS](../../../.github/workflows/ci-macos.yml) runs only by manual
 dispatch. Obtain the repository owner's explicit permission for each run
 as required by `AGENTS.md`, then select the revision and confirm
 `owner_approved` (off by default). Retries require a new dispatch.
@@ -549,7 +549,7 @@ When the compiler can link libFuzzer, each `*_corpus` test passes its
 directory to the engine with `-runs=0`. Otherwise the shared standalone
 driver runs each seed separately. Reconfigure after adding or removing
 seeds in standalone mode. The Linux GCC release job runs this standalone
-replay. The [fuzz workflow](../../../.github/workflows/ci-fuzz.yml)
+replay. The [fuzz workflow](../../../.github/workflows/fuzz.yml)
 requires the engine and runs time-limited exploration after replay.
 
 ## Golden References

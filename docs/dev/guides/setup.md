@@ -24,7 +24,7 @@ session is required.
 DXGI, standalone Slang with DXIL support and modern MinGW-w64 headers.
 Use the MSYS2 CLANG64 shell for Clang or UCRT64 for MinGW-w64 GCC.
 Install the compiler and dependencies from the same environment as in
-[Windows CI](../../../.github/workflows/ci-cross.yml). Use a separate build
+[Windows CI](../../../.github/workflows/windows.yml). Use a separate build
 directory for each environment. FreeType/HarfBuzz/FriBidi resolve through the
 bundled `subprojects/*.wrap` fallbacks; font discovery uses DirectWrite, so
 fontconfig is not needed. When forcing the fallbacks, disable two optional
@@ -146,7 +146,7 @@ ln -s build/compile_commands.json compile_commands.json
 
 Configure your editor to use the repository’s [.editorconfig](../../../.editorconfig)
 and [.clang-format](../../../.clang-format). To match CI exactly, run the
-`pipx install` command from the [format job](../../../.github/workflows/ci.yml)
+`pipx install` command from the [format job](../../../.github/workflows/checks.yml)
 and point your editor at that executable.
 
 Format a file in place with `clang-format -i path/to/file.c`. For a configured

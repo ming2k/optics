@@ -55,7 +55,7 @@ class AndroidDeviceCI(unittest.TestCase):
                         self.assertRegex(target, r"^(?:ubuntu-\d\d\.\d\d(?:-arm)?|windows-\d{4})$")
 
     def test_lint_covers_workflows(self):
-        steps = load(WORKFLOWS / "ci.yml")["jobs"]["workflow-lint"]["steps"]
+        steps = load(WORKFLOWS / "checks.yml")["jobs"]["workflow-lint"]["steps"]
         lint = [s for s in steps if s.get("uses", "").startswith("docker://rhysd/actionlint:")]
         args = [s["with"]["args"].split() for s in lint if "if" not in s and "continue-on-error" not in s]
         self.assertTrue(any(all(arg.startswith("-") for arg in call) for call in args))

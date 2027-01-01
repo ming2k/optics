@@ -18,7 +18,7 @@ and input for applications using its window loop.
 The Android profile targets arm64-v8a and API 33+ with the same
 [Vulkan requirements](../explanation/vulkan-backend.md#device-selection)
 as Linux. The text backend uses the NDK font matcher inside an application.
-The [Android SDK job](../../.github/workflows/ci.yml) cross-compiles the native
+The [Android SDK job](../../.github/workflows/android.yml) cross-compiles the native
 libraries and device tests with and without text and checks installation plans.
 It runs no device code. See [Android verification](guides/testing.md#android-verification)
 for the build commands. Activity hosting, packaging and device integration
@@ -52,7 +52,7 @@ release notes use these names; a platform moves up only when its gate is green.
 
 | Tier | Gate (CI) | Linux | Windows | macOS |
 |---|---|---|---|---|
-| **Builds** | native compile and `unit`, `e2e`, `lint` suites | `ci.yml` | `ci-cross.yml` on CLANG64 and UCRT64 | [Manual approval required](guides/testing.md#macos-verification-status) |
+| **Builds** | native compile and `unit`, `e2e`, `lint` suites | `linux.yml` | `windows.yml` on CLANG64 and UCRT64 | [Manual approval required](guides/testing.md#macos-verification-status) |
 | **Renders** | Required GPU integration including CPU pixel comparison | Lavapipe | D3D12 WARP | No resources available |
 | **Conforms** | A host exercises presentation and native input together | Portico | Portico | No automated checks |
 

@@ -103,7 +103,7 @@ the Portico Wayland hardware checks.
 ### Android device qualification
 
 Android remains experimental. Record coverage per release revision and
-device family. The [cross build](../../../.github/workflows/ci.yml)
+device family. The [cross build](../../../.github/workflows/android.yml)
 verifies the SDK. Run device qualification from Portico
 with `--require-clean` and save its report for each target. A skipped
 hardware job supplies no evidence. Verify the distributor-signed package
@@ -249,7 +249,7 @@ a readable PPM. Repeat with validation. Windowed smoke tests live in Portico.
 
 ## Create the Source Artifact
 
-The Linux x86-64 [CI job](../../../.github/workflows/ci.yml) and the tag
+The Linux x86-64 [CI job](../../../.github/workflows/linux.yml) and the tag
 workflow call the [same qualification script](../../../tools/ci/qualify-release.sh).
 The runner [stages Slang](../../../tools/ci/setup-linux.sh) 2026.21 and
 the script stages DXC v1.10.2611. Both downloads have pinned SHA-256 values.
@@ -300,8 +300,8 @@ also protect against a tag pointing to a modified workflow.
 Review the hardware results and coverage limits. Prepare exactly one
 nonempty `## [VERSION] - YYYY-MM-DD` changelog section. The workflow uses
 that section as the public notes. Push the release commit to main first.
-Wait for both `ci.yml` and `ci-cross.yml` push runs on that exact SHA to
-succeed. If enabled, verify the [Android nightly](#enable-the-android-release-check)
+Wait for Checks, Linux, Windows, Android, WASI and Rust push runs to
+succeed on that exact SHA. If enabled, verify the [Android nightly](#enable-the-android-release-check)
 on the same commit. Push one new annotated tag from the clean release checkout.
 
 ```bash

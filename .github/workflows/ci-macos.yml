@@ -1,4 +1,4 @@
-name: ci-macos
+name: macOS
 
 on:
   workflow_dispatch:
@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   macos:
-    name: macOS 26 arm64 (LLVM, headless)
+    name: Build and test aarch64 (Metal, headless)
     # Require a new, explicitly approved dispatch for each run, including retries.
     if: github.event_name == 'workflow_dispatch' && inputs.owner_approved && github.run_attempt == '1'
     runs-on: macos-26

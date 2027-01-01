@@ -1,0 +1,40 @@
+name: Android
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Build graphics and text SDK (arm64-v8a)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      NDK_VERSION: '29.0.14206865'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare NDK and Slang
+        run: |
+          bash tools/ci/setup-linux.sh cross
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "ndk;$NDK_VERSION"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+      - name: Build the native libraries without an APK
+        run: |
+          python3 tools/android/cross.py > "$RUNNER_TEMP/android.ini"
+          meson setup build-sdk --cross-file "$RUNNER_TEMP/android.ini" --buildtype=release -Dtext=false -Dtests=true
+          meson compile -C build-sdk
+          python3 -B tests/project/test_install_plan.py build-sdk
+          meson configure build-sdk -Dtext=true -Dprefer_static=true
+          meson compile -C build-sdk
+          python3 -B tests/project/test_install_plan.py build-sdk

@@ -17,7 +17,7 @@ and [public interface conventions](api-design.md).
 ## Formatting and lint
 
 [.clang-format](../../../.clang-format) defines layout for C, Objective-C
-and C++ sources and headers. The [CI workflow](../../../.github/workflows/ci.yml)
+and C++ sources and headers. The [Checks workflow](../../../.github/workflows/checks.yml)
 pins the formatter and checks tracked files. See [local formatting](../guides/setup.md#formatting)
 to reproduce the check. For Rust, use
 `cargo fmt --all --check` and the [workspace checks](../guides/testing.md#rust-workspace).

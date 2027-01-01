@@ -1,0 +1,53 @@
+name: Checks
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  format:
+    name: Formatting
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install clang-format
+        run: |
+          pipx install 'clang-format==22.1.8'
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Check tracked sources
+        shell: bash
+        run: |
+          git ls-files -z -- '*.c' '*.h' '*.m' '*.cpp' |
+            xargs -0 -r clang-format --dry-run --Werror --
+
+  workflow-lint:
+    name: Repository consistency
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Lint GitHub Actions workflows
+        uses: docker://rhysd/actionlint:1.7.12
+        with:
+          args: -color -shellcheck= -pyflakes=
+
+      - name: Check tracked shell scripts
+        shell: bash
+        run: git ls-files -z -- '*.sh' | xargs -0 -r shellcheck --
+
+      - name: Test release authorization and runner isolation without credentials
+        run: |
+          sudo apt-get install -y --no-install-recommends python3-yaml
+          /usr/bin/python3 -B tests/project/test_release.py
+          /usr/bin/python3 -B tests/project/test_android_ci.py

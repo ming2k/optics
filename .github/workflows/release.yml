@@ -1,4 +1,4 @@
-name: Source release
+name: Release
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
@@ -13,6 +13,7 @@ concurrency:
 
 jobs:
   qualify:
+    name: Verify source archive
     if: github.event.created && !github.event.deleted
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -36,7 +37,7 @@ jobs:
           gh api "$repo/git/tags/$object" | jq -e --arg sha "$GITHUB_SHA" --arg tag "$GITHUB_REF_NAME" \
             '.tag == $tag and .object.type == "commit" and .object.sha == $sha'
           echo "tag_object=$object" >> "$GITHUB_OUTPUT"
-          for workflow in ci.yml ci-cross.yml; do
+          for workflow in checks.yml linux.yml windows.yml android.yml wasi.yml rust.yml; do
             echo "Checking $workflow for $GITHUB_SHA"
             gh api "$repo/actions/workflows/$workflow/runs?branch=main&event=push&head_sha=$GITHUB_SHA&per_page=1" |
               jq -e --arg sha "$GITHUB_SHA" '.workflow_runs[0] |
@@ -71,6 +72,7 @@ jobs:
           compression-level: 0
 
   android:
+    name: Verify Android device results
     needs: qualify
     if: vars.OPTICS_ANDROID_RELEASE_GATE != '' && vars.OPTICS_ANDROID_RELEASE_GATE != 'false'
     environment: android-qualification
@@ -91,6 +93,7 @@ jobs:
         run: python3 -B tools/android/release_gate.py
 
   publish:
+    name: Publish source release
     needs: [qualify, android]
     # A skipped lab check is valid only while hardware qualification is disabled.
     if: >-
