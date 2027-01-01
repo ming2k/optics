@@ -13,6 +13,16 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.142] - 2027-01-01
+
+### Changed
+
+- Formatted `optics-gfx` indexed-pass Rust integration tests to match `rustfmt`.
+
+### Platform coverage
+
+- Verified Linux Vulkan, Meson version lockstep, and Rust workspace tests.
+
 ## [0.0.141] - 2027-01-01
 
 ### Added
