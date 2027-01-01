@@ -70,6 +70,7 @@ jobs:
       - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
         with:
           msystem: ${{ matrix.msystem }}
+          install: git
           pacboy: >-
             ${{ matrix.cc }}:p binutils:p meson:p ninja:p pkgconf:p
             freetype:p harfbuzz:p fribidi:p
@@ -116,3 +117,20 @@ jobs:
           if grep -qi vulkan <<< "$imports"; then exit 1; fi
           # WARP uses the entire CPU pool for each software device.
           meson test -C build --no-rebuild -j 1 --print-errorlogs --suite integration
+
+      - name: Diagnose ARM64 compositor failure in isolated builds
+        if: failure() && matrix.arch == 'aarch64'
+        timeout-minutes: 12
+        shell: msys2 {0}
+        env:
+          OPTICS_GFX_D3D12_WARP: "1"
+          OPTICS_TEST_REQUIRE_GPU: "1"
+        run: |
+          set -euo pipefail
+          export PATH="/c/slang/bin:$PATH"
+          probe=$(mktemp -d)
+          git archive HEAD | tar -x -C "$probe"
+          cd "$probe"
+          touch .isolated-probe
+          meson setup probe-build -Dexamples=false -Dtests=true --buildtype=debugoptimized
+          python3 -B tools/ci/probe-warp.py

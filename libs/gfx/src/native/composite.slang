@@ -77,20 +77,8 @@ float4 sampleImage(uint image,float2 coord,uint flags){
     p-=0.5;
     int2 a=int2(floor(p));
     float2 f=frac(p);
-    // Keep a single texel decode in the bilinear loop. Inlining all four
-    // taps duplicates address, format and color conversion for every caller.
-    float4 left=0,top=0,result=0;
-    [loop]
-    for(int i=0;i<4;++i){
-        float4 tap=texel(image,a+int2(i&1,i>>1),flags);
-        if((i&1)==0)left=tap;
-        else{
-            float4 row=lerp(left,tap,f.x);
-            if(i==1)top=row;
-            else result=lerp(top,row,f.y);
-        }
-    }
-    return result;
+    return lerp(lerp(texel(image,a,flags),texel(image,a+int2(1,0),flags),f.x),
+                lerp(texel(image,a+int2(0,1),flags),texel(image,a+1,flags),f.x),f.y);
 }
 float shape(uint pc,float2 p){
     float4 inv=four(pc+8),box=four(pc+32),radii=four(pc+16),shadow=four(pc+12);
