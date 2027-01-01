@@ -11,6 +11,19 @@ architecture and layer contracts live in [Testing](testing.md).
 
 ---
 
+## Test with a downstream worktree
+
+Run `git worktree list` in each repository before creating a checkout.
+A workspace path may be a symlink to the primary Optics checkout. Check
+`pwd -P` and `git branch --show-current` before editing it.
+
+Build Optics once per source tree. In the consumer's linked worktree,
+point both the Rust bindings and native library paths at that same build.
+Keep path overrides in the consumer's ignored Cargo configuration.
+Use separate build directories for release checks. Before promoting a
+change, verify the consumer on its pinned dependencies and review
+`git diff --cached` for local paths and lockfile changes.
+
 ## 1. One Build Tree, One Source of Truth
 
 The Meson tree is the authority for every C library, example, and test.
