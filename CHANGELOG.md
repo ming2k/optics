@@ -13,6 +13,8 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.140] - 2027-01-01
+
 ### Added
 
 - Rust renderers can use `IndexedPipelineCache` to reuse a bounded set of
@@ -27,6 +29,11 @@ silently reading a different descriptor layout.
 - `optics-build` now checks each native dependency's project build directory
   when Cargo supplies no package path and no component override is set.
   Changing that directory also triggers a new probe.
+
+### Platform coverage
+
+- GPU tests covered Linux Vulkan. Metal 4, Android devices and physical
+  display presentation remain unverified for this release.
 
 ## [0.0.139] - 2026-12-31
 
