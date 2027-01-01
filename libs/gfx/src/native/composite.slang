@@ -32,12 +32,8 @@ float edge(float2 a,float2 b,float2 p) {
     float2 d=b-a;
     return d.x*(p.y-a.y)-d.y*(p.x-a.x);
 }
-// Evaluate all three top-left ties together. Short-circuiting each edge
-// separately creates divergent exits from the command loop on WARP.
-bool insideTriangle(float3 e,float2 a,float2 b,float2 c) {
-    float3 x=float3(a.x,b.x,c.x),y=float3(a.y,b.y,c.y);
-    bool3 inclusive=(y.yzx>y.zxy) | ((y.yzx==y.zxy) & (x.yzx<x.zxy));
-    return all((e>0) | ((e==0) & inclusive));
+bool inside(float e,float2 a,float2 b) {
+    return e>0 || (e==0 && (a.y>b.y || (a.y==b.y && a.x<b.x)));
 }
 float4 gradient(uint pc,float2 p) {
     float2 start=pairAt(pc+8), delta=pairAt(pc+10)-start;
@@ -154,8 +150,8 @@ void opticsComposite(uint3 id:SV_DispatchThreadID){
             uint vb=v+4,vc=v+8;
             if(det<0){float2 t=b;b=c;c=t;vb=v+8;vc=v+4;det=-det;}
             float3 e=float3(edge(b,c,p),edge(c,a,p),edge(a,b,p));
-            if(!insideTriangle(e,a,b,c))continue;
-            e/=det;
+            if(!inside(e.x,b,c)||!inside(e.y,c,a)||!inside(e.z,a,b))continue;
+            e*=rcp(det);
             src=optics_gfx_unpack_color(word(v+2))*e.x+optics_gfx_unpack_color(word(vb+2))*e.y+optics_gfx_unpack_color(word(vc+2))*e.z;
             if(op==1)src=gradient(pc,p);
             if(image!=0){

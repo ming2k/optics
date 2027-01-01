@@ -5,22 +5,30 @@ import sys
 import tempfile
 
 def variants(shader):
-    yield "vector-edges", shader
+    yield "reciprocal", shader
+    shader = shader.replace("e*=rcp(det);", "e/=det;")
     a = shader.index("            float2 a=pairAt(v)")
-    b = shader.index("            if(op==1)src=gradient", a)
-    c = shader.index("            if(image!=0)", b)
+    b = shader.index("            e/=det;")
+    c = shader.index("            if(op==1)src=gradient", b)
     end = shader.index("        dst=blend(src,dst,mode)", c)
-    yield "no-triangle", shader[:a] + "            continue;\n        }\n" + shader[end:]
-    yield "no-triangle-texture", shader[:c] + "        }\n" + shader[end:]
-    yield "solid-triangle", shader[:shader.index("            e/=det;")] + "            src=1;\n        }\n" + shader[end:]
-    yield "no-edges", shader.replace("if(!insideTriangle(e,a,b,c))continue;", "")
-    yield "fixed-winding", shader.replace("if(det<0){float2 t=b;b=c;c=t;vb=v+8;vc=v+4;det=-det;}", "")
-    yield "no-det-exit", shader.replace("if(abs(det)<1e-10)continue;", "")
-    yield "flat-color", shader[:shader.index("            src=optics_gfx_unpack_color(word(v+2))")] + "            src=1;\n" + shader[b:]
-    yield "indexed-winding", shader.replace("if(det<0){float2 t=b;b=c;c=t;vb=v+8;vc=v+4;det=-det;}",
-        "vb=det<0?v+8:v+4;vc=det<0?v+4:v+8;b=pairAt(vb);c=pairAt(vc);det=abs(det);")
-    yield "select-winding", shader.replace("if(det<0){float2 t=b;b=c;c=t;vb=v+8;vc=v+4;det=-det;}",
-        "bool flip=det<0;float2 t=b;b=flip?c:b;c=flip?t:c;vb=flip?v+8:v+4;vc=flip?v+4:v+8;det=abs(det);")
+    def solid(expr):
+        return shader[:b] + "            src=" + expr + ";\n        }\n" + shader[end:]
+    yield "edges-as-color", solid("float4(e,1)")
+    yield "weights-as-color", solid("float4(e/det,1)")
+    yield "first-vertex", solid("optics_gfx_unpack_color(word(v+2))")
+    yield "first-weight", solid("optics_gfx_unpack_color(word(v+2))*e.x/det")
+    yield "only-colors", shader[:c] + "        }\n" + shader[end:]
+    yield "no-division", shader.replace("e/=det;", "")
+    yield "constant-weights", shader.replace("e/=det;", "e=float3(0.2,0.3,0.5);")
+    yield "only-gradient", solid("gradient(pc,p)")
+    yield "no-attributes", shader[:a] + "            src=gradient(pc,p);\n        }\n" + shader[end:]
+    yield "precise-det", shader.replace("float det=", "precise float det=")
+    yield "precise-edges", shader.replace("float3 e=", "precise float3 e=")
+    yield "dot-edges", shader.replace("d.x*(p.y-a.y)-d.y*(p.x-a.x)", "dot(float2(-d.y,d.x),p-a)")
+    yield "absolute-det", shader.replace("e/=det;", "e/=abs(edge(a,b,c));")
+    yield "sum-weights", shader.replace("e/=det;", "e/=e.x+e.y+e.z;")
+    yield "offset-pixel", shader.replace("float2 p=float2(id.xy)+0.5;", "float2 p=float2(id.xy)+0.50001;")
+    yield "no-swap", shader.replace("if(det<0){float2 t=b;b=c;c=t;vb=v+8;vc=v+4;det=-det;}", "if(det<0)continue;")
 
 def main():
     native = Path("libs/gfx/src/native")
