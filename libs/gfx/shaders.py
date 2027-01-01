@@ -35,6 +35,8 @@ SHADERS = [
     ['vulkan', 'indexed',            'frag', 'indexed_depth',           ['DEPTH_ONLY=1']],
     ['vulkan', 'indexed',            'frag', 'indexed',                 []],
     ['vulkan', 'indexed',            'frag', 'indexed_unorm',           ['ENCODE_SRGB=1']],
+    ['vulkan', 'indexed',            'frag', 'indexed_blend',           ['BLEND=1']],
+    ['vulkan', 'indexed',            'frag', 'indexed_blend_unorm',     ['BLEND=1', 'ENCODE_SRGB=1']],
     ['canvas', 'canvas_solid',       'vert', 'canvas_solid',            []],
     ['canvas', 'canvas_solid',       'frag', 'canvas_solid',            []],
     ['canvas', 'canvas_gradient',    'frag', 'canvas_gradient',         []],

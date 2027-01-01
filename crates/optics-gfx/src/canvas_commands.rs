@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// One pre-positioned glyph quad sampled from an R8 coverage atlas.
+pub use sys::optics_gfx_glyph_quad as GlyphQuad;
+
 /// Orthogonal configuration for [`CanvasCommands::draw_image_with`].
 ///
 /// Any combination of sampler override, normalized source sub-rectangle,
@@ -292,6 +295,67 @@ impl CanvasCommands<'_> {
             __bindgen_anon_1: sys::optics_gfx_brush__bindgen_ty_1 { image },
         };
         self.draw_geometry(&geom, &Brush { raw: brush });
+    }
+
+    /// Draw a batched R8 coverage glyph run sampled from a GPU [`Image`].
+    pub fn draw_glyph_run(&self, atlas: &Image, sampler: Option<&Sampler>, quads: &[GlyphQuad]) {
+        if quads.is_empty() {
+            return;
+        }
+        let Ok(quad_count) = u32::try_from(quads.len()) else {
+            return;
+        };
+        let desc = sys::optics_gfx_glyph_run_desc {
+            type_: sys::optics_gfx_struct_type::OPTICS_GFX_TYPE_GLYPH_RUN_DESC,
+            next: std::ptr::null(),
+            atlas: atlas.raw,
+            host_coverage: std::ptr::null(),
+            host_atlas_w: 0,
+            host_atlas_h: 0,
+            sampler: sampler.map_or(std::ptr::null_mut(), |s| s.raw),
+            quads: quads.as_ptr(),
+            quad_count,
+        };
+        // SAFETY: `atlas`, `sampler` and `quads` are live for this call; C copies quads
+        // and retains the GPU image/sampler for the frame.
+        unsafe { sys::optics_gfx_canvas_draw_glyph_run(self.raw, &desc) };
+    }
+
+    /// Draw a batched R8 coverage glyph run sampled from a host-resident R8
+    /// coverage buffer on a CPU Canvas.
+    pub fn draw_glyph_run_host(
+        &self,
+        coverage: &[u8],
+        atlas_w: u32,
+        atlas_h: u32,
+        quads: &[GlyphQuad],
+    ) {
+        if quads.is_empty() || atlas_w == 0 || atlas_h == 0 {
+            return;
+        }
+        let Some(expected) = (atlas_w as usize).checked_mul(atlas_h as usize) else {
+            return;
+        };
+        if coverage.len() < expected {
+            return;
+        }
+        let Ok(quad_count) = u32::try_from(quads.len()) else {
+            return;
+        };
+        let desc = sys::optics_gfx_glyph_run_desc {
+            type_: sys::optics_gfx_struct_type::OPTICS_GFX_TYPE_GLYPH_RUN_DESC,
+            next: std::ptr::null(),
+            atlas: std::ptr::null_mut(),
+            host_coverage: coverage.as_ptr(),
+            host_atlas_w: atlas_w,
+            host_atlas_h: atlas_h,
+            sampler: std::ptr::null_mut(),
+            quads: quads.as_ptr(),
+            quad_count,
+        };
+        // SAFETY: `coverage` has at least `atlas_w * atlas_h` bytes and `quads`
+        // is valid for the synchronous CPU rasterization call.
+        unsafe { sys::optics_gfx_canvas_draw_glyph_run(self.raw, &desc) };
     }
 
     /// The underlying raw `optics_gfx_canvas` pointer. Borrowed; the `Canvas`

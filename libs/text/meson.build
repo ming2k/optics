@@ -21,7 +21,10 @@ foreach dep : text_backend_deps
 endforeach
 
 text_host_system = host_machine.system()
-if text_host_system == 'linux'
+text_discovery = get_option('text_font_discovery')
+if text_discovery == 'none' or (text_discovery == 'auto' and text_host_system == 'wasi')
+  text_platform_sources = files('src/txt_platform_font_memory.c')
+elif text_host_system == 'linux'
   fc_dep = dependency('fontconfig', required : true)
   text_backend_deps += fc_dep
   text_platform_sources = files('src/txt_platform_font_fontconfig.c')

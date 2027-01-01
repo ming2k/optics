@@ -53,6 +53,7 @@ impl Drop for SubmittedFrame<'_> {
 /// Record draws between [`Canvas::begin_session`] and [`CanvasSession::end`].
 pub struct Canvas {
     pub(crate) raw: *mut sys::optics_gfx_canvas,
+    borrowed: bool,
 }
 
 /// Load policy for one [`Canvas`] pass.
@@ -190,6 +191,18 @@ fn with_raw_canvas_pass_desc<T>(
 }
 
 impl Canvas {
+    /// Borrow a live `optics_gfx_canvas` owned by an external presenter.
+    /// Dropping this view does not release the underlying canvas.
+    ///
+    /// # Safety
+    /// `raw` must remain live and exclusively accessed for the view's lifetime.
+    pub unsafe fn borrow_raw(raw: *mut sys::optics_gfx_canvas) -> Canvas {
+        Canvas {
+            raw,
+            borrowed: true,
+        }
+    }
+
     pub fn new(surface: &Surface) -> Result<Canvas, Error> {
         let desc = sys::optics_gfx_canvas_desc {
             type_: sys::optics_gfx_struct_type::OPTICS_GFX_TYPE_CANVAS_DESC,
@@ -198,7 +211,10 @@ impl Canvas {
         };
         let mut out: *mut sys::optics_gfx_canvas = std::ptr::null_mut();
         Error::check(unsafe { sys::optics_gfx_canvas_create(&desc, &mut out) })?;
-        Ok(Canvas { raw: out })
+        Ok(Canvas {
+            raw: out,
+            borrowed: false,
+        })
     }
 
     /// Create a headless **software (CPU)** canvas with a `width`x`height`
@@ -220,7 +236,10 @@ impl Canvas {
         };
         let mut out: *mut sys::optics_gfx_canvas = std::ptr::null_mut();
         Error::check(unsafe { sys::optics_gfx_canvas_create(&desc, &mut out) })?;
-        Ok(Canvas { raw: out })
+        Ok(Canvas {
+            raw: out,
+            borrowed: false,
+        })
     }
 
     /// Begin a pass, borrowing all writable state until the session ends.
@@ -330,8 +349,10 @@ impl GradientStop {
 
 impl Drop for Canvas {
     fn drop(&mut self) {
-        // SAFETY: both constructors transfer one reference to this handle.
-        unsafe { sys::optics_gfx_canvas_release(self.raw) };
+        if !self.borrowed {
+            // SAFETY: both owned constructors transfer one reference to this handle.
+            unsafe { sys::optics_gfx_canvas_release(self.raw) };
+        }
     }
 }
 

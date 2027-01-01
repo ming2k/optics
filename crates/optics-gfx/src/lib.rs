@@ -89,7 +89,7 @@ mod target;
 mod tests;
 
 pub use canvas::*;
-pub use canvas_commands::ImageDrawOpts;
+pub use canvas_commands::{GlyphQuad, ImageDrawOpts};
 pub use color::*;
 pub use corner_radii::*;
 pub use device::*;

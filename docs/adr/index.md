@@ -261,9 +261,11 @@ module names. Earlier decisions keep their original vocabulary.
 | 0229 | [Unified single-tree tooltips, placement physics, and presented-state damage](0229-unified-single-tree-tooltips-and-placement-physics.md) | Accepted | [0230](0230-touch-modality-scroll-physics-and-android-host-integration.md) |
 | 0230 | [Pointer modality, direct-manipulation scroll physics, and Android host services](0230-touch-modality-scroll-physics-and-android-host-integration.md) | Accepted |  |
 | 0231 | [Shared insertion geometry for shaped and styled text](0231-text-insertion-geometry.md) | Accepted |  |
-| 0232 | [Portable indexed triangles and Canvas composition](0232-portable-indexed-pass.md) | Accepted |  |
+| 0232 | [Portable indexed triangles and Canvas composition](0232-portable-indexed-pass.md) | Accepted | [0238](0238-indexed-pass-blending-layering-and-sampling.md) |
 | 0233 | [Delayed pointer hints and explicit rectangle placement](0233-pointer-tooltip-dwell.md) | Draft |  |
 | 0234 | [Resolve IME geometry from the displayed lines](0234-composed-text-geometry.md) | Accepted |  |
 | 0235 | [Separate Optics graphics infrastructure from the Portico application framework](0235-optics-and-portico.md) | Accepted |  |
 | 0236 | [Exact SDK version identity across C and Rust](0236-sdk-version-identity.md) | Draft |  |
 | 0237 | [Sample independent DMA-BUF colour planes as one logical image](0237-independent-dmabuf-planes.md) | Draft |  |
+| 0238 | [Indexed pass blending, overlay depth layering and texture sampling](0238-indexed-pass-blending-layering-and-sampling.md) | Accepted |  |
+| 0239 | [Memory-only platform font discovery option for optics-text](0239-memory-only-text-font-discovery.md) | Accepted |  |

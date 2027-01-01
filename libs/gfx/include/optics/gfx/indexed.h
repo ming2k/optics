@@ -1,7 +1,9 @@
-/* Portable opaque, indexed triangle lists. All colors including the clear and
- * tint are linear sRGB in [0,1] with alpha 1. The default surface stores sRGB.
- * Coordinates after the column-major transform use x right, y up and z in
- * [0,w]. Both windings are visible. The depth test is strict less than. */
+/* Portable indexed triangle lists with optional alpha/additive blending,
+ * depth-cleared overlay draws and texture sampling control. Clear colors are
+ * opaque linear sRGB in [0,1]; vertex colors and tints allow alpha in [0,1].
+ * The default surface stores sRGB. Coordinates after the column-major
+ * transform use x right, y up and z in [0,w]. Both windings are visible.
+ * The depth test is strict less than. */
 #pragma once
 
 #include <optics/gfx/core.h>
@@ -15,15 +17,27 @@ typedef struct optics_gfx_indexed_pipeline optics_gfx_indexed_pipeline;
 
 typedef struct optics_gfx_indexed_texture optics_gfx_indexed_texture;
 
+typedef enum optics_gfx_indexed_filter : uint32_t {
+    OPTICS_GFX_INDEXED_FILTER_NEAREST = 0u,
+    OPTICS_GFX_INDEXED_FILTER_LINEAR = 1u,
+} optics_gfx_indexed_filter;
+
+typedef enum optics_gfx_indexed_address : uint32_t {
+    OPTICS_GFX_INDEXED_ADDRESS_CLAMP = 0u,
+    OPTICS_GFX_INDEXED_ADDRESS_REPEAT = 1u,
+} optics_gfx_indexed_address;
+
 /* Tightly packed straight-alpha sRGB RGBA8. UV (0,0) is the top left.
- * Nearest sampling clamps outside the image. The default shader discards
- * samples with alpha below 0.5, including their depth writes. */
+ * Zero-initialized sampling selects nearest clamp-to-edge. The opaque
+ * default shader discards samples with alpha below 0.5, including depth. */
 typedef struct optics_gfx_indexed_texture_desc {
     optics_gfx_struct_type type;
     const void *next;
     uint32_t width, height;
     const uint8_t *rgba;
     size_t byte_count;
+    optics_gfx_indexed_filter filter;
+    optics_gfx_indexed_address address;
 } optics_gfx_indexed_texture_desc;
 #define OPTICS_GFX_INDEXED_TEXTURE_DESC_INIT {.type = OPTICS_GFX_TYPE_INDEXED_TEXTURE_DESC}
 
@@ -77,7 +91,10 @@ typedef struct optics_gfx_indexed_geometry_desc {
 
 typedef enum optics_gfx_indexed_flags : uint32_t {
     OPTICS_GFX_INDEXED_CAST_DEPTH = 1u,
-    OPTICS_GFX_INDEXED_DEPTH_ONLY = 2u, /* requires CAST_DEPTH */
+    OPTICS_GFX_INDEXED_DEPTH_ONLY = 2u,     /* requires CAST_DEPTH */
+    OPTICS_GFX_INDEXED_BLEND_ALPHA = 4u,    /* premul src-over, depth test read-only */
+    OPTICS_GFX_INDEXED_BLEND_ADDITIVE = 8u, /* additive (1, 1), depth test read-only */
+    OPTICS_GFX_INDEXED_OVERLAY = 16u,       /* second pass: load color, clear depth */
 } optics_gfx_indexed_flags;
 
 typedef struct optics_gfx_indexed_draw {

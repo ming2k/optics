@@ -17,7 +17,7 @@ typedef struct optics_gfx_vk_texture_page {
     struct optics_gfx_vk_texture_page *next;
     VkDescriptorSetLayout layout;
     VkDescriptorPool pool;
-    optics_gfx_sampler *sampler;
+    optics_gfx_sampler *samplers[2][2];
     uint32_t used;
     indexed_texture *free;
     indexed_texture slots[page_size];
@@ -30,7 +30,9 @@ static void destroy_page(optics_gfx_device *d, texture_page *page) {
         vkDestroyDescriptorSetLayout(d->device, page->layout, nullptr);
         OPTICS_GFX_OBSERVE_RELEASE(d, OPTICS_GFX_SCOPE_DEVICE, "vk_layout", "gfx/core", 0);
     }
-    optics_gfx_sampler_release(page->sampler);
+    for (uint32_t f = 0; f < 2; ++f)
+        for (uint32_t a = 0; a < 2; ++a)
+            optics_gfx_sampler_release(page->samplers[f][a]);
     optics_gfx_internal_free(d, page);
 }
 
@@ -92,16 +94,27 @@ static optics_gfx_result create_page(optics_gfx_device *d, texture_page **out) {
     texture_page *page = optics_gfx_internal_alloc(d, sizeof *page);
     if (!page)
         return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
-    const optics_gfx_sampler_desc sampler = {
-        .type = OPTICS_GFX_TYPE_SAMPLER_DESC,
-        .min_filter = OPTICS_GFX_FILTER_NEAREST,
-        .mag_filter = OPTICS_GFX_FILTER_NEAREST,
-        .mipmap_mode = OPTICS_GFX_FILTER_NEAREST,
-        .address_u = OPTICS_GFX_ADDRESS_CLAMP_TO_EDGE,
-        .address_v = OPTICS_GFX_ADDRESS_CLAMP_TO_EDGE,
-        .address_w = OPTICS_GFX_ADDRESS_CLAMP_TO_EDGE,
-    };
-    optics_gfx_result r = optics_gfx_sampler_create(d, &sampler, &page->sampler);
+    optics_gfx_result r = OPTICS_GFX_OK;
+    for (uint32_t f = 0; r == OPTICS_GFX_OK && f < 2; ++f) {
+        const optics_gfx_filter filter = f == OPTICS_GFX_INDEXED_FILTER_LINEAR
+                                             ? OPTICS_GFX_FILTER_LINEAR
+                                             : OPTICS_GFX_FILTER_NEAREST;
+        for (uint32_t a = 0; r == OPTICS_GFX_OK && a < 2; ++a) {
+            const optics_gfx_address_mode address = a == OPTICS_GFX_INDEXED_ADDRESS_REPEAT
+                                                        ? OPTICS_GFX_ADDRESS_REPEAT
+                                                        : OPTICS_GFX_ADDRESS_CLAMP_TO_EDGE;
+            const optics_gfx_sampler_desc sampler = {
+                .type = OPTICS_GFX_TYPE_SAMPLER_DESC,
+                .min_filter = filter,
+                .mag_filter = filter,
+                .mipmap_mode = OPTICS_GFX_FILTER_NEAREST,
+                .address_u = address,
+                .address_v = address,
+                .address_w = address,
+            };
+            r = optics_gfx_sampler_create(d, &sampler, &page->samplers[f][a]);
+        }
+    }
     if (r == OPTICS_GFX_OK) {
         VkResult vr = allocate_sets(d, page);
         if (vr != VK_SUCCESS) {
@@ -157,7 +170,9 @@ static void release_slot(optics_gfx_device *d, indexed_texture *slot) {
 }
 
 optics_gfx_result optics_gfx_backend_texture_init(optics_gfx_indexed_texture *t, uint32_t width,
-                                                  uint32_t height, const uint8_t *rgba) {
+                                                  uint32_t height, const uint8_t *rgba,
+                                                  optics_gfx_indexed_filter filter,
+                                                  optics_gfx_indexed_address address) {
     optics_gfx_device *d = t->device;
     if (width > d->props.limits.maxImageDimension2D || height > d->props.limits.maxImageDimension2D)
         return OPTICS_GFX_ERROR_OUT_OF_RANGE;
@@ -183,7 +198,7 @@ optics_gfx_result optics_gfx_backend_texture_init(optics_gfx_indexed_texture *t,
         .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
     };
     const VkDescriptorImageInfo sampler = {
-        .sampler = optics_gfx_sampler_vk_sampler(slot->page->sampler),
+        .sampler = optics_gfx_sampler_vk_sampler(slot->page->samplers[filter][address]),
     };
     const VkWriteDescriptorSet writes[] = {
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,

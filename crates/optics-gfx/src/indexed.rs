@@ -47,18 +47,69 @@ impl Drop for IndexedGeometry {
     }
 }
 
+/// Texture magnification and minification filter for [`IndexedTexture`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum IndexedFilter {
+    #[default]
+    Nearest,
+    Linear,
+}
+
+/// Texture UV wrap mode for [`IndexedTexture`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum IndexedAddress {
+    #[default]
+    Clamp,
+    Repeat,
+}
+
 /// Immutable straight-alpha sRGB RGBA8. Texels are tightly packed, top to bottom.
-/// The default shader samples nearest, clamps to the edge and discards alpha < 0.5.
+/// Opaque draws use alpha < 0.5 cutout in the default shader; blended draws
+/// composite continuously using premultiplied or additive blending.
 pub struct IndexedTexture(*mut sys::optics_gfx_indexed_texture);
 
 impl IndexedTexture {
     pub fn new(device: &Device, width: u32, height: u32, rgba: &[u8]) -> Result<Self, Error> {
+        Self::with_sampler(
+            device,
+            width,
+            height,
+            rgba,
+            IndexedFilter::Nearest,
+            IndexedAddress::Clamp,
+        )
+    }
+
+    pub fn with_sampler(
+        device: &Device,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+        filter: IndexedFilter,
+        address: IndexedAddress,
+    ) -> Result<Self, Error> {
         let desc = sys::optics_gfx_indexed_texture_desc {
             type_: sys::optics_gfx_struct_type::OPTICS_GFX_TYPE_INDEXED_TEXTURE_DESC,
             width,
             height,
             rgba: rgba.as_ptr(),
             byte_count: rgba.len(),
+            filter: match filter {
+                IndexedFilter::Nearest => {
+                    sys::optics_gfx_indexed_filter::OPTICS_GFX_INDEXED_FILTER_NEAREST
+                }
+                IndexedFilter::Linear => {
+                    sys::optics_gfx_indexed_filter::OPTICS_GFX_INDEXED_FILTER_LINEAR
+                }
+            },
+            address: match address {
+                IndexedAddress::Clamp => {
+                    sys::optics_gfx_indexed_address::OPTICS_GFX_INDEXED_ADDRESS_CLAMP
+                }
+                IndexedAddress::Repeat => {
+                    sys::optics_gfx_indexed_address::OPTICS_GFX_INDEXED_ADDRESS_REPEAT
+                }
+            },
             ..Default::default()
         };
         let mut raw = std::ptr::null_mut();
@@ -136,9 +187,19 @@ pub enum IndexedViews {
     DepthOnly,
 }
 
-/// One two-sided opaque triangle list. The column-major transform maps
-/// positions to clip space (+Y up, 0 <= Z <= W). Tint multiplies vertex
-/// color in linear sRGB. All color channels are in `[0, 1]` with alpha 1.
+/// Blending mode for an [`IndexedDraw`]. Blended draws test depth read-only.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum IndexedBlend {
+    #[default]
+    Opaque,
+    Alpha,
+    Additive,
+}
+
+/// One two-sided triangle list. The column-major transform maps positions to
+/// clip space (+Y up, 0 <= Z <= W). Tint multiplies vertex color in linear sRGB.
+/// Channels are in `[0, 1]`. Setting `overlay` renders in a second pass that
+/// preserves color and clears depth to 1.0 (e.g., first-person viewmodels).
 #[derive(Clone, Copy)]
 pub struct IndexedDraw<'a> {
     pub geometry: &'a IndexedGeometry,
@@ -155,6 +216,8 @@ pub struct IndexedDraw<'a> {
     /// Zero selects built-in texturing. Positive indices are one-based.
     pub fragment_index: u32,
     pub views: IndexedViews,
+    pub blend: IndexedBlend,
+    pub overlay: bool,
 }
 
 /// Depth-tested indexed pipeline for an SDR target of fixed extent and format.
@@ -239,15 +302,31 @@ impl IndexedPipeline {
                 normal_transform: draw.normal_transform,
                 parameters: draw.parameters,
                 fragment_index: draw.fragment_index,
-                flags: match draw.views {
-                    IndexedViews::Color => 0,
-                    IndexedViews::Both => {
-                        sys::optics_gfx_indexed_flags::OPTICS_GFX_INDEXED_CAST_DEPTH as u32
+                flags: {
+                    let mut flags = match draw.views {
+                        IndexedViews::Color => 0,
+                        IndexedViews::Both => {
+                            sys::optics_gfx_indexed_flags::OPTICS_GFX_INDEXED_CAST_DEPTH as u32
+                        }
+                        IndexedViews::DepthOnly => {
+                            (sys::optics_gfx_indexed_flags::OPTICS_GFX_INDEXED_CAST_DEPTH as u32)
+                                | (sys::optics_gfx_indexed_flags::OPTICS_GFX_INDEXED_DEPTH_ONLY
+                                    as u32)
+                        }
+                    };
+                    flags |= match draw.blend {
+                        IndexedBlend::Opaque => 0,
+                        IndexedBlend::Alpha => {
+                            sys::optics_gfx_indexed_flags::OPTICS_GFX_INDEXED_BLEND_ALPHA as u32
+                        }
+                        IndexedBlend::Additive => {
+                            sys::optics_gfx_indexed_flags::OPTICS_GFX_INDEXED_BLEND_ADDITIVE as u32
+                        }
+                    };
+                    if draw.overlay {
+                        flags |= sys::optics_gfx_indexed_flags::OPTICS_GFX_INDEXED_OVERLAY as u32;
                     }
-                    IndexedViews::DepthOnly => {
-                        (sys::optics_gfx_indexed_flags::OPTICS_GFX_INDEXED_CAST_DEPTH as u32)
-                            | (sys::optics_gfx_indexed_flags::OPTICS_GFX_INDEXED_DEPTH_ONLY as u32)
-                    }
+                    flags
                 },
             }));
         let pass = sys::optics_gfx_indexed_pass {

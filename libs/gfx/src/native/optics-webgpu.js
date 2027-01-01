@@ -8,7 +8,7 @@ const registered = new WeakSet();
 // Offsets are checked against the WASI ABI in indexed.c. The second vertex
 // binding reads instance data directly out of the recorded draw packets.
 const vertexStride = 68, drawStride = 192, textureOffset = 100, fragmentOffset = 184, flagsOffset = 188;
-const CAST_DEPTH = 1, DEPTH_ONLY = 2;
+const CAST_DEPTH = 1, DEPTH_ONLY = 2, BLEND_ALPHA = 4, BLEND_ADDITIVE = 8, OVERLAY = 16;
 const indexedShader = `
 struct Input {
     @location(0) position: vec4f, @location(1) color: vec4f, @location(2) uv: vec2f,
@@ -71,6 +71,11 @@ fn worldTangent(n: mat3x3f, t: vec4f) -> vec4f {
     let texel = textureSample(image, nearest, vertex.uv);
     if (texel.a < 0.5) { discard; }
     return vec4f(texel.rgb * vertex.color.rgb, 1.0);
+}
+@fragment fn shadeBlend(vertex: Vertex) -> @location(0) vec4f {
+    let texel = textureSample(image, nearest, vertex.uv);
+    let a = texel.a * vertex.color.a;
+    return vec4f(texel.rgb * vertex.color.rgb * a, a);
 }`;
 
 export async function createWebGPU({ adapter } = {}) {
@@ -119,7 +124,8 @@ export async function createWebGPU({ adapter } = {}) {
     const textures = new Map();
     const targets = new Map();
     const colorFormat = format + "-srgb";
-    let textureLayout, nearestSampler, indexedModule, uniformLayout, sampledLayout, depthPipeline;
+    let textureLayout, indexedModule, uniformLayout, sampledLayout, depthPipeline;
+    const samplers = new Array(4);
     const defaultPipelines = new Map();
     let memory;
     let serial = 0;
@@ -163,15 +169,20 @@ export async function createWebGPU({ adapter } = {}) {
 
     // An explicit layout lets the same texture work with every fragment
     // module, including programs which do not sample the texture.
-    function makeTexture(width, height, rgba) {
+    function makeTexture(width, height, rgba, samplerFlags = 0) {
         textureLayout ??= device.createBindGroupLayout({ entries: [
             { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "float" } },
             { binding: 1, visibility: GPUShaderStage.FRAGMENT, sampler: { type: "filtering" } },
         ] });
-        nearestSampler ??= device.createSampler({
-            addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge",
-            minFilter: "nearest", magFilter: "nearest",
-        });
+        const slot = samplerFlags & 3;
+        if (!samplers[slot]) {
+            const filter = (slot & 1) ? "linear" : "nearest";
+            const address = (slot & 2) ? "repeat" : "clamp-to-edge";
+            samplers[slot] = device.createSampler({
+                addressModeU: address, addressModeV: address,
+                minFilter: filter, magFilter: filter,
+            });
+        }
         const size = [width, height];
         const texture = device.createTexture({
             size, format: "rgba8unorm-srgb", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
@@ -182,7 +193,7 @@ export async function createWebGPU({ adapter } = {}) {
             const group = device.createBindGroup({
                 layout: textureLayout, entries: [
                     { binding: 0, resource: texture.createView() },
-                    { binding: 1, resource: nearestSampler },
+                    { binding: 1, resource: samplers[slot] },
                 ],
             });
             return { texture, group };
@@ -192,14 +203,14 @@ export async function createWebGPU({ adapter } = {}) {
         }
     }
 
-    function createTexture(key, width, height, pointer) {
+    function createTexture(key, width, height, pointer, samplerFlags = 0) {
         if (status !== OK) return status;
         if (!memory || !key || textures.has(key)) return STATE;
         if (!width || !height || Math.max(width, height) > limits.maxTextureDimension2D ||
             pointer + width * height * 4 > memory.buffer.byteLength) return RANGE;
         try {
             const rgba = new Uint8Array(memory.buffer, pointer, width * height * 4);
-            textures.set(key, makeTexture(width, height, rgba));
+            textures.set(key, makeTexture(width, height, rgba, samplerFlags));
             return OK;
         } catch (cause) {
             return fail(BACKEND, cause);
@@ -226,11 +237,15 @@ export async function createWebGPU({ adapter } = {}) {
         }
         const layout = projected ? sampledLayout : uniformLayout;
         if (!defaultPipelines.has(layout))
-            defaultPipelines.set(layout, makeIndexedPipeline(layout, indexedModule));
+            defaultPipelines.set(layout, [
+                makeIndexedPipeline(layout, indexedModule, false, 0, true),
+                makeIndexedPipeline(layout, indexedModule, false, 1, true),
+                makeIndexedPipeline(layout, indexedModule, false, 2, true),
+            ]);
         return layout;
     }
 
-    function makeIndexedPipeline(layout, fragment, depthOnly = false) {
+    function makeIndexedPipeline(layout, fragment, depthOnly = false, blendMode = 0, builtin = false) {
         const attributes = (first, count, offset) => Array.from({ length: count }, (_, i) => ({
             shaderLocation: first + i, offset: offset + i * 16, format: "float32x4",
         }));
@@ -241,6 +256,19 @@ export async function createWebGPU({ adapter } = {}) {
             { shaderLocation: 4, offset: 52, format: "float32x4" },
         ];
         const instances = [...attributes(5, 6, 4), ...attributes(11, 5, 104)];
+        const blend = blendMode === 1
+            ? {
+                color: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
+                alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" },
+            }
+            : blendMode === 2
+                ? {
+                    color: { srcFactor: "one", dstFactor: "one" },
+                    alpha: { srcFactor: "one", dstFactor: "one" },
+                }
+                : undefined;
+        const colorTarget = blend ? { format: colorFormat, blend } : { format: colorFormat };
+        const entryPoint = depthOnly ? "cutout" : (builtin && blendMode > 0 ? "shadeBlend" : "shade");
         return device.createRenderPipeline({
             layout: device.createPipelineLayout({ bindGroupLayouts: [textureLayout, layout] }),
             vertex: {
@@ -250,10 +278,10 @@ export async function createWebGPU({ adapter } = {}) {
                 ],
             },
             fragment: {
-                module: fragment, entryPoint: depthOnly ? "cutout" : "shade",
-                targets: depthOnly ? [] : [{ format: colorFormat }],
+                module: fragment, entryPoint,
+                targets: depthOnly ? [] : [colorTarget],
             },
-            depthStencil: { format: "depth32float", depthWriteEnabled: true, depthCompare: "less" },
+            depthStencil: { format: "depth32float", depthWriteEnabled: blendMode === 0, depthCompare: "less" },
         });
     }
 
@@ -282,8 +310,14 @@ export async function createWebGPU({ adapter } = {}) {
         try {
             const layout = prepareIndexed(depthSize > 0);
             const programs = [defaultPipelines.get(layout)];
-            for (const code of sources)
-                programs.push(makeIndexedPipeline(layout, device.createShaderModule({ code })));
+            for (const code of sources) {
+                const mod = device.createShaderModule({ code });
+                programs.push([
+                    makeIndexedPipeline(layout, mod, false, 0, false),
+                    makeIndexedPipeline(layout, mod, false, 1, false),
+                    makeIndexedPipeline(layout, mod, false, 2, false),
+                ]);
+            }
             uniform = device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
             const matrix = { binding: 1, resource: { buffer: uniform } };
             const uniformGroup = device.createBindGroup({ layout: uniformLayout, entries: [matrix] });
@@ -372,35 +406,47 @@ export async function createWebGPU({ adapter } = {}) {
         return OK;
     }
 
-    function recordInstances(pass, commands, target, data, start, count, depthPass) {
+    function blendSlot(flags) {
+        if (flags & BLEND_ALPHA) return 1;
+        if (flags & BLEND_ADDITIVE) return 2;
+        return 0;
+    }
+
+    function recordInstances(pass, commands, target, data, start, count, stage) {
         if (!count) return OK;
-        const mask = depthPass ? CAST_DEPTH : DEPTH_ONLY;
-        const required = depthPass ? CAST_DEPTH : 0;
+        const depthPass = stage === 0;
+        const overlayPass = stage === 2;
+        const mask = depthPass ? CAST_DEPTH : (DEPTH_ONLY | OVERLAY);
+        const required = depthPass ? CAST_DEPTH : (overlayPass ? OVERLAY : 0);
         pass.setBindGroup(1, depthPass ? target.uniformGroup : target.colorGroup);
         pass.setVertexBuffer(1, commands, start, count * drawStride);
         let current;
         for (let first = 0; first < count;) {
             const offset = start + first * drawStride;
-            if ((data.getUint32(offset + flagsOffset, true) & mask) !== required) {
+            const flags = data.getUint32(offset + flagsOffset, true);
+            if ((flags & mask) !== required) {
                 ++first;
                 continue;
             }
             const key = data.getUint32(offset, true);
             const textureKey = data.getUint32(offset + textureOffset, true);
             const fragment = data.getUint32(offset + fragmentOffset, true);
+            const blend = depthPass ? 0 : blendSlot(flags);
             const geometry = geometries.get(key);
             const texture = textures.get(textureKey);
-            const program = depthPass ? depthPipeline : target.programs[fragment];
+            const program = depthPass ? depthPipeline : target.programs[fragment]?.[blend];
             if (!geometry || !texture || !program) return STATE;
             // Batch adjacent visible instances only. The depth pass uses a
             // single cutout program independent of the color fragment.
             let end = first + 1;
             while (end < count) {
                 const next = start + end * drawStride;
-                if ((data.getUint32(next + flagsOffset, true) & mask) !== required ||
+                const nextFlags = data.getUint32(next + flagsOffset, true);
+                if ((nextFlags & mask) !== required ||
                     data.getUint32(next, true) !== key ||
                     data.getUint32(next + textureOffset, true) !== textureKey ||
-                    (!depthPass && data.getUint32(next + fragmentOffset, true) !== fragment)) break;
+                    (!depthPass && (data.getUint32(next + fragmentOffset, true) !== fragment ||
+                        blendSlot(nextFlags) !== blend))) break;
                 ++end;
             }
             if (program !== current) {
@@ -428,6 +474,13 @@ export async function createWebGPU({ adapter } = {}) {
         if (start + count * drawStride > data.byteLength) return RANGE;
         const clearValue = new Float32Array(data.buffer, data.byteOffset + base + 8, 4);
         if (count) encoder.copyBufferToBuffer(s.commands, base + 24, target.uniform, 0, 64);
+        let hasOverlay = false;
+        for (let i = 0; i < count; ++i) {
+            if (data.getUint32(start + i * drawStride + flagsOffset, true) & OVERLAY) {
+                hasOverlay = true;
+                break;
+            }
+        }
         if (target.projectedView) {
             const projection = encoder.beginRenderPass({
                 colorAttachments: [],
@@ -435,7 +488,7 @@ export async function createWebGPU({ adapter } = {}) {
                     view: target.projectedView, depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "store",
                 },
             });
-            const result = recordInstances(projection, s.commands, target, data, start, count, true);
+            const result = recordInstances(projection, s.commands, target, data, start, count, 0);
             projection.end();
             if (result !== OK) return result;
         }
@@ -445,9 +498,20 @@ export async function createWebGPU({ adapter } = {}) {
                 view: target.depthView, depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "discard",
             },
         });
-        const result = recordInstances(pass, s.commands, target, data, start, count, false);
+        let result = recordInstances(pass, s.commands, target, data, start, count, 1);
         pass.end();
         if (result !== OK) return result;
+        if (hasOverlay) {
+            const overlay = encoder.beginRenderPass({
+                colorAttachments: [{ view: target.colorView, loadOp: "load", storeOp: "store" }],
+                depthStencilAttachment: {
+                    view: target.depthView, depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "discard",
+                },
+            });
+            result = recordInstances(overlay, s.commands, target, data, start, count, 2);
+            overlay.end();
+            if (result !== OK) return result;
+        }
         // The sRGB attachment encoded linear fragment colors and clears.
         // Canvas now decodes those bytes as its normal premultiplied background.
         encoder.copyTextureToBuffer({ texture: target.color },
@@ -567,7 +631,8 @@ export async function createWebGPU({ adapter } = {}) {
             maxCanvasDimension: () => Math.min(16384, limits.maxTextureDimension2D),
             createGeometry: (id, v, n, i, m) => createGeometry(id >>> 0, v >>> 0, n >>> 0, i >>> 0, m >>> 0),
             releaseGeometry: id => releaseGeometry(id >>> 0),
-            createTexture: (id, w, h, ptr) => createTexture(id >>> 0, w >>> 0, h >>> 0, ptr >>> 0),
+            createTexture: (id, w, h, ptr, flags) =>
+                createTexture(id >>> 0, w >>> 0, h >>> 0, ptr >>> 0, flags >>> 0),
             releaseTexture: id => releaseTexture(id >>> 0),
             createIndexed: (id, w, h, ptr, count, depth) =>
                 createIndexed(id >>> 0, w, h, ptr >>> 0, count >>> 0, depth >>> 0),

@@ -17,12 +17,12 @@ use std::ffi::CStr;
 #[must_use = "a frame must be submitted and then presented"]
 pub struct Frame<'surface> {
     pub(crate) raw: *mut sys::optics_gfx_frame,
-    pub(crate) surface: &'surface Surface,
+    pub(crate) surface: Option<&'surface Surface>,
 }
 
 impl Drop for Frame<'_> {
     fn drop(&mut self) {
-        if !self.raw.is_null() {
+        if self.surface.is_some() && !self.raw.is_null() {
             // SAFETY: the borrowed surface is live. A successful submit
             // transfers the slot to SubmittedFrame and clears this pointer.
             unsafe { sys::optics_gfx_frame_cancel(self.raw) };
@@ -31,6 +31,16 @@ impl Drop for Frame<'_> {
 }
 
 impl<'surface> Frame<'surface> {
+    /// Borrow a recording `optics_gfx_frame` managed by an external presenter
+    /// (e.g. a render adapter's `prepare` callback). Dropping the view does
+    /// not cancel the frame, and [`Self::submit`] rejects borrowed frames.
+    ///
+    /// # Safety
+    /// `raw` must be a valid, non-null recording frame for the entire lifetime
+    /// `'surface`, with no active pass and no concurrent mutable access.
+    pub unsafe fn borrow_raw(raw: *mut sys::optics_gfx_frame) -> Frame<'surface> {
+        Frame { raw, surface: None }
+    }
     /// Start a GPU command scope. Pair every call with [Self::timestamp_end],
     /// even on devices without timestamp support or when a scope is omitted.
     pub fn timestamp_begin(&self, label: &'static CStr) {
@@ -101,6 +111,11 @@ impl<'surface> Frame<'surface> {
 
     /// Submit recorded work to the GPU and advance to the submitted state.
     pub fn submit(mut self) -> Result<SubmittedFrame<'surface>, Error> {
+        if self.surface.is_none() {
+            return Err(Error(
+                sys::optics_gfx_result::OPTICS_GFX_ERROR_INVALID_STATE,
+            ));
+        }
         Error::check(unsafe { sys::optics_gfx_frame_submit(self.raw) })?;
         Ok(SubmittedFrame {
             raw: std::mem::replace(&mut self.raw, std::ptr::null_mut()),
@@ -152,7 +167,12 @@ impl<'surface> Frame<'surface> {
 
     /// Current extent of the surface this frame records into.
     pub fn surface_size(&self) -> (u32, u32) {
-        self.surface.size()
+        if let Some(surface) = self.surface {
+            surface.size()
+        } else {
+            let info = self.target_info();
+            (info.width, info.height)
+        }
     }
 
     /// What this frame records into (ADR-0200): the device-pixel extent and
@@ -183,11 +203,11 @@ impl<'surface> Frame<'surface> {
         depth: &'frame Target,
         color: ColorLoad,
     ) -> Result<RenderPass<'frame, 'surface>, Error> {
-        let (width, height) = self.surface.size();
+        let info = self.target_info();
         self.begin_render_pass_raw(
             std::ptr::null_mut(),
-            self.surface.format(),
-            (width, height),
+            info.format,
+            (info.width, info.height),
             depth,
             color,
         )

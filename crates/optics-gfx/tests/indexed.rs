@@ -47,6 +47,8 @@ fn indexed_cache_keeps_the_active_variant_on_failure_and_evicts_by_recency() {
         parameters: [0.; 8],
         fragment_index: 0,
         views: optics_gfx::IndexedViews::Both,
+        blend: optics_gfx::IndexedBlend::Opaque,
+        overlay: false,
     };
     cache.draw(&mut frame, clear, identity, [draw]).unwrap();
     assert!(!cache.select(&[], 0).unwrap());
@@ -100,6 +102,8 @@ fn rejected_recordings_release_the_slot_and_keep_device_ownership() {
         parameters: [0.; 8],
         fragment_index: 0,
         views: optics_gfx::IndexedViews::Color,
+        blend: optics_gfx::IndexedBlend::Opaque,
+        overlay: false,
     };
     let clear = [0., 0., 0., 1.];
     assert!(pipeline.draw(&mut frame, clear, [0.; 16], [draw]).is_err());
@@ -186,6 +190,8 @@ fn shared_geometry_keeps_independent_transforms_and_tints_across_frames() {
         parameters: [0.; 8],
         fragment_index: 0,
         views: optics_gfx::IndexedViews::Color,
+        blend: optics_gfx::IndexedBlend::Opaque,
+        overlay: false,
     };
     let clear = [0., 0., 0., 1.];
     let mut frame = surface.begin_frame().unwrap();
@@ -209,4 +215,70 @@ fn shared_geometry_keeps_independent_transforms_and_tints_across_frames() {
     surface.read_pixels(&mut pixels).unwrap();
     assert_eq!(&pixels[offset(8)..][..4], &[0, 0, 0, 255]);
     assert_eq!(&pixels[offset(24)..][..4], &[0, 255, 0, 255]);
+}
+
+#[test]
+fn indexed_blend_overlay_and_linear_repeat_sampling_work() {
+    let Some(device) = common::headless_device(1) else {
+        return;
+    };
+    let surface = Surface::offscreen_readback(&device, 32, 32).unwrap();
+    let vertices = [
+        [-1., -1., 0., 1.],
+        [1., -1., 0., 1.],
+        [1., 1., 0., 1.],
+        [-1., 1., 0., 1.],
+    ]
+    .map(|position| ColorVertex {
+        position,
+        color: [1.; 4],
+        uv: [0.5, 0.5],
+        ..Default::default()
+    });
+    let quad = IndexedGeometry::new(&device, &vertices, &[0, 1, 2, 0, 2, 3]).unwrap();
+    let tex = IndexedTexture::with_sampler(
+        &device,
+        2,
+        1,
+        &[255, 0, 0, 255, 0, 255, 0, 255],
+        optics_gfx::IndexedFilter::Linear,
+        optics_gfx::IndexedAddress::Repeat,
+    )
+    .unwrap();
+    let mut frame = surface.begin_frame().unwrap();
+    let mut pipeline = IndexedPipeline::new(&device, frame.target_info()).unwrap();
+    let make = |z: f32, tint: [f32; 4], blend, overlay| IndexedDraw {
+        geometry: &quad,
+        texture: None,
+        transform: [
+            1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., z, 1.,
+        ],
+        tint,
+        uv_rect: [0., 0., 1., 1.],
+        normal_transform: [0.; 12],
+        parameters: [0.; 8],
+        fragment_index: 0,
+        views: optics_gfx::IndexedViews::Color,
+        blend,
+        overlay,
+    };
+    // Close blue wall at z=0.1, then alpha-blended red overlay at z=0.9 (clears depth).
+    let wall = make(0.1, [0., 0., 1., 1.], optics_gfx::IndexedBlend::Opaque, false);
+    let hud_3d = IndexedDraw {
+        texture: Some(&tex),
+        ..make(0.9, [1., 1., 1., 0.5], optics_gfx::IndexedBlend::Alpha, true)
+    };
+    pipeline
+        .draw(&mut frame, [0., 0., 0., 1.], [0.; 16], [wall, hud_3d])
+        .unwrap();
+    frame.submit().unwrap().present().unwrap();
+    let mut pixels = vec![0; 32 * 32 * 4];
+    surface.read_pixels(&mut pixels).unwrap();
+    let px = &pixels[(16 * 32 + 16) * 4..][..4];
+    // Linear sample at u=0.5 blends red (1,0,0) and green (0,1,0) -> (0.5, 0.5, 0),
+    // sRGB-encoded ~188, premul 0.5 -> ~94 over blue 255 * 0.5 -> ~127.
+    assert!(
+        (88..=100).contains(&px[0]) && (88..=100).contains(&px[1]) && (120..=134).contains(&px[2]),
+        "got {px:?}"
+    );
 }

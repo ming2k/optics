@@ -12,6 +12,8 @@ option('webgpu', type : 'boolean', value : false,
        description : 'Build the WebGPU driver for wasm32-wasip1 (default is CPU Canvas only)')
 
 option('text', type : 'boolean', value : true, description : 'Build text shaping')
+option('text_font_discovery', type : 'combo', choices : ['auto', 'system', 'none'],
+       value : 'auto', description : 'Platform font discovery backend for optics-text')
 
 option('examples', type : 'boolean', value : false, description : 'Build all C examples across all modules')
 option('tests',    type : 'boolean', value : false, description : 'Build all C tests across all modules')

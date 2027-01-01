@@ -16,8 +16,35 @@ static bool valid_uv_rect(const float rect[4]) {
            (rect[0] == 0 && rect[1] == 0 && rect[2] == 0 && rect[3] == 0);
 }
 
+static bool valid_color(const float v[4]) {
+    return v[0] >= 0 && v[0] <= 1 && v[1] >= 0 && v[1] <= 1 && v[2] >= 0 && v[2] <= 1 &&
+           v[3] >= 0 && v[3] <= 1;
+}
+
 static bool opaque(const float v[4]) {
-    return v[0] >= 0 && v[0] <= 1 && v[1] >= 0 && v[1] <= 1 && v[2] >= 0 && v[2] <= 1 && v[3] == 1;
+    return valid_color(v) && v[3] == 1;
+}
+
+static bool valid_draw_flags(uint32_t flags, uint32_t depth_size) {
+    constexpr uint32_t allowed = OPTICS_GFX_INDEXED_CAST_DEPTH | OPTICS_GFX_INDEXED_DEPTH_ONLY |
+                                 OPTICS_GFX_INDEXED_BLEND_ALPHA |
+                                 OPTICS_GFX_INDEXED_BLEND_ADDITIVE | OPTICS_GFX_INDEXED_OVERLAY;
+    if (flags & ~allowed)
+        return false;
+    const bool casts = (flags & OPTICS_GFX_INDEXED_CAST_DEPTH) != 0;
+    const bool depth_only = (flags & OPTICS_GFX_INDEXED_DEPTH_ONLY) != 0;
+    const bool blend_alpha = (flags & OPTICS_GFX_INDEXED_BLEND_ALPHA) != 0;
+    const bool blend_add = (flags & OPTICS_GFX_INDEXED_BLEND_ADDITIVE) != 0;
+    const bool overlay = (flags & OPTICS_GFX_INDEXED_OVERLAY) != 0;
+    if (depth_only && !casts)
+        return false;
+    if ((casts || depth_only) && !depth_size)
+        return false;
+    if (blend_alpha && blend_add)
+        return false;
+    if (depth_only && (blend_alpha || blend_add || overlay))
+        return false;
+    return true;
 }
 
 optics_gfx_result optics_gfx_indexed_geometry_create(optics_gfx_device *d,
@@ -36,8 +63,8 @@ optics_gfx_result optics_gfx_indexed_geometry_create(optics_gfx_device *d,
         if (desc->indices[i] >= desc->vertex_count)
             return OPTICS_GFX_ERROR_OUT_OF_RANGE;
     for (uint32_t i = 0; i < desc->vertex_count; ++i)
-        if (!finite_vector(desc->vertices[i].position, 4) || !opaque(desc->vertices[i].color) ||
-            !finite_vector(desc->vertices[i].uv, 2) ||
+        if (!finite_vector(desc->vertices[i].position, 4) ||
+            !valid_color(desc->vertices[i].color) || !finite_vector(desc->vertices[i].uv, 2) ||
             !finite_vector(desc->vertices[i].normal, 3) ||
             !finite_vector(desc->vertices[i].tangent, 4))
             return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
@@ -85,7 +112,9 @@ optics_gfx_result optics_gfx_indexed_texture_create(optics_gfx_device *d,
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     *out = nullptr;
     if (!d || !desc || desc->type != OPTICS_GFX_TYPE_INDEXED_TEXTURE_DESC || desc->next ||
-        !desc->rgba || !desc->width || !desc->height)
+        !desc->rgba || !desc->width || !desc->height ||
+        desc->filter > OPTICS_GFX_INDEXED_FILTER_LINEAR ||
+        desc->address > OPTICS_GFX_INDEXED_ADDRESS_REPEAT)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     if (desc->width > 16384 || desc->height > 16384 ||
         desc->byte_count != (size_t)desc->width * desc->height * 4)
@@ -95,7 +124,8 @@ optics_gfx_result optics_gfx_indexed_texture_create(optics_gfx_device *d,
         return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
     atomic_init(&t->refs, 1u);
     t->device = d;
-    optics_gfx_result r = optics_gfx_backend_texture_init(t, desc->width, desc->height, desc->rgba);
+    optics_gfx_result r = optics_gfx_backend_texture_init(t, desc->width, desc->height, desc->rgba,
+                                                          desc->filter, desc->address);
     if (r != OPTICS_GFX_OK) {
         optics_gfx_internal_free(d, t);
         return r;
@@ -225,14 +255,12 @@ optics_gfx_result optics_gfx_frame_draw_indexed(optics_gfx_frame *f,
         const optics_gfx_indexed_draw *draw = &pass->draws[i];
         if (draw->fragment_index > p->fragment_count)
             return OPTICS_GFX_ERROR_OUT_OF_RANGE;
-        if (draw->flags && (!p->depth_size || (draw->flags != OPTICS_GFX_INDEXED_CAST_DEPTH &&
-                                               draw->flags != (OPTICS_GFX_INDEXED_CAST_DEPTH |
-                                                               OPTICS_GFX_INDEXED_DEPTH_ONLY))))
+        if (!valid_draw_flags(draw->flags, p->depth_size))
             return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
         if (!draw->geometry || draw->geometry->device != p->device ||
             !finite_vector(draw->normal_transform, 12) || !finite_vector(draw->parameters, 8) ||
             (draw->texture && draw->texture->device != p->device) ||
-            !finite_vector(draw->transform, 16) || !opaque(draw->tint) ||
+            !finite_vector(draw->transform, 16) || !valid_color(draw->tint) ||
             !valid_uv_rect(draw->uv_rect))
             return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     }

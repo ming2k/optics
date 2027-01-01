@@ -19,6 +19,12 @@ alignas(uint32_t) static const unsigned char indexed_frag[] = {
 alignas(uint32_t) static const unsigned char indexed_unorm_frag[] = {
 #embed "indexed_unorm.frag.spv"
 };
+alignas(uint32_t) static const unsigned char indexed_blend_frag[] = {
+#embed "indexed_blend.frag.spv"
+};
+alignas(uint32_t) static const unsigned char indexed_blend_unorm_frag[] = {
+#embed "indexed_blend_unorm.frag.spv"
+};
 alignas(uint32_t) static const unsigned char indexed_material_vert[] = {
 #embed "indexed_material.vert.spv"
 };
@@ -31,6 +37,8 @@ alignas(uint32_t) static const unsigned char indexed_depth_frag[] = {
 OPTICS_GFX_ASSERT_SPV_SIZE(indexed_vert);
 OPTICS_GFX_ASSERT_SPV_SIZE(indexed_frag);
 OPTICS_GFX_ASSERT_SPV_SIZE(indexed_unorm_frag);
+OPTICS_GFX_ASSERT_SPV_SIZE(indexed_blend_frag);
+OPTICS_GFX_ASSERT_SPV_SIZE(indexed_blend_unorm_frag);
 OPTICS_GFX_ASSERT_SPV_SIZE(indexed_material_vert);
 OPTICS_GFX_ASSERT_SPV_SIZE(indexed_depth_vert);
 OPTICS_GFX_ASSERT_SPV_SIZE(indexed_depth_frag);
@@ -40,14 +48,29 @@ typedef struct indexed_buffers {
     optics_gfx_buffer *indices;
 } indexed_buffers;
 
+typedef enum indexed_blend_slot : uint32_t {
+    INDEXED_BLEND_OPAQUE = 0u,
+    INDEXED_BLEND_ALPHA = 1u,
+    INDEXED_BLEND_ADDITIVE = 2u,
+    INDEXED_BLEND_COUNT = 3u,
+} indexed_blend_slot;
+
 typedef struct indexed_state {
-    optics_gfx_graphics_pipeline *colors[1 + OPTICS_GFX_INDEXED_MAX_FRAGMENTS];
+    optics_gfx_graphics_pipeline *colors[INDEXED_BLEND_COUNT][1 + OPTICS_GFX_INDEXED_MAX_FRAGMENTS];
     optics_gfx_graphics_pipeline *cast;
     optics_gfx_vk_projection projection;
     optics_gfx_target *depth;
     optics_gfx_indexed_texture *white;
     bool encode_srgb;
 } indexed_state;
+
+static indexed_blend_slot draw_blend_slot(uint32_t flags) {
+    if (flags & OPTICS_GFX_INDEXED_BLEND_ALPHA)
+        return INDEXED_BLEND_ALPHA;
+    if (flags & OPTICS_GFX_INDEXED_BLEND_ADDITIVE)
+        return INDEXED_BLEND_ADDITIVE;
+    return INDEXED_BLEND_OPAQUE;
+}
 
 /* Matrix, tint and atlas region match the vertex shader's push block.
  * Push directly from the borrowed array, excluding the handles. */
@@ -113,6 +136,7 @@ static bool extent_supported(const VkPhysicalDeviceLimits *limits, uint32_t widt
  * variant adds five instanced attributes from the frame's transient ring. */
 static optics_gfx_result make_pipeline(const optics_gfx_indexed_pipeline *p, indexed_state *s,
                                        const optics_gfx_indexed_fragment *material, bool casting,
+                                       indexed_blend_slot blend_slot,
                                        optics_gfx_graphics_pipeline **out) {
     const optics_gfx_vertex_attribute attributes[] = {
         {0, OPTICS_GFX_FORMAT_RGBA32_SFLOAT, offsetof(optics_gfx_color_vertex, position)},
@@ -144,13 +168,28 @@ static optics_gfx_result make_pipeline(const optics_gfx_indexed_pipeline *p, ind
         .instances = material ? &instances : nullptr,
         .depth_only = casting,
     };
-    const optics_gfx_indexed_fragment builtin = {
-        .srgb_spirv = (const uint32_t *)indexed_frag,
-        .srgb_words = sizeof(indexed_frag) / sizeof(uint32_t),
-        .unorm_spirv = (const uint32_t *)indexed_unorm_frag,
-        .unorm_words = sizeof(indexed_unorm_frag) / sizeof(uint32_t),
-    };
+    const optics_gfx_indexed_fragment builtin =
+        blend_slot == INDEXED_BLEND_OPAQUE
+            ? (optics_gfx_indexed_fragment){
+                  .srgb_spirv = (const uint32_t *)indexed_frag,
+                  .srgb_words = sizeof(indexed_frag) / sizeof(uint32_t),
+                  .unorm_spirv = (const uint32_t *)indexed_unorm_frag,
+                  .unorm_words = sizeof(indexed_unorm_frag) / sizeof(uint32_t),
+              }
+            : (optics_gfx_indexed_fragment){
+                  .srgb_spirv = (const uint32_t *)indexed_blend_frag,
+                  .srgb_words = sizeof(indexed_blend_frag) / sizeof(uint32_t),
+                  .unorm_spirv = (const uint32_t *)indexed_blend_unorm_frag,
+                  .unorm_words = sizeof(indexed_blend_unorm_frag) / sizeof(uint32_t),
+              };
     const optics_gfx_indexed_fragment *code = material ? material : &builtin;
+    const optics_gfx_blend_preset blend =
+        blend_slot == INDEXED_BLEND_ALPHA      ? OPTICS_GFX_BLEND_PRESET_PREMUL
+        : blend_slot == INDEXED_BLEND_ADDITIVE ? OPTICS_GFX_BLEND_PRESET_ADDITIVE
+                                               : OPTICS_GFX_BLEND_PRESET_NONE;
+    const optics_gfx_depth_test depth = blend_slot == INDEXED_BLEND_OPAQUE
+                                            ? OPTICS_GFX_DEPTH_TEST_AND_WRITE
+                                            : OPTICS_GFX_DEPTH_TEST_READONLY;
     optics_gfx_graphics_pipeline_desc pipeline = {
         .type = OPTICS_GFX_TYPE_GRAPHICS_PIPELINE_DESC,
         .vertex_spirv = (const uint32_t *)(material ? indexed_material_vert : indexed_vert),
@@ -164,8 +203,8 @@ static optics_gfx_result make_pipeline(const optics_gfx_indexed_pipeline *p, ind
         .vertex_binding = &vertices,
         .topology = OPTICS_GFX_TOPOLOGY_TRIANGLE_LIST,
         .cull = OPTICS_GFX_CULL_NONE,
-        .blend = OPTICS_GFX_BLEND_PRESET_NONE,
-        .depth = OPTICS_GFX_DEPTH_TEST_AND_WRITE,
+        .blend = blend,
+        .depth = depth,
         .color_format = p->format,
         .depth_format = OPTICS_GFX_FORMAT_D32_SFLOAT,
     };
@@ -180,8 +219,9 @@ static optics_gfx_result make_pipeline(const optics_gfx_indexed_pipeline *p, ind
 }
 
 static void destroy_state(const optics_gfx_indexed_pipeline *p, indexed_state *s) {
-    for (uint32_t i = 0; i <= p->fragment_count; ++i)
-        optics_gfx_graphics_pipeline_release(s->colors[i]);
+    for (uint32_t b = 0; b < INDEXED_BLEND_COUNT; ++b)
+        for (uint32_t i = 0; i <= p->fragment_count; ++i)
+            optics_gfx_graphics_pipeline_release(s->colors[b][i]);
     optics_gfx_graphics_pipeline_release(s->cast);
     optics_gfx_vk_projection_destroy(p->device, &s->projection);
     optics_gfx_indexed_texture_release(s->white);
@@ -230,11 +270,13 @@ optics_gfx_result optics_gfx_backend_indexed_init(optics_gfx_indexed_pipeline *p
     if (r == OPTICS_GFX_OK && p->depth_size)
         r = optics_gfx_vk_projection_init(p->device, p->depth_size, &s->projection);
     if (r == OPTICS_GFX_OK && p->depth_size)
-        r = make_pipeline(p, s, nullptr, true, &s->cast);
-    if (r == OPTICS_GFX_OK)
-        r = make_pipeline(p, s, nullptr, false, &s->colors[0]);
-    for (uint32_t i = 0; r == OPTICS_GFX_OK && i < p->fragment_count; ++i)
-        r = make_pipeline(p, s, &fragments[i], false, &s->colors[i + 1]);
+        r = make_pipeline(p, s, nullptr, true, INDEXED_BLEND_OPAQUE, &s->cast);
+    for (uint32_t b = 0; r == OPTICS_GFX_OK && b < INDEXED_BLEND_COUNT; ++b) {
+        r = make_pipeline(p, s, nullptr, false, (indexed_blend_slot)b, &s->colors[b][0]);
+        for (uint32_t i = 0; r == OPTICS_GFX_OK && i < p->fragment_count; ++i)
+            r = make_pipeline(p, s, &fragments[i], false, (indexed_blend_slot)b,
+                              &s->colors[b][i + 1]);
+    }
     if (r != OPTICS_GFX_OK) {
         destroy_state(p, s);
         return r;
@@ -247,10 +289,17 @@ void optics_gfx_backend_indexed_deinit(optics_gfx_indexed_pipeline *p) {
     destroy_state(p, p->backend);
 }
 
-/* Only visible draws with a user program need this stream. Gather before
- * touching any attachment so an exhausted ring leaves the frame retryable. */
+typedef enum indexed_pass_stage : uint32_t {
+    INDEXED_STAGE_CAST = 0u,
+    INDEXED_STAGE_MAIN = 1u,
+    INDEXED_STAGE_OVERLAY = 2u,
+} indexed_pass_stage;
+
+/* Only visible draws with a user program need this stream. Gather non-overlay
+ * instances before overlay instances so both passes index one transient buffer. */
 static optics_gfx_result collect_instances(optics_gfx_frame *f, const optics_gfx_indexed_pass *pass,
-                                           optics_gfx_transient *instances) {
+                                           optics_gfx_transient *instances, uint32_t *main_count) {
+    *main_count = 0;
     if (!pass->pipeline->fragment_count)
         return OPTICS_GFX_OK;
     uint32_t count = 0;
@@ -272,26 +321,35 @@ static optics_gfx_result collect_instances(optics_gfx_frame *f, const optics_gfx
     if (r != OPTICS_GFX_OK)
         return r;
     unsigned char *dst = instances->cpu;
-    for (uint32_t i = 0; i < pass->draw_count; ++i) {
-        const optics_gfx_indexed_draw *draw = &pass->draws[i];
-        if (draw->fragment_index && !(draw->flags & OPTICS_GFX_INDEXED_DEPTH_ONLY)) {
-            memcpy(dst,
-                   (const unsigned char *)draw +
-                       offsetof(optics_gfx_indexed_draw, normal_transform),
-                   instance_bytes);
-            dst += instance_bytes;
+    for (uint32_t overlay_pass = 0; overlay_pass < 2; ++overlay_pass) {
+        for (uint32_t i = 0; i < pass->draw_count; ++i) {
+            const optics_gfx_indexed_draw *draw = &pass->draws[i];
+            const bool is_overlay = (draw->flags & OPTICS_GFX_INDEXED_OVERLAY) != 0;
+            if (draw->fragment_index && !(draw->flags & OPTICS_GFX_INDEXED_DEPTH_ONLY) &&
+                is_overlay == (overlay_pass != 0)) {
+                memcpy(dst,
+                       (const unsigned char *)draw +
+                           offsetof(optics_gfx_indexed_draw, normal_transform),
+                       instance_bytes);
+                dst += instance_bytes;
+                if (!overlay_pass)
+                    ++(*main_count);
+            }
         }
     }
     return OPTICS_GFX_OK;
 }
 
-static void record_draws(optics_gfx_frame *f, const optics_gfx_indexed_pass *pass, bool casting,
-                         const optics_gfx_transient *instances) {
+static void record_draws(optics_gfx_frame *f, const optics_gfx_indexed_pass *pass,
+                         indexed_pass_stage stage, const optics_gfx_transient *instances,
+                         uint32_t base_instance) {
+    const bool casting = stage == INDEXED_STAGE_CAST;
+    const bool overlay = stage == INDEXED_STAGE_OVERLAY;
     const optics_gfx_indexed_pipeline *p = pass->pipeline;
     const indexed_state *s = p->backend;
     VkCommandBuffer cmd = optics_gfx_frame_vk_command_buffer(f);
     VkPipelineLayout layout =
-        optics_gfx_graphics_pipeline_vk_layout(casting ? s->cast : s->colors[0]);
+        optics_gfx_graphics_pipeline_vk_layout(casting ? s->cast : s->colors[0][0]);
     uint32_t width = casting ? p->depth_size : p->width;
     uint32_t height = casting ? p->depth_size : p->height;
     optics_gfx_frame_set_viewport(f, &(optics_gfx_frame_set_viewport_opts){.width = (float)width,
@@ -314,17 +372,22 @@ static void record_draws(optics_gfx_frame *f, const optics_gfx_indexed_pass *pas
         VkBuffer buffer = optics_gfx_frame_vk_transient_buffer(f);
         vkCmdBindVertexBuffers(cmd, 1, 1, &buffer, &offset);
     }
-    uint32_t next_instance = 0;
+    uint32_t next_instance = base_instance;
     const indexed_buffers *bound = nullptr;
     const optics_gfx_graphics_pipeline *bound_program = nullptr;
     const optics_gfx_indexed_texture *bound_texture = nullptr;
     for (uint32_t i = 0; i < pass->draw_count; ++i) {
         const optics_gfx_indexed_draw *draw = &pass->draws[i];
-        if (casting ? !(draw->flags & OPTICS_GFX_INDEXED_CAST_DEPTH)
-                    : (draw->flags & OPTICS_GFX_INDEXED_DEPTH_ONLY))
-            continue;
+        if (casting) {
+            if (!(draw->flags & OPTICS_GFX_INDEXED_CAST_DEPTH))
+                continue;
+        } else {
+            if ((draw->flags & OPTICS_GFX_INDEXED_DEPTH_ONLY) ||
+                ((draw->flags & OPTICS_GFX_INDEXED_OVERLAY) != 0) != overlay)
+                continue;
+        }
         const optics_gfx_graphics_pipeline *program =
-            casting ? s->cast : s->colors[draw->fragment_index];
+            casting ? s->cast : s->colors[draw_blend_slot(draw->flags)][draw->fragment_index];
         if (bound_program != program) {
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                               optics_gfx_graphics_pipeline_vk_pipeline(program));
@@ -363,14 +426,22 @@ optics_gfx_result optics_gfx_backend_draw_indexed(optics_gfx_frame *f,
         return OPTICS_GFX_ERROR_INVALID_STATE;
     const indexed_state *s = p->backend;
     optics_gfx_transient instances = {};
-    optics_gfx_result r = collect_instances(f, pass, &instances);
+    uint32_t main_instances = 0;
+    optics_gfx_result r = collect_instances(f, pass, &instances, &main_instances);
     if (r != OPTICS_GFX_OK)
         return r;
+    bool has_overlay = false;
+    for (uint32_t i = 0; i < pass->draw_count; ++i) {
+        if (pass->draws[i].flags & OPTICS_GFX_INDEXED_OVERLAY) {
+            has_overlay = true;
+            break;
+        }
+    }
     if (p->depth_size) {
         VkCommandBuffer cmd = optics_gfx_frame_vk_command_buffer(f);
         optics_gfx_vk_cmd_begin_label(p->device, cmd, "indexed projection");
         optics_gfx_vk_projection_begin(cmd, &s->projection, p->depth_size);
-        record_draws(f, pass, true, &instances);
+        record_draws(f, pass, INDEXED_STAGE_CAST, &instances, 0);
         optics_gfx_vk_projection_end(cmd, &s->projection);
         optics_gfx_vk_cmd_end_label(p->device, cmd);
     }
@@ -404,7 +475,24 @@ optics_gfx_result optics_gfx_backend_draw_indexed(optics_gfx_frame *f,
     if (f->target_error != OPTICS_GFX_OK)
         return f->target_error;
     optics_gfx_frame_begin_pass(f, &desc);
-    record_draws(f, pass, false, &instances);
+    record_draws(f, pass, INDEXED_STAGE_MAIN, &instances, 0);
     optics_gfx_frame_end_pass(f);
+    if (has_overlay) {
+        const optics_gfx_pass_attachment overlay_color = {
+            .format = optics_gfx_format_to_vk(p->format),
+            .load_op = OPTICS_GFX_LOAD_LOAD,
+            .store_op = OPTICS_GFX_STORE_STORE,
+        };
+        const optics_gfx_pass_desc overlay_desc = {
+            .type = OPTICS_GFX_TYPE_PASS_DESC,
+            .color_attachment_count = 1,
+            .color_attachments = &overlay_color,
+            .depth = &depth,
+            .label = "indexed overlay",
+        };
+        optics_gfx_frame_begin_pass(f, &overlay_desc);
+        record_draws(f, pass, INDEXED_STAGE_OVERLAY, &instances, main_instances);
+        optics_gfx_frame_end_pass(f);
+    }
     return OPTICS_GFX_OK;
 }

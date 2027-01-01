@@ -30,7 +30,9 @@ optics_gfx_result optics_gfx_backend_geometry_init(optics_gfx_indexed_geometry *
                                                    uint32_t vertex_count, const uint32_t *indices);
 void optics_gfx_backend_geometry_deinit(optics_gfx_indexed_geometry *g);
 optics_gfx_result optics_gfx_backend_texture_init(optics_gfx_indexed_texture *t, uint32_t width,
-                                                  uint32_t height, const uint8_t *rgba);
+                                                  uint32_t height, const uint8_t *rgba,
+                                                  optics_gfx_indexed_filter filter,
+                                                  optics_gfx_indexed_address address);
 void optics_gfx_backend_texture_deinit(optics_gfx_indexed_texture *t);
 optics_gfx_result optics_gfx_backend_indexed_init(optics_gfx_indexed_pipeline *p,
                                                   const optics_gfx_indexed_fragment *fragments);

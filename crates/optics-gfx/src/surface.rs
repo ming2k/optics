@@ -894,7 +894,7 @@ impl Surface {
         Error::check(unsafe { sys::optics_gfx_surface_begin_frame(self.raw, &desc, &mut out) })?;
         Ok(Frame {
             raw: out,
-            surface: self,
+            surface: Some(self),
         })
     }
 

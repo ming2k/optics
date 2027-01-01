@@ -274,6 +274,87 @@ static void test_projection(optics_gfx_device *device, optics_gfx_surface *surfa
     }
 }
 
+static void test_blend_overlay_and_sampler(optics_gfx_device *device, optics_gfx_surface *surface) {
+    optics_gfx_indexed_geometry *quad = make_quad(device);
+    /* 2x1 checkerboard: left red, right blue, opaque. */
+    const uint8_t stripe[] = {255, 0, 0, 255, 0, 0, 255, 255};
+    optics_gfx_indexed_texture_desc td = OPTICS_GFX_INDEXED_TEXTURE_DESC_INIT;
+    td.width = 2;
+    td.height = 1;
+    td.rgba = stripe;
+    td.byte_count = sizeof stripe;
+    td.filter = OPTICS_GFX_INDEXED_FILTER_LINEAR;
+    td.address = OPTICS_GFX_INDEXED_ADDRESS_REPEAT;
+    optics_gfx_indexed_texture *tiled = nullptr;
+    OT_REQUIRE(optics_gfx_indexed_texture_create(device, &td, &tiled) == OPTICS_GFX_OK);
+
+    optics_gfx_frame *frame = nullptr;
+    OT_REQUIRE(optics_gfx_surface_begin_frame(surface, nullptr, &frame) == OPTICS_GFX_OK);
+    optics_gfx_indexed_pipeline_desc pd = OPTICS_GFX_INDEXED_PIPELINE_DESC_INIT;
+    optics_gfx_frame_get_target_info(frame, &pd.target);
+    optics_gfx_indexed_pipeline *pipeline = nullptr;
+    OT_REQUIRE(optics_gfx_indexed_pipeline_create(device, &pd, &pipeline) == OPTICS_GFX_OK);
+
+    /* Reject contradictory blend flags. */
+    optics_gfx_indexed_draw bad = {
+        .geometry = quad,
+        .transform = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0.5f, 1},
+        .tint = {1, 1, 1, 1},
+        .flags = OPTICS_GFX_INDEXED_BLEND_ALPHA | OPTICS_GFX_INDEXED_BLEND_ADDITIVE,
+    };
+    optics_gfx_indexed_pass pass = {
+        .pipeline = pipeline, .draws = &bad, .draw_count = 1, .clear = {0, 0, 0, 1}};
+    OT_EXPECT(optics_gfx_frame_draw_indexed(frame, &pass) == OPTICS_GFX_ERROR_INVALID_ARGUMENT);
+
+    /* Left half: green background (z=0.5) + 50% red alpha blend (z=0.4) -> mixed.
+     * Center-left: blue wall (z=0.1) overridden by far overlay green quad (z=0.9, OVERLAY).
+     * Right half: additive red over green (z=0.4) -> yellow. */
+    optics_gfx_indexed_draw draws[] = {
+        {.geometry = quad,
+         .transform = {0.5f, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -0.5f, 0, 0.5f, 1},
+         .tint = {0, 1, 0, 1}},
+        {.geometry = quad,
+         .transform = {0.5f, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -0.5f, 0, 0.4f, 1},
+         .tint = {1, 0, 0, 0.5f},
+         .flags = OPTICS_GFX_INDEXED_BLEND_ALPHA},
+        {.geometry = quad,
+         .transform = {0.5f, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.5f, 0, 0.5f, 1},
+         .tint = {0, 0.5f, 0, 1}},
+        {.geometry = quad,
+         .transform = {0.5f, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.5f, 0, 0.4f, 1},
+         .tint = {0.5f, 0, 0, 1},
+         .flags = OPTICS_GFX_INDEXED_BLEND_ADDITIVE},
+        /* Close blue wall at center, then farther overlay quad with tiled linear texture. */
+        {.geometry = quad,
+         .transform = {0.25f, 0, 0, 0, 0, 0.25f, 0, 0, 0, 0, 1, 0, 0, 0, 0.1f, 1},
+         .tint = {0, 0, 1, 1}},
+        {.geometry = quad,
+         .texture = tiled,
+         .transform = {0.25f, 0, 0, 0, 0, 0.25f, 0, 0, 0, 0, 1, 0, 0, 0, 0.9f, 1},
+         .tint = {1, 1, 1, 1},
+         .uv_rect = {0.25f, 0, 2.0f, 1.0f},
+         .flags = OPTICS_GFX_INDEXED_OVERLAY},
+    };
+    pass.draws = draws;
+    pass.draw_count = 6;
+    OT_REQUIRE(optics_gfx_frame_draw_indexed(frame, &pass) == OPTICS_GFX_OK);
+    OT_REQUIRE(optics_gfx_frame_submit(frame) == OPTICS_GFX_OK);
+    OT_REQUIRE(optics_gfx_frame_present(frame) == OPTICS_GFX_OK);
+    uint8_t pixels[48][64][4];
+    OT_REQUIRE(optics_gfx_surface_read_pixels(surface, pixels, sizeof pixels) == OPTICS_GFX_OK);
+    /* make_quad has vertex color {1, 0.5, 1, 1}. On UNORM surface:
+     * Left: 50% red (1.0 -> 128) over green (0.5 -> sRGB 188, * 0.5 -> 94).
+     * Right: additive red (0.5 -> sRGB 188) + green (0.25 -> sRGB 137). */
+    expect_rgb(pixels[24][8], 128, 94, 0);
+    expect_rgb(pixels[24][56], 188, 137, 0);
+    /* Overlay (z=0.9) cleared depth and overwrote the close blue wall (z=0.1) with red/blue tiled
+     * texture */
+    OT_EXPECT(pixels[24][32][0] > 40);
+    optics_gfx_indexed_pipeline_release(pipeline);
+    optics_gfx_indexed_texture_release(tiled);
+    optics_gfx_indexed_geometry_release(quad);
+}
+
 int main(void) {
     optics_gfx_device *device = optics_gfx_test_make_headless_device_in_flight(2);
     OT_SKIP_IF(!device, "no Vulkan device");
@@ -357,6 +438,7 @@ int main(void) {
     optics_gfx_canvas_release(canvas);
     test_texture(device, surface);
     test_projection(device, surface);
+    test_blend_overlay_and_sampler(device, surface);
     optics_gfx_surface_release(surface);
     optics_gfx_device_release(device);
     return OT_REPORT();
