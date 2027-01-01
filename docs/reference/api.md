@@ -385,7 +385,7 @@ differently:
 | Major (`N.0 → N+1.0`)        | May break                  | May break                  |
 
 Before 1.0 the SONAME carries the **full version string**, such as
-`liboptics_gfx.so.0.0.140`. A patch update can change descriptor layouts.
+`liboptics_gfx.so.0.0.141`. A patch update can change descriptor layouts.
 Rebuild consumers and generated bindings against matching headers and
 libraries whenever you upgrade.
 

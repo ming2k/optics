@@ -13,6 +13,23 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.141] - 2027-01-01
+
+### Added
+
+- Indexed 3D passes support `IndexedBlend` (`Opaque`, `Alpha`, `Additive`),
+  foreground depth-cleared `overlay` layering, and per-texture `IndexedFilter`
+  / `IndexedAddress` sampling across Vulkan and WebGPU (ADR-0238).
+- `CanvasCommands` exposes `draw_glyph_run` and `draw_glyph_run_host`, and
+  `Frame` / `Canvas` expose `borrow_raw` for zero-readback host integration.
+- `optics_text` supports `-Dtext_font_discovery=none` for pure in-memory font
+  loading without system font discovery dependencies (ADR-0239).
+
+### Platform coverage
+
+- GPU tests covered Linux Vulkan and WASI WebGPU. Metal 4, Android devices and
+  physical display presentation remain unverified for this release.
+
 ## [0.0.140] - 2027-01-01
 
 ### Added
