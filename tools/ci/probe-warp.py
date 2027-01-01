@@ -5,43 +5,22 @@ import sys
 import tempfile
 
 def variants(shader):
-    def replace_body(src, signature, body):
-        i = src.index("{", src.index(signature)) + 1
-        return src[:i] + "\n" + body + src[src.index("\n}", i):]
-
-    # Each reduction preserves the full clear path. These isolated builds
-    # never provide test results or artifacts for the actual release.
-    yield "original", shader
-    yield "no-sample", replace_body(shader, "float4 sampleImage(", "return 1;")
-    yield "no-gradient", replace_body(shader, "float4 gradient(", "return 1;")
-    yield "no-sdf", shader.replace("optics_gfx_sdf_rrect(", "probeSdf(").replace(
-        "float shape(", "float probeSdf(float2 p,float2 h,float4 r,float c){return 0;}\nfloat shape(")
-    yield "no-layer", shader[:shader.index("        if(op==NATIVE_SAVE)")] + shader[shader.index("        float4 src;"):]
-    yield "no-vector-mask", shader[:shader.index("        if(mask!=0)")] + "        {\n" + shader[shader.index("            float2 a=pairAt(v)"):]
-    yield "no-triangle", shader[:shader.index("        }else{\n            float2 a=pairAt(v)")] + "        }else continue;\n" + shader[shader.index("        dst=blend(src,dst,mode)"):]
-    yield "nearest", replace_body(shader, "float4 sampleImage(", """
-    return texel(image,int2(floor(coord*float2(word(image),word(image+1)))),flags);""")
-    yield "scalar-loads", shader.replace("asfloat(commands.Load4(4*i))", "float4(scalar(i),scalar(i+1),scalar(i+2),scalar(i+3))").replace("asfloat(commands.Load2(4*i))", "float2(scalar(i),scalar(i+1))")
-    yield "rolled-sampling", replace_body(shader, "float4 sampleImage(", """
-    bool linear=(flags&1)!=0;
-    float2 p=coord*float2(word(image),word(image+1))-(linear?0.5:0.0);
-    int2 a=int2(floor(p));
-    float2 f=frac(p);
-    float4 left=0,top=0,result=0;
-    [loop]
-    for(int i=0;i<(linear?4:1);++i){
-        float4 tap=texel(image,a+int2(i&1,i>>1),flags);
-        if(!linear)return tap;
-        if((i&1)==0)left=tap;
-        else{
-            float4 row=lerp(left,tap,f.x);
-            if(i==1)top=row;
-            else result=lerp(top,row,f.y);
-        }
-    }
-    return result;""")
-    yield "bounded-links", shader.replace("while(link!=0)", "for(uint n=0;link!=0 && n<65536;++n)")
-    yield "uniform-layer-index", shader.replace("stack[depth]", "stack[0]").replace("opacity[depth++]", "opacity[0]").replace("opacity[depth]", "opacity[0]")
+    yield "vector-edges", shader
+    a = shader.index("            float2 a=pairAt(v)")
+    b = shader.index("            if(op==1)src=gradient", a)
+    c = shader.index("            if(image!=0)", b)
+    end = shader.index("        dst=blend(src,dst,mode)", c)
+    yield "no-triangle", shader[:a] + "            continue;\n        }\n" + shader[end:]
+    yield "no-triangle-texture", shader[:c] + "        }\n" + shader[end:]
+    yield "solid-triangle", shader[:shader.index("            e/=det;")] + "            src=1;\n        }\n" + shader[end:]
+    yield "no-edges", shader.replace("if(!insideTriangle(e,a,b,c))continue;", "")
+    yield "fixed-winding", shader.replace("if(det<0){float2 t=b;b=c;c=t;vb=v+8;vc=v+4;det=-det;}", "")
+    yield "no-det-exit", shader.replace("if(abs(det)<1e-10)continue;", "")
+    yield "flat-color", shader[:shader.index("            src=optics_gfx_unpack_color(word(v+2))")] + "            src=1;\n" + shader[b:]
+    yield "indexed-winding", shader.replace("if(det<0){float2 t=b;b=c;c=t;vb=v+8;vc=v+4;det=-det;}",
+        "vb=det<0?v+8:v+4;vc=det<0?v+4:v+8;b=pairAt(vb);c=pairAt(vc);det=abs(det);")
+    yield "select-winding", shader.replace("if(det<0){float2 t=b;b=c;c=t;vb=v+8;vc=v+4;det=-det;}",
+        "bool flip=det<0;float2 t=b;b=flip?c:b;c=flip?t:c;vb=flip?v+8:v+4;vc=flip?v+4:v+8;det=abs(det);")
 
 def main():
     native = Path("libs/gfx/src/native")
