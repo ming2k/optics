@@ -13,12 +13,21 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.144] - 2027-01-02
+
 ### Fixed
 
-- Share the analytic shape evaluator across fills, shadows and clips to
-  address a first-frame crash on Windows ARM64 with Direct3D 12 WARP.
+- Fix a first-frame crash on Windows ARM64 when rendering with Direct3D 12
+  WARP. Fills, shadows and clips now share one shape evaluator in the
+  optimized canvas compositor.
 - Preserve transformed canvas quads in the native GPU compositor. Adjacent
   quads now agree on pixel ownership even under fractional shear.
+
+### Verification
+
+- Windows CI now exercises system WARP on ARM64 and x64, including
+  offscreen frame submission, image sampling and rounded clipping.
+- Metal 4 rendering and presentation remain unverified on hardware.
 
 ## [0.0.143] - 2027-01-01
 

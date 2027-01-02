@@ -1,5 +1,5 @@
 project('optics', ['c'],
-  version : '0.0.143',
+  version : '0.0.144',
   license : 'MIT',
   meson_version : '>=1.8.0',
   default_options : [
