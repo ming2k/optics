@@ -13,6 +13,26 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.146] - 2027-01-02
+
+### Added
+
+- Export `cargo::metadata=gfx_root` from `optics-gfx` so downstream Rust
+  crates compiling custom Slang shaders can locate `optics_gfx_bindless.slang`
+  automatically from Cargo Git dependencies.
+
+### Fixed
+
+- Remove Rust 1.88 `let`-chain syntax from `optics-gfx` compute buffer
+  validation to preserve Rust 1.85 MSRV compatibility.
+- Fix broken ADR-0182 cross-reference in ADR-0242.
+
+### Verification
+
+- Linux x86_64 Vulkan build, full lint suite (`39/39`), `version_lockstep*`,
+  and `optics-gfx` Rust tests (`50/50`) passed.
+- Metal 4 rendering and presentation remain unverified on hardware.
+
 ## [0.0.145] - 2027-01-02
 
 ### Added
