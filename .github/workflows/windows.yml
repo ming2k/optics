@@ -133,5 +133,7 @@ jobs:
           cd "$probe"
           touch .isolated-probe
           meson setup probe-build -Dexamples=false -Dtests=true --buildtype=debugoptimized
+          export OPTICS_TEST_REQUIRE_CONFORMS=1
+          /c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -Command '(Get-Item "$env:SystemRoot/System32/d3d10warp.dll").VersionInfo | Format-List FileVersion,ProductVersion'
           export PATH="$(cygpath -u "$RUNNER_TEMP")/dxc/bin/x64:$PATH"
           python3 -B tools/ci/probe-warp.py
