@@ -84,6 +84,10 @@ struct optics_gfx_image {
     optics_gfx_image_color *color;
 };
 
+/* Detach a device-owned transient image from holding a strong device reference
+ * (mirrors optics_gfx_compute_pipeline_make_device_weak). */
+void optics_gfx_image_make_device_weak(optics_gfx_image *im);
+
 /* The two views of a planar import share one ownership state. A single
  * barrier covers all planes of a multi-planar VkImage. Two ordinary images
  * need identical transitions in the same submission, with one fence wait. */

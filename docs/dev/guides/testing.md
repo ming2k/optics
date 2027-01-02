@@ -437,10 +437,10 @@ APK checks run in the Portico project.
 #### macOS verification status
 
 [macOS](../../../.github/workflows/ci-macos.yml) runs only by manual
-dispatch. Obtain the repository owner's explicit permission for each run
-as required by `AGENTS.md`, then select the revision and confirm
-`owner_approved` (off by default). Retries require a new dispatch.
-Pushes, pull requests and tags never schedule a macOS runner.
+dispatch. Obtain the repository owner's explicit permission for each run,
+then select the revision and confirm `owner_approved` (off by default).
+Retries require a new dispatch. Pushes, pull requests and tags never
+schedule a macOS runner.
 
 The macOS 26 arm64 job builds with LLVM, checks Metal linkage and runs
 the headless suites, including shader translation. Record the revision

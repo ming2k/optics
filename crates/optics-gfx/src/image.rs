@@ -6,7 +6,8 @@ pub(crate) fn image_data_len(width: u32, height: u32, format: Format) -> Result<
     let bytes_per_pixel = match format {
         Format::R8Unorm => 1usize,
         Format::Rgba8Unorm | Format::Bgra8Unorm | Format::Rgba8Srgb | Format::Bgra8Srgb => 4usize,
-        Format::Rgba16Sfloat => 8usize, // ADR-0069 working space
+        Format::Rgba16Sfloat => 8usize,  // ADR-0069 working space
+        Format::Rgba32Sfloat => 16usize, // ADR-0242 float32 LUT & scientific textures
         _ => return Err(Error(sys::optics_gfx_result::OPTICS_GFX_ERROR_UNSUPPORTED)),
     };
     (width as usize)
@@ -58,6 +59,42 @@ impl Image {
         let mut out = std::ptr::null_mut();
         Error::check(unsafe { sys::optics_gfx_image_create(device.raw, &desc, &mut out) })?;
         Ok(Image { raw: out })
+    }
+
+    /// Create a compute-writable GPU image registered in both the sampled and
+    /// storage bindless heaps in `GENERAL` layout (ADR-0242).
+    #[cfg(optics_vulkan)]
+    pub fn compute_writable(
+        device: &Device,
+        width: u32,
+        height: u32,
+        format: Format,
+    ) -> Result<Image, Error> {
+        let desc = sys::optics_gfx_image_desc {
+            type_: sys::optics_gfx_struct_type::OPTICS_GFX_TYPE_IMAGE_DESC,
+            width,
+            height,
+            format: format.raw(),
+            usage: sys::optics_gfx_image_usage::OPTICS_GFX_IMAGE_USAGE_COMPUTE_WRITE,
+            ..unsafe { std::mem::zeroed() }
+        };
+        let mut out = std::ptr::null_mut();
+        Error::check(unsafe { sys::optics_gfx_image_create(device.raw, &desc, &mut out) })?;
+        Ok(Image { raw: out })
+    }
+
+    /// Packed bindless handle for sampling this image in shaders (`set = 0, binding = 0`).
+    #[cfg(optics_vulkan)]
+    #[must_use]
+    pub fn bindless_handle(&self) -> u32 {
+        unsafe { sys::optics_gfx_image_bindless_handle(self.raw) }
+    }
+
+    /// Packed bindless handle for compute storage writes (`set = 0, binding = 1`).
+    #[cfg(optics_vulkan)]
+    #[must_use]
+    pub fn bindless_storage_handle(&self) -> u32 {
+        unsafe { sys::optics_gfx_image_bindless_storage_handle(self.raw) }
     }
 
     /// Create an image from tightly packed pixel data. `data` must be exactly
@@ -351,6 +388,18 @@ impl Image {
         };
         // SAFETY: C checks the byte count and copies from this live slice.
         Error::check(unsafe { sys::optics_gfx_image_update_region(self.raw, &opts) })
+    }
+    /// Retain an additional host reference to this GPU image (zero pixel copies).
+    #[must_use]
+    pub fn retain(&self) -> Self {
+        let raw = unsafe { sys::optics_gfx_image_retain(self.raw) };
+        Self { raw }
+    }
+}
+
+impl Clone for Image {
+    fn clone(&self) -> Self {
+        self.retain()
     }
 }
 

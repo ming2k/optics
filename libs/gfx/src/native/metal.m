@@ -236,7 +236,8 @@ optics_gfx_result native_prepare_readback(native_surface *surface) {
 optics_gfx_result native_allocate(native_device *device, const optics_gfx_buffer_desc *o,
                                   native_buffer *out) {
     OpticsMetalDevice *d = (__bridge OpticsMetalDevice *)device;
-    bool host = o->location == OPTICS_GFX_BUFFER_HOST_VISIBLE;
+    bool host = o->location == OPTICS_GFX_BUFFER_HOST_VISIBLE ||
+                o->location == OPTICS_GFX_BUFFER_HOST_CACHED;
     id<MTLBuffer> b = o->initial_data
                           ? [d->gpu newBufferWithBytes:o->initial_data
                                                 length:o->size

@@ -367,6 +367,12 @@ impl Device {
         unsafe { sys::optics_gfx_device_vk_graphics_family(self.raw) }
     }
 
+    /// Packed bindless handle of the device's default linear-clamped sampler (`set = 0, binding = 2`).
+    #[must_use]
+    pub fn default_sampler_handle(&self) -> u32 {
+        unsafe { sys::optics_gfx_device_default_sampler_handle(self.raw) }
+    }
+
     /// Block until the native device is idle.
     ///
     /// WebGPU returns an unsupported-operation error. Use

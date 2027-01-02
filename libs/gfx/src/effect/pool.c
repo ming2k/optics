@@ -80,6 +80,9 @@ static optics_gfx_result lease(optics_gfx_device *device, effect_image_pool *poo
         &image);
     if (result != OPTICS_GFX_OK)
         return result;
+    /* Pool transients live inside device->effect_state and are released during
+     * optics_gfx_device_release; break the refcount cycle explicitly (ADR-0242). */
+    optics_gfx_image_make_device_weak(image);
     effect_slot *slot = optics_gfx_internal_alloc(device, sizeof *slot);
     if (!slot) {
         optics_gfx_image_release(image);

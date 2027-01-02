@@ -1017,6 +1017,10 @@ typedef enum optics_gfx_buffer_location : uint32_t {
      * access but writable from the CPU every frame (uniforms, dynamic
      * vertex data). */
     OPTICS_GFX_BUFFER_HOST_VISIBLE = 1,
+    /* HOST_VISIBLE | HOST_COHERENT | HOST_CACHED (falls back to HOST_VISIBLE |
+     * HOST_COHERENT when unavailable): fast cached CPU reads for GPU compute
+     * readback and offline frame export (ADR-0242). */
+    OPTICS_GFX_BUFFER_HOST_CACHED = 2,
 } optics_gfx_buffer_location;
 
 typedef struct optics_gfx_buffer_desc {
@@ -1050,6 +1054,13 @@ OPTICS_GFX_API void optics_gfx_buffer_release(optics_gfx_buffer *b);
 /* Persistent mapped pointer; nullptr on a GPU_LOCAL buffer. */
 OPTICS_GFX_API void *optics_gfx_buffer_mapped(const optics_gfx_buffer *b);
 OPTICS_GFX_API size_t optics_gfx_buffer_size(const optics_gfx_buffer *b);
+
+/* Synchronously DMA-copy `bytes` from `src` (created with TRANSFER_SRC) into
+ * `dst` (created with TRANSFER_DST) on their shared device, waiting for
+ * completion so host reads from a HOST_CACHED `dst` observe the exact bytes
+ * immediately (ADR-0242). */
+OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result
+optics_gfx_buffer_copy_sync(optics_gfx_buffer *dst, const optics_gfx_buffer *src, size_t bytes);
 
 /* ================================================================== */
 /*  Render target                                                     */

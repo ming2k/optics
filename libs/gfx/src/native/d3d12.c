@@ -444,7 +444,8 @@ optics_gfx_result native_prepare_readback(native_surface *s) {
 }
 optics_gfx_result native_allocate(native_device *d, const optics_gfx_buffer_desc *o,
                                   native_buffer *out) {
-    bool host = o->location == OPTICS_GFX_BUFFER_HOST_VISIBLE;
+    bool host = o->location == OPTICS_GFX_BUFFER_HOST_VISIBLE ||
+                o->location == OPTICS_GFX_BUFFER_HOST_CACHED;
     /* An initialized read-only resource can stay on an upload heap. */
     bool upload = host || o->initial_data;
     ID3D12Resource *b = nullptr;

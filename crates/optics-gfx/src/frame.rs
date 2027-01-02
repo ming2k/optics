@@ -41,6 +41,30 @@ impl<'surface> Frame<'surface> {
     pub unsafe fn borrow_raw(raw: *mut sys::optics_gfx_frame) -> Frame<'surface> {
         Frame { raw, surface: None }
     }
+
+    /// Records a bindless compute dispatch directly into this recording frame's
+    /// command buffer (ADR-0242). Call outside an active render/canvas pass.
+    #[cfg(optics_vulkan)]
+    pub fn dispatch_compute(&self, dispatch: &ComputeDispatch<'_>) {
+        // SAFETY: `self.raw` is a live recording frame; push data is copied synchronously.
+        unsafe {
+            let cmd = sys::optics_gfx_frame_vk_command_buffer(self.raw);
+            let opts = sys::optics_gfx_compute_dispatch_opts {
+                cmd,
+                pipeline: dispatch.pipeline.as_raw(),
+                push_constants: if dispatch.push_constants.is_empty() {
+                    std::ptr::null()
+                } else {
+                    dispatch.push_constants.as_ptr().cast()
+                },
+                push_bytes: dispatch.push_constants.len() as u32,
+                group_x: dispatch.groups[0],
+                group_y: dispatch.groups[1],
+                group_z: dispatch.groups[2],
+            };
+            sys::optics_gfx_compute_dispatch(&opts);
+        }
+    }
     /// Start a GPU command scope. Pair every call with [Self::timestamp_end],
     /// even on devices without timestamp support or when a scope is omitted.
     pub fn timestamp_begin(&self, label: &'static CStr) {

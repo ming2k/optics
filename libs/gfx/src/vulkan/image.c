@@ -232,6 +232,8 @@ static uint32_t bytes_per_pixel(optics_gfx_format f) {
         return 4;
     case OPTICS_GFX_FORMAT_RGBA16_SFLOAT:
         return 8; /* ADR-0069 working-space content */
+    case OPTICS_GFX_FORMAT_RGBA32_SFLOAT:
+        return 16; /* ADR-0242 float32 LUT & scientific textures */
     default:
         return 0;
     }
@@ -929,12 +931,8 @@ static optics_gfx_result image_create_compute_writable(optics_gfx_device *d, uin
     im->imported = false;
     im->snapshot_allowed = true;
     im->color = nullptr;
-    /* Effect-pool transients are owned by the device's effect state
-     * and released by effect_state_destroy inside optics_gfx_device_release;
-     * a strong device ref here would cycle and keep the refcount from
-     * ever reaching zero (the whole device would leak). */
-    im->device = d;
-    im->device_weak = true;
+    im->device = optics_gfx_device_retain(d);
+    im->device_weak = false;
     im->width = width;
     im->height = height;
     im->format = fmt;
@@ -1016,7 +1014,15 @@ fail:
     if (im->alloc.memory)
         optics_gfx_vk_deallocate(d, &im->alloc);
     optics_gfx_internal_free(d, im);
+    optics_gfx_device_release(d);
     return r;
+}
+
+void optics_gfx_image_make_device_weak(optics_gfx_image *im) {
+    if (!im || im->device_weak)
+        return;
+    im->device_weak = true;
+    optics_gfx_device_release(im->device);
 }
 
 optics_gfx_result optics_gfx_frame_prepare_image_target(optics_gfx_frame *f,

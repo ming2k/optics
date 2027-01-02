@@ -213,7 +213,7 @@ optics_gfx_result optics_gfx_buffer_create(optics_gfx_device *d, const optics_gf
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     *out = nullptr;
     if (!d || !o || o->type != OPTICS_GFX_TYPE_BUFFER_DESC || !o->size || !o->usage ||
-        (o->usage & ~63u) || o->location > OPTICS_GFX_BUFFER_HOST_VISIBLE)
+        (o->usage & ~63u) || o->location > OPTICS_GFX_BUFFER_HOST_CACHED)
         return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
     if (!native_supports_buffers || o->next)
         return OPTICS_GFX_ERROR_UNSUPPORTED;
@@ -249,6 +249,16 @@ void *optics_gfx_buffer_mapped(const optics_gfx_buffer *b) {
 }
 size_t optics_gfx_buffer_size(const optics_gfx_buffer *b) {
     return b ? b->size : 0;
+}
+optics_gfx_result optics_gfx_buffer_copy_sync(optics_gfx_buffer *dst, const optics_gfx_buffer *src,
+                                              size_t bytes) {
+    if (!dst || !src || dst->device != src->device)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    if (bytes == 0)
+        return OPTICS_GFX_OK;
+    if (bytes > dst->size || bytes > src->size)
+        return OPTICS_GFX_ERROR_OUT_OF_RANGE;
+    return OPTICS_GFX_ERROR_UNSUPPORTED;
 }
 
 struct optics_gfx_upload_buffer {

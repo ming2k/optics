@@ -26,6 +26,7 @@ struct optics_gfx_buffer {
     uint32_t usage;
     void *mapped;            /* NULL for GPU_LOCAL */
     uint64_t device_address; /* 0 if not requested */
+    bool non_coherent;       /* true for HOST_VISIBLE | HOST_CACHED without HOST_COHERENT */
 };
 
 static VkBufferUsageFlags to_vk_usage(uint32_t mask, bool with_dst, bool with_address) {
@@ -47,6 +48,26 @@ static VkBufferUsageFlags to_vk_usage(uint32_t mask, bool with_dst, bool with_ad
     if (with_address)
         u |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
     return u;
+}
+
+static VkMappedMemoryRange aligned_non_coherent_range(const optics_gfx_device *d,
+                                                      const optics_gfx_vk_alloc *alloc,
+                                                      size_t bytes) {
+    VkDeviceSize atom = d->props.limits.nonCoherentAtomSize;
+    if (atom == 0)
+        atom = 1;
+    VkDeviceSize aligned_off = (alloc->offset / atom) * atom;
+    VkDeviceSize end = alloc->offset + (VkDeviceSize)bytes;
+    VkDeviceSize aligned_end = ((end + atom - 1) / atom) * atom;
+    VkDeviceSize mem_limit = alloc->block ? alloc->block->size : alloc->size;
+    VkDeviceSize range_size =
+        (mem_limit > 0 && aligned_end >= mem_limit) ? VK_WHOLE_SIZE : (aligned_end - aligned_off);
+    return (VkMappedMemoryRange){
+        .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+        .memory = alloc->memory,
+        .offset = aligned_off,
+        .size = range_size,
+    };
 }
 
 optics_gfx_result optics_gfx_buffer_create(optics_gfx_device *d, const optics_gfx_buffer_desc *desc,
@@ -78,17 +99,33 @@ optics_gfx_result optics_gfx_buffer_create(optics_gfx_device *d, const optics_gf
     VkMemoryPropertyFlags vk_props =
         desc->location == OPTICS_GFX_BUFFER_GPU_LOCAL
             ? VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT
-            : (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+            : (desc->location == OPTICS_GFX_BUFFER_HOST_CACHED
+                   ? (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
+                      VK_MEMORY_PROPERTY_HOST_CACHED_BIT)
+                   : (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT));
 
+    b->non_coherent = false;
     optics_gfx_result r = optics_gfx_vk_alloc_buffer(d, desc->size, vk_usage, vk_props,
                                                      desc->device_address, &b->buffer, &b->alloc);
+    if (r != OPTICS_GFX_OK && desc->location == OPTICS_GFX_BUFFER_HOST_CACHED) {
+        vk_props = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+        r = optics_gfx_vk_alloc_buffer(d, desc->size, vk_usage, vk_props, desc->device_address,
+                                       &b->buffer, &b->alloc);
+        if (r == OPTICS_GFX_OK) {
+            b->non_coherent = true;
+        } else {
+            vk_props = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+            r = optics_gfx_vk_alloc_buffer(d, desc->size, vk_usage, vk_props, desc->device_address,
+                                           &b->buffer, &b->alloc);
+        }
+    }
     if (r != OPTICS_GFX_OK)
         goto fail;
 
     optics_gfx_vk_set_name_from_ledger(d, VK_OBJECT_TYPE_BUFFER, (uint64_t)b->buffer,
                                        OPTICS_GFX_SCOPE_DEVICE, "vk_buffer", "gfx/core");
 
-    if (desc->location == OPTICS_GFX_BUFFER_HOST_VISIBLE) {
+    if (desc->location != OPTICS_GFX_BUFFER_GPU_LOCAL) {
         b->mapped = b->alloc.mapped;
         if (!b->mapped) {
             OPTICS_GFX_FAIL(
@@ -97,8 +134,13 @@ optics_gfx_result optics_gfx_buffer_create(optics_gfx_device *d, const optics_gf
             r = OPTICS_GFX_ERROR_BACKEND_FAILURE;
             goto fail;
         }
-        if (desc->initial_data)
+        if (desc->initial_data) {
             memcpy(b->mapped, desc->initial_data, desc->size);
+            if ((b->non_coherent || !b->alloc.host_coherent) && b->alloc.memory != VK_NULL_HANDLE) {
+                VkMappedMemoryRange range = aligned_non_coherent_range(d, &b->alloc, desc->size);
+                vkFlushMappedMemoryRanges(d->device, 1, &range);
+            }
+        }
     } else if (desc->initial_data) {
         r = optics_gfx_vk_upload_to_buffer(d, b->buffer, 0, desc->initial_data, desc->size);
         if (r != OPTICS_GFX_OK)
@@ -158,6 +200,66 @@ void *optics_gfx_buffer_mapped(const optics_gfx_buffer *b) {
 }
 size_t optics_gfx_buffer_size(const optics_gfx_buffer *b) {
     return b ? b->size : 0;
+}
+
+optics_gfx_result optics_gfx_buffer_copy_sync(optics_gfx_buffer *dst, const optics_gfx_buffer *src,
+                                              size_t bytes) {
+    if (!dst || !src || dst->device != src->device)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    if (bytes == 0)
+        return OPTICS_GFX_OK;
+    if (bytes > dst->size || bytes > src->size)
+        return OPTICS_GFX_ERROR_OUT_OF_RANGE;
+
+    optics_gfx_device *d = dst->device;
+    VkCommandPool pool = VK_NULL_HANDLE;
+    VkCommandBuffer cmd = VK_NULL_HANDLE;
+    VkResult vr = optics_gfx_vk_new_transient_cmd(d, d->graphics_family, &pool, &cmd);
+    if (vr != VK_SUCCESS)
+        return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+
+    VkMemoryBarrier2 pre = {
+        .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+        .srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+        .srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT,
+        .dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
+        .dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT,
+    };
+    VkDependencyInfo pre_dep = {
+        .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+        .memoryBarrierCount = 1,
+        .pMemoryBarriers = &pre,
+    };
+    vkCmdPipelineBarrier2(cmd, &pre_dep);
+
+    VkBufferCopy region = {.srcOffset = 0, .dstOffset = 0, .size = bytes};
+    vkCmdCopyBuffer(cmd, src->buffer, dst->buffer, 1, &region);
+
+    VkMemoryBarrier2 post = {
+        .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+        .srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
+        .srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
+        .dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT,
+        .dstAccessMask = VK_ACCESS_2_HOST_READ_BIT,
+    };
+    VkDependencyInfo post_dep = {
+        .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+        .memoryBarrierCount = 1,
+        .pMemoryBarriers = &post,
+    };
+    vkCmdPipelineBarrier2(cmd, &post_dep);
+
+    vr = vkEndCommandBuffer(cmd);
+    if (vr == VK_SUCCESS)
+        vr = optics_gfx_vk_submit_one_shot_and_wait(d, cmd);
+    optics_gfx_vk_cmd_object_destroyed(d, pool);
+    if (vr != VK_SUCCESS)
+        return OPTICS_GFX_ERROR_BACKEND_FAILURE;
+    if ((dst->non_coherent || !dst->alloc.host_coherent) && dst->alloc.memory != VK_NULL_HANDLE) {
+        VkMappedMemoryRange range = aligned_non_coherent_range(d, &dst->alloc, bytes);
+        vkInvalidateMappedMemoryRanges(d->device, 1, &range);
+    }
+    return OPTICS_GFX_OK;
 }
 
 VkBuffer optics_gfx_buffer_vk_buffer(const optics_gfx_buffer *b) {

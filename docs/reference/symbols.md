@@ -159,6 +159,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_buffer_release` | Destruction is deferred: a released buffer may still be referenced by in-flight frames, so the VkBuffer and its memory are destroyed by the device retire queue only after the GPU provably passed every batch that could reference them. |
 | `optics_gfx_buffer_mapped` | Persistent mapped pointer; nullptr on a GPU_LOCAL buffer. |
 | `optics_gfx_buffer_size` |  |
+| `optics_gfx_buffer_copy_sync` | Synchronously DMA-copy `bytes` from `src` (created with TRANSFER_SRC) into `dst` (created with TRANSFER_DST) on their shared device, waiting for completion so host reads from a HOST_CACHED `dst` observe the exact bytes immediately (ADR-0242). |
 | `optics_gfx_target_create` |  |
 | `optics_gfx_target_create_cpu` |  |
 | `optics_gfx_target_retain` |  |
