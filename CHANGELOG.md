@@ -13,6 +13,34 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.145] - 2027-01-02
+
+### Added
+
+- Expose safe Rust bindings for Vulkan bindless compute pipelines, storage
+  buffers, compute-writable images, and recording-frame compute dispatches
+  ([ADR-0242](docs/adr/0242-rust-bindless-compute-and-storage-buffers.md)).
+- Add `OPTICS_GFX_BUFFER_HOST_CACHED` buffer location and synchronous DMA
+  readback helper `optics_gfx_buffer_copy_sync` with non-coherent atom-size
+  cache flush/invalidation on Vulkan.
+- Support `OPTICS_GFX_FORMAT_RGBA32_SFLOAT` (16 bytes/pixel) host texture
+  uploads in `gfx` and `optics-gfx`.
+- Expose `Image::retain` / `Clone`, `Image::compute_writable`,
+  `Image::bindless_handle`, `Image::bindless_storage_handle`, and
+  `Device::default_sampler_handle` in `optics-gfx`.
+
+### Fixed
+
+- Retain the owning `optics_gfx_device` by default for compute-writable images
+  and explicitly detach only effect-pool transients so user-owned compute
+  images never dangle after device handle release.
+
+### Verification
+
+- Linux x86_64 Vulkan build, `version_lockstep_tree`, `version_lockstep`,
+  `version_lockstep_static`, and `optics-gfx` Rust tests (50/50) passed.
+- Metal 4 rendering and presentation remain unverified on hardware.
+
 ## [0.0.144] - 2027-01-02
 
 ### Fixed
