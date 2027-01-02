@@ -47,6 +47,6 @@ However, none of these primitives had safe RAII wrappers in `optics-gfx`, forcin
 
 ## References
 
-- [ADR-0182: Bindless descriptor contract](0182-bindless-descriptor-contract.md)
+- [ADR-0182: Published bindless contract and custom effect seam](0182-published-bindless-contract-and-custom-effect-seam.md)
 - [ADR-0212: Native platform GPU backends and cross-native shader ABI](0212-native-platform-gpu-backends-and-cross-native-shader-abi.md)
 - [ADR-0240: Synchronous storage kernels with explicit device capabilities](0240-synchronous-storage-kernels.md)

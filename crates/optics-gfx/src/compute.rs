@@ -66,12 +66,12 @@ impl Buffer {
         initial_data: Option<&[u8]>,
         device_address: bool,
     ) -> Result<Self, Error> {
-        if let Some(bytes) = initial_data
-            && bytes.len() < size
-        {
-            return Err(Error(
-                sys::optics_gfx_result::OPTICS_GFX_ERROR_INVALID_ARGUMENT,
-            ));
+        if let Some(bytes) = initial_data {
+            if bytes.len() < size {
+                return Err(Error(
+                    sys::optics_gfx_result::OPTICS_GFX_ERROR_INVALID_ARGUMENT,
+                ));
+            }
         }
         let desc = sys::optics_gfx_buffer_desc {
             type_: sys::optics_gfx_struct_type::OPTICS_GFX_TYPE_BUFFER_DESC,

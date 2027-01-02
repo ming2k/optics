@@ -13,5 +13,14 @@ fn main() {
         println!("cargo::rustc-cfg=optics_vulkan");
         println!("cargo::metadata=compute_submit=1");
     }
+    if let Ok(manifest_dir) = std::env::var("CARGO_MANIFEST_DIR") {
+        let gfx_dir = std::path::Path::new(&manifest_dir).join("../../libs/gfx");
+        if gfx_dir
+            .join("src/shaders/optics_gfx_bindless.slang")
+            .exists()
+        {
+            println!("cargo::metadata=gfx_root={}", gfx_dir.display());
+        }
+    }
     optics_build::relay_rpaths(&["DEP_OPTICS_GFX_RPATHS"], true);
 }
