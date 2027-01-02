@@ -12,4 +12,4 @@ need. Check [platform support](cross-platform.md) and
 | Place or update documentation | [Documentation standard](standards/documentation.md) |
 | Understand a subsystem | Browse [implementation notes](internals/) by topic |
 | Prepare a release | [Release guide](guides/release.md) |
-| Investigate an incident | [Follow-up actions](guides/contributing.md#close-the-work) and [incident record](standards/documentation.md#incident-reviews) |
+| Investigate an incident | [Follow-up actions](guides/contributing.md#close-the-work), [review format](standards/documentation.md#incident-reviews) and [Windows ARM64 first-frame failure](postmortems/2027-01-02-arm64-warp-first-frame.md) |

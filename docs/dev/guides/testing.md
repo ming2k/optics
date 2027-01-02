@@ -310,6 +310,8 @@ failure cannot mask a plane-binding regression on Lavapipe. The
 [production DMA-BUF gate](release.md#linux-dma-buf-zero-copy-gate) uses a real
 producer and requires successful import on the specified DRM device.
 
+### Windows D3D12 frame submission
+
 On Windows x64, use MSYS2 CLANG64 or UCRT64. On Windows ARM64, use native
 MSYS2 CLANGARM64. Run the same
 installed-package and WARP checks as [CI](../../../.github/workflows/windows.yml).
@@ -317,14 +319,43 @@ Each software device can use the full CPU pool, so run one process at a time.
 
 ```sh
 bash tools/ci/check-installed-prefix.sh build
-OPTICS_GFX_D3D12_WARP=1 OPTICS_TEST_REQUIRE_GPU=1 \
+OPTICS_GFX_D3D12_WARP=1 OPTICS_TEST_REQUIRE_GPU=1 OPTICS_TEST_REQUIRE_CONFORMS=1 \
   meson test -C build -j 1 --print-errorlogs --suite integration
 meson test -C build -j 1 --print-errorlogs d3d12_removal d3d12_swapchain d3d12_swapchain_auto
 ```
 
-The independent `offscreen_clear`, `offscreen_image` and `offscreen_rounded`
-processes exercise frame submission, texture sampling and clipping respectively.
-Each reads back repeated 640 × 480 frames with changing visible bounds.
+For a first-frame abort, reproduce on the failing architecture using the
+same optimized build. With a configured Windows test build, run the
+following from the repository root. Each case runs in a separate process
+so a native abort in one leaves results for the others.
+
+```sh
+OPTICS_GFX_D3D12_WARP=1 OPTICS_TEST_REQUIRE_GPU=1 OPTICS_TEST_REQUIRE_ALL=1 \
+  meson test -C build -j 1 --print-errorlogs d3d12_storage \
+    offscreen_clear offscreen_image offscreen_rounded quad_ownership
+```
+
+Read `build/meson-logs/testlog.txt` and compare the outcomes. The
+[offscreen cases](../../../libs/gfx/tests/canvas/test_offscreen_composite.c)
+each check four 640 × 480 frames through submit, present and pixel readback.
+
+| First failing case after earlier cases pass | Next check |
+| --- | --- |
+| `d3d12_storage` | Verify the adapter, device creation and a small independent DXIL dispatch. |
+| `offscreen_clear` | Inspect the frame stream, compiled compositor and submission path. A clear still loads the full shader. |
+| `offscreen_image` | Compare texture upload, addressing, sampling and the two color regions. |
+| `offscreen_rounded` | Compare clip coverage at the moving top corners against the unclipped image. |
+| `quad_ownership` | Check edge inclusion, UVs and half-alpha blending under reflection, rotation and fractional shear. |
+
+If all five pass, compare the swapchain tests and the smallest failing
+host scene. Record the commit, target architecture, compiler versions,
+loaded WARP path and version, executable and DXIL hashes, exit code and
+last completed operation. Keep the original frame fixed when changing
+the shader. Hold the binaries fixed when comparing runtimes. For shader
+edits use [source mode](setup.md#configure) and rebuild the embedding
+library. Confirm the fix with the full integration suite on system WARP.
+See the [ARM64 first-frame review](../postmortems/2027-01-02-arm64-warp-first-frame.md)
+for an example of these controls.
 
 Meson forces WARP for `d3d12_removal` and `d3d12_swapchain`.
 The same swapchain executable runs under the hardware-first policy in

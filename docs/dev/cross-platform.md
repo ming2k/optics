@@ -52,8 +52,8 @@ release notes use these names; a platform moves up only when its gate is green.
 
 | Tier | Gate (CI) | Linux | Windows | macOS |
 |---|---|---|---|---|
-| **Builds** | native compile and `unit`, `e2e`, `lint` suites | `linux.yml` | `windows.yml` on CLANG64 and UCRT64 | [Manual approval required](guides/testing.md#macos-verification-status) |
-| **Renders** | Required GPU integration including CPU pixel comparison | Lavapipe | D3D12 WARP | No resources available |
+| **Builds** | native compile and `unit`, `e2e`, `lint` suites | `linux.yml` | [Windows CI](../../.github/workflows/windows.yml) on CLANG64, UCRT64 and CLANGARM64 | [Manual approval required](guides/testing.md#macos-verification-status) |
+| **Renders** | Required GPU integration including CPU pixel comparison | Lavapipe | [D3D12 WARP on x64 and ARM64](guides/testing.md#windows-d3d12-frame-submission) | No resources available |
 | **Conforms** | A host exercises presentation and native input together | Portico | Portico | No automated checks |
 
 A passing graphics build alone establishes no window-system conformance.
@@ -96,9 +96,11 @@ into a DXGI flip buffer or a CAMetalLayer drawable. Submission currently waits
 for completion. There is one in-flight slot, and sampled image data is packed
 into the frame stream. Budget for this upload and synchronization cost.
 
-The Windows and macOS compositors support SDR sRGB surfaces. HDR, GPU image
-attachments, caller-managed depth passes, GPU timestamps, custom compute and image effects
-require the Vulkan backend and device support. Linux and Android install
+The Windows and macOS compositors support SDR sRGB surfaces. D3D12 also
+supports [synchronous DXIL storage kernels](../reference/api.md#storage-kernels).
+The general compute API, HDR, GPU image attachments, caller-managed depth
+passes, GPU timestamps and image effects require Vulkan and device support.
+Linux and Android install
 `vulkan.h`, `compute.h` and `effect.h`. See the [header matrix](../reference/api.md#headers).
 A successful shader build alone does not establish platform support. Require
 the native integration suite and test window presentation on target hardware

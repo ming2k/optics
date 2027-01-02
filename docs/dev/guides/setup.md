@@ -22,7 +22,8 @@ session is required.
 
 **Windows** requires Direct3D 12 with enhanced barriers, Shader Model 6.6,
 DXGI, standalone Slang with DXIL support and modern MinGW-w64 headers.
-Use the MSYS2 CLANG64 shell for Clang or UCRT64 for MinGW-w64 GCC.
+On x64 use MSYS2 CLANG64 for Clang or UCRT64 for MinGW-w64 GCC.
+On ARM64 use the native MSYS2 CLANGARM64 shell.
 Install the compiler and dependencies from the same environment as in
 [Windows CI](../../../.github/workflows/windows.yml). Use a separate build
 directory for each environment. FreeType/HarfBuzz/FriBidi resolve through the

@@ -25,22 +25,12 @@ push data twice and linked both triangles into overlapping tiles. Every
 covered pixel could evaluate winding, three edge tests, color decoding and
 barycentric interpolation for a primitive whose mapping was already affine.
 
-On the Windows 11 ARM64 runner, even the first clear failed with the full
-optimized compositor. In a [controlled run](https://github.com/formastack/optics/actions/runs/53265014582/job/164952372034),
-the same validated DXIL and test executable failed with system WARP
-10.0.26100.10248, passed with Microsoft test runtimes 1.0.12 and 1.0.21,
-and failed again with the system runtime. Shader reductions implicated the
-triangle path even when the frame contained no triangles. These results
-identify a runtime-sensitive workload. They do not identify an instruction
-inside the driver.
-
-The quad conversion alone still failed on the system runtime. A second
-[isolation run](https://github.com/formastack/optics/actions/runs/53267656703/job/164960725006)
-evaluated the same first clear on ARM64. Changing sampling, color conversion
-and corner loop expansion individually and together still failed. Keeping
-the analytic rounded rectangle field in a single callable function passed
-with both the original and compact sampling implementations. A shorter
-shader alone did not predict success.
+The full optimized compositor also failed on the first clear with Windows
+ARM64 system WARP. Quad packets alone left the failure in place. Sharing one
+callable distance evaluator allowed the same clear to pass. The
+[incident review](../dev/postmortems/2027-01-02-arm64-warp-first-frame.md)
+records the controlled comparisons, limits of the evidence and verification
+on the affected runtime.
 
 ## Decision
 
@@ -98,10 +88,11 @@ For the compute compositor shared by D3D12, Metal and WebGPU:
 
 ## Consequences
 
-The fixed packet cost for an ordinary quad falls from two 60-word records
-to one 69-word record per intersected damage area, before tile links.
-This is a storage count. Actual frame cost also depends on pixel coverage
-and the adapter.
+Where both triangles previously intersected a damage area, one 69-word
+record replaces two 60-word records before tile links. A damage area that
+previously intersected just one triangle can cost more. Frame cost also
+depends on tile coverage and the adapter.
+
 The encoder prepares four edges per quad and the frontend must preserve
 grouping. Sharing a function can cost a call and limit specialization.
 Rebuild native shaders and their host together under
