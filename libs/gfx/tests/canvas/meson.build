@@ -84,6 +84,11 @@ foreach scenario : ['clear', 'image', 'rounded']
   test('offscreen_' + scenario, offscreen_composite, args : [scenario], suite : 'integration')
 endforeach
 
+quad_ownership = executable('test_quad_ownership', 'test_quad_ownership.c',
+  dependencies : optics_gfx_test_support_dep,
+)
+test('quad_ownership', quad_ownership, suite : 'integration')
+
 test_canvas_render = executable('test_canvas_render', 'test_canvas_render.c',
   dependencies : [optics_gfx_test_support_dep, threads_dep],
 )

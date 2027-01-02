@@ -1,5 +1,5 @@
 // One invocation per pixel. Ordered tile lists are independent and each output
-// word has exactly one writer, including at translucent triangle boundaries.
+// word has exactly one writer, including at shared quad boundaries.
 #include "stream.h"
 #include "../canvas/shaders/canvas_color.slang"
 #include "../shaders/optics_gfx_sdf.slang"
@@ -28,12 +28,18 @@ float4 blend(float4 src,float4 dst,uint mode) {
     if(mode==3)return src*dst+(1-src.a)*dst;
     return src+(1-src.a)*dst;
 }
-float edge(float2 a,float2 b,float2 p) {
-    float2 d=b-a;
-    return d.x*(p.y-a.y)-d.y*(p.x-a.x);
+// Unnormalized edge distances determine coverage. Evaluate the far
+// edges at their own corner to avoid rounding an exact tie through 1/area.
+float2 projectQuad(float4 axes, float2 delta) {
+    return float2(dot(axes.xy, delta), dot(axes.zw, delta));
 }
-bool inside(float e,float2 a,float2 b) {
-    return e>0 || (e==0 && (a.y>b.y || (a.y==b.y && a.x<b.x)));
+bool quadCoordinates(uint base, float2 p, out float2 local) {
+    float4 corners = four(base + NATIVE_QUAD);
+    float4 axes = four(base + NATIVE_AXES);
+    float2 nearEdge = projectQuad(axes, p - corners.xy);
+    float2 farEdge = projectQuad(axes, p - corners.zw);
+    local = nearEdge * scalar(base + NATIVE_INV_AREA);
+    return all(nearEdge >= 0) && all(farEdge < 0);
 }
 float4 gradient(uint pc,float2 p) {
     float2 start=pairAt(pc+8), delta=pairAt(pc+10)-start;
@@ -121,7 +127,7 @@ void opticsComposite(uint3 id:SV_DispatchThreadID){
         uint op=word(base+4),mode=word(base+5);
         if(op==NATIVE_RECT){dst=blend(optics_gfx_unpack_color(word(base+6)),dst,mode);continue;}
         uint image=word(base+6),mask=word(base+7);
-        uint pc=base+NATIVE_PUSH,v=base+NATIVE_VERTICES;
+        uint pc=base+NATIVE_PUSH;
         if(op==NATIVE_SDF){
             dst=blend(optics_gfx_unpack_color(word(base+6))*shape(pc,p),dst,mode);
             continue;
@@ -134,37 +140,38 @@ void opticsComposite(uint3 id:SV_DispatchThreadID){
             stack[depth]=dst;opacity[depth++]=cover*scalar(pc+38);dst=0;continue;
         }
         if(op==NATIVE_RESTORE){--depth;dst=blend(dst*opacity[depth],stack[depth],0);continue;}
+        float2 local = 0;
+        if (mask == 0 && !quadCoordinates(base, p, local)) continue;
+
+        uint kind = word(pc + 6);
         float4 src;
-        if(mask!=0){
-            uint kind=word(pc+6);
-            src=optics_gfx_unpack_color(word(mask+3));
-            if(image!=0){
-                float2 st=float2(dot(pairAt(pc+34),p),dot(pairAt(pc+36),p))+pairAt(pc+38);
-                src*=sampleImage(image,st,word(pc+33)|(kind==6?32u:0u));
-            }else if(kind!=0)src=gradient(pc,p);
-            src*=scalar(mask+4+(id.y-word(mask+1))*word(mask+2)+id.x-word(mask));
-        }else{
-            float2 a=pairAt(v),b=pairAt(v+4),c=pairAt(v+8);
-            float det=edge(a,b,c);
-            if(abs(det)<1e-10)continue;
-            uint vb=v+4,vc=v+8;
-            if(det<0){float2 t=b;b=c;c=t;vb=v+8;vc=v+4;det=-det;}
-            float3 e=float3(edge(b,c,p),edge(c,a,p),edge(a,b,p));
-            if(!inside(e.x,b,c)||!inside(e.y,c,a)||!inside(e.z,a,b))continue;
-            e/=det;
-            src=optics_gfx_unpack_color(word(v+2))*e.x+optics_gfx_unpack_color(word(vb+2))*e.y+optics_gfx_unpack_color(word(vc+2))*e.z;
-            if(op==1)src=gradient(pc,p);
-            if(image!=0){
-                float2 st=uv(v+3)*e.x+uv(vb+3)*e.y+uv(vc+3)*e.z;
-                if(op==2)st=pairAt(pc+36)+st*pairAt(pc+38);
-                float4 tex=sampleImage(image,st,word(pc+31)|(word(pc+6)==6?32u:0u));
-                src*=op==3||word(pc+6)==4?float4(tex.rrrr):tex;
-                if(scalar(pc+12)>0){
-                    float4 box=four(pc+32);
-                    src*=saturate(0.5-optics_gfx_sdf_rrect(p-box.xy,box.zw,float4(scalar(pc+12)),0));
-                }
+        if (op == NATIVE_GRADIENT || (mask != 0 && image == 0 && kind != 0)) {
+            src = gradient(pc, p);
+        } else {
+            uint tint = mask != 0 ? mask + 3 : base + NATIVE_TINT;
+            src = optics_gfx_unpack_color(word(tint));
+        }
+        if (image != 0) {
+            float2 st;
+            uint flags;
+            if (mask != 0) {
+                st = float2(dot(pairAt(pc+34),p),dot(pairAt(pc+36),p)) + pairAt(pc+38);
+                flags = word(pc+33);
+            } else {
+                st = lerp(uv(base+NATIVE_UV), uv(base+NATIVE_UV+1), local);
+                if (op == NATIVE_IMAGE) st = pairAt(pc+36) + st * pairAt(pc+38);
+                flags = word(pc+31);
+            }
+            float4 tex = sampleImage(image, st, flags | (kind == 6 ? 32u : 0u));
+            bool coverage = op == NATIVE_GLYPH || (mask == 0 && kind == 4);
+            src *= coverage ? float4(tex.rrrr) : tex;
+            if (mask == 0 && scalar(pc+12) > 0) {
+                float4 box = four(pc+32);
+                src *= saturate(0.5-optics_gfx_sdf_rrect(p-box.xy,box.zw,float4(scalar(pc+12)),0));
             }
         }
+        if (mask != 0)
+            src *= scalar(mask+4+(id.y-word(mask+1))*word(mask+2)+id.x-word(mask));
         dst=blend(src,dst,mode);
     }
     pixels.Store(index,encode(rgba?dst.bgra:dst));

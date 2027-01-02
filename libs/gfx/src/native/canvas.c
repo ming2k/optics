@@ -2,11 +2,25 @@
 #include "../canvas/damage.h"
 #include "state.h"
 #include "stream.h"
-static_assert(sizeof(optics_gfx_canvas_push) == (NATIVE_VERTICES - NATIVE_PUSH) * 4);
-static_assert(sizeof(optics_gfx_canvas_vertex) * 3 == (NATIVE_PACKET - NATIVE_VERTICES) * 4);
+static_assert(sizeof(optics_gfx_canvas_push) == (NATIVE_QUAD - NATIVE_PUSH) * 4);
+
+typedef struct native_quad {
+    float origin[2], limit[2];
+    float axes[4];
+    float inv_area;
+    uint32_t uv[2];
+    optics_gfx_color tint;
+} native_quad;
+
+static_assert(offsetof(native_quad, axes) == (NATIVE_AXES - NATIVE_QUAD) * 4);
+static_assert(offsetof(native_quad, inv_area) == (NATIVE_INV_AREA - NATIVE_QUAD) * 4);
+static_assert(offsetof(native_quad, uv) == (NATIVE_UV - NATIVE_QUAD) * 4);
+static_assert(offsetof(native_quad, tint) == (NATIVE_TINT - NATIVE_QUAD) * 4);
+static_assert(sizeof(native_quad) == (NATIVE_PACKET - NATIVE_QUAD) * 4);
 static_assert(OPTICS_GFX_CANVAS_MAX_STATES == NATIVE_DEPTH);
-static_assert(CANVAS_PIPE_SOLID == 0 && CANVAS_PIPE_GRADIENT == 1 && CANVAS_PIPE_IMAGE == 2 &&
-              CANVAS_PIPE_GLYPH == 3 && CANVAS_PIPE_SDF == NATIVE_SDF && CANVAS_PIPE_VECTOR == 5);
+static_assert(CANVAS_PIPE_SOLID == 0 && CANVAS_PIPE_GRADIENT == NATIVE_GRADIENT &&
+              CANVAS_PIPE_IMAGE == NATIVE_IMAGE && CANVAS_PIPE_GLYPH == NATIVE_GLYPH &&
+              CANVAS_PIPE_SDF == NATIVE_SDF && CANVAS_PIPE_VECTOR == 5);
 
 typedef struct batch {
     optics_gfx_recti damage[OPTICS_GFX_DAMAGE_CAPACITY];
@@ -78,8 +92,8 @@ static optics_gfx_recti intersect(optics_gfx_recti r, float x, float y, float ri
 }
 
 static void emit(optics_gfx_canvas *c, optics_gfx_recti box, uint32_t op, uint32_t blend,
-                 const optics_gfx_canvas_push *pc, const optics_gfx_canvas_vertex *v,
-                 uint32_t color_or_image, uint32_t mask) {
+                 const optics_gfx_canvas_push *pc, const native_quad *quad, uint32_t color_or_image,
+                 uint32_t mask) {
     batch *b = c->backend_data;
     optics_gfx_surface *s = c->surface;
     for (uint32_t i = 0; i < b->count; i++) {
@@ -89,7 +103,7 @@ static void emit(optics_gfx_canvas *c, optics_gfx_recti box, uint32_t op, uint32
         uint32_t x0 = r.x / NATIVE_TILE, y0 = r.y / NATIVE_TILE, x1 = (r.x + r.w - 1) / NATIVE_TILE,
                  y1 = (r.y + r.h - 1) / NATIVE_TILE;
         uint32_t off = s->used;
-        const uint32_t words = v ? NATIVE_PACKET : pc ? NATIVE_VERTICES : NATIVE_PUSH;
+        const uint32_t words = quad ? NATIVE_PACKET : pc ? NATIVE_QUAD : NATIVE_PUSH;
         uint32_t *packet = reserve(c, words + 2 * (x1 - x0 + 1) * (y1 - y0 + 1));
         if (!packet)
             return;
@@ -103,8 +117,8 @@ static void emit(optics_gfx_canvas *c, optics_gfx_recti box, uint32_t op, uint32
         packet[7] = mask;
         if (pc)
             memcpy(packet + NATIVE_PUSH, pc, sizeof *pc);
-        if (v)
-            memcpy(packet + NATIVE_VERTICES, v, 3 * sizeof *v);
+        if (quad)
+            memcpy(packet + NATIVE_QUAD, quad, sizeof *quad);
         uint32_t link = off + words;
         for (uint32_t y = y0; y <= y1; y++)
             for (uint32_t x = x0; x <= x1; x++) {
@@ -207,10 +221,53 @@ static bool fill_rect(optics_gfx_canvas *c, optics_gfx_recti box, optics_gfx_col
     return true;
 }
 
+/* Each row points into its inclusive edge: left for a non-horizontal
+ * boundary, top for a horizontal one. Reversing a row also reverses its UV
+ * endpoints. Retain the unscaled normals for exact pixel-center ties. */
+static bool orient_axis(float *x, float *y) {
+    if (*x < 0 || (*x == 0 && *y < 0)) {
+        *x = -*x;
+        *y = -*y;
+        return true;
+    }
+    return false;
+}
+
+static bool prepare_quad(const optics_gfx_canvas_vertex v[6], native_quad *out) {
+    const float ux = v[1].pos[0] - v[0].pos[0], uy = v[1].pos[1] - v[0].pos[1];
+    const float vx = v[5].pos[0] - v[0].pos[0], vy = v[5].pos[1] - v[0].pos[1];
+    const float area = ux * vy - uy * vx;
+    if (!isfinite(area) || fabsf(area) < 1e-10f)
+        return false;
+
+    const float sign = area < 0 ? -1.0f : 1.0f;
+    float dx = vy * sign, dy = -vx * sign;
+    float ex = -uy * sign, ey = ux * sign;
+    const bool flip_u = orient_axis(&dx, &dy);
+    const bool flip_v = orient_axis(&ex, &ey);
+    /* A B C D are vertices 0 1 2 5. Choose original corners to avoid
+     * reconstructing an edge position from rounded differences. */
+    const unsigned first = flip_u ? (flip_v ? 2 : 1) : (flip_v ? 5 : 0);
+    const unsigned last = flip_u ? (flip_v ? 0 : 5) : (flip_v ? 1 : 2);
+    *out = (native_quad){
+        .origin = {v[first].pos[0], v[first].pos[1]},
+        .limit = {v[last].pos[0], v[last].pos[1]},
+        .axes = {dx, dy, ex, ey},
+        .inv_area = 1.0f / fabsf(area),
+        .uv = {v[first]._pad, v[last]._pad},
+        .tint = v[0].color,
+    };
+    return true;
+}
+
 static void submit(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c, canvas_pipe_id id,
                    const optics_gfx_canvas_push *pc, const optics_gfx_canvas_vertex *v,
                    uint32_t count) {
     c->submit_calls++;
+    if (count % 6 != 0) {
+        canvas_fail(c, OPTICS_GFX_ERROR_INVALID_STATE, "incomplete native canvas quad");
+        return;
+    }
     if (id == CANVAS_PIPE_SDF) {
         /* emit_sdf_bounds emits axis-aligned quads with a constant color.
          * Half-open pixel-center bounds keep adjacent stroke bands disjoint
@@ -227,13 +284,16 @@ static void submit(const optics_gfx_canvas_backend *self, optics_gfx_canvas *c, 
     uint32_t im = 0;
     if (id == CANVAS_PIPE_IMAGE || id == CANVAS_PIPE_GLYPH)
         im = texture(c, pc->image_handle);
-    for (; count >= 3 && c->pass_error == OPTICS_GFX_OK; v += 3, count -= 3) {
-        float x0 = fminf(v[0].pos[0], fminf(v[1].pos[0], v[2].pos[0])),
-              x1 = fmaxf(v[0].pos[0], fmaxf(v[1].pos[0], v[2].pos[0]));
-        float y0 = fminf(v[0].pos[1], fminf(v[1].pos[1], v[2].pos[1])),
-              y1 = fmaxf(v[0].pos[1], fmaxf(v[1].pos[1], v[2].pos[1]));
+    for (; count >= 6 && c->pass_error == OPTICS_GFX_OK; v += 6, count -= 6) {
+        native_quad quad;
+        if (!prepare_quad(v, &quad))
+            continue;
+        const float x0 = fminf(fminf(v[0].pos[0], v[1].pos[0]), fminf(v[2].pos[0], v[5].pos[0]));
+        const float x1 = fmaxf(fmaxf(v[0].pos[0], v[1].pos[0]), fmaxf(v[2].pos[0], v[5].pos[0]));
+        const float y0 = fminf(fminf(v[0].pos[1], v[1].pos[1]), fminf(v[2].pos[1], v[5].pos[1]));
+        const float y1 = fmaxf(fmaxf(v[0].pos[1], v[1].pos[1]), fmaxf(v[2].pos[1], v[5].pos[1]));
         emit(c, intersect(c->states[c->state_top].scissor, x0, y0, x1, y1), id, c->pending_blend,
-             pc, v, im, 0);
+             pc, &quad, im, 0);
     }
 }
 

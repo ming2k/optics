@@ -97,7 +97,10 @@ struct optics_gfx_canvas_backend {
     bool (*fill_rect)(optics_gfx_canvas *c, optics_gfx_recti box, optics_gfx_color color,
                       optics_gfx_blend_mode blend);
 
-    /* Emit one triangle batch. `push` holds the fully-populated, backend-
+    /* Emit a batch of affine quads in A B C / A C D order. Each quad has
+     * one tint and axis-aligned UVs in its own coordinates. Cache replay
+     * preserves this grouping. Contours enter submit_cover separately.
+     * `push` holds the fully-populated, backend-
      * neutral uniforms MINUS the vertex source: the backend owns vertex
      * transport (GPU fills push.verts_address; CPU reads `verts`). `verts`/
      * `vertex_count` is the triangle stream in physical pixels; the active

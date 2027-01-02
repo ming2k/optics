@@ -15,13 +15,21 @@
  * point past it, directly at the first Canvas command for each tile. */
 #define NATIVE_INDEXED 0x20000000u
 #define NATIVE_STRIDE 0x1fffffffu
+#define NATIVE_GRADIENT 1u
+#define NATIVE_IMAGE 2u
+#define NATIVE_GLYPH 3u
 #define NATIVE_SDF 4u
 /* A solid rectangle ends after the common bounds, opcode, blend and color. */
 #define NATIVE_RECT 6u
 #define NATIVE_SAVE 7u
 #define NATIVE_RESTORE 8u
 #define NATIVE_PUSH 8u
-#define NATIVE_VERTICES 48u
+/* Word offsets in a quad packet following the common push block. */
+#define NATIVE_QUAD 48u
+#define NATIVE_AXES 52u
+#define NATIVE_INV_AREA 56u
+#define NATIVE_UV 57u
+#define NATIVE_TINT 59u
 #define NATIVE_PACKET 60u
 #define NATIVE_DEPTH 32
 #endif
