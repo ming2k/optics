@@ -13,6 +13,13 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+### Fixed
+
+- Share the analytic shape evaluator across fills, shadows and clips to
+  address a first-frame crash on Windows ARM64 with Direct3D 12 WARP.
+- Preserve transformed canvas quads in the native GPU compositor. Adjacent
+  quads now agree on pixel ownership even under fractional shear.
+
 ## [0.0.143] - 2027-01-01
 
 ### Added

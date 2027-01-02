@@ -4,15 +4,20 @@
 #include "stream.h"
 static_assert(sizeof(optics_gfx_canvas_push) == (NATIVE_QUAD - NATIVE_PUSH) * 4);
 
+typedef struct native_edge {
+    float point[2], normal[2];
+} native_edge;
+
 typedef struct native_quad {
-    float origin[2], limit[2];
-    float axes[4];
+    native_edge edges[4];
     float inv_area;
+    uint32_t inclusive;
     uint32_t uv[2];
     optics_gfx_color tint;
 } native_quad;
 
-static_assert(offsetof(native_quad, axes) == (NATIVE_AXES - NATIVE_QUAD) * 4);
+static_assert(sizeof(native_edge) == NATIVE_EDGE_WORDS * 4);
+static_assert(offsetof(native_quad, inclusive) == (NATIVE_INCLUSIVE - NATIVE_QUAD) * 4);
 static_assert(offsetof(native_quad, inv_area) == (NATIVE_INV_AREA - NATIVE_QUAD) * 4);
 static_assert(offsetof(native_quad, uv) == (NATIVE_UV - NATIVE_QUAD) * 4);
 static_assert(offsetof(native_quad, tint) == (NATIVE_TINT - NATIVE_QUAD) * 4);
@@ -221,42 +226,38 @@ static bool fill_rect(optics_gfx_canvas *c, optics_gfx_recti box, optics_gfx_col
     return true;
 }
 
-/* Each row points into its inclusive edge: left for a non-horizontal
- * boundary, top for a horizontal one. Reversing a row also reverses its UV
- * endpoints. Retain the unscaled normals for exact pixel-center ties. */
-static bool orient_axis(float *x, float *y) {
-    if (*x < 0 || (*x == 0 && *y < 0)) {
-        *x = -*x;
-        *y = -*y;
-        return true;
-    }
-    return false;
+/* Orient a boundary from its upper endpoint, breaking horizontal ties
+ * from the right. Adjacent quads then project from exactly the same point
+ * with the same normal. Only the side that includes a tie differs. */
+static void prepare_edge(native_quad *quad, unsigned index, const float a[2], const float b[2],
+                         bool reflected) {
+    const bool forward = a[1] < b[1] || (a[1] == b[1] && a[0] > b[0]);
+    const float *start = forward ? a : b;
+    const float *end = forward ? b : a;
+    quad->edges[index] = (native_edge){
+        .point = {start[0], start[1]},
+        .normal = {end[1] - start[1], start[0] - end[0]},
+    };
+    if (forward != reflected)
+        quad->inclusive |= 1u << index;
 }
 
 static bool prepare_quad(const optics_gfx_canvas_vertex v[6], native_quad *out) {
-    const float ux = v[1].pos[0] - v[0].pos[0], uy = v[1].pos[1] - v[0].pos[1];
-    const float vx = v[5].pos[0] - v[0].pos[0], vy = v[5].pos[1] - v[0].pos[1];
-    const float area = ux * vy - uy * vx;
+    const float *a = v[0].pos, *b = v[1].pos, *c = v[2].pos, *d = v[5].pos;
+    const float area = (b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]);
     if (!isfinite(area) || fabsf(area) < 1e-10f)
         return false;
-
-    const float sign = area < 0 ? -1.0f : 1.0f;
-    float dx = vy * sign, dy = -vx * sign;
-    float ex = -uy * sign, ey = ux * sign;
-    const bool flip_u = orient_axis(&dx, &dy);
-    const bool flip_v = orient_axis(&ex, &ey);
-    /* A B C D are vertices 0 1 2 5. Choose original corners to avoid
-     * reconstructing an edge position from rounded differences. */
-    const unsigned first = flip_u ? (flip_v ? 2 : 1) : (flip_v ? 5 : 0);
-    const unsigned last = flip_u ? (flip_v ? 0 : 5) : (flip_v ? 1 : 2);
     *out = (native_quad){
-        .origin = {v[first].pos[0], v[first].pos[1]},
-        .limit = {v[last].pos[0], v[last].pos[1]},
-        .axes = {dx, dy, ex, ey},
         .inv_area = 1.0f / fabsf(area),
-        .uv = {v[first]._pad, v[last]._pad},
+        .uv = {v[0]._pad, v[2]._pad},
         .tint = v[0].color,
     };
+    /* Edges at u=0 and v=0 supply the affine map. Use the actual endpoints
+     * for u=1 and v=1, since opposite sides can round differently. */
+    prepare_edge(out, 0, a, d, area < 0);
+    prepare_edge(out, 1, b, a, area < 0);
+    prepare_edge(out, 2, c, b, area < 0);
+    prepare_edge(out, 3, d, c, area < 0);
     return true;
 }
 

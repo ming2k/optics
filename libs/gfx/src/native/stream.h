@@ -26,10 +26,11 @@
 #define NATIVE_PUSH 8u
 /* Word offsets in a quad packet following the common push block. */
 #define NATIVE_QUAD 48u
-#define NATIVE_AXES 52u
-#define NATIVE_INV_AREA 56u
-#define NATIVE_UV 57u
-#define NATIVE_TINT 59u
-#define NATIVE_PACKET 60u
+#define NATIVE_EDGE_WORDS 4u
+#define NATIVE_INV_AREA 64u
+#define NATIVE_INCLUSIVE 65u
+#define NATIVE_UV 66u
+#define NATIVE_TINT 68u
+#define NATIVE_PACKET 69u
 #define NATIVE_DEPTH 32
 #endif

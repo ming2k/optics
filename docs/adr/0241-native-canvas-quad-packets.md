@@ -1,6 +1,6 @@
 ---
 id: ADR-0241
-title: "Preserve affine quads in the native canvas command stream"
+title: "Native canvas quad packets and shared shape evaluation"
 status: draft
 date: 2027-01-02
 scope: [gfx]
@@ -9,7 +9,7 @@ superseded_by: null
 negative_knowledge: false
 ---
 
-# 0241. Preserve affine quads in the native canvas command stream
+# 0241. Native canvas quad packets and shared shape evaluation
 
 - Status: Draft
 - Date: 2027-01-02
@@ -34,6 +34,14 @@ triangle path even when the frame contained no triangles. These results
 identify a runtime-sensitive workload. They do not identify an instruction
 inside the driver.
 
+The quad conversion alone still failed on the system runtime. A second
+[isolation run](https://github.com/formastack/optics/actions/runs/53267656703/job/164960725006)
+evaluated the same first clear on ARM64. Changing sampling, color conversion
+and corner loop expansion individually and together still failed. Keeping
+the analytic rounded rectangle field in a single callable function passed
+with both the original and compact sampling implementations. A shorter
+shader alone did not predict success.
+
 ## Decision
 
 Keep the public canvas and display-list interfaces. The
@@ -44,20 +52,29 @@ group. CPU and Vulkan backends may consume its triangles directly.
 For the compute compositor shared by D3D12, Metal and WebGPU:
 
 1. The [native encoder](../../libs/gfx/src/native/canvas.c) prepares one
-   quad per group. It computes the inverse basis once, rejects degenerate
-   transforms and orients each axis toward increasing screen x, breaking
-   ties with increasing y. The texture endpoints follow the chosen corners.
-2. The [packet layout](../../libs/gfx/src/native/stream.h) carries two
-   opposite corners, two unscaled normals, inverse area, packed UVs and
-   tint. Keep offsets checked against the C representation at compile time.
-3. The [compositor](../../libs/gfx/src/native/composite.slang) compares
-   distances from the inclusive and exclusive corners independently before
-   interpolating UVs. Adjacent draws must own a shared pixel center exactly
-   once, including under reflection. Preserve damage, scissor and paint order.
+   quad per group and rejects degenerate transforms. For each edge it picks
+   the upper endpoint, breaking horizontal ties from the right. An inclusion
+   bit identifies the owning side using the top-left fill convention.
+2. The [packet layout](../../libs/gfx/src/native/stream.h) carries four
+   anchor points with unscaled normals, inverse absolute area, inclusion
+   bits, packed UVs and tint. Check offsets against C at compile time.
+3. The [compositor](../../libs/gfx/src/native/composite.slang) evaluates
+   each edge at the pixel center. Neighboring quads use identical operands
+   and complementary comparisons for their shared edge. The first two
+   projections also give the local UV coordinates after area scaling.
+   Preserve damage, scissor and paint order.
 4. Contour masks keep their own coverage data. Quads and masks share paint
    evaluation. SDF shapes and compositing layers retain their existing
    semantics. A future arbitrary mesh needs an explicit contract. Never
    infer a quad from unrelated indexed triangles.
+5. Keep one call boundary for distance evaluation in the native compositor.
+   The packet supplies half extents, radii and curvature. The caller owns
+   coordinates, antialiasing, stroke, shadow falloff and clip opacity.
+   The field uses the [shared analytic implementation](../../libs/gfx/src/shaders/optics_gfx_sdf.slang)
+   from [ADR-0175](0175-per-corner-analytic-squircle-sdf-and-unified-corner-radii.md). Pass scalar coordinates and a packet
+   offset so the optimized DXIL function needs no vector parameters.
+   Mark just this function `[noinline]` to avoid duplicating its branches
+   across fills, shadows, layer clips and image clips.
 
 ## Alternatives and evidence
 
@@ -67,6 +84,10 @@ For the compute compositor shared by D3D12, Metal and WebGPU:
 - Rewriting individual branches or moving the layer stack did not make
   the original shader reliable on ARM64. The equivalent per-triangle work
   would still remain.
+- A two-normal representation assumes opposite edges stay exactly parallel
+  after floating-point transformation. Under fractional shear the directions
+  can differ. Reusing one direction at both edges can double-blend a pixel
+  even when adjacent quads agree on both shared endpoints.
 - CPU rasterization of image masks would add per-pixel work and transfer
   costs. Preparing the inverse mapping scales with the number of quads.
 - Multiple compute passes would need intermediate storage and ordering
@@ -78,14 +99,16 @@ For the compute compositor shared by D3D12, Metal and WebGPU:
 ## Consequences
 
 The fixed packet cost for an ordinary quad falls from two 60-word records
-to one per intersected damage area, before tile links. This is a storage
-count. Actual frame cost also depends on pixel coverage and the adapter.
-The encoder pays for a basis calculation per quad and the frontend must
-preserve grouping. Rebuild native shaders and their host together under
+to one 69-word record per intersected damage area, before tile links.
+This is a storage count. Actual frame cost also depends on pixel coverage
+and the adapter.
+The encoder prepares four edges per quad and the frontend must preserve
+grouping. Sharing a function can cost a call and limit specialization.
+Rebuild native shaders and their host together under
 [ADR-0220](0220-built-in-shader-distribution.md).
 
 Check [quad ownership](../../libs/gfx/tests/canvas/test_quad_ownership.c)
-against its integer coverage oracle, then run the independent
+against integer and fractional shared-edge cases, then run the independent
 [offscreen cases](../../libs/gfx/tests/canvas/test_offscreen_composite.c)
 and the full [platform suite](../dev/guides/testing.md). Software device
 results do not establish physical GPU performance.

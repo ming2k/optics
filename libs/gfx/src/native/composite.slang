@@ -28,18 +28,17 @@ float4 blend(float4 src,float4 dst,uint mode) {
     if(mode==3)return src*dst+(1-src.a)*dst;
     return src+(1-src.a)*dst;
 }
-// Unnormalized edge distances determine coverage. Evaluate the far
-// edges at their own corner to avoid rounding an exact tie through 1/area.
-float2 projectQuad(float4 axes, float2 delta) {
-    return float2(dot(axes.xy, delta), dot(axes.zw, delta));
+// Each shared edge has one equation and complementary inclusion bits.
+float edgeDistance(uint base, uint edge, float2 p) {
+    float4 line = four(base + NATIVE_QUAD + edge * NATIVE_EDGE_WORDS);
+    return dot(line.zw, p - line.xy);
 }
 bool quadCoordinates(uint base, float2 p, out float2 local) {
-    float4 corners = four(base + NATIVE_QUAD);
-    float4 axes = four(base + NATIVE_AXES);
-    float2 nearEdge = projectQuad(axes, p - corners.xy);
-    float2 farEdge = projectQuad(axes, p - corners.zw);
-    local = nearEdge * scalar(base + NATIVE_INV_AREA);
-    return all(nearEdge >= 0) && all(farEdge < 0);
+    float4 d = float4(edgeDistance(base, 0, p), edgeDistance(base, 1, p),
+                      edgeDistance(base, 2, p), edgeDistance(base, 3, p));
+    local = abs(d.xy) * scalar(base + NATIVE_INV_AREA);
+    bool4 inclusive = (word(base + NATIVE_INCLUSIVE) & uint4(1, 2, 4, 8)) != 0;
+    return all((d >= 0) == inclusive);
 }
 float4 gradient(uint pc,float2 p) {
     float2 start=pairAt(pc+8), delta=pairAt(pc+10)-start;
@@ -86,17 +85,36 @@ float4 sampleImage(uint image,float2 coord,uint flags){
     return lerp(lerp(texel(image,a,flags),texel(image,a+int2(1,0),flags),f.x),
                 lerp(texel(image,a+int2(0,1),flags),texel(image,a+1,flags),f.x),f.y);
 }
-float shape(uint pc,float2 p){
-    float4 inv=four(pc+8),box=four(pc+32),radii=four(pc+16),shadow=four(pc+12);
-    float2 q=float2(dot(inv.xy,p-box.xy),dot(inv.zw,p-box.xy));
-    float aa=max(1e-4,scalar(pc+38));
-    float d=optics_gfx_sdf_rrect(q,box.zw,radii,scalar(pc+37));
-    if(shadow.x>0){
-        float ds=optics_gfx_sdf_rrect(q-shadow.zw,box.zw,radii,scalar(pc+37))-shadow.y;
-        float u=max(ds,0.0)/max(shadow.x*0.5,1e-4);
-        return exp(-0.5*u*u)*saturate(0.5+d/aa);
+
+// Keep the analytic field in a single function across all four uses.
+// Scalar arguments keep this call boundary representable in DXIL.
+// All distances are relative to the packet's box, in its local units.
+// Image clips carry one screen-space radius. Layer clips, fills, strokes
+// and shadows carry the full four radii and corner curvature.
+[noinline]
+float distanceAt(uint pc, float x, float y, bool imageClip) {
+    float4 r = imageClip ? float4(scalar(pc + 12)) : four(pc + 16);
+    float k = imageClip ? 0.0 : scalar(pc + 37);
+    return optics_gfx_sdf_rrect(float2(x, y), pairAt(pc + 34), r, k);
+}
+float clipCoverage(uint pc, float2 p, bool imageClip) {
+    float2 q = p - pairAt(pc + 32);
+    return saturate(0.5 - distanceAt(pc, q.x, q.y, imageClip));
+}
+float shapeCoverage(uint pc, float2 p) {
+    float4 inv = four(pc + 8);
+    float2 delta = p - pairAt(pc + 32);
+    float2 q = float2(dot(inv.xy, delta), dot(inv.zw, delta));
+    float aa = max(1e-4, scalar(pc + 38));
+    float d = distanceAt(pc, q.x, q.y, false);
+    float4 shadow = four(pc + 12);
+    if (shadow.x > 0) {
+        float2 offset = q - shadow.zw;
+        float ds = distanceAt(pc, offset.x, offset.y, false) - shadow.y;
+        float u = max(ds, 0.0) / max(shadow.x * 0.5, 1e-4);
+        return exp(-0.5 * u * u) * saturate(0.5 + d / aa);
     }
-    return saturate(0.5-optics_gfx_sdf_ring(d,scalar(pc+36))/aa);
+    return saturate(0.5 - optics_gfx_sdf_ring(d, scalar(pc + 36)) / aa);
 }
 [shader("compute")]
 [numthreads(8,8,1)]
@@ -129,12 +147,11 @@ void opticsComposite(uint3 id:SV_DispatchThreadID){
         uint image=word(base+6),mask=word(base+7);
         uint pc=base+NATIVE_PUSH;
         if(op==NATIVE_SDF){
-            dst=blend(optics_gfx_unpack_color(word(base+6))*shape(pc,p),dst,mode);
+            dst=blend(optics_gfx_unpack_color(word(base+6)) * shapeCoverage(pc, p),dst,mode);
             continue;
         }
         if(op==NATIVE_SAVE){
-            float4 box=four(pc+32);
-            float cover=box.z>0?saturate(0.5-optics_gfx_sdf_rrect(p-box.xy,box.zw,four(pc+16),scalar(pc+37))):1;
+            float cover = scalar(pc + 34) > 0 ? clipCoverage(pc, p, false) : 1;
             float4 bounds=four(pc+8);
             if(word(pc+6)!=0 && (any(p<bounds.xy)||any(p>=bounds.zw)))cover=0;
             stack[depth]=dst;opacity[depth++]=cover*scalar(pc+38);dst=0;continue;
@@ -165,10 +182,8 @@ void opticsComposite(uint3 id:SV_DispatchThreadID){
             float4 tex = sampleImage(image, st, flags | (kind == 6 ? 32u : 0u));
             bool coverage = op == NATIVE_GLYPH || (mask == 0 && kind == 4);
             src *= coverage ? float4(tex.rrrr) : tex;
-            if (mask == 0 && scalar(pc+12) > 0) {
-                float4 box = four(pc+32);
-                src *= saturate(0.5-optics_gfx_sdf_rrect(p-box.xy,box.zw,float4(scalar(pc+12)),0));
-            }
+            if (mask == 0 && scalar(pc + 12) > 0)
+                src *= clipCoverage(pc, p, true);
         }
         if (mask != 0)
             src *= scalar(mask+4+(id.y-word(mask+1))*word(mask+2)+id.x-word(mask));
