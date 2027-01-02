@@ -12,6 +12,11 @@ fn main() {
     ) {
         println!("cargo::rustc-cfg=optics_vulkan");
         println!("cargo::metadata=compute_submit=1");
+    } else if matches!(
+        std::env::var("CARGO_CFG_TARGET_OS").as_deref(),
+        Ok("windows")
+    ) {
+        println!("cargo::metadata=compute_submit=1");
     }
     if let Ok(manifest_dir) = std::env::var("CARGO_MANIFEST_DIR") {
         let gfx_dir = std::path::Path::new(&manifest_dir).join("../../libs/gfx");

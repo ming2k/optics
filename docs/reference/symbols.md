@@ -159,6 +159,7 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_buffer_release` | Destruction is deferred: a released buffer may still be referenced by in-flight frames, so the VkBuffer and its memory are destroyed by the device retire queue only after the GPU provably passed every batch that could reference them. |
 | `optics_gfx_buffer_mapped` | Persistent mapped pointer; nullptr on a GPU_LOCAL buffer. |
 | `optics_gfx_buffer_size` |  |
+| `optics_gfx_buffer_device_address` | GPU virtual address for buffers created with device_address = true (0 otherwise). |
 | `optics_gfx_buffer_copy_sync` | Synchronously DMA-copy `bytes` from `src` (created with TRANSFER_SRC) into `dst` (created with TRANSFER_DST) on their shared device, waiting for completion so host reads from a HOST_CACHED `dst` observe the exact bytes immediately (ADR-0242). |
 | `optics_gfx_target_create` |  |
 | `optics_gfx_target_create_cpu` |  |
@@ -221,6 +222,15 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_bindless_handle_slot` | Array index inside that binding — the value a shader indexes with. |
 | `optics_gfx_bindless_handle_pack` | Inverse of the two accessors. |
 | `optics_gfx_bindless_release` | Return a handle's slot to the heap. |
+| `optics_gfx_bindless_retire` | Transfer one owned registration to the device after submitting its last gfx use. |
+| `optics_gfx_bindless_register_storage_buffer` |  |
+| `optics_gfx_image_bindless_handle` | Sampled bindless handle for this image (binding 0 / t0 space1), or OPTICS_GFX_BINDLESS_INVALID if the image has no sampled bindless slot. |
+| `optics_gfx_image_bindless_storage_handle` | Storage bindless handle for this image (binding 1 / u0 space2), valid for images created with OPTICS_GFX_IMAGE_USAGE_COMPUTE_WRITE. |
+| `optics_gfx_compute_pipeline_supported` | True when `d` can compile and execute bindless compute shaders in `format`. |
+| `optics_gfx_bindless_compute_create` | Create a bindless compute pipeline from SPIR-V (Vulkan) or DXIL (D3D12). |
+| `optics_gfx_bindless_compute_retain` |  |
+| `optics_gfx_bindless_compute_release` |  |
+| `optics_gfx_bindless_compute_submit` | Submit an ordered batch of bindless compute dispatches on one device with automatic memory barriers between dispatches (ADR-0243). |
 | `optics_gfx_device_default_sampler_handle` | Lazily creates and returns the bindless handle of the device-owned default sampler (linear filtering, clamp-to-edge). |
 | `optics_gfx_sampler_create` |  |
 | `optics_gfx_sampler_retain` |  |
@@ -415,7 +425,6 @@ For the shape of the API (object model, lifecycle, error model), see
 | Symbol | Description |
 |--------|-------------|
 | `optics_gfx_buffer_vk_buffer` |  |
-| `optics_gfx_buffer_device_address` |  |
 | `optics_gfx_device_vk_instance` |  |
 | `optics_gfx_device_vk_physical_device` |  |
 | `optics_gfx_device_vk_device` |  |
@@ -443,15 +452,11 @@ For the shape of the API (object model, lifecycle, error model), see
 | `optics_gfx_bindless_register_image` | Register a sampled-image view. |
 | `optics_gfx_bindless_register_storage_image` | Register a storage-image view (writable from shaders). |
 | `optics_gfx_bindless_register_sampler` |  |
-| `optics_gfx_bindless_register_storage_buffer` | Register a storage (read-write) buffer window. |
-| `optics_gfx_bindless_retire` | Transfer one owned registration to the device after submitting its last gfx use. |
-| `optics_gfx_device_bindless_set` |  |
+| `optics_gfx_device_bindless_set` | Storage-buffer registration, optics_gfx_bindless_retire, and image bindless handle accessors are declared in <optics/gfx/core.h> (ADR-0243). |
 | `optics_gfx_device_bindless_layout` |  |
 | `optics_gfx_oneshot_begin` | Begin a one-shot recording. |
 | `optics_gfx_oneshot_submit_and_end` | Submit `cmd` on the device's graphics queue and WAIT for completion (fence with a finite timeout, queue-idle fallback), then recycle the buffer. |
 | `optics_gfx_oneshot_run` | Single-recording convenience: begin, call `record` (non-nullptr), submit, wait, recycle. |
-| `optics_gfx_image_bindless_handle` | The sampled bindless handle the image was registered into at create time. |
-| `optics_gfx_image_bindless_storage_handle` | The storage bindless handle of the image, valid only for images created with optics_gfx_image_create (OPTICS_GFX_IMAGE_USAGE_COMPUTE_WRITE) (OPTICS_GFX_BINDLESS_INVALID otherwise). |
 | `optics_gfx_graphics_pipeline_create` |  |
 | `optics_gfx_graphics_pipeline_retain` |  |
 | `optics_gfx_graphics_pipeline_release` | Drop one owned reference. |

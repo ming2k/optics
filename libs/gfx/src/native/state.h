@@ -10,6 +10,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+constexpr uint32_t NATIVE_SAMPLED_CAP = 4096;
+constexpr uint32_t NATIVE_STORAGE_IMG_CAP = 1024;
+constexpr uint32_t NATIVE_STORAGE_BUF_CAP = 1024;
+
 struct optics_gfx_device {
     atomic_uint refs;
     optics_gfx_observe_state observe;
@@ -19,6 +23,11 @@ struct optics_gfx_device {
     native_device *gpu;
     atomic_uint next_image;
     optics_gfx_platform_mutex lock;
+    uint64_t sampled_bits[NATIVE_SAMPLED_CAP / 64];
+    uint64_t storage_img_bits[NATIVE_STORAGE_IMG_CAP / 64];
+    uint64_t storage_buf_bits[NATIVE_STORAGE_BUF_CAP / 64];
+    optics_gfx_image *images_head;
+    optics_gfx_buffer *upload_bufs_head;
 };
 
 struct optics_gfx_target {
@@ -39,12 +48,27 @@ struct optics_gfx_image {
     atomic_uint refs;
     optics_gfx_device *device;
     optics_gfx_bindless_handle bindless;
+    optics_gfx_bindless_handle storage_bindless;
     uint32_t width, height, bpp;
     optics_gfx_format format;
     optics_gfx_mat3 to_srgb;
-    bool immutable, append_only;
+    bool immutable, append_only, compute_writable, cpu_dirty, gpu_dirty;
     optics_gfx_image *atlas;
+    native_texture gpu_tex;
+    optics_gfx_image *list_prev, *list_next;
     uint8_t pixels[];
+};
+
+struct optics_gfx_buffer {
+    atomic_uint refs;
+    optics_gfx_device *device;
+    size_t size;
+    uint32_t usage;
+    optics_gfx_buffer_location location;
+    native_buffer memory;
+    optics_gfx_bindless_handle bindless_storage;
+    void *gpu_mirror;
+    optics_gfx_buffer *upload_prev, *upload_next;
 };
 
 typedef struct native_ref {

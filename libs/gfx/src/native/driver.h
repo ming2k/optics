@@ -66,7 +66,98 @@ static inline void native_unpack(const uint8_t *pixels, native_extent e,
 typedef struct native_buffer {
     void *resource, *mapped;
     uint64_t address;
+    bool readback;
 } native_buffer;
+
+typedef struct native_texture {
+    void *resource;
+} native_texture;
+
+typedef struct native_bindless_pipeline native_bindless_pipeline;
+
+typedef struct native_bindless_image_desc {
+    native_texture *tex;
+    uint32_t width, height, bpp;
+    optics_gfx_format format;
+    uint32_t sampled_slot;
+    uint32_t storage_slot;
+    bool compute_writable;
+    bool cpu_dirty;
+    const void *pixels;
+} native_bindless_image_desc;
+
+typedef struct native_bindless_upload_buf {
+    void *upload_resource;
+    void *gpu_mirror;
+    size_t size;
+} native_bindless_upload_buf;
+
+typedef struct native_bindless_dispatch {
+    native_bindless_pipeline *pipeline;
+    const void *push_constants;
+    uint32_t push_bytes;
+    uint32_t group_x, group_y, group_z;
+} native_bindless_dispatch;
+
+#ifdef _WIN32
+constexpr bool native_supports_bindless_compute = true;
+bool native_bindless_supported(native_device *, optics_gfx_compute_bytecode_format);
+optics_gfx_result native_bindless_pipeline_create(native_device *, const uint8_t *code,
+                                                  size_t code_bytes, native_bindless_pipeline **);
+void native_bindless_pipeline_destroy(native_bindless_pipeline *);
+optics_gfx_result native_bindless_buffer_register(native_device *, void *resource, size_t size,
+                                                  optics_gfx_buffer_location location,
+                                                  uint64_t offset, uint64_t range, uint32_t slot,
+                                                  void **out_mirror);
+void native_bindless_buffer_free_mirror(void *mirror);
+optics_gfx_result native_bindless_buffer_copy_sync(native_device *, void *dst_res, void *src_res,
+                                                   size_t bytes);
+void native_bindless_texture_destroy(native_texture *);
+optics_gfx_result native_bindless_image_readback(native_device *, const native_texture *,
+                                                 uint32_t width, uint32_t height, uint32_t bpp,
+                                                 optics_gfx_format format, void *out_pixels);
+optics_gfx_result native_bindless_submit(native_device *, const native_bindless_image_desc *images,
+                                         size_t image_count,
+                                         const native_bindless_upload_buf *uploads,
+                                         size_t upload_count,
+                                         const native_bindless_dispatch *dispatches,
+                                         size_t dispatch_count);
+#else
+constexpr bool native_supports_bindless_compute = false;
+static inline bool native_bindless_supported(native_device *, optics_gfx_compute_bytecode_format) {
+    return false;
+}
+static inline optics_gfx_result native_bindless_pipeline_create(native_device *, const uint8_t *,
+                                                                size_t,
+                                                                native_bindless_pipeline **) {
+    return OPTICS_GFX_ERROR_UNSUPPORTED;
+}
+static inline void native_bindless_pipeline_destroy(native_bindless_pipeline *) {}
+static inline optics_gfx_result native_bindless_buffer_register(native_device *, void *, size_t,
+                                                                optics_gfx_buffer_location,
+                                                                uint64_t, uint64_t, uint32_t,
+                                                                void **) {
+    return OPTICS_GFX_ERROR_UNSUPPORTED;
+}
+static inline void native_bindless_buffer_free_mirror(void *) {}
+static inline optics_gfx_result native_bindless_buffer_copy_sync(native_device *, void *, void *,
+                                                                 size_t) {
+    return OPTICS_GFX_ERROR_UNSUPPORTED;
+}
+static inline void native_bindless_texture_destroy(native_texture *) {}
+static inline optics_gfx_result native_bindless_image_readback(native_device *,
+                                                               const native_texture *, uint32_t,
+                                                               uint32_t, uint32_t,
+                                                               optics_gfx_format, void *) {
+    return OPTICS_GFX_ERROR_UNSUPPORTED;
+}
+static inline optics_gfx_result native_bindless_submit(native_device *,
+                                                       const native_bindless_image_desc *, size_t,
+                                                       const native_bindless_upload_buf *, size_t,
+                                                       const native_bindless_dispatch *, size_t) {
+    return OPTICS_GFX_ERROR_UNSUPPORTED;
+}
+#endif
 /* The browser owns asynchronous readback and queue completion. No public
  * raw device buffers cross the bridge. Keep all driver calls defined even
  * for unoptimized consumers of the shared runtime. */

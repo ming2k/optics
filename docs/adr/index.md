@@ -271,4 +271,5 @@ module names. Earlier decisions keep their original vocabulary.
 | 0239 | [Memory-only platform font discovery option for optics-text](0239-memory-only-text-font-discovery.md) | Accepted |  |
 | 0240 | [Synchronous storage kernels with explicit device capabilities](0240-synchronous-storage-kernels.md) | Accepted |  |
 | 0241 | [Native canvas quad packets and shared shape evaluation](0241-native-canvas-quad-packets.md) | Draft |  |
-| 0242 | [Safe Rust bindless compute pipelines, storage buffers, and compute-writable images](0242-rust-bindless-compute-and-storage-buffers.md) | Accepted |  |
+| 0242 | [Safe Rust bindless compute pipelines, storage buffers, and compute-writable images](0242-rust-bindless-compute-and-storage-buffers.md) | Accepted | [0243](0243-cross-backend-bindless-compute-and-d3d12.md) |
+| 0243 | [Cross-backend bindless compute API and Direct3D 12 SM 6.6 implementation](0243-cross-backend-bindless-compute-and-d3d12.md) | Accepted |  |

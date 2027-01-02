@@ -23,7 +23,8 @@
 extern "C" {
 #endif
 
-typedef struct optics_gfx_compute_pipeline optics_gfx_compute_pipeline;
+/* optics_gfx_compute_pipeline, retain, release, and cross-backend bindless
+ * compute submission are declared in <optics/gfx/core.h> (ADR-0243). */
 
 typedef struct optics_gfx_compute_pipeline_desc {
     optics_gfx_struct_type type; /* OPTICS_GFX_TYPE_COMPUTE_PIPELINE_DESC */

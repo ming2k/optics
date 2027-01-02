@@ -29,7 +29,6 @@ extern "C" {
 /* ================================================================== */
 
 OPTICS_GFX_API VkBuffer optics_gfx_buffer_vk_buffer(const optics_gfx_buffer *b);
-OPTICS_GFX_API uint64_t optics_gfx_buffer_device_address(const optics_gfx_buffer *b);
 
 OPTICS_GFX_API VkInstance optics_gfx_device_vk_instance(const optics_gfx_device *d);
 OPTICS_GFX_API VkPhysicalDevice optics_gfx_device_vk_physical_device(const optics_gfx_device *d);
@@ -137,48 +136,8 @@ OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_bindless_regist
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_bindless_register_sampler(
     optics_gfx_device *d, VkSampler sampler, optics_gfx_bindless_handle *out_handle);
 
-/* Register a storage (read-write) buffer. This is the descriptor path for
- * per-dispatch tables — a body/instance array a shader iterates, the
- * counterpart of the buffer-device-address path. The buffer must have been
- * created with OPTICS_GFX_BUFFER_USAGE_STORAGE; `offset` and `range` select
- * the window the shader sees, and `range == VK_WHOLE_SIZE` extends to the
- * end of the buffer.
- *
- * After the last gfx submission using the handle, call
- * optics_gfx_bindless_retire before releasing the optics_gfx_buffer.
- * Immediate optics_gfx_bindless_release requires completed GPU work. */
-typedef struct optics_gfx_bindless_storage_buffer_desc {
-    optics_gfx_struct_type type; /* OPTICS_GFX_TYPE_BINDLESS_STORAGE_BUFFER_DESC */
-    const void *next;            /* must be nullptr */
-    optics_gfx_buffer *buffer;   /* owned by the caller, borrowed by gfx */
-    VkDeviceSize offset;
-    VkDeviceSize range; /* VK_WHOLE_SIZE = to the end of `buffer` */
-} optics_gfx_bindless_storage_buffer_desc;
-
-#define OPTICS_GFX_BINDLESS_STORAGE_BUFFER_DESC_INIT                                               \
-    {.type = OPTICS_GFX_TYPE_BINDLESS_STORAGE_BUFFER_DESC, .offset = 0, .range = VK_WHOLE_SIZE}
-
-/* Register a storage (read-write) buffer window. See
- * optics_gfx_bindless_storage_buffer_desc for the ownership and lifetime
- * rules; binding 3 of the heap is otherwise unreachable from a shader.
- *
- * Errors:
- *   OPTICS_GFX_ERROR_INVALID_ARGUMENT — null device/desc/out, wrong `type`,
- *     non-null `next`, or no storage buffer belonging to this device.
- *   OPTICS_GFX_ERROR_OUT_OF_RANGE     — empty or out-of-bounds window,
- *     offset misaligned to min_storage_buffer_offset_alignment, or
- *     effective range exceeding maxStorageBufferRange.
- *   OPTICS_GFX_ERROR_OUT_OF_MEMORY    — the binding's slot pool is exhausted. */
-OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_bindless_register_storage_buffer(
-    optics_gfx_device *d, const optics_gfx_bindless_storage_buffer_desc *desc,
-    optics_gfx_bindless_handle *out_handle);
-
-/* Transfer one owned registration to the device after submitting its
- * last gfx use. The descriptor slot becomes reusable after completion.
- * Borrowed handles from gfx objects remain owned by those objects.
- * Raw resources and submissions outside gfx require caller-managed
- * completion. */
-OPTICS_GFX_API void optics_gfx_bindless_retire(optics_gfx_device *d, optics_gfx_bindless_handle h);
+/* Storage-buffer registration, optics_gfx_bindless_retire, and image bindless
+ * handle accessors are declared in <optics/gfx/core.h> (ADR-0243). */
 
 OPTICS_GFX_API VkDescriptorSet optics_gfx_device_bindless_set(optics_gfx_device *d);
 OPTICS_GFX_API VkDescriptorSetLayout optics_gfx_device_bindless_layout(optics_gfx_device *d);
@@ -236,17 +195,8 @@ optics_gfx_oneshot_submit_and_end(optics_gfx_device *d, VkCommandBuffer cmd);
 OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result
 optics_gfx_oneshot_run(optics_gfx_device *d, optics_gfx_oneshot_record_fn record, void *userdata);
 
-/* The sampled bindless handle the image was registered into at
- * create time. OPTICS_GFX_BINDLESS_INVALID if the image was created
- * without bindless registration (currently always set). */
-OPTICS_GFX_API optics_gfx_bindless_handle
-optics_gfx_image_bindless_handle(const optics_gfx_image *im);
-
-/* The storage bindless handle of the image, valid only for images created
- * with optics_gfx_image_create (OPTICS_GFX_IMAGE_USAGE_COMPUTE_WRITE) (OPTICS_GFX_BINDLESS_INVALID
- * otherwise). Pass it to a compute shader that writes the image via a storage binding. */
-OPTICS_GFX_API optics_gfx_bindless_handle
-optics_gfx_image_bindless_storage_handle(const optics_gfx_image *im);
+/* optics_gfx_image_bindless_handle and optics_gfx_image_bindless_storage_handle
+ * are declared in <optics/gfx/core.h> (ADR-0243). */
 
 /* ================================================================== */
 /*  Graphics pipeline                                                 */

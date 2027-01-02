@@ -198,7 +198,7 @@ static uint32_t texture(optics_gfx_canvas *c, uint32_t handle) {
             continue;
         if (r->offset)
             return r->offset;
-        const optics_gfx_image *i = r->object;
+        optics_gfx_image *i = r->object;
         if (i->atlas)
             i = i->atlas;
         size_t bytes = optics_gfx_image_size_bytes(i);
@@ -212,6 +212,12 @@ static uint32_t texture(optics_gfx_canvas *c, uint32_t handle) {
         static_assert(sizeof i->to_srgb == (NATIVE_IMAGE_HEADER - 3) * 4);
         memcpy(p + 3, &i->to_srgb, sizeof i->to_srgb);
         optics_gfx_platform_mutex_lock(&i->device->lock);
+        if (i->gpu_dirty && i->gpu_tex.resource) {
+            if (native_bindless_image_readback(i->device->gpu, &i->gpu_tex, i->width, i->height,
+                                               i->bpp, i->format, i->pixels) == OPTICS_GFX_OK) {
+                i->gpu_dirty = false;
+            }
+        }
         memcpy(p + NATIVE_IMAGE_HEADER, i->pixels, bytes);
         optics_gfx_platform_mutex_unlock(&i->device->lock);
         return r->offset = offset;

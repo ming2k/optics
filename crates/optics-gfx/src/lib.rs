@@ -70,7 +70,6 @@ pub fn version_check(major: u32, minor: u32, patch: u32) -> bool {
 mod canvas;
 mod canvas_commands;
 mod color;
-#[cfg(optics_vulkan)]
 mod compute;
 mod corner_radii;
 mod device;
@@ -94,7 +93,6 @@ mod tests;
 pub use canvas::*;
 pub use canvas_commands::{GlyphQuad, ImageDrawOpts};
 pub use color::*;
-#[cfg(optics_vulkan)]
 pub use compute::*;
 pub use corner_radii::*;
 pub use device::*;

@@ -62,8 +62,7 @@ impl Image {
     }
 
     /// Create a compute-writable GPU image registered in both the sampled and
-    /// storage bindless heaps in `GENERAL` layout (ADR-0242).
-    #[cfg(optics_vulkan)]
+    /// storage bindless heaps (ADR-0242 / ADR-0243).
     pub fn compute_writable(
         device: &Device,
         width: u32,
@@ -83,15 +82,13 @@ impl Image {
         Ok(Image { raw: out })
     }
 
-    /// Packed bindless handle for sampling this image in shaders (`set = 0, binding = 0`).
-    #[cfg(optics_vulkan)]
+    /// Packed bindless handle for sampling this image in shaders (`set = 0, binding = 0` / `t0 space1`).
     #[must_use]
     pub fn bindless_handle(&self) -> u32 {
         unsafe { sys::optics_gfx_image_bindless_handle(self.raw) }
     }
 
-    /// Packed bindless handle for compute storage writes (`set = 0, binding = 1`).
-    #[cfg(optics_vulkan)]
+    /// Packed bindless handle for compute storage writes (`set = 0, binding = 1` / `u0 space2`).
     #[must_use]
     pub fn bindless_storage_handle(&self) -> u32 {
         unsafe { sys::optics_gfx_image_bindless_storage_handle(self.raw) }

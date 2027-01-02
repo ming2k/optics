@@ -260,3 +260,70 @@ optics_gfx_result optics_gfx_compute_submit(const optics_gfx_compute_dispatch_op
     OPTICS_GFX_FAIL_VK(r, "compute batch submission failed", vr);
     return r;
 }
+
+bool optics_gfx_compute_pipeline_supported(const optics_gfx_device *d,
+                                           optics_gfx_compute_bytecode_format format) {
+    return d != nullptr && format == OPTICS_GFX_COMPUTE_BYTECODE_SPIRV;
+}
+
+optics_gfx_result optics_gfx_bindless_compute_create(optics_gfx_device *d,
+                                                     const optics_gfx_bindless_compute_desc *desc,
+                                                     optics_gfx_compute_pipeline **out) {
+    if (!out)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    *out = nullptr;
+    if (!d || !desc || desc->type != OPTICS_GFX_TYPE_BINDLESS_COMPUTE_DESC || !desc->code ||
+        !desc->code_bytes)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    if (desc->next || desc->format != OPTICS_GFX_COMPUTE_BYTECODE_SPIRV)
+        return OPTICS_GFX_ERROR_UNSUPPORTED;
+    if ((desc->code_bytes & 3u) != 0 || ((uintptr_t)desc->code & 3u) != 0)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    optics_gfx_compute_pipeline_desc vk_desc = {
+        .type = OPTICS_GFX_TYPE_COMPUTE_PIPELINE_DESC,
+        .next = nullptr,
+        .spirv = (const uint32_t *)desc->code,
+        .spirv_word_count = desc->code_bytes / sizeof(uint32_t),
+        .entry_point = desc->entry_point,
+        .push_constant_bytes = desc->push_constant_bytes,
+    };
+    return optics_gfx_compute_pipeline_create(d, &vk_desc, out);
+}
+
+optics_gfx_compute_pipeline *optics_gfx_bindless_compute_retain(optics_gfx_compute_pipeline *p) {
+    return optics_gfx_compute_pipeline_retain(p);
+}
+
+void optics_gfx_bindless_compute_release(optics_gfx_compute_pipeline *p) {
+    optics_gfx_compute_pipeline_release(p);
+}
+
+optics_gfx_result
+optics_gfx_bindless_compute_submit(const optics_gfx_bindless_dispatch_opts *dispatches,
+                                   size_t count) {
+    if (!count || !dispatches || !dispatches[0].pipeline)
+        return OPTICS_GFX_ERROR_INVALID_ARGUMENT;
+    optics_gfx_compute_dispatch_opts stack_buf[16];
+    optics_gfx_compute_dispatch_opts *vk_ops = stack_buf;
+    optics_gfx_device *d = dispatches[0].pipeline->device;
+    if (count > 16) {
+        vk_ops = optics_gfx_internal_alloc(d, count * sizeof(*vk_ops));
+        if (!vk_ops)
+            return OPTICS_GFX_ERROR_OUT_OF_MEMORY;
+    }
+    for (size_t i = 0; i < count; i++) {
+        vk_ops[i] = (optics_gfx_compute_dispatch_opts){
+            .cmd = VK_NULL_HANDLE,
+            .pipeline = dispatches[i].pipeline,
+            .push_constants = dispatches[i].push_constants,
+            .push_bytes = dispatches[i].push_bytes,
+            .group_x = dispatches[i].group_x,
+            .group_y = dispatches[i].group_y,
+            .group_z = dispatches[i].group_z,
+        };
+    }
+    optics_gfx_result r = optics_gfx_compute_submit(vk_ops, count);
+    if (vk_ops != stack_buf)
+        optics_gfx_internal_free(d, vk_ops);
+    return r;
+}

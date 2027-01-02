@@ -79,6 +79,30 @@ foreach name, deps : {
   test(name, exe, suite : 'unit')
 endforeach
 
+if (gfx_vulkan or gfx_system == 'windows') and not bundled
+  bc_target = gfx_vulkan ? 'spirv' : 'dxil'
+  bc_ext = gfx_vulkan ? 'spv' : 'dxil'
+  bc_flags = gfx_vulkan ? ['-profile', 'spirv_1_6', '-Wno-41012'] : ['-profile', 'sm_6_6', '-DOPTICS_GFX_TARGET_DXIL=1']
+  bc_shader = custom_target('bindless_compute_test_' + bc_ext,
+    input : 'core/bindless_compute_test.slang',
+    output : 'bindless_compute_test.' + bc_ext,
+    command : [slangc, '@INPUT@', '-entry', 'main', '-stage', 'compute',
+               '-target', bc_target] + bc_flags +
+              ['-I' + (meson.current_source_dir() / '../src/shaders'),
+               '-I' + (meson.current_source_dir() / '../include'),
+               '-o', '@OUTPUT@'],
+  )
+  bc_exe = executable('test_bindless_compute', 'core/test_bindless_compute.c', bc_shader,
+    dependencies : [gfx_dep, m_dep, optics_test_dep],
+    c_args : ['--embed-dir=' + fs.relative_to(meson.current_build_dir(), meson.global_build_root())],
+  )
+  bc_env = gfx_system == 'windows' ? ['OPTICS_GFX_D3D12_WARP=1'] : []
+  test('bindless_compute', bc_exe, suite : 'integration', env : bc_env)
+  lifecycle_tests += bc_exe
+else
+  lifecycle_unbuilt += files('core/test_bindless_compute.c')
+endif
+
 if gfx_system == 'windows' and not bundled
   kernel_shader = custom_target('storage_test_dxil',
     input : 'core/storage_test.slang', output : 'storage_test.dxil',

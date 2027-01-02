@@ -353,6 +353,7 @@ typedef enum optics_gfx_struct_type : uint32_t {
     OPTICS_GFX_TYPE_INDEXED_PIPELINE_DESC = 62,
     OPTICS_GFX_TYPE_STORAGE_KERNEL_DESC = 63,
     OPTICS_GFX_TYPE_STORAGE_DISPATCH_OPTS = 64,
+    OPTICS_GFX_TYPE_BINDLESS_COMPUTE_DESC = 65,
     /* Append only. Never repurpose. */
 } optics_gfx_struct_type;
 
@@ -382,6 +383,8 @@ static_assert(OPTICS_GFX_TYPE_DISPLAY_LIST_DESERIALIZE_OPTS == 54,
               "optics_gfx_struct_type: append only — never renumber");
 static_assert(OPTICS_GFX_TYPE_IMAGE_YCBCR_DESC == 59, "append-only image representation tag");
 static_assert(OPTICS_GFX_TYPE_SURFACE_NATIVE_DESC == 58,
+              "optics_gfx_struct_type: append only — never renumber");
+static_assert(OPTICS_GFX_TYPE_BINDLESS_COMPUTE_DESC == 65,
               "optics_gfx_struct_type: append only — never renumber");
 
 /* ================================================================== */
@@ -1054,6 +1057,8 @@ OPTICS_GFX_API void optics_gfx_buffer_release(optics_gfx_buffer *b);
 /* Persistent mapped pointer; nullptr on a GPU_LOCAL buffer. */
 OPTICS_GFX_API void *optics_gfx_buffer_mapped(const optics_gfx_buffer *b);
 OPTICS_GFX_API size_t optics_gfx_buffer_size(const optics_gfx_buffer *b);
+/* GPU virtual address for buffers created with device_address = true (0 otherwise). */
+OPTICS_GFX_API uint64_t optics_gfx_buffer_device_address(const optics_gfx_buffer *b);
 
 /* Synchronously DMA-copy `bytes` from `src` (created with TRANSFER_SRC) into
  * `dst` (created with TRANSFER_DST) on their shared device, waiting for
@@ -1940,6 +1945,90 @@ static inline uint64_t optics_gfx_buf_ref_pack(optics_gfx_bindless_handle handle
  * that this device never issued, is refused and logged rather than silently
  * recycled (ADR-0131). Safe to call with OPTICS_GFX_BINDLESS_INVALID. */
 OPTICS_GFX_API void optics_gfx_bindless_release(optics_gfx_device *d, optics_gfx_bindless_handle h);
+
+/* Transfer one owned registration to the device after submitting its
+ * last gfx use. The descriptor slot becomes reusable after completion. */
+OPTICS_GFX_API void optics_gfx_bindless_retire(optics_gfx_device *d, optics_gfx_bindless_handle h);
+
+/* Register a storage (read-write) buffer window in the bindless storage buffer
+ * binding (binding 3 on Vulkan, u0 space4 on Direct3D 12, ADR-0243). `range ==
+ * UINT64_MAX` extends to the end of `buffer`. */
+typedef struct optics_gfx_bindless_storage_buffer_desc {
+    optics_gfx_struct_type type; /* OPTICS_GFX_TYPE_BINDLESS_STORAGE_BUFFER_DESC */
+    const void *next;            /* must be nullptr */
+    optics_gfx_buffer *buffer;   /* owned by the caller, borrowed by gfx */
+    uint64_t offset;
+    uint64_t range; /* UINT64_MAX = to the end of `buffer` */
+} optics_gfx_bindless_storage_buffer_desc;
+
+#define OPTICS_GFX_BINDLESS_STORAGE_BUFFER_DESC_INIT                                               \
+    {.type = OPTICS_GFX_TYPE_BINDLESS_STORAGE_BUFFER_DESC, .offset = 0, .range = UINT64_MAX}
+
+OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_bindless_register_storage_buffer(
+    optics_gfx_device *d, const optics_gfx_bindless_storage_buffer_desc *desc,
+    optics_gfx_bindless_handle *out_handle);
+
+/* Sampled bindless handle for this image (binding 0 / t0 space1), or
+ * OPTICS_GFX_BINDLESS_INVALID if the image has no sampled bindless slot. */
+OPTICS_GFX_API optics_gfx_bindless_handle
+optics_gfx_image_bindless_handle(const optics_gfx_image *im);
+
+/* Storage bindless handle for this image (binding 1 / u0 space2), valid for
+ * images created with OPTICS_GFX_IMAGE_USAGE_COMPUTE_WRITE. */
+OPTICS_GFX_API optics_gfx_bindless_handle
+optics_gfx_image_bindless_storage_handle(const optics_gfx_image *im);
+
+/* ================================================================== */
+/*  Cross-backend bindless compute pipelines (ADR-0243)               */
+/* ================================================================== */
+
+typedef struct optics_gfx_compute_pipeline optics_gfx_compute_pipeline;
+
+typedef enum optics_gfx_compute_bytecode_format : uint32_t {
+    OPTICS_GFX_COMPUTE_BYTECODE_SPIRV = 0, /* Vulkan 1.3 SPIR-V (4-byte aligned) */
+    OPTICS_GFX_COMPUTE_BYTECODE_DXIL = 1,  /* Direct3D 12 SM 6.6 DXIL */
+    OPTICS_GFX_COMPUTE_BYTECODE_MSL = 2,   /* Metal 3/4 MSL (reserved) */
+} optics_gfx_compute_bytecode_format;
+
+typedef struct optics_gfx_bindless_compute_desc {
+    optics_gfx_struct_type type; /* OPTICS_GFX_TYPE_BINDLESS_COMPUTE_DESC */
+    const void *next;
+    optics_gfx_compute_bytecode_format format;
+    const void *code;
+    size_t code_bytes;
+    const char *entry_point;      /* nullptr => "main" */
+    uint32_t push_constant_bytes; /* Multiple of 4, up to OPTICS_GFX_PUSH_CONSTANT_BYTES. */
+} optics_gfx_bindless_compute_desc;
+
+#define OPTICS_GFX_BINDLESS_COMPUTE_DESC_INIT {.type = OPTICS_GFX_TYPE_BINDLESS_COMPUTE_DESC}
+
+typedef struct optics_gfx_bindless_dispatch_opts {
+    optics_gfx_compute_pipeline *pipeline;
+    const void *push_constants;
+    uint32_t push_bytes;
+    uint32_t group_x;
+    uint32_t group_y;
+    uint32_t group_z;
+} optics_gfx_bindless_dispatch_opts;
+
+/* True when `d` can compile and execute bindless compute shaders in `format`. */
+OPTICS_GFX_NODISCARD OPTICS_GFX_API bool
+optics_gfx_compute_pipeline_supported(const optics_gfx_device *d,
+                                      optics_gfx_compute_bytecode_format format);
+
+/* Create a bindless compute pipeline from SPIR-V (Vulkan) or DXIL (D3D12). */
+OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_bindless_compute_create(
+    optics_gfx_device *d, const optics_gfx_bindless_compute_desc *desc,
+    optics_gfx_compute_pipeline **out);
+
+OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_compute_pipeline *
+optics_gfx_bindless_compute_retain(optics_gfx_compute_pipeline *p);
+OPTICS_GFX_API void optics_gfx_bindless_compute_release(optics_gfx_compute_pipeline *p);
+
+/* Submit an ordered batch of bindless compute dispatches on one device with
+ * automatic memory barriers between dispatches (ADR-0243). */
+OPTICS_GFX_NODISCARD OPTICS_GFX_API optics_gfx_result optics_gfx_bindless_compute_submit(
+    const optics_gfx_bindless_dispatch_opts *dispatches, size_t count);
 
 /* Lazily creates and returns the bindless handle of the device-owned
  * default sampler (linear filtering, clamp-to-edge). Idempotent and
