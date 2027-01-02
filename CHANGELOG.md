@@ -13,6 +13,35 @@ silently reading a different descriptor layout.
 
 ## [Unreleased]
 
+## [0.0.147] - 2027-01-02
+
+### Added
+
+- Promote Vulkan-free bindless resource accessors and cross-backend bindless
+  compute pipeline creation/submission (`optics_gfx_compute_pipeline_supported`,
+  `optics_gfx_bindless_compute_create`, `optics_gfx_bindless_compute_retain`,
+  `optics_gfx_bindless_compute_release`, `optics_gfx_bindless_compute_submit`)
+  into `<optics/gfx/core.h>`
+  ([ADR-0243](docs/adr/0243-cross-backend-bindless-compute-and-d3d12.md)).
+- Implement full Direct3D 12 Shader Model 6.6 bindless compute in `d3d12.c`
+  matching `optics_gfx_bindless.slang` (`b0 space0` 160-byte root constants,
+  `t0[] space1` sampled textures, `u0[] space2` storage textures,
+  `s0[] space3` samplers, `u0[] space4` raw storage buffers), including
+  `COMPUTE_WRITE`, `RGBA16_SFLOAT`/`RGBA32_SFLOAT` textures, `HOST_CACHED`
+  readback buffers, and synchronous GPU DMA `optics_gfx_buffer_copy_sync`.
+- Expose `optics_gfx::compute` cross-platform in Rust with
+  `ComputeBytecodeFormat`, `ComputePipeline::supported`,
+  `ComputePipeline::from_bytecode`, and `ComputePipeline::from_dxil`.
+- Add cross-platform `test_bindless_compute` integration test exercising
+  multi-pass Slang SPIR-V (Vulkan) and DXIL SM 6.6 (D3D12 WARP) compute with
+  zero-leak allocator verification.
+
+### Verification
+
+- Linux Vulkan and Windows Direct3D 12 WARP (x64 and ARM64) CI exercise
+  `test_bindless_compute`, full lint suite, and Rust MSRV 1.85 checks.
+- Metal 4 rendering and presentation remain unverified on hardware.
+
 ## [0.0.146] - 2027-01-02
 
 ### Added
