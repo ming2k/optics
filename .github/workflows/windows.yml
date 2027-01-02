@@ -133,4 +133,5 @@ jobs:
           cd "$probe"
           touch .isolated-probe
           meson setup probe-build -Dexamples=false -Dtests=true --buildtype=debugoptimized
+          export PATH="$(cygpath -u "$RUNNER_TEMP")/dxc/bin/x64:$PATH"
           python3 -B tools/ci/probe-warp.py

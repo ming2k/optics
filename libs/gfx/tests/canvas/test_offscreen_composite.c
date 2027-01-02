@@ -69,7 +69,10 @@ int main(int argc, char **argv) {
         OT_REQUIRE(optics_gfx_frame_present(frame) == OPTICS_GFX_OK);
         OT_REQUIRE(optics_gfx_surface_read_pixels(surface, pixels, sizeof pixels) == OPTICS_GFX_OK);
         OT_EXPECT(pixels[top + 8][120][1] == (textured ? 255 : 0));
-        OT_EXPECT(pixels[top + 8][520][1] == 0);
+        const uint8_t *right = pixels[top + 8][520];
+        /* The surface may select RGBA or BGRA. Distinguish red from clear. */
+        OT_EXPECT(right[1] == 0 && right[3] == 255);
+        OT_EXPECT(right[0] + right[2] == (textured ? 255 : 0));
         OT_EXPECT(pixels[top][0][1] == (textured && !rounded ? 255 : 0));
         OT_EXPECT(pixels[0][120][1] == (textured && !top ? 255 : 0));
         OT_EXPECT(pixels[0][0][3] == 255);
